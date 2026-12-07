@@ -341,13 +341,16 @@ runs on every box.
                                 (--reason is one line, cut to [close] reason_max; the default says the script saw the condition gone), ticks his open steps and says so in the history, and leaves the item open (ticking nothing) while another writer's step is open on it (a script may refresh with a line saying the condition cleared; the close completes once the others are done, or the agent that holds the item completes it). --sender is the script's own label (default client.py): one word of at most 60
                                 characters, never the person's name. The server files it through the create tool's own code (its subject and next gates, project page, GitHub mirror; the description's line count and length are the route's own pre-checks), and the row owes no page and tells no session. Exit 0 · 1 and the reason on stderr when
                                 refused (400 a check, 404 no such project, 409 no front agent to file under), not reached ([0]), misused (usage) or when the project record cannot be read right now (503, nothing filed).
-  client.py message <to> <text> --sender <label> [--fyi | --question] [--board <name>]
+  client.py message <to> <text> --sender <label> [--fyi | --question] [--reply-to <m-id>] [--board <name>]
                                 for a script: send a message the way a session's `message` tool does. <to> = a session's
                                 name or id, or a page key (projects/<slug>), which reaches that project (its router rules
                                 it) and is recorded in its routing log; <text> = the message, or - to read it from stdin; <label> =
                                 the script's own name (nightly-job, size-watch). Exit 0 delivered or queued · 1 refused or failed.
                                 --question: a front agent asks the session it writes to something; only a reply to it is an
                                 answer. Not with --fyi, and not in the owner's own name.
+                                Every message has an id (m- and 8 lowercase hex characters, as m-a1b2c3d4): it ends the receiver's header
+                                (` · id m-…`); the answer printed here carries a line `message id m-…` (a note about a sender missing from the project's agent list can follow it). --reply-to <m-id>: the message this one
+                                answers; the receiver's header then ends ` · re m-…`. Another shape is refused (exit 1).
                                 --release green --pr <PR url> (release.sh after a clean deploy): to a pilot project's page, the
                                 result is logged, not delivered, and ruled merged by `stackshot (auto)`; the open items anchored
                                 to the PR get a comment, and it stays on the routing page.

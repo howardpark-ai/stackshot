@@ -392,6 +392,15 @@ def part_client():
         out_ = io.StringIO()
         with _cl.redirect_stdout(out_): client.main(["client.py", "message", "projects/alpha"])
         check("client.py message usage text names --question and that it does not go with --fyi", "--question" in out_.getvalue() and "Not with --fyi" in out_.getvalue(), out_.getvalue()[:300])
+        RT = "m-" + "a1b2c3d4"
+        st, body = client.message("projects/alpha", "yes", "size-watch", reply_to=RT); check("client.message with reply_to carries it through POST /client/message to the message path", st == 200 and sent_kw[-1] == {"reply_to": RT}, (st, body, sent_kw[-1]))
+        st, body = client.message("projects/alpha", "plain", "size-watch"); check("client.message without reply_to sends none", st == 200 and sent_kw[-1] == {}, sent_kw[-1])
+        r = c.post("/client/message", json={"to": "projects/alpha", "text": "q", "sender": "nightly-job", "reply_to": 7}, headers=H); check("http: a reply_to that is no string is not passed on", r.status_code == 200 and sent_kw[-1] == {}, (r.text, sent_kw[-1]))
+        n_sent = len(sent)
+        check("client.py message --reply-to names the message answered (exit 0)", client.main(["client.py", "message", "projects/alpha", "yes", "--sender", "nightly-job", "--reply-to", RT]) == 0 and len(sent) == n_sent + 1 and sent[-1][1] == "yes" and sent_kw[-1] == {"reply_to": RT}, (sent[-1], sent_kw[-1]))
+        out_ = io.StringIO()
+        with _cl.redirect_stdout(out_): client.main(["client.py", "message", "projects/alpha"])
+        check("client.py message usage text names --reply-to and the id shape", "--reply-to" in out_.getvalue() and "m-" in out_.getvalue(), out_.getvalue()[:400])
         # ---- a SendMessage handover a box's hook reports (pages.py touch → POST /client/handover) names the background agent
         _reg46, _a1 = (T / "store/projects.json").read_text(), (T / "store/a/1.json").read_text()
         rg = json.loads(_reg46); rg["pages"]["projects/alpha"].update(agents={"sparrow-main": "front", "sparrow-bg": "back"}, back_agents={"sparrow-bg": "back"}); (T / "store/projects.json").write_text(json.dumps(rg))

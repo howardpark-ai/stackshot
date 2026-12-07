@@ -177,7 +177,7 @@ def act(n, target, key=SOLO_KEY, **ln):
     return _live._act(n, key, key, line, _router.Context(), {})
 def shape(res): return {k: res.get(k) for k in ("status", "ruling", "target", "marked", "reason", "hold", "held_for")}
 def msg(*a, **k):
-    try: return _messaging._message(*a, **k)
+    try: return re.sub(r"\nmessage id m-[0-9a-f]{8} \(a reply to it passes reply_to='m-[0-9a-f]{8}'\)\Z", "", _messaging._message(*a, **k))      # the reply without the id line every reply ends with: the two calls compared differ in it
     except ToolError as e: return str(e)
     except Exception as e: return f"RAISED {e!r}"      # a check then fails, the suite goes on
 def who_of(name): return f"{name} ({U[name][:8]}…)"

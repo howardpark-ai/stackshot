@@ -133,7 +133,7 @@ def fresh():
     for name in NAMES: unstamp(name)
     stamp("outside-session", 600)          # the prompt hook has stamped some pane
 def msg(to, text, sender, **kw):
-    try: return _messaging._message(to, text, sender, **kw)
+    try: return re.sub(r"\nmessage id m-[0-9a-f]{8} \(a reply to it passes reply_to='m-[0-9a-f]{8}'\)\Z", "", _messaging._message(to, text, sender, **kw))      # the reply without the id line every reply ends with: the two calls compared differ in it
     except ToolError as e: return str(e)
 def got(who): return [x for x in pushes() if x[0] in (who, ID[who])]
 def waiting(who): return held.count(ID[who])

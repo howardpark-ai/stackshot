@@ -29,8 +29,9 @@ def stackshot_message(to: Annotated[str, Field(description=_T.param("to"))],
                       text: Annotated[str, Field(description=_T.param("text"))],
                       sender: Annotated[str, Field(description=_T.param("sender"))],
                       fyi: Annotated[bool, Field(description=_T.param("fyi"))] = False,
-                      question: Annotated[bool, Field(description=_T.param("question"))] = False) -> str:
-    out = _message(to, text, sender, auth=_oauth._who(), fyi=fyi, question=question, no_self=True)      # `sender` is the caller's own label; `auth` is the signed-in account the server checked, kept in the log
+                      question: Annotated[bool, Field(description=_T.param("question"))] = False,
+                      reply_to: Annotated[str, Field(description=_T.param("reply_to"))] = "") -> str:
+    out = _message(to, text, sender, auth=_oauth._who(), fyi=fyi, question=question, no_self=True, reply_to=reply_to)      # `sender` is the caller's own label; `auth` is the signed-in account the server checked, kept in the log
     return out + _off_map_note_to(sender, to)       # a message to a project page: the sender may be off that project's map
 
 
