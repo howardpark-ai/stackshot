@@ -135,6 +135,26 @@ try:
 except ToolError as e:
     check("link: the refusal shows the link to write, with this board's address", f'href="{BOARD}/items/N"' in str(e) and "<board name>#N" in str(e), str(e))
 
+# a board with a name writes its item's address as `<site root>/?item=<board>/N` (ghsync.item_link): the refusal teaches that form, and a page that opens with it is saved (the old `<board>/items/N` stays accepted)
+_real_prefix = _cfg.path_prefix
+_cfg.path_prefix = lambda cfg=None: "/north"
+try:
+    CANON = f"{BOARD}/?item=north/"
+    try:
+        call(action="add", page="<p>x</p>")
+        check("link (named board): the refusal is raised", False, "answered")
+    except ToolError as e:
+        check("link (named board): the refusal teaches the canonical address, `<site root>/?item=<board>/N`, and not the `/items/N` page", f'href="{CANON}N"' in str(e) and "/items/N" not in str(e), str(e))
+    BARE9 = "board" + "#" + "9"      # built here so no id stands in this file
+    for what, href in (("a page that opens with the canonical address is saved, for its item", f"{CANON}9"), ("the old `<board>/items/N` form still passes", f"{BOARD}/north/items/9")):
+        try:
+            out = call(action="add", page=f'<a href="{href}">{BARE9}</a><p>{what[:3]}</p>')
+            check(f"link (named board): {what}", "canvas/" in out, out[:200])
+        except ToolError as e:
+            check(f"link (named board): {what}", False, str(e))
+finally:
+    _cfg.path_prefix = _real_prefix
+
 # ---------------------------------------------------------------- 4. what a page may be
 refused("page: empty", ("empty",), action="add", page="")
 refused("page: blank", ("empty",), action="add", page="  \n ")

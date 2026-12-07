@@ -371,6 +371,11 @@ try:
         item_links = {a.replace("&amp;", "&") for page in seen.values() for a in addresses(page) if re.search(r"items/a?\d+(?:[?#]|$)|[?&;]item=", a)}
         check("every link to an item a page of the shell draws is `/?board=main&item=<key>`, never /main/items/<key>", all(a.startswith("/?board=main&item=") for a in item_links), sorted(item_links)[:8])
         check("... and the pages do draw some (a link rewritten to nothing would pass the check above)", len(item_links) >= 1, sorted({a for page in seen.values() for a in addresses(page) if "item" in a})[:12])
+        # the links a page writes to an item are the canonical address (`/?item=<board>/<key>`) where the shell is offered: the audits page's findings, and the answer frame's link to the board
+        (T / "state/audit").mkdir(parents=True, exist_ok=True)
+        (T / "state/audit/findings-log.jsonl").write_text(json.dumps({"at": time.time() - 60, "source": "run", "id": "board" + "#" + "1", "kind": "stale", "agent": "x", "project": "projects/alpha", "detail": "a finding"}) + "\n", encoding="utf-8")
+        found = re.findall(r'<div class="af"><a href="([^"]*)"', req("/audits").text)
+        check("the audits page links a finding's item at `/?item=main/<n>`, not at /items/<n>", found == ["/?item=main/1"], found)
         r = req("/main/projects")
         check("/main/projects is still the one hop to /projects?board=main", r.status_code == 302 and r.headers.get("location") == "/projects?board=main", (r.status_code, r.headers.get("location")))
         kinds = set()
@@ -429,6 +434,15 @@ try:
             pg = c3.get("/items/a1", follow_redirects=False)
             check("an item's page at the root (a board with no path prefix) opens the item at the canonical address (no `board=`, so no chip): a 302 to /?item=main/a1, never to the board's own page and never dropping the item",
                   pg.status_code == 302 and pg.headers.get("location") == "/?item=main/a1", (pg.status_code, pg.headers.get("location")))
+        from stackshot.core import config as _config
+        _real_origins = _config.answer_frame_origins
+        _config.answer_frame_origins = lambda cfg=None: ["https://frame.example.invalid"]
+        try:
+            with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c4:      # no cookie: a caller with no board session, in a frame (as a browser loads it)
+                fr = c4.get("/items/a1/answer-frame", headers={"Sec-Fetch-Dest": "iframe"}, follow_redirects=False)
+        finally:
+            _config.answer_frame_origins = _real_origins
+        check("a signed-out answer frame links the board's item at `/?item=main/<key>`, not at /items/<key>", fr.status_code == 200 and 'href="/?item=main/a1"' in fr.text and 'href="/items/a1"' not in fr.text, (fr.status_code, fr.headers.get("location"), re.findall(r'href="[^"]*"', fr.text)[:6]))
     finally:
         _ui.PREFIX = "/main"
 
