@@ -579,8 +579,8 @@ def _age_text(seconds: float) -> str:
 
 
 def _refresh(s: _Spec, background: bool = False) -> None:
-    """Copy the box's files when the copy is older than `cache_seconds`. `background` (a `keep` reader: the panel, the lane names): a copy already held is served at once and the refresh runs on one
-    thread of its own, at most one per copy (it holds `s.lock` until it ends); only the first copy is waited for. `require_copy` and the other callers wait for the copy as before."""
+    """Copy the box's files when the copy is older than `cache_seconds`. `background` (a `keep` reader: the panel, the lane names, the home page): what is held, or what an earlier run left on disk, is served at once
+    and the refresh runs on one thread of its own, at most one per copy (it holds `s.lock` until it ends), the first copy of a process included. `require_copy` and the other callers wait for the copy as before."""
     now = time.monotonic()
     ttl = _num("cache_seconds", CACHE_SECONDS)
     if s.ok is not None and now - s.at < ttl and not s.err:
@@ -589,16 +589,16 @@ def _refresh(s: _Spec, background: bool = False) -> None:
         _expire(s, now)                              # the box is known down (for any directory) or this copy just failed: what is held is served, nothing is waited for
         _unproven(s)
         return
-    first = s.ok is None and not s.err
+    first = s.ok is None and not s.err and not background       # a render reader (`background`) never waits for the first copy: it reads what an earlier run left on disk, or nothing, and the copy runs on a thread
     if not s.lock.acquire(blocking=first, timeout=_num("timeout", TIMEOUT) + 6 if first else -1):
         return                                       # a copy is under way and readers have a last copy: they read that
-    if background and not first and s.ok is not None:
+    if background:
         try:
             threading.Thread(target=_copy_locked, args=(s,), name="agentbox-refresh", daemon=True).start()
         except BaseException:
             s.lock.release()
             raise
-        return                                       # the held copy is served now; the thread releases the lock
+        return                                       # what is held (or on disk) is served now; the thread releases the lock
     _copy_locked(s)
 
 

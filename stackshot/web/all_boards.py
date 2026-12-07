@@ -76,7 +76,8 @@ async def _over_http(settings: Any, backend: Any, member: str, page: int = 1, la
 
 
 async def _one(bid: str, name: str, address: str, member: str, own: str, page: int = 1, lang: str | None = None) -> Read:
-    """The read of one board, never raising."""
+    """The read of one board, never raising. A read that runs past TIMEOUT_SECONDS is logged with the board, the language and the seconds it took."""
+    t0 = time.monotonic()
     try:
         if bid == own:
             data = await asyncio.wait_for(run_in_threadpool(_rows.read, _rows.viewer_of(address), page), TIMEOUT_SECONDS)
@@ -88,6 +89,7 @@ async def _one(bid: str, name: str, address: str, member: str, own: str, page: i
         got = await asyncio.wait_for(_over_http(settings, backend, member, page, lang or _i18n.current()), TIMEOUT_SECONDS)
         return Read(bid, name, got.state, got.data)
     except (asyncio.TimeoutError, TimeoutError):
+        _slow(bid, lang, t0)
         return Read(bid, name, SLOW)
     except OSError as e:
         log.info("home rows of board %s: %s", bid, type(e).__name__)
@@ -95,7 +97,13 @@ async def _one(bid: str, name: str, address: str, member: str, own: str, page: i
     except Exception as e:  # noqa: BLE001  (a board that fails is its own grey section, never the page's failure; the transport's own timeout and connect errors are told by class)
         kind = type(e).__name__
         log.info("home rows of board %s: %s", bid, kind)
+        if "Timeout" in kind:
+            _slow(bid, lang, t0)
         return Read(bid, name, SLOW if "Timeout" in kind else CLOSED if "Connect" in kind else ERROR)
+
+
+def _slow(bid: str, lang: str | None, t0: float) -> None:
+    log.warning("home rows of board %s: slow (language %s, %.2f s)", bid, lang or _i18n.current(), time.monotonic() - t0)
 
 
 async def read_all(address: str, only: frozenset[str] | None = None, page: int = 1) -> list[Read]:

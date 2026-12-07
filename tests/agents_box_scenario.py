@@ -92,8 +92,16 @@ def setbox(**kw):
         if v is None: sec.pop(k, None)
         else: sec[k] = v
 FAST = dict(cache_seconds=0.3, retry_seconds=0.3, timeout=4, connect_timeout=2, stale_seconds=1.0)
+import threading
+def _idle(timeout=6.0):
+    """Wait until no refresh runs: no copy's lock is held and no background copy thread is alive (a thread of the state `fresh()` forgets would otherwise land its failure in the next section's)."""
+    def busy(): return any(sp.lock.locked() for sp in list(ab._SPECS.values())) or any(t.name == "agentbox-refresh" for t in threading.enumerate())
+    end = time.monotonic() + timeout
+    while time.monotonic() < end and busy(): time.sleep(0.05)
+    return not busy()
 def fresh():
-    """Forget every copy and lookup (a new look at the box), the log and the call count."""
+    """Forget every copy and lookup (a new look at the box), the log and the call count. First waits for the background copies of the state it forgets: one that failed after the reset would count the box as down for the next section."""
+    _idle()
     ab._SPECS.clear(); ab._GLOB.clear(); ab._SAID.clear(); ab._DOWN[0] = 0.0; ab._STATE.update(why="", logged=False, stale_logged=False); logs.clear(); levels.clear()
     mode("ok"); CALLS.write_text("")
 def settle(): time.sleep(0.35)      # past cache_seconds
@@ -286,19 +294,19 @@ setbox(max_file_bytes=None)
 import threading
 regd = pathlib.Path(HOME_LOCAL, ".local/state/regtest"); PATS = ("*/sessions.json",)
 fresh(); put(".local/state/regtest/a/sessions.json", '{"one": 1}', 1700000100)
-d = ab.mirror_dir(regd, PATS, keep=True); f = d / "a/sessions.json"
+d = ab.mirror_dir(regd, PATS, keep=True); f = d / "a/sessions.json"; _idle()      # a kept reader starts its copy on a thread: wait for it
 check("a second process: the first one's copy is made", f.exists() and json.loads(f.read_text()) == {"one": 1}, list(d.rglob("*")))
 ab._SPECS.clear(); mode("slow"); setbox(timeout=4)                    # a new process: its module state is empty; the box takes a second to answer
 seen = []; th = threading.Thread(target=lambda: ab.mirror_dir(regd, PATS, keep=True)); th.start()
 for _ in range(6): time.sleep(0.15); seen.append(f.exists())
-th.join(); mode("ok")
+th.join(); _idle(); mode("ok")
 check("a second process: while it makes its own copy the first one's file is there for every reader (not removed at its start)", all(seen) and th.is_alive() is False, seen)
 check("a second process: its copy leaves the file as the box has it", json.loads(f.read_text()) == {"one": 1})
 put(".local/state/regtest/a/sessions.json", '{"one": 2}', 1700000200)
 (d / "b").mkdir(mode=0o700); (d / "b/sessions.json").write_text("{}"); (d / "b/sessions.json").chmod(0o600)                  # a file an earlier run left that the box does not have
-ab._SPECS.clear(); settle(); ab.mirror_dir(regd, PATS, keep=True)
+ab._SPECS.clear(); settle(); ab.mirror_dir(regd, PATS, keep=True); _idle()
 check("a new process's first good copy replaces what is there and removes a file the box does not have", json.loads(f.read_text()) == {"one": 2} and not (d / "b/sessions.json").exists(), (f.read_text(), list(d.rglob("*"))))
-ab._SPECS.clear(); mode("down"); ab.mirror_dir(regd, PATS, keep=True)
+ab._SPECS.clear(); mode("down"); ab.mirror_dir(regd, PATS, keep=True); _idle()
 check("a new process while the box does not answer: a kept copy (the registry, the links) stays for every reader", f.exists() and json.loads(f.read_text()) == {"one": 2})
 try: ab.require_copy(regd, PATS, what="the fixture registry"); raised = None
 except ab.BoxError as e: raised = str(e)
@@ -309,14 +317,22 @@ ab._SPECS.clear(); mode("down"); d2 = ab.mirror_dir(reg, ("*.json",), pid_key="p
 check("a new process while the box does not answer: a copy that is not kept (pane liveness) is not read from a copy of unknown age", not (d2 / "1.json").exists(), list(d2.glob("*")))
 
 # ---- a kept copy older than cache_seconds is served at once while one refresh runs on a thread of its own (the item panel did not wait for an ssh round trip)
-def _idle(timeout=6.0):
-    """Wait until no refresh holds a copy's lock."""
-    end = time.monotonic() + timeout
-    while time.monotonic() < end and any(sp.lock.locked() for sp in list(ab._SPECS.values())): time.sleep(0.05)
-    return not any(sp.lock.locked() for sp in list(ab._SPECS.values()))
 setbox(**FAST); fresh(); put(".local/state/regtest/a/sessions.json", '{"one": 1}', 1700000100)
 mode("slow"); t0 = time.monotonic(); d = ab.mirror_dir(regd, PATS, keep=True); took = time.monotonic() - t0; f = d / "a/sessions.json"
-check("swr: the first copy is still waited for", took >= 0.9 and f.exists() and json.loads(f.read_text()) == {"one": 1}, (took, list(d.rglob("*"))))
+check("first render with no copy held does not wait for the copy: it returns at once and the copy is made on a thread", took < 0.5 and any(sp.lock.locked() for sp in ab._SPECS.values()) and _idle() and f.exists() and json.loads(f.read_text()) == {"one": 1}, (took, list(d.rglob("*"))))
+fresh(); mode("slow"); t0 = time.monotonic()
+try: ab.require_copy(regd, PATS, what="the fixture registry")
+except ab.BoxError: pass
+check("with no copy held a blocking caller (require_copy) still waits for the first copy", time.monotonic() - t0 >= 0.9 and f.exists(), time.monotonic() - t0)
+fresh(); mode("slow"); ab.mirror_dir(regd, PATS, keep=True); t0 = time.monotonic()
+try: ab.require_copy(regd, PATS, what="the fixture registry")
+except ab.BoxError: pass
+check("a first copy started by a render reader: require_copy waits for it and ends with a good copy", time.monotonic() - t0 >= 0.3 and f.exists() and ab._spec(ab.remote_of(regd), PATS, "").ok is not None, time.monotonic() - t0)
+fresh(); mode("down"); f.unlink(missing_ok=True); t0 = time.monotonic(); d = ab.mirror_dir(regd, PATS, keep=True); took = time.monotonic() - t0; _idle()
+check("a render reader with no copy and a silent box returns at once with nothing", took < 0.5 and not f.exists(), took)
+fresh(); mode("slow"); ab.mirror_dir(regd, PATS, keep=True); _idle(); fresh(); mode("down"); ab._SPECS.clear(); t0 = time.monotonic(); d = ab.mirror_dir(regd, PATS, keep=True); took = time.monotonic() - t0; _idle()
+check("a render reader serves the copy an earlier run left on disk, at once, while the box is silent", took < 0.5 and f.exists() and json.loads(f.read_text()) == {"one": 1}, (took, list(d.rglob("*"))))
+fresh(); mode("ok"); ab.mirror_dir(regd, PATS, keep=True); _idle(); settle()      # a held copy of {"one": 1}, as the checks below go on from
 mode("ok"); put(".local/state/regtest/a/sessions.json", '{"one": 2}', 1700000200); settle(); mode("slow"); n = ncalls()
 t0 = time.monotonic(); d = ab.mirror_dir(regd, PATS, keep=True); took = time.monotonic() - t0
 check("swr: a copy past cache_seconds is returned at once, as it was", took < 0.5 and json.loads(f.read_text()) == {"one": 1}, (took, f.read_text()))
@@ -342,7 +358,8 @@ put(".local/state/fleet-store/a/sessions.json", json.dumps({UU: {"name": "agent-
 put(".local/state/fleet-store/a/session-registry.json", json.dumps({"schema": 1, "machine": "a", "written": "2026-11-01T00:00:00Z", "sessions": {
     "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee": {"id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "name": "agent-one", "state": "live", "transcripts": [{"id": UU, "machine": "a", "at": "2026-11-01T00:00:00Z"}]}}}))
 clients._LINKS.update(dir=None, sig=None, map={}); SR._CACHE.update(dir=None, sig=None, at=-1e9); SR._GOOD.clear()
-links = clients.session_links()
+clients.session_links(); _idle()      # the first look starts the copy on a thread and reads what is on disk (nothing): the next look has it
+clients._LINKS.update(dir=None, sig=None, map={}); links = clients.session_links()
 check("session links: read from the box's store, a link that is not http(s) skipped", links.get(UU) == "https://sessions.example.com/s/one" and len(links) == 1, links)
 check("session registry: the permanent id resolves from the box's registry", SR.resolve(UU) == "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", SR.resolve(UU))
 check("links and registry are one copy: one ssh call each look, not two", ncalls() == 1, ncalls())
@@ -350,7 +367,8 @@ put(".local/state/lanes/lanes.tsv", "agent-one\tsubscription-2\nother\tapi\n"); 
 put(".local/state/lanes/lane-names.json", json.dumps({"lanes": [{"code": "api", "display": "Metered", "aliases": ["metered-old"]}]}))
 check("lane record: the session's row on the box", checks.lane_record("agent-one") == ("subscription-2", ""), checks.lane_record("agent-one"))
 check("lane record: the default beside it, from the same copy", checks.lane_record("nobody") == ("api", ""), checks.lane_record("nobody"))
-check("lane names: the box's lane-names file", lanes_mod.display_name("metered-old") == "Metered" and lanes_mod.code("metered-old") == "api", (lanes_mod.display_name("metered-old"), lanes_mod.code("metered-old")))
+lanes_mod.path(); _idle()      # the first look starts the copy on a thread
+check("lane names: the box's lane-names file",lanes_mod.display_name("metered-old") == "Metered" and lanes_mod.code("metered-old") == "api", (lanes_mod.display_name("metered-old"), lanes_mod.code("metered-old")))
 sid = "abcdef12-0000-4000-8000-000000000001"
 stamp_ = str(int(time.time()))         # taken once: a second boundary between the write and the check must not fail it
 put(f".local/state/stackshot/prompts/{sid}", f"{stamp_}\n")
@@ -361,6 +379,9 @@ fresh(); mode("down")
 check("the store, the lane record and the stamps of a box that refuses: no file, no raise", clients.session_links() == {} and checks.lane_record("agent-one")[1] != "" and not list(ab.prompts_dir().glob("*")))
 
 # ================================================================ 6. the commands
+# a background copy of the section before, still on its way when the next section starts, must not land its failure in that section (the box counted as down, sala_rows None under load)
+fresh(); mode("slowdown"); ab.mirror_dir(regd, PATS, keep=True); ab._SPECS.clear(); fresh()      # the copy thread fails a second after it started; fresh() waits for it
+check("fresh() waits for the copy thread of the state it forgets: the box is not counted as down by it afterwards", not ab.down() and not any(t.name == "agentbox-refresh" for t in threading.enumerate()), (ab._DOWN[0] - time.monotonic(), logs))
 fresh()
 script(".local/bin/sala", 'case "$1" in sessions) echo \'{"sessions": [{"name": "agent-one", "aliases": ["old-one"]}, {"name": "agent-two"}]}\';; *) echo "unknown $*" >&2; exit 2;; esac\n')
 clients._LINKS.update(dir=None, sig=None, map={})
@@ -458,6 +479,7 @@ setbox(**{**FAST, "stale_seconds": 0.2}); fresh(); resetreg(); mode("ok")
 got, why = gate(SAY, sess="agent-one")
 check("a session given by name is resolved from the box's registry and its transcript checked", got and got[0]["checked"] and got[0]["session"] == UU, (got, why))
 check("lane record read while the box answers", checks.lane_record("agent-one") == ("subscription-2", ""))
+lanes_mod.path(); _idle()      # the lane-names copy is started by a render reader on a thread
 mode("down"); time.sleep(2.2); resetreg()      # 10 x stale_seconds
 got, why = gate(SAY, sess="agent-one")
 check("box down for 10x stale_seconds: a `said` write by session NAME is refused, not stored unchecked", got is None and why.startswith("Refused: said[0] (Acked-by)") and "could not be read from the box" in why, (got, why))
