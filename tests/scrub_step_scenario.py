@@ -59,7 +59,8 @@ def put(i, steps, nxt, **top):
     (A / f"store/s/{i}.json").write_text(json.dumps(d, indent=1))
 def rd(i): return json.loads((A / f"store/s/{i}.json").read_text())
 def raw(i): return (A / f"store/s/{i}.json").read_text()
-def snap(): return {str(p.relative_to(A / "store")): p.read_bytes() for p in sorted((A / "store").rglob("*")) if p.is_file()}
+def snap(): return {str(p.relative_to(A)): p.read_bytes() for d in ("store", "state") for p in sorted((A / d).rglob("*")) if p.is_file()}      # the store and the state folder (lock file, ledger, any log)
+(A / "state/item.lock").write_bytes(b"")      # the lock file exists before the first snapshot: taking the lock then changes nothing under state
 def run(*argv):
     buf = io.StringIO(); err = io.StringIO()
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
@@ -160,6 +161,69 @@ check("lock: free again, the same command works", rc == 0 and SECRET not in raw(
 # ---- 8 the literal stays elsewhere
 rc, out = run("--item", "5", "--line", "3", "--match", SECRET, "--apply")
 check("elsewhere: exit 1, read-back FAILED, names the field path, never the text", rc == 1 and "FAILED" in out and "literal left: 1" in out and "description" in out and SECRET not in out, (rc, out))
+check("elsewhere: a failed read-back says the write happened and does not say scrubbed", "the write happened" in out and "scrubbed 1 line" not in out and "reminder" not in out, out)
+
+# ---- 9 the secret is also a key (answers, next_by): the failure names no key from the data
+d = steps_a(); put(6, d, OPEN_TEXT)
+d6 = rd(6); d6["answers"] = {SECRET: "x"}; d6["metadata"]["next_by"][SECRET] = "home-peer"; d6["metadata"]["said"] = {SECRET: ["y"]}; (A / "store/s/6.json").write_text(json.dumps(d6, indent=1))
+rc, out = run("--item", "6", "--line", "3", "--match", SECRET, "--apply")
+check("key: read-back FAILED, exit 1, the places counted", rc == 1 and "FAILED" in out and "literal left: 3" in out, (rc, out))
+check("key: the secret appears nowhere in the output, a data key shows as <key>", SECRET not in out and "<key>" in out and ".answers.<key>(key)" in out, out)
+rc, out = run("--item", "6", "--line", "3", "--match", SECRET, "--replace", "[x]")      # a dry run on the same item
+check("key: the dry run names no key either", SECRET not in out, out)
+
+# ---- 10 a status tag on a done or dropped line
+TAGGED = steps_a()
+TAGGED[2]["tag"] = {"text": f"typed {SECRET} in", "state": "in progress", "ts": now0 - 2 * DAY}
+TAGGED[3]["tag"] = {"text": f"also {SECRET2} here", "state": "done", "ts": now0 - 1 * DAY}
+put(7, TAGGED, OPEN_TEXT); put(8, TAGGED, OPEN_TEXT)
+rc, out = run("--item", "7", "--line", "3", "--line", "4", "--apply")
+st = rd(7)["metadata"]["steps"]
+check("tag: whole-line scrub also replaces the tag text, keeps its state and time", rc == 0 and "read-back: OK" in out and st[2]["tag"] == {"text": "[removed]", "state": "in progress", "ts": now0 - 2 * DAY} and st[3]["tag"] == {"text": "[removed]", "state": "done", "ts": now0 - 1 * DAY}, (rc, out, st))
+check("tag: neither secret is left anywhere in the file or the output", SECRET not in raw(7) and SECRET2 not in raw(7) and SECRET not in out and SECRET2 not in out, out)
+rc, out = run("--item", "8", "--line", "3", "--match", SECRET, "--apply")
+st = rd(8)["metadata"]["steps"]
+check("tag: --match replaces the literal in the tag too, the rest of the tag stays", rc == 0 and "literal left: 0" in out and st[2]["tag"]["text"] == "typed [removed] in" and SECRET not in raw(8) and SECRET2 in raw(8), (rc, out, st[2]))
+b10 = snap()
+rc, out = run("--item", "7", "--line", "3", "--line", "4", "--apply")
+check("tag: a second run is nothing to do", rc == 0 and "nothing to do" in out and snap() == b10, (rc, out))
+
+# ---- 11 a stored-open step whose line has left next is shown as dropped by `get` and is refused (its stored state is open)
+GONE = steps_a() + [{"text": f"home-peer: gone step with {SECRET}", "status": "open"}]
+put(9, GONE, OPEN_TEXT)
+txt = _wt_get.stackshot_get("s9")
+check("gone: get lists the step as dropped (line 5)", re.search(r"(?m)^5\. \[dropped", txt) is not None, txt)
+b11 = snap()
+rc, out = run("--item", "9", "--line", "5", "--apply")
+check("gone: refused, nothing written, the text stays", rc == 1 and "REFUSED" in out and snap() == b11 and SECRET in raw(9), (rc, out))
+
+# ---- 12 an empty --match is a usage error, not a whole-line scrub
+b12 = snap()
+rc, out = run("--item", "9", "--line", "3", "--match", "", "--apply")
+check("empty match: exit 2, nothing written", rc == 2 and "--match" in out and snap() == b12 and SECRET in raw(9), (rc, out))
+
+# ---- 13 the dry run writes nothing under state either, a stale read is not written back
+b13 = snap()
+rc, out = run("--item", "9", "--line", "3", "--dry-run")
+check("dry-run flag: exit 0, the store and the state folder are as they were", rc == 0 and "DRY RUN" in out and snap() == b13, (rc, out))
+real_lock = S.item_lock
+@contextlib.contextmanager
+def racing_lock(board, wait_s=0, retry=""):
+    d = rd(9); d["description"] = "changed by another writer before the lock"; (A / "store/s/9.json").write_text(json.dumps(d, indent=1))      # a write between the tool's first read and its lock
+    with real_lock(board, wait_s, retry): yield
+S.item_lock = racing_lock
+try: rc, out = run("--item", "9", "--line", "3", "--apply")
+finally: S.item_lock = real_lock
+d = rd(9)
+check("stale: the item is read under the lock, so a write made before it is kept", rc == 0 and d["description"] == "changed by another writer before the lock" and d["metadata"]["steps"][2]["text"] == "[removed]", (rc, out, d["description"]))
+
+# ---- 14 the literal found only in the raw file (an escaped form) fails the read-back
+ESC = "tok\\nen-FAKE"                         # backslash and n, two characters: in a stored file a real line break reads the same
+L = steps_a(); L[2]["text"] = f"home-peer: has {ESC} in it"
+put(10, L, OPEN_TEXT)
+d10 = rd(10); d10["description"] = "tok\nen-FAKE"; (A / "store/s/10.json").write_text(json.dumps(d10, indent=1))
+rc, out = run("--item", "10", "--line", "3", "--match", ESC, "--apply")
+check("raw: the literal left only as an escaped form in the stored file fails the read-back", rc == 1 and "FAILED" in out and "raw file" in out and "literal left: 1" in out, (rc, out))
 
 print(f"\n{len(ran)} checks, {len(fails)} failed")
 sys.exit(1 if fails else 0)

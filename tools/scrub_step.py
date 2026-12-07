@@ -2,7 +2,8 @@
 """tools/scrub_step.py: replace the text of a dropped or done checklist line on an item, so a value typed into it by mistake (a password, a token) is gone from the item.
 
     python3 tools/scrub_step.py --board B --item 12 --line 3                          # a dry run (the default): what would change; writes nothing
-    python3 tools/scrub_step.py --board B --item 12 --line 3 --line 5 --apply         # each named line's whole text becomes `[removed]`
+    python3 tools/scrub_step.py --board B --item 12 --line 3 --dry-run                # the same, said out loud
+    python3 tools/scrub_step.py --board B --item 12 --line 3 --line 5 --apply        # each named line's whole text becomes `[removed]`
     python3 tools/scrub_step.py --board B --item 12 --line 3 --replace "[scrubbed]" --apply
     python3 tools/scrub_step.py --board B --item 12 --line 3 --match "<literal text>" --apply     # only that text inside the line is replaced, the rest of the line stays
 
@@ -15,19 +16,23 @@ tools/move_item.py). `--item` is the item's number as the board shows it; `--lin
 
 What it does, per named line:
   * only a DROPPED or DONE line is scrubbed. An open line is refused (it is edited through `update`), and so is a line the checklist does not have. One refused line stops the run: nothing is written.
-  * only the line's text changes. Who marked it, its state, its time, its status tag, its place in the checklist and every other part of the item stay as they were; the item's own `updated` time is not moved.
+  * only the line's text, and the text of its status tag when it has one (a tag says where the step's session is with it and may quote the line), change: the whole text becomes the replacement, or with `--match` the
+    literal is replaced in both. Who marked it, its state, its time, the tag's own state and time, its place in the checklist and every other part of the item stay as they were; the item's `updated` time is not moved.
   * a line that already holds the new text (no `--match`) or holds no match (`--match`) is "nothing to do": a second run writes nothing.
-  * the item gets one History line, `step scrubbed: line 3 (by <operating-system user>)`. The old text is never written there, and never printed, logged or backed up by this tool.
+  * the item gets one History line, `step scrubbed: line 3 (by <operating-system user>)`. The old text is never written there, and never printed or backed up by this tool; the tool writes no log of its own.
+    The item keeps only its newest 8 History lines, so an older scrub note ages out as later lines come.
 
 Dry run is the default and prints, per line, its number, state, its length before and after and (with `--match`) how many matches it holds: counts only, never the line. `--apply` writes, holding the item lock
-(`<state>/item.lock`, the lock the server's writes hold); it waits a few seconds for it and, if it is still held, writes nothing and says how to retry. After the write it reads the item back and prints
-`read-back: OK` or the number of differences from what was meant (a count, never a text). With `--match` it also counts the literal in the stored file, the whole item over: `read-back: ... literal left: 0`.
-Anywhere left is a failure (exit 1) and the places are named by field path, never by text; without `--match` the old text of each line is looked for the same way and a place left is reported, not failed.
+(`<state>/item.lock`, the same flock the server's writes take; it holds nothing out when the server runs with `[locks] cross_process = false`, so stop writes to the board first in that case); it waits a few seconds
+for it and, if it is still held, writes nothing and says how to retry. The item is read under the lock, never before it. After the write it reads the item back and prints `read-back: OK` or the number of
+differences from what was meant (a count, never a text). With `--match` it also counts the literal in the stored file, the whole item over: `read-back: OK (literal left: 0)`. Anywhere left is a failure (exit 1;
+the write has happened, and the run says so and does not call itself a scrub) and the places are named by field path (a field name the tool knows or a list index; any key that is data shows as `<key>`), never
+by text. Without `--match` the old text of each line and tag is looked for the same way and a place left is reported, not failed. An empty `--match` is refused (exit 2).
 
 Exit 0 when everything asked was scrubbed, was nothing to do, or only a dry run; 1 when a line was refused or the read-back found a difference or a literal left; 2 for a board, an item or an argument that cannot
 be used, or an item lock that could not be taken.
 
-Not done here: the store's own git history may hold earlier versions of the item's file with the old text. This tool does not rewrite git; the run prints a reminder."""
+Not done here: a secret already in the git history of a board's store is not touched (earlier versions of the item's file hold the old text). This tool does not rewrite git; the run prints a reminder."""
 from __future__ import annotations
 
 import argparse
@@ -110,28 +115,29 @@ def line_table(item: dict[str, Any]) -> list[tuple[str, int | None]]:
 
 
 # ----------------------------------------------------------------------------- counting, never showing
-def walk(node: Any, path: str = "") -> Iterator[tuple[str, str]]:
-    """(field path, string) of every string value and key of the item. A path names a key only when the key is no text of the item's (a list index or a plain field name)."""
+KNOWN = frozenset("""id gid subject description status updated state_updated confirmed activity metadata steps text by at tag state ts of next next_by mover project owner said answers q a
+front_quiet log outcome reason outcome_text needs contact observers ask options until wake hold after wait_kind wait_anchor wait_event waits check watch step_proof step_lines draft moved_to moved_from
+comments links files anchors parties""".split())      # the field names of an item the tool itself knows: any other key is data and is never named
+
+
+def walk(node: Any, path: str = "", hide: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
+    """(field path, string) of every string value and key of the item. A path segment is a list index or a field name from KNOWN; a key that is data (any other, or one holding a text in `hide`) is `<key>`."""
     if isinstance(node, dict):
         for k, v in node.items():
-            sub = f"{path}.{k}" if _plain(k) else f"{path}.<key>"
+            sub = f"{path}.{k}" if isinstance(k, str) and k in KNOWN and not any(h in k for h in hide) else f"{path}.<key>"
             if isinstance(k, str):
                 yield sub + "(key)", k
-            yield from walk(v, sub)
+            yield from walk(v, sub, hide)
     elif isinstance(node, list):
         for i, v in enumerate(node):
-            yield from walk(v, f"{path}[{i}]")
+            yield from walk(v, f"{path}[{i}]", hide)
     elif isinstance(node, str):
         yield path, node
 
 
-def _plain(k: Any) -> bool:
-    return isinstance(k, str) and 0 < len(k) <= 40 and all(c.isalnum() or c in "_-" for c in k)
-
-
 def places_of(item: dict[str, Any], literal: str, raw_text: str) -> list[str]:
-    """The field paths of the item in which `literal` still occurs, and `raw file` when it occurs in the stored file but in no value (an escaped form), each once."""
-    hits = sorted({p for p, s in walk(item) if literal in s})
+    """The field paths of the item in which `literal` still occurs (one entry per place, so the count is the number of places), and `raw file` when it occurs in the stored file but in no value (an escaped form)."""
+    hits = sorted(p for p, s in walk(item, hide=(literal,)) if literal in s)
     if not hits and (raw_text.count(literal) or raw_text.count(json.dumps(literal, ensure_ascii=False)[1:-1])):
         hits = ["raw file"]
     return hits
@@ -156,6 +162,8 @@ class Row:
         self.matches = 0
         self.new_text = ""
         self.old_text = ""
+        self.tag_old: str | None = None      # the text of the line's status tag, when it has one
+        self.tag_new = ""
 
 
 def plan(item: dict[str, Any], lines: list[int], replace: str, match: str) -> list[Row]:
@@ -176,14 +184,18 @@ def plan(item: dict[str, Any], lines: list[int], replace: str, match: str) -> li
             continue
         r.old_text = str(raw[ix].get("text") or "")
         r.before = len(r.old_text)
+        tag = raw[ix].get("tag")
+        if isinstance(tag, dict) and isinstance(tag.get("text"), str):
+            r.tag_old = tag["text"]
         if match:
-            r.matches = r.old_text.count(match)
+            r.matches = r.old_text.count(match) + (r.tag_old.count(match) if r.tag_old is not None else 0)
             r.new_text = r.old_text.replace(match, replace)
+            r.tag_new = r.tag_old.replace(match, replace) if r.tag_old is not None else ""
             if not r.matches:
-                r.kind, r.why = "nothing", "the text is not in this line (already scrubbed?)"
+                r.kind, r.why = "nothing", "the text is not in this line or its status tag (already scrubbed?)"
         else:
-            r.new_text = replace
-            if r.old_text == replace:
+            r.new_text, r.tag_new = replace, replace
+            if r.old_text == replace and (r.tag_old is None or r.tag_old == replace):
                 r.kind, r.why = "nothing", "the line already holds the new text"
         r.after = len(r.new_text)
     return rows
@@ -197,7 +209,7 @@ def say(item_name: str, rows: list[Row], match: str, out, apply: bool = False) -
         elif r.kind == "nothing":
             out(f"{head}: nothing to do, {r.why}" + (f"; matches 0, length {r.before}" if match else ""))
         else:
-            out(f"{head}: {'scrubbing' if apply else 'would scrub'}, length {r.before} -> {r.after}" + (f", matches {r.matches}" if match else ", the whole line"))
+            out(f"{head}: {'scrubbing' if apply else 'would scrub'}, length {r.before} -> {r.after}" + (f", matches {r.matches}" if match else ", the whole line") + (", its status tag too" if r.tag_old is not None else ""))
 
 
 def history_line(rows: list[Row], who: str) -> str:
@@ -251,6 +263,8 @@ def run(board: M.Board, item_arg: str, lines: list[int], replace: str, match: st
         for r in todo:
             assert r.ix is not None
             nraw[r.ix]["text"] = r.new_text
+            if r.tag_old is not None:
+                nraw[r.ix]["tag"]["text"] = r.tag_new           # the tag's state and time stay
         meta = new.setdefault("metadata", {})
         _quiet.note(meta, time.time(), history_line(todo, who))
         _cstore._write_item(path, new)
@@ -260,24 +274,21 @@ def run(board: M.Board, item_arg: str, lines: list[int], replace: str, match: st
         left: list[str] = []
         if match:
             left = places_of(back, match, raw_text)
-        olds = {r.old_text for r in todo if not match and r.old_text}
-        elsewhere = sorted({p for o in olds for p in places_of(back, o, raw_text)})
-        bits = [f"{bad} difference(s) from what was meant" if bad else ""]
-        rc = 1 if bad else 0
+        olds = {t for r in todo if not match for t in (r.old_text, r.tag_old or "") if t and t != replace}
+        elsewhere = sorted(p for o in olds for p in places_of(back, o, raw_text))
+        bits = [f"{bad} difference(s) from what was meant"] if bad else []
         if match:
             bits.append(f"literal left: {len(left)}" + (f" ({', '.join(left)})" if left else ""))
-            rc = 1 if (bad or left) else 0
-        elif elsewhere:
-            bits.append(f"the old text of a line also occurs in {len(elsewhere)} other place(s) ({', '.join(elsewhere)})")
-        verdict = "OK" if not bad and not left else "FAILED: " + "; ".join(b for b in bits if b)
-        if verdict == "OK" and match:
-            verdict = "OK (literal left: 0)"
-        out(f"read-back: {verdict}")
-        if verdict.startswith("OK") and not match and elsewhere:
-            out(f"note: the old text of a line also occurs in {len(elsewhere)} other place(s) of the item ({', '.join(elsewhere)}); rerun with --match to remove it there")
+        if bad or left:
+            out("read-back: FAILED: " + "; ".join(bits))
+            out("the write happened (the lines were replaced) but the read-back FAILED: look at the item before anything else; this run is not a clean scrub")
+            return 1
+        out("read-back: OK" + (" (literal left: 0)" if match else ""))
+        if elsewhere:
+            out(f"note: the old text of a line or its tag also occurs in {len(elsewhere)} other place(s) of the item ({', '.join(elsewhere)}); rerun with --match to remove it there")
         out(f"scrubbed {len(todo)} line(s); a History line says so and never holds the old text")
         out("reminder: the store's own git history may still hold earlier versions of this item's file; this tool does not rewrite it")
-        return rc
+        return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -286,7 +297,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--item", required=True, metavar="N", help="the item: a plain number, a number with a leading hash sign, the board name and a number joined by a hash sign, or the store's letter and number")
     ap.add_argument("--line", action="append", type=int, default=[], metavar="K", help="a line of the checklist as `get` lists it, 1-based (repeatable)")
     ap.add_argument("--replace", default=DEFAULT_REPLACE, help=f"the new text (default {DEFAULT_REPLACE})")
-    ap.add_argument("--match", default="", help="a literal substring: replace only it, inside each named line, not the whole line")
+    ap.add_argument("--match", default=None, help="a literal substring: replace only it, inside each named line, not the whole line")
     ap.add_argument("--boards-dir", default="", help="the folder of the boards (default: [board_create] boards_dir)")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="print what would change and write nothing (the default)")
@@ -297,7 +308,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2 if e.code else 0
     try:
         board = M.resolve_board(a.board, a.boards_dir)
-        return run(board, a.item, a.line, a.replace, a.match, a.apply)
+        if a.match is not None and not a.match:
+            raise ScrubError("--match is empty: an empty text matches everywhere; name the text, or leave --match off to replace the whole line")
+        return run(board, a.item, a.line, a.replace, a.match or "", a.apply)
     except (ScrubError, M.MoveError) as e:
         print(f"scrub_step: {e}", file=sys.stderr)
         return 2
