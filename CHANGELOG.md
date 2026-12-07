@@ -52,6 +52,60 @@ There is no "Unreleased" section: a change is listed once the version that carri
 - docs: tool text, router prompts and docs name the front and fallback agent, and keep lead for the keeper (#859)
 - release.sh: tell once when a queue entry waits for a runner (#871)
 
+## v0.1.2 - 2026-12-03
+
+### Features
+
+- feat(frontdoor): keep a last-good copy of the registry files and read it when they fail (#782)
+- feat(frontdoor): shared skills area of a brain, with editors, proposals and names (#783)
+- feat(registry): database, role, empty tables and driver for the registry (stage 2) (#787)
+- feat(tools): move an item to another board and leave a stub on the old number (#788)
+- feat(frontdoor): a personal brain is read only by its one member (#789)
+- feat(project): set-page verb for an existing project's page pointer (#790)
+- feat(projects): move_pages.py moves a project's pages between two gbrain brains (#791)
+- feat(board_names): board aliases from [board] aliases (#795)
+- feat(registry): sign-in reads the registry database, then the last-good copy, then the files (#796)
+- feat(web): all-boards main view at / (#797)
+- feat(ops): alarm when a server unit runs older code than the last release (#804)
+- feat(auth): record sign-ins, refusals and members-file changes in an access log (#805)
+- feat(frontdoor): log each member's call and refused tokens in the access log (#806)
+- feat(access-log): record item moves and unverified said (#807)
+- feat(registry): import command and database writers behind write_to_database (#808)
+- feat(web): all-boards page at / draws each board's own rows (#809)
+- feat(composer): pin the copy of sala's attach module to a record, with a sync tool and a CI check (#811)
+- feat(release): [snapshot_mend] enabled switches the snapshot mend (#814)
+- feat(web): /<board> is the landing page scoped to one board (#817)
+
+### Fixes
+
+- fix(web): a board with no anchor hub answers receivers.json with no data, not 503 (#785)
+- fix(tests): the colour scan skips CHANGELOG.md, whose PR numbers read as colours (#786)
+- fix(frontdoor): keep personal brain names off the open health route and log their tool-list and instructions reads (#792)
+- fix(projects): move_pages reads a thin-client source through the named CLI commands (#793)
+- fix(tools): move_item reuses issues of a stopped run, reports dropped anchors, counts stubs apart (#794)
+- fix(web): all-boards Your move help sits beside its heading (#799)
+- fix(ui): Done button sits left of the composer in the same row (#800)
+- fix(deploy): restart every active per-board server unit and wait for its healthz (#801)
+- fix(my-boards): a board's own server lists no brain as a board (#802)
+- fix(access-log): follow-ups from the review of the access log (#810)
+- fix(test): the canvas suite counts the advertised-commit cache as no board state (#812)
+- fix(projects): the minute sync marks an agent:-only sub-page whose agent its project lists (#813)
+- fix(refusal-report): hint the eight refusal kinds that repeated with none (#816)
+- fix(install): read the registry through the server extra when rendering the splitter (#819)
+- fix(web): the landing page keeps itself current again (#822)
+- fix(unit-freshness): a unit behind last-good is stale only when the release restarted it (#823)
+- fix(web): close five gaps in the landing page's scopes (#824)
+
+### Other
+
+- docs(changelog): v0.1.1 (#784)
+- move_pages: compare page bodies without trailing newlines, skip unstubbed pointer pages (#798)
+- chore(test): re-baseline 14 suitemap fan-out ceilings (#815)
+- suitemap: lower the behind_door.py ceiling to 41 (#818)
+- refactor(web): move Board's class-level constants in web/render.py to module level (#820)
+- chore(keeper): read a project's keeper only from the mark on one agents-map entry (#821)
+- refactor(web): move Board's class-level constants in web/ui/render.py to module level (#825)
+
 ## v0.1.1 - 2026-12-02
 
 ### Features
