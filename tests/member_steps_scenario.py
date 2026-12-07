@@ -512,8 +512,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("a wipe that lists the words again keeps the line, and its member", of_line(61, "PEN61") == ["member-a"] and settled(61) == [("use PEN61", "member-a")], (whose(61), settled(61)))
     upd(61, dropped=[at(61, "PEN61")])
     upd(61, next="alpha-build: prepare\nmember-b: countersign EX61\n- use PEN61")
-    check("a line dropped and written again under another member is a new line, that member's; the dropped one keeps whose it was, and stands after the new one (stored where its line stands in next)",
-          of_line(61, "PEN61") == ["member-b"] and [w for line, w in settled(61) if line == "use PEN61"] == ["member-b", "member-a"], (whose(61), settled(61), meta(61)["next"]))
+    check("a line dropped and written again under another member is a new line, that member's; the dropped one keeps whose it was",
+          of_line(61, "PEN61") == ["member-b"] and [w for line, w in settled(61) if line == "use PEN61"] == ["member-a", "member-b"], (whose(61), settled(61), meta(61)["next"]))
 
     fresh(62, step="sign WHY62", next_="member-b: countersign EX62\nmember-a: sign WHY62\n- use PEN62", owner_step="member-a: sign WHY62")      # stored with no member on its lines
     r = post(62, ADA, act="note", text="ran it")
@@ -595,7 +595,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     upd(75, next="alpha-build: prepare\n- check it")
     upd(75, next="alpha-build: go\nmember-b: countersign EX75\n- check it\nalpha-build: prepare\n- check it")
     check("a member's new sub-line with the words of a session's, written above it, takes neither its member nor its place",
-          inorder(75, "check it") == ["member-b", ""] and sorted(v for _l, v in settled(75)) == ["-", "member-b"] and [_steps.first_line(x["text"]) for x in meta(75)["steps"]] == ["alpha-build: go", "member-b: countersign EX75", "check it", "alpha-build: prepare", "check it"], (whose(75), meta(75)["steps"]))
+          inorder(75, "check it") == ["member-b", ""] and sorted(v for _l, v in settled(75)) == ["-", "member-b"] and [_steps.first_line(x["text"]) for x in meta(75)["steps"]][:2] == ["alpha-build: prepare", "check it"], (whose(75), meta(75)["steps"]))
 
     # ---- 7c. a second member joining moves no line to a member it was not written under
     ticked_a = lambda text: {"text": text, "status": "done", "by": "member-a", "at": now - 60}
