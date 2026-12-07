@@ -76,7 +76,7 @@ ALLOW = {
     "stackshot/web/ui/render_css.py": {
         "#f1f0ec": "--keybg in the card stylesheet, the key-cap fill of the light page: a token of the cards' own sheet, not defined in theme.css",
         "#2a2a2d": "--keybg of the dark page, the same card-sheet token (set for the OS dark scheme and for data-theme=dark)",
-        "rgba(0,0,0,.22)": "the shadow of the floating panel, a drop shadow that reads the same on both pages",
+        "rgba(0,0,0,.22)": "the shadow of the panel's move menu (.pmenu), a drop shadow that reads the same on both pages",
         "#ad4608": "named in a comment only, the light value of theme.css's --orange",
         "#f0a06a": "named in a comment only, the dark value of theme.css's --orange",
     },
@@ -97,6 +97,15 @@ m.group(1).lower() for m in NAMED.finditer(src)}
     check(f"{rel}: no color literal but the allow list's ({len(allow)} entries)", not (found - set(allow)), sorted(found - set(allow)))
     check(f"{rel}: every allow-list entry still matches a literal in the file", not (set(allow) - found), sorted(set(allow) - found))
 check("every allow-list entry names its reason", all(isinstance(r, str) and len(r) > 10 for d in ALLOW.values() for r in d.values()))
+
+# the page head's two theme-color metas (the app's title bar) must follow the page background, read from the files
+head = pathlib.Path(STACK, "stackshot/web/ui/render_js.py").read_text(encoding="utf-8")
+def _meta(scheme):
+    m = re.search(r'<meta name="theme-color" content="(#[0-9a-fA-F]{3,8})" media="\(prefers-color-scheme: ' + scheme + r'\)">', head)
+    return m.group(1).lower() if m else None
+for scheme in ("light", "dark"):
+    meta, bg = _meta(scheme), tok[scheme].get("--bg")
+    check(f"render_js.py's {scheme} theme-color meta equals theme.css's {scheme} --bg", bool(meta) and bool(bg) and C.full(meta) == C.full(bg), f"meta {meta} vs --bg {bg}")
 
 # ---- 3. the canvas page is served with what it was served with before the colors moved
 from stackshot.service import canvas_page as P
