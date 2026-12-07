@@ -6,7 +6,7 @@ import re
 import subprocess
 from stackshot.web.ui.render_js import (_ABOX_JS, _ANSWER_JS, _APP_HEAD, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _LACT_JS, _RELOAD_JS, _SAID_JS, _SENDKEY_JS,
     _THEME_HEAD, _THEME_JS, _TOTOP_JS)
-from stackshot.web.ui.render_chrome import _FAB_PAIR, _PANEL_BODY, _abox, _send_btn, _step_done_chip, _top_fold, _view
+from stackshot.web.ui.render_chrome import _FAB_PAIR, _PANEL_BODY, _abox, _back_to_panel, _send_btn, _step_done_chip, _top_fold, _view
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, under
 from stackshot.core import config as _cfg, legacy_owner as _lo, members as _members
@@ -471,8 +471,8 @@ class ItemMixin:
         # Next is the item's checklist: open ones with an empty box, done ones checked and dimmed with who checked them and when, dropped ones struck through
         # drawn with the finished steps first, in the order they were marked, then the open ones in their planned order (steps.drawn_order); the stored order and the positions in get are unchanged
         # his decisions on the board (option picks, Approve/Decline/Yes/No/Done) are drawn among the finished rows by time, as rows of their own: not steps, nothing stored, no position in get
-        sl = _steps.view(m, closed=done)
-        checklist = _steps.drawn_order(sl, self.decision_rows(r, sl))
+        sl, sl_at = _steps.view_rows(m, closed=done)
+        checklist = _steps.drawn_order(sl, self.decision_rows(r, sl), sl_at)      # the open steps in the order of their lines in next
         def cli(x):
             if x["status"] == "decided":
                 return (f'<li class="cl-decided"><span class="cb" aria-hidden="true">✓</span><div class="cl-b"><span class="sr">{_t("item.sr", word=_t("item.step.decided"))}</span><span class="cl-t">{self.md_line(x["text"], r["gid"])}</span>'
@@ -609,7 +609,7 @@ class ItemMixin:
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
                 f'<title>{e(rid(r))} · {e(title)}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_PANEL_BODY}<div id="layout"><main class="itempage" id="top">' + self.page_header(chips=chips) +
-                f'<h1><span class="hid">{e(rid(r))}</span> {self.mentions(e(title), r["gid"])}</h1>{goal_html}{self.sent_html(answer, who_text(mod.mover) if alive else "")}'
+                _back_to_panel(_gh.href_id(r["gid"])) + f'<h1><span class="hid">{e(rid(r))}</span> {self.mentions(e(title), r["gid"])}</h1>{goal_html}{self.sent_html(answer, who_text(mod.mover) if alive else "")}'
                 # the sidebar comes first in the source; from 768px wide the grid puts it in the right-hand column. On a phone
                 # (one column) the CSS orders it after the state line, the Ask and the answer box and before Next (the Ask first, not a screen below the fields as on GitHub's mobile page)
                 f'<div class="ilayout"><aside class="iside" aria-label="{e(_t("item.details"))}">{side}</aside><div class="imain">'

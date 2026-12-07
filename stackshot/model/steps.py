@@ -169,13 +169,16 @@ def _line_up(steps: list[dict[str, Any]], chunks: list[str]) -> dict[int, int]:
     return lined
 
 
-def drawn_order(steps: list[dict[str, Any]], extra: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+def drawn_order(steps: list[dict[str, Any]], extra: list[dict[str, Any]] | None = None, lines: list[int | None] | None = None) -> list[dict[str, Any]]:
     """The checklist in the order the item page draws it: the finished steps first, done and dropped together in the order they were marked
-    (by `at`, earliest first; a step with none counts as time 0; ties keep their stored order), then the open steps in their stored (planned) order. `extra` is rows that are not steps but are
+    (by `at`, earliest first; a step with none counts as time 0; ties keep their stored order), then the open steps in the order of their lines in next (`lines`: for each step the position of its line, as view_rows gives it, so a new step stands where its line stands in next, not after every open step; with no `lines` or a step with none, the stored order). `extra` is rows that are not steps but are
     drawn among the finished ones by their `at` (the page's rows for his decisions: they follow the steps on a tie). Drawing only: the stored steps, `next`, the tools' text and the positions
     `done=[…]` / `dropped=[…]` take are all in the order `view` gives, and stay so."""
     fin = [s for s in steps if s["status"] != OPEN] + list(extra or [])
-    return sorted(fin, key=lambda s: float(s.get("at") or 0)) + [s for s in steps if s["status"] == OPEN]
+    pos = lines if lines is not None and len(lines) == len(steps) else [None] * len(steps)
+    opened = [(i, s) for i, s in enumerate(steps) if s["status"] == OPEN]
+    opened.sort(key=lambda t: (pos[t[0]] is None, pos[t[0]] if pos[t[0]] is not None else 0))      # stable: a step with no line keeps its stored place after the ones that have one
+    return sorted(fin, key=lambda s: float(s.get("at") or 0)) + [s for _i, s in opened]
 
 
 def open_text(steps: list[dict[str, Any]]) -> str:
@@ -360,7 +363,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
       * refused (StepError) with the parameters to pass when it is the sender's own (`own(writer)`; nextlines replaces only the sender's lines, so another session's line never leaves this way)
         (`strict` False: [metadata.next] require_marks = false, the way back: it reads as dropped, with nobody and no time, as view() reads a line that left next);
       * dropped with nobody for any other line (a write that knows nothing of steps took it out).
-    The open steps take the order of next's lines, in the places the open steps held, and new ones go at the end. A step this call marks that its own `written` text lists again is refused: next holds the open steps only.
+    The open steps already on the list take the order of next's lines, in the places they held. A new step (a line no open step reads like, a dropped step written again included) goes at the end of the stored list, so it has a new number and no step's number changes for it; where it stands is its line's place in next, which is where the page draws it (`drawn_order` with the lines `view_rows` gives) and the order every reader of next reads (nextlines.write puts the writer's lines where its first old line stood and keeps other senders' lines in their places). A step this call marks that its own `written` text lists again is refused: next holds the open steps only.
     Without a next, what is open stays. `reworded` is the steps this call rewords (`old` already holds their new text): one of them that next does not list is refused with its own text, since next lists the lines as they read after the reword."""
     both = set(done) & set(dropped)
     if both:
@@ -414,7 +417,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
     for slot, j in zip(open_idx, order):
         steps[slot] = _with_of(_with_tag(_step(chunks[j]), tags.get(keys[j])), was[j])
     taken = set(used.values())
-    steps += [_step(c) for j, c in enumerate(chunks) if j not in taken]
+    steps += [_step(c) for j, c in enumerate(chunks) if j not in taken]      # a new step (a dropped one written again too) is stored last, its number new; the page draws it where its line stands in next (drawn_order)
     return steps
 
 
