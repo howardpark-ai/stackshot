@@ -121,7 +121,7 @@ progress (changed within 90 minutes) tells the stall pass and the balancer that 
 item, so the item is not handed on meanwhile; a status left in progress stops hiding the item after that, and a status
 sent again unchanged keeps its old time, so a long job changes the words or marks the step done when the subagent
 ends. A p1 item with no real progress for 30 minutes, or past a stated ETA, alarms its mover and {{OWNER}}'s front agent
-(see get); to work to a time, write `ETA HH:MM` (24-hour) on the work line.
+(see get); to work to a time, write `ETA HH:MM` (24-hour) on the work line. A pull URL on the work line is anchored as in next.
 
 ## param DONE
 Open steps you finished: positions (1-based, marked steps count) or the exact first line: done=[1] or done=["my-x:
@@ -157,7 +157,7 @@ Your lines of the checklist, one step per line, each opening with who takes it, 
 `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the
 others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next="my-x:
 test it\nmy-x: open the PR" (one string, one step per line separated by \n; a list of strings is joined with newlines and the reply says so). An item that stays open keeps one open step, a parked one the step its date leads to. Never
-reword an open step to add progress. next="none" removes your open lines; an empty next is next not passed.
+reword an open step to add progress. next="none" removes your open lines; an empty next is next not passed. A full pull URL (https://github.com/<owner>/<repo>/pull/<n>) in an open step or work line is added as an anchor scoped to this item, on its project page, unless one is listed; the reply says `anchor added: <url> (scope: this item)`, or `no anchor added for <url>: <reason>` (the write stands). `PR 83` with no URL adds nothing; the reply says to write the full URL.
 
 ## param ASK
 The one line a needs=decision item carries, all four parts in this order, each opening with its label and a colon,

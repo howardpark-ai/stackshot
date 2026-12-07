@@ -38,7 +38,7 @@ takes the server's backstop day, 14 days from today, and the reply says so; neve
 waits it is the list's backstop day, required.
 
 ## param NEXT_CREATE
-The checklist, one step per line, each opening with who takes it: next="my-x: open the PR" (or several lines with \n; next is one string, one step per line; a list of strings is joined with newlines and the reply says so).
+The checklist, one step per line, each opening with who takes it: next="my-x: open the PR" (or several lines with \n; next is one string, one step per line; a list of strings is joined with newlines and the reply says so). A full pull URL (https://github.com/<owner>/<repo>/pull/<n>) in an open step or work line is added as an anchor scoped to this item, on its project page, unless one is listed; the reply says `anchor added: <url> (scope: this item)`, or `no anchor added for <url>: <reason>` (the write stands). `PR 83` with no URL adds nothing; the reply says to write the full URL.
 Results and PRs go on the project page, never in next. A line opening with `{{OWNER}}:` that asks him to open or check something carries the link itself, never "the link above". A line opening with `{{OWNER}}:` over {{STEP_SPLIT_OVER}} characters
 with several actions is split into one line per action (a lead-in that ends with a colon before `1) … 2) …` stays one line, its items indented `- ` lines under it; not one over {{STEP_SPLIT_MAX}} characters or {{STEP_SPLIT_ACTIONS}} actions).
 
