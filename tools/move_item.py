@@ -3,6 +3,7 @@
 
     python3 tools/move_item.py --from-board A --to-board B --item 12 --item 31            # a dry run: what would move, to which number; writes nothing
     python3 tools/move_item.py --from-board A --to-board B --all-open --done-within-days 14 --apply
+    python3 tools/move_item.py --from-board A --to-board B --project projects/name                  # a whole project: its open items (the page and its sub-pages), one command, dry run by default
 
 A board is a store of its own (its config's [paths] store) behind one front-door name. A board is named by `--from-board` / `--to-board` as the path of its stackshot.toml, as the name of a
 folder of `[board_create] boards_dir` (`<boards_dir>/<name>/stackshot.toml`, `--boards-dir` to say another), or as the first board's own name (the one the config the tool runs under
@@ -27,6 +28,16 @@ What a move does, per item:
     numbers and before writing the copies finds them in the ledger and uses them again: it never makes a second issue for an item (an issue made but not yet in the target's map is put there).
     The ledger is the tool's own file; leave it where it is.
   * the counts line gives, for each board, the open items, the completed items and the stubs apart: a stub (a completed item that only points to where it went) is never counted as a completed or moved item.
+
+A project (`--project KEY`, a page key such as `projects/name`) selects every open item filed on KEY or on a sub-page of it (`KEY/...`; `KEY-x` is not one), the completed ones that closed within `--done-within-days`
+(default 14) and the stubs of the project that already went to the target (a second run says "already moved"). It combines with `--item`. The page key is kept as it is on the target; `--page KEY=NEW` files the project
+on NEW and its sub-pages on `NEW/...`. A project moves whole or not at all: when the preflight fails or an item is refused, `--apply` writes nothing and exits 1.
+
+The preflight is read-only and printed on every run, a dry run too. It checks that the target holds each page key of the selection (the project's own too), that no selected item waits on, or is superseded by, an item
+that is not selected (the message names the items to add with `--item`), and that the old board has no open item on the project (or, for a hand-picked run, on the page of the selection) that the selection missed
+(`missed:`; a warning on a hand-picked run). The run ends with one report block, the same on a dry run and an apply (a dry run's counts are what the apply would give): the open, completed and stub counts of both boards
+before and after, the table old number -> new number, the dropped anchors, the refused items, `still on the old board:` with the open items of the project the run left, and the last line `read-back: OK` or the differences
+(`read-back: not run` on a dry run).
 
 Dry run is the default. `--apply` writes, holding the item lock and the anchors lock of both boards, and then reads every copy back: the same steps, anchors and answers, the same wait, and the stub on the old
 number; it prints each item's counts before and after and the open, completed and stub counts of both boards. Exit 0 when everything asked was moved, skipped as moved already, or only a dry run; 1 when an item was
@@ -323,6 +334,7 @@ class Job:
     copy: dict[str, Any] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     mapping: dict[str, str] = field(default_factory=dict)
+    missing: list[str] = field(default_factory=list)      # the items it waits on, or that superseded it, that are not in this run (the ones to add)
 
 
 def id_regex(words: tuple[str, ...]) -> "re.Pattern[str]":
@@ -341,10 +353,50 @@ def refs_of(item: dict[str, Any]) -> list[str]:
     return out
 
 
-def select(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int | None, now: float) -> list[Job]:
+def page_of(item: dict[str, Any]) -> str:
+    return str(meta_of(item).get("project") or "")
+
+
+def on_project(item: dict[str, Any], key: str) -> bool:
+    """The item is filed on page `key` or on a sub-page of it (`key/...`); `projects/ab` is not a sub-page of `projects/a`."""
+    p = page_of(item)
+    return p == key or p.startswith(key + "/")
+
+
+def project_gids(src: Board, tgt: Board, key: str, days: int, now: float) -> list[str]:
+    """Every open item filed on `key` or a sub-page, the completed ones that closed within `days`, and the stubs of this project that went to `tgt` (a second run says "already moved" for them). Test items stay."""
+    out = []
+    for g, p in item_files(src):
+        it = read_item(p)
+        if not it or _cstore.is_test(it) or not on_project(it, key):
+            continue
+        mt = meta_of(it).get("moved_to")
+        if is_stub(it):
+            if isinstance(mt, dict) and mt.get("board") == tgt.name:
+                out.append(g)
+        elif it.get("status") in ("open", "on_hold") or (it.get("status") == "completed" and now - closed_at(it) <= days * DAY_S):
+            out.append(g)
+    return out
+
+
+def project_pages(project: str, pages: dict[str, str], jobs: list[Job]) -> dict[str, str]:
+    """`--page KEY=NEW` with `--project KEY` also files each sub-page `KEY/x` on `NEW/x` (unless `--page` named that sub-page itself)."""
+    out = dict(pages)
+    new = pages.get(project)
+    if new:
+        for j in jobs:
+            p = page_of(j.item)
+            if p.startswith(project + "/") and p not in out:
+                out[p] = new + p[len(project):]
+    return out
+
+
+def select(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int | None, now: float, project: str = "") -> list[Job]:
     days = DONE_DAYS if done_days is None else done_days
     wanted = [parse_item(src, x) for x in items]
     gids = list(dict.fromkeys(wanted))
+    if project:
+        gids += [g for g in project_gids(src, tgt, project, days, now) if g not in gids]
     if all_open:
         for g, p in item_files(src):
             it = read_item(p)
@@ -426,8 +478,10 @@ def plan(src: Board, tgt: Board, jobs: list[Job], pages: dict[str, str], now: fl
                 if isinstance(mt, dict) and mt.get("board") == tgt.name and mt.get("gid"):
                     mapping[r] = str(mt["gid"])
                     continue
-                j.kind, j.why = "refused", f"it names {r} (a wait or a replacement), which does not move in this run: move both, or end the wait first"
-                break
+                if r not in j.missing:
+                    j.missing.append(r)
+            if j.missing:
+                j.kind, j.why = "refused", f"it names {', '.join(j.missing)} (a wait or a replacement) that does not move in this run: add {' '.join('--item ' + m for m in j.missing)}, or end the wait first"
     # an item refused for its references takes with it the items of the batch that name it
     changed = True
     while changed:
@@ -690,19 +744,103 @@ def check_copy(src: Board, tgt: Board, job: Job, sa0: dict, ta: dict) -> list[st
 
 
 # ----------------------------------------------------------------------------- the run
+def leftovers(src: Board, jobs: list[Job], project: str) -> list[tuple[str, str]]:
+    """(gid, subject) of each open item still on the old board that the run does not move, filed on the project (its page or a sub-page), or, with no project, on a page of one of the selected items."""
+    keys = {page_of(j.item) for j in jobs if page_of(j.item)}
+    going = {j.gid for j in jobs if j.kind == "move"}
+    out = []
+    for g, p in item_files(src):
+        it = read_item(p)
+        if not it or _cstore.is_test(it) or is_stub(it) or it.get("status") not in ("open", "on_hold") or g in going:
+            continue
+        if on_project(it, project) if project else page_of(it) in keys:
+            out.append((g, str(it.get("subject") or "")[:70]))
+    return out
+
+
+def preflight(src: Board, tgt: Board, jobs: list[Job], pages: dict[str, str], project: str) -> tuple[list[str], int]:
+    """The checks before a move, read-only: the target holds each page key the selection is filed on (the project's own included), no selected item waits on or is superseded by one that is not selected, and
+    the old board has no open item on the project that the selection missed. → (lines to print, how many checks failed: a missed item is a warning, not a failure, unless it is also refused)."""
+    known = pages_of(tgt)
+    keys = sorted(({project} if project else set()) | {page_of(j.item) for j in jobs if j.kind != "moved" and page_of(j.item)})
+    lines, bad = ["preflight (read-only):"], 0
+    for k in keys:
+        new = pages.get(k, k)
+        held = new in known
+        bad += not held
+        lines.append(f"  page {k}{' -> ' + new if new != k else ''}: {tgt.name} holds it" if held else f"  page {k}: {tgt.name} holds no page {new!r} (--page {k}=NEW maps one)")
+    waits = [j for j in jobs if j.missing]
+    for j in waits:
+        lines.append(f"  {src.shown(j.gid)} waits on, or is superseded by, {', '.join(src.shown(m) for m in j.missing)}, not selected: add {' '.join('--item ' + m for m in j.missing)}, or end the wait first")
+    bad += len(waits)
+    if not waits:
+        lines.append("  no selected item waits on, or is superseded by, an item that is not selected")
+    left = leftovers(src, jobs, project)
+    if left:
+        lines.append(f"  missed: {len(left)} open item(s) on {src.name} filed on {project or 'the page of the selection'} are not selected: {', '.join(src.shown(g) for g, _s in left)} (add --project or --item)")
+    else:
+        lines.append(f"  missed: none, {src.name} has no open item on {project or 'the page of the selection'} outside the selection")
+    return lines, bad
+
+
+def _kind_counts(jobs: list[Job]) -> tuple[int, int]:
+    """(open, completed) of the items to move, by the status they have on the old board."""
+    todo = [j for j in jobs if j.kind == "move"]
+    return sum(j.item.get("status") != "completed" for j in todo), sum(j.item.get("status") == "completed" for j in todo)
+
+
+def report(src: Board, tgt: Board, jobs: list[Job], project: str, before: tuple[tuple[int, int, int], tuple[int, int, int]], after: tuple[tuple[int, int, int], tuple[int, int, int]],
+           state: str, readback: list[str] | None, dropped: list[tuple[Job, str, str]]) -> list[str]:
+    """The closing block, the same on a dry run and an apply (a dry run's `after` is what the apply would give): counts of both boards, old number -> new number, what was dropped or refused, what is still on
+    the old board and the read-back result. Plain text, to paste."""
+    (so, sc, ss), (to, tc, ts), (ao, ac, as_), (bo, bc, bs) = before[0], before[1], after[0], after[1]
+    todo = [j for j in jobs if j.kind == "move"]
+    out = [f"report: {src.name} -> {tgt.name}{', project ' + project if project else ''} ({state})",
+           f"counts   {src.name}: open {so} -> {ao}, completed {sc} -> {ac}, stubs {ss} -> {as_}   |   {tgt.name}: open {to} -> {bo}, completed {tc} -> {bc}, stubs {ts} -> {bs}",
+           "old -> new:"]
+    rows = [f"  {src.shown(j.gid)} -> {tgt.shown(j.new_gid) if j.new_gid else 'a new issue number on ' + tgt.name}" for j in todo]
+    for j in jobs:
+        mt = meta_of(j.item).get("moved_to")
+        if j.kind == "moved" and isinstance(mt, dict):
+            rows.append(f"  {src.shown(j.gid)} -> {mt.get('board')}#{mt.get('id')} (moved in an earlier run)")
+    out += rows or ["  none"]
+    lost = dropped
+    if lost:
+        out.append(f"dropped anchors: {len(lost)} (an anchor with no readable url is not copied, and the old anchors file is written without it)")
+        out += [f"  {src.shown(j.gid)}: {pg} {tx}" for j, pg, tx in lost]
+    else:
+        out.append("dropped: nothing")
+    refused = [j for j in jobs if j.kind == "refused"]
+    out.append(f"refused: {len(refused)}" if refused else "refused: none")
+    out += [f"  {src.shown(j.gid)}: {j.why}" for j in refused]
+    left = leftovers(src, jobs, project)
+    out.append("still on the old board:" if left else f"still on the old board: nothing filed on {project or 'the page of the selection'}")
+    out += [f"  {src.shown(g)} {s!r}" for g, s in left]
+    if readback is None:
+        out.append("read-back: not run (" + ("a dry run writes nothing" if state == "dry run" else "nothing was written") + ")")
+    elif readback:
+        out.append("read-back: DIFFERENCES")
+        out += [f"  {x}" for x in readback]
+    else:
+        out.append(f"read-back: OK ({len(todo)} item(s): the same steps, anchors, answers and wait, and the stub on each old number)" if todo else "read-back: OK (nothing to read back)")
+    return out
+
+
 def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int | None, pages: dict[str, str], apply: bool, create_issues: bool = False, gh: Any = None,
-        out=print, now: float | None = None, stats: dict[str, int] | None = None) -> int:
-    """`stats`, when given, is filled as the run goes (the run ledger reads it, also after a crash): items (stubbed), files (item files written), refused, failed (copies that did not read back)."""
+        out=print, now: float | None = None, stats: dict[str, int] | None = None, project: str = "") -> int:
+    """`stats`, when given, is filled as the run goes (the run ledger reads it, also after a crash): items (stubbed), files (item files written), refused, failed (copies that did not read back).
+    `project`, a page key, selects every open item filed on it or a sub-page too; a project moves whole or not at all: when the preflight fails or an item is refused, an apply writes nothing."""
     stats = stats if stats is not None else {}
     stats.update(items=0, files=0, refused=0, failed=0)
     now = time.time() if now is None else now
     if src.store.resolve() == tgt.store.resolve():
         raise MoveError("the two boards are one store")
-    if not items and not all_open:
-        raise MoveError("name the items: --item N (repeatable) or --all-open")
+    if not items and not all_open and not project:
+        raise MoveError("name the items: --item N (repeatable), --project KEY or --all-open")
     if apply and tgt.issue_ids and not create_issues:
         raise MoveError(f"{tgt.name} numbers its items by GitHub issue: a move makes one issue per item in its issues repo, which --create-issues allows")
-    jobs = select(src, tgt, items, all_open, done_days, now)
+    jobs = select(src, tgt, items, all_open, done_days, now, project)
+    pages = project_pages(project, pages, jobs) if project else pages
     mapping = plan(src, tgt, jobs, pages, now)
     todo = [j for j in jobs if j.kind == "move"]
     for j in todo:
@@ -712,28 +850,37 @@ def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int
         provisional(tgt, jobs)
         for j in todo:
             mapping[j.gid] = j.new_gid or "?"
-    so, sc, ss = counts_of(src)
-    to, tc, ts = counts_of(tgt)
-    out(f"{'APPLY' if apply else 'DRY RUN'}: {src.name} -> {tgt.name}: {len(todo)} to move, {sum(j.kind == 'moved' for j in jobs)} moved already, {sum(j.kind == 'refused' for j in jobs)} refused")
-    bad = 0
-    if apply and todo:
+    before = (counts_of(src), counts_of(tgt))
+    out(f"{'APPLY' if apply else 'DRY RUN'}: {src.name} -> {tgt.name}{' (project ' + project + ')' if project else ''}: {len(todo)} to move, {sum(j.kind == 'moved' for j in jobs)} moved already, {sum(j.kind == 'refused' for j in jobs)} refused")
+    pre, pre_bad = preflight(src, tgt, jobs, pages, project)
+    for ln in pre:
+        out(ln)
+    refused_n = sum(j.kind == "refused" for j in jobs)
+    blocked = bool(project) and apply and bool(pre_bad or refused_n)
+    bad, readback = 0, None
+    if apply and todo and not blocked:
         with locked([src, tgt]):
-            bad += _apply(src, tgt, jobs, mapping, pages, create_issues, gh, now, out, stats)
+            b, readback = _apply(src, tgt, jobs, mapping, pages, create_issues, gh, now, out, stats)
+        bad += b
     else:
-        sa, ta = anchors_of(src), anchors_of(tgt)
+        sa = anchors_of(src)
         for j in jobs:
             _say(src, tgt, j, sa, out, dry=True, mapping=mapping)
-    stats["refused"] = sum(j.kind == "refused" for j in jobs)
-    bad += stats["refused"]
-    ao, ac, as_ = counts_of(src)
-    bo, bc, bs = counts_of(tgt)
-    out(f"counts   {src.name}: open {so} -> {ao}, completed {sc} -> {ac}, stubs {ss} -> {as_}   |   {tgt.name}: open {to} -> {bo}, completed {tc} -> {bc}, stubs {ts} -> {bs}")
-    lost = [(j, pg, tx) for j in todo for pg, tx in j.dropped]
-    if lost:
-        out(f"dropped anchors: {len(lost)} (an anchor with no readable url is not copied, and the old anchors file is written without it)")
-        for j, pg, tx in lost:
-            out(f"  {src.shown(j.gid)}: {pg} {tx}")
-    if not apply:
+    stats["refused"] = refused_n
+    bad += refused_n + (pre_bad if project else 0)
+    if apply and not blocked:
+        after = (counts_of(src), counts_of(tgt))
+    else:                                                   # what the apply would give
+        (so, sc, ss), (to, tc, ts) = before
+        mo, mc = _kind_counts(jobs)
+        resumed = sum(j.resumed for j in todo if j.item.get("status") != "completed"), sum(j.resumed for j in todo if j.item.get("status") == "completed")
+        after = ((so - mo, sc - mc, ss + mo + mc), (to + mo - resumed[0], tc + mc - resumed[1], ts)) if not blocked else before
+    state = "applied" if apply and not blocked else "apply blocked: nothing was written" if blocked else "dry run"
+    for ln in report(src, tgt, jobs, project, before, after, state, readback if not blocked else None, [(j, pg, tx) for j in todo for pg, tx in j.dropped]):
+        out(ln)
+    if blocked:
+        out(f"apply blocked by the preflight ({pre_bad} failed check(s), {refused_n} refused item(s)): a project moves whole or not at all; fix them and run again")
+    elif not apply:
         out("dry run: nothing was written; --apply moves them")
     return 1 if bad else 0
 
@@ -750,8 +897,9 @@ def _say(src: Board, tgt: Board, j: Job, sa: dict, out, dry: bool, mapping: dict
     out(f"{head}: would become {new}{' (its copy is already there: only the stub is left)' if j.resumed else ' (a number an earlier run took is used again)' if j.reused else ''} | steps {t['steps']}, anchors {t['anchors']}, answers {t['answers']}, wait {wait}, page {m.get('project')}")
 
 
-def _apply(src: Board, tgt: Board, jobs: list[Job], mapping: dict[str, str], pages: dict[str, str], create_issues: bool, gh: Any, now: float, out, stats: dict[str, int]) -> int:
-    bad = 0
+def _apply(src: Board, tgt: Board, jobs: list[Job], mapping: dict[str, str], pages: dict[str, str], create_issues: bool, gh: Any, now: float, out, stats: dict[str, int]) -> tuple[int, list[str]]:
+    """Write every move, then read each copy back. → (how many copies failed the read-back, the differences found, one line each)."""
+    bad, diffs = 0, []
     todo = [j for j in jobs if j.kind == "move"]
     for j in todo:                                         # every number first, so a reference between the items of the run names the new one; each is written to the ledger as it is taken
         if not j.new_gid:
@@ -789,8 +937,9 @@ def _apply(src: Board, tgt: Board, jobs: list[Job], mapping: dict[str, str], pag
         out(f"  {src.shown(j.gid)} -> {tgt.shown(j.new_gid)}: {'ok' if not problems else 'FAILED: ' + '; '.join(problems)}")
         out(f"      steps {before['steps']} -> {after['steps']}; anchors {before['anchors']} -> {after['anchors']}; answers {before['answers']} -> {after['answers']}; said {before['said']} -> {after['said']}")
         bad += bool(problems)
+        diffs += [f"{src.shown(j.gid)} -> {tgt.shown(j.new_gid)}: {x}" for x in problems]
         stats["failed"] += bool(problems)
-    return bad
+    return bad, diffs
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -798,6 +947,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--from-board", required=True, help="the board the items leave: its config's path, a folder of the boards folder, or the first board's name")
     ap.add_argument("--to-board", required=True, help="the board they go to")
     ap.add_argument("--item", action="append", default=[], metavar="N", help="an item to move (repeatable): a plain number, a number with a leading hash sign, the board name and a number joined by a hash sign, or the store's letter and number")
+    ap.add_argument("--project", default=None, metavar="KEY", help="a project: every open item filed on page key KEY or a sub-page of it, and the completed ones within --done-within-days (default %d); combinable with --item. "
+                    "The page key is kept on the target (--page KEY=NEW files it elsewhere); a project moves whole or not at all" % DONE_DAYS)
     ap.add_argument("--all-open", action="store_true", help="every open item of the old board")
     ap.add_argument("--done-within-days", type=int, default=None, metavar="N", help=f"also the completed items that closed within N days (default {DONE_DAYS} for an item named with --item; with --all-open they are added only when this is given)")
     ap.add_argument("--page", action="append", default=[], metavar="OLD=NEW", help="file the items of page key OLD on page NEW of the target (repeatable)")
@@ -816,9 +967,12 @@ def main(argv: list[str] | None = None) -> int:
             if not sep or not old.strip() or not new.strip():
                 raise MoveError(f"--page takes OLD=NEW, got {p!r}")
             pages[old.strip()] = new.strip()
+        project = (a.project or "").strip().strip("/")
+        if a.project is not None and not project:
+            raise MoveError("--project takes a page key such as projects/name")
         src, tgt = resolve_board(a.from_board, a.boards_dir), resolve_board(a.to_board, a.boards_dir)
         ledger.boards(src, tgt)
-        rc = run(src, tgt, a.item, a.all_open, a.done_within_days, pages, a.apply, a.create_issues, stats=stats)
+        rc = run(src, tgt, a.item, a.all_open, a.done_within_days, pages, a.apply, a.create_issues, stats=stats, project=project)
         ledger.end(("done" if not (stats.get("refused") or stats.get("failed")) else "failed" if stats.get("failed") else "refused") if rc in (0, 1) else "failed", rc)
         return rc
     except MoveError as e:
