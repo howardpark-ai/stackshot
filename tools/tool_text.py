@@ -103,7 +103,7 @@ _ITEM_LINES = [   # the item as get shows it, which create, update and complete 
     ("stackshot/web/tools/get.py", "_fmt"), ("stackshot/web/tools/get.py", "stall_lines"), ("stackshot/web/tools/notes.py", "_mover_lines"), ("stackshot/web/tools/notes.py", "_model_lines"), ("stackshot/service/handoff.py", "handoff_lines"),
     ("stackshot/service/mover_steps.py", "_state_check_notes"), ("stackshot/web/tools/get.py", "_next_names_lines"), ("stackshot/service/checks.py", "check_words"), ("stackshot/web/answers.py", "_answer_words"), ("stackshot/web/page_debts.py", "_nag"),
     ("stackshot/model/states.py", "words"), ("stackshot/model/states.py", "carry_of"), ("stackshot/model/model.py", "words"), ("stackshot/waits/handoff.py", "words"), ("stackshot/waits/watchers.py", "woke_line"),
-    ("stackshot/waits/watchers.py", "chases_line"), ("stackshot/model/work.py", "words"),
+    ("stackshot/waits/watchers.py", "chases_line"), ("stackshot/waits/watchers.py", "matches_line"), ("stackshot/model/work.py", "words"),
 ]
 _WRITE_NOTES = [   # the notes a create or an update reply ends with
     ("stackshot/web/tools/notes.py", "_form_notes"), ("stackshot/service/owner_words.py", "_said_note"), ("stackshot/model/decision_gates.py", "_options_note"), ("stackshot/web/tools/notes.py", "_owner_param"),

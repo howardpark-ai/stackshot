@@ -477,6 +477,60 @@ def watch_anchor_notice(project: str, url: str, n: dict[str, Any], at: float, ho
     return fired
 
 
+def watched_anchors(it: dict[str, Any]) -> list[str]:
+    """The anchors a watched wait of this open item stands on: an anchor wait's wait_anchor, or the anchors of the anchor lines of a wait on a list that have not arrived; [] for anything else."""
+    wm = it.get("metadata") or {}
+    if not _watch.watches(it):
+        return []
+    k = _watch.stored_kind(wm)
+    if k == "anchor":
+        return [str(wm["wait_anchor"])]
+    if k == _wl.LIST:
+        ls = _wl.lines(wm)
+        return [ls[i]["anchor"] for i in _wl.lines_by_kind(wm, "anchor")]
+    return []
+
+
+def anchor_matches(it: dict[str, Any], store: Any = None) -> tuple[int, float, float] | None:
+    """How an open item's anchor wait is going: (n, last, floor), the notices the anchor receiver logged for the wait's anchor since `watch_floor` (n; the newest one's time as `last`, 0.0 when none), or None
+    when the item is not open or does not wait on an anchor. Computed from the routing log on each call, nothing stored. It counts the log's lines, so a burst of events is one line; a read looks back 30 days at
+    most (`routing.KEEP_DAYS`), so a floor older than that shows what the log still holds; and the floor is the wait's own stamp, which a wait stamped on first sight has from then, not from when it began. The
+    lines are those the pass reads for the wait: the pages that hold the anchor and the item's own, `kind == "anchor"` on the same anchor, none that is only logged (no recipient and not the fleet's own routine line)."""
+    if it.get("status") != "open":
+        return None
+    meta = it.get("metadata") or {}
+    urls = watched_anchors(it)
+    if not urls and _watch.stored_kind(meta) not in ("", "anchor"):      # a time, item, relay, event or list wait has no anchor to count
+        return None
+    gid = str(it.get("gid") or it.get("id") or "")
+    try:
+        store = _anc.load() if store is None else store
+    except Exception:  # noqa: BLE001
+        store = {}
+    if not urls and gid:      # an anchor wait the watchers do not own (no stored anchor): the anchors scoped to the item are what it waits on (the minute pass releases it by them)
+        urls = _ascope.scoped_map(store).get(gid, [])
+    if not urls:
+        return None
+    proj = str(meta.get("project") or "")
+    floor = watch_floor(it)
+    keys = {anchor_key(u) for u in urls}
+    pages = dict.fromkeys([proj, *(p for u in urls for p in _ascope.holders(store, u, same_anchor))])
+    seen: set[str] = set()
+    last = 0.0
+    for page in pages:
+        if not page:
+            continue
+        for n in _routing.read(page, since=floor):
+            ts = float(n.get("ts") or 0)
+            if n.get("kind") != "anchor" or ts <= floor or anchor_key(str(n.get("anchor") or "")) not in keys:
+                continue
+            if not n.get("to") and not auto_line(n):      # a line that was only logged: nobody was told, so the wait does not count it
+                continue
+            seen.add(str(n.get("id") or f"{page}:{ts}"))
+            last = max(last, ts)
+    return len(seen), last, floor
+
+
 def watch_floor(it: dict[str, Any]) -> float:
     """The oldest notice an anchor wait may count: after the item's last move and after its wait was set (`watch.set_at`; a wait stored before the stamp existed reads its last write)."""
     w = (it.get("metadata") or {}).get("watch")

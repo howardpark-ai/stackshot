@@ -153,7 +153,7 @@ check("a hand-off to a session that has not taken it shows the warning; one take
 check("waiting on a time: the state line says Waiting; the wait block has what (his reason), watched by the scheduler, until",
       istate(p3) == "Waiting · since 3h ago" and re.search(r"Waits on\s+the vendor's holiday\s+Watched by\s+the scheduler\s+Until\s+Thu Jan 1st 2099\s+Picks it up\s+home-other", wt(p3)) is not None, (istate(p3), wt(p3)))
 check("waiting on an item: its close, watched by the server", istate(p4).startswith("Waiting · since") and re.search(r"Waits on\s+a2\s+\(open\)\s+Watched by\s+the server\s+Picks it up\s+home-other", wt(p4)) is not None and "no end date set" not in wt(p4), (istate(p4), wt(p4)))
-check("waiting on an anchor: the event, watched by the anchor module, the backstop", istate(p5).startswith("Waiting · since") and re.search(r"the review lands\s+Watched by\s+the anchor module\s+Backstop\s+Sun Feb 1st 2099\s+Picks it up\s+home-other", wt(p5)) is not None, (istate(p5), wt(p5)))
+check("waiting on an anchor: the event, watched by the anchor module, the backstop", istate(p5).startswith("Waiting · since") and re.search(r"(?s)the review lands\s+Watched by\s+the anchor module\s+Notices seen\s+none since .*?Backstop\s+Sun Feb 1st 2099\s+Picks it up\s+home-other", wt(p5)) is not None, (istate(p5), wt(p5)))
 check("waiting on news only he relays: the party's event, ask by", istate(p6).startswith("Waiting · since") and re.search(r"Acme's the contract\s+\(news only Oliver relays\)\s+Watched by\s+the scheduler\s+Ask by\s+Sun Mar 1st 2099\s+Picks it up\s+home-other", wt(p6)) is not None, (istate(p6), wt(p6)))
 check("dead: Done <age>, and the close's reason under the state line", re.fullmatch(r"Done · \d+d ago", istate(p7)) is not None and '<p class="ireason">shipped as asked</p>' in p7, istate(p7))
 # the project is not on the line under the title: it stays on the sidebar's Project row. The page is one document in both layouts (the stylesheet moves the side panel beside the item from 768px and stacks it on a phone), so one read of the markup covers both
@@ -210,6 +210,14 @@ check("the wait block of an anchor wait: the anchor linked, the event, who watch
 check("a relay wait: the party's event, ask by, none chased yet", "Acme" in wt6 and "Ask by" in wt6 and "none yet" in wt6, wt6)
 check("a time wait: his reason and no chases row; an alive or closed item has no wait block", "the vendor's holiday" in wt3 and "Chases" not in wt3 and all('class="iwait"' not in p for p in (p1, p2, p7)))
 check("an item wait names the item and whether it is open", 'href="/items/a2"' in p4 and "(open)" in p4)
+# the match row: the notices logged for the anchor since the wait's stamp, only on an anchor wait
+from stackshot.router import routing as _routing
+check("the match row of an anchor wait with no notice says none since the floor, and its ? explains the limits", "<dt>Notices seen</dt>" in p5 and "none since " in wt5 and "30 days" in wt5 and "burst of events is one notice" in wt5, wt5)
+for _t_, _txt_ in ((now - 90 * 60, "a review comment"), (now - 30 * 60, "the review landed")): _routing.record("projects/alpha", kind="anchor", to=OTHER, label="github anchor", who="someone", text=_txt_, anchor="github:o/r#9", pilot=True, ts=_t_)
+_routing.record("projects/alpha", kind="anchor", to=OTHER, label="github anchor", who="someone", text="another PR", anchor="github:o/r#10", pilot=True, ts=now - 20 * 60)
+wt5b = wt(page("a5"))
+check("…with two notices for the anchor it says 2 since the floor and the last one's time, and a line of another anchor is not counted", re.search(r"Notices seen\s+2 since .*?, last ", wt5b) is not None and "none since" not in wt5b, wt5b)
+check("…a time wait, an item wait and a relay wait have no match row", all("Notices seen" not in wt(page(f"a{i}")) for i in (3, 4, 6)))
 
 # ---- 6. the sidebar
 sd1 = side(p1)

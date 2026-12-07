@@ -10,7 +10,7 @@ from stackshot.web.ui.render_chrome import _FAB_PAIR, _PANEL_BODY, _abox, _send_
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, under
 from stackshot.core import config as _cfg, legacy_owner as _lo, members as _members
-from stackshot.service import foryou as _fy, memo_files as _memo_files
+from stackshot.service import foryou as _fy, memo_files as _memo_files, watching as _watching
 from stackshot.github import ghsync as _gh
 from stackshot.waits import handoff as _hand, handover as _hov, quiet as _quiet, stall as _stall, watchers as _wat, waiting as _wt
 from stackshot.audit import hourly_log as _hlog
@@ -626,6 +626,16 @@ class ItemMixin:
             if "T" in t: return self.when(datetime.datetime.fromisoformat(t[:16]).replace(tzinfo=self.now.tzinfo))
             return self.when(datetime.date.fromisoformat(t[:10]))
         except ValueError: return str(v or "")
+    def matches_rows(self, r, w) -> list:
+        """The row of an open anchor wait that says how the watch is going: the notices logged for its anchor since the wait's own stamp (service/watching.anchor_matches), "none since <day>" when there are none; [] for any other wait."""
+        if w.kind != "anchor" or r.get("status") != "open": return []
+        try: got = _watching.anchor_matches(r, getattr(self, "anchors", None))
+        except Exception: return []      # the page never fails over a count
+        if got is None: return []
+        n, last, floor = got
+        since = esc(self.when(floor))
+        text = _t("wait.matches_n", n=n, since=since, last=esc(self.when(last))) if n else _t("wait.matches_none", since=since)
+        return [(_t("wait.matches"), text + " " + _xp.explain("wait-matches", _t("wait.matches_help"), _t("wait.matches")))]
     def wait_html(self, r, mod, wtext, end, post, who_html) -> str:
         """The wait line and the chases of a waiting item: what it waits on in full (an anchor's link and event, the items it waits after and whether each is
         open, the party a relay waits on, a time's basis or his words), who watches, until when, who takes it after, and every chase logged on it."""
@@ -644,7 +654,7 @@ class ItemMixin:
         elif w.kind == "relay": what = self.mentions(e(_wat.subject_of(m)), r["gid"]) + f' <span class="dim">{_t("wait.relay_note", who=e(_model.wait_owner(mod)))}</span>'
         else:
             what = e(wtext) if wtext and wtext != _t("wait.a_date") else _t("wait.a_date")
-        rows += [(_t("wait.waits_on"), what), (_t("wait.watched_by"), e(_ip.watched_by(w.kind)))] + ([(e(end[0]), e(end[1]) + (f' <span class="dim">({e(_t("wait.end_by_server"))})</span>' if by_server else ""))] if end else []) + [(_t("wait.picks_up"), f'<b>{who_html(post)}</b>')] + ([(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else [])
+        rows += [(_t("wait.waits_on"), what), (_t("wait.watched_by"), e(_ip.watched_by(w.kind)))] + self.matches_rows(r, w) + ([(e(end[0]), e(end[1]) + (f' <span class="dim">({e(_t("wait.end_by_server"))})</span>' if by_server else ""))] if end else []) + [(_t("wait.picks_up"), f'<b>{who_html(post)}</b>')] + ([(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else [])
         wwords = _wt.words_of(m)
         if wwords.get("quote"):
             rows.append((_t(self.words_key()), f'{e(wwords["quote"])}' + (f' <span class="dim">({e(wwords["source"])})</span>' if wwords.get("source") else "")))
