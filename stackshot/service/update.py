@@ -243,8 +243,13 @@ def update_unlocked(
         fc.add("Refused: clear_ask drops the ask; it does not go with a new ask")
     clear_ask = clear_ask or ask.strip().lower() in h.ask_none       # ask="none" or clear_ask=true clears it, like due and wake
     own_links = not (_writes.question() or _writes.cold_ask())       # a script's question and the cold call's ask link what they link: a script cannot make a decision page; both are flags the server sets around its own write, never a label a caller passes (the sender is free text)
-    ask = "" if clear_ask else (fc.call(h.gate_ask, ask, links=own_links, default="") if ask else "")
-    opts = fc.call(h.gate_options, options, links=own_links)           # None: not passed; []: clear
+    ask_bad, ask_sent, n_ask = False, ask, fc.count
+    ask = "" if clear_ask else (fc.call_text(h.gate_ask, ask, links=own_links, default="") if ask else "")
+    if ask_sent and not ask and not clear_ask and fc.count > n_ask:
+        ask_bad = True      # an ask that is not in the form is stored by nothing here (the call is refused), but the checks of the decision that read its words (alternatives, a design or a mockup named) read it as sent: `read_meta` below
+    n_opts = fc.count
+    opts = fc.call_text(h.gate_options, options, links=own_links)           # None: not passed; []: clear
+    opts_bad = fc.count > n_opts      # the options are refused and not stored here: the checks that read them (alternatives, an open question, the Recommend part) are named as not made, never kept as the same mistake again
     if clear_options:                                 # the flag, like clear_wake: the same as options=[] / "none"
         if opts:
             fc.add("Refused: clear_options drops the options; it does not go with a new list")
@@ -1101,20 +1106,30 @@ def update_unlocked(
             fc.call(_gates.gate_step_gap, meta, steps_new, steps_old)         # a step that delivers a pull request, followed by another session's step, needs its proof
     elif step_proof is not None:
         fc.add(f"Refused: {_gh.shown(gid)} is closed and its checklist is the record of what was done; reopen it (status=open with a next) before giving a step a proof")
-    asked = lifted + ("" if item.get("status") == "completed" else h.ask_owed(meta)) + ask_note   # a needs=decision item left without an ask (a completion never needs one); then what the server did with a question written alone
-    if item.get("status") != "completed" and not closing and (ask or meta.get("ask") != ask_was):   # only a call that writes or changes the ask
-        fc.call_family(*_faults.DECISION, _dg._gate_one_decision, meta, item.get("description") or "", bool(lifted) and not ask)
-    if item.get("status") != "completed" and (ask or (description and not reformat) or needs_set or opts is not None):   # only a call that writes what it reads
-        fc.call_family(*_faults.DECISION, _dg._gate_alternatives, meta, item.get("description") or "")
-    if item.get("status") != "completed" and not closing and (ask or meta.get("ask") != ask_was or opts is not None
+    asked = lifted + ("" if item.get("status") == "completed" or ask_bad else h.ask_owed(meta)) + ask_note   # a needs=decision item left without an ask (a completion never needs one; an ask that was sent but is not in the form is that fault already); then what the server did with a question written alone
+    read_meta = {**meta, "ask": ask_sent.strip()} if ask_bad else meta      # what the checks that read the ask's words see: the ask as sent when it is not in the form (it is stored by no write: the call is refused), else the item as it would be stored
+    asking = bool(ask) or ask_bad
+    if item.get("status") != "completed" and not closing and (asking or meta.get("ask") != ask_was):   # only a call that writes or changes the ask
+        if ask_bad:       # the checks that read the ask's parts (one decision, an open question, the Recommend part, his own action) cannot be judged on an ask that is not in the form: the alternatives, the design link and the mockup read its words and still run
+            fc.skip("the checks of the ask's parts (one decision, an open question, the Recommend part, his own action)", "they read the parts of the ask, which is not in the form (above)")
+        else:
+            fc.call_family(*_faults.DECISION, _dg._gate_one_decision, meta, item.get("description") or "", bool(lifted) and not ask)
+    if item.get("status") != "completed" and (asking or (description and not reformat) or needs_set or opts is not None):   # only a call that writes what it reads
+        if opts_bad:      # the checks that read the options cannot be judged: the list they would read is refused above (the ones that read the ask and the text still run)
+            fc.skip("the checks that the decision's wording fits its options (alternatives named, an open question, the Recommend part)", "they read the options, which are refused above")
+        else:
+            fc.call_family(*_faults.DECISION, _dg._gate_alternatives, read_meta, item.get("description") or "")
+    if item.get("status") != "completed" and not closing and (asking or meta.get("ask") != ask_was or opts is not None
                                                                or (needs_set and "decision" not in [str(x).lower() for x in was_needs])):   # a write that sets the ask or the options, or puts the item on his call: an open question needs options
-        fc.call_family(*_faults.DECISION, _dg._gate_open_question, meta)
-        fc.call_family(*_faults.DECISION, _dg._gate_recommend_stance, meta)       # the same writes: no options and a Recommend that is no yes or no
-        fc.call(_dg._gate_design_link, meta)                                     # the same writes: a design, plan or proposal asked about is linked in the ask (its own fault)
-    if item.get("status") != "completed" and not closing and (ask or (description and not reformat) or next_touch or needs_set or opts is not None):   # a write that sets the ask or the text it is read against
-        fc.call_family(*_faults.DECISION, _dg._gate_mockup, meta, item.get("description") or "")
+        if not opts_bad and not ask_bad:
+            fc.call_family(*_faults.DECISION, _dg._gate_open_question, meta)
+            fc.call_family(*_faults.DECISION, _dg._gate_recommend_stance, meta)       # the same writes: no options and a Recommend that is no yes or no
+        fc.call(_dg._gate_design_link, read_meta)                                # the same writes: a design, plan or proposal asked about is linked in the ask (its own fault)
+    if item.get("status") != "completed" and not closing and (asking or (description and not reformat) or next_touch or needs_set or opts is not None):   # a write that sets the ask or the text it is read against
+        fc.call(_dg._gate_mockup, read_meta, item.get("description") or "")      # a mockup named or linked in the text rides on the ask too (its own fault, like the design link: no other fix of the wording changes it, so it is not held back by theirs)
     if item.get("status") != "completed" and not closing and (ask or needs_set or opts is not None or next_touch):   # his own action asked as a decision: only a call that writes what it reads
-        fc.call_family(*_faults.DECISION, _dg._gate_own_action, meta, next_only=not (ask or needs_set or opts is not None))
+        if not ask_bad:
+            fc.call_family(*_faults.DECISION, _dg._gate_own_action, meta, next_only=not (ask or needs_set or opts is not None))
     if item.get("status") != "completed" and (ask or opts):
         asked += _dg._options_note(meta) + _dg._actor_note(meta, options=bool(opts), ask=bool(ask))
     hold_note = ""

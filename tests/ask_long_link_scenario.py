@@ -369,13 +369,13 @@ def cold_option():
 refused_nw("3b …with the flag on too: a link in an option is refused, with no word of a long page", 12, cold_option, "clickable card")
 
 # the REAL tool entry point (stackshot_update, what an MCP caller reaches): a sender label is free text and exempts nothing. The same write the cold call makes, with its label, is refused
-item(15, needs=["decision"], ask=ASK, mover="Oliver", then="team-back")
+item(15, needs=["decision"], ask=ASK, mover="Oliver", then="team-back", next="Oliver: answer the ask on the item")      # the step the calls below send as it stands: the one fault of each is the listed link (a reworded step would be a second fault, listed with it)
 refused_nw("3b the update tool with sender cold-call and an ask that links a listed page is refused", 15, lambda: _wt_update.stackshot_update("a15", sender=_ho.COLD, **COLD_KW), refusal(LONG))
 refused_nw("3b …the same with the label in another case or with spaces", 15, lambda: _wt_update.stackshot_update("a15", sender="  Cold-Call ", **COLD_KW), refusal(LONG))
 refused_nw("3b …the ask as the first line of next, through the tool", 15, lambda: _wt_update.stackshot_update("a15", sender=_ho.COLD, next=ask_with(LONG) + "\nOliver: answer the ask"), refusal(LONG))
 refused_nw("3b …a script label does not exempt it either", 15, lambda: _wt_update.stackshot_update("a15", sender="a script on testbox", **COLD_KW), refusal(LONG))
 refused_nw("3b …nor a session's name", 15, lambda: _wt_update.stackshot_update("a15", sender="team-back", **COLD_KW), refusal(LONG))
-refused_nw("3b …nor any other label the tool takes (owner, mover, then, agent) beside a session sender", 15, lambda: _wt_update.stackshot_update("a15", sender="team-back", owner=_ho.COLD, mover=_ho.COLD, then=_ho.COLD, **COLD_KW), refusal(LONG))
+refused_nw("3b …nor any other label the tool takes (owner, mover, then, agent) beside a session sender", 15, lambda: _wt_update.stackshot_update("a15", sender="team-back", owner=_ho.COLD, mover=_ho.COLD, then=_ho.COLD, **COLD_KW), refusal(LONG)[len("Refused: "):])   # the labels are faults of their own now: the long link is one of the listed faults, its text as it is
 _, err = attempt(lambda: _wt_update.stackshot_update("a15", sender=_ho.COLD, ask=ask_with(SHORT)))
 check("3b …while the tool takes a short decision page from any sender, as before", rd(15)["metadata"]["ask"] == ask_with(SHORT), err or rd(15)["metadata"])
 check("3b the flag is off after all of these, in this thread", _writes.cold_ask() is False and _writes.question() is False)
