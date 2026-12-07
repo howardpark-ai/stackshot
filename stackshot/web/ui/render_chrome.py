@@ -1,6 +1,7 @@
 """The panel, header and chrome helpers of ui/render.py: the title bar buttons, the folds and section heads, the site title, the side panel frame, its order and open state, the language switch and the
 answer-box pieces every page shares. render.py imports every name below back, so `render.apply_lang` and the rest keep working. This module imports render_text and render_state, never render.py."""
 import json, re
+from urllib.parse import quote
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import explain as _xp   # the "?" control that holds a page's explainer text (explain.py)
 from stackshot.web.ui import colortool as _ct   # the shared color tool's settings and script blocks (ui/colortool.py, shared/colortool.js)
@@ -81,6 +82,12 @@ def _landing() -> str:
     """Where the logo goes: `/`, the page of every board the person is on, on a server that offers one (routes/my_boards.py enabled); else this board's own home."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     return "/" if _mb.enabled() else under("/")
+def _back_to_panel(key: str) -> str:
+    """The button that goes from an item's own page to the same item open in the home page's side panel: `/?item=<board>/<key>` in the `/` shell (routes/my_boards_links.py item_at), `<board's home>?item=<key>` on a
+    server that offers no shell (the board's own home draws the panel there too, and the panel's Full screen is what leads here)."""
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    href = _mb.item_at(key) if _mb.enabled() else under("/") + "?item=" + quote(key, safe="")
+    return f'<div class="bback"><a class="b" href="{esc(href)}">{esc(_t("brief.back"))}</a></div>'
 def _view(path: str) -> str:
     """The address of a view the side panel, the count cards and a project's name link to (`/audits`, `/runners`, `/projects`, `/<page key>`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
