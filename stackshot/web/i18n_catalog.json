@@ -362,6 +362,7 @@
   "home.conn.down": "Can't reach stackshot — showing the board as of {as_of}. Retrying…",
   "home.conn.new": "The board changed while you were working. {btn} to see it.",
   "home.conn.reload": "Reload",
+  "home.conn.pill": "New",
   "home.conn.out": "Signed out — {link}",
   "home.conn.signin": "sign in again",
   "home.search.hint": "Search items, history, projects, sessions",

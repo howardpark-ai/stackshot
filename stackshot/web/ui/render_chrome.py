@@ -35,9 +35,10 @@ _THEME_BTN = ('<button type="button" class="b ico theme" id="theme" aria-label="
 # so the pair is always a stack and neither moves. A full reload; the browser keeps the scroll position, every fold of every page is in localStorage and
 # the panel pins again on load. One delegated listener (_RELOAD_JS) serves the button wherever the page puts it, so the board's in-place
 # swap needs no re-bind; the pair sits outside every swapped block. The target of Back to top is the page's id="top" element (the board's
-# main, the item page's and the project page's main). _FAB_PAIR is the one copy of the markup, _TOTOP_JS of its click handler.
+# main, the item page's and the project page's main). When the board is newer, the page script (draw() of _LIVE_JS and of the landing script) puts the class `new` on the button:
+# it grows to the left into an accent pill (a dot and the home.conn.pill label, apply_lang puts the person's language in) and its aria-label becomes the whole notice. _FAB_PAIR is the one copy of the markup, _TOTOP_JS of its click handler.
 _RELOAD_FAB = ('<button type="button" class="fab" id="reload" aria-label="Reload" title="Reload page">'
-               '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg></button>')
+               '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg><span class="fab-d"></span><span class="fab-l">New</span></button>')
 _TOTOP_LINK = ('<a href="#top" id="totop" aria-label="Back to top" title="Back to top"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" '
                'stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"/></svg></a>')
 _FAB_PAIR = _RELOAD_FAB + "\n" + _TOTOP_LINK
@@ -234,6 +235,7 @@ def apply_lang(page: str, lang: str) -> str:
     page = page.replace('<meta charset="utf-8">', f'<meta charset="utf-8"><script id="ssi">window.SSI={blob};</script>', 1)
     for frag, aria, tip in _CHROME:
         if frag in page: page = page.replace(frag, f'aria-label="{esc(_t(aria, lang))}" title="{esc(_t(tip, lang))}"')
+    page = page.replace('<span class="fab-l">New</span>', f'<span class="fab-l">{esc(_t("home.conn.pill", lang))}</span>')
     return page
 def _abox(textarea: str, inner: str = "") -> str:
     """The answer box: the textarea (it carries its id) and `inner`, the form's button row (`.abtns` or `.abtns-send`: the Send button, which _ABOX_CSS lays out at the box's right, and the module's paperclip, which it puts at the left), in one bordered row."""
