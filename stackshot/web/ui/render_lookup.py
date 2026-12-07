@@ -8,7 +8,7 @@ from stackshot.core import config as _cfg, datewords as _datewords, members as _
 from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n
-from stackshot.model import item_project as _iproj, model as _model, said as _said, work as _work
+from stackshot.model import item_project as _iproj, model as _model, said as _said, step_commands as _sc, work as _work
 from stackshot.projects import projects as _prj
 from stackshot.router import routing as _routing
 from stackshot.web.i18n import t as _t
@@ -113,17 +113,24 @@ class LookupMixin:
         """One line (a Next step) → inline HTML (md_inline), mentions linked."""
         return self.mentions(md_inline(text), own)
     def cmd_step(self, x, own="", fmt=None):
-        """A Next step addressed to the owner ("<owner>: in PowerShell run `ssh …`"): each backticked command (a span with a space
-        in it; a lone word such as `default` stays inline) leaves the line for its own block with a copy button (an inline shell command is hard to copy, so it sits in an isolated code block). fmt turns the
+        """A Next step addressed to the owner ("<owner>: in PowerShell run `ssh …`"): each backticked box (a command, or a value he is told to paste: _sc.span_kind, the one rule every step is read by; a label, a name to
+        click such as `sala gate` and a lone word stay inline) leaves the line for its own block with a copy button (an inline shell command is hard to copy, so it sits in an isolated code block). fmt turns the
         rest of the line into HTML (default linkify; the item page passes md_line, the markdown subset)."""
         fmt = fmt or self.linkify
-        is_cmd = lambda m: m.group(3) is not None and " " in m.group(3).strip()   # code inside a link's label is the label's
-        cmds = [m.group(3) for m in _LINK_OR_CODE.finditer(x) if is_cmd(m)] if re.match(rf"\s*{re.escape(self._owner_name())}\b", x) else []
-        if not cmds: return fmt(x, own)
-        n = iter(range(1, len(cmds) + 1))
-        line = _LINK_OR_CODE.sub(lambda m: m.group(0) if not is_cmd(m) else
-                                 (_t("home.cmd_below") if len(cmds) == 1 else _t("home.cmd_n_below", n=next(n))), x)
-        return fmt(line, own) + _cmd_blocks([c.strip() for c in cmds], context=x, label=_t("home.copy_the", label=_t("home.command")))
+        def kind(m):      # code inside a link's label is the label's; this line is addressed to him, so a span with a space that is no name to click is a command here as it always was (`a b`)
+            if m.group(3) is None: return "text"
+            k = _sc.span_kind(m.group(3), x[:m.start()])
+            return "command" if k == "text" and " " in m.group(3).strip() else k
+        boxes = [(m, kind(m)) for m in _LINK_OR_CODE.finditer(x)] if re.match(rf"\s*{re.escape(self._owner_name())}\b", x) else []
+        boxes = [(m, k) for m, k in boxes if k in ("command", "value")]
+        if not boxes: return fmt(x, own)
+        marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
+        def word(k, n):
+            one = len(boxes) == 1
+            return (_t("home.value_below") if one else _t("home.value_n_below", n=n)) if k == "value" else (_t("home.cmd_below") if one else _t("home.cmd_n_below", n=n))
+        line = _LINK_OR_CODE.sub(lambda m: word(*marks[m.start()]) if m.start() in marks else m.group(0), x)
+        what = "home.value" if all(k == "value" for _m, k in boxes) else "home.command"
+        return fmt(line, own) + _cmd_blocks([m.group(3).strip() for m, _k in boxes], context=x, label=_t("home.copy_the", label=_t(what)))
     def due_badge(self, r):
         d = due_of(r)
         if not d: return ""

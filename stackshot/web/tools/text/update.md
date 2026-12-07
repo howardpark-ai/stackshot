@@ -157,7 +157,8 @@ Your lines of the checklist, one step per line, each opening with who takes it, 
 `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the
 others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next="my-x:
 test it\nmy-x: open the PR" (one string, one step per line separated by \n; a list of strings is joined with newlines and the reply says so). An item that stays open keeps one open step, a parked one the step its date leads to. Never
-reword an open step to add progress. next="none" removes your open lines; an empty next is next not passed.
+reword an open step to add progress. next="none" removes your open lines; an empty next is next not passed. A value he pastes (URL, URI, id, command) stands alone in
+backticks (a copy box); a name he clicks goes without backticks or in bold.
 
 ## param ASK
 The one line a needs=decision item carries, all four parts in this order, each opening with its label and a colon,

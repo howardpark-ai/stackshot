@@ -405,6 +405,7 @@ DIFFERS = {   # a regex that reads the two differently, and why that is no misre
     "stackshot.audit.audit_overview.SHOWN": "its group is the word before the #, which item_path compares with id_names()",
     "stackshot.projects.projects._YAML_NOT_A_STRING": "a YAML scalar's shape: a digit of a name is a digit there, no id is read",
     "stackshot.service.canvas_page._COLOR_TOKEN": "a CSS colour or a word: a name is a word there, no id is read",
+    "stackshot.model.step_commands._VALUE_LIKE_RX": "tells a token he is to paste (an id, a key) from a plain word: a # in it is a character of the token, no id or board word is read",
     "stackshot.waits.event_waits._PR": "matched whole against a wait_event argument (owner/repo#n or #n), never searched in a text",
 }
 mods = []
