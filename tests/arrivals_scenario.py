@@ -49,7 +49,7 @@ def run(coro): return asyncio.run(coro)
 async def page(request): return PlainTextResponse("a page")
 async def moved(request): return RedirectResponse("/items/12.html?token=LOCTOK77&code=LOCCODE88&board=main&item=12#LOCFRAG", status_code=302)
 async def tool(request): return PlainTextResponse("ok")
-routes = [Route("/page", page, methods=["GET", "HEAD", "POST"]), Route("/moved", moved), Route("/client/poll", tool, methods=["GET"])]
+routes = [Route("/page", page, methods=["GET", "HEAD", "POST"]), Route("/moved", moved), Route("/client/poll", tool, methods=["GET"]), Route("/mcp", tool, methods=["GET", "POST"])]
 def build(requests, arrivals):
     return WR.RequestLogMiddleware(Starlette(routes=routes), requests=requests, arrivals=arrivals)
 class Boom:
@@ -76,12 +76,13 @@ async def drive(app):
         await c.head("/page", headers={"User-Agent": DESK})
         await c.post("/page", headers=h)
         await c.get("/client/poll", headers=h)
+        await c.get("/mcp", headers=h)
 WR._member = lambda scope: "ann" if WR._header(scope, b"cookie") else ""      # stands for the sign-in check (needs a members file): a request with a cookie is the member `ann`
 run(drive(build(rq, ar)))
 WR._member = orig_member
 rq.close(); ar.close()
 arr = lines(a1 / "requests-2026-11-22.jsonl"); req = lines(d1 / "requests-2026-11-22.jsonl")
-check("one arrival line per page request (GET, HEAD), none for a POST or a client-API call", len(arr) == 4 and len(req) == 6, (len(arr), len(req)))
+check("one arrival line per page request (GET, HEAD), none for a POST, a client-API call or a GET of /mcp", len(arr) == 4 and len(req) == 7, (len(arr), len(req)))
 check("the request log's own line keeps its keys", {k for r in req for k in r} == {"ts", "method", "route", "status", "ms", "bytes", "caller"}, req[0])
 check("no cookie, token, authorization, password, fragment or port in the arrival log", not any(s in all_text(a1) for s in SECRETS), all_text(a1)[:1500])
 check("the request log holds none of them either", not any(s in all_text(d1) for s in SECRETS))
@@ -100,7 +101,16 @@ check("the line names the route and status", first.get("route") == "/page" and f
 # ------------------------------------------------------------------ cleaning, by itself
 cu = WR.clean_url
 check("clean_url: query values of any other name are dropped, board and item kept", cu("/x?board=b1&item=3&token=ABC&a=1") == "/x?board=b1&item=3")
-check("clean_url: a board value shaped like a secret is dropped", cu("/x?board=" + "a b/c") == "/x" and cu("/x?item=" + "z" * 80) == "/x")
+check("clean_url: a board or item value that would be masked as a path segment keeps its name only", cu("/x?board=a+b%2Fc") == "/x?board={token}" and cu("/x?item=" + "z" * 80) == "/x?item={token}"
+      and cu("/x?board=" + "a" * 20) == "/x?board={token}" and cu("/x?item=a.b") == "/x?item={token}" and cu("/x?board=a&item=12") == "/x?board=a&item=12")
+TOKEN_SHAPES = {"22 chars with digits": "Ab3dEf5hIj7lMn9pQr1tUv", "22 chars, no digit": "AbcdefghijklmnopqrstUV", "20 chars, no digit": "abcdefghijklmnopqrst", "with a dot": "abc.SECRETDOT9", "with a percent": "abc%2FSECRETPCT9",
+                "with a plus": "abc+SECRETPLUS9", "with an equals": "abc=SECRETEQ9", "matrix parameter": "abc;key=SECRETMATRIX9", "url-safe base64 padding": "SECRETB64xyz=="}
+for nm, seg in TOKEN_SHAPES.items():
+    for where, got in (("referer", cu(f"https://h.example/a/{seg}/b")), ("redirect", cu(f"/a/{seg}/b"))):
+        check(f"clean_url: a {nm} segment is masked ({where})", "SECRET" not in got and "{token}" in got and got.endswith("{token}/b"), got)
+check("clean_url: the segment after files-up/ is masked whatever it looks like", cu("/items/k/files-up/ab") == "/items/k/files-up/{token}", cu("/items/k/files-up/ab"))
+check("clean_url: ordinary short route words stay readable", cu("https://h.example/main/items/12.html?board=main&item=12") == "https://h.example/main/items/12.html?board=main&item=12", cu("https://h.example/main/items/12.html?board=main&item=12"))
+check("clean_url: a 19 character slug stays", cu("/a/abcdefghijklmnopqrs/b") == "/a/abcdefghijklmnopqrs/b")
 check("clean_url: a javascript or mailto target is empty", cu("javascript:alert(1)") == "" and cu("mailto:a@b.c") == "")
 check("clean_url: the upload token path segment is masked", "{token}" in cu("/items/k/files-up/Abcdef0123456789Abcdef0123456789"), cu("/items/k/files-up/Abcdef0123456789Abcdef0123456789"))
 check("clean_url: empty stays empty", cu("") == "" and cu(None) == "")
@@ -112,7 +122,7 @@ check("the real member lookup: a request with no sign-in has no member", orig_me
 d2 = T / "req2"; ck2 = Clock(epoch("2026-11-22T09:36:53"))
 rq2 = RL.RequestLog(d2, clock=ck2, threaded=False)
 async def one(app, path="/page"):
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=True), base_url="http://t") as c:      # True: an exception that escaped the middleware would reach the test
         return await c.get(path, headers={"Referer": REF, "User-Agent": DESK})
 r = run(one(build(rq2, Boom())))
 check("a sink that cannot write: the page answers 200", r.status_code == 200 and r.text == "a page", r.status_code)

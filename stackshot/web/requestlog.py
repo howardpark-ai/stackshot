@@ -104,12 +104,26 @@ def template(path: str, params: dict[str, Any], status: int, matched: bool) -> s
 # ---------------------------------------------------------------------------- how a page request arrived
 _URL_QUERY_KEPT = frozenset({"board", "item"})              # the only query parameters a stored referer or redirect target keeps (by name: a value under any other name is dropped, whatever it looks like)
 _URL_VALUE = re.compile(r"[A-Za-z0-9_.\-]{1,64}")           # and only when the value is name-shaped
-_OPAQUE = re.compile(r"(?=[^/]*\d)[A-Za-z0-9_\-]{24,}")      # a path segment that looks like a token (long, with a digit): kept as `{token}`
+_TOKENISH = re.compile(r"[A-Za-z0-9_\-]")
+_TOKEN_MIN = 20                                              # a path segment with this many of [A-Za-z0-9_-] is written `{token}`, with a digit or not
+_TOKEN_CHARS = ".%+=;"                                       # and so is one holding any of these (an encoded value, a file name, a matrix parameter)
+_SECRET_AFTER = frozenset({"files-up"})                      # a prefix whose next path segment is a secret (the memo box's upload token)
 _CTRL = re.compile(r"[\x00-\x20\x7f-\x9f]")
 _BOT = re.compile(r"bot|crawl|spider|slurp|preview|fetch|monitor|curl|wget|python|httpx|java/|go-http|okhttp|node|axios|mail|slack|discord|telegram|whatsapp|facebookexternal", re.I)
 _PHONE = re.compile(r"iphone|ipod|android|mobile|windows phone", re.I)
-ARRIVAL_SKIP = ("mcp:", "tool:", "/client/")                 # the machines' own calls are not page requests
+ARRIVAL_SKIP = ("mcp:", "tool:", "/client/", "/mcp")                 # the machines' own calls are not page requests
 UA_MAX = 80
+
+
+def _tokenish(seg: str) -> bool:
+    """True for a path segment or query value that may be a secret: 20 or more characters of [A-Za-z0-9_-] (a digit or not), or any of `.` `%` `+` `=` `;`."""
+    return len(_TOKENISH.findall(seg)) >= _TOKEN_MIN or any(c in seg for c in _TOKEN_CHARS)
+
+
+def _segment(seg: str) -> str:
+    """A path segment as it may be stored: itself, or `{token}`. A page's `.html` ending is set aside before the check (`12.html` is the page of item 12), so it is no reason to mask."""
+    stem = seg[:-5] if seg.endswith(".html") else seg
+    return "{token}" if _tokenish(stem) else seg
 
 
 def clean_url(raw: Any, n: int = 200) -> str:
@@ -125,8 +139,10 @@ def clean_url(raw: Any, n: int = 200) -> str:
         return ""
     if u.scheme and (u.scheme not in ("http", "https") or not host):
         return ""
-    path = "/".join("{token}" if _OPAQUE.fullmatch(seg) else seg for seg in u.path.split("/"))
-    keep = [f"{k}={v}" for k, v in parse_qsl(u.query, keep_blank_values=False, max_num_fields=50) if k in _URL_QUERY_KEPT and _URL_VALUE.fullmatch(v)]
+    segs = u.path.split("/")
+    path = "/".join("{token}" if (i and segs[i - 1] in _SECRET_AFTER) else _segment(seg) for i, seg in enumerate(segs))
+    keep = [f"{k}=" + ("{token}" if _tokenish(v) or not _URL_VALUE.fullmatch(v) else v)
+            for k, v in parse_qsl(u.query, keep_blank_values=False, max_num_fields=50) if k in _URL_QUERY_KEPT]
     out = (f"{u.scheme}://{host}" if host else "") + path + ("?" + "&".join(keep) if keep else "")
     return out[:n]
 
@@ -166,7 +182,8 @@ def _client(scope: Any) -> str:
 
 def arrival(scope: Any, route: str, status: int, location: str) -> dict[str, Any] | None:
     """The arrival line of a page request (GET or HEAD, not a machine's own call), None for any other. Empty fields are left out. Raises nothing the caller does not catch."""
-    if scope.get("method") not in ("GET", "HEAD") or route.startswith(ARRIVAL_SKIP):
+    path = str(scope.get("path") or "")
+    if scope.get("method") not in ("GET", "HEAD") or route.startswith(ARRIVAL_SKIP) or path == "/mcp" or path.startswith("/mcp/"):
         return None
     ua = _CTRL.sub(" ", _header(scope, b"user-agent")).strip()
     dev = device(ua)
