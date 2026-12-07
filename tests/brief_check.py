@@ -400,6 +400,16 @@ def fullpage(br, errors):
     pg.click("#brief-page button[name=act]"); pg.wait_for_selector("#brief-page .bsent .isent.ok")
     check("a send on the full page records one answer and says so there, in the same page", len(answers(40)) == 1 and answers(40)[0].get("text") == "carried to the full page"
           and pg.url == BOARD + "/items/a40/brief" and pg.evaluate("() => window.sameDocument === true"), (answers(40), pg.url))
+    back = pg.query_selector("#brief-page > .bback a.b")
+    check("the full page has one back button, above the item, to the panel", back is not None and back.inner_text() == "Back to panel" and back.get_attribute("href") == "/?item=a40"
+          and len(pg.query_selector_all("#brief-page .bback")) == 1 and pg.evaluate("() => document.querySelector('.bback').compareDocumentPosition(document.querySelector('#brief-page article')) & 4") != 0, back and back.get_attribute("href"))
+    pg.click("#brief-page .bback a.b"); pg.wait_for_url(BOARD + "/?item=a40"); loaded(pg, 40)
+    check("Back to panel lands on the home page with the item open in the panel", state(pg)["open"] and state(pg)["url"] == "/?item=a40", state(pg))
+    pg.goto(BOARD + "/items/a40"); pg.wait_for_selector("main.itempage h1")
+    check("the item's own page has the same back button, above the title", pg.get_attribute("main.itempage > .bback a.b", "href") == "/?item=a40"
+          and pg.evaluate("() => document.querySelector('.bback').compareDocumentPosition(document.querySelector('main.itempage h1')) & 4") != 0)
+    pg.click("main.itempage > .bback a.b"); pg.wait_for_url(BOARD + "/?item=a40"); loaded(pg, 40)
+    check("…and it too lands on the panel", state(pg)["open"], state(pg))
     item(42, **LONG_ITEM); git("add", "-A"); git("commit", "-q", "-m", "a42"); board_home._board_home_drop()
     pg.goto(BOARD + "/items/a42/brief"); pg.wait_for_selector("#brief-page article")
     check("long unbroken text does not widen the full page", pg.evaluate("() => document.documentElement.scrollWidth <= document.documentElement.clientWidth")); ctx.close()
@@ -494,7 +504,9 @@ def phone(br, errors, scheme, w=390, h=844):
     shot(pg, f"phone-long-{tag}")
     pg.goto(BOARD + "/items/a42/brief"); pg.wait_for_selector("#brief-page article")
     check(f"{tag}: long unbroken text does not widen the full page", pg.evaluate("() => document.documentElement.scrollWidth") <= w, pg.evaluate("() => document.documentElement.scrollWidth"))
-    pg.goto(BOARD + f"/items/a{n}/brief"); pg.wait_for_selector("#brief-page article"); shot(pg, f"phone-full-{tag}"); ctx.close()
+    pg.goto(BOARD + f"/items/a{n}/brief"); pg.wait_for_selector("#brief-page article"); shot(pg, f"phone-full-{tag}")
+    bb = pg.eval_on_selector("#brief-page .bback a.b", "e => { const r = e.getBoundingClientRect(), t = document.querySelector('#brief-page h1').getBoundingClientRect(); return [r.left, r.right, r.height, r.bottom, t.top, e.scrollWidth, e.clientWidth] }")
+    check(f"{tag}: the back button is on one line, inside the screen and above the title", bb[0] >= 0 and bb[1] <= w and bb[2] <= 48 and bb[3] <= bb[4] and bb[5] <= bb[6], bb); ctx.close()
 
 
 def noscript(br):

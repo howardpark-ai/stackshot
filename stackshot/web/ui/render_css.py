@@ -21,6 +21,7 @@ _ABOX_MAX_VH = 40
 # The option cards (the answer box), the tags, the filter chips and the round .fab / #totop pair keep their own looks, styled beside them.
 _BTN_CSS = """
 .b{font:inherit;font-size:13px;line-height:1.2;min-height:32px;padding:5px 12px;border:1px solid var(--ibd,var(--mut));border-radius:8px;background:transparent;color:var(--fg);font-weight:400;display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;cursor:pointer;text-align:left;text-decoration:none;transition:background-color .12s,border-color .12s,color .12s}
+.bback{margin:0 0 8px}.bback .b{max-width:100%;white-space:nowrap;text-decoration:none}
 .b:hover{text-decoration:none}.b:focus-visible{outline:2px solid var(--acc);outline-offset:2px}.b:disabled{opacity:.45;cursor:default}
 @media(hover:hover){.b:hover:not(:disabled){color:var(--fg);border-color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}.b.warn:hover:not(:disabled){border-color:var(--warn)}}
 .b:active:not(:disabled){background:color-mix(in srgb,var(--fg) 12%,transparent)}
