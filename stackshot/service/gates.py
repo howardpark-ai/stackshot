@@ -2228,9 +2228,11 @@ def other_board_refusal(value: str) -> str:
             return ""
         pats = (_cfg.CFG.get("registries", {}).get("projects", {}) or {}).get("match") or ["{value}"]
         keys = list(dict.fromkeys([v] + [p.format(value=str(value).strip().strip("/")) for p in pats]))
+        reg = _prj.with_made(_prj.registry())        # a read of the page registry: _prj.ref would mint the id of a page that has none, and a check stores nothing
+        live = lambda k: isinstance(reg.get(k), dict) and _prj.page_status(reg[k]) not in _prj.retired_statuses()
         for k in keys:       # this board's own live record for the project (or the project a sub-page belongs to) wins: nothing is refused
-            rec = _prj.ref(_iproj.top_of(k))
-            if rec and not rec.get("retired"):
+            top = _iproj.top_of(k)
+            if any(live(c) for c in dict.fromkeys([top] + [p.format(value=top.strip().strip("/")) for p in pats])):
                 return ""
         cands = list(keys)
         for k in keys:
