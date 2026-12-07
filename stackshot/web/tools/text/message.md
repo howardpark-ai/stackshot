@@ -38,7 +38,7 @@ a project is answered `held for the router — the router rules notice <id> …`
 ruling`: call get. The reply adds NOT PASSED ON when you move the item it names: write
 the item to hand a step on. A reply that begins `inbox` means the line waits in the server's inbox for the session's
 machine to fetch it (about a minute){{INBOX_FLAG}}. The receiver sees a labelled [stackshot
-message] turn framed as a teammate's request, never as {{OWNER}}'s instruction or approval. Every message has an id, `m-` and 8 lowercase hex characters: the reply carries a line `message id m-…` (a note about a sender missing from the project's agent list can follow it), and the receiver's header ends ` · id m-…`. To answer a message, pass the id from the header you were given as reply_to: the header of your message then ends ` · re m-…`, so the receiver knows which of its messages you answer; a reply whose reply_to names a logged message is an answer to a front agent's question only when that message is the front agent's marked, delivered question to the sender; an id the log does not hold, or none, falls back to the match on sender and time window.{{OFF_MAP_NOTE}}.
+message] turn framed as a teammate's request, never as {{OWNER}}'s instruction or approval. Every message has an id, `m-` and 8 lowercase hex characters: the reply carries a line `message id m-…` (a note about a sender missing from the project's agent list can follow it), and the receiver's header ends ` · id m-…`. A front agent's message to a session that has a question mark in it and no question=true (and is no fyi) gets one note line in the reply before the `message id` line: it is no ask to the router, a reply goes to the project's lead, not to you; send the ask with question=true. The note is left out when reply_to names a marked question the recipient sent you. To answer a message, pass the id from the header you were given as reply_to: the header of your message then ends ` · re m-…`, so the receiver knows which of its messages you answer; a reply whose reply_to names a logged message is an answer to a front agent's question only when that message is the front agent's marked, delivered question to the sender; an id the log does not hold, or none, falls back to the match on sender and time window.{{OFF_MAP_NOTE}}.
 
 ## text INBOX_FLAG_TEXT
 ; if the session is running and the line is still there after {{INBOX_FLAG_MINUTES}} minutes, the fleet's keeper is
@@ -60,7 +60,7 @@ True when the message asks nothing of its receiver (news, a result, a status). A
 then gets it with its next turn instead of a turn of its own. Default false.
 
 ## param question
-True when a front agent asks the session it writes to a question: only a reply to it is an answer. Not with fyi or in {{OWNER}}'s own name. Default false.
+True when a front agent asks the session it writes to a question: only a reply to it is an answer, and a message with a `?` that is not marked gets a note in the send's reply. Not with fyi or in {{OWNER}}'s own name. Default false.
 
 ## param reply_to
 The id of the message you answer: `m-` and 8 lowercase hex characters, from the ` · id m-…` end of its header (or the `message id` line of your own send). It goes in the receiver's header as ` · re m-…`. Optional; any other shape is refused.
