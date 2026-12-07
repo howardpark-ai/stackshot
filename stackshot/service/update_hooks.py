@@ -40,6 +40,7 @@ class Hooks:
     is_held: Callable[..., Any]
     lift_ask: Callable[..., Any]
     machine_note: Callable[..., Any]
+    pr_anchor_note: Callable[..., Any]
     contact_main: Callable[..., Any]
     model_apply: Callable[..., Any]
     model_guards_on: Callable[..., Any]
