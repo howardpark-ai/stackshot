@@ -174,7 +174,7 @@ r2 = answer_svc._answer("a1", "Ship", "", "")
 check("a second answer is stale and adds nothing", r2 == "stale" and rd(1) == rd(1) and len(his(1)) == 1, (r2, his(1)))
 b1 = rd(1)
 upd(1, next="home-agent: look at the result", dropped=["home-agent: build it, then test it"])
-check("a later session write adds no step of his (the item does not wait on him)", his(1) == [("done", f"{H1} → Ship")] and rd(1)["metadata"]["steps"][-1]["status"] in ("open",), his(1))
+check("a later session write adds no step of his (the item does not wait on him)", his(1) == [("done", f"{H1} → Ship")] and any(x["text"] == "home-agent: look at the result" and x["status"] == "open" for x in rd(1)["metadata"]["steps"]), his(1))
 
 r = upd(5, needs="decision", ask=ASK, options=OPTS)
 r = answer_svc._answer("a5", "", "ship it after lunch, not before the demo today and not on a Friday either, please keep that in mind", "answer")
