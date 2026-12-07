@@ -38,6 +38,8 @@ it. A `times:` line under the title gives `created <time>`, `completed <time>` (
 progress is the last change that moved the item: a step marked done or dropped, a state change (the status, the wait, the mover, the state or the needs: an answer that hands the item on is one), a pull request recorded as merged, or a
 mover's work line with new text; a confirm, an audit line, a note, a reply, a new or reworded step and a description edit do not move it. A time that cannot be read from the History is left out. A `state:` line (with the fields that state carries) shows only for an item that stores a state; an item that
 stores none shows no state line and no derived one, and its `model:` line says alive or waiting and who moves it.
+An open item that waits on an anchor also shows `matches: <n> since <time>, last <time>`: the notices the anchor receiver logged for its anchor since the wait's own stamp
+(`matches: 0 since <time> (watcher alive, nothing seen)` when none came); it counts log lines, so a burst of events is one, it reads 30 days back at most, and a wait stamped when the watcher first saw it counts from then.
 `model:` says alive or waiting, the mover and what it waits on (a time, the close of other items, an anchor, an answer
 relayed to a person, or a fleet event, shown as `a fleet event (<the event>; backstop <day>)`); on a doing item the
 board lists as waiting it ends with `· the board lists it as waiting until <time> (<why>)`: the item is stored as

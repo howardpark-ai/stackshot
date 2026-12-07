@@ -537,20 +537,6 @@ def anchor_release(project: str, n: dict[str, Any], by: str = "", only_watched: 
     return released
 
 
-def _watched_anchors(it: dict[str, Any]) -> list[str]:
-    """The anchors a watched wait of this open item stands on: an anchor wait's wait_anchor, or the anchors of the anchor lines of a wait on a list that have not arrived; [] for anything else."""
-    wm = it.get("metadata") or {}
-    if not _watch.watches(it):
-        return []
-    k = _watch.stored_kind(wm)
-    if k == "anchor":
-        return [str(wm["wait_anchor"])]
-    if k == _wl.LIST:
-        ls = _wl.lines(wm)
-        return [ls[i]["anchor"] for i in _wl.lines_by_kind(wm, "anchor")]
-    return []
-
-
 def anchor_pass() -> list[str]:
     """The minute loop's half of the anchor wait: in a project with no keeper nobody rules, so a held item scoped to an
     anchor is released by any notice from it that came after the park. In a project with a keeper the keeper's ruling
@@ -577,7 +563,7 @@ def anchor_pass() -> list[str]:
             continue
         wm = it.get("metadata") or {}
         proj = str(wm.get("project") or "")
-        urls = _watched_anchors(it)
+        urls = _watching.watched_anchors(it)
         if urls:
             try:
                 _watching.watch_stamp(gid)              # a wait stored before this deploy has no stamp: it gets one now, and no older notice is its arrival
