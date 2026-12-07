@@ -533,8 +533,8 @@ def part_brief():
         full = get("/items/a1/brief", headers=NAV).text
         fd = Doc(full)
         hrefs = [a.get("href") for t, a in fd.tags if t == "a"]
-        check("the full page: the board's header (the way home), then the view alone, with one link to the item's page and no panel", '<div id="brief-page"><article class="bitem"' in full and full.count('<article class="bitem"') == 1
-              and "/" in hrefs and hrefs.count("/items/a1") == 1 and 'class="bpbar"' not in full and 'id="brief"' not in full and 'id="brief-main"' not in full, hrefs[:20])
+        check("the full page: the board's header (the way home), then the view alone, with one link to the item's page and no panel", '<div id="brief-page"><div class="bback"><a class="b" href="/?item=a1">Back to panel</a></div><article class="bitem"' in full and full.count('<article class="bitem"') == 1
+              and hrefs.count("/?item=a1") == 1 and "/" in hrefs and hrefs.count("/items/a1") == 1 and 'class="bpbar"' not in full and 'id="brief"' not in full and 'id="brief-main"' not in full, hrefs[:20])
         from stackshot.web.i18n_catalog import CATALOG
         named = [k for k, v in CATALOG.items() if "brief" in v.lower() and ("brief" in k) and k != "brief.help"]      # the panel's own "?" is the one place that says who writes the brief
         seen = lambda doc, tags: [doc.shown()] + list(doc.tips.values()) + [a.get(n, "") for _, a in tags for n in ("aria-label", "title", "placeholder", "alt")]
