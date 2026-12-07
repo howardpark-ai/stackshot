@@ -245,6 +245,50 @@ def other_projects(now: float | None = None) -> list[dict]:
     return out
 
 
+def board_name_of(b: Board) -> str:
+    """The name a board goes by in a call's `board` argument: its `[behind_frontdoor] board_name`, else its folder's name (also what a board with no such key is called)."""
+    try:
+        doc = tomllib.loads(Path(b.config).read_text(encoding="utf-8")) if b.config else {}
+        v = (doc.get("behind_frontdoor") or {}).get("board_name")
+        return v.strip() if isinstance(v, str) and v.strip() else b.name
+    except (OSError, ValueError, AttributeError):
+        return b.name
+
+
+def live_holder(keys: list[str], now: float | None = None) -> tuple[str, str] | None:
+    """(board name, project key) of the first OTHER board whose own, not retired project record (`projects-own.json`) holds one of the page keys `keys`, else None. Only the board's own record counts,
+    never a page a board reads through from another (a `[[brains]]` read-through) and never a retired entry. A board whose file cannot be read is skipped with a line to stderr (it never refuses
+    anything: a reader that finds nobody lets the call through). Never raises."""
+    want = {k for k in keys if k}
+    if not want:
+        return None
+    try:
+        boards = listing()[0]
+    except OSError:
+        return None
+    now = time.time() if now is None else now
+    extra = main_state_board()
+    for b in [x for x in boards if not x.main] + ([extra] if extra else []):
+        if b.state is None:
+            continue
+        f = b.state / PROJECTS_FILE
+        try:
+            if now - f.stat().st_mtime > ROLES_MAX_AGE:
+                continue
+            got = json.loads(f.read_text(encoding="utf-8"))["projects"]
+            if not isinstance(got, dict):
+                raise TypeError("projects is not an object")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            print(f"projects-own.json of board {b.name}: not read for the project check, the call goes through ({e!r})", file=sys.stderr, flush=True)
+            continue
+        for e in got.values():
+            if isinstance(e, dict) and isinstance(e.get("key"), str) and e["key"] in want and not e.get("retired"):
+                return board_name_of(b), e["key"]
+    return None
+
+
 def other_board_of(name: str) -> tuple[str, str] | None:
     """(board name, project label) of the project of another board that lists the agent `name` (matched without case), or None. One board per agent: a verb that lists an agent calls this and refuses on a hit.
     The main board (this process's) is not looked at. An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles-own.json keeps only as the old name of
