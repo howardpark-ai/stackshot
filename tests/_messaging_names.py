@@ -34,8 +34,8 @@ def setup(several: bool, prefix: str) -> pathlib.Path:
 
 
 def _when(text: str) -> str:
-    """The envelope without the time of the relay."""
-    return re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d \S+", "<now>", text)
+    """The envelope without the time of the relay and the id part of its header (` · id m-…`, ` · re m-…`): the member's words are what these suites pin."""
+    return re.sub(r" · (?:id|re) m-[0-9a-f]{8}", "", re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d \S+", "<now>", text))
 
 
 def collect(front: str) -> dict[str, str]:
@@ -68,7 +68,7 @@ def collect(front: str) -> dict[str, str]:
         except msg.Refused as e: out[name] = f"REFUSED {e}"
 
     def said(name, fn):
-        try: out[name] = str(fn())
+        try: out[name] = re.sub(r"\nmessage id m-[0-9a-f]{8} \(a reply to it passes reply_to='m-[0-9a-f]{8}'\)\Z", "", str(fn()))      # the reply without the id line: its words are what is pinned
         except msg.Refused as e: out[name] = f"REFUSED {e}"
     try:
         patch(msg._anc, "session_roles", lambda: roles)

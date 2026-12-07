@@ -202,7 +202,7 @@ def msg(*a, **k):
 res = msg("projects/alpha", "who owns the Gmail thread?", "home-beta"); p = wait_push(2)
 nid_m = routing.read("projects/alpha")[-1]["id"]; n_m = routing.read("projects/alpha")[-1]
 check("message to a project → recorded for the router with a notice id and held; the keeper is not messaged", res.startswith(f"held for the router — the router rules notice {nid_m}") and len(p) == 2 and n_m["live"] is True and n_m["kind"] == "message" and not n_m.get("ruling"), (res, p[2:], n_m))
-check("…and the envelope the router will deliver is kept whole, with the page it was for", (_rl.stashed(nid_m) or "").startswith("[stackshot message] from ") and " · to projects/alpha\n" in (_rl.stashed(nid_m) or "") and "who owns the Gmail thread?" in (_rl.stashed(nid_m) or ""), _rl.stashed(nid_m))
+check("…and the envelope the router will deliver is kept whole, with the page it was for", (_rl.stashed(nid_m) or "").startswith("[stackshot message] from ") and re.search(r" · to projects/alpha · id m-[0-9a-f]{8}\n", _rl.stashed(nid_m) or "") and "who owns the Gmail thread?" in (_rl.stashed(nid_m) or ""), _rl.stashed(nid_m))
 res = msg("projects/alpha/sub", "about the sub-page", "home-beta"); p = wait_push(2)
 check("message to a sub-page → held for the router too (the root's)", res.startswith("held for the router") and len(p) == 2 and routing.read("projects/alpha/sub")[-1]["live"] is True, (res, p[2:]))
 res = msg("projects/beta", "hello beta", "work-osprey"); p = wait_push(2)
@@ -315,7 +315,7 @@ pages._touch_mcp_record(pl(B), {"project": "projects/beta", "item_id": "a3"}, "u
 n0 = len(wait_push(0)); res = msg("projects/alpha", "run 2026-02-21 finished cleanly", "nightly-job", auth="machine:testbox", origin="testbox")
 p = wait_push(n0); last = routing.read("projects/alpha")[-1]; env = _rl.stashed(last["id"]) or ""
 check("a script's message to a project is held for the router with a notice id; the keeper is not messaged", len(p) == n0 and last["live"] is True and env.split("\n")[0].startswith("[stackshot message] from nightly-job (a script on testbox) · ")
-      and env.split("\n")[0].endswith("· to projects/alpha"), (env, p[n0:]))
+      and re.search(r"· to projects/alpha · id m-[0-9a-f]{8}$", env.split("\n")[0]), (env, p[n0:]))
 check("…is recorded in the routing log as pending, under the script's label", last["kind"] == "message" and last["who"] == "nightly-job (a script on testbox)" and last["pilot"] and not last.get("ruling"), last)
 check("…and the envelope says it is a script's, not a session's, and cannot be answered", "from a script that runs for" in env and "It cannot be replied to." in env and "Reply with the message tool" not in env and "another Claude session" not in env, env)
 check("…and the sender is told it was held for the router, with no reply hint", res.startswith("held for the router") and "a reply, if any" in res, res)
@@ -2888,7 +2888,7 @@ OW = _own_members.first_name(); _held_g.take(A, "work-osprey-main")
 r = _messaging._message("work-osprey-main", "can you look at the vendor thread?", "home-gamma"); pp = wait_push(n0 + 1)
 check("an unmarked message to a front agent goes to the project's background agent, and the reply says what was done, why and how to reach the front agent",
       r.startswith(f"Not for {OW}, so it went to work-osprey-x, the project's background agent, instead of work-osprey-main, which takes only what {OW} has to do and did not get it: delivered")
-      and r.endswith(f"To reach work-osprey-main, put {MK} on the first line and name an open item of his.") and pp[-1][0] == "work-osprey-x" and "vendor thread" in pp[-1][1] and len(pp) == n0 + 1, (r, pp[-1:]))
+      and re.sub(r"\nmessage id m-[0-9a-f]{8} .*\Z", "", r).endswith(f"To reach work-osprey-main, put {MK} on the first line and name an open item of his.") and pp[-1][0] == "work-osprey-x" and "vendor thread" in pp[-1][1] and len(pp) == n0 + 1, (r, pp[-1:]))
 n0 = len(wait_push(0))
 r = _messaging._message(A, "unmarked", "home-gamma"); pp = wait_push(n0 + 1)
 check("...by its transcript id too: it went to the background agent, and the front agent got nothing", r.startswith("Not for ") and pp[-1][0] == "work-osprey-x" and not [m for m in pp[n0:] if m[0] in ("work-osprey-main", A)], (r, pp[n0:]))

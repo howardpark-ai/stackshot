@@ -794,7 +794,7 @@ def logged(to, text, sender, name="message", **kw):
     n_ = len(call_rows())
     async def nxt(ctx):
         global LAST_OUT
-        LAST_OUT = _messaging._message(to, text, sender, **kw); return LAST_OUT      # the reply of the last call, for the tests that read what the sender was told
+        LAST_OUT = ID_LINE.sub("", _messaging._message(to, text, sender, **kw)); return LAST_OUT      # the reply of the last call, for the tests that read what the sender was told
     ctx = types.SimpleNamespace(message=types.SimpleNamespace(name=name, arguments={"to": to, "text": text, "sender": sender}))
     err = None
     with contextlib.redirect_stderr(io.StringIO()):
@@ -933,7 +933,7 @@ from stackshot.tools import refusal_report as _RR
 def replay(to, text, sender, **kw):
     """One message call through the server's refusal log → (the call log's new row, the refusal or None, the reply the sender got)."""
     n_ = len(call_rows()); box = {"reply": ""}
-    async def nxt(ctx): box["reply"] = _messaging._message(to, text, sender, **kw); return box["reply"]
+    async def nxt(ctx): box["reply"] = ID_LINE.sub("", _messaging._message(to, text, sender, **kw)); return box["reply"]
     ctx = types.SimpleNamespace(message=types.SimpleNamespace(name="message", arguments={"to": to, "text": text, "sender": sender}))
     err = None
     with contextlib.redirect_stderr(io.StringIO()):
@@ -1165,7 +1165,7 @@ _body_real = _messaging._message_body
 _messaging._message_body = lambda *a, **k: (_messaging._handled("marked-no-action-phrase", "judged-on-items", "A note without a stop"), "held for x's next turn.")[1]
 try: out = _messaging._message(FRONT, "words", "home-beta")
 finally: _messaging._message_body = _body_real
-check("10g2: …a note with no full stop of its own gets one, and a reply that ends in one is followed by a space only", out == "held for x's next turn. A note without a stop.", out)
+check("10g2: …a note with no full stop of its own gets one, and a reply that ends in one is followed by a space only", ID_LINE.sub("", out) == "held for x's next turn. A note without a stop.", out)
 
 # the hold files a History line on the item a held note names
 fresh(); before1 = json.dumps(rd(1)["metadata"].get("front_quiet", {})); n0 = len(pushes()); out = msg(FRONT, "a1: the zebra export build is merged, FYI.", "home-beta"); settle()
@@ -1496,7 +1496,7 @@ try:
           (lambda e: e is not None and getattr(e, "kind", "") == "unknown-page-key")(logged(k_, "a plain note", "home-beta")[1]) for k_ in ("projects/gizmo", "projects/infra", "projects/")), "")
     fresh(); no_log(); n0 = len(pushes())
     st_, body_ = _rt_client._client_post(MACH, "message", {"to": "projects/infra-gizmo", "text": "the pages moved, a plain note: please read the new page", "sender": "deploy-watch"}); settle()
-    check("12j: a script's message to a key spelled another way is read the same: status 200, the reply says which page it went to", st_ == 200 and str(body_.get("result", "")).endswith("`projects/infra-gizmo` is `infra/gizmo`; sent there.") and "agent of infra/gizmo it fits" in str(body_.get("result", "")), (st_, body_, pushes()[n0:]))
+    check("12j: a script's message to a key spelled another way is read the same: status 200, the reply says which page it went to", st_ == 200 and ID_LINE.sub("", str(body_.get("result", ""))).endswith("`projects/infra-gizmo` is `infra/gizmo`; sent there.") and "agent of infra/gizmo it fits" in str(body_.get("result", "")), (st_, body_, pushes()[n0:]))
 finally:
     (T / "store/projects.json").write_text(_pj_real); (T / "fleet/a/sessions.json").write_text(_sj_real); _cfg.CFG["pages"]["dirs"] = _dirs_real
 fresh(); no_log()

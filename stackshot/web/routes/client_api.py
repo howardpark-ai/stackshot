@@ -281,7 +281,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         # The builder gets the message below; he hears of a failure through the item it serves.
         tok = _messaging.begin_client_call()          # the tool middleware does not see this route: the call's handled mark (call_log.handled) is collected here, as the middleware does for the tool
         try:
-            out = _messaging._message(to, text, sender, f"machine:{machine}", machine, **({"fyi": True} if body.get("fyi") is True else {}), **({"question": True} if body.get("question") is True else {}))
+            out = _messaging._message(to, text, sender, f"machine:{machine}", machine, **({"fyi": True} if body.get("fyi") is True else {}), **({"question": True} if body.get("question") is True else {}), **({"reply_to": body["reply_to"]} if isinstance(body.get("reply_to"), str) and body["reply_to"] else {}))
         except ToolError as e:
             _messaging.count_client_call(to, text, sender, e, token=tok)          # its refusal is logged here, as the tool's is
             return 400, {"error": str(e)}
