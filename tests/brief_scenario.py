@@ -524,7 +524,7 @@ def part_brief():
         check("the installed app's link rule leaves a title the panel takes, and the panel's script reads the address before the home script clears it",
               0 <= at["ssBrief.takes(a)"] < at["window.ssBrief={"] < at["SK='ss-home-scroll'"] and "takes:function(a)" in scripts[0], at)
         check("the panel opens from a row's title link alone: no click elsewhere on the row, no button, a modifier click left to the link", "e.target.closest('a.ir-link')" in scripts[0] and "e.ctrlKey||e.metaKey||e.shiftKey||e.altKey" in scripts[0] and "bopen" not in scripts[0] and "pills" not in scripts[0])
-        check("the box script takes a form put in by the script (the send-key script listens on the document, so it needs no re-run)", sum(s.count("addEventListener('stackshot:inserted'") for s in hd.scripts) == 1, [s.count("stackshot:inserted") for s in hd.scripts])
+        check("the box script and the attach script (the paperclip) take a form put in by the script (the send-key script listens on the document, so it needs no re-run)", sum(s.count("addEventListener('stackshot:inserted'") for s in hd.scripts) == 2 and sum("document.addEventListener('stackshot:inserted',all)" in s for s in hd.scripts) == 1, [s.count("stackshot:inserted") for s in hd.scripts])
         links = [a.get("href") for t, a in hd.tags if t == "a" and "ir-link" in (a.get("class") or "").split()]
         check("every row's link is still the item's own page", links and all(re.fullmatch(r"/items/" + _ids._ITEM_KEY, h) for h in links), links)
         ipage = get("/items/a1", headers=NAV).text

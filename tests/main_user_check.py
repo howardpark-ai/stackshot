@@ -5,7 +5,7 @@ for each. A defect the owner would meet on the home fails here before it merges.
   the home       answers a page, no script error, no error line (`.aerr`) shown, no closed section (no section or fold named closed, no heading of the Closed word)
   each action    of tests/_main_user.py ACTIONS (pick a card, type a note, Send, Done, Copy): the form's buttons can be pressed, the server answers the send with a 200 and `{sent}`, no error line shows, no script error, and the item's
                  record in the store is different afterwards (the result is read from the store, not only from the page)
-  the row buttons the decision's Send button and the step's Done chip, at the left of the composer (above it in a form under 560 px): the same normal button height (32 px, 44 on a phone's coarse pointer, the copy button's), centred on the composer's row,
+  the row buttons the decision's Send button and the step's Done chip, at the left of the composer (above it in a form under 300 px): the same normal button height (32 px, 44 on a phone's coarse pointer, the copy button's), centred on the composer's row,
                  and the Send button sends a picked option with a typed note (the answer is read from the store)
                  the 44 px touch target is read from the stylesheet: the walk reads @media rules at the viewport's width (the pointer feature taken out) and @container rules at the width of the button's own container, and the page is
                  given the removed override and two like it as mutants, which the walk must report at 390 px (MUTANTS)
@@ -56,8 +56,8 @@ SIZ = {"own": "", "dec": "a3", "step": "a6"}      # "own" is filled from HL.OWN_
 # The old override PR 987 removed (a container rule that took the Done chip's 44 px minimum back to 0 in a narrow form), and two like it, added to the page's own styles: the walk must report the first two where the form is narrow
 # (a phone) and leave them out where it is wide; it must leave out the third, a coarse-pointer rule under a 1000 px width, at 390 px.
 MUTANTS = (
-    ("the removed container override", "@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{min-height:0}form[data-step]>.astepdone>.b{min-height:0}}", "step", True, False),
-    ("a container override on the Send button", "@container (max-width:559px){form.hanswer .alead>.aside>.b{height:20px}}", "dec", True, False),
+    ("the removed container override", "@container (max-width:299px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{min-height:0}form[data-step]>.astepdone>.b{min-height:0}}", "step", True, False),
+    ("a container override on the Send button", "@container (max-width:299px){form.hanswer .alead>.aside>.b{height:20px}}", "dec", True, False),
     ("a coarse-pointer rule for a wide viewport only", "@media (pointer:coarse) and (min-width:1000px){.astepdone>.b,.alead>.aside>.b{min-height:0}}", "step", False, True),
 )
 
@@ -138,11 +138,11 @@ def one(width: int, scheme: str) -> int:
 
             home(*[a["gid"] for a in MU.ACTIONS]); shot("home")
             check("no script error on the home", not errs, errs); check("no error line on the home", not errlines(), errlines())
-            # the side buttons of the composer row: the step's Done chip and the decision's Send button, at the left of the composer (stacked above it where the row is narrow, under 560 px): the same height, a normal
+            # the side buttons of the composer row: the step's Done chip and the decision's Send button, at the left of the composer (stacked above it where the row is narrow, under 300 px): the same height, a normal
             # button's (32 px, the copy button's and the chips'; 44 px, a phone's touch target, on a coarse pointer), not the composer's (about 64 px); where they sit left of the composer they are centred on its row
             geo = pg.evaluate(r"""(o) => {
               const own = (g) => document.querySelector(`[data-fold$=".${o.own}"] form[data-gid="${g}"]`), rc = (e) => { const r = e.getBoundingClientRect(); return {t: r.top, b: r.bottom, l: r.left, r: r.right, h: r.height, w: r.width} };
-              const one = (g, sel) => { const f = own(g), b = f && f.querySelector(sel), x = f && f.querySelector('.abox'); return b && x ? {btn: rc(b), box: rc(x), form: rc(f), cw: f.clientWidth - parseFloat(getComputedStyle(f).paddingLeft) - parseFloat(getComputedStyle(f).paddingRight), off: b.disabled, label: b.textContent.trim()} : null };
+              const one = (g, sel) => { const f = own(g), b = f && f.querySelector(sel), x = f && f.querySelector('.abox'); return b && x ? {btn: rc(b), box: rc(x), ta: rc(f.querySelector('textarea')), form: rc(f), cw: f.clientWidth - parseFloat(getComputedStyle(f).paddingLeft) - parseFloat(getComputedStyle(f).paddingRight), off: b.disabled, label: b.textContent.trim()} : null };
               const cp = document.querySelector(`[data-fold$=".${o.own}"] button.copy`);
               return {coarse: matchMedia('(pointer: coarse)').matches, dec: one(o.dec, '.alead > .aside > button'), step: one(o.step, '.astepdone > button'), copy: cp ? rc(cp).h : null} }""", {"own": HL.OWN_NAME, "dec": "a3", "step": "a6"})
             rules = pg.evaluate(SIZING_JS, dict(SIZ, own=HL.OWN_NAME)); geo["rules"] = rules
@@ -162,8 +162,10 @@ def one(width: int, scheme: str) -> int:
                 for who in ("dec", "step"):
                     g = geo[who]
                     check(f"{who}: the button is a normal button's height ({want} px), not the composer's ({g['box']['h']:.0f} px tall)", abs(g["btn"]["h"] - want) <= 1.5 and g["btn"]["h"] < g["box"]["h"], g)
-                    stacked = g["btn"]["b"] <= g["box"]["t"] + 1      # the row is narrow (a form under 560 px wide): the button sits above the composer
-                    check(f"{who}: the button sits at the composer's left, or above it where the form is under 560 px wide ({g['cw']:.0f} px)", stacked == (g["cw"] < 560) and (stacked or g["btn"]["r"] <= g["box"]["l"] + 1), g)
+                    stacked = g["btn"]["b"] <= g["box"]["t"] + 1      # the row is narrow (a form under 300 px wide): the button sits above the composer
+                    check(f"{who}: the button sits at the composer's left, or above it where the form is under 300 px wide ({g['cw']:.0f} px)", stacked == (g["cw"] < 300) and (stacked or g["btn"]["r"] <= g["box"]["l"] + 1), g)
+                    share = g["ta"]["w"] / g["cw"]
+                    check(f"{who}: at {width} px the button stays left of the composer on its row, with no phone exception; the input is {g['ta']['w']:.0f} px of the {g['cw']:.0f} px form ({share:.0%})", not stacked and share >= 0.5, g)
                     if not stacked: check(f"{who}: the button is centred on the composer's row", abs((g["btn"]["t"] + g["btn"]["b"]) / 2 - (g["box"]["t"] + g["box"]["b"]) / 2) <= 1.5, g)
                 check("the two buttons are the same height", abs(geo["dec"]["btn"]["h"] - geo["step"]["btn"]["h"]) <= 0.5, geo)
                 if geo["copy"] is not None: check("the buttons are the copy button's height", abs(geo["dec"]["btn"]["h"] - geo["copy"]) <= 1.5, geo)

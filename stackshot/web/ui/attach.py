@@ -7,7 +7,7 @@ is attached, the upload of each file and the drag and drop; the page's own part 
   - uploads to `<item>/files-up/<token>` (routes/memo_files.py `upload_ref`: the module sets no header, so the token is in the path, and its answer is `{ok, name: <id>}`), with the limits of the server (10 MB a file, 4 files a note, 100 MB in all;
     an image over 5 MB is redrawn smaller by the module before it goes up);
   - holds every send button while a file is still going up, counts the attached files as a note (a note of files alone can be sent: the server records it as a comment) and hands the ids to the send (`form._ids()`, read by _ANSWER_JS);
-  - sets up a form again after the home page's in-place swap or the token's arrival (`ssAttach.all()`), and removes the document listeners of an instance whose form left the page (the module has no way to unbind them).
+  - sets up a form again after the home page's in-place swap or the token's arrival (`ssAttach.all()`), after the panel draws an item (`stackshot:inserted`), and removes the document listeners of an instance whose form left the page (the module has no way to unbind them).
 
 The words of the module are the catalog's `js.attach.<the module's key>`. The module reads the page's colors from variables it names (--panel, --border, ...), which `CSS` points at the page's own."""
 from __future__ import annotations
@@ -70,7 +70,7 @@ F.setAttribute('data-attach','');F._att.bindPaste(ta);live.push(F)}
 function sweep(){live=live.filter(function(F){if(F.isConnected)return true;(F._mine||[]).forEach(function(m){document.removeEventListener(m[0],m[1],m[2])});return false})}
 function all(){[].forEach.call(document.querySelectorAll('form.ianswer,form.hanswer'),setup);sweep()}
 document.addEventListener('submit',function(ev){var F=ev.target;if(F&&F._up){ev.preventDefault();ev.stopImmediatePropagation()}},true);
-document.addEventListener('stackshot:swapped',all);window.addEventListener('pageshow',all);window.ssAttach={all:all};all()})();"""
+document.addEventListener('stackshot:swapped',all);document.addEventListener('stackshot:inserted',all);window.addEventListener('pageshow',all);window.ssAttach={all:all};all()})();"""
 
 
 def bundle() -> str:
