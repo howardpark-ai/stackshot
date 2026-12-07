@@ -181,6 +181,11 @@ finally: render._lastact.read = _read
 check("…and a time that got past the source is caught in the row too: no activity, the old age", guarded is None and "ir-actl" not in rowh and "on agent for 8h" in rowh and 'class="ir-actl"' not in iph)
 check("a held item with a record (it is in Waiting) is drawn with no activity line, and act_parts gives it nothing whatever the list",
       'class="ir-actl"' not in row(170) and "data-at" not in row(170) and b.act_parts(pair["a170"][0]) is None and b.act_parts(pair["a101"][0]) is not None, row(170)[:400])
+_r101 = pair["a101"][0]      # its record is 104 minutes old
+_ln = lambda c: b.act_parts({**_r101, "confirmed": c})[1]
+check("the Last activity row also says when a confirm is newer than its own time (Confirmed 11:38), after the row's own", "Confirmed 11:38" in _ln(now - 10 * M) and _ln(now - 10 * M).index("Last:") < _ln(now - 10 * M).index("Confirmed"), _ln(now - 10 * M))
+check("…and says nothing of a confirm older than the row's time, a confirm with no time, or one far ahead of the clock", all("Confirmed" not in _ln(c) for c in (now - 3 * H, None, "x", now + 2 * H)), _ln(now - 3 * H))
+check("…and a confirm is not activity: the age still counts from the record", b.act_parts({**_r101, "confirmed": now - 10 * M})[0] == b.act_parts(_r101)[0], None)
 pj_demo, pj_quiet = b.routing_html("projects/demo"), b.routing_html("projects/quiet")
 check("the project page keeps its On agent rows current with the same script (it draws data-at, so it carries lact), and a project page whose rows have no record carries no script for it",
       'data-at="' in pj_demo and "function lact()" in pj_demo.split("</main>")[0] and "ir-actl" in pj_demo and 'data-at="' not in pj_quiet and "function lact()" not in pj_quiet and "a167" in pj_quiet, (len(pj_demo), len(pj_quiet)))
