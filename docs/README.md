@@ -9,6 +9,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Install](install.md): The three install commands in one place, with a pointer to the full walk-through.
 - [The Windows client](windows.md): How a Windows machine runs Claude Code as a client: the token, the puller and the hooks.
 - [Development](development.md): How a change is made, tested and released, what running sessions need after a release, how to run a local server, and how a machine sends its test runs to another one.
+- [The main-user check](main-user-check.md): The browser check that acts as the board owner on a seeded two-board Korean board and presses every your-move action of the home, what it asserts, its CI job, and how to run or extend it.
 
 ## Configuration
 
@@ -25,7 +26,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Asks and answers on the board](asks-and-answers.md): The board sign-in, how a wrong ask leaves the owner, how the owner answers from an item page, the answer box and the History after a decision.
 - [Canvases](canvas.md): Pages an agent shares with the board's owner: their addresses, the shell and the sandboxed page, the headers that keep a page apart from the board, the store, the `canvas` tool that saves and revises them (off until the import has moved the pages in), and the import that is off by default.
 - [The answer frame](answer-frame.md): One item's answer block shown in a frame on another site of yours: the config key, the address, the states, the messages between the frame and its parent page, and what protects it.
-- [The For you list and the Closed page](for-you-and-closed.md): The list of notices for the owner, Watch and Mute, the Slack post for an urgent row, the machine-token routes of the web form, and the Landed list that is now the Closed page.
+- [The For you list and the Closed page](for-you-and-closed.md): The list of notices for the owner, the Slack post for an urgent row, the machine-token route of the web form, and the Landed list that is now the Closed page.
 - [Drafts, steps and the Next checklist](next-and-steps.md): The draft of a text the owner will send, the one-line step, the Next checklist and its write checks, step proofs and the hand-over of a finished step.
 
 ## Items, waits and the server passes
@@ -35,8 +36,11 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Hand-offs, the done check and front agents](handoffs.md): What a front agent may watch, the done check that closes an item when its proof is met, the shared PR-state reader, and when a front agent hears of its item.
 - [The minute runner and the filing passes](server-passes.md): The minute set runner, the filing and dates pass, the front-step rule and its write check, the four facts the server files itself, and the wait-end rule.
 - [The request log](request-log.md): The server's one-line-per-request log, its fields and 90-day retention, what is never written, and `stackshot requests summary`.
+- [The render cookie](render-cookie.md): The read-only session cookie a session on the server box uses to look at signed-in pages headlessly: issue, list, revoke, what it can open and what it can never do.
 - [The access log](access-log.md): The record of sign-ins, refusals and members-file changes: the monthly file, the journal lines, the fields, and how to read which account signed in to which board and when.
 - [The audit lines, the stall pass and the ladder](stall-and-ladder.md): The readings the audit passes share, the hourly audit line and the idle hand-over, the stall pass, the one ladder of nudges, and how the hand-off record follows the mover.
+- [The answer's timeline line](answer-timeline.md): The one dated line the server writes on a project page for each decision the person answers on the board: which answers count, the two line styles, once-only keys, the retry queue and the two off switches.
+- [Scoped engineer auto-spawn](scoped-engineer-autospawn.md): The server's request to sala for a scoped engineer on an idle item of a busy lead: the trigger, the caps, sala's exit codes, the log and the off switch (stage 1, off by default).
 
 ## Hooks and the audit
 
@@ -54,6 +58,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [A read-only standby copy](read-only-standby.md): How a warm second instance runs from a copy of the data and never writes, with one switch for takeover.
 - [Files on a memo-box note](memo-files.md): the files a person attaches to a note: the upload and download routes, the limits (10 MB a file, 5 MB an image, 4 a note, 100 MB in all), where they are kept, what a session is told and the daily timer that removes them 30 days after the item closes.
 - [The standby-copy command](standby-copy.md): `stackshot standby-copy`, one consistent copy of a running server's data for a standby: what it locks, what it copies and leaves out, the manifest, `--verify` on the receiving side, and `stackshot standby-push`, which sends the copy to a standby over ssh every 5 minutes.
+- [The pages mirror](pages-mirror.md): `stackshot pages-mirror`, a git mirror of the pages folder kept current every 5 minutes: the `[pages] mirror_*` keys, what a run does, the delete limit, and how to set up the mirror checkout.
 - [What a running session reloads](session-reload.md): Which files a release changes reach a running session on its next call, and which only at its start.
 
 ## Integrations, projects and brains
@@ -69,3 +74,12 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Installing stackshot (board alone), for an AI agent](board-alone-guide-for-ai.md): The same procedure, written for a Claude Code agent on the user's box.
 
 The full install walk-through is [INSTALL.md](../INSTALL.md). How a change is made and released is in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Pages written in parts
+
+Four pages that many changes edit are written in parts, one file per bullet or section, and the page at its own path is generated from them (`python3 tools/docs_parts.py`, listed in `.github/single-writer-files`). A part is `docs/<name>/NN-<slug>.md`, `00-header.md` (`000-header.md` in `front-door/`, whose numbers are in steps of 10) holds the title and the intro, and the page is the parts in file-name order. A new part takes a free number between its two neighbours (`125` between `120` and `130`, or `05a` after `05`), never the next number: two pull requests that both take the next one collide, and `tools/docs_parts.py` refuses two parts of one number. Change a part, run the command, commit both ([CONTRIBUTING.md](../CONTRIBUTING.md#files-one-step-writes)).
+
+- [The front door](front-door.md): the parts are in [`front-door/`](front-door/).
+- [The board pages](board-ui.md): the parts are in [`board-ui/`](board-ui/).
+- [The item model and the stored state](item-model.md): the parts are in [`item-model/`](item-model/).
+- [The audit lines, the stall pass and the ladder](stall-and-ladder.md): the parts are in [`stall-and-ladder/`](stall-and-ladder/).

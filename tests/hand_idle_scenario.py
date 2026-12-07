@@ -40,7 +40,7 @@ toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = t
 (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: never the host's pane registry
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
-NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "gamma-main", "delta-main", "delta-one", "delta-two")
+NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "gamma-main", "delta-main", "delta-one", "delta-two", "eps-main", "eps-one", "eps-two", "eps-recv")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
 now0 = float(int(time.time()))
 if min((now0 + 4 * 3600) % 86400, 86400 - (now0 + 4 * 3600) % 86400) < 4000: now0 -= 7200      # not near a local midnight: the times in the lines stay on one day
@@ -51,7 +51,8 @@ BETA = {"beta-main": "the front", "other-back": "builds the beta code"}
 LONE = {"lone-main": "the front", "lone-back": "reviews the notes"}
 GAMMA = {"gamma-main": "the front"}                                      # a project with no background agent at all
 DELTA = {"delta-main": "the front", "delta-one": "builds the code", "delta-two": "builds and releases the code"}      # a project with two builders
-pages = {"projects/alpha": ("home-stew", ALPHA), "projects/beta": ("beta-main", BETA), "projects/gamma": ("gamma-main", GAMMA), "projects/delta": ("delta-main", DELTA)}
+EPS = {"eps-main": "the front", "eps-one": "builds the code", "eps-two": "builds and releases the code", "eps-recv": "receives the anchor hubs' deliveries"}      # two builders and a receiver whose mandate is no builder's
+pages = {"projects/epsilon": ("home-stew", EPS), "projects/alpha": ("home-stew", ALPHA), "projects/beta": ("beta-main", BETA), "projects/gamma": ("gamma-main", GAMMA), "projects/delta": ("delta-main", DELTA)}
 (T / "store/projects.json").write_text(json.dumps({"pages": {k: {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": s, "status": "active", "board": [], "board_open": 0,
                                                                   "agents": ag, "back_agents": {n: m for n, m in ag.items() if not n.endswith("-main")}} for k, (s, ag) in pages.items()}}))
 for k, (s, ag) in pages.items():
@@ -432,11 +433,37 @@ def probe_two_builders():
     got = tick()
     return got == ["a1"] and mover_of(1) == "delta-two" and mover_of(2) == "home-peer" and to_builder("team-back") == [] and to_builder("other-back") == []
 rule("5 a project with two builders: the one that moves an open item is not free, the other takes the first item, the second item stays (no builder of another project takes it)", probe_two_builders, [(audit_ticks_svc, "_hand_idle_builders", old_builders), (HI, "busy_movers", lambda items, now: [])])
+# ---- 5b. build work goes to a builder, never to a receiver whose mandate is not building
+def eps_idle(mover, panes_, **meta):
+    wipe(); on(); put(1, act=90, mover=mover, project="projects/epsilon", **meta)
+    for k, v in panes_.items(): panes[k] = v
+    return tick()
+def probe_build_other_builder():
+    got = eps_idle("eps-one", {"eps-one": "idle", "eps-two": "idle", "eps-recv": "idle"})
+    return got == ["a1"] and mover_of(1) == "eps-two" and to_builder("eps-recv") == []
+check("5b a build item idle with its builder goes to the project's other builder when that one is free", probe_build_other_builder() is True)
+def probe_build_none_free():
+    got = eps_idle("eps-one", {"eps-one": "idle", "eps-two": "busy", "eps-recv": "busy"})
+    return got == [] and mover_of(1) == "eps-one" and len(to_mover("eps-one")) == 1 and "no builder was free" in to_mover("eps-one")[0][2]
+check("5b a build item with no other builder free stays with its mover, who is told", probe_build_none_free() is True)
+def probe_build_only_receiver_live():
+    got = eps_idle("eps-one", {"eps-one": "idle", "eps-two": "busy", "eps-recv": "idle"})
+    return got == [] and mover_of(1) == "eps-one" and to_builder("eps-recv") == [] and len(to_mover("eps-one")) == 1
+rule("5b a build item is never handed to a receiver agent, however idle: with only it live the item stays with its mover", probe_build_only_receiver_live, [(audit_ticks_svc, "_hand_idle_receivers", lambda project: [])])
+def probe_build_front_mover():
+    got = eps_idle("eps-main", {"eps-main": "idle", "eps-two": "busy", "eps-recv": "idle"}, next="", needs=[])      # an answered front item: no open step, idle like any other
+    return got == [] and mover_of(1) == "eps-main" and to_builder("eps-recv") == []
+rule("5b …nor is an idle item of a front agent", probe_build_front_mover, [(audit_ticks_svc, "_hand_idle_receivers", lambda project: [])])
+def probe_nonbuild_unchanged():
+    got = eps_idle("home-peer", {"home-peer": "idle", "eps-one": "busy", "eps-two": "busy", "eps-recv": "idle"})
+    return got == ["a1"] and mover_of(1) == "eps-recv"
+check("5b an item no builder or front agent holds keeps today's pick: the receiver may take it", probe_nonbuild_unchanged() is True)
+
 def probe_two_builders_first():
     wipe(); on(); put(1, act=90, project="projects/delta")
     for n in ("delta-one", "delta-two", "team-back"): panes[n] = "idle"
-    return tick() == ["a1"] and mover_of(1) == "delta-one"
-check("5 …with both free, the first of the page's order takes it", probe_two_builders_first() is True)
+    return tick() == ["a1"] and mover_of(1) == "delta-two"
+check("5 …with both free and holding the same open items, the tie goes to the builder that is not the lead (admission order)", probe_two_builders_first() is True)
 def probe_dead():
     got, mv = first_pick(panes={"team-back": "idle", "team-aux": "idle"}, dead={"team-back": "a retired session, its pane gone"})
     return got == ["a1"] and mv == "team-aux"
@@ -480,9 +507,9 @@ def probe_snapshot_none_free():
 rule("5 …an empty snapshot, one where every builder is busy, one over 15 minutes old, one dated ahead of the clock and one of another schema free nobody: nothing moves", probe_snapshot_none_free,
      [(HI, "pick_free", lambda c, busy, status, dead, same, frm="": next((x for x in c if x and status(x) != "busy"), ""))])
 def probe_own_mover():
-    wipe(); on(); put(1, mover="team-back", act=90); panes["team-back"] = "idle"; panes["team-aux"] = "idle"
+    wipe(); on(); put(1, mover="delta-two", act=90, project="projects/delta"); panes["delta-one"] = "idle"; panes["delta-two"] = "idle"
     got = tick()
-    return got == ["a1"] and mover_of(1) == "team-aux"
+    return got == ["a1"] and mover_of(1) == "delta-one"
 rule("5 an idle item a builder moves goes to ANOTHER builder, never back to the same one", probe_own_mover, [(HI, "busy_movers", lambda items, now: []), (HI, "pick_free", lambda c, busy, status, dead, same, frm="": next((x for x in c if x), ""))])
 
 # ================================================================ 6. no builder free
@@ -562,20 +589,20 @@ check("6 a -main agent that is itself the mover is told once, as the mover, neve
 
 # ================================================================ 7. the limits
 def probe_day_limit():
-    wipe(); on(); put(1, act=90); panes["team-back"] = "idle"; panes["team-aux"] = "idle"
+    wipe(); on(); put(1, act=90, project="projects/delta"); panes["delta-one"] = "idle"; panes["delta-two"] = "idle"
     first = tick()
     d = rd(1); d["metadata"].pop(HO.KEY, None)      # the hand-off was taken: only the 24-hour limit is left to hold the item
     d["metadata"]["hourly_audit"] = {"log": [{"at": now0 + 10 * H - 5 * MIN, "text": "Audit: idle, nothing verified", "kind": "audit_idle"}]}; (T / "store/a/1.json").write_text(json.dumps(d))
     second = tick(now0 + 10 * H)
-    return first == ["a1"] and second == [] and mover_of(1) == "team-back"
+    return first == ["a1"] and second == [] and mover_of(1) == "delta-two"
 rule("7 an item is handed on once in 24 hours", probe_day_limit, [(HI, "handed_recently", lambda meta, now: False)])
 def probe_day_again():
-    wipe(); on(); put(1, act=90); panes["team-back"] = "idle"; panes["team-aux"] = "idle"
+    wipe(); on(); put(1, act=90, project="projects/delta"); panes["delta-one"] = "idle"; panes["delta-two"] = "idle"
     first = tick()
     d = rd(1); d["metadata"].pop(HO.KEY, None)
     d["metadata"]["hourly_audit"] = {"log": [{"at": now0 + 25 * H - 5 * MIN, "text": "Audit: idle, nothing verified", "kind": "audit_idle"}]}; (T / "store/a/1.json").write_text(json.dumps(d))
     second = tick(now0 + 25 * H)
-    return first == ["a1"] and second == ["a1"] and mover_of(1) == "team-aux" and mt(1)["hand_idle"]["from"] == "team-back"
+    return first == ["a1"] and second == ["a1"] and mover_of(1) == "delta-one" and mt(1)["hand_idle"]["from"] == "delta-two"
 check("7 …and may be handed on again once it has been idle for 24 hours more (to another builder: the one that had it is not free)", probe_day_again() is True)
 def probe_cap():
     wipe(); on()
@@ -660,6 +687,12 @@ def probe_tell_hand_idle_off():
     return (got == ["a1"] and len(to_mover()) == 1 and len(sent) == 1 and mover_of(1) == "home-peer" and "no update for over an hour; update it or hand it back" in to_mover()[0][2]
             and "builder" not in to_mover()[0][2] and to_mover()[0][3] == "stall" and m_["hand_idle"] == {"mover_told_at": now0} and len(history(1)) == 1)
 rule("10 with hand_idle off an idle on-agent item tells its mover (one short message, one History line) and goes to nobody", probe_tell_hand_idle_off, [(HI, "tell_all", lambda *a, **k: [])])
+def probe_tell_names_park():
+    wipe(); off(); put(1, act=90); mtick(); one = to_mover()[0][2] if to_mover() else ""
+    wipe(); sent.clear(); off(); put(1, act=90); put(2, act=90); mtick(); two = to_mover()[0][2] if to_mover() else ""
+    return ("or park it with `until` and a `wait_reason` (a date over 7 days out takes `wait_kind=\"time\"` and a `wait_basis` instead) if its open steps only wait for a time or an outside event" in one and one.count("park it") == 1
+            and "update each or hand it back, or park it with `until` and a `wait_reason`" in two and two.count("park it") == 1)
+rule("10 the tell names the park as an exit, in the one-item message and once in the several-item one", probe_tell_names_park, [(audit_ticks_svc, "PARK_EXIT", "")])
 def probe_tell_once_an_hour():
     wipe(); off(); put(1, act=90); mtick(); n0 = len(to_mover())
     mtick(now0 + 10 * MIN); n1 = len(to_mover())

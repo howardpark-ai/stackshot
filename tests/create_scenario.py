@@ -51,7 +51,7 @@ RET = {}                                                     # a hook's return v
 LISTY = ("gate_subject", "gate_description", "gate_goal", "gate_next", "gate_bare_urls")   # the form gates the create collects (field_gates' `*_faults`): each lists its faults
 RAISE = {}                                                   # a hook that refuses (ToolError) by name
 BORED = {"gate_options": [], "gate_needs": [], "gate_observers": [], "gate_after": [], "gate_said": [], "parse_check": "", "gate_model_args": ({}, {}), "contact_default": "",
-         "gate_brief_args": ("", False), "gate_draft_args": ("", False), "step_proof_set": "", "fallback_wait_date": ("", "", ""), "evwait_gate": "", "then_stands": "", "owner_then_default": "", "lift_ask": "", "ask_owed": "",
+         "gate_brief_args": ("", False), "gate_draft_args": ("", False), "gate_links_arg": None, "gate_draft_head_arg": None, "step_proof_set": "", "fallback_wait_date": ("", "", ""), "evwait_gate": "", "then_stands": "", "owner_then_default": "", "lift_ask": "", "ask_owed": "",
          "options_note": "", "actor_note": "", "gate_model": "", "after_open": False, "model_guards_on": True, "pilot_charge": ("", ""), "writer_owes": False, "pilot_relay": "",
          "tell_needed": "", "handoff_notify": "", "machine_note": "", "fmt": "<item>", "said_note": "", "form_notes": "", "similar_note": "", "nag": "", "session_id": None,
          "gate_ask": None, "gate_contact": "", "wait_alias_gate": None, "writer_charge": "", "owing_note": ""}
@@ -131,7 +131,7 @@ FLAG_READS = ("session_next", "question", "terminal_row")
 got = names(skip=FLAG_READS)
 check("1 the whole order of a session's create, from the subject gate to the last note of the reply", got == [
     "gate_subject", "gate_recycle_item", "gate_description", "gate_goal", "gate_next", "gate_bare_urls", "gate_options", "session_id", "gate_said", "wait_alias_gate", "gate_model_args",
-    "gate_waits", "contact_default", "gate_brief_args", "gate_draft_args", "owing_note", "next_put", "gate_step_gap", "evwait_gate", "then_stands", "owner_then_default", "gate_metadata", "lift_ask", "ask_owed", "gate_one_decision", "gate_alternatives",
+    "gate_waits", "contact_default", "gate_brief_args", "gate_draft_args", "gate_links_arg", "gate_draft_head_arg", "owing_note", "next_put", "gate_step_gap", "evwait_gate", "then_stands", "owner_then_default", "gate_metadata", "lift_ask", "ask_owed", "gate_one_decision", "gate_alternatives",
     "gate_open_question", "gate_recommend_stance", "gate_mockup", "gate_own_action", "gate_brief_owed", "options_note", "actor_note", "gate_model", "anchor_wait_gate", "gate_owner_step", "model_guards_on",
     "gate_front_step", "record_fixes", "save", "pilot_charge", "owed_mark", "tell_needed", "handoff_notify", "publish", "machine_note", "fmt", "said_note", "form_notes",
     "similar_note", "nag"], got)
@@ -284,6 +284,26 @@ except ToolError: stop = names()
 RAISE.pop("gate_subject")
 check("4 the first gate is the subject's: nothing is called before it", [n for n in stop if n not in FLAG_READS][:1] == ["gate_subject"], stop)
 check("4 …the other form gates run on past it (one refusal holds them all), and the write is not saved", {"gate_description", "gate_next", "gate_said"} <= set(stop) and "save" not in stop, stop)
+
+# admission (service/admission.py): an item nothing names a mover for is stored with the project's least-loaded builder; a failed admission leaves the derived default and never refuses the create
+import io, contextlib
+real_fb, real_place = create._telling.fallback_mover, create._admission.place_new
+asked = []
+def fake_place(meta, now=None):
+    asked.append(meta.get("project")); meta["mover"] = "wr3-aux"; return "wr3-aux"
+import types
+real_model_of = create._item_read._model_of
+create._item_read._model_of = lambda item: types.SimpleNamespace(state=create._model.ALIVE, mover="wr3-back")
+create._telling.fallback_mover = lambda project: "wr3-back"; create._admission.place_new = fake_place
+LOG.clear(); before_ids = set(files())
+gid_ad, _ = mk()
+check("4b a create that names no mover asks admission for the project's builder, once", asked == ["projects/alpha"], asked)
+create._admission.place_new = lambda meta, now=None: (_ for _ in ()).throw(OSError("store unreadable"))
+err = io.StringIO()
+with contextlib.redirect_stderr(err):
+    LOG.clear(); gid_ad2, _ = mk()
+check("4b an admission that fails refuses nothing: the item is made and the line goes to stderr", "save" in names() and "admission not asked: OSError" in err.getvalue(), (names(), err.getvalue()))
+create._telling.fallback_mover, create._admission.place_new, create._item_read._model_of = real_fb, real_place, real_model_of
 
 # ---------------------------------------------------------------- 5. request map
 real_remember = create._remember_request

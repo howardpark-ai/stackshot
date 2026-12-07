@@ -1,7 +1,7 @@
 """Scenario test for the second language on the pages that came after the home page and the string table: the search page, the CI runners page and the colour tool (stage 4 of the Korean UI:
 stackshot/web/ui/search.py, ui/runners.py, web/runners.py's words, ui/colortool.py), then the Audits page and the side panel's audit card, the routing page (a project's details), Projects, Closed
-(the Completed section's pager and the landed page's script), For you, the sent notices, the said tags and the sessions list (stage 3b: stackshot/web/ui/render.py, with the audit module's English
-words in stackshot/audit/audit_overview.py), and their keys in i18n_catalog.py. Fixture data, the pages through Starlette's test client and straight from their builders, a fake GitHub, no live
+(the Completed section's pager and the landed page's script), For you, the sent notices, the said tags and the sessions list (stage 3b: stackshot/web/ui/render.py and its render_*.py modules, with the audit module's English
+words in stackshot/audit/audit_overview.py), and their keys in i18n_catalog.json. Fixture data, the pages through Starlette's test client and straight from their builders, a fake GitHub, no live
 store, no network. People and addresses are made up. The repository holds no text in another language, so the second language here is an ASCII TEST locale written into a temporary folder: every
 value is the English text wrapped as `[x:...]`, and the date and age forms are ASCII templates. It proves the routing; it says nothing about any real translation. (tests/locale_scenario.py is the
 string table's own suite and the home page's; this one is the pages that came after it.) The suite runs in two parts on one scratch folder: the search, runners and colour-tool checks first, then
@@ -14,9 +14,9 @@ Covers:
     audit.pace.<word>, audit.mode.<word>, audit.source.<source>, the sent notices', the session flags') exists for each word the audit module and the render tables can give; every new key of stage 3b is
     used somewhere (a key nothing asks for is dead text);
   * the audit module's English words (its groups' names and descriptions, the paces, the modes, the card's notes, the sources) equal the catalog's English text, so a word cannot drift from its key;
-  * English is unchanged: the search page (results, no hit, a short query, a date window, the unticked kinds) and the runners page and /runners.json for a person who never picked a language carry no marker and no
+  * English is unchanged: the search page (results, no hit, a short query, a date window, the unticked kinds) and the runners page and /runners.json for a person who chose English carry no marker and no
     script table override; the colour tool's settings are the English ones and its localizing snippet changes nothing while the page carries no table (run in node); the Audits, routing, Projects and Closed pages
-    read the English the catalog holds, with no marker, for a person who never picked a language;
+    read the English the catalog holds, with no marker, for a person who chose English;
   * the second language: the search page and the runners page (cards, the machines' table, every state word, the Disable / Enable buttons, the as-of line, the placeholder, a GitHub error, the stale line) have
     every interface word in the test locale and none in English (every word left outside a marker is a fixture word: a runner, a branch, a repo, a title, a name), while item titles, project names, session
     names, runner names, branches and the reasons the data module gives stay as they are; the runners page's script reads its words with SST and holds no English message; the colour tool's snippet, run in node
@@ -207,7 +207,7 @@ def words_left(h, allowed): return sorted({w for w in re.findall(r"[A-Za-z][A-Za
 def ctx(h, words, n=45):
     t = unmarked(h); return {w: [t[max(0, m.start() - n):m.end() + n] for m in re.finditer(r"\b" + re.escape(w) + r"\b", t)][:2] for w in words}
 # words that stay English on these pages because they are data and not interface: the side panel's organisation names, a machine's name, the product name, the fixture's project page body and the item's own history lines
-DATA_WORDS = {"home", "infra", "work", "box", "stackshot", "current", "state", "agent", "created", "mover", "disabled"}      # "disabled" is the side panel machines list, render.py, its own stage
+DATA_WORDS = {"home", "infra", "work", "box", "stackshot", "current", "state", "agent", "created", "mover", "disabled"}      # "disabled" is the side panel machines list, ui/render_panel.py, its own stage
 
 # the runners fixture: a fake GitHub (as tests/runners_scenario.py has it), a fake ssh, a fixed clock
 T0 = dt.datetime(2026, 10, 27, 12, 0, 0, tzinfo=dt.timezone.utc).timestamp()
@@ -303,6 +303,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     def post_lang(lang, who=MINA):
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
         return c.post("/prefs/lang", content=json.dumps({"lang": lang}), headers={"Origin": BOARD, "Content-Type": "application/json"}, follow_redirects=False)
+    post_lang("en", NOOR)      # the English person chose English: with no choice they would read the board's default (ko) once a locale is set
     R.reset(); BROKEN.clear(); CLOCK[0] = T0
     # the first request answers from nothing (the placeholder) and kicks the rebuild; the next one has the table
     first_ko = None
@@ -402,13 +403,13 @@ def locale_audits_part():
 
     # ---- 1. the repository's text: no Hangul in this file or the sources
     HANGUL = re.compile("[%s-%s%s-%s%s-%s]" % tuple(chr(c) for c in (0xAC00, 0xD7A3, 0x3131, 0x318E, 0x1100, 0x11FF)))      # built from code points: this file holds no Hangul itself
-    SOURCES = ("stackshot/web/ui/render.py", "stackshot/audit/audit_overview.py", "stackshot/web/i18n_catalog.py")
+    SOURCES = ("stackshot/web/ui/render.py", "stackshot/web/ui/render_text.py", "stackshot/web/ui/render_state.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_parts.py", "stackshot/web/ui/render_lookup.py", "stackshot/web/ui/render_item.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/render_home.py", "stackshot/web/ui/render_panel.py", "stackshot/web/ui/render_js.py", "stackshot/audit/audit_overview.py", "stackshot/web/i18n_catalog.py", "stackshot/web/i18n_catalog.json")
     SRC = {rel: pathlib.Path(STACK, rel).read_text(encoding="utf-8") for rel in SOURCES}
     check("this file and the sources hold no Hangul letter", not HANGUL.search(pathlib.Path(__file__).read_text(encoding="utf-8")) and not [r for r, s in SRC.items() if HANGUL.search(s)])
 
     # ---- 2. the keys
     KEY_USE = re.compile(r"""(?:\b_t|\b_i18n\.t|\bi18n\.t|\bSST)\(\s*['"]([a-z0-9_.-]+)['"]""")
-    used = {k for k in KEY_USE.findall(SRC["stackshot/web/ui/render.py"]) if not k.endswith((".", "_"))}
+    used = {k for k in KEY_USE.findall(SRC["stackshot/web/ui/render.py"] + SRC["stackshot/web/ui/render_text.py"] + SRC["stackshot/web/ui/render_state.py"] + SRC["stackshot/web/ui/render_chrome.py"] + SRC["stackshot/web/ui/render_parts.py"] + SRC["stackshot/web/ui/render_lookup.py"] + SRC["stackshot/web/ui/render_item.py"] + SRC["stackshot/web/ui/render_brief.py"] + SRC["stackshot/web/ui/render_home.py"] + SRC["stackshot/web/ui/render_panel.py"] + SRC["stackshot/web/ui/render_js.py"]) if not k.endswith((".", "_"))}
     check("render.py asks for keys by their literal names (a regex that matches nothing would prove nothing)", len(used) > 150, len(used))
     check("every key it asks for by its literal name is in the English catalog", not [k for k in used if k not in EN], [k for k in used if k not in EN])
     GROUP_KEYS = [g["key"] for g in ov.GROUPS]
@@ -423,7 +424,7 @@ def locale_audits_part():
     check("the sent notices' and the session flags' tables name keys the catalog has", all(x in EN for v in r2.Board._SENT_KEYS.values() for x in v[1:]) and all(x in EN for v in r2._AFLAG.values() for x in v), None)
     check("every English value is a plain template (named fields only)", all(i18n.fields_of(v) is not None for v in EN.values()), [k for k, v in EN.items() if i18n.fields_of(v) is None])
     NEW = ("page.", "sessions.", "foryou.", "sent.", "said.", "routing.", "closed.", "js.closed.", "projects.", "audit.")
-    quoted = set(re.findall(r'["\']((?:%s)[a-z0-9_.]+)["\']' % "|".join(re.escape(p) for p in NEW), SRC["stackshot/web/ui/render.py"]))
+    quoted = set(re.findall(r'["\']((?:%s)[a-z0-9_.]+)["\']' % "|".join(re.escape(p) for p in NEW), SRC["stackshot/web/ui/render.py"] + SRC["stackshot/web/ui/render_text.py"] + SRC["stackshot/web/ui/render_state.py"] + SRC["stackshot/web/ui/render_chrome.py"] + SRC["stackshot/web/ui/render_parts.py"] + SRC["stackshot/web/ui/render_lookup.py"] + SRC["stackshot/web/ui/render_item.py"] + SRC["stackshot/web/ui/render_brief.py"] + SRC["stackshot/web/ui/render_home.py"] + SRC["stackshot/web/ui/render_panel.py"] + SRC["stackshot/web/ui/render_js.py"]))
     dyn_used = {p + k for p, ks in DYN.items() for k in ks} | {"audit.pace." + k for k in r2._AUDIT_PACES.values()} | {"audit.mode." + k for k in r2._AUDIT_MODES.values()}
     new_keys = [k for k in EN if k.startswith(NEW)]
     dead = [k for k in new_keys if k not in used and k not in quoted and k not in dyn_used]
@@ -492,6 +493,7 @@ def locale_audits_part():
         def post_lang(lang, who=MINA):
             c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[who])
             return c.post("/prefs/lang", content=json.dumps({"lang": lang}), headers={"Origin": BOARD, "Content-Type": "application/json"}, follow_redirects=False)
+        post_lang("en", NOOR)
         PAGES = ("/audits", "/projects", "/projects/alpha", "/closed")
         # ---- 5. English, no catalog loaded: every word is the catalog's, no marker
         set_dir(None); i18n._WARNED.clear(); i18n._LOADED.clear()
@@ -513,7 +515,7 @@ def locale_audits_part():
         ko = {p: get(p, MINA) for p in PAGES}
         check("the pages answer 200 in the test locale and <html lang> follows the person", all(r.status_code == 200 and '<html lang="ko">' in r.text for r in ko.values()), {p: r.status_code for p, r in ko.items()})
         en2 = {p: get(p, NOOR) for p in PAGES}
-        check("a person who never picked a language still reads English, no marker", all("[x:" not in r.text for r in en2.values()))
+        check("a person who chose English still reads English, no marker", all("[x:" not in r.text for r in en2.values()))
         for p in PAGES:
             h = ko[p].text
             left = words_left(h, DATA)
@@ -536,7 +538,7 @@ def locale_audits_part():
         kc = ko["/closed"].text; kcb = body(kc)
         check("Closed: the headings, the Clear all button and the note are the test locale's, the items' subjects stay", MARK(EN["closed.last14"]) in kcb and MARK(EN["closed.clear_all"]) in kcb and TITLE in kcb, kcb[:600])
         check("Closed: the script reads its words from the table: SST keys, no English message, and the relative words come from age.*",
-              all(f"SST('js.closed.{w}')" in kc for w in ("clear", "undo", "not_restored", "clearing")) and "SST('js.closed.aria'" in kc and "js.closed.note" not in kc
+              all(f"SST('js.closed.{w}')" in kc for w in ("clear", "undo", "not_restored", "failed")) and "SST('js.closed.aria'" in kc and "js.closed.note" not in kc
               and "age.min" in kc and "'Undo'" not in kc and "'Clear'" not in kc and "'just now'" not in kc and "m ago" not in visible(kc).split("<script>")[-1], re.findall(r"SST\([^)]*\)", kc)[:12])
         check("Closed: the page's head hands the script the js.closed.* and age.* tables (SST reads them)", "js.closed.clear" in kc and "age.min" in kc, kc[:300])
 

@@ -257,7 +257,7 @@ def _ask_leave(gid: str, why: str, sender: str = "", expect: str = "", moved: st
         back = next((a for a in ([sender.strip()] if sender.strip() else []) + authors if a and not _members.is_member(a)), "")
         shown_opts = _hooks().options_of(item)
         offered = _draft.of(item) and (_draft._offer(meta) or not _draft.owner_steps(item))      # did this ask offer the item's draft (the test draft.settle makes for his pick), read before the take-off changes what is open
-        meta.pop("ask", None); meta.pop("options", None); meta.pop("idle", None)
+        meta.pop("ask", None); meta.pop("options", None); meta.pop("links", None); meta.pop("idle", None)      # the reference links go with the ask they stood beside
         _holders._state_end(meta, "your-call")
         _needs_store(meta, _canon_needs([x for x in _needs_of(meta) if x.lower() != "decision"]))
         if back and _handover._then_live(back, meta):

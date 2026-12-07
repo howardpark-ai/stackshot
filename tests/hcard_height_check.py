@@ -71,6 +71,7 @@ from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web import app as _wapp
 from stackshot.web.auth import signin as _signin
+from stackshot.web import uiprefs as _uiprefs
 import uvicorn
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 COOKIE = _signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
@@ -114,8 +115,8 @@ MEASURE = """() => {
               cut: sp.scrollWidth > sp.clientWidth + 0.5, short: more ? more.getBoundingClientRect().width <= 1 : null,
               inNum: !!a.querySelector('b i'), cw: r.width - 2 * parseFloat(getComputedStyle(a).borderLeftWidth) - 2 * parseFloat(getComputedStyle(a).paddingLeft), badge: bd ? {text: bd.textContent, word: em.width > 1, left: br.left, right: br.right, top: br.top, bottom: br.bottom, cut: br.right > r.right - 1 || br.left < r.left || br.top < r.top || br.bottom > r.bottom || em.width <= 1, color: getComputedStyle(bd).color, border: getComputedStyle(bd).borderTopWidth, lblRight: tn ? lr.getBoundingClientRect().right : null, lblTop: tn ? lr.getBoundingClientRect().top : null, lblBottom: tn ? lr.getBoundingClientRect().bottom : null, numRight: b.right, numTop: b.top, numBottom: b.bottom} : null}; })};
 }"""
-SHORT_PX = 680     # the column width (the cards' nav) under which the card says "Queued": the same number as the container query in ui/render.py
-WORD_PX = (79, 85, 92, 98)  # the card's content width up to which the count "3 new" moves up beside the number, by the count's digits (one, two, three, four or more): the same numbers as the container queries in ui/render.py
+SHORT_PX = 680     # the column width (the cards' nav) under which the card says "Queued": the same number as the container query in ui/render_brief.py (Board._css)
+WORD_PX = (79, 85, 92, 98)  # the card's content width up to which the count "3 new" moves up beside the number, by the count's digits (one, two, three, four or more): the same numbers as the container queries in ui/render_chrome.py (_hnew_css)
 def png_px(path, pts):
     """The (r, g, b) of the screenshot's pixels at pts [(x, y)] (an 8-bit PNG as Chromium writes it; no image library on the box)."""
     d = open(path, "rb").read(); pos = 8; idat = b""
@@ -150,6 +151,7 @@ try:
             for scheme in ("light", "dark"):
                 for panel in ("open", "closed"):
                     tag = f"{case} {w} {scheme} panel {panel}"
+                    _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
                     ctx = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme)
                     ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
                     pg = ctx.new_page(); pg.goto(BOARD + "/"); settle(pg)
@@ -210,6 +212,7 @@ try:
                 for z in ZOOMS:
                     for panel in ("open", "closed"):
                         cssw = round(w / z); tag = f"new word '{word}' {n_closed} closed / {n_new} new, window {w} px at {round(z * 100)}% ({cssw} css px), panel {panel}"
+                        _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
                         ctx = br.new_context(viewport={"width": cssw, "height": 900}, device_scale_factor=z)
                         ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
                         pg = ctx.new_page(); pg.goto(BOARD + "/"); settle(pg, 150)
@@ -236,6 +239,7 @@ try:
     for w in (1280, 390):
         for scheme in ("light", "dark"):
             tag = f"closed page {w} {scheme}"
+            _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
             ctx = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme)
             ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
             pg = ctx.new_page(); pg.goto(BOARD + "/"); settle(pg); href = pg.get_attribute("a.hcard:last-child", "href")
@@ -248,7 +252,7 @@ try:
             pg.goto(BOARD + "/landed?page=2"); settle(pg, 300)
             check(f"{tag}: the old /landed?page=2 address ends on /closed?page=2", pg.evaluate("location.pathname + location.search") == "/closed?page=2" and pg.evaluate("document.querySelector('h1').textContent") == "Closed", pg.url)
             ctx.close()
-    # the same window, panel open and closed: the cards keep the size and the wording they have with the panel pinned (the closed panel's column is capped to the pinned one's, ui/render.py)
+    # the same window, panel open and closed: the cards keep the size and the wording they have with the panel pinned (the closed panel's column is capped to the pinned one's, ui/render_brief.py Board._css)
     for w_ in (1280, 800):
         o_, c_ = seen[f"new {w_} light panel open"], seen[f"new {w_} light panel closed"]
         check(f"{w_} px: same window: the column, every card's width and the third card's wording are the same with the panel open and closed",
@@ -277,6 +281,7 @@ try:
             for name, path in PAGES.items():
                 for panel in ("open", "closed"):
                     tag = f"layout {name} {w} px, {sbar}, panel {panel}"
+                    _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
                     ctx = brx.new_context(viewport={"width": w, "height": 700}); ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
                     pg = ctx.new_page(); pg.goto(BOARD + path); settle(pg)
                     pg.evaluate("document.body.style.minHeight = '3000px'"); settle(pg, 150)       # taller than the window: a classic scrollbar shows where the browser keeps it
@@ -331,6 +336,7 @@ try:
     for name, path in PAGES.items():
         for panel in ("open", "closed"):
             tag = f"scrolled {name} 1280 px, panel {panel}"
+            _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
             ctx = br.new_context(viewport={"width": 1280, "height": 700}); ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
             pg = ctx.new_page(); pg.goto(BOARD + path); settle(pg)
             pg.evaluate("document.querySelector('main').style.minHeight = '3000px'"); settle(pg, 150)       # the main column is taller than the window (the sticky header stays inside it)
@@ -360,6 +366,7 @@ try:
             for panel in ("open", "closed"):
                 for length in ("short", "long"):
                     tag = f"gutter {name} {w} px{' (phone)' if mobile else ''}, panel {panel}, {length} page"
+                    _uiprefs.set_panel_open(EMAIL, True)      # each page starts from the stored default (open): a click on the panel button saves the choice for the person, and the next context would start from it
                     ctx = brc.new_context(viewport={"width": w, "height": 5000 if length == "short" else 700}, is_mobile=mobile, has_touch=mobile)
                     ctx.add_cookies([{"name": _signin._UI_COOKIE, "value": COOKIE, "url": BOARD}])
                     pg = ctx.new_page(); pg.goto(BOARD + path); settle(pg)

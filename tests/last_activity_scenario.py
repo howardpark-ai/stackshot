@@ -199,7 +199,7 @@ check("1 apply: stores the record with its kind; the same again, an older one an
       LA.apply(item_, [S_(10)]) and item_["metadata"]["last_activity"] == {"at": 10.0, "kind": "comment", "what": "x"} and not LA.apply(item_, [S_(10)]) and not LA.apply(item_, [S_(5, "y")]) and not LA.apply(item_, [None, {"at": "z"}])
       and LA.apply(item_, [S_(11, "y", "review")]) and item_["metadata"]["last_activity"] == {"at": 11.0, "kind": "review", "what": "y"} and not LA.apply({"metadata": "not a dict"}, [S_(1, "z")]), item_)
 check("1 kinds: the five of the progress signals and the pull request's events are known from day one, with update and audit; STAMPED is what is stamped today (the audit line since the hourly line stamps it; update since a mover's new status text does)",
-      LA.KINDS == frozenset({"step_done", "step_dropped", "state_change", "pr_merged", "ci_result", "review", "comment", "commit", "verdict", "verdict_fail", "update", "audit"}) and set(LA.STAMPED) == LA.KINDS and "audit" in LA.STAMPED and "update" in LA.STAMPED, sorted(LA.KINDS))
+      LA.KINDS == frozenset({"step_done", "step_dropped", "state_change", "pr_merged", "ci_result", "review", "comment", "commit", "verdict", "verdict_fail", "update", "audit", "pr_opened"}) and set(LA.STAMPED) == LA.KINDS and "audit" in LA.STAMPED and "update" in LA.STAMPED, sorted(LA.KINDS))
 check("1 save_signals: each save signal has its kind: step_done, step_dropped, state_change, pr_merged, and created is a state_change",
       K(base, after(steps=[step("a", "done", 9), step("b", "done", 5), step("c", "open")])) == ["step_done"] and K(base, after(steps=[step("a", "open"), step("b", "done", 5), step("c", "dropped", 9)])) == ["step_dropped"]
       and K(base, after(phase="waiting", waits_on="time")) == ["state_change"] and K(base, after(merged_seen=["a/b#1"])) == ["pr_merged"] and K(None, base) == ["state_change"]
@@ -253,9 +253,9 @@ check("2 a save that records nothing leaves no record (a step added moves nothin
 ALLK = "comment+review+ci_failed+ci_passed"      # the kinds a source can vouch for: the tests below that are not about the filter vouch for all of them
 def lines(anchor, url, etype, who="alice", refs=(), now=10.0, vouched=ALLK, **kw): return EL.lines_for(anchor, url, etype, who, list(refs), now, vouched=vouched, **kw)
 A_ = "github:acme/widgets#40"
-check("3 kinds_of: a CI result, a comment, a review (a review comment is one), a merge; several joined with + are each once; others (closed, opened, a push, unclassified) are none",
+check("3 kinds_of: a CI result, a comment, a review (a review comment is one), a merge, an opened pull request; several joined with + are each once; others (closed, a push, unclassified) are none",
       EL.kinds_of("ci_failed") == ["ci_failed"] and EL.kinds_of("review_comment") == ["review"] and EL.kinds_of("comment+review+review_comment+pr_merged") == ["comment", "review", "merged"]
-      and EL.kinds_of("pr_closed") == [] and EL.kinds_of("pr_synchronize") == [] and EL.kinds_of("pr_opened+ci_activity") == [] and EL.kinds_of("") == [] and EL.kinds_of(None) == [], None)
+      and EL.kinds_of("pr_closed") == [] and EL.kinds_of("pr_synchronize") == [] and EL.kinds_of("pr_opened+ci_activity") == ["opened"] and EL.kinds_of("ci_activity") == [] and EL.kinds_of("") == [] and EL.kinds_of(None) == [], None)
 check("3 lines_for: one line per kind, with the pull request, the time and the body's board ids; a burst writes each kind",
       lines(A_, "", "pr_merged", "alice", [BID(9)]) == [{"ts": 10.0, "repo": "acme/widgets", "n": 40, "kind": "merged", "refs": [BID(9)]}]
       and [r["kind"] for r in lines(A_, "", "comment+pr_merged")] == ["comment", "merged"], lines(A_, "", "comment+pr_merged"))
@@ -283,7 +283,7 @@ def hub_event(etype, who="alice", refs=None, url=f"{W_}/pull/60"):
     summary = {"title": "widgets#60", "who": who, "text": "did it", "url": url, "ts": ISO_NOW(), "etype": etype, "vouched": ALLK}
     if refs is not None: summary["meta"] = {"refs": refs}
     hub_.event("github:acme/widgets#60", summary, kind="github-state")
-for et in ("pr_closed", "pr_synchronize", "pr_opened", "ci_activity", ""): hub_event(et)
+for et in ("pr_closed", "pr_synchronize", "ci_activity", ""): hub_event(et)
 hub_event("comment", "ci-helper[bot]")
 check("3 the hub: a closed or opened pull request, a push, an unclassified event and a bot's comment write no line", EL.read(0)[0] == [], EL.read(0)[0])
 for et in ("ci_failed", "ci_passed", "comment", "review", "review_comment"): hub_event(et, "CI" if et.startswith("ci_") else "alice")
@@ -329,7 +329,7 @@ check("4 the ones not tied are untouched, file for file", all(rd(i) == before_al
 check("4 the other clocks are as they were: activity, updated, written_by, the History and merged_seen of every item saved",
       all(all(rd(i).get(k) == before_all[i].get(k) for k in ("activity", "updated", "written_by", "written_at", "confirmed", "state_updated")) and mt(i).get("merged_seen") == before_all[i]["metadata"].get("merged_seen")
           and mt(i).get("stall") == before_all[i]["metadata"].get("stall") for i in (400, 401, 402, 403, 404, 410)) and not any("last_activity" in str(before_all[i]) for i in before_all), None)
-d1 = {k: v for k, v in rd(404)["metadata"].items() if k not in ("last_activity", "last_pr_event", "phase")}; check("4 …and nothing else of the metadata changed (the phase every save of the server stores aside)", d1 == before_all[404]["metadata"], d1)
+d1 = {k: v for k, v in rd(404)["metadata"].items() if k not in ("last_activity", "last_pr_event", "last_progress", "phase")}; check("4 …and nothing else of the metadata changed (the phase every save of the server stores aside)", d1 == before_all[404]["metadata"], d1)
 check("4 the offset is stored at the end of the log it read", EL.load_offset() == EL.path().stat().st_size, EL.load_offset())
 check("4 a second pass with nothing new reads nothing, saves nothing", ev_pass(now0 + 21 * MIN) == [] and rd(400) == rd(400), None)
 

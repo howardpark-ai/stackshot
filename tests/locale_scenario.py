@@ -1,4 +1,4 @@
-"""Scenario test for the pages' string table and the second language (stackshot/web/i18n.py, i18n_catalog.py, uiprefs.py lang, the /prefs/lang route in server.py, ui/render.py apply_lang and the
+"""Scenario test for the pages' string table and the second language (stackshot/web/i18n.py, i18n_catalog.json, uiprefs.py lang, the /prefs/lang route in server.py, ui/render_chrome.py apply_lang and the
 side panel's switch): fixture data, the routes through Starlette's test client, no live store, no network. People and addresses are made up. The repository holds no text in another language, so the
 second language here is an ASCII TEST locale written into a temporary folder: every value is the English text wrapped as `[x:...]`, and the date and age forms are ASCII templates that cannot be
 mistaken for English. It proves the mechanism; it says nothing about any real translation.
@@ -10,7 +10,7 @@ Covers:
     one warning line per file and reason, never one per call; a file changed on disk is read again;
   * fmt_date and fmt_age: English output equals the helpers they replaced (compared on a range of days, hours and spans), and in the test locale come out of the catalog's templates;
   * the catalog: every key a page, a script or a helper asks for exists in English, every English value is a plain template, and no source file of the repository holds a Hangul letter;
-  * uiprefs: the language of a person who never picked one is English, a round trip, English stored as no key, other settings kept beside it, an unknown stored value reads as English, a bad value is refused;
+  * uiprefs: the language of a person who never picked one is the board's default (ko with a locale folder, else English), a round trip, English stored as a choice that wins over that default, other settings kept beside it, an unknown stored value reads as English, a bad value is refused;
   * the route (POST /prefs/lang): refused without sign-in, from a foreign origin, without a JSON content type, with a bad value, with no value; a good body is stored; GET is 405;
   * the switch: drawn at the side panel's foot only when a second language has loaded (none with no folder), as real buttons with the pressed one marked, for English and the other language alike;
   * the pages: <html lang> follows the person's language; the home page and the side panel (title, buttons, headings, state words, count cards, ages, the fixed buttons, the script words) are in the test
@@ -168,6 +168,95 @@ write_ko(test_locale(**{"home.send": MARK("Send again, a longer text so the size
 check("a file changed on disk is read again", i18n.t("home.send", "ko") == MARK("Send again, a longer text so the size differs"))
 write_ko(test_locale()); reset_warned()
 check("the test locale loads whole: every key present, nothing refused", i18n.validate(json.loads((LOC / "ko.json").read_text()))[1] == {"unknown": 0, "refused": 0, "missing": 0} and i18n.available() == ["en", "ko"])
+# the deploy's check: a language file that lacks a key of the catalog stops the deploy (stackshot/tools/locale_gap.py, run by deploy.sh on the tree it brings)
+from stackshot.tools import locale_gap as LG
+def gap_run(argv):
+    out, err_ = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err_): rc = LG.main(argv)
+    return rc, out.getvalue() + err_.getvalue()
+write_ko(test_locale()); rc0, said0 = gap_run([str(LOC)])
+check("locale_gap: a file that gives every key passes (exit 0)", rc0 == 0 and LG.gaps(LOC) == {"ko": {"missing": [], "refused": []}}, (rc0, said0))
+whole = test_locale(); whole.pop("home.send"); whole.pop("panel.title"); write_ko(whole); rc1, said1 = gap_run([str(LOC)])
+check("locale_gap: a file that lacks keys stops (exit 1) and names them", rc1 == 1 and "2 missing" in said1 and "home.send" in said1 and "panel.title" in said1, (rc1, said1))
+write_ko(test_locale(**{"home.send": "{no_such_field}"})); rc2, said2 = gap_run([str(LOC)])
+check("locale_gap: a value that falls back to English counts as a gap (refused)", rc2 == 1 and "1 refused" in said2 and "home.send" in said2, (rc2, said2))
+write_ko(None, "not json"); rc3, _ = gap_run([str(LOC)])
+check("locale_gap: a file that cannot be read is exit 2, not a gap", rc3 == 2, rc3)
+(LOC / "ko.json").unlink(); rc4, said4 = gap_run([str(LOC)])
+check("locale_gap: a folder with no second language file passes (nothing to compare)", rc4 == 0, (rc4, said4))
+set_dir(None); rc5, said5 = gap_run([])
+check("locale_gap: no [ui] locale_dir is one language, exit 0", rc5 == 0 and "no [ui] locale_dir" in said5, (rc5, said5))
+set_dir(LOC); write_ko(test_locale()); reset_warned()
+# deploy.sh's gate itself (the function, run on a git copy of this tree standing in for the commit about to deploy), with the instance config naming the folder
+import shutil as _sh, tempfile as _tf
+gate_t = pathlib.Path(_tf.mkdtemp(prefix="localegate-", dir=tmp)); gate_repo = gate_t / "repo"
+_sh.copytree(os.path.join(STACK, "stackshot"), gate_repo / "stackshot", ignore=_sh.ignore_patterns("__pycache__"))
+gate_git = lambda *a: subprocess.run(["git", "-C", str(gate_repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], capture_output=True, text=True, timeout=120)
+gate_git("init", "-q"); gate_git("add", "-A"); gate_git("commit", "-q", "-m", "tree")
+(gate_t / "stackshot.toml").write_text(f'[ui]\nlocale_dir = "{LOC}"\n', encoding="utf-8")
+gate_src = subprocess.run(["sed", "-n", "/^locale_gate() {/,/^}/p", os.path.join(STACK, "deploy.sh")], capture_output=True, text=True).stdout
+def run_gate(new="HEAD", cfg=True, cwd=None):
+    env = {**os.environ, "STACKSHOT_CONFIG": str(gate_t / "stackshot.toml" if cfg else gate_t / "none.toml")}
+    r = subprocess.run(["bash", "-c", gate_src + f'\nG="git -C {gate_repo}"; NEW={new}; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=env, cwd=cwd)
+    return r.stdout + r.stderr
+write_ko(test_locale()); g_ok = run_gate()
+check("deploy.sh's gate: a file that gives every key lets the deploy go on", "gate-exit=0" in g_ok and "WARNING" not in g_ok, g_ok[-300:])
+whole = test_locale(); whole.pop("home.send"); write_ko(whole); g_gap = run_gate()
+check("deploy.sh's gate: a file that lacks a key stops it (exit 1) and names the key", "gate-exit=1" in g_gap and "home.send" in g_gap, g_gap[-300:])
+write_ko(None, "not json"); g_bad = run_gate()
+check("deploy.sh's gate: a file that cannot be read is a warning, the deploy goes on", "gate-exit=0" in g_bad and "WARNING" in g_bad, g_bad[-300:])
+nohome_env = {k: v for k, v in os.environ.items() if k not in ("HOME", "STACKSHOT_CONFIG", "BOARD_MCP_CONFIG")}
+r_nh = subprocess.run(["bash", "-c", "set -u\n" + gate_src + f'\nG="git -C {gate_repo}"; NEW=HEAD; locale_gate; echo "gate-exit=$?"'], capture_output=True, text=True, timeout=120, env=nohome_env, cwd=gate_t); g_nh = r_nh.stdout + r_nh.stderr
+check("deploy.sh's gate: with HOME unset under set -u it does not abort on an unbound variable", "unbound variable" not in g_nh and "gate-exit=0" in g_nh, g_nh[-300:])
+g_old = run_gate(new="no-such-commit")
+check("deploy.sh's gate: a tree without the check (an older commit) is let through quietly", "gate-exit=0" in g_old and "WARNING" not in g_old, g_old[-300:])
+# the live checkout (the directory deploy.sh runs in) holds an OLDER catalog than the tree about to go live: the check must compare the new one, so it runs from the extracted tree
+live = gate_t / "live"; _sh.copytree(os.path.join(STACK, "stackshot"), live / "stackshot", ignore=_sh.ignore_patterns("__pycache__"))
+cat_p = live / "stackshot" / "web" / "i18n_catalog.json"; cat_old = cat_p.read_text(encoding="utf-8"); cat_new = cat_old.replace('  "home.send": "Send",\n', "", 1); assert cat_new != cat_old
+cat_p.write_text(cat_new, encoding="utf-8")
+whole = test_locale(); whole.pop("home.send"); write_ko(whole); g_live = run_gate(cwd=str(live))
+check("deploy.sh's gate: it compares the catalog of the tree about to go live, not the older one of the checkout it runs in (stops, names the key)", "gate-exit=1" in g_live and "home.send" in g_live, g_live[-300:])
+
+# release.sh's own check, before the merge: `queue` (queue_checks_gate) and the release (just before the enqueue) run the check on the PR head's tree against the host's folder. The head here is a second commit of the git copy
+# that adds one catalog key (zz.new_key); the functions are cut out of release.sh and run beside a fake gh
+with open(gate_repo / "stackshot" / "web" / "i18n.py", "a", encoding="utf-8") as _f: _f.write('\nEN["zz.new_key"] = "New thing"\n')
+gate_git("add", "-A"); gate_git("commit", "-q", "-m", "a catalog key"); head_new = gate_git("rev-parse", "HEAD").stdout.strip()
+head_old = gate_git("rev-parse", "HEAD~1").stdout.strip()
+(gate_t / "bin").mkdir(exist_ok=True)
+(gate_t / "bin" / "gh").write_text('#!/bin/bash\ncase "$*" in "pr checks"*) echo "[]" ;; esac\n', encoding="utf-8"); (gate_t / "bin" / "gh").chmod(0o755)
+# what `git ls-remote origin refs/pull/N/head` reads in the queue: PR 77 is the head with the new key, PR 78 the one before it
+subprocess.run(["git", "init", "-q", "--bare", str(gate_t / "origin.git")], check=True); gate_git("remote", "add", "origin", str(gate_t / "origin.git"))
+gate_git("push", "-q", "origin", f"{head_new}:refs/pull/77/head", f"{head_old}:refs/pull/78/head")
+rel_src = "".join(subprocess.run(["sed", "-n", f"/^{fn}() {{/,/^}}/p", os.path.join(STACK, "release.sh")], capture_output=True, text=True).stdout for fn in ("locale_gap_check", "queue_checks_gate"))
+def run_rel(call, head, cfg=True):
+    st = gate_t / "state"; _sh.rmtree(st, ignore_errors=True); st.mkdir()
+    env = {**os.environ, "STACKSHOT_CONFIG": str(gate_t / "stackshot.toml" if cfg else gate_t / "none.toml"), "PATH": f"{gate_t / 'bin'}:{os.environ['PATH']}", "FAKE_HEAD": head}
+    r = subprocess.run(["bash", "-c", 'trace() { :; }; q_read() { q=(); }; q_log() { echo "$*" >> "$ST/qlog"; }\n' + rel_src + f'\ncd {gate_repo}; REPO=o/r; ST={st}; {call}; echo "exit=$?"'], capture_output=True, text=True, timeout=120, env=env)
+    return r.stdout + r.stderr, sorted(p.name for p in st.iterdir())
+whole = test_locale(); whole.pop("zz.new_key", None); write_ko(whole)
+r_gap, r_files = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a head with a new catalog key and a locale folder lacking it refuses (exit 1) and names the key", "exit=1" in r_gap and "zz.new_key" in r_gap and "refused: PR #77" in r_gap and "must get the key" in r_gap, r_gap[-400:])
+r_q, r_qf = run_rel("queue_checks_gate 77", head_new)
+check("queue: the same head is refused before it is queued, the key named, nothing queued, and no pause file written (a skip, not a pause)", "exit=1" in r_q and "zz.new_key" in r_q and "nothing was queued" in r_q and not any("paused" in n for n in r_qf), (r_q[-400:], r_qf))
+r_oldq, _ = run_rel("queue_checks_gate 78", head_old)
+check("queue: the head before the key was added (its catalog is whole) is accepted", "exit=0" in r_oldq and "refused" not in r_oldq, r_oldq[-300:])
+write_ko(test_locale(**{"zz.new_key": MARK("New thing")})); r_ok, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: with the key in the language file the head passes, quietly", r_ok.strip() == "exit=0", r_ok[-300:])
+r_okq, _ = run_rel("queue_checks_gate 77", head_new)
+check("queue: with the key in the language file the head is accepted", "exit=0" in r_okq and "refused" not in r_okq and "WARNING" not in r_okq, r_okq[-300:])
+write_ko(None, "not json"); r_bad, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new)
+check("release.sh's check: a language file that cannot be read is a warning and the PR goes on (exit 0)", "exit=0" in r_bad and "WARNING" in r_bad and "refused" not in r_bad, r_bad[-300:])
+r_badq, _ = run_rel("queue_checks_gate 77", head_new)
+check("queue: an unreadable language file warns and the PR is still accepted", "exit=0" in r_badq and "WARNING" in r_badq and "refused" not in r_badq, r_badq[-300:])
+r_nohead, _ = run_rel("locale_gap_check 77 " + "0" * 40, "0" * 40)
+check("release.sh's check: a head that is not here and cannot be fetched is a warning, not a refusal", "exit=0" in r_nohead and "WARNING" in r_nohead, r_nohead[-300:])
+r_none, _ = run_rel(f"locale_gap_check 77 {head_new}", head_new, cfg=False)
+check("release.sh's check: a config file that does not exist is no gap (exit 0, at most a warning)", "exit=0" in r_none and "refused" not in r_none, r_none[-300:])
+rel_text = open(os.path.join(STACK, "release.sh"), encoding="utf-8").read()
+loop = rel_text[rel_text.index('lg_out="$(locale_gap_check "$pr" "$headsha"'):rel_text.index("    q_fail=after   # from here a failure is one of a merged release")]
+check("release: the check runs inside the enqueue loop, before enqueue_pr and before q_fail turns to pause, and a gap fails the release (a skip)",
+      loop.index("locale_gap_check") < loop.index("enqueue_pr") and "q_fail=pause" not in loop and 'fail "language files"' in loop and loop.index('fail "language files"') < loop.index("enqueue_pr"), loop[:300])
+write_ko(test_locale()); reset_warned()
 with i18n.use("ko"):
     inside = [i18n.current(), i18n.t("home.send")]
 check("the language of a request: use() sets it for a block and puts it back; t() follows it", i18n.current() == "en" and i18n.t("home.send") == "Send" and inside == ["ko", MARK("Send")], inside)
@@ -194,6 +283,14 @@ spans = [0, 1, 59, 59.9, 60, 61, 119, 3599, 3600, 7200, 86399, 86400, 47 * 3600,
 check("fmt_age: English equals the helpers it replaced, over spans from 'just now' to days", all(i18n.fmt_age(s, "en") == old_ago(s) and r2.ago(s) == old_ago(s) for s in spans), [s for s in spans if r2.ago(s) != old_ago(s)])
 check("fmt_age: the quiet form is '>' and the age, never 'just now'", all(i18n.fmt_age(s, "en", quiet=True) == ">" + old_dur(s) + " ago" for s in spans), [(s, i18n.fmt_age(s, "en", quiet=True)) for s in spans[:4]])
 check("fmt_age: the test locale writes its own forms", [i18n.fmt_age(s, "ko") for s in (5, 60, 3600, 47 * 3600, 48 * 3600)] == ["A<now>", "A<1min>", "A<1hr>", "A<47hr>", "A<2day>"] and i18n.fmt_age(3 * 3600, "ko", quiet=True) == ">A<3hr>")
+old_dur_label = lambda s: "<1m" if max(int(s), 0) // 60 < 1 else old_dur(s)
+check("fmt_dur and fmt_label: English is '<1m', '11m', '3h', '5d' (the page's one span format) in the label's words, over spans from none to days",
+      all(i18n.fmt_dur(s, "en") == old_dur_label(s) and i18n.fmt_label("age.label.release", s, "en") == f"in the release queue for {old_dur_label(s)}" for s in spans)
+      and i18n.fmt_label("age.label.mine", 3 * 3600, "en") == "your move for 3h" and i18n.fmt_label("age.label.agent_since", 11 * 60, "en") == "on agent for 11m" and i18n.fmt_label("age.label.wait", 86400 * 5, "en") == "waiting for 5d"
+      and i18n.t("age.label.agent", "en", age=i18n.fmt_span(3 * 3600 + 44 * 60)) == "last activity 3h 44m ago", [(s, i18n.fmt_dur(s, "en")) for s in spans[:6]])
+check("fmt_dur and fmt_label: the test locale writes its own words, the duration in the locale's unit forms inside the label's",
+      [i18n.fmt_dur(s, "ko") for s in (5, 11 * 60, 3 * 3600, 47 * 3600, 5 * 86400)] == ["[x:<1m]", "[x:11m]", "[x:3h]", "[x:47h]", "[x:5d]"] and i18n.fmt_label("age.label.release", 3 * 3600, "ko") == "[x:in the release queue for [x:3h]]", i18n.fmt_label("age.label.release", 3 * 3600, "ko"))
+check("every age label has a duration slot, and they are in the keys the page scripts carry (the age.* prefix)", all(i18n.fields_of(EN[k]) == {"age"} for k in EN if k.startswith("age.label.")) and {"age.label.mine", "age.label.release", "age.label.agent", "age.label.agent_since", "age.label.wait", "age.dur_min", "age.dur_hour", "age.dur_day"} <= set(i18n.js_table("en")), [k for k in EN if k.startswith("age.label.")])
 with i18n.use("ko"):
     check("the helpers follow the request's language", r2.ago(120) == "A<2min>" and r2.when_words(days[0]).startswith("D<w") and i18n.fmt_age(120) == "A<2min>")
 check("…and are English again outside it", r2.ago(120) == "2m ago")
@@ -206,7 +303,7 @@ const head=process.argv[1], fa=process.argv[2], lang=JSON.parse(process.argv[3])
 const window={};  // the page head's script defines window.SSD / window.SST; the override the server puts in is window.SSI
 const vm=require('vm');const ctx={window};vm.createContext(ctx);vm.runInContext(head.replace(/^<script>|<\/script>$/g,''),ctx);
 if(lang)ctx.window.SSI=lang;
-vm.runInContext('var SST=window.SST;'+fa+';var out=[];[0,5,59,60,61,3599,3600,7200,86399,86400,47*3600,48*3600,5*86400].forEach(function(s){out.push([fa(s),fa(s,true)])});'
+vm.runInContext('var SST=window.SST;'+fa+';var out=[];[0,5,59,60,61,3599,3600,7200,86399,86400,47*3600,48*3600,5*86400].forEach(function(s){out.push([fa(s),fa(s,true),fl("age.label.release",s)])});'
   +'out.push(SST("js.sent_done",{who:"w"}),SST("no.such.key"),SST("js.copied"));',ctx);
 process.stdout.write(JSON.stringify(vm.runInContext('out',ctx)));"""
     spans_js = [0, 5, 59, 60, 61, 3599, 3600, 7200, 86399, 86400, 47 * 3600, 48 * 3600, 5 * 86400]
@@ -215,8 +312,8 @@ process.stdout.write(JSON.stringify(vm.runInContext('out',ctx)));"""
         sp = subprocess.run(["node", "-e", harness, r2._SST_HEAD, r2._AGE_FN, json.dumps(table)], capture_output=True, text=True, timeout=30)
         ok = sp.returncode == 0
         got = json.loads(sp.stdout) if ok else sp.stderr[-300:]
-        want = [[i18n.fmt_age(s, lg), i18n.fmt_age(s, lg, quiet=True)] for s in spans_js]
-        check(f"the page script's age function says what fmt_age says ({lg}), over the same spans, with and without the quiet mark", ok and got[:len(want)] == want, (got if not ok else [g for g, w in zip(got, want) if g != w][:2]))
+        want = [[i18n.fmt_age(s, lg), i18n.fmt_age(s, lg, quiet=True), i18n.fmt_label("age.label.release", s, lg)] for s in spans_js]
+        check(f"the page script's age function says what fmt_age says ({lg}), over the same spans, with and without the quiet mark, and its labelled form says what fmt_label says", ok and got[:len(want)] == want, (got if not ok else [g for g, w in zip(got, want) if g != w][:2]))
         check(f"the page script's word lookup fills a field, returns an unknown key as it is, and follows the language ({lg})", ok and got[-3:] == [i18n.t("js.sent_done", lg, who="w"), "no.such.key", i18n.t("js.copied", lg)], got[-3:] if ok else got)
     set_dir(None)
 else:
@@ -257,7 +354,7 @@ def keys_in(text):
 check("the key scan reads both keys of a conditional (the first literal, and the one after else), and only the first argument", keys_in('_t("a.b" if c(x, y) else "c.d", n=1)') == {"a.b", "c.d"}
       and keys_in("_t('a.b', k='x.y' if c else 'z.w')") == {"a.b"} and keys_in("_t(f'a.{n}')") == set() and keys_in("SST('js.a',{b:SST('js.b')})") == {"js.a", "js.b"})
 used = set()
-for rel in ("stackshot/web/ui/render.py", "stackshot/web/ui/kit.py", "stackshot/web/home.py", "stackshot/web/i18n.py", "stackshot/web/uiprefs.py", "stackshot/web/itempage.py", "stackshot/web/routes/join.py", "stackshot/web/tools/invite.py",
+for rel in ("stackshot/web/ui/render.py", "stackshot/web/ui/render_text.py", "stackshot/web/ui/render_state.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_parts.py", "stackshot/web/ui/render_lookup.py", "stackshot/web/ui/render_item.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/render_home.py", "stackshot/web/ui/render_panel.py", "stackshot/web/ui/render_js.py", "stackshot/web/ui/kit.py", "stackshot/web/home.py", "stackshot/web/i18n.py", "stackshot/web/uiprefs.py", "stackshot/web/itempage.py", "stackshot/web/routes/join.py", "stackshot/web/tools/invite.py",
             "stackshot/web/ui/brief.py", "stackshot/web/ui/brief_assets.py"):
     used |= keys_in(pathlib.Path(STACK, rel).read_text(encoding="utf-8"))
 check("every key a page or a script asks for by its literal name is in the English catalog", not [k for k in used if k not in EN and not any(e.startswith(k) for e in EN)], [k for k in used if k not in EN and not any(e.startswith(k) for e in EN)])
@@ -274,9 +371,17 @@ check("…one person's language is not another's", up.lang_of(NOOR) == "en")
 up.set_panel_open(MINA, False); up.set_panel_order(MINA, ["audit-panel", "machines"])
 check("the language and the other settings keep each other", up.lang_of(MINA) == "ko" and up.panel_open(MINA) is False and up.panel_order(MINA)[0] == "audit-panel")
 up.set_lang(MINA, "en")
-check("English is stored as no key, and the other settings stay", "lang" not in json.loads(UI.read_text())["users"][MINA] and up.lang_of(MINA) == "en" and up.panel_open(MINA) is False)
+check("English is stored as a choice of its own, and the other settings stay", json.loads(UI.read_text())["users"][MINA]["lang"] == "en" and up.lang_of(MINA) == "en" and up.panel_open(MINA) is False)
+# the board's default: a person with no saved language reads the board's configured locale; a saved choice (English too) wins
+set_dir(LOC); write_ko(test_locale()); reset_warned()
+check("board default: a locale folder with a ko.json makes ko the default of a person with no saved language", i18n.board_default() == "ko" and up.lang_of(NOOR) == "ko" and up.lang_of("") == "en")
+check("board default: a saved English choice stays English", up.lang_of(MINA) == "en")
+up.set_lang(MINA, "ko"); check("board default: a saved ko choice is ko", up.lang_of(MINA) == "ko")
+set_dir(None); reset_warned()
+check("board default: no locale folder, a person with no saved language reads English; the saved ko choice is kept", i18n.board_default() == "en" and up.lang_of(NOOR) == "en" and up.lang_of(MINA) == "ko")
+up.set_lang(MINA, "en")
 up.set_panel_open(MINA, True); up.reset_panel_order(MINA)
-check("a person left with no setting has no entry", json.loads(UI.read_text()) == {"users": {}}, UI.read_text())
+check("a person left with no setting but a language keeps only the language", json.loads(UI.read_text()) == {"users": {MINA: {"lang": "en"}}}, UI.read_text())
 before = UI.read_text()
 refused = []
 for bad_v in ("fr", "", "EN", None, 3, ["ko"], {"lang": "ko"}):
@@ -306,6 +411,16 @@ search.sync(__import__("stackshot.web.render", fromlist=["_"]).Board(str(T / "st
 def visible(h):
     """The page without its scripts and styles."""
     return re.sub(r"<script\b.*?</script>|<style\b.*?</style>", "", h, flags=re.S)
+ATTR_TEXT = re.compile(r'\b(title|aria-label|placeholder|alt)="([^"]*)"')
+def attr_english(h):
+    """(attribute, value) for each tooltip, label, placeholder or alt of the page whose text still holds an English word once the test locale's markers `[x:...]` (a marker may hold another), the date and age forms, the names of keys and the entities are taken out: a person on the Korean board would read it in English."""
+    out = []
+    for name, val in ATTR_TEXT.findall(visible(h)):
+        import html as _html; v = _html.unescape(val)
+        while re.search(r"\[x:[^\[\]]*\]", v): v = re.sub(r"\[x:[^\[\]]*\]", " ", v)
+        v = re.sub(r"A<[^>]*>|D<[^>]*>|\b(?:Esc|Ctrl|Cmd|Enter|Shift|Alt)\b", " ", v)      # a key's name is the key's, not a word
+        if re.search(r"[A-Za-z]{3,}", v): out.append((name, val))
+    return out
 def lang_toggle(h):
     m = re.search(r'<div id="panel-lang".*?</div>', h, re.S); return m.group(0) if m else ""
 with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
@@ -342,7 +457,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           and json.loads(UI.read_text())["users"] == {MINA: {"lang": "ko"}}, (r.status_code, r.text, UI.read_text()))
     check("…with the answer not cached", "no-store" in r.headers.get("cache-control", ""))
     r = post({"lang": "en"})
-    check("save: English removes the key", r.status_code == 200 and r.json() == {"lang": "en"} and up.lang_of(MINA) == "en" and json.loads(UI.read_text()) == {"users": {}}, UI.read_text())
+    check("save: English is stored as a choice", r.status_code == 200 and r.json() == {"lang": "en"} and up.lang_of(MINA) == "en" and json.loads(UI.read_text()) == {"users": {MINA: {"lang": "en"}}}, UI.read_text())
     # a saved language with no catalog behind it reads English and the page is not an error
     post({"lang": "ko"})
     h = get("/")
@@ -351,6 +466,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     # -- the test locale loaded: the switch, the language of the pages
     write_ko(test_locale()); set_dir(LOC); reset_warned(); _web_board_home._board_home_drop()
+    up.set_lang(NOOR, "en")      # the board now has a default (ko): the English person chose English
     en_home = get("/", NOOR).text
     check("English person, locale loaded: <html lang=\"en\">, the home in English with no marker, the switch drawn with EN pressed", '<html lang="en">' in en_home and "[x:" not in en_home and 'id="ssi"' not in en_home
           and 'data-lang="en"' in lang_toggle(en_home) and re.search(r'data-lang="en"[^>]*aria-pressed="true"', lang_toggle(en_home)) and re.search(r'data-lang="ko"[^>]*aria-pressed="false"', lang_toggle(en_home)), lang_toggle(en_home))
@@ -375,6 +491,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("the home's headings, count cards and state words are in the test locale", all(MARK(s) in kv for s in ("Your move", "On agent", "Queued for release", "Waiting", "Closed", "Counts")), [s for s in ("Your move", "On agent", "Waiting", "Closed") if MARK(s) not in kv])
     check("the home's empty lists and its connection notice are in the test locale", MARK("nothing waits on you") in kv or MARK("no agent has an open item") in kv, kv[:200])
     check("the fixed buttons every page carries are in the test locale", f'aria-label="{MARK("Reload")}" title="{MARK("Reload page")}"' in ko_home and f'aria-label="{MARK("Back to top")}"' in ko_home and 'aria-label="Reload"' not in ko_home)
+    english_attrs = attr_english(ko_home)
+    check("the home in the test locale shows no English in a tooltip, label or placeholder (title, aria-label, placeholder, alt: all through the table, or fixture data)", not english_attrs, english_attrs[:8])
+    check("…and the check sees one: a title or a label left in English is found, a marked one is not", attr_english('<p title="Totals of the day" aria-label="[x:Totals]" placeholder="[x:[x:A] b]">x</p><script>var t="title=\'Plain words\'"</script>') == [("title", "Totals of the day")])
     check("the rendered line and the ages are in the test locale (the age template, the 'rendered' word)", re.search(r"A<(now|\d+min|\d+hr|\d+day)>", kv) is not None and re.search(r'<p class="rline"><span class="rw">\[x:rendered </span><span id="rendered"[^>]*>.*?</span></span><span class="rw">\]</span></p>', kv, re.S) and " ago<" not in kv, re.findall(r"A<[^>]*>|\d+[mhd] ago|just now", kv)[:6])
     check("the item's title and the rest of the item's text stay English", TITLE in kv and MARK(TITLE) not in ko_home and "the next step" in kv and "[x:the next step]" not in ko_home)
     check("the search box in the header is in the test locale (placeholder, label, button) and English for the English person", f'placeholder="{MARK("Search items, history, projects, sessions")}"' in ko_home and f'aria-label="{MARK("Search the board")}"' in ko_home
@@ -630,12 +749,11 @@ for n_ in range(56): ic(251, {"priority": "p1" if n_ % 2 == 0 else "p3"}, update
 git("add", "-A"); git("commit", "-q", "-m", "ipx all")
 IPX_IDS = [201, 202, 203, 204, 205, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262]
 IPX_BOX = {"action": "/items/a1/answer", "token": "TOKEN", "sent": ""}
-IPX_WATCH = {"action": "/items/a1/watch", "token": "TOKEN", "flag": "", "watched": True, "why": "it is yours"}
 def ipx_pages():
-    """Every fixture item page, plain and with the answer box and the watch control, in the language now current; {(id, variant): html}."""
+    """Every fixture item page, plain and with the answer box, in the language now current; {(id, variant): html}."""
     bd_ = r2.Board(f"{tmp}/store"); out = {}
     for i in IPX_IDS:
-        for k_, kw in (("plain", {}), ("box", {"answer": IPX_BOX, "watch": IPX_WATCH}), ("mute", {"watch": {**IPX_WATCH, "flag": "mute"}}), ("off", {"watch": {**IPX_WATCH, "flag": "", "watched": False, "why": ""}}), ("on", {"watch": {**IPX_WATCH, "flag": "watch"}})):
+        for k_, kw in (("plain", {}), ("box", {"answer": IPX_BOX})):
             out[(i, k_)] = bd_.item_html(f"a{i}", **kw)
         out[(i, "contact")] = bd_.item_html(f"a{i}", contact="alpha-main")
     _iu = r2.issue_url
@@ -657,10 +775,10 @@ ipx_en = ipx_pages()
 write_ko(test_locale()); set_dir(LOC); reset_warned()
 with i18n.use("ko"):
     ipx_ko = ipx_pages()
-IPX_NEW = sorted(k for k in EN if re.match(r"^(item|wait|answer|watch|more|link)\.", k))
+IPX_NEW = sorted(k for k in EN if re.match(r"^(item|wait|answer|more|link)\.", k))
 IPX_KO_ALL = "\n".join(ipx_ko.values()); IPX_KO_U = html.unescape(IPX_KO_ALL)
-check("the item page has strings in the table (the areas item, wait, answer, watch, more and link)", len(IPX_NEW) > 150, len(IPX_NEW))
-check("every fixture page rendered in both languages", len(ipx_en) == len(ipx_ko) == len(IPX_IDS) * 6 + 5 and all("<html" in h for h in ipx_en.values()), (len(ipx_en), len(ipx_ko)))
+check("the item page has strings in the table (the areas item, wait, answer, more and link)", len(IPX_NEW) > 150, len(IPX_NEW))
+check("every fixture page rendered in both languages", len(ipx_en) == len(ipx_ko) == len(IPX_IDS) * 3 + 5 and all("<html" in h for h in ipx_en.values()), (len(ipx_en), len(ipx_ko)))
 check("the item pages in English carry no marker and keep <html lang=\"en\"> (apply_lang rewrites it per person)", all("[x:" not in h and '<html lang="en">' in h for h in ipx_en.values()),
       [k for k, h in ipx_en.items() if "[x:" in h][:5])
 check("a queued item's page says why it waits, in English and marked in the test locale", "· queued</span>" in ipx_en[(201, "queued")] and EN["wait.queued_help"] in ipx_en[(201, "queued")] and all(MARK(EN[k]) in ipx_ko[(201, "queued")] for k in ("wait.queued", "wait.queued_help")) and 'href="/items/a202"' in ipx_en[(201, "queued")], re.findall(r"Waits on.{0,300}", ipx_en[(201, "queued")])[:1])
@@ -742,7 +860,7 @@ check("…and in the test locale each kind reads from its own key with the same 
 # the English-only values of the item page's areas, in both languages: the English page says the table's words, the test locale's page marks them
 _en_all = html.unescape(_nojs("\n".join(ipx_en.values())))
 def _en_pat(v): return re.compile(".{0,600}?".join(re.escape(x) for x in re.split(r"\{[^}]*\}", v)), re.S)
-LOW_B = sorted(k for k in IPX_NEW if (k.startswith(("link.google_", "item.log.", "wait.what.")) or k in ("item.earlier_steps", "item.no_open_steps", "item.github_issue", "item.github_issue_tip", "wait.chase_help", "watch.not_watched")) and k not in IPX_DIRECT)
+LOW_B = sorted(k for k in IPX_NEW if (k.startswith(("link.google_", "item.log.", "wait.what.")) or k in ("item.earlier_steps", "item.no_open_steps", "item.github_issue", "item.github_issue_tip", "wait.chase_help")) and k not in IPX_DIRECT)
 check("the English-only values (the Google links, the earlier and open steps, the GitHub issue, the History's lines, the wait's words and chase text, the watch's) are listed", len(LOW_B) >= 40, len(LOW_B))
 check("…each reads as the table's words on some English fixture page", all(_en_pat(EN[k]).search(_en_all) for k in LOW_B), [k for k in LOW_B if not _en_pat(EN[k]).search(_en_all)])
 check("…and each is marked on some page in the test locale", all(k in seen for k in LOW_B), [k for k in LOW_B if k not in seen])
@@ -891,7 +1009,7 @@ check("…and the age is never a word of any translation (the template's own mar
 
 # every key the stage added to the table is asked for somewhere (a literal key in the source, or a dict of keys the source reads): none is dead
 _all_keys = list(EN); _block = _all_keys[_all_keys.index("item.unknown") + 1:]
-_src_all = "\n".join(pathlib.Path(STACK, rel).read_text(encoding="utf-8") for rel in ("stackshot/web/ui/render.py", "stackshot/web/ui/kit.py", "stackshot/web/home.py", "stackshot/web/itempage.py",
+_src_all = "\n".join(pathlib.Path(STACK, rel).read_text(encoding="utf-8") for rel in ("stackshot/web/ui/render.py", "stackshot/web/ui/render_text.py", "stackshot/web/ui/render_state.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_parts.py", "stackshot/web/ui/render_lookup.py", "stackshot/web/ui/render_item.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/render_home.py", "stackshot/web/ui/render_panel.py", "stackshot/web/ui/render_js.py", "stackshot/web/ui/kit.py", "stackshot/web/home.py", "stackshot/web/itempage.py",
                                                                                       "stackshot/web/ui/brief.py", "stackshot/web/ui/brief_assets.py", "stackshot/web/ui/canvas.py"))
 _unused = [k for k in _block if k not in used and not re.search(r"""['"]""" + re.escape(k) + r"""['"]""", _src_all)]
 _STAGE_PREFIXES = ("item.log.", "item.when.", "js.answer.", "home.rendered_line", "home.command", "link.mockup_", "link.session_", "item.due_", "item.no_agent", "item.cloud", "item.work", "wait.")      # the groups that stage added: each one must still be found after item.unknown, so the scan cannot go quiet by finding no block

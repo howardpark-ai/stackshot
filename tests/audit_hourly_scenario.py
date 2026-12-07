@@ -31,7 +31,7 @@ network, no model call, no message sent.
   24 a mover's own status write with new text is the item's hourly update (kind `update`, the text its words, the row reads it), as the audit's line is: the same text again, a write by anyone but the mover and a cleared status
      are not; the audit's own line still stamps beside it and the newer of the two is the record
   26 the first line is owed after 45 minutes without activity (`hourly.EVERY`, the same as `FAST_GAP`), so it lands inside the hour: none at 44 minutes, one at 46, the cadence after it and the slow stretch unchanged, the constants pinned by value, the idle hand-over still waits a full hour, a tied pull request's event still verifies within the hour
-  27 an idle line says why nothing was verified in one short clause after the unchanged words `idle, nothing verified`: a busy pane that proves nothing of this item (the mover's other items on agents), a pane that is idle, at a shell, asleep or not given,
+  27 an idle line says why nothing was verified in one short clause after the unchanged words `idle, nothing verified`: a busy pane that proves nothing of this item (the mover's other items on agents), a pane that is idle, turn over with a background shell running, asleep or not given,
      a subagent tied to other items or none running, no recorded event in the hour; the clause is capped, stored whole, and every reader (kind, `idle_marked`, the idle hand-over, `get`, the History) is unchanged
   20 the tie by description first, a read error kept for the pass, a front test that raises
 
@@ -538,7 +538,7 @@ put(7, act=90, last_activity={"at": now0 - 59 * MIN, "kind": "commit", "what": "
 tick()
 check("9 a tied pull request's merge, comment, CI result, review and new head commit each verify, in the record's words", all(lines(i_)[0]["text"] == f"Audit {hm(now0)}: verified {w_}" for i_, (k_, w_) in kinds9.items()), [lines(i_) for i_ in kinds9])
 check("9 a recorded commit under an hour old verifies (recorded, so the line is no live-only one) and one older than an hour verifies nothing (idle)", lines(7)[0]["text"] == f"Audit {hm(now0)}: verified commit on PR 4" and lines(7)[0]["kind"] == "audit"
-      and lines(6)[0]["text"].startswith(f"Audit {hm(now0)}: idle, nothing verified") and lines(6)[0]["kind"] == "audit_idle" and LA.PR_KINDS == frozenset({"ci_result", "review", "comment", "pr_merged", "commit", "verdict", "verdict_fail"}) and LA.PR_VERIFIED == LA.PR_KINDS - {"verdict_fail"}, [lines(6), lines(7)])
+      and lines(6)[0]["text"].startswith(f"Audit {hm(now0)}: idle, nothing verified") and lines(6)[0]["kind"] == "audit_idle" and LA.PR_KINDS == frozenset({"ci_result", "review", "comment", "pr_merged", "pr_opened", "commit", "verdict", "verdict_fail"}) and LA.PR_VERIFIED == LA.PR_KINDS - {"verdict_fail"}, [lines(6), lines(7)])
 # an item with no timestamp at all
 nots = rd(1); [nots.pop(k_, None) for k_ in ("activity", "updated", "state_updated", "created", "confirmed", "written_at")]
 try: wt = HR.due({"a1": nots}, "a1", now0, audit_ticks_svc._silence_env(), lambda w: "busy", handoff_svc.ho_same)
@@ -653,6 +653,11 @@ def boom_subs(who): raise OSError("transcript unreadable")
 with _Err() as e17: got17c = tick(subagents=boom_subs)
 check("17 a subagent view that cannot be read fails safe: a line is written, it reads UNKNOWN (kind audit_unknown, not audit_idle), says the subagents could not be read, stamps nothing, and the item is not idle-marked",
       got17c == ["a1", "a2"] and all(lines(i)[0]["kind"] == "audit_unknown" and "could not be read" in lines(i)[0]["text"] and not HR.idle_marked(mt(i)) and "last_activity" not in mt(i) for i in (1, 2)), (got17c, [lines(i) for i in (1, 2)]))
+for i in (1, 2): put(i, mover="home-peer2", act=90)
+def gone_subs(who): raise RuntimeError("the agent's state is unknown: no live pane of this session on this box")      # the sender's words for a session whose pane runs a shell with no claude (audit/agent_state.py state_of)
+with _Err() as e17g: tick(subagents=gone_subs)
+check("17 a mover whose pane runs a shell with no claude (the sender found no live pane of the session) reads unknown like any unread mover, but the line says claude exited at a shell prompt and that sala's bare-pane revive restarts it, not 'could not be read'",
+      all(lines(i)[0]["kind"] == "audit_unknown" and lines(i)[0]["text"].endswith("claude exited at a shell prompt; sala's bare-pane revive restarts it within about 6 minutes, nothing verified") and "could not be read" not in lines(i)[0]["text"] and lines(i)[0].get("unread") for i in (1, 2)), [lines(i) for i in (1, 2)])
 for i in (1, 2): put(i, mover="home-peer2", act=90)
 tick(subagents=lambda who: [{"id": "x", "text": "", "at": 0.0, "unreadable": True}])
 check("17 a subagent entry the sender could not read (listed running with no words) ties to nothing: the mover's items read unknown, not idle", all(lines(i)[0]["kind"] == "audit_unknown" for i in (1, 2)), [lines(i) for i in (1, 2)])
@@ -1090,9 +1095,10 @@ check("27 busy pane, three other items on agents: the clause names the busy pane
 wipe27(); put(1, act=90); put(2, act=90); panes["home-peer"] = "busy"; tick()
 check("27 busy pane, one other item on an agent: singular", idle27(1) == IDLE27(now0) + f" (the mover's pane is busy, but it carries 1 other item on an agent; {NO_SUB}; {NO_EV})", idle27(1))
 # a pane that is not in a turn: its state in the snapshot is the reason
-for st, words in (("idle", "the mover's pane is idle"), ("shell", "the mover's pane is at a shell"), ("sleeping", "the mover's pane is asleep"), ("dozing", "the mover's pane is dozing")):
+for st, words in (("idle", "the mover's pane is idle"), ("shell", "the mover's turn is over, a background shell still runs"), ("sleeping", "the mover's pane is asleep"), ("dozing", "the mover's pane is dozing")):
     wipe27(); put(1, act=90); panes["home-peer"] = st; tick()
     check(f"27 a pane that is {st}: the clause says so", idle27(1) == IDLE27(now0) + f" ({words}; {NO_SUB}; {NO_EV})", idle27(1))
+check("27 the words for a shell pane never place the pane at a prompt (the word is Claude's own status: a background shell runs after the turn is over)", ("at a " + "shell") not in HR.PANE_STATE["shell"] and "background shell" in HR.PANE_STATE["shell"], HR.PANE_STATE["shell"])
 # a pane word the pass is not given (an empty one, or a reading that raises); a missing, old or unread snapshot never gets here: the line is audit_unknown
 for st in ("", "boom"):
     wipe27(); put(1, act=90); panes["home-peer"] = st; tick()
@@ -1137,6 +1143,44 @@ check("27 the same with a one-character third reason: joined to WHY_MAX it is ke
       len("; ".join(kept3)) == HR.WHY_MAX and len("; ".join(over3)) == HR.WHY_MAX + 1 and HR.text(now0, [], [], kept3) == IDLE27(now0) + " (" + "; ".join(kept3) + ")" and HR.text(now0, [], [], over3) == IDLE27(now0) + " (" + "; ".join(over3[:2]) + ")", (HR.text(now0, [], [], kept3), HR.text(now0, [], [], over3)))
 # the idle hand-over's reason is unchanged and still hands the item on from a line that carries the clause
 check("27 the idle hand-over reads the line with the clause (kind and start of the words) and its own reason text is unchanged", [g for g, _r in HI.due_all({"a1": rd(1)}, now0 + 15 * MIN, lambda who, project: telling.front_keeper(who, project)[0])] == ["a1"] and HI.WHY == "no activity for an hour, nothing verified")
+
+# ---- 28. an item idle over an hour whose mover's subagents could not be read tells the MOVER, once per run of such lines
+clean_pane()
+for p_ in (T / "store/a").glob("*.json"): p_.unlink()
+def mover_tells(): return [x for x in sent if x[0] == "tell_woken" and "Idle over an hour" in x[1][2]]
+sent.clear()
+put(1, mover="home-peer2", act=90); put(2, mover="home-peer2", act=90)
+with _Err(): tick(subagents=boom_subs)
+told28 = mover_tells()
+check("28 an item idle 90 minutes with its mover's subagents unread tells the mover: one message for both items, to the mover, naming the items and saying it could not read the subagents",
+      len(told28) == 1 and told28[0][1][1] == U["home-peer2"] and told28[0][1][0] == "a1,a2" and "could not read what your subagents are running" in told28[0][1][2], told28)
+check("28 the run is marked told to the mover (mover_told on its newest line) and not as told to the lead (told stays off): the two alarms are separate",
+      all(HR.unread_run(mt(i), now0, "mover_told") == (1, True) and HR.unread_run(mt(i), now0, "told")[1] is False for i in (1, 2)), [lines(i) for i in (1, 2)])
+sent.clear()
+with _Err(): tick(at=now0 + 46 * MIN, subagents=boom_subs)
+check("28 the next line of the same run tells the mover nothing again", mover_tells() == [] and all(HR.unread_run(mt(i), now0 + 46 * MIN, "mover_told") == (2, True) for i in (1, 2)), (mover_tells(), [lines(i) for i in (1, 2)]))
+sent.clear()
+for i in (1, 2): put(i, mover="home-peer2", act=50)
+with _Err(): tick(subagents=boom_subs)
+check("28 an item idle only 50 minutes is not told (the line is owed, the hour is not past)", mover_tells() == [] and all(lines(i) and lines(i)[-1]["kind"] == "audit_unknown" for i in (1, 2)), (mover_tells(), [lines(i) for i in (1, 2)]))
+# a send that raises leaves the items unmarked, so the next tick tells the mover again
+_tell_ok = telling.tell_woken
+def _tell_boom(*a, **k): raise RuntimeError("push down")
+telling.tell_woken = _tell_boom
+sent.clear()
+try:
+    with _Err(): tick(subagents=boom_subs)
+finally:
+    telling.tell_woken = _tell_ok
+check("28 a send that raises marks no item as told to the mover", all(HR.unread_run(mt(i), now0, "mover_told")[1] is False for i in (1, 2)), [lines(i) for i in (1, 2)])
+sent.clear()
+with _Err(): tick(at=now0 + 46 * MIN, subagents=boom_subs)
+told28b = mover_tells()
+check("28 …and the next tick tells the mover of both items", len(told28b) == 1 and told28b[0][1][0] == "a1,a2" and all(HR.unread_run(mt(i), now0 + 46 * MIN, "mover_told")[1] is True for i in (1, 2)), (told28b, [lines(i) for i in (1, 2)]))
+for i in (1, 2): put(i, mover="home-peer2", act=90)
+sent.clear()
+tick(subagents=lambda who: [])
+check("28 subagents that read fine (none running) tell the mover nothing: an idle line, not an unread one", mover_tells() == [] and lines(1)[-1]["kind"] == "audit_idle", (mover_tells(), lines(1)))
 
 clean_pane()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

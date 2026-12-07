@@ -19,6 +19,7 @@ checks_s = 3000                                 # RELEASE_WAIT_CHECKS
 poll_s = 60                                     # RELEASE_POLL_PR, RELEASE_POLL_MAIN, RELEASE_POLL_QUEUE
 queue_s = 10800                                 # RELEASE_QUEUE_WAIT
 orphan_queued_s = 1800                          # RELEASE_ORPHAN_QUEUED
+runner_wait_s = 1200                            # RELEASE_RUNNER_WAIT
 lock_s = 900                                    # DEPLOY_LOCK_WAIT
 
 [merge]

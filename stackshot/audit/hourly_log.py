@@ -27,12 +27,14 @@ def log_of(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [x for x in ((s or {}).get("log") or []) if _well_formed(x)] if isinstance(s, dict) else []
 
 
-def note(meta: dict[str, Any], now: float, text: str, kind: str, keep: int = KEEP, pane_only: bool = False) -> None:
-    """Write a line onto the item's metadata. `pane_only` marks a line that verified nothing but a busy pane (audit/busy_tell.py reads it): the entry then carries `"pane_only": true`; any other entry has no such key."""
+def note(meta: dict[str, Any], now: float, text: str, kind: str, keep: int = KEEP, pane_only: bool = False, unread: bool = False) -> None:
+    """Write a line onto the item's metadata. `pane_only` marks a line that verified nothing but a busy pane (audit/busy_tell.py reads it): the entry then carries `"pane_only": true`; any other entry has no such key. `unread` marks an unknown line whose cause was the audit's own read of the mover's subagents (`"unread": true`; hourly.unread_run)."""
     log = log_of(meta)
     entry: dict[str, Any] = {"at": now, "text": " ".join(str(text).split())[:CLIP], "kind": kind}
     if pane_only:
         entry["pane_only"] = True
+    if unread:
+        entry["unread"] = True
     log.append(entry)
     meta[KEY] = {"log": log[-keep:]}
 
@@ -41,3 +43,13 @@ def new_entries(before: dict[str, Any] | None, after: dict[str, Any] | None) -> 
     """The lines `after` has that `before` did not (History: one line each)."""
     seen = {(x.get("at"), x.get("text")) for x in log_of(before)}
     return [x for x in log_of(after) if (x.get("at"), x.get("text")) not in seen]
+
+
+def mark_told(meta: dict[str, Any], key: str = "told") -> None:
+    """Mark the newest entry as told: the project's lead has been sent the audit fault its run of `unread` lines makes (`"told": true`, so the run is told once). `key="mover_told"` marks that the item's mover was told its item is
+    idle over an hour with its subagents unread; the two flags are independent."""
+    log = log_of(meta)
+    if log:
+        newest = max(range(len(log)), key=lambda i: log[i]["at"])
+        log[newest][key] = True
+        meta[KEY] = {"log": log[-KEEP:]}

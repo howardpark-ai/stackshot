@@ -1,4 +1,4 @@
-"""Answer-frame check (a browser; run by .github/workflows/answer-frame.yml, not in the suite loop). The routes and what the pages say are tests/answer_frame_scenario.py; this is what only a
+"""Answer-frame check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The routes and what the pages say are tests/answer_frame_scenario.py; this is what only a
 browser shows. It starts the server in-process over HTTPS on localhost with a temporary config and fixture data (no live store, no network beyond this machine), and two parent pages on other
 origins (two more ports): one the config lists, one it does not. A browser signed in with the board's cookie then checks that:
 
@@ -102,6 +102,8 @@ item(8, ask=f"Decide: whether {LONG} · Recommend: yes · Stakes: none · By: no
      opts=[{"label": "A" * 60, "line": LONG, "recommended": True}, {"label": "B", "line": LONG, "recommended": False}], draft=LONG)
 item(9, opts=None)                                     # Yes and No
 item(10); item(11)
+REFLINKS = [{"label": "Gmail draft", "url": "https://mail.google.com/mail/u/0/#drafts/abc"}, {"label": "Canvas of the long strip design", "url": "https://claude.ai/canvas/abc"}, {"label": "Page", "url": "https://example.org/p"}]
+item(16, links=REFLINKS)                               # the reference links, drawn as chips beside the ask
 STEP = "run the second line"
 OLD = {"ts": now - 3 * 86400, "kind": "decision", "choice": "Drop", "via": "board", "ask": ASK}
 def off(i, *answers): item(i, ask="", opts=None, needs=[], answers=list(answers))      # nothing to pick, off his move
@@ -173,6 +175,14 @@ def look(pg, fid="f"):
     """what the frame's form holds"""
     return inner(pg, fid).evaluate("""() => { const f = document.querySelector('form.hanswer'); if (!f) return null; const c = f.querySelector('input[name=choice]:checked');
         return {pick: c ? c.value : '', note: f.querySelector('textarea').value, send: !f.querySelector('button[name=act]').disabled, busy: f.getAttribute('aria-busy') === 'true'} }""")
+
+
+def chips(pg, fid="f"):
+    """the reference-link chips of the frame: text, link, size, the sides they sit between, and the contrast of their text with the page behind them"""
+    return inner(pg, fid).evaluate(r"""() => { const lum = c => { const v = c.match(/[\d.]+/g).slice(0, 3).map(x => { x = +x / 255; return x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4) }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2] };
+        const bgOf = el => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor, m = c.match(/[\d.]+/g); if (m && (m.length < 4 || +m[3] > 0)) return c } return 'rgb(255,255,255)' };
+        return [...document.querySelectorAll('.hq a.reflink')].map(a => { const r = a.getBoundingClientRect(), f = lum(getComputedStyle(a).color), b = lum(bgOf(a));
+            return {text: a.textContent, href: a.getAttribute('href'), target: a.target, h: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right), ratio: (Math.max(f, b) + .05) / (Math.min(f, b) + .05)} }) }""")
 
 
 def body_text(pg, fid="f"):
@@ -374,6 +384,13 @@ def run(br):
     for scheme in ("light", "dark"):
         c2 = context(color_scheme=scheme); pg = parent(c2, ("f", "/items/a9/answer-frame")); wait_state(pg, "open")
         shades.append(inner(pg).evaluate("() => getComputedStyle(document.body).backgroundColor")); fits(f"Yes and No, a {scheme} device", pg); shot(pg, f"10-yes-no-{scheme}"); done(pg); c2.close()
+    for scheme in ("light", "dark"):
+        c2 = context(color_scheme=scheme); pg = parent(c2, ("f", "/items/a16/answer-frame")); wait_state(pg, "open")
+        got = chips(pg)
+        check(f"reference links, a {scheme} device: one chip per link beside the ask, opening its page in a new tab", [(c["text"], c["href"], c["target"]) for c in got] == [(x["label"] + " ↗", x["url"], "_blank") for x in REFLINKS], got)
+        check(f"reference links, a {scheme} device: each chip's text reads at 4.5:1 or better and is a tap target of at least 24 px", all(c["ratio"] >= 4.5 and c["h"] >= 24 for c in got), got)
+        check(f"reference links, a {scheme} device: every chip stays inside the 390 px frame", all(0 <= c["left"] and c["right"] <= 390 for c in got), got)
+        fits(f"reference links, a {scheme} device", pg); shot(pg, f"11-reference-links-{scheme}"); done(pg); c2.close()
     check("with no theme asked the frame follows the device", shades == [light[1], dark[1]], (shades, light, dark))
 
     # ---- 7. who may frame it

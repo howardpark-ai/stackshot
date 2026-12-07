@@ -4,7 +4,7 @@ Beside it, `metadata.last_pr_event` (the same shape) keeps the newest event on a
 state change, which takes the record over, does not hide it from the readers that judge an item by those events (`pr_event`; the hourly audit line, audit/hourly.py). `apply` stores both.
 
 The pure half: no server import, no clock read, no file. Part A of the rule that no item an agent moves goes more than an hour without visible activity: this records the
-last visible activity. The home page's On agent rows and the item page show it (ui/render.py `act_parts`); no flag and no notice read it yet, a later part does.
+last visible activity. The home page's On agent rows and the item page show it (ui/render_home.py `act_parts`); no flag and no notice read it yet, a later part does.
 
 The one definition of activity. Something visible happened to the item when:
 
@@ -45,6 +45,7 @@ from stackshot.model import steps as _steps
 
 FIELD = "last_activity"
 PR_FIELD = "last_pr_event"      # the newest event on a tied pull request, whatever came after it
+PROGRESS_FIELD = "last_progress"      # the newest REAL progress (PROGRESS_KINDS), whatever came after it: the stalled top-priority alarm (waits/stall_alarm.py) reads it
 MAX_WHAT = 80         # characters of the words kept
 MAX_STEPS_NAMED = 3   # steps named in one save's words
 MAX_AT = 32503680000.0  # the latest time kept (the start of year 3000): a time past it (a count of milliseconds, say) is torn, because no clock and no date reader can take it
@@ -56,15 +57,18 @@ OK, WARN, BAD = "ok", "warn", "bad"
 # The named kinds of signal. All of them are stamped today.
 STEP_DONE, STEP_DROPPED, STATE_CHANGE, PR_MERGED, CI_RESULT, REVIEW, COMMENT, COMMIT = "step_done", "step_dropped", "state_change", "pr_merged", "ci_result", "review", "comment", "commit"
 VERDICT, VERDICT_FAIL = "verdict", "verdict_fail"
+PR_OPENED = "pr_opened"
 UPDATE, AUDIT = "update", "audit"
-STAMPED = (STEP_DONE, STEP_DROPPED, STATE_CHANGE, PR_MERGED, CI_RESULT, REVIEW, COMMENT, COMMIT, VERDICT, VERDICT_FAIL, AUDIT, UPDATE)
+STAMPED = (STEP_DONE, STEP_DROPPED, STATE_CHANGE, PR_MERGED, PR_OPENED, CI_RESULT, REVIEW, COMMENT, COMMIT, VERDICT, VERDICT_FAIL, AUDIT, UPDATE)
 KINDS = frozenset(STAMPED)
-PR_KINDS = frozenset({CI_RESULT, REVIEW, COMMENT, PR_MERGED, COMMIT, VERDICT, VERDICT_FAIL})      # the signals that are an event on a tied pull request
+PR_KINDS = frozenset({CI_RESULT, REVIEW, COMMENT, PR_MERGED, PR_OPENED, COMMIT, VERDICT, VERDICT_FAIL})      # the signals that are an event on a tied pull request
 PR_VERIFIED = PR_KINDS - {VERDICT_FAIL}      # …those that are work seen going on: a FAIL verdict is an event, but it verifies nothing and no build is in flight for it
 
 # The kinds of a tied pull request's events as anchors/event_log.py files them, the signal each is, and the words each is given.
-PR_SIGNAL = {"ci_failed": CI_RESULT, "ci_passed": CI_RESULT, "comment": COMMENT, "review": REVIEW, "merged": PR_MERGED, "commit": COMMIT, "verdict": VERDICT, "verdict_fail": VERDICT_FAIL}
-PR_WORDS = {"ci_failed": "CI failed on PR {n}", "ci_passed": "CI passing on PR {n}", "comment": "comment on #{n}", "review": "review on PR {n}", "merged": "PR {n} merged", "commit": "commit on PR {n}",
+PROGRESS_KINDS = frozenset({STEP_DONE, PR_OPENED, PR_MERGED, COMMIT, VERDICT})      # REAL progress: a step marked done, a pull request opened or merged, a commit on a tied pull request, a verification that passed. Not a confirm, a next or work-line edit, a note, a CI result, a comment, a review, an audit line or a state change
+
+PR_SIGNAL = {"opened": PR_OPENED, "ci_failed": CI_RESULT, "ci_passed": CI_RESULT, "comment": COMMENT, "review": REVIEW, "merged": PR_MERGED, "commit": COMMIT, "verdict": VERDICT, "verdict_fail": VERDICT_FAIL}
+PR_WORDS = {"opened": "PR {n} opened", "ci_failed": "CI failed on PR {n}", "ci_passed": "CI passing on PR {n}", "comment": "comment on #{n}", "review": "review on PR {n}", "merged": "PR {n} merged", "commit": "commit on PR {n}",
             "verdict": "verdict on PR {n}", "verdict_fail": "verdict FAIL on PR {n}, not verified"}
 
 _PR_NUMBER = re.compile(r"#(\d+)\s*$")
@@ -119,6 +123,12 @@ def pr_event(item: dict[str, Any] | None, now: float | None = None) -> dict[str,
     return max(found, key=lambda r: r["at"], default=None)
 
 
+def progress(item: dict[str, Any] | None, now: float | None = None) -> dict[str, Any] | None:
+    """The item's last REAL progress (PROGRESS_KINDS): `metadata.last_progress`, None when it has none or a torn one; with `now`, one dated more than SKEW_S ahead of it is none."""
+    r = clean(_meta(item).get(PROGRESS_FIELD))
+    return r if r is not None and r["kind"] in PROGRESS_KINDS and not (now is not None and r["at"] > now + SKEW_S) else None
+
+
 def age_s(item: dict[str, Any] | None, now: float) -> float | None:
     """Seconds since the item's last activity, None when it has no record (the caller keeps its old age and draws no activity line), and none when the record is stamped more than SKEW_S ahead of `now`. A record
     ahead by no more than that is a skew of clocks and reads as just now (0)."""
@@ -128,7 +138,7 @@ def age_s(item: dict[str, Any] | None, now: float) -> float | None:
 
 def band(seconds: float) -> str:
     """The color band of an age: OK under 45 minutes, WARN from 45 minutes up to and including an hour, BAD only past an hour (strictly more than 60 minutes: exactly an hour is amber). The lower bound belongs to the
-    worse band (45 minutes is amber). The page script (ui/render.py _LACT_JS) reads the same two bounds in seconds."""
+    worse band (45 minutes is amber). The page script (ui/render_js.py _LACT_JS) reads the same two bounds in seconds."""
     return BAD if seconds > BAND_BAD_S else WARN if seconds >= BAND_WARN_S else OK
 
 
@@ -284,6 +294,11 @@ def apply(item: dict[str, Any], events: Iterable[Any] = (), now: float | None = 
     changed = False
     if top is not None and (held is None or top["at"] > held["at"]):
         meta[PR_FIELD] = top
+        changed = True
+    real = max((c for c in (clean(e, now) for e in events) if c and c["kind"] in PROGRESS_KINDS), key=lambda c: c["at"], default=None)
+    held_real = progress(item, now)
+    if real is not None and (held_real is None or real["at"] > held_real["at"]):
+        meta[PROGRESS_FIELD] = real
         changed = True
     new = record(item, events, now)
     if new is not None and meta.get(FIELD) != new:

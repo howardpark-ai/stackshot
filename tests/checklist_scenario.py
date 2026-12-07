@@ -314,7 +314,7 @@ check("the Your step block holds his open Next lines in one numbered list (three
       and sn_html.index("then paste the") < sn_html.index('<ul class="stepsub">') < sn_html.index("run this one")
       and sn_html.startswith('<ol class="stepol"') and "In PowerShell run the command below and read the output" in sn_html and "then paste the" in sn_html and "run this one" in sn_html
       and "Oliver:" not in sn_html and "prepare the box" not in sn_html and "check what he pasted" not in sn_html, sn_html[:900])
-check("each command is a code block with a Copy button under its line: a backticked span with a space in it, a sub line's, and a fenced block",
+check("each command is a code block with a Copy button under its line: a backticked span that reads as a command, a sub line's, and a fenced block",
       sn_html.count('<div class="cmd">') == 3 and "ssh -t box-a &#x27;sala ready&#x27;</code></pre><button" in sn_html and "Get-Date</code></pre><button" in sn_html
       and "Get-Date -Format o</code></pre><button" in sn_html and sn_html.count('class="b copy"') == 3, sn_html[:1200])
 check("hostile text is escaped", "<script>alert(3)" not in p21 and "&lt;script&gt;alert(3)&lt;/script&gt;" in sn_html, sn_html[:900])

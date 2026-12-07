@@ -57,6 +57,11 @@ copy_project_lines = true                           # the copy of a project's re
                                                     # `shared` never gets the copy, whatever this says. false does not stop the creation of a page for a new project (`create --make-page` still makes it from the template on a brain not marked `shared`, with no copied
                                                     # line written onto it). Turn it off once nothing outside stackshot reads the page lines
 
+# mirror_source = ""                                # OPTIONAL: a folder of pages that no git runs in (gbrain's managed content folder) is kept as a git mirror by `stackshot pages-mirror` (docs/pages-mirror.md): this is the
+#                                                   # folder, mirror_checkout the git checkout (its push remote set) the files are copied into, committed and pushed from. Either empty = off, and no timer is installed
+# mirror_checkout = ""                              # (with both set, `./install.sh units` installs stackshot-pages-mirror.timer: a run every 5 minutes)
+# mirror_branch = "main"                            # the branch the mirror commits to and pushes
+
 # [hosts]                                           # OPTIONAL: a setting that names a machine (a host) may name its ROLE instead, written `host:<role>` (letters, digits, `-`, `_`, `.`), so a machine that moves between boxes changes one record, not
                                                     # this file. These keys say how a role is looked up (stackshot/core/config.py; docs/configuration.md, "Host words"). Live. Unset = a `host:<role>` word stays as written and fails where it is used
 # lookup = "/usr/local/bin/where-is {role}"         # a command, run WITHOUT a shell: split into words, each `~`-expanded, `{role}` replaced inside the word. It prints the host on its first line (one word of letters, digits and . _ @ -; at most 4096 bytes are read); anything else, or a non-zero exit, is a failure
@@ -107,6 +112,8 @@ notice_cmd = ""                                     # the command that tells the
 [release]                                           # release.sh
 report_to = "projects/example"                      # the page key (or session name) release.sh sends the report of each release to (green or red, the PR, the commit, what was restarted), and names in the line
                                                     # it prints when a release starts. The default is the stand-in page of the example config: point it at a page of your own, for example "projects/example-reports"
+item_mover = "release"                              # release.sh files one board item (client.py post item-open, on the report_to page) when its live check of the public site fails; this is who moves it. A project page that lists
+                                                    # background agents needs one of their names here; a front-only project takes any name. A refused item is a warning in the log and the report, never a failed release
 codex_review = true                                 # release.sh starts `salamander codex-review <repo> <pr>` for each single-PR release (a group release starts none): a read-only review of the PR by another model, posted as a PR comment, in a user unit of its own, never waited for.
                                                     # false = not started: this is the switch for a queued release and for `release.sh N`. The environment variable SALA_CODEX_REVIEW=off (also false, no, 0, in any case,
                                                     # surrounding whitespace ignored) works only in a direct `release.sh --run <pr>` call: a unit started by `release.sh N` or the queue has none of the calling shell's variables.
@@ -117,7 +124,9 @@ suitemap_warm_cmd = ""                              # the command, as words, tha
                                                     # Stopped after 30 minutes; one at a time; a failure or a missing command is a line in <state>/releases/suitemap-warm-<sha>.log and nothing else.
                                                     # "" = none: the release log says so and goes on. Contract: none (a command that is run).
 deploy_ssh = ""                                     # the ssh host release.sh runs deploy.sh on (and the rollback), when the server runs on another box than release.sh: `ssh -o BatchMode=yes -o ConnectTimeout=15 <host> 'cd ~/stackshot && ...'`;
-                                                    # this box's checkout then follows to the same commit and only its puller restarts; a checkout that cannot follow (local changes) pauses the release queue and reports red, `release.sh queue --resume` goes on once it is clean. While it runs, a release also tells that box so (the busy hold and the Queued for release label read it). "" = deploy here (a one-box install). A value naming this box (its name, short name or a loopback name) reads as "" too, unless its user@ part is another user than the one running release.sh (then it is ssh). Set to another box, it also makes `./install.sh units` refuse there (`--force-host` overrides) and `stackshot publish publish`, `bump` and `flush` refuse there (no override; a running server publishes all the same, whatever this value calls its box). Contract: none (a command that is run).
+                                                    # this box's checkout then follows to the same commit and only its puller restarts; a checkout that cannot follow (local changes) pauses deploys (`deploy.paused`) and reports red, `release.sh deploy --resume` goes on once it is clean (a group release still pauses the queue: `release.sh queue --resume`). While it runs, a release also tells that box so (the busy hold and the Queued for release label read it). "" = deploy here (a one-box install). A value naming this box (its name, short name or a loopback name) reads as "" too, unless its user@ part is another user than the one running release.sh (then it is ssh). Set to another box, it also makes `./install.sh units` refuse there (`--force-host` overrides) and `stackshot publish publish`, `bump` and `flush` refuse there (no override; a running server publishes all the same, whatever this value calls its box). Contract: none (a command that is run).
+running_from = ""                                   # an absolute folder path: where this instance reads the running releases (the pr-<n> files release.sh's deploy host writes) instead of <state>/releases/running;
+                                                    # for a board that runs beside the main one and has no deploy_ssh of its own. "" = <state>/releases/running. Only the reader follows it.
 
 [subject]
 prefixes = ["[work] ", "[home] "]                   # tags an older title may still open with: hidden wherever a title is shown; none is asked for or added (an item's group is its project's)
@@ -173,15 +182,15 @@ mode = "off"                                        # connector write, a message
                                                     # off (the default) | block | note (the question is said at the next prompt instead of holding the turn).
                                                     # A machine needs a stackshot/projects/pages.py with this check; a provision brings it there
 
-[audit]                                             # the daily board audit (stackshot/audit/audit.py): reads the board, writes one run record per run under <paths.state>/audit/, and reports.
-enabled = false                                     # true: install.sh installs and starts stackshot-audit.timer, which runs the audit every day at each time of `at`, and POST /audit/now (the board's
+[audit]                                             # the board audit (stackshot/audit/audit.py): reads the board, writes one run record per run under <paths.state>/audit/, and reports.
+enabled = false                                     # true: install.sh installs and starts stackshot-audit.timer, which runs the audit over every board of the registry at each time of `at`, and POST /audit/now (the board's
                                                     # "Audit now") runs it at once; false (the default): no timer (one installed earlier is disabled and removed), and a run is refused.
                                                     # The owner's instance sets true
 mode = "script"                                     # "script" (the default) = stackshot/audit/audit_run.py checks the board in code, with no model for the checks that read item fields, and makes one
                                                     # `claude -p` call per suspect item for the judgment checks (the [router] command, on the [audit] lane when one is set, else the router's lane); "agent" = the old way, one line pushed to the
                                                     # audit agent below. Switching to "agent" is the rollback
 agent = "my-audit"                                  # mode "agent": the session the cue is pushed to (stackshot/fleet/push.py, as the wake notice goes)
-at = ["05:00", "20:00"]                             # HH:MM in [instance] timezone: when the timer runs the audit; a list runs it at each time (one OnCalendar line each), a single "HH:MM" string runs it once a day
+at = ["05:00", "20:00"]                             # HH:MM in [instance] timezone: when the timer runs the audit; a list runs it at each time (one OnCalendar line each), a single "HH:MM" string runs it once a day, "hourly" runs it at the top of every hour (up to 40 model calls per board per run, see max_calls). ONE unit per machine audits every board of the registry (the main board and each folder of [board_create] boards_dir), so a board made later is audited from the next run with no unit of its own; a board that sets [audit] enabled = false is left out. `stackshot audit boards --dry-run` lists them
 project = "ops/example-service"                           # <scope>/<project>: the project sala's Agents tab files the audit timer under (the unit's X-Project line; sala job check wants one)
 max_calls = 40                                      # mode "script": the most model calls one run makes (one per suspect item, one at a time; the suspects past it wait for the next run); 0 = none
 max_minutes = 100                                   # mode "script": no new model call is begun once this many minutes have passed since the run started (the suspects left wait for the next
@@ -202,6 +211,7 @@ hourly_line = true                                  # the ten-minute audit tick 
                                                     # Nobody is messaged. This line and the idle hand-over below replace the 45-minute news ask, which is gone. true (the default): a line is written; a TOML false turns it off. See docs/stall-and-ladder.md
                                                     # This switch also carries the two front-agent passes, which have no key of their own (like busy_tell below): an idle front agent's own open step is handed to a free background agent
                                                     # of its project (needs hand_idle too), and for an item that could not be handed on the front agent's turn is started once an hour.
+                                                    # An item idle over an hour whose mover's subagents the audit could not read (the agent-state push is missing or old) tells the MOVER once per run of such lines, asking for one status line or a hand back; the project's lead is told of the same fault by the existing alarm.
 hand_idle = true                                    # the ten-minute audit tick (mode "script"), right after the hourly line (needs hourly_line): an item on an agent whose newest audit line is `idle, nothing verified` and
                                                     # that nothing has moved for a full hour goes to a free builder (a background agent of its own project, never another project's; not one whose pane is in a turn or that
                                                     # moves an open item on an agent), with one History line that says why and names the mover it left; the front agent gets one message that asks nothing,
@@ -230,20 +240,21 @@ orphan_handover = "report"                          # mode "script": an open ite
 summary_to = "projects/example"                     # mode "script": the page key (or session name) the summary of each run is sent to. The default is the stand-in page of the example config: point
                                                     # it at a page of your own, for example "projects/example-reports"
 builder = "my-engineer"                             # mode "script": who a tripped threshold, and an unmoved finding of a project with no builder, is sent to (a front-only project's own front agent takes its unmoved findings instead)
-main = "my-main"                                   # mode "script": the instance's front agent, which gets the findings addressed to the owner (marked [for <owner>]) and the run's summary; a project's own -main agent takes a project's findings only while its page lists it as front, else its lead does
+stale_feed_project = ""                             # mode "script": the project whose builder is told ONCE per outage when the fleet's agent-state push goes quiet (no snapshot the server can read, one with no time, one over 15 minutes old, or one dated ahead of the clock; docs/agents-box.md). "" (the default) = nobody is told: a stderr line only. While the push is quiet the hourly audit's per-item "could not be read" faults are held back whether or not this is set
+main = "my-main"                                # mode "script": the instance's front agent, which gets the findings addressed to the owner (marked [for <owner>]) and the run's summary; a project's own front agent takes a project's findings only while its page lists one, else its fallback agent does
 model = ""                                          # mode "script": the model of the per-suspect calls; "" = the [router] model
 lane = ""                                           # mode "script": a sala lane for the per-suspect calls (`salamander lane exec <lane> -- claude …`, e.g. "cloud-lane"); "" = the [router] command's own lane.
                                                     # Only the audit's calls move: the router's other calls keep the [router] command. The model must exist on the lane (an alias like "sonnet" does on a cloud lane)
 pattern_review = "off"                              # mode "script": the pattern review, the last stage of each model run: it reads the findings the audits made since the review before it, groups the repeats by kind,
                                                     # agent and project, and makes ONE model call (on the lane and model above, inside max_minutes, and keeping one of the max_calls) that drafts one guardrail per
                                                     # pattern (a hook, a mod, a tool's text, a rulebook line, or a new audit or an edit to one). "shadow" = the drafts only go onto the run record and the
-                                                    # summary line; nothing is sent, opened or edited. "off" (the default) = no review, no call, no findings log (set "shadow" to turn it on). A pattern drafted in the last 7 days is not drafted again; at most 5 a run
+                                                    # summary line; nothing is sent, opened or edited. "off" (the default) = no review, no call (the findings log the Audits page counts from is still written; set "shadow" to turn the review on). A pattern drafted in the last 7 days is not drafted again; at most 5 a run
 
 [registry_audit]                                    # the project registry check of the daily audit (stackshot/tools/registry_report.py, `stackshot/audit/audit.py registry`): what is wrong with the project record and the pages it points at
 send = false                                        # false (the default): the findings go on the run record and `stackshot/audit/audit.py registry` prints them; nobody is messaged. true: each run also sends every agent
                                                     # its project's findings in one message, at most once a day per agent (a second run the same day sends nothing the first sent)
 keeper_debts = false                                # false (the default): the check does not report the keeper-mark debts (keeper-not-listed, keeper-two-marks, keeper-retired, keeper-not-derived, and keeper-page-ignored for a sub-page mark). true: it does, and
-                                                    # they go to the project's front agent (its -main agent while the page lists it as front, else its lead) with the rest when `send` is true. Leave it false until the projects carry a mark on purpose
+                                                    # they go to the project's front agent (the front agent while the page lists one, else its fallback agent) with the rest when `send` is true. Leave it false until the projects carry a mark on purpose
 
 [wait_guard]                                        # a wait a session sets on its own item (stackshot/waits/self_wait.py): a wake, or a line of its own next whose step is dated later than today, must carry
                                                     # wait_reason (what the step waits on); one model call (the [router] command and lane, no tools) then asks whether the step could be done now,
@@ -351,6 +362,8 @@ issues_repo_id = ""                                 # GitHub's numeric id of tha
 issue_ids = false                                   # true: a new item's id is its issue number, kept as <letter><n> in the store and written <board name>#<n>; the
                                                     # create then waits for GitHub (the one write that does). false (the default): the [ids] letter sequence
 issues_letter = "g"                                 # the store letter of issue-numbered items (g/<n>.json). Restart-only, like [ids] letter
+                                                    # A board with no GitHub mirror that wants its items written <board name>#N instead of s<n> sets this to its [ids] letter ("s"): the files stay s/<n>.json,
+                                                    # s<n>, #<n>, <n> and <board name>#s<n> still read as the item, and /items/s<n> redirects to /items/<n>.
 local_letter = "l"                                  # the store letter of an item created while GitHub was down (l/<n>.json, id l<n>): temporary, the
                                                     # worker re-keys it to its issue number when GitHub answers and l<n> stays as an alias. Restart-only
 min_interval_seconds = 1.5                          # the pace of the queue: at least this long between two writes (GitHub allows about 80 a minute)
@@ -383,6 +396,10 @@ owner_login = ""                                    # the GitHub login the owner
                                                     # (a SIGHUP to the server and anchor-hub, which the config-reload path unit sends); no restart.
 # "oldowner/thing" = "newowner/thing"
 
+# [released]
+# last_good = "/absolute/path/to/main/state/releases/last-good"   # optional: the file this server reads as last-good (a release settles a merge only when it is in that commit and in the checkout's HEAD). Unset = this board's
+                                                    # own <paths.state>/releases/last-good, which release.sh keeps for the main board only. A second board's server on the same checkout (a dev board) sets it to main's record.
+
 # [released.repos]                                  # optional: other repositories whose pull requests count as released here (`stackshot/fleet/client.py released --pr <URL> --sha <merge commit>`, a step's pr_released
                                                     # proof, a pr_released event wait). "owner/repo" (compared as other repo names are: case, [github.moved]) = { checkout = "/absolute/path" }: a pull
                                                     # request of that repository is live when its merge commit is an ancestor of that checkout's HEAD, which the server reads itself (read-only git, with a
@@ -410,7 +427,7 @@ infra = "infra"
 "infra/" = "infra"
 
 [project_scopes]                                    # optional: the scopes of the project picker (stackshot/fleet/client.py get projects); without this section these are the defaults
-order = ["general"]                                 # the scopes, in the order the picker shows them (default ["general"]); a project's -main agent is called <scope>-<slug>-main
+order = ["general"]                                 # the scopes, in the order the picker shows them (default ["general"]); a project's front agent is called <scope>-<slug>-main
 default = "general"                                 # the scope a page falls to when none matches (also where [router] general_<scope> falls back to)
 # orgs = ["general"]                                # the scopes a page may name as its `org:` (default: every scope in order)
 retired_statuses = ["archived", "retired", "closed", "done", "dropped", "completed", "merged"]   # a page whose frontmatter `status:` is one of these is retired: never in the picker, not re-listed, no label may add an agent
@@ -468,6 +485,11 @@ ssh_timeout_s = 12                                  # the whole ssh call per box
 switch_script = ""                                  # the Disable / Enable button: the pool-mode.sh to run, as `bash <switch_script> off|on <box>` on this server (~ allowed). It turns a machine's CI switch off
                                                     # (a running job finishes, then the machine takes no new job) or on, and ssh's to the other machines itself. "" = no buttons, and POST /runners/switch refuses
 switch_timeout_s = 90                               # one button press is given this long; past it the script is stopped and the page says so
+switch = true                                       # false: this setup has no CI switch (no pool-mode.sh): no machine's switch is read and no row says "switch not read"
+# token_file = ""                                  # a file (~ allowed) holding the token for every GitHub read of the page; "" = the board's own GitHub token. Set it when the organization's runners belong to another GitHub App installation than that token (a user-installation token answers 403 on an org's runners)
+route_var = ""                                      # a repository variable that says where the repo's heavy jobs run (a JSON list of runs-on labels, e.g. ["self-hosted","heavy"]); its value and change time are shown. "" = not read. Needs the token's "Variables: read"
+recent_runs = 0                                     # how many of each repo's latest runs the Recent jobs table reads (hosted versus local jobs, queue wait); 0 = not read, at most 20 are read. Needs "Actions: read"
+recent_cache_s = 60                                 # the variable and the recent jobs are kept this long apart from the runners
 [runners.labels]                                    # the side panel's Runners section: a card per machine, a line per repo, `<label> <active>/<online>`. repo -> the short label the line shows
                                                     # (a repo without an entry shows under its own name). Empty by default; an instance adds its own, e.g.
 # myrepo = "mine"
@@ -523,7 +545,7 @@ mirror_url = "https://github.com/example/brain/blob/main/{key}.md"
 #                                                   # (a Current-state edit, a timeline line, a new page, the copy of a project's lines) is refused with a line that names this mark, and a page of it owes no
 #                                                   # page update to a session. Reads are unchanged. false (the default) = as before
 
-[anchor_hub]
+[anchor_hub]                                        # the hub reads the owner's own accounts, so it delivers Gmail, Drive, Slack direct-message and GitHub notification events only to a board with [board] kind = "personal"
 enabled = false                                     # true: install.sh installs and enables anchor-hub's user unit (the receivers need their tokens
                                                     # in <secrets>/anchor-hub/env); false: the unit is not installed (an existing one is left alone)
 hook_url = "https://hooks.example.com"              # the public address of the webhook receiver (Drive, Gmail, Notion push)
@@ -551,7 +573,7 @@ quiet = { drive = 1800 }                            # per event kind: after the 
                                                     # editing session; other kinds: 60 s from the first
 quiet_max_hold = 10800                              # s: a burst that never goes quiet still reports this often
 gmail_poll_seconds = 300                            # a mailbox Google will not push for is read this often (poll external servers sparingly)
-sent_mail_watch = "off"                             # a step of the user's to send a mail ticks itself when a mail he sent fits it (docs/configuration-integrations.md, "Sent mail watch"):
+sent_mail_watch = "off"                             # (only a personal board, [board] kind, ever reads sent mail: on a shared board this is read as off) a step of the user's to send a mail ticks itself when a mail he sent fits it (docs/configuration-integrations.md, "Sent mail watch"):
                                                     # "off" (the anchors service reads no sent mail), "count" (the dry run: counted in <state>/sent-mail-counts.json, nothing ticked,
                                                     # asked or sent to a model) or "on". Anything else (true and false included) reads as off. Read each minute
 gmail_topics = {}                                   # per account: the Pub/Sub topic in its OAuth client's own Cloud project, "user@example.com" = "projects/<id>/topics/<name>"
@@ -600,10 +622,15 @@ never_named = []                                    # background agents the serv
 # [job_alert]                                       # `stackshot/fleet/client.py job-failed <unit> <host> <time> <project>` files one item per failed scheduled job and machine, for the project's builder; `job-ok` closes it
                                                     # (docs/client-contract.md). A job with no project (`-`), or one with no single page here, is filed under the general project's builder.
 # fallback_project = "ops/general"                  # that project's page key (no default: with none set a job with no project is refused, 409). Read at each call: a reload applies it
+# grace_minutes = 10                                # for a unit whose interval is not listed in [job_alert.intervals]: how long it must have stayed failed, from its first failure, before its item opens (a failure that heals inside it makes no item)
 
 # [job_alert.projects]                              # the label a unit carries (`scope/project`, or any text the job tool writes) -> the project page key it is filed under. Consulted first, before the page key and the
                                                     # project name (`scope-project`); a key that names no page here falls through to them. ABSENT = no label is mapped (the code names none). Read at each call: a reload applies it
 # "acme/widgets" = "projects/acme-widgets"
+
+# [job_alert.intervals]                            # unit -> how often it runs: "3m", "90s", "1h", a number of seconds, or "once" (a one-shot). The grace of a unit is max(10 minutes, 3 x interval) up to a 30 minute interval; a "once" unit and
+                                                    # an interval over 30 minutes open at once (docs/client-contract.md). stackshot's own timers are known without an entry. Read at each call: a reload applies it
+# "release-check.service" = "3m"
 
 [router]                                            # the router: it rules every notice of every project, live. Rules in code where a rule settles it, otherwise one thin
                                                     # `claude -p` call per project per tick; it applies the ruling with the same `route` and delivers a pass to the target agent. The rollback is a code revert.
@@ -626,11 +653,11 @@ login_shell = true                                  # true = the call starts fro
 # page = "projects/mine"
 # agent = "mine-docs"
 page_debt = false                                   # the page-debt call (step 3b), made with each audit run ([audit] at: twice a day in the example): true = per page, one thin call proposes the Current-state edit for the page debts that moved to the keeper; false = nothing runs
-page_debt_shadow = true                             # true = it only logs (<state>/router/page_debt.jsonl) and the 30-minute relay to the keeper stays as it is; false = LIVE: the edit is put on the page (revision-checked), the debt settled, what cannot be applied goes to the page's agent, else the builder, else the -main agent, and the 30-minute relay stops
+page_debt_shadow = true                             # true = it only logs (<state>/router/page_debt.jsonl) and the 30-minute relay to the keeper stays as it is; false = LIVE: the edit is put on the page (revision-checked), the debt settled, what cannot be applied goes to the page's agent, else the builder, else the fallback agent, and the 30-minute relay stops
 page_debt_call = false                              # false (the default) = the page-debt pass makes no model call: each page's moved debts go to the agent that keeps the page, as a notice (live) or as a would-fall-back line in the log (shadow). true = the call is made for each page (turn it back on with this line)
 live_tick_seconds = 60                              # how often the live tick looks for notices the router holds (a call is made only when there are some)
 hold_notices = true                                 # a notice that asks nothing of a background agent (an item closed or changed, a place in the queue, a page-owed or audit reminder, a message marked fyi) is held and handed over with the agent's next turn instead of starting one (stackshot/waits/held.py); it also holds an fyi for a front agent, and a pass to one that asks nothing of the person where the project has no background agent (its next turn, by the front gate); false delivers every notice as before, a pass to a front agent marked, and the message tool refuses an unmarked fyi to a front agent. Read at each use
-digest_hour = 9                                     # the hour (0-23, the instance timezone) from which the day's digest of archived notices is logged (live.jsonl, kind digest_logged; not delivered), once a day per project, only when the list is not empty; a digest with a notice the router could not rule goes to the project's builder (else its -main agent, marked [for <owner>]); a server down then does it when it is back the same day. A page's quiet-hour archive goes to its own agent instead. Read at each use
+digest_hour = 9                                     # the hour (0-23, the instance timezone) from which the day's digest of archived notices is logged (live.jsonl, kind digest_logged; not delivered), once a day per project, only when the list is not empty; a digest with a notice the router could not rule goes to the project's builder (else its fallback agent, marked [for <owner>]); a server down then does it when it is back the same day. A page's quiet-hour archive goes to its own agent instead. Read at each use
 notes = true                                        # a `note` on a ruling is written to the project page's timeline (source "stackshot (router)"), once per notice; false = notes are ignored. Read at each use
 
 [portal]
@@ -653,6 +680,9 @@ ui_session_days = 30                                # days a board sign-in lasts
 portal_identity = ""                                # who the portal's machine token (STACKSHOT_PORTAL_TOKEN in secrets/oauth.env) acts as
 
 [board]                                             # what the server tells a session about its items
+kind = "shared"                                     # "personal" (one owner) or "shared" (several members). Only a personal board reads its owner's own accounts (mailbox, Drive, Slack direct messages,
+                                                    # GitHub notifications): on a shared board the anchors tool refuses those anchors, the anchor hub drops their routes and [anchor_hub] sent_mail_watch stays off.
+                                                    # No key, or any other word, counts as "shared". Write "personal" only for a board that has exactly one member. Shown in the tool text and the sessions and brief answers
 aliases = []                                        # other names of this board, read where its own name is: `m1#7` is item 7 as `main#7` is, `/m1/items/7` is a permanent redirect to `/main/items/7`,
                                                     # and a front door call's `board = "m1"` names the board. Needs the board to have a name (a name in its web address); each is 2 to 32 lower-case letters, digits
                                                     # and hyphens, starting with a letter, not a reserved word, not the name or id of another board or backend, not listed twice. An entry that fails is no alias,
@@ -677,8 +707,8 @@ write = false                                       # true: the `canvas` tool sa
 
 [ui]                                                # the board's pages (stackshot/web/i18n.py; docs/board-ui.md)
 # locale_dir = "~/.config/stackshot/locales"        # a folder that holds a second language for the pages: `<code>.json` (e.g. ko.json), an object of string table key -> text, the keys of
-                                                    # stackshot/web/i18n_catalog.py. Off by default: with no folder, or no file that loads, the pages are English and the side panel draws no language switch.
-                                                    # The folder is outside this repository (it holds no text in another language). A missing folder, file or key is English for what is missing, with one warning in the log. Live (a changed file is read again)
+                                                    # stackshot/web/i18n_catalog.json. Off by default: with no folder, or no file that loads, the pages are English and the side panel draws no language switch.
+                                                    # A signed-in person with no saved language reads this folder's language (ko) by default; a saved choice, English too, wins. The folder is outside this repository (it holds no text in another language). A missing folder, file or key is English for what is missing, with one warning in the log. Live (a changed file is read again)
 answer_frame_origins = []                           # the other sites of yours whose pages may show an item's answer block in a frame (GET /items/<key>/answer-frame?lang=…&theme=…;
                                                     # docs/answer-frame.md), e.g. ["https://chat.example.com"]. Each entry is exactly https://<host> or https://<host>:<port>: no path, query,
                                                     # wildcard or space; a bad entry is a config note and is ignored. Empty (the default): that page does not exist and no other site may frame
@@ -712,6 +742,9 @@ max_pause_hours = 4                                 # the longest a pause (enabl
                                                     # saw the setting. Otherwise the server keeps the pass running, logs ONE line (`stall: pause refused, the pass keeps running: <why>`, once per
                                                     # config load) and doctor shows it. Unset (the default) = every pause is refused. Live
 minutes = 10                                       # how long a mover's pane may have no turn running before a step is taken, and the wait between steps
+alarm = true                                        # the stalled top-priority alarm (docs/stall-and-ladder.md): an open p1 item an agent moves, not waiting on the owner and not parked, with no real progress for alarm_minutes (a step done, a pull request opened or merged, a commit on one, a passed verification; a confirm, a next or work-line edit and a note are not) or past a stated `ETA HH:MM` on its work line, tells its mover and the owner's front agent once, at most once an hour per item. false = off. Live
+alarm_minutes = 30                                  # no real progress for this long raises the alarm (a value that is not a positive number is 30). Live
+# alarm_contact = ""                                # the front agent told when an item has no contact and its project has no -main agent. Live
 every_seconds = 20                                  # how often the pass looks at the board; it rides the runner, which ticks every 60 seconds, so a smaller value still runs once per tick
 max_per_tick = 5                                    # how many first steps (the notice again) one tick takes; the rest follow on the next ticks, so a deploy or a restart that finds many long-idle
                                                     # panes sends no flood. The cap is per round, so with one round a minute a burst of idle panes after a deploy is worked off over several minutes. No clock starts before the pass first ran (recorded in <state>/stall.json): the first step of any item is `minutes`
@@ -720,12 +753,38 @@ max_per_tick = 5                                    # how many first steps (the 
                                                     # step is the History line alone and a raise shows on the For-you list.
 
 [ladder]                                            # the one ladder (stackshot/waits/ladder.py): the hand-off ladder (an untaken hand-off) and the stall ladder become one record per item and one order (with `enabled = true` a pane with no turn running starts none: items come to it from the hand-off audit and the dates pass):
-                                                    # ask the mover; `look_minutes` later, and only then, look at its pane (no turn running: the notice again; a background agent's pane is not read: its rungs go by the item's own step status, a status in progress changed within 90 minutes holds the ladder; a live pane gets no cold call or builder, and its item still silent `minutes` after the look goes as a notice to the project's -main agent, again every 4 hours while it stays silent); the cold call; the project's builder; when none can take it, ONE message to
+                                                    # ask the mover; `look_minutes` later, and only then, look at its pane (no turn running: the notice again; a background agent's pane is not read: its rungs go by the item's own step status, a status in progress changed within 90 minutes holds the ladder; a live pane gets no cold call or builder, and its item still silent `minutes` after the look goes as a notice to the project's front agent, again every 4 hours while it stays silent); the cold call; the project's builder; when none can take it, ONE message to
                                                     # the fleet's builder ([fleet] operator_session), the item staying with its mover. The hand-off audit and the dates pass (a wake passed with no write since) bring the item; an untaken hand-off is the hand-off audit's
                                                     # alone, so an item never climbs two ladders. The sender rung and the separate reminder are gone (a background agent is asked like any mover). The rungs after the ask are taken by the stall pass, so they wait while it
                                                     # is paused ([stall] paused, or [model] handoff off). Needs [model] handoff on; the waits between rungs after the look are [stall] minutes. Live
 enabled = false                                     # false (the default): the two ladders run as they did, each on its own record. true: the one ladder runs instead. Only a TOML true turns it on; turning it off again hands an item back to the old ladders
 look_minutes = 30                                   # how long after the ask the mover's pane is looked at (a value that is not a positive number is 30)
+
+[autospawn]                                        # the server asks sala for ONE scoped engineer on an idle item (stackshot/service/autospawn.py, docs/scoped-engineer-autospawn.md). OFF by default. An open p1 or p2 item its project's lead moves, with no real
+                                                    # progress for `idle_minutes` (a step done, a pull request opened or merged, a commit, a passed verification; not a confirm, a next or work-line edit), while that lead holds more than `busy_over`
+                                                    # open p1/p2 items on every board of this machine, gets `sala op spawn` with the item id as its reason. sala's door is off by default too: the request fails closed (exit 10) and is asked again in an hour.
+                                                    # Over a cap nothing is asked and the agent of `escalate_project` gets one message. Every outcome is a line of <state>/autospawn.log. Live (read at use)
+enabled = false                                     # true: the pass runs; false (the default): it does nothing, writes nothing and asks sala nothing
+idle_minutes = 60                                   # minutes without real progress before an item is asked for
+busy_over = 5                                       # the lead must hold MORE than this many open p1/p2 items (all boards)
+per_project = 1                                     # scoped engineers at once on one project
+total = 4                                           # scoped engineers at once, all projects (an engineer asked for and still pending counts too)
+per_pass = 2                                        # requests one pass (a minute) may raise; items beyond it wait for the next pass
+sala = ""                                           # the sala command (empty: the STACKSHOT_SALA environment variable, then `sala` on PATH)
+escalate_project = ""                                # the project key whose front agent hears of a refusal (a cap, exit 11 or 13, a second stuck answer); empty: nobody is told, the log has it
+sala_timeout = 30                                   # seconds one request may take; a longer one is a stuck spawn (exit 15 reading)
+
+[answer_timeline]                                   # the server writes ONE timeline line on the item's project page for each decision the person answers on the board (stackshot/service/answer_timeline.py, docs/answer-timeline.md). OFF by default; read at use
+                                                    # A page of the default brain gets `<owner> answered the board name and item number <subject>: <answer>`; a page of a second brain gets plain words (`<owner> decided: <subject>: <answer>.`), no item id and no link. The answer is stored first; a line that fails is retried every 5 minutes for a day, then its keeper is told once.
+enabled = false                                     # true: the line is written on default-brain pages; false (the default): nothing is written or retried
+second_brain = false                                # true (and enabled): the plain line is also written on a page of a non-default brain, a brain marked `shared = true` included (the one exception to that mark; nothing else of the board is written there). false (the default): only default-brain pages get a line
+
+[green_pr]                                          # the green pull request pass (stackshot/service/green_tick.py): a pull request tied to a live board item that is open, not a draft and mergeable (GitHub's
+                                                    # mergeable_state is clean) for `minutes` and is neither queued nor waited on is told to the item's mover once an hour; with [ladder] enabled the item goes up the one ladder after
+                                                    # another `minutes`. Queued = auto-merge on, or a marker file <state>/queued/<owner>__<repo>/<number> that a queue writes while it holds the pull request. A pull request in release.sh's queue (<state>/releases/queue) counts too. The pass also flags an item whose
+                                                    # `next` line says it waits for a pull request while no wait is stored. A pull request such an item names that the release feeder skips (it conflicts with main, a check failed, or it is a draft; not one held with `Release: hold`) for `minutes` tells the mover once. Paced by [check] github_minutes. Live
+# repos = ["owner/repo"]                            # repositories whose open pull requests are read besides those of the pull requests anchored to open items (unset = those alone)
+minutes = 30                                        # how long a pull request may be green with no one moving it (a value that is not a positive number is 30)
 
 [presence]                                          # when the owner counts as there for a front agent's pane. The prompt hook of another repo writes <state>/prompts/<session id> (epoch seconds,
                                                     # the last time he typed in that pane); stackshot only reads it. An item notice reaches a front agent only while he is there AND the agent touched the item in its
@@ -817,6 +876,7 @@ to_background_senders = []                          # the front agents that send
 
 # [board_create]                                    # `stackshot board-create` (docs/front-door.md, "Creating a board"): where the new boards live and the database server their brains use. Read by that command only
 # boards_dir = "~/.config/stackshot/boards"         # one folder per board: its config, secrets, data repository and unit text (default as shown)
+# main_state = "~/stackshot/state"                  # for a board that has no folder for the main board in boards_dir: the main board's state folder, read for its roles-own.json only, so the merged roles.json lists the main board's agents too. A stale, missing or unreadable file adds nothing. Unset (default): no extra board is read
 # members_file = "~/.config/stackshot/frontdoor-members.json"   # the front door's members file the new board's members are written to (default: [frontdoor] members_file). It must exist
 # gbrain_program = "gbrain"                         # the gbrain program: it makes the board's read-and-write-only token (`gbrain auth create`) and is what the board's brain unit runs (default as shown; a name or a path)
 # [board_create.brain_server]                       # the boards' Postgres server; the command makes a login and a database per board there. Unset = the command prints its plan and makes nothing
@@ -933,10 +993,13 @@ owner_param_until = "2099-12-31"
 # by their own fixture, so no suite starts failing on this date.)
 wait_alias_until = "2026-11-25"
 
-# [handoff.builder_by_page]                         # the builder of an area: a new item with no mover is handed to the project's FIRST builder (the first background agent whose mandate builds); this table
-                                                    # sends the items filed on a page to another builder of the same project. Key = a project page key, matched as a prefix on the page the item is filed on (the page itself and
-                                                    # the pages under it; the longest key wins); value = the background agent. The agent must be listed on the item's project as a background agent, else the first builder takes
-                                                    # the item as before (never an error). An explicit mover on a create always wins. ABSENT or empty = every item goes to the first builder (the code names no entry).
+# builder_capacity = 3                              # [handoff] a builder holds this many open items before the project counts as full. It never limits spreading: a new item always goes to the builder with the
+                                                    # fewest open items. Only when EVERY builder holds this many or more is one more builder asked for (not available yet: the least-loaded builder takes the item and its History says
+                                                    # so). Whole number above 0; anything else reads as 3. Read at each call
+# [handoff.builder_by_page]                         # the builder of an area: a new item with no mover is handed to the project's builder with the FEWEST open items (the lead counts as one builder among equals); this table
+                                                    # sends the items filed on a page to one builder of the same project whatever its load (a hard override). Key = a project page key, matched as a prefix on the page the item is filed on (the page itself and
+                                                    # the pages under it; the longest key wins); value = the background agent. The agent must be listed on the item's project as a background agent, else the least-loaded builder takes
+                                                    # the item (never an error). An explicit mover on a create always wins. A mover stored at a create stays: a later change of this table does not move the item. ABSENT or empty = every item goes by load
                                                     # Read at each call: a reload applies it. Uncomment the header and the lines you need
 # "projects/app/web" = "my-ui-engineer"
 
@@ -1043,6 +1106,10 @@ session_ttl_hours = 12                              # a session registered by it
 session_horizon_days = 30                           # a gone session's identity (name, link, machine) stays in the view this long, and for as long as an open board
                                                     # item names it as owner; then it is forgotten (identity apart from presence)
 
+[agent_state]                                       # OPTIONAL: where the hourly audit reads the fleet's agent-state snapshot when THIS board has none of its own (stackshot/audit/agent_state.py `snapshot`; docs/agents-box.md, "The audit's agent state")
+shared_path = ""                                    # a path, `~` expanded: another board's `<paths.state>/agent-state.json` on the SAME box. The fleet's session manager pushes to ONE board's server; a second board on that box (a dev board) reads the same file instead of reading unknown for every
+                                                    # item. Used only when this board's own snapshot is missing or does not read; an old (over 15 minutes) or unreadable one stays unknown, never idle. Empty (the default) = off. Read at use, so a reload turns it on
+
 [agents_box]                                        # OPTIONAL: the server runs on another box than the agents' sessions (stackshot/core/agentbox.py; docs/agents-box.md). Unset (the default) = one box: nothing here is read
                                                     # and every command and file is local, exactly as before. Set in the SERVER's config file; a box that finds its own name here (or a loopback address) ignores it. Live
 # ssh = "agents-box"                                # the agents' box as ssh takes it (a name, an alias of ~/.ssh/config, user@host, or a role word such as "host:agents", see [hosts]). Set: the commands the server runs on the agents' side (the fleet tool's session list,
@@ -1104,6 +1171,8 @@ month_suffix = []                                   # (words) the word written r
 day_suffix = []                                     # (words) the word written right after a day-of-month number (and after a number of days)
 week_suffix = []                                    # (words) the word written right after a number of weeks
 later_words = []                                    # (words) the words after a number of days or weeks that mean "from now"
+weekday_suffix = []                                 # (words) the word ending that makes a weekday name (a word that ends with it names a weekday)
+hour_suffix = []                                    # (words) the word written right after an hour number (the o'clock of "1 o'clock")
 tomorrow = []                                       # (words) other-language words for tomorrow
 day_after_tomorrow = []                             # (words) other-language words for the day after tomorrow
 next_week = []                                      # (words) other-language words for next week

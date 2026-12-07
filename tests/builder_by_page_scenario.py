@@ -3,7 +3,7 @@
 Covers: `[handoff.builder_by_page]` maps a project page key to a background agent of the project. The DEFAULT hand-off of an item with no mover (telling.fallback_mover, which the item model
 and the notices read) goes to the mapped builder when the item is filed on the mapped page or on a page under it (a prefix at a page boundary, the longest key first), and only when that
 agent is listed on the item's project as a background agent; an unmapped page, a mapped agent the project does not list, and an empty, missing or malformed map all keep the first
-builder, never an error. An explicit mover on a create always wins. The example config carries the table only as a comment, and the docs and create's description say so.
+builder with the fewest open items (admission), never an error: the map is a hard override, a page it does not map goes by load, and a mover stored at a create does not follow a later change of the map. An explicit mover on a create always wins. The example config carries the table only as a comment, and the docs and create's description say so.
 
     tests/run-suite builder_by_page        → exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
@@ -68,34 +68,47 @@ def conf(table):
         _cfg.CFG["handoff"] = {"builder_by_page": table}
     telling.FALLBACK_CACHE.clear()
 
+class _Held(str):
+    """The session that holds the item (a str), with the item's id behind it."""
+    def __new__(cls, item, gid): o = str.__new__(cls, telling.holder(item)); o.gid = gid; return o
+
 def filed(project, n, **kw):
     """Create an item on `project` with no mover (the creator is the project's first builder) -> the session that holds it."""
     r = _wt_create.stackshot_create(subject=f"[home] filed {n}", description=DESC, project=project, sender=CORE if project.startswith("projects/delta") else CORE2,
                                 next=f"{CORE if project.startswith('projects/delta') else CORE2}: look at it", **kw)
     assert r.startswith("created"), r
-    return telling.holder(rd(r.split()[1]))
+    return _Held(rd(r.split()[1]), r.split()[1])
+
+def fresh():
+    """No open item, no admission stamp: every builder holds none (the derived default and the map are read as set)."""
+    for f in (T / "store").glob("*/*.json"): f.unlink()
+    p = pathlib.Path(tmp, "state/admission.json")
+    if p.exists(): p.unlink()
+    telling.FALLBACK_CACHE.clear()
 
 MAP = {"projects/delta/ui": SCREEN, "projects/echo/ui": SCREEN}
 
 # ---- the default: no map
-conf(None)
-check("no [handoff] section: an item on the page goes to the first builder", filed("projects/delta/ui", 1) == CORE, filed("projects/delta/ui", 1))
+conf(None); fresh()
+got = filed("projects/delta/ui", 1)
+check("no [handoff] section: an item on the page goes to the builder with the fewest open items (the second builder at equal load: the lead is last of equals)", got == SCREEN, got)
 conf({})
-check("an empty map is today's behaviour", filed("projects/delta/ui", 2) == CORE)
+check("an empty map reads as no map: the next item goes to the builder holding none", filed("projects/delta/ui", 2) == CORE)
 for odd in ("not a table", ["projects/delta/ui"], {"projects/delta/ui": 7, "": SCREEN, 5: SCREEN}):
-    conf(odd)
-    check(f"a malformed map ({odd!r}) reads as empty: the first builder", filed("projects/delta/ui", 3) == CORE and _agents._builder_by_page() == {}, _agents._builder_by_page())
+    conf(odd); fresh()
+    check(f"a malformed map ({odd!r}) reads as empty: the builder with the fewest open items", filed("projects/delta/ui", 3) == SCREEN and _agents._builder_by_page() == {}, _agents._builder_by_page())
 _cfg.CFG["handoff"] = "not a table"; telling.FALLBACK_CACHE.clear()
 check("a [handoff] that is not a table reads as empty", _agents._builder_by_page() == {} and telling.fallback_mover("projects/delta/ui") == CORE)
 
 # ---- the map
-conf(MAP)
+conf(MAP); fresh()
 check("the config reads back as the map", _agents._builder_by_page() == MAP, _agents._builder_by_page())
 check("an item filed on the mapped page goes to its mapped builder", filed("projects/delta/ui", 4) == SCREEN)
 check("an item filed on a sub-page of the mapped page goes to its mapped builder too", filed("projects/delta/ui/panel", 5) == SCREEN)
-check("an unmapped page goes to the first builder", filed("projects/delta/core", 6) == CORE)
-check("the project's own page, unmapped, goes to the first builder", filed("projects/delta", 7) == CORE)
-check("a prefix is matched at a page boundary: ui is not uikit", filed("projects/delta/uikit", 8) == CORE)
+check("an unmapped page goes to the builder with the fewest open items (the mapped builder holds two by now)", filed("projects/delta/core", 6) == CORE)
+check("the project's own page, unmapped, goes by load too", filed("projects/delta", 7) == CORE)
+fresh(); filed("projects/delta/ui", "8a")      # the mapped builder now holds one open item
+check("a prefix is matched at a page boundary: ui is not uikit (the page is no mapped page: it goes by load, not to the mapped builder)", filed("projects/delta/uikit", 8) == CORE)
 check("a mapped builder the project does not list falls back to the first builder, with no error", filed("projects/echo/ui", 9) == CORE2)
 check("the default mover read directly agrees", (telling.fallback_mover("projects/delta/ui/panel"), telling.fallback_mover("projects/delta/core"), telling.fallback_mover("projects/echo/ui"))
       == (SCREEN, CORE, CORE2), (telling.fallback_mover("projects/delta/ui/panel"), telling.fallback_mover("projects/delta/core"), telling.fallback_mover("projects/echo/ui")))
@@ -111,6 +124,14 @@ conf({"projects/delta/ui": MAIN})
 check("a front agent is no builder of the project: the first builder takes the item", telling.fallback_mover("projects/delta/ui") == CORE)
 conf({"projects/delta/ui": "home-ghost-core"})
 check("a mapped agent no page lists falls back to the first builder", telling.fallback_mover("projects/delta/ui") == CORE)
+
+# the map is a hard override: the mapped builder takes the page's items whatever it holds; a mover stored at a create does not follow a later change of the map
+conf(MAP); fresh()
+for k in range(3): filed("projects/delta/ui", f"load{k}")
+check("the mapped builder holds three items and still takes the next one on its page (a hard override, never balanced)", filed("projects/delta/ui", "over") == SCREEN)
+conf({"projects/delta/ui": CORE}); first = filed("projects/delta/ui", "moved map")
+conf({"projects/delta/ui": SCREEN})
+check("a mover stored at a create stays when the map changes later", first == CORE and rd(first.gid)["metadata"].get("mover") == CORE and telling.holder(rd(first.gid)) == CORE)
 
 # ---- an explicit mover wins
 conf(MAP)
@@ -130,7 +151,7 @@ check("the example config holds the table only as a comment", not live and "# [h
 check("the example config has no uncommented entry for it", not any(re.match(r'\s*"projects/[^"]*"\s*=', l) for l in ex.splitlines()))
 import _docs
 rm = _docs.page("configuration-integrations")
-check("the docs say how to set it", "`handoff.builder_by_page`" in rm and "[handoff.builder_by_page]" in _docs.page("item-model") and "falls back to the first builder" in rm)
+check("the docs say how to set it", "`handoff.builder_by_page`" in rm and "[handoff.builder_by_page]" in _docs.page("item-model") and "falls back to the least-loaded builder" in rm)
 _cdecl = _wt_create._CREATE_DESC
 check("create's description names the mapped builder", "for a page the instance maps to a builder, that one when the project lists it" in _cdecl, _cdecl[:200])
 check("the tool-text snapshot carries it", "for a page the instance maps to a builder, that one when the project lists it" in pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8"))

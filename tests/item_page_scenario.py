@@ -1,4 +1,4 @@
-"""Scenario test for the item page on the item model (itempage.py, ui/render.py Board.item_html) — fixture data, no live store, no network, no server.
+"""Scenario test for the item page on the item model (itempage.py, ui/render_item.py Board.item_html) — fixture data, no live store, no network, no server.
 
 The page says an item in the model's terms:
   * the id and the subject as the title, the goal under it (none when there is no goal);
@@ -278,9 +278,9 @@ check("the three folds: Background open, History and Comments closed by default,
       and 'no comments' in h8 and ui_render._FOLD_JS in h8 and ui_render._FOLD_HEAD in h8)
 check("closed items keep Background, History and Comments", all(f'id="{k}"' in p7 for k in ("description", "history", "comments")))
 
-# ---- 8. what stayed: the For you control, the answer route's form, the old badges that mean something
-wq = {"action": "/items/a1/watch", "token": "W", "flag": "", "watched": True, "why": "it asks for you"}
-check("the For you control stays in the sidebar", "<dt>For you</dt>" in side(page("a1", watch=wq)) and 'action="/items/a1/watch"' in page("a1", watch=wq))
+# ---- 8. what stayed: the answer route's form, the old badges that mean something; what went: the For you block (the Watched / Muted line and Watch / Mute / Default)
+check("the For you block is gone from the item page: no heading, no state line, no buttons, no watch form",
+      not any(w in page("a1") for w in ("<dt>For you</dt>", "iwatch", "wstate", 'value="mute"', 'value="watch"', "/watch\"", "Not watched")) and "Muted" not in side(page("a1")), side(page("a1"))[-300:])
 check("the answer form posts as before, with the token and the buttons", 'method="post" action="/items/a1/answer"' in p1 and '<input type="hidden" name="token" value="TOKEN">' in p1
       and p1.count('name="act"') == 1 and '<button type="submit" class="b main sendbtn" name="act" value="answer" aria-label="Send">' in p1 and "Send as" not in p1)
 pc2 = page("a2", answer=BOX)
@@ -399,12 +399,12 @@ fm_of = lambda h: h[h.find('<form class="ianswer"'):h.find('</form>', h.find('<f
 blk = lambda h: (re.search(r'<div class="iask istep">.*?</div></div>', h, re.S) or [""])[0]
 check("a step item shows a Your step block directly after the state line and before Next, then the form: one note box whose one arrow is the first act button (act=note, needs text), and the Done chip (act=done) after the box in the markup",
       S20.find('class="iask istep"') > S20.find('<div class="istat">') > 0 and S20.find('class="iask istep"') < S20.find("<h2>Next</h2>")
-      and "<b>Your step</b>" in S20 and S20.count('class="b" name="act" value="done">Done</button>') == 1 and S20.count('class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text>') == 1 and 'value="send"' not in S20 and 'value="comment"' not in S20 and "placeholder" not in fm_of(S20)
+      and "<b>Your step</b>" in S20 and S20.count('class="b done" name="act" value="done">Done</button>') == 1 and S20.count('class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text>') == 1 and 'value="send"' not in S20 and 'value="comment"' not in S20 and "placeholder" not in fm_of(S20)
       and "Send note" not in S20 and "Write a note to send it" not in S20 and "data-step" in S20[S20.find('<form class="ianswer"'):][:60]
       and "<textarea" in S20 and S20.count('<form class="ianswer"') == 1 and 'name="choice"' not in S20, S20[S20.find('class="iask istep"'):][:600])
 fm20 = S20[S20.find('<form class="ianswer"'):S20.find('</form>', S20.find('<form class="ianswer"'))]
 check("the step form: ONE row box (textarea, then the one arrow in the button row), the error line, then the Done chip in a .astepdone row that holds the chip and its click-open ?; the first act button is the note's arrow, Done is not in the box",
-      re.search(r'<div class="abox"><textarea id="atext" name="text" rows="1"[^>]*></textarea><div class="abtns"><button type="submit" class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text>' + re.escape(SEND_SVG) + r'</button></div></div><p class="isent warn aerr" role="alert" hidden></p><div class="astepdone"><button type="submit" class="b" name="act" value="done">Done</button><span class="xp" data-xp="step-done-a30">', S20) is not None
+      re.search(r'<div class="abox"><textarea id="atext" name="text" rows="1"[^>]*></textarea><div class="abtns"><button type="submit" class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text>' + re.escape(SEND_SVG) + r'</button></div></div><p class="isent warn aerr" role="alert" hidden></p><div class="astepdone aside"><button type="submit" class="b done" name="act" value="done">Done</button><span class="xp" data-xp="step-done-a30">', S20) is not None
       and 'class="rsz"' not in S20 and ui_render._ABOX_JS in S20 and re.findall(r'name="act" value="([^"]*)"', fm20) == ["note", "done"] and fm20.count('class="abox"') == 1
       and '<div class="astepdone">' not in fm20[:fm20.index('class="abox"')] and 'role="tooltip"' in fm20 and "Finishes the step with nothing to say" in fm20, fm20[-900:])
 from stackshot.web.ui import brief_assets
@@ -412,7 +412,7 @@ _css_i = bd._css() + ui_render._BTN_CSS + ui_render._ABOX_CSS
 check("the Done chip is a plain .b of normal size, not full width and not in the box: no rule gives a button of a button row or the chip (.astepdone, .abtns, .b.main) a width of 100% or a growing flex; the chip sits at the box's left in the box's row (grid column 1, row 1; the box column 2, shortened), stacks above it only in a form narrower than 560 px, its label never wraps, and the Send is a 30 px square",
       not re.search(r'[^{}]*(?:\.astepdone|\.abtns|\.b\.main)[^{}]*\{[^}]*(?:(?<![\w-])width:\s*100%|(?<![\w-])flex:\s*1|flex-grow)', _css_i) and not re.search(r'[^{}]*(?:\.abtns|\.b\.main)[^{}]*\{[^}]*(?:(?<![\w-])width:\s*100%|(?<![\w-])flex:\s*1|flex-grow)', brief_assets.CSS)
       and "form[data-step]>.astepdone{grid-column:1;grid-row:1;" in ui_render._ABOX_CSS and "form[data-step]>.abox{grid-column:2;grid-row:1}" in ui_render._ABOX_CSS
-      and "@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{grid-column:1/-1;grid-row:1;" in ui_render._ABOX_CSS and "form[data-step]>.astepdone>.b{min-height:48px;white-space:nowrap" in ui_render._ABOX_CSS and ".abox .sendbtn{order:1;position:relative;flex:none;width:30px;height:30px" in ui_render._ABOX_CSS, None)
+      and "@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{grid-column:1/-1;grid-row:1;" in ui_render._ABOX_CSS and ".aside>.b{white-space:nowrap" in ui_render._ABOX_CSS and "min-height:48px" not in ui_render._ABOX_CSS and ".abox .sendbtn{order:1;position:relative;flex:none;width:30px;height:30px" in ui_render._ABOX_CSS, None)
 b20 = blk(S20)
 check("a command in the step is a copyable code block, the line says 'the command below', the command is exactly as the item wrote it",
       '<div class="cmd"><pre><code>sala op reauth box-a --from me --words &quot;go&quot;</code></pre><button type="button" class="b copy"' in b20 and "the command below" in b20, b20)

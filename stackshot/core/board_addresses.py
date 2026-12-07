@@ -33,6 +33,7 @@ from stackshot.core import board_names as _names
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import readonly as _ro
 from stackshot.core import registry_snapshot as _snapshot
+from stackshot.registry import file_reads as _file_reads
 from stackshot.registry import connect as _regdb
 from stackshot.registry import exchange as _regexchange
 from stackshot.registry import store as _regstore
@@ -73,8 +74,15 @@ def _parse(text: str, where: str) -> dict[str, str]:
     return out
 
 
-def read_strict(members_file: str) -> dict[str, str]:
-    """`{board id: address}` from the file; {} when there is none. AddressError when it is there and wrong (a write never goes over a file it cannot read)."""
+def read_strict(members_file: str, counted: bool = True) -> dict[str, str]:
+    """`{board id: address}` from the file; {} when there is none. AddressError when it is there and wrong (a write never goes over a file it cannot read).
+    A read is counted as a file read as source (`registry/file_reads.py`) unless `counted` is false (the import, a loader run by hand)."""
+    if counted:
+        _file_reads.note("addresses_strict")
+    return _read_file(members_file)
+
+
+def _read_file(members_file: str) -> dict[str, str]:
     p = path_for(members_file)
     try:
         with open(p, "rb") as f:
@@ -133,6 +141,7 @@ def stored(members_file: str) -> dict[str, str]:
     `read_strict`, the writers' reader, never reads the database: the writers still write the file."""
     if (db := _database(members_file)) is not None:
         return db
+    _file_reads.note("addresses")
     p = path_for(members_file)
     try:
         st = os.stat(p)
@@ -145,7 +154,7 @@ def stored(members_file: str) -> dict[str, str]:
         _snapshot.keep("addresses", p, json.dumps(have[1], sort_keys=True))
         return have[1]
     try:
-        data = read_strict(members_file)
+        data = _read_file(members_file)
     except AddressError:
         return _last_good(members_file)
     _cache[p] = (sig, data)

@@ -72,7 +72,7 @@ def _off_map_note(sender: str, project: str) -> str:
         who = _anc.off_map(sender, project)
         if not who:
             return ""
-        front = _anc.has_front(project)         # the page's own record: the -main agent is the contact only while the page lists it as front
+        front = _anc.has_front(project)         # the page's own record: the front agent is the contact only while the page lists it as front
         lead = "" if front else _anc.background_lead(project)
         main = _main_agent(project)
     except Exception as e:  # noqa: BLE001  — the note is an extra: a failure in it leaves the reply as it was
@@ -80,12 +80,12 @@ def _off_map_note(sender: str, project: str) -> str:
         return ""
     head = f"\n(note: {str(project).strip('/')} has no agents-map line for {who}. "
     if front and main:
-        return head + f"Its -main agent is {main}: ask it to list you or to take this work.)"
+        return head + f"Its front agent is {main}: ask it to list you or to take this work.)"
     if lead:
         return head + f"Its lead is {lead}: ask it to list you or to take this work.)"
     if main:
-        return head + f"The page lists no front agent and no lead; the stand-in -main agent is {main}: ask it to list you or to take this work.)"
-    return head + "The project names no lead and no -main agent.)"
+        return head + f"The page lists no front agent and no lead; the fallback agent is {main}: ask it to list you or to take this work.)"
+    return head + "The project names no lead and no fallback agent.)"
 
 
 _OWNER_PARAM_UNTIL = "2099-03-03"

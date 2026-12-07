@@ -258,12 +258,13 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     # ---- 5. the language
     LOC = T / "locale"
-    (LOC / "ko.json").write_text(json.dumps({"frame.title": "XX-title", "home.send": "XX-send", "frame.signed_out": "XX-signed-out", "js.answer.sending": "XX-sending", "frame.sent": "XX-sent"}), encoding="utf-8")
+    (LOC / "ko.json").write_text(json.dumps({"frame.title": "XX-title", "home.send": "XX-send", "frame.signed_out": "XX-signed-out", "js.answer.no_answer": "XX-sending", "frame.sent": "XX-sent"}), encoding="utf-8")
     _cfg.CFG["ui"]["locale_dir"] = str(LOC); i18n._WARNED.clear(); i18n._LOADED.clear()
     check("the test locale loaded", i18n.available() == ["en", "ko"], i18n.available())
     rk, pk = frame("a1", "?lang=ko&theme=dark")
     check("lang picks the page's language: its html tag, its words, its script's words and notices", pk.root == {"lang": "ko", "data-theme": "dark"} and "XX-send" in rk.text and "<title>XX-title</title>" in rk.text and "XX-sending" in rk.text and json.loads(pk.at["data-msgs"])["decision"] == ["ok", "XX-sent"], (pk.root, pk.at.get("data-msgs")[:200]))
     check("…signed out too", "XX-signed-out" in get("/items/a1/answer-frame?lang=ko", cookie=None).text)
+    uiprefs.set_lang(EMAIL, "en")      # a member with no choice reads the board's default (ko here); this one chose English
     check("an unknown language is the board's", frame("a1", "?lang=xx")[1].root.get("lang") == "en" and frame("a1", '?lang=ko"<x>')[1].root.get("lang") == "en")
     uiprefs.set_lang(EMAIL, "ko")
     check("with none asked, the member's own board language; asked for, the asked one", frame("a1")[1].root.get("lang") == "ko" and frame("a1", "?lang=en")[1].root.get("lang") == "en" and "XX-send" not in frame("a1", "?lang=en")[0].text)

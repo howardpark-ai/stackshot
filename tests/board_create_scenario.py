@@ -193,9 +193,10 @@ def part_plan():
     fake = Fake()
     st = settings()
     req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
-    before = sorted(str(p) for p in T.rglob("*"))
+    def tree(): return sorted(str(p) for p in T.rglob("*") if "registry-file-reads" not in str(p))      # the file-read counter (registry/file_reads.py) is not a write of the plan
+    before = tree()
     plan = bc.make_plan(st, req, fake, lambda: "b" * 32, MINT)
-    check("plan: planning writes nothing", before == sorted(str(p) for p in T.rglob("*")) and not BOARDS.exists())
+    check("plan: planning writes nothing", before == tree() and not BOARDS.exists())
     check("plan: the login and database are brain_ plus the id", plan.login == "brain_" + "b" * 32 and plan.board_id == "b" * 32, plan.login)
     s = states(plan)
     check("plan: everything is new on an empty tree", all(s[k] == "new" for k in ("board id", "config", "data repository", "process", "secret", "brain process", "brain secret", "brain token", "brain database", "members")), s)
@@ -883,8 +884,9 @@ def part_psql():
     if not bindir or not psql or os.geteuid() == 0:
         print("skipped: no PostgreSQL server can be started here (initdb, pg_ctl and psql, not as root); PsqlServer is covered by the stand-in only")
         return
-    data, sock = T / "pgdata", T / "pgsock"
-    sock.mkdir(); port = 54000 + os.getpid() % 900
+    data = T / "pgdata"
+    sock = pathlib.Path(_scratch.mkdtemp("bcpg-", short=True))      # a unix socket path is limited to 107 bytes: a CI runner's TMPDIR is longer than that, so the socket folder is under /tmp
+    port = 54000 + os.getpid() % 900
     run = lambda *a, **k: subprocess.run(a, capture_output=True, text=True, **k)
     r = run(os.path.join(bindir, "initdb"), "-D", str(data), "-U", "postgres", "-A", "trust", "--no-sync")
     check("psql: the throwaway server is initialised", r.returncode == 0, r.stderr[-400:])

@@ -1,4 +1,4 @@
-"""Canvas links check (a browser; run by .github/workflows/canvas.yml, not in the suite loop). The markup and the served script are tests/canvas_page_scenario.py, tests/canvas_scenario.py and
+"""Canvas links check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The markup and the served script are tests/canvas_page_scenario.py, tests/canvas_scenario.py and
 tests/brief_scenario.py; this is what only a browser shows of a link clicked inside a canvas (docs/canvas.md): the frame is sandboxed without a session, so a link that loaded in the frame would show
 "signed out: open the board in the browser to sign in again". In each of the three places a canvas is drawn (the home page's panel, the item's page, the canvas's own full-screen view):
 

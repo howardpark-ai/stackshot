@@ -67,10 +67,9 @@ runs on every box.
                                 <id>), no id given, no token or not reached.
   client.py get for-you         the owner's For you list (what he should see: a close with his words on it, a decision asked of him, a done check
                                 that can never pass, a due date within 24 h), as JSON:
-                                {"generated": <ISO time, instance zone>, "rows": [...newest first...], "flags": {"<board name>#N": "watch" | "mute"}}.
-                                A row: {id, kind (closed | reopened | decision | check_failed | due), item ("<board name>#N"), project, what (one line), url, urgent, ts (epoch), when (ISO), slacked}. `flags` are his own
-                                Watch / Mute settings on items (an item with no flag is in neither); "watch" adds an item that is not watched by
-                                default, "mute" stops rows for it. A row leaves the list when he marks it seen on the board. Reads only.
+                                {"generated": <ISO time, instance zone>, "rows": [...newest first...]}.
+                                A row: {id, kind (closed | reopened | decision | check_failed | due), item ("<board name>#N"), project, what (one line), url, urgent, ts (epoch), when (ISO), slacked}.
+                                A row leaves the list when he marks it seen on the board. Reads only.
                                 Exit 0 · 1 no token or not reached.
   client.py get involved <session>
                                 the open items a session is the contact of or an observer on, whoever moves them, newest write first, as JSON: {"items": [{shown ("<board name>#N"), subject, url (the item's page), mover (the name of whoever moves it now, as the item model reads it and `get item-facts` gives it),
@@ -202,15 +201,13 @@ runs on every box.
                                 missing field, a bad name, an ambiguous slug, a page that is not a hub · 403 not the form · 409 "a rename or retire of
                                 <page> is in progress; try again" · 503 the record cannot be written.
   client.py post for-you-seen --id <row id | all> --sender <label>
-  client.py post watch --item <<board name>#N> --state <watch|mute|default> --sender <label>
-                                the web server's two writes on the For you list (the fleet tool's web server): mark a row (or every row) seen, and set an
-                                item's Watch / Mute / Default. Both are refused (403) unless the call carries a pass of an approved caller key
+                                the web server's write on the For you list (the fleet tool's web server): mark a row (or every row) seen. It is refused (403)
+                                unless the call carries a pass of an approved caller key
                                 and `--sender` is that key's label or starts with it and a `-`,
-                                the same check as the New session form's: a session holding the machine token may not clear his list or mute
-                                his items. There is no default sender: pass the label. Prints the server's JSON, exit 0: for-you-seen
-                                {"ok", "seen": [ids marked], "rows": [the unseen rows, as get for-you]} (404 a row not on the list); watch
-                                {"ok", "item": "<board name>#N", "state", "flags": {the whole map, as get for-you}} (404 an unknown item, 400 a bad
-                                state). Exit 1 and the reason on stderr when refused or not reached.
+                                the same check as the New session form's: a session holding the machine token may not clear his list.
+                                There is no default sender: pass the label. Prints the server's JSON, exit 0:
+                                {"ok", "seen": [ids marked], "rows": [the unseen rows, as get for-you]} (404 a row not on the list).
+                                Exit 1 and the reason on stderr when refused or not reached.
   client.py post state ...      retired: an item stores alive or waiting directly now, so no call sets or clears a state. It prints the refusal (exit 1) that names what to pass through update instead:
                                 mover=<who moves it>, until with wait_kind="time" and wait_basis for a park (within the wait cap's days a park needs his recorded words), after=["<board name>#N"] for another item, wait_kind with wait_event, until and mover (who takes it then) for a wait on something
                                 outside, needs=["decision"] with ask for @MEMBER@'s call, step=<one line, no command> for his own step. `get items` carries each item's `state` and `state_fields` {carry field: text} when
@@ -415,7 +412,12 @@ runs on every box.
                                 step is ticked; the item's other open steps remain"; none when every other open step is a release of another
                                 PR), stamped on the item so a rerun never sends a second. Parked items, whose needs name a decision
                                 or a session other than the mover, or completed are left alone, each with why. --dry-run prints what it
-                                would do and writes nothing. One line per item. Exit 0 · 1 refused or not reached.
+                                would do and writes nothing. One line per item. Exit 0 · 1 refused or not reached. The items are looked for on
+                                this server's board and on every other board of [board_create] boards_dir on this machine (each asked with its
+                                own client config, puller/stackshot.toml of its folder when it has one, a folder that holds only that file
+                                too); a line of another board's item reads "stackshot: [<board>] …", a board that cannot be asked is one
+                                "skipped" line and never changes the exit, and the "no open item" line names the boards looked on and
+                                those not asked. A second board's server reads the last-good record named by its [released] last_good.
   client.py sweep-released [--dry-run]
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
@@ -500,7 +502,7 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import datetime, getpass, glob, hashlib, json, os, re, secrets, socket, stat, sys, urllib.error, urllib.parse, urllib.request
+import datetime, getpass, glob, hashlib, json, os, re, secrets, socket, stat, subprocess, sys, urllib.error, urllib.parse, urllib.request
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
@@ -728,17 +730,17 @@ def recycle_due(argv: list[str], timeout: float = 30.0) -> int:
     return 0
 
 
-RELEASED_USAGE = "usage: client.py released --pr <PR url> --sha <merge commit> [--dry-run]  (the PR is of this repository, or of one the server's [released.repos] lists)"
+RELEASED_USAGE = "usage: client.py released --pr <PR url> --sha <merge commit> [--dry-run]  (the PR is of this repository, or of one the server's [released.repos] lists; the other boards of [board_create] boards_dir are asked too, a board that cannot be asked is a line)"
 SWEEP_RELEASED_USAGE = "usage: client.py sweep-released [--dry-run]"
 
 
-def _released_lines(d: dict, dry: bool) -> list[str]:
-    """One line per item the server settled (or, with --dry-run, would settle)."""
+def _released_lines(d: dict, dry: bool, board: str = "", none_line: bool = True) -> list[str]:
+    """One line per item the server settled (or, with --dry-run, would settle). `board` names the board of an item that is not this server's own: its lines read `stackshot: [<board>] …`."""
     out = []
     for x in d.get("items") or []:
         ref = x.get("ref") or (f"PR #{x['pr']}" if x.get("pr") else "PR")
         pr = f"{ref}: " if x.get("pr") else ""
-        head = f"stackshot: {pr}{'would ' if dry else ''}"
+        head = f"stackshot: {f'[{board}] ' if board else ''}{pr}{'would ' if dry else ''}"
         merged = x.get("kind") == "pr_merged"
         what = {"closed": ("close" if dry else "closed") + f" {x.get('item')} (outcome done: {x.get('reason') or ''})",
                 "ticked": ("tick" if dry else "ticked") + f" the {'merge' if merged else 'release'} step of {x.get('item')}" + (" (every other open step " + ("waits on another pull request: " if merged else "releases another PR: ") + ("nobody to be told)" if dry else "nobody told)") if x.get("quiet")
@@ -747,11 +749,36 @@ def _released_lines(d: dict, dry: bool) -> list[str]:
                         else ("tell" if dry else "told") + f" the mover {x.get('told') or x.get('mover') or '(none)'} of {x.get('item')} that the PR is {'merged' if merged else 'live'} and its {'merge' if merged else 'release'} step is not ticked (it names a follow-up or a condition, so the step stays open)",
                 "left": f"leave {x.get('item')} alone: {x.get('why')}" if dry else f"left {x.get('item')} alone: {x.get('why')}"}.get(str(x.get("action")), f"{x.get('action')} {x.get('item')}")
         out.append(f"{head}{what} — {x.get('subject') or ''}"[:400])
-    return out or ["stackshot: no open item has a release step for " + (f"PR {d.get('pr')}" if d.get("pr") else "a pull request that is live")]
+    return out or (["stackshot: no open item has a release step for " + (f"PR {d.get('pr')}" if d.get("pr") else "a pull request that is live")] if none_line else [])
+
+
+def _released_other(board, opt: dict, dry: bool, timeout: float) -> tuple[list[str], str]:
+    """The release lookup on one other board: (its lines, "") or ([], why it was skipped). The call is `client.py released-one` run with the board's own client config (its address and token: the module's are fixed at import to this process's)."""
+    cmd = [sys.executable, os.path.abspath(__file__), "released-one", "--pr", opt["pr"], "--sha", opt["sha"], *(["--dry-run"] if dry else [])]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 15, env={**{k: v for k, v in os.environ.items() if k not in ("STACKSHOT_URL", PASS_ENV)}, "STACKSHOT_CONFIG": board.client_config})      # this server's address and pass are not the other board's
+        got = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
+    except Exception as e:
+        return [], f"{type(e).__name__}: {str(e)[:120]}"
+    if got.get("status") != 200 or not isinstance(got.get("d"), dict):
+        return [], f"[{got.get('status', 0)}] {str(got.get('error') or r.stderr.strip()[-120:] or 'no answer')[:160]}"
+    return _released_lines(got["d"], dry, board=board.name, none_line=False), ""
+
+
+def released_one(argv: list[str], timeout: float = 60.0) -> int:
+    """The call `released` makes of another board's client config: prints one JSON line {status, d | error} and exits 0."""
+    a = list(argv); dry = "--dry-run" in a
+    opt = _opts([x for x in a if x != "--dry-run"], ("pr", "sha"), RELEASED_USAGE)
+    if not opt or not opt.get("pr") or not opt.get("sha"): return 1
+    status, d = post("released", {**opt, "dry_run": dry}, timeout)
+    print(json.dumps({"status": status, "d": d} if isinstance(d, dict) else {"status": status, "error": str(d)[:200]}))
+    return 0
 
 
 def released(argv: list[str], timeout: float = 60.0) -> int:
-    """release.sh, after main's tests passed on a released merge: the server settles the items built for that PR → exit 0, 1 refused or not reached."""
+    """release.sh, after main's tests passed on a released merge: the server settles the items built for that PR → exit 0, 1 refused or not reached (this board's own server: another board that cannot be asked is a line, never a failure).
+    The items with a release step are looked for on every board of `[board_create] boards_dir` (core/boards.py) beside this server's own, and a line of another board's item names the board. A board that holds only a `puller/stackshot.toml`
+    (a box that pulls its notices) is asked too, with that file's address and token. A board that could not be asked is a "skipped" line, and the "no open item" line names the boards it looked on and the ones it did not ask."""
     a = list(argv); dry = "--dry-run" in a
     a = [x for x in a if x != "--dry-run"]
     opt = _opts(a, ("pr", "sha"), RELEASED_USAGE)
@@ -759,10 +786,24 @@ def released(argv: list[str], timeout: float = 60.0) -> int:
         if opt is not None: print(RELEASED_USAGE, file=sys.stderr)
         return 1
     status, d = post("released", {**opt, "dry_run": dry}, timeout)
+    rc = 0; lines: list[str] = []
     if status != 200 or not isinstance(d, dict):
-        print(f"stackshot: items not settled [{status}] {d.get('error') if isinstance(d, dict) else d}"[:600]); return 1
-    print("\n".join(_released_lines(d, dry)))
-    return 0
+        print(f"stackshot: items not settled [{status}] {d.get('error') if isinstance(d, dict) else d}"[:600]); rc = 1
+    else:
+        lines = _released_lines(d, dry, none_line=False)
+    from stackshot.core import boards as _boards
+    try: others, skipped = _boards.listing(client_only=True)
+    except Exception as e: others, skipped = [], [("boards", f"{type(e).__name__}: {str(e)[:120]}")]
+    for name, why in skipped: print(f"stackshot: board {name} skipped: {why}"[:400])
+    seen = ["main"]; missed = [n for n, _ in skipped]
+    for b in (x for x in others if not x.main):
+        got, why = _released_other(b, opt, dry, timeout)
+        if why: print(f"stackshot: board {b.name} skipped: {why}"[:400]); missed.append(b.name); continue
+        seen.append(b.name); lines += got
+    if rc == 0 and not lines:
+        lines = ["stackshot: no open item has a release step for " + (f"PR {d.get('pr')}" if isinstance(d, dict) and d.get("pr") else "a pull request that is live") + (f" (looked on: {', '.join(seen)})" if len(seen) > 1 or missed else "") + (f" (not asked: {', '.join(missed)})" if missed else "")]
+    if lines: print("\n".join(lines))
+    return rc
 
 
 EVENT_USAGE = ("usage: client.py event --kind recycle|fleet_op|job_run [--machine M] [--verb V] [--name N] [--sessions N] [--result R] [--text \"<what happened>\"]"
@@ -1024,7 +1065,6 @@ def project_agent_retire(argv: list[str]) -> int:
 
 
 FORYOU_SEEN_USAGE = "usage: client.py post for-you-seen --id <row id | all> --sender <label>"
-WATCH_USAGE = "usage: client.py post watch --item <<board name>#N> --state <watch|mute|default> --sender <label>"
 
 
 def for_you_seen(argv: list[str]) -> int:
@@ -1037,18 +1077,6 @@ def for_you_seen(argv: list[str]) -> int:
     body = {"id": rid if rid == "all" else int(rid)}
     if opt.get("sender", "").strip(): body["sender"] = opt["sender"].strip()
     return _post_json("for-you/seen", body, "not marked seen", 30.0)
-
-
-def watch(argv: list[str]) -> int:
-    """`post watch --item <board name>#N --state S --sender L`: the web server sets an item's For you flag → the server's JSON on stdout, exit 0."""
-    opt = _opts(argv, ("item", "state", "sender"), WATCH_USAGE)
-    if opt is None: return 1
-    item = opt.get("item", "").strip()
-    if not item or "/" in item or not opt.get("state", "").strip():
-        print(WATCH_USAGE, file=sys.stderr); return 1
-    body = {"state": opt["state"].strip()}
-    if opt.get("sender", "").strip(): body["sender"] = opt["sender"].strip()
-    return _post_json("items/" + urllib.parse.quote(item, safe="") + "/watch", body, "flag not set", 30.0)
 
 
 INBOX_HOLD_USAGE = "usage: client.py post inbox-hold <key> [<key> ...] [--kind msg|hub] [--minutes N]   (the keys: the session's transcript id and its name)"
@@ -1352,6 +1380,7 @@ def _job_alert(what: str, argv: list[str], keys: tuple[str, ...], usage: str, ti
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: {what} not sent [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
     if what == "job-failed":
+        if d.get("action") == "pending": print(f"stackshot: job-failed noted, no item yet ({d.get('failures')} failed run(s) so far): the item opens if the unit stays failed past its grace period", file=sys.stderr); return 0
         if not d.get("item"): print("stackshot: job-failed not filed [200] the server answered no item id", file=sys.stderr); return 1
         if d.get("fallback"): print(f"stackshot: {d['item']} is with {d.get('mover')}: the job's project was not its own builder's", file=sys.stderr)
         print(d["item"]); return 0
@@ -1574,6 +1603,9 @@ def main(argv: list[str]) -> int:
     if cmd == "recycle-due":
         try: return recycle_due(argv[2:])
         except Exception as e: print(f"stackshot: recycle not marked ({type(e).__name__}: {str(e)[:160]})"); return 1
+    if cmd == "released-one":
+        try: return released_one(argv[2:])
+        except Exception as e: print(json.dumps({"status": 0, "error": f"{type(e).__name__}: {str(e)[:160]}"})); return 0
     if cmd == "released":
         try: return released(argv[2:])
         except Exception as e: print(f"stackshot: items not settled ({type(e).__name__}: {str(e)[:160]})"); return 1
@@ -1603,7 +1635,7 @@ def main(argv: list[str]) -> int:
         except Exception as e: print(f"stackshot: agent not listed ({type(e).__name__}: {str(e)[:160]})"); return 1
     for verb, fn, what in (("project", project_new, "project not made"), ("project-list", project_list, "project not listed"),
                           ("project-agent-mandate", project_agent_mandate, "mandate not changed"),
-                          ("project-agent-rename", project_agent_rename, "agent not renamed"), ("project-agent-retire", project_agent_retire, "agent not retired"), ("for-you-seen", for_you_seen, "not marked seen"), ("watch", watch, "flag not set"),
+                          ("project-agent-rename", project_agent_rename, "agent not renamed"), ("project-agent-retire", project_agent_retire, "agent not retired"), ("for-you-seen", for_you_seen, "not marked seen"),
                           ("inbox-hold", inbox_hold, "hold not made"), ("inbox-release", inbox_release, "hold not lifted")):
         if cmd == "post" and len(argv) > 2 and argv[2] == verb:
             try: return fn(argv[3:])

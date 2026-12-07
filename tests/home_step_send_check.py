@@ -81,12 +81,12 @@ STATE = """() => { const q = (s) => document.querySelector(s), v = (f) => !!f &&
   const st = q('li#task-a-2 form.hstep'), dc = q('li#task-a-1 form[data-cards]');
   return {step: st && {shown: v(st), dis: st.querySelector('button[value=done]').disabled, note: st.querySelector('button[value=note]').disabled}, dec: dc && {shown: v(dc), dis: dc.querySelector('button[name=act]').disabled}}; }"""
 BOX = """() => { const t = document.getElementById('astep-a2'), r = t.getBoundingClientRect(), f = t.form, b = f.querySelector('button[value=note]').getBoundingClientRect(), fr = f.getBoundingClientRect(), cap = 0.4 * window.innerHeight;
-  return {h: r.height, top: r.top, formTop: fr.top, gap: b.bottom - r.bottom, over: t.scrollHeight > t.clientHeight, rows: t.rows, grip: !!f.querySelector('.rsz'), cap: cap}; }"""
+  return {h: r.height, top: r.top, formTop: fr.top, gap: b.bottom - r.bottom, over: t.scrollHeight > t.clientHeight, rows: t.rows, grip: !!f.querySelector('.rsz'), cap: cap, sh: t.scrollHeight, ch: t.clientHeight, sty: t.getAttribute('style'), fs: getComputedStyle(t).fieldSizing, lh: getComputedStyle(t).lineHeight, pad: getComputedStyle(t).paddingTop, fonts: document.fonts.status}; }"""
 def grow_checks(pg, how):
     """The step row's note box, one row as sala's composer: one line high at rest (22px line, 4px above and below: 30px), a line more for each typed line up to 40% of the window's height, then it scrolls inside; one line again once cleared or after the form resets (a send);
     the form's top, the box's top and the arrow's offset from the text's bottom edge stay put while it changes height."""
-    pg.wait_for_selector("#astep-a2", state="visible"); pg.wait_for_timeout(100)
-    r0 = pg.evaluate(BOX)
+    pg.wait_for_selector("#astep-a2", state="visible"); pg.fill("#astep-a2", ""); pg.wait_for_timeout(100)      # at rest = empty: the checks before this one leave two lines of spaces in the box
+    r0 =pg.evaluate(BOX)
     check(f"{how}: step note box has rows=1, no resize grip, and rests one line high (30px)", r0["rows"] == 1 and not r0["grip"] and abs(r0["h"] - 30) <= 1, r0)
     pg.fill("#astep-a2", "one"); pg.wait_for_timeout(100); r1 = pg.evaluate(BOX)
     check(f"{how}: one typed line keeps it one line high", abs(r1["h"] - r0["h"]) <= 1, r1)
@@ -131,7 +131,17 @@ try:
         pg2 = ctx2.new_page(); pg2.goto(BASE + "/"); pg2.wait_for_selector("li#task-a-2 form.hstep:not([hidden])", timeout=8000)
         pg2.add_style_tag(content="textarea{field-sizing:fixed !important}"); pg2.wait_for_timeout(300)
         grow_checks(pg2, "script fit")
-        ctx2.close(); br.close()
+        ctx2.close()
+        # the Done chip is the board's orange in both themes at phone width (390 px): the computed fill is the accent, the label is the on-accent colour, and the chip sits inside the window
+        DONE = """() => { const b = document.querySelector('li#task-a-2 form.hstep button[value=done]'), c = getComputedStyle(b), r = b.getBoundingClientRect();
+          return {bg: c.backgroundColor, fg: c.color, left: r.left, right: r.right, w: document.documentElement.clientWidth, dis: b.disabled}; }"""
+        for scheme, bg, fg in (("light", "rgb(173, 70, 8)", "rgb(255, 255, 255)"), ("dark", "rgb(240, 160, 106)", "rgb(31, 31, 33)")):
+            ctx3 = br.new_context(viewport={"width": 390, "height": 800}, color_scheme=scheme); ctx3.add_cookies([COOKIE])
+            pg3 = ctx3.new_page(); pg3.goto(BASE + "/"); pg3.wait_for_selector("li#task-a-2 form.hstep:not([hidden])", timeout=8000); pg3.wait_for_timeout(300)
+            d = pg3.evaluate(DONE)
+            check(f"{scheme} theme at 390 px: the step row's Done is the board's orange (fill {bg}, label {fg}), enabled and inside the window", d["bg"] == bg and d["fg"] == fg and d["dis"] is False and d["left"] >= 0 and d["right"] <= d["w"], d)
+            ctx3.close()
+        br.close()
 finally:
     srv.should_exit = True; th.join(timeout=10)
 print(f"ok: home step-buttons check, {len(ran)} checks" if not fails else f"{len(fails)} check(s) failed"); sys.exit(1 if fails else 0)

@@ -4,9 +4,12 @@ The rows are the boards' own. Each board's server draws the rows of its home pag
 at the board they came from (`place`), makes their ids unique on a page that holds several boards, and groups them. It draws no row itself, so a row here is the row of the board's own home:
 the decision cards, the note box with its Send, the Done chip, the item link. Top to bottom:
 
-  1. the header (routes/my_boards.py): the four count cards, each the sum of what the boards that answered counted, a link to its list on this page, and the row of board links (`chips`);
-  2. one section per board in the members file's order, each with a sticky header (the board's name and its four counts) over its Your move, On agent, Queued for release and Waiting lists, the
-     rows of each in the list's own order; a board with nothing open keeps its header, muted; a board that did not answer is a grey section with its name and a short reason, no count and no rows.
+  1. the header (routes/my_boards.py): the five count cards, each the sum of what the boards that answered counted: four a link to their list on this page, Closed (with its "N new") a link to the review page, since this page holds no
+     closed rows (`closed_body` draws that page's two sections, New and Last 14 days, for a combination, a sub-section per board in each); then the row of board links (`chips`);
+  2. one section per state in the home page's order (Your move, On agent, Queued for release, Waiting), each with the home page's own heading (ui/render_chrome.py `state_fold`: the h2, the chevron, the count, which is the sum over the
+     boards shown) and, inside it, one foldable sub-section per board that has rows in that state (ui/groups.py `fold_block`, the h3 a scope group uses: the board's name and its count in that state, key `home.<state>.<board>`), the
+     rows of the board's own list in the list's own order. A board with nothing in a state has no sub-section there. A page of one board draws the rows under the state heading with no board sub-section;
+  3. a board that did not answer is a grey section after the states, with its name and a short reason, no count and no rows.
 
 Every text goes through the string table and is escaped as it is put in; every explanation is a "?" control, never a title or an inline sentence."""
 from __future__ import annotations
@@ -14,42 +17,45 @@ from __future__ import annotations
 import html
 import re
 from typing import Callable
+from urllib.parse import quote
 
+from stackshot.github import ghsync as _gh
+from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import all_boards as _ab
 from stackshot.web import home_rows as _rows
 from stackshot.web import i18n as _i18n
 from stackshot.web.ui import explain as _xp
 from stackshot.web.ui import kit as _kit
 
-LIST_OPEN = 10      # rows of On agent and Waiting shown before "Show N more": a board's queue is as long as the board's, and the next board starts below it. Your move and Queued for release show every row.
-_ALL_SHOWN = ("your-move", "release")
 
-CSS = """
-nav.bchips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-block;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
+HEADER_CSS = """
+nav.bchips{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 0;padding:0}nav.bchips a.bchip{display:inline-flex;align-items:center;max-width:100%;padding:3px 12px;border:1px solid var(--line);border-radius:999px;color:var(--fg);font-size:14px;line-height:22px;overflow-wrap:anywhere}
 nav.bchips a.bchip:hover{border-color:var(--acc)}nav.bchips a.bchip[aria-current]{border-color:var(--acc);color:var(--acc);font-weight:600}
 header.top .site .btag{margin-left:8px;padding:0 8px;border:1px solid var(--acc);border-radius:10px;color:var(--acc);font-size:12px;font-weight:600;line-height:18px;vertical-align:middle;overflow-wrap:anywhere}
-main .hcards{margin-top:0}div.bnote{display:flex;justify-content:flex-end;margin:2px 0 0}
-section.bsec{margin:0 0 8px}
-section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:24px 0 8px;padding:8px 0;background:var(--bg);border-bottom:1px solid var(--line)}
-section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow-wrap:anywhere}section.bsec>.bhead .xp{margin-left:-6px}
-section.bsec>.bhead .bcs{display:flex;flex-wrap:wrap;gap:0 12px;font-size:13px;color:var(--mut)}section.bsec>.bhead .bcs b{color:var(--fg);font-variant-numeric:tabular-nums}section.bsec>.bhead .bcs .call b{color:var(--t-you)}
-section.bsec.empty>.bhead h2.bname,section.bsec.empty>.bhead .bcs b{color:var(--mut);font-weight:400}section.bsec.empty>.bhead h2.bname a{color:var(--mut)}
-section.bsec.off{opacity:.78}section.bsec.off h2.bname{color:var(--mut)}section.bsec.off p.why{margin:0 0 4px;color:var(--mut);font-size:13px}
-section.bsec details.fold.sub{margin:6px 0}section.bsec details.fold.sub>summary{font-size:15px}
-section.bsec details.more{margin-top:8px}section.bsec details.more>summary{cursor:pointer;color:var(--mut);font-size:13px}
-section.bsec p.empty{color:var(--mut);margin:8px 0}
+header.top .hbar:has(.acct-n){padding-right:calc(32px + 3 * var(--ico))}header.top .acct-n{overflow-wrap:anywhere}header.top .acct-n,header.top .acct-n a{color:var(--fg)}
+dialog.lgd{box-sizing:border-box;width:min(320px,calc(100vw - 32px));margin:auto;padding:0;border:1px solid var(--mut);border-radius:10px;background:var(--bg);color:var(--fg);box-shadow:0 6px 18px rgba(0,0,0,.35)}dialog.lgd::backdrop{background:rgba(0,0,0,.5)}
+dialog.lgd .lgd-b{padding:20px 20px 16px}dialog.lgd .lgd-q{margin:0 0 16px;font-size:16px;font-weight:600;line-height:1.4}dialog.lgd .lgd-r{display:flex;justify-content:flex-end;gap:8px}dialog.lgd .lgd-f{margin:0}@media(pointer:coarse){dialog.lgd .b{min-height:44px}}
+header.top{margin-bottom:12px}main .hcards{margin-top:0}nav.bchips .xp{align-self:center;margin:-8px 0}
 """
 
-# A tap on a count card opens that list on every board and brings the first board that has rows in it into view (the page's folds keep their own state otherwise).
-JS = ("<script>(function(){function go(id,e){var all=[].slice.call(document.querySelectorAll('details.fold[data-list=\"'+id+'\"]'));if(!all.length)return false;all.forEach(function(d){d.open=true});"
-      "var d=all.filter(function(x){return x.querySelector('li.irow')})[0]||all[0];if(e)e.preventDefault();d.scrollIntoView({block:'start'});if(history.replaceState)history.replaceState(null,'','#'+id);return true}"
+_BODY_CSS = """
+section.bsec{margin:0 0 8px}
+section.bsec>.bhead{position:sticky;top:var(--hdr,0px);z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:12px 0 6px;padding:6px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+section.bsec>.bhead h2.bname{font-size:17px;margin:0;border:0;padding:0;overflow-wrap:anywhere}section.bsec>.bhead .xp{margin-left:-6px}
+section.bsec.empty>.bhead h2.bname{color:var(--mut);font-weight:400}section.bsec.empty>.bhead h2.bname a{color:var(--mut)}
+section.bsec.off{opacity:.78}section.bsec.off h2.bname{color:var(--mut)}section.bsec.off p.why{margin:0 0 4px;color:var(--mut);font-size:13px}
+#boards details.sfold>summary>h3.iscope{border-bottom-color:var(--line)}
+"""
+CSS = HEADER_CSS + _BODY_CSS      # the all-boards page adds all of it to its own head; the other pages that draw the shell header carry HEADER_CSS alone (ui/render_panel.py page_header)
+
+# A tap on a count card opens that state's section (the page's folds keep their own state otherwise) and brings it into view.
+JS = ("<script>(function(){function go(id,e){var s=document.getElementById(id),d=s&&s.querySelector(':scope>details.fold');if(!d)return false;d.open=true;"
+      "if(e)e.preventDefault();s.scrollIntoView({block:'start'});if(history.replaceState)history.replaceState(null,'','#'+id);return true}"
       "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('nav.hcards a[href^=\"#\"]');if(a)go(a.getAttribute('href').slice(1),e)});"
       "if(location.hash)go(location.hash.slice(1),null)})();</script>")
 
-_ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list", "closed": "closed-list"}      # the home page's section ids, which its count cards link to
-_KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING, "closed": _kit.CLOSED}
-_SHOWN = _rows.LISTS + (_rows.CLOSED,)
-_EMPTY = {"your-move": "home.empty.your_move", "agents": "home.empty.agents", "release": "home.empty.release", "waiting": "home.empty.waiting", "closed": "page.none"}
+_ANCHOR = {"your-move": "your-move", "agents": "agents-at-work", "release": "queued-release", "waiting": "waiting-list"}      # the home page's section ids, which its count cards link to
+_KIND = {"your-move": _kit.YOUR_MOVE, "agents": _kit.AGENT, "release": _kit.RELEASE, "waiting": _kit.WAITING}
 _WHY = {_ab.SLOW: "boards.state.slow", _ab.CLOSED: "boards.state.closed", _ab.REFUSED: "boards.state.refused", _ab.AWAY: "boards.state.away", _ab.ERROR: "boards.state.error"}
 _e = html.escape
 
@@ -59,15 +65,45 @@ def _t(key: str, **kw: object) -> str:
 
 
 # ----------------------------------------------------------------------------- placing a board's rows
-_RID = re.compile(r'(<span class="ir-id">)(#?)')
+_RID = re.compile(r'(<span class="ir-id">)([^<]*)')
+
+
+def with_board(name: str, text: str) -> str:
+    """An item id as this page writes it, `<name>#<n>`, the board's name once: the row's text is `#<n>` while the board has no name of its own, `<name>#<n>` once it has (ui/render_state.py shown), or a bare id."""
+    rest = text[len(name) + 1:] if text.startswith(name + "#") else text.removeprefix("#")
+    return _e(name) + "#" + rest
 _SHARED = re.compile(r"/(?:(?:favicon\.(?:svg|ico)|manifest\.webmanifest|apple-touch-icon\.png|icon-(?:192|512|maskable-512)\.png|robots\.txt)|fonts/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)(?:[?#]|$)")      # the files every board serves at the root address, each by its whole path (web/auth/signin.py _UI_PUBLIC); a row names none of them today. A bare word first segment (/favicon/x, /icons/items/1) can be a board's name, so it is never one of them
+
+
+def _unprefixed(value: str, prefix: str) -> str:
+    """`value`, an address a board's row carries, without the board's own address prefix."""
+    if prefix and (value == prefix or value.startswith((prefix + "/", prefix + "?", prefix + "#"))):
+        return value[len(prefix):] or "/"
+    return value
 
 
 def _address(value: str, name: str, prefix: str, link: bool = True) -> str:
     """`value`, an address a board's row carries, as it is here: `/<name>` + the address the board drew without its own prefix. A page-local `#x` is the caller's; a protocol-relative `//host` never comes here (home_rows.parse refuses its row)."""
-    if prefix and (value == prefix or value.startswith((prefix + "/", prefix + "?", prefix + "#"))):
-        value = value[len(prefix):] or "/"
+    value = _unprefixed(value, prefix)
     return value if link and _SHARED.match(value) else "/" + name + value      # a form action is always the board's own, never a shared file
+
+
+_ITEMS = _gh.item_page("")      # "/items/", the one spelling (ghsync.item_page)
+_ITEM_PAGE = re.compile(re.escape(_ITEMS) + _ITEM_KEY)      # an item's page address, whole: not its `/brief`, `/answer` or `/files`, which stay at the board's path
+
+
+def item_href(name: str, key: str, foreign: bool) -> str:
+    """An item's address in the `/` shell, written for an attribute: `/?board=<name>&item=<key>`, the page of that board with the item's brief open on load (the panel reads `item`). This server's own board's key is
+    the bare id, another board's is `<name>/<id>`, as the panel keys them (ui/brief_assets.py). Never `/<name>/items/<key>`: that old address moves here."""
+    n = quote(name, safe="")
+    return "/?board=" + n + "&amp;item=" + (n + "/" if foreign else "") + quote(key, safe="")
+
+
+def item_links(markup: str, name: str, prefix: str, foreign: bool = False) -> str:
+    """`markup` (drawn by a board's own renderer, with `prefix`) with each link to an item's page (`<a href="<prefix>/items/<id>">`) written as its address in the shell (`item_href`)."""
+    def one(m: re.Match) -> str:
+        return m.group(1) + item_href(name, m.group(2), foreign) + '"'
+    return re.sub(r'(<a\s(?:[^<>]*?\s)?href=")' + re.escape(prefix + _ITEMS) + _ITEM_KEY + '"', one, markup)
 
 
 def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
@@ -77,16 +113,23 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
     where the page's script asks for the form's token, and `data-board`, where the answer takes the page back to), and every id is prefixed with the board's name, since two boards each have an item
     with the same number."""
     if not foreign:
-        return _RID.sub(lambda m: m.group(1) + _e(name) + "#", markup)
+        return _RID.sub(lambda m: m.group(1) + with_board(name, m.group(2)), item_links(markup, name, prefix))
     toks = _rows.parse(markup)
     if toks is None:
         return ""
-    out, rid = [], False
+    out, rid, undrawn = [], False, False
     for t in toks:
         if rid:      # the text after <span class="ir-id">: the id, which reads <name>#<n>
-            out.append(_e(name) + "#")
-            t = t.removeprefix("#") if isinstance(t, str) else t
             rid = False
+            if isinstance(t, str):
+                out.append(with_board(name, t))
+                continue
+            out.append(_e(name) + "#")
+        if undrawn:      # the words of the one-line row home_rows draws for a row it cannot keep: in this page's language
+            undrawn = False
+            if isinstance(t, str):
+                out.append(_e(_t("boards.row.undrawn")))
+                continue
         if isinstance(t, str):
             out.append(t)
         elif isinstance(t, _rows.End):
@@ -94,6 +137,7 @@ def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
         else:
             out.append(_start(t, name, prefix))
             rid = t.tag == "span" and t.attrs == (("class", "ir-id"),)
+            undrawn = t.tag == "span" and t.attrs == (("class", _rows.UNDRAWN),)
     return "".join(out)
 
 
@@ -104,72 +148,125 @@ def _start(t: _rows.Start, name: str, prefix: str) -> str:
     """A start tag of a foreign row, written from its token: every form told its board first (the page's script posts a token only where this page wrote the board's name), then the row's own attributes
     in their order, an address under `/<name>` and an id under `<name>--`. home_rows.parse has refused a value with `"`, `<`, `>` or (outside free text) `&`, so each is written back as it came."""
     parts = [f' data-base="/{name}" data-board="{name}"'] if t.tag == "form" else []
+    row = t.tag == "li" and any(k == "class" and (v or "").split()[:1] == ["irow"] for k, v in t.attrs)      # a row: the panel's script reads its board after the row's attributes (ui/brief_assets.py keyOf) and opens the item on it
+    title = t.tag == "a" and ("class", "ir-link") in t.attrs      # the item's title opens the side panel on this page, so it does not leave for a tab of its own
     for k, v in t.attrs:
+        if title and k in ("target", "rel"):
+            continue
         if v is not None and k in ("href", "action"):
-            v = f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix, k == "href") if v.startswith("/") else v
+            at = _ITEM_PAGE.fullmatch(_unprefixed(v, prefix)) if k == "href" and t.tag == "a" and v.startswith("/") else None      # a link to an item's page opens it in the shell (`item_href`)
+            v = item_href(name, at.group(1), True) if at else f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix, k == "href") if v.startswith("/") else v
         elif v is not None and k in _IDREF:
             v = f"{name}--{v}"
         parts.append(f" {k}" if v is None else f' {k}="{v}"')
+    if row:
+        parts.append(f' data-bd="{name}"')
     return f"<{t.tag}{''.join(parts)}{'/' if t.void else ''}>"
 
 
-def _more(rows: list[str], which: str) -> str:
-    """The rows of one list: every one for Your move and Queued for release, else the first LIST_OPEN and the rest in a fold whose summary says how many more (a click opens it)."""
-    if which in _ALL_SHOWN or len(rows) <= LIST_OPEN:
-        return _kit.rows(rows)
-    return (_kit.rows(rows[:LIST_OPEN]) + f'<details class="more"><summary>{_e(_t("boards.more", n=len(rows) - LIST_OPEN))}</summary>' + _kit.rows(rows[LIST_OPEN:]) + "</details>")
-
-
 # ----------------------------------------------------------------------------- the pieces
-def chips(names: list[str], href_of: Callable[[str], str], current: tuple[str, ...] = ()) -> str:
-    """The row of board links under the header's search box: `all` (the page at `/`) and one plain link to each of the person's boards (`names`, the file's order), those in `current` marked (none is all;
-    one board is the page, several a combination). The links are the same on every page that draws the row, so a chip is one tap from any scope to any other."""
+def totals_tip(reads: list[_ab.Read]) -> str:
+    """The "?" that says what the header cards add up, for a page of several boards ('' for one: its cards are the board's own counts, so there is nothing to explain)."""
+    if len(reads) < 2:
+        return ""
+    off = sum(1 for r in reads if not r.ok)
+    return _xp.explain("totals", _t("boards.tip_total") + (" " + _t("boards.total_off", n=off) if off else ""), _t("boards.title"))
+
+
+def chips(names: list[str], href_of: Callable[[str], str], current: tuple[str, ...] = (), tip: str = "", all_href: str = "/") -> str:
+    """The row of board links under the header's search box: `all` (the page it is on, `all_href`: `/` on the home, `/closed` on the Closed review: a chip changes the selection and never the view) and one plain link to each of the person's boards (`names`, the file's order), those in `current` marked (none is all;
+    one board is the page, several a combination). The links are the same on every page that draws the row, so a chip is one tap from any scope to any other. `tip` (totals_tip) is the row's last item."""
     def one(href: str, label: str, mark: str) -> str:
         return f'<a class="bchip" href="{_e(href, quote=True)}"{" aria-current=" + chr(34) + mark + chr(34) if mark else ""}>{_e(label)}</a>'
     mark = "page" if len(current) == 1 else "true"
-    return (f'<nav class="bchips" aria-label="{_e(_t("boards.title"), quote=True)}">' + one("/", _t("boards.all"), "" if current else "page")
-            + "".join(one(href_of(n), n, mark if n in current else "") for n in names) + "</nav>")
+    return (f'<nav class="bchips" aria-label="{_e(_t("boards.title"), quote=True)}">' + one(all_href, _t("boards.all"), "" if current else "page")
+            + "".join(one(href_of(n), n, mark if n in current else "") for n in names) + tip + "</nav>")
 
 
 def totals(reads: list[_ab.Read]) -> dict[str, int]:
     return _ab.totals(reads)
 
 
-def _head(rd: _ab.Read, href_of: Callable[[str], str]) -> str:
-    """A board's sticky header: its name (a link to the board's home) and its four counts, each the board's own."""
-    link = f'<a href="{_e(href_of(rd.name), quote=True)}">{_e(rd.name)}</a>'
-    c = rd.data["counts"]
-    bits = "".join(f'<span class="{"call" if k == "your-move" else ""}"><b>{c[k]}</b> {_e(_t("home.queued_short") if k == "release" else _kit.title(_KIND[k]))}</span>' for k in _SHOWN)
-    return f'<div class="bhead"><h2 class="bname">{link}</h2><span class="bcs">{bits}</span></div>'
+def off_section(rd: _ab.Read, extra: str = "") -> str:
+    """A board that did not answer: the grey section with its name and the reason, no count and no row (`extra`, markup after the reason: the review page's link to the board's own Closed page)."""
+    tip = _xp.explain("off-" + rd.name, _t("boards.tip_off"), rd.name)
+    return (f'<section id="{_e("board-" + rd.name, quote=True)}" class="bsec off"><div class="bhead"><h2 class="bname">{_e(rd.name)}</h2>{tip}</div>'
+            f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p>{extra}</section>')
 
 
-def board_section(rd: _ab.Read, href_of: Callable[[str], str], foreign: bool) -> str:
-    """One board: its sticky header over its four lists, or, for a board that did not answer, the grey section with the reason and nothing else."""
-    sid = "board-" + rd.name
-    name = _e(rd.name)
-    if not rd.ok:
-        tip = _xp.explain("off-" + rd.name, _t("boards.tip_off"), rd.name)
-        return (f'<section id="{_e(sid, quote=True)}" class="bsec off"><div class="bhead"><h2 class="bname">{name}</h2>{tip}</div>'
-                f'<p class="why">{_e(_t(_WHY.get(rd.state, "boards.state.error")))}</p></section>')
-    c, lists, prefix = rd.data["counts"], rd.data["lists"], rd.data["prefix"]
-    if not any(c[k] for k in _SHOWN):
-        return f'<section id="{_e(sid, quote=True)}" class="bsec empty">{_head(rd, href_of)}<p class="empty">{_e(_t("boards.empty"))}</p></section>'
-    parts = []
-    for which in _SHOWN:
-        rows = [place(m, rd.name, prefix, foreign) for m in lists[which]]
-        inner = _more(rows, which) if rows else f'<p class="empty">{_e(_t(_EMPTY[which]))}</p>'
-        if which == _rows.CLOSED and c[which] > len(rows):      # the board keeps the rest: its own Closed page
-            inner += f'<p class="bnote"><a href="{_e(("/" + rd.name if foreign else prefix) + "/closed", quote=True)}">{_e(_t("boards.closed_more", n=c[which] - len(rows)))}</a></p>'
-        fold = _e(sid + "-" + which, quote=True)
-        parts.append(f'<details class="fold sub" id="{fold}" data-list="{_ANCHOR[which]}" data-fold="{fold}"{" open" if which in _ALL_SHOWN and rows else ""}>'
-                     f'<summary>{_e(_kit.title(_KIND[which]))} <span class="count">{c[which]}</span></summary>{inner}</details>')
-    return f'<section id="{_e(sid, quote=True)}" class="bsec">{_head(rd, href_of)}{"".join(parts)}</section>'
+def state_section(which: str, reads: list[_ab.Read], foreign_of: Callable[[str], bool]) -> str:
+    """One state: the home page's heading (state_fold) with the count over every board of `reads` that answered, then one sub-section per board that holds rows in this state (fold_block, the scope group's markup,
+    open, key `home.<section id>.<board>`), the board's rows as its own list drew them. A state no board holds anything in is its heading with the count 0 and nothing under it. With one board on the page there
+    is no sub-section: its rows sit under the heading."""
+    from stackshot.web.ui import groups as _grp, render as _r
+    sid = _ANCHOR[which]
+    shown = [rd for rd in reads if rd.ok and rd.data["counts"][which]]
+    blocks = []
+    for rd in shown:
+        rows = [place(m, rd.name, rd.data["prefix"], foreign_of(rd.name)) for m in rd.data["lists"][which]]
+        inner = _kit.rows(rows)
+        blocks.append(inner if len(reads) == 1 else _grp.fold_block(f"home.{sid}.{rd.name}", rd.name, rd.data["counts"][which], inner))
+    return _r.state_fold(sid, _kit.title(_KIND[which]), sum(rd.data["counts"][which] for rd in shown), "".join(blocks), which)
 
 
-def body(reads: list[_ab.Read], href_of: Callable[[str], str], own_of: Callable[[str], bool], heading: str = "") -> str:
-    """The page's main content under the header, for the `reads` (all_boards.read_all) of the page's scope, every board of the person's or the one or few it names: one section per board. `href_of(name)` is a board's
-    home link, `own_of(name)` whether this server serves it, `heading` the page's one h1 (the list's title unless the page is scoped)."""
-    off = sum(1 for r in reads if not r.ok)
-    note = _xp.explain("totals", _t("boards.tip_total") + (" " + _t("boards.total_off", n=off) if off else ""), _t("boards.title"))
-    return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div class="bnote">{note}</div><div id="boards">'
-            + "".join(board_section(r, href_of, not own_of(r.name)) for r in reads) + "</div>" + JS)
+_KEY = re.compile(r'data-key="([^"]*)"')
+
+
+def _clear_at(rd: _ab.Read, own: bool) -> str:
+    """Where a board's Clear all posts: that board's own `/landed/clear`, this server's under the prefix its rows were drawn with, another board's through the edge at `/<name>/landed/clear`, as its rows' own forms are placed."""
+    return rd.data["prefix"] + "/landed/clear" if own else "/" + rd.name + "/landed/clear"
+
+
+def _clear_all(rd: _ab.Read, rows: list[str], own: bool) -> str:
+    """The board's Clear all: one form that carries the keys of the closes drawn under it, and so clears this board's closes only (a close that lands after the page was drawn is not in it)."""
+    keys = ",".join(html.unescape(k) for m in rows for k in _KEY.findall(m))
+    return (f'<form class="lmark" method="post" action="{_e(_clear_at(rd, own), quote=True)}"><input type="hidden" name="keys" value="{_e(keys, quote=True)}">'
+            f'<button type="submit" class="b">{_e(_t("closed.clear_all"))}</button></form>')
+
+
+def closed_body(reads: list[_ab.Read], own_of: Callable[[str], bool], closed_of: Callable[[str], str], heading: str = "") -> str:
+    """The review page's main content for the boards of a combination (`/closed?board=a,b`): the sections of one board's own Closed page, New (its count, a Clear form per close, Clear all, Undo from the page's script) and
+    Last 14 days (the Completed list), the heading of each the board page's own (ui/render_chrome.py `new_head`, `completed_head`), and inside each one foldable sub-section per board that holds rows there (fold_block, key
+    `closed.new.<board>`, `closed.completed.<board>`), as the state sections of `body` nest boards. The rows are the board's own (home_rows.py `landed` and `closed` lists), placed as `place` places a home row; each
+    close's Clear form posts to that close's board (`own_of`: this server's `/landed/clear`, another board's `/<name>/landed/clear` at the edge), and a board's Clear all carries that board's keys only. A board that sends
+    no New rows (an older release) or more closes than it sent keeps a link to its own Closed page (`closed_of(name)`), where the rest is; a board that did not answer is its grey section with the same link."""
+    from stackshot.web.ui import groups as _grp, render as _r
+    own = {rd.name: own_of(rd.name) for rd in reads}
+    new_blocks, done_blocks, n_new, n_done = [], [], 0, 0
+
+    def link(rd: _ab.Read, key: str) -> str:
+        return f'<p class="bnote"><a href="{_e(closed_of(rd.name), quote=True)}">{_e(_t(key))}</a></p>'
+    def pager(rd: _ab.Read, shut: int) -> str:
+        """Newer and Older under one board's Last 14 days rows, each a link to `/closed?board=<name>&page=N` (the board's page N of `_rows.CLOSED_ROWS` rows; the page the board drew is `closed_page` in its answer, absent from a
+        board of an older release, which draws its first rows only: no pager then). At an edge the missing one is plain, dimmed text."""
+        at, pages = rd.data.get("closed_page"), _rows.pages_of(shut)
+        if type(at) is not int or pages < 2:
+            return ""
+        href = lambda p: _e(closed_of(rd.name) + (("&" if "?" in closed_of(rd.name) else "?") + f"page={p}" if p > 1 else "") + "#completed", quote=True)
+        side = lambda word, p, rel: f'<a class="pg" rel="{rel}" href="{href(p)}">{_e(_t(word))}</a>' if p else f'<span class="pg off" aria-disabled="true">{_e(_t(word))}</span>'
+        return (f'<nav class="lpager" aria-label="{_e(_t("closed.pager"))}">{side("closed.newer", at - 1 if at > 1 else 0, "prev")}<span class="lpos">{_e(_t("closed.page_of", page=at, pages=pages))}</span>'
+                f'{side("closed.older", at + 1 if at < pages else 0, "next")}</nav>')
+    for rd in (r for r in reads if r.ok):
+        new, shut = rd.data["new"], rd.data["counts"][_rows.CLOSED]
+        n_new, n_done = n_new + new, n_done + shut
+        if new:
+            sent = [place(m, rd.name, rd.data["prefix"], not own[rd.name]) for m in rd.data["lists"].get(_rows.LANDED, [])]
+            sent = [m for m in sent if m]
+            inner = (_clear_all(rd, sent, own[rd.name]) if sent else "") + _kit.rows(sent) + (link(rd, "boards.closed.open") if len(sent) < new else "")
+            new_blocks.append(_grp.fold_block(f"closed.new.{rd.name}", rd.name, new, inner))
+        if shut:
+            rows = [place(m, rd.name, rd.data["prefix"], not own[rd.name]) for m in rd.data["lists"][_rows.CLOSED]]
+            rows = [m for m in rows if m]
+            pg = pager(rd, shut) if len(reads) == 1 else ""      # one board: its Last 14 days list in pages (the pager); a combination keeps the link to the board's own page
+            done_blocks.append(_grp.fold_block(f"closed.completed.{rd.name}", rd.name, shut, _kit.rows(rows) + (pg or (link(rd, "boards.closed.older") if len(rows) < shut else ""))))
+    new_sec = f'<section id="new" class="lnew">{_r.new_head(n_new)}' + ("".join(new_blocks) or f'<p class="lnote">{_e(_t("closed.new_none"))}</p>') + "</section>"
+    done_sec = f'<section id="completed" class="lcompleted">{_r.completed_head(n_done)}' + ("".join(done_blocks) or f'<p class="empty">{_e(_t("page.none"))}</p>') + "</section>"
+    off = "".join(off_section(rd, link(rd, "boards.closed.open")) for rd in reads if not rd.ok)
+    return f'<h1 class="sr">{_e(heading or _t("boards.closed.title"))}</h1><div id="boards">' + new_sec + done_sec + off + "</div>"
+
+
+def body(reads: list[_ab.Read], own_of: Callable[[str], bool], heading: str = "") -> str:
+    """The page's main content under the header, for the `reads` (all_boards.read_all) of the page's scope, every board of the person's or the one or few it names: the four state sections, then the boards that did not
+    answer. `own_of(name)` whether this server serves the board, `heading` the page's one h1 (the list's title unless the page is scoped)."""
+    states = "".join(state_section(w, reads, lambda n: not own_of(n)) for w in _rows.LISTS)
+    return (f'<h1 class="sr">{_e(heading or _t("boards.title"))}</h1><div id="boards">' + states + "".join(off_section(r) for r in reads if not r.ok) + "</div>" + JS)

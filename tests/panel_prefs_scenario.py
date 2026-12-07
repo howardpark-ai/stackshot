@@ -1,5 +1,5 @@
 """Scenario test for the side panel's per-person settings on the board's pages at the root, kept on the server: whether it is open or closed on a wide screen, and the order of its sections
-(uiprefs.py panel_open and panel_order, ui/render.py apply_panel_open, apply_panel_order, _PANEL_JS and _PORDER_JS, the /prefs/panel-open and /prefs/panel-order routes, _panel_ordered in server.py):
+(uiprefs.py panel_open and panel_order, ui/render_chrome.py apply_panel_open and apply_panel_order, ui/render_js.py _PANEL_JS and _PORDER_JS, the /prefs/panel-open and /prefs/panel-order routes, _panel_ordered in server.py):
 fixture data, the routes through Starlette's test client, no live store, no network. People and addresses are made up. The suite is the two former suites, panel_open and panel_order,
 one after the other on one fixture (the open part first, the order part second), every check kept.
 

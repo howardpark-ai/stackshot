@@ -1131,9 +1131,9 @@ A1 = {"SUITEMAP_EXAMPLE_RULE": "A1"}
 r = tool("list", env={"SUITEMAP_EXAMPLE_RULE": "A-1"})
 check("example config: a bad SUITEMAP_EXAMPLE_RULE is refused at the start of any command, `list` included (the check in main(), not only where a rule reads it)",
       r.returncode != 0 and "A1" in r.stderr and "A2" in r.stderr and r.stdout.strip() == "", (r.returncode, r.stdout, r.stderr[-300:]))
-for bad in ("A-1", "a3", "off"):
+for bad in ("A-1", "a4", "off"):
     r = tool("select", "--map", str(MAP2), "--to", "HEAD", env={"SUITEMAP_ROOT": str(R), "SUITEMAP_EXAMPLE_RULE": bad})
-    check(f"example config: SUITEMAP_EXAMPLE_RULE={bad} is an error that names A1 and A2, not a silent A2", r.returncode != 0 and "A1" in r.stderr and "A2" in r.stderr and r.stdout.strip() == "", (r.returncode, r.stdout, r.stderr[-300:]))
+    check(f"example config: SUITEMAP_EXAMPLE_RULE={bad} is an error that names A1, A2 and A3, not a silent default", r.returncode != 0 and "A1" in r.stderr and "A2" in r.stderr and "A3" in r.stderr and r.stdout.strip() == "", (r.returncode, r.stdout, r.stderr[-300:]))
 r = tool("select", "--map", str(MAP2), "--to", "HEAD", env={"SUITEMAP_ROOT": str(R), "SUITEMAP_EXAMPLE_RULE": " a1 "})
 check("example config: the switch is read without case or spaces (a1)", r.returncode == 0, (r.returncode, r.stderr[-300:]))
 out, err = ex_sel(lambda: ex_sub("[runners]\n", PLAIN + "\n[runners]\n"), "plain comment, A1", env=A1)
@@ -1145,6 +1145,43 @@ out, err = ex_sel(lambda: ex_sub("[runners]\n", PLAIN + "\n[runners]\n"), "plain
 check("example config: on a map from before the link (every suite opens the real path) a comment still selects all of them, as before", out.split() == ["direct", "fx1", "fx2"], (out, err))
 out, err = ex_sel(lambda: ex_sub("[runners]\n", PLAIN + "\n[runners]\n"), "plain comment, no strace", map_={**json.loads(MAP2.read_text()), "strace": False})
 check("example config: a map without the file measurement selects every suite, as for any data file", out == "all", (out, err))
+
+# the example config written in fragments (stackshot.example.toml.d/): the fragments' change is judged by the file's own change in the same diff, and adds the suites that opened a fragment
+FRAG = "stackshot.example.toml.d/010-model.toml"
+git("checkout", "-q", "-B", "frag-base", base2)
+write("tests/parts_scenario.py", "print('x')\n"); write(FRAG, "[model]\nguards = true\n"); write("stackshot.example.toml.d/000-header.toml", "# the example config\n\n")
+base2f = commit("the example config in fragments")
+def fmap2(fixture_path):
+    m = fmap(fixture_path); m["commit"] = base2f
+    m["suites"]["parts"] = {"ok": True, "failed": False, "files": ["stackshot.example.toml", FRAG], "dirs": ["", "tests", "stackshot.example.toml.d"], "whole": [], "py": {}, "seconds": 1}
+    return m
+MAPF = T / "mapf.json"; MAPF.write_text(json.dumps(fmap2("tests/example_base.toml")))
+def fr_sel(edit, msg, *, map_=MAPF):
+    git("checkout", "-q", "-B", f"f{len(ran)}", base2f)
+    edit()
+    head = commit(msg)
+    r = tool("select", "--map", str(map_), "--to", head, env={"SUITEMAP_ROOT": str(R)})
+    return r.stdout.strip(), r.stderr
+def frag_edit(a, b): sub(FRAG, a, b)
+out, err = fr_sel(lambda: (ex_sub("[runners]\n", PLAIN + "\n[runners]\n"), frag_edit("[model]\n", "# " + PLAIN[2:] + "\n[model]\n")), "fragment and file: a plain comment")
+alone, _ = ex_sel(lambda: ex_sub("[runners]\n", PLAIN + "\n[runners]\n"), "the file alone: a plain comment")
+check("example fragments: a fragment and the file changed by a plain comment pick what the file's change alone picks (the direct readers) and the suite that opened the fragment",
+      alone.split() == ["direct"] and out.split() == ["direct", "parts"] and "fragment of the example config" in err, (out, alone, err))
+out, err = fr_sel(lambda: (ex_sub("guards = true", "guards = false"), frag_edit("guards = true", "guards = false")), "fragment and file: a setting flipped")
+alone, _ = ex_sel(lambda: ex_sub("guards = true", "guards = false"), "the file alone: a setting flipped")
+check("example fragments: a fragment and the file changed by a flipped setting pick what the file's change alone picks (the fixture readers too) and the fragment's reader",
+      alone.split() == FIX and out.split() == FIX + ["parts"], (out, alone, err))
+out, err = fr_sel(lambda: (ex_end("[extra]\nk = 1\n"), write("stackshot.example.toml.d/020-extra.toml", "[extra]\nk = 1\n")), "fragment and file: a table added")
+alone, _ = ex_sel(lambda: ex_end("[extra]\nk = 1\n"), "the file alone: a table added")
+check("example fragments: a new fragment and the file changed by a table added pick what the file's change alone picks, and the suite that lists the folder",
+      alone.split() == FIX and out.split() == FIX + ["parts"], (out, alone, err))
+out, err = fr_sel(lambda: frag_edit("guards = true", "guards = false"), "a fragment alone")
+check("example fragments: a fragment changed and the file not: the file's readers, the fixture readers and the fragment's reader (nothing to read the change by)",
+      out.split() == FIX + ["parts"] and "file not changed with it" in err, (out, err))
+out, err = fr_sel(lambda: write("stackshot.example.toml.d/020-extra.toml", "[extra]\nk = 1\n"), "a new fragment alone")
+check("example fragments: a new fragment and the file not changed: the same, and no fail-open for the folder", out.split() == FIX + ["parts"], (out, err))
+out, err = fr_sel(lambda: frag_edit("guards = true", "guards = false"), "a fragment alone, no strace", map_={**json.loads(MAPF.read_text()), "strace": False})
+check("example fragments: a map without the file measurement selects every suite", out == "all", (out, err))
 
 # ---- the edits of the delta review, on the real example config and the real tests/_instance.py: each of E1-E4 and E6-E9 breaks the fixture suites
 # (run by hand on a scratch copy: audits_page, install, server_fixes, ui_guards, wait_end ... fail on E1/E7; stall on E2; 141 of 148 on E3;
@@ -1244,6 +1281,189 @@ for name, edit in (("E1 a plain comment line right under [audit]", lambda: after
                    ("F4 the sample # live = true uncommented", lambda: uncomment("live = true"))):
     out, err = real_sel(edit, name)
     check(f"real example: {name} selects the fixture readers", out.split() == FIX, (out, err))
+# ---- rule A3: a key ADDED to a table no fixture suite patches selects the direct readers alone (a synthetic repo: the names it reads are made up)
+R = T / "repo3b"; R.mkdir()
+git("init", "-q", "-b", "main")
+EX3 = '''
+    # the example config
+    [model]
+    guards = true
+    digest = 5
+
+    [tide]
+    level = 3
+    span = 9            # a comment
+
+    # Plain words between two tables.
+    [wharf]
+    berth = 1
+
+    [wharf.deck]
+    plank = 2
+
+    [crew]
+    "ann" = 1
+
+    [auth]
+    dom = 1
+
+    [page_gate]
+    keeper_currency = "keepers"
+
+    [spread]
+    sp_one = 1
+
+    [bound]
+    bd_one = 1
+
+    [dumped]
+    dp_one = 1
+
+    [looped]
+    lp_one = 1
+
+    [viewed]
+    vw_one = 1
+
+    [strays]
+    st_one = 1
+
+    [equal]
+    eq_one = 1
+
+    [narrow]
+    nr_one = 1
+    nr_two = 2
+    nr_three = 3
+    nr_four = 4
+
+    [flags]
+    flags = [1]
+'''
+write("stackshot.example.toml", EX3)
+write("stackshot/tide.py", "level = 1\nspan = 2\nflags = 3\nberth = 4\nplank = 5\ndom = 6\n")
+# readers of a table AS A WHOLE (what a key added to it reaches without any suite naming the key), and of keys one by one (what A3 may still narrow)
+write("stackshot/reader.py", '''
+    import json
+    def client(cfg, _cfg):        # the whole [page_gate] goes to the client (stackshot/web/routes/client_api.py)
+        return {"page_gate": {str(k): v for k, v in (_cfg.get("page_gate") or {}).items()}, "k": "keeper_currency"}
+    def spread(cfg): return {"x": 1, **cfg["spread"], "k": "sp_one"}
+    def bound(cfg):
+        t = cfg["bound"]
+        return [k for k in t], "bd_one"
+    def dumped(cfg): return json.dumps(cfg["dumped"]), "dp_one"
+    def looped(cfg):
+        for k in cfg["looped"]: print(k)
+        return "lp_one"
+    def viewed(cfg): return list(cfg["viewed"].values()), "vw_one"
+    STRAY = ("strays", ("st_one",))
+    def narrow(cfg, _cfg):
+        return cfg["narrow"]["nr_one"], cfg.get("narrow", {}).get("nr_two"), "nr_three" in cfg["narrow"], _cfg.get("narrow", "nr_four")
+''')
+write("tests/other_scenario.py", '''
+    def check(cfg, CFG):
+        assert cfg["equal"] == {"eq_one": 1}      # a test that compares a table as a whole
+        CFG["narrow"] = {"nr_one": 5}             # a test that REPLACES a table reads nothing of the example
+        CFG.pop("narrow")
+''')
+write("docs/words.md", "a docs line that says lighthouse\n")
+for s in ("direct", "fx1", "fx2"): write(f"tests/{s}_scenario.py", "print('x')\n")
+write("tests/fx1_scenario.py", "import re\ntoml = re.sub(r'(?m)^(\\[wharf\\]\\n)berth = 1', r'\\g<1>berth = 2', toml)\n")
+os.symlink("../stackshot.example.toml", R / "tests/example_base.toml"); harness_stub(R)
+shutil.copy(os.path.join(SCR, "_instance.py"), R / "tests" / "_instance.py")
+base3b = commit("base of the A3 cases")
+m3b = fmap("tests/example_base.toml"); m3b["commit"] = base3b
+MAP3B = T / "map3b.json"; MAP3B.write_text(json.dumps(m3b))
+def ak_sel(edit, msg, env=None):
+    git("checkout", "-q", "-B", f"k{len(ran)}", base3b)
+    edit()
+    head = commit(msg)
+    r = tool("select", "--map", str(MAP3B), "--to", head, env={"SUITEMAP_ROOT": str(R), **(env or {})})
+    return r.stdout.strip(), r.stderr
+def ak_sub(a, b): sub("stackshot.example.toml", a, b)
+def ak_end(extra): write("stackshot.example.toml", textwrap.dedent(EX3).lstrip("\n") + extra)
+D = ["direct"]
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n"), "key at the end of a table")
+check("A3: a new key at the end of an unpatched table selects the direct readers alone", out.split() == D and "key" in err, (out, err))
+out, err = ak_sel(lambda: ak_sub("level = 3\n", "level = 3\nfresh_key = 1  # a trailing note with 2 digits and 'quotes'\n"), "key in the middle, with a trailing comment")
+check("A3: a new key between two keys, with a trailing comment: the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = [\"a\", \"b\"]\nfresh_two = \"x\"\n"), "two keys, a list")
+check("A3: two new keys (one a list) in one table: the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n# The note of the key fresh_key,\n# in two lines with a 7 and a don't.\n"), "key with its own comment")
+check("A3: a new key with comment lines of its own (digits, quotes, its own name; no =, [, ] or name of a patched setting): the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n\n# Another plain line.\n"), "key, blank and plain comment")
+check("A3: a new key together with a blank line and a plain comment: the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_end("fresh_key = 2\n"), "key at the end of the file")
+check("A3: a new key at the end of the file lands in the last table ([flags], no patch): the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("level = 3\n", "level = 3\nfresh_key = 1\n") or ak_sub("berth = 1\n", "berth = 1\n# Plain words.\n"), "key and a comment elsewhere")
+check("A3: a new key and a plain comment in another place: the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n"), "key, A2", env={"SUITEMAP_EXAMPLE_RULE": "A2"})
+check("A3 (switch A2): the same key selects the fixture readers (the rule before A3)", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n"), "key, A1", env={"SUITEMAP_EXAMPLE_RULE": "A1"})
+check("A3 (switch A1): the same key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n"), "key, a3", env={"SUITEMAP_EXAMPLE_RULE": " a3 "})
+check("A3: the switch value A3 (any case, blanks around) is the default", out.split() == D, (out, err))
+# what stays wide
+out, err = ak_sel(lambda: ak_sub("level = 3\n", "level = 4\n"), "value edit, unpatched table")
+check("A3: a value edited in an unpatched table selects the fixture readers (behaviour of a suite that reads the base config, not its text, is not provable)", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("digest = 5", "digest = 6"), "value edit, patched table")
+check("A3: a value edited in a patched table ([model]) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("digest = 5\n", "digest = 5\nfresh_key = 1\n"), "key in a patched table")
+check("A3: a new key in a table the constants of tests/_instance.py patch ([model]) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("berth = 1\n", "berth = 1\nfresh_key = 1\n"), "key in a table a suite's pattern names")
+check("A3: a new key in a table a suite's own pattern names ([wharf], tests/fx1_scenario.py) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("plank = 2\n", "plank = 2\nfresh_key = 1\n"), "key under a child of a patched table")
+check("A3: a new key in the child table of one a suite's pattern names ([wharf.deck]) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("[tide]\n", "[tide]\nfresh_key = 1\n"), "key under the header")
+check("A3: a new key right under a header selects the fixture readers (a pattern may take the header and the next line)", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\n\n[fresh_table]\nfresh_key = 1\n"), "new table")
+check("A3: a new table selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", ""), "key deleted")
+check("A3: a deleted key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "reach = 9\n"), "key renamed")
+check("A3: a renamed key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nberth = 1\n"), "key named like one elsewhere")
+check("A3: a new key named like one the example holds elsewhere selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nlighthouse = 1\n"), "key named like a word of the tree")
+check("A3: a new key whose name is a word the tree already holds (docs/words.md) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub('"ann" = 1\n', '"ann" = 1\nfresh_key = 1\n'), "key in a table of data")
+check("A3: a new key in a table whose keys no code of the tree names (a table of data, [crew]) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("dom = 1\n", "dom = 1\nfresh_key = 1\n"), "key in a table as_old_keys() patches")
+check("A3: a new key in a table that as_old_keys() of tests/_instance.py writes to ([auth]; old_keys of FLAG_SETTINGS) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = [\n    1,\n]\n"), "multi-line value")
+check("A3: a new key with a multi-line value selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = {a = 1}\n"), "inline table")
+check("A3: a new key whose value is an inline table selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh.key = 1\n"), "dotted key")
+check("A3: a new dotted key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1 # a note with = in it\n"), "= in a trailing comment")
+check("A3: a new key whose trailing comment holds an = selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", 'span = 9            # a comment\nfresh_key = 1\n# fresh_two = ""\n'), "commented-out sample")
+check("A3: a commented-out sample next to the new key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n# see [tide] and [model]\n"), "bracket in a comment")
+check("A3: a comment with a bracketed name next to the new key selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n# the aliases of it\n"), "patched name in a comment")
+check("A3: a comment next to the new key that holds a name the constants patch (aliases) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n") or ak_sub('"ann" = 1\n', '"ann" = 1\nfresh_other = 1\n'), "one fine key and one in a table of data")
+check("A3: one fine key and one in a table of data: the fixture readers", out.split() == FIX, (out, err))
+# a table the code or a test reads AS A WHOLE: a key added to it reaches a fixture suite though no suite names the key (stackshot/web/routes/client_api.py returns the whole [page_gate]
+# in the client config, and tests/client_scenario.py compares it to a dict: with a key added at its end the `client` suite failed while A3 picked the direct readers alone)
+for tbl, last, how in (("page_gate", 'keeper_currency = "keepers"\n', "the whole table in an answer: (cfg.get(t) or {}).items()"), ("spread", "sp_one = 1\n", "**cfg[t]"),
+                       ("bound", "bd_one = 1\n", "t = cfg[t], then for k in t"), ("dumped", "dp_one = 1\n", "json.dumps(cfg[t])"), ("looped", "lp_one = 1\n", "for k in cfg[t]"),
+                       ("viewed", "vw_one = 1\n", "cfg[t].values()"), ("strays", "st_one = 1\n", "the name as a constant that is no key access (a tuple of names)"),
+                       ("equal", "eq_one = 1\n", "a test that compares cfg[t] to a dict")):
+    out, err = ak_sel(lambda: ak_sub(last, last + "fresh_key = 1\n"), f"key in a whole-read table {tbl}")
+    check(f"A3: a new key in [{tbl}], which the tree reads as a whole ({how}), selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("st_one = 1\n", "st_one = 1\nfresh_key = 1\n") or ak_sub("lp_one = 1\n", "lp_one = 1\n\n# Plain words.\n"), "key in a whole-read table and a plain comment")
+check("A3: a whole-read table and a plain comment elsewhere: the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("nr_four = 4\n", "nr_four = 4\nfresh_key = 1\n"), "key in a table read key by key")
+check("A3: a new key in a table the tree reads only key by key (cfg[t][k], cfg.get(t, {}).get(k), k in cfg[t], get(t, k)) and a test only replaces or drops (CFG[t] = {...}, CFG.pop(t)): the direct readers alone", out.split() == D, (out, err))
+out, err = ak_sel(lambda: ak_sub("level = 3\n", "level = 4\nfresh_key = 1\n"), "key and a value edit")
+check("A3: a new key together with a value edit selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("# the example config\n", "# the example config\nfresh_key = 1\n"), "key above every table")
+check("A3: a key at the top of the file (no table) selects the fixture readers", out.split() == FIX, (out, err))
+out, err = ak_sel(lambda: ak_sub("span = 9            # a comment\n", "span = 9            # a comment\nfresh_key = 1\n") or ak_sub("# the example config\n", "# the example config  \n"), "key and a blank on the first line")
+check("A3: a new key together with a change of the first line selects the fixture readers", out.split() == FIX, (out, err))
 R = R_MAIN
 # [main]
 # what apply() touches, run for real: every setting it sets and every table it appends is a name the selection knows (the names come from the constants
@@ -1485,9 +1705,9 @@ plan_step = next(st for st in pj["steps"] if st.get("id") == "plan")
 measure_step = next(st for st in mj["steps"] if st.get("name") == "run this shard's suites")
 suites_steps = [st.get("name") for st in uj["steps"]]
 prj = y["jobs"]["proof"]
-check(f"tests.yml: the shards need the proof job and the measure job the proof and the plan, as a matrix of 0..{sm.SHARDS - 1} with fail-fast off; both carry `!cancelled()` (the proof job is skipped on every event but main's push, and a skipped need skips what needs it)",
+check(f"tests.yml: the shards need the proof job and the measure job the proof and the plan, as a matrix the plan hands on (0..{sm.SHARDS - 1} for a whole run) with fail-fast off; both carry `!cancelled()` (the proof job is skipped on every event but main's push, and a skipped need skips what needs it)",
       pj["needs"] == "proof" and mj["needs"] == ["proof", "shards"] and "!cancelled()" in pj["if"] and "!cancelled()" in mj["if"] and "needs.shards.result == 'success'" in mj["if"]
-      and mj["strategy"]["matrix"]["shard"] == list(range(sm.SHARDS)) and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), mj.get("needs"), pj.get("needs")))
+      and mj["strategy"]["matrix"] == "${{ fromJSON(needs.shards.outputs.matrix) }}" and json.loads(next(l for l in real("plan", "--of", str(sm.SHARDS)).stdout.splitlines() if l.startswith("matrix=")).split("=", 1)[1]) == {"shard": list(range(sm.SHARDS))} and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), mj.get("needs"), pj.get("needs")))
 # one plan: made once, in the shards job, from the map, handed on as six outputs; every shard of the matrix runs the list it is given and plans nothing
 check(f"tests.yml: the plan is made once, by the shards job: `suitemap.py plan --of {sm.SHARDS}` with the cached map, and its {sm.SHARDS} lists are the job's outputs",
       f"suitemap.py plan --of {sm.SHARDS} " in plan_step["run"] and "--map .suitemap/map.json" in plan_step["run"] and "GITHUB_OUTPUT" in plan_step["run"]
@@ -1495,7 +1715,7 @@ check(f"tests.yml: the plan is made once, by the shards job: `suitemap.py plan -
 # a pull request's selection (a large one runs in these same shards): made once, in the shards job, and handed on as two more outputs; the shards' lists are of that selection alone
 select_step = next(st for st in pj["steps"] if st.get("id") == "select")
 check("tests.yml: the shards job makes a pull request's selection once (the `select` step, for a pull request only, `suitemap.py select --map .suitemap/map.json --to HEAD --base HEAD^1`, a failure of it is every suite) and hands it on as `selected`, with `large` from the plan",
-      [k for k in pj["outputs"] if not k.startswith("shard")] == ["large", "selected"] and "steps.plan.outputs.large" in pj["outputs"]["large"] and "steps.select.outputs.selected" in pj["outputs"]["selected"]
+      [k for k in pj["outputs"] if not k.startswith("shard")] == ["matrix", "large", "selected"] and "steps.plan.outputs.large" in pj["outputs"]["large"] and "steps.select.outputs.selected" in pj["outputs"]["selected"]
       and select_step["if"].strip() == "github.event_name == 'pull_request'" and "suitemap.py select --map .suitemap/map.json --to HEAD --base HEAD^1)" in select_step["run"] and "sel=all" in select_step["run"]
       and plan_step["env"]["SELECTED"] == "${{ steps.select.outputs.selected }}" and "--only $SELECTED" in plan_step["run"] and "pull_request" in plan_step["run"], (select_step, plan_step))
 check("tests.yml: every shard runs the list the plan job gave it (its own output, by the matrix index) and plans nothing, PLAINLY on every event: `suitemap.py run -T \"$SUITE_T\" --report .suitemap/run-<shard>.json`: no measure, no --prev, no strace, no map or cache read in the shard",
@@ -1542,12 +1762,14 @@ check("verdict step: without a proof, the plan, the shards and the check that ev
 import tomllib
 push_on = y[True]["push"]["branches"]   # YAML 1.1 reads the key `on` as True
 mq = tomllib.load(open(os.path.join(SCR, "..", ".github", "mergequeue.toml"), "rb"))
-def holds(expr, event, ref, proven=False, large=False, shards_ok=True):
+def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=False):
     """the value of an `if:` expression of tests.yml for an event, a ref and the proof job's verdict: the subset of the expression language the file uses (== and != on github.event_name and github.ref, startsWith(github.ref, …), &&, ||, parentheses, always(), !cancelled(), `hashFiles(…) != ''`, taken as true: the map exists, `needs.proof.outputs.proven == 'true'` read as `proven`, `needs.shards.result == 'success'` as `shards_ok`, `needs.shards.outputs.large (==|!=) 'true'` as `large` (the plan job's verdict on a pull request's selection), `runner.environment == 'github-hosted'` as true, and a step's outcome or output named in a comparison taken as the success path)"""
     e = " ".join(str(expr).split("#")[0].replace("${{", " ").replace("}}", " ").split())
     e = e.replace("!cancelled()", "True").replace("always()", "True")
     e = re.sub(r"hashFiles\([^)]*\) != ''", "True", e)
     e = re.sub(r"startsWith\(github\.ref, '([^']*)'\)", lambda m: repr(ref.startswith(m.group(1))), e)
+    e = re.sub(r"github\.event\.pull_request\.draft == false && github\.event\.action != 'synchronize'", repr(bool(ready)), e)   # the one full run of a ready pull request (not a draft, and not a push to it): `ready`
+    if "pull_request.draft" in e: raise ValueError(f"a draft test outside the full-run form: {expr!r}")
     e = re.sub(r"github\.event_name (==|!=) '([^']*)'", lambda m: repr((event == m.group(2)) == (m.group(1) == "==")), e)
     e = re.sub(r"github\.ref (==|!=) '([^']*)'", lambda m: repr((ref == m.group(2)) == (m.group(1) == "==")), e)
     e = re.sub(r"needs\.proof\.outputs\.proven (==|!=) 'true'", lambda m: repr(bool(proven) == (m.group(1) == "==")), e)
@@ -1560,7 +1782,8 @@ def holds(expr, event, ref, proven=False, large=False, shards_ok=True):
     if re.sub(r"True|False|and|or|\(|\)|\s", "", e):
         raise ValueError(f"an `if:` outside the subset this test reads: {expr!r} -> {e!r}")
     return eval(e, {"__builtins__": {}})
-EVENTS = {"a pull request": ("pull_request", "refs/pull/7/merge", False), "a large pull request": ("pull_request", "refs/pull/7/merge", False, True),   # a pull request whose selection is small, and one whose selection the plan job calls large (SHARD_MIN suites or more)
+EVENTS = {"a pull request": ("pull_request", "refs/pull/7/merge", False), "a large pull request": ("pull_request", "refs/pull/7/merge", False, True),
+          "a ready pull request": ("pull_request", "refs/pull/7/merge", False, True, True, True),   # not a draft: the plan job's selection is every suite (so `large`), and the whole of the merge queue's run follows   # a pull request whose selection is small, and one whose selection the plan job calls large (SHARD_MIN suites or more)
           "a push to main": ("push", "refs/heads/main", False),   # main's push the merge queue did not prove: the proof job said `proven` is not true
           "a proven push to main": ("push", "refs/heads/main", True),   # main's push whose commit the merge queue proved (the proof job's output `proven` is true)
           "a push to a queue branch": ("push", "refs/heads/queue/main/g1", False), "a manual run": ("workflow_dispatch", "refs/heads/some-branch", False),   # a push to a queue branch: the salamander merge queue's entry branch
@@ -1570,12 +1793,12 @@ MEASURED_ONLY = ["the shards' reports", "check that every suite ran", "run every
 SHARDS_REPORTS = ["the shards' reports", "check that every suite ran"]   # a proven push to main has no shards, so no reports to download and check
 SELECTION, MANUAL = "run the suites the change reaches", "run the suites named, or every suite"
 SHARDED = "run the selection, sharded"   # a large pull request selection's verdict, in the suites job
-def what_runs(event, ref, proven=False, large=False):
-    step = {st.get("name"): holds(st.get("if", "True"), event, ref, proven, large) for st in uj["steps"]}
-    return {"proof": holds(prj.get("if", "True"), event, ref, proven, large), "shards": holds(pj.get("if", "True"), event, ref, proven, large), "measure": holds(mj.get("if", "True"), event, ref, proven, large),
-            "suites job": holds(uj["if"], event, ref, proven, large), "measured steps": [n for n in MEASURED_ONLY if step[n]], "selection": step[SELECTION], "manual": step[MANUAL], "sharded": step[SHARDED]}
+def what_runs(event, ref, proven=False, large=False, shards_ok=True, ready=False):
+    step = {st.get("name"): holds(st.get("if", "True"), event, ref, proven, large, ready=ready) for st in uj["steps"]}
+    return {"proof": holds(prj.get("if", "True"), event, ref, proven, large, ready=ready), "shards": holds(pj.get("if", "True"), event, ref, proven, large, ready=ready), "measure": holds(mj.get("if", "True"), event, ref, proven, large, ready=ready),
+            "suites job": holds(uj["if"], event, ref, proven, large, ready=ready), "measured steps": [n for n in MEASURED_ONLY if step[n]], "selection": step[SELECTION], "manual": step[MANUAL], "sharded": step[SHARDED]}
 def expected(kind, queue_suites):
-    return {**expected_before(kind, queue_suites), "sharded": kind == "a large pull request"}
+    return {**expected_before(kind, queue_suites), "sharded": kind in ("a large pull request", "a ready pull request")}
 def expected_before(kind, queue_suites):
     """what each kind of event must run: a merge-queue entry the full plain run with its check that every suite ran, main's push the full run too unless the queue proved the commit (then the proof job and the verdict step alone: no shards),
     a pull request and a manual run as ever; a queue branch by the rules file's `suites`"""
@@ -1587,6 +1810,8 @@ def expected_before(kind, queue_suites):
     if kind == "a proven push to main":   # the proof job, then the suites job alone: it runs no suite and says which merge-queue run proved the commit
         return {"proof": True, "shards": False, "measure": False, "suites job": True, "selection": False, "manual": False, "measured steps": [n for n in MEASURED_ONLY if n not in SHARDS_REPORTS]}
     if kind == "a merge-queue entry":   # the gate: every suite, plainly, in shards, and the check that every suite ran once and none failed
+        return {"proof": False, **full, "measured steps": list(MEASURED_ONLY)}
+    if kind == "a ready pull request":   # not a draft: the merge queue's run on the pull request's merge with main (the plan of every suite, the six shards, the reports, the check that every suite ran, the verdict step), no selection
         return {"proof": False, **full, "measured steps": list(MEASURED_ONLY)}
     if kind == "a pull request":   # a small selection: the plan job makes it and the suites job runs it, no shard
         return {"proof": False, "shards": True, "measure": False, "suites job": True, "measured steps": [], "selection": True, "manual": False}
@@ -1612,10 +1837,13 @@ for kind in EVENTS:
 check("…the two settings of `suites` expect different runs for a queue branch (so the check above fails when the file and the workflow disagree), and a queue branch with select runs no shard and no step of the full run's verdict, only the selection in the `suites` job",
       expected("a push to a queue branch", "select") != expected("a push to a queue branch", "all")
       and (mq["suites"] != "select" or (not got["a push to a queue branch"]["shards"] and got["a push to a queue branch"]["measured steps"] == [] and got["a push to a queue branch"]["selection"])), got["a push to a queue branch"])
-def pool(expr, event, ref, hosted_var, hosted_input):
+def pool(expr, event, ref, hosted_var, hosted_input, heavy_var=None, light_var=None, fork=False):
     """the labels a `runs-on:` expression gives: GitHub's && and || return an operand like Python's and/or, so the file's `A && 'x' || B && C && 'y' || 'z'` shape is evaluated as it stands, then fromJSON"""
     e = " ".join(str(expr).replace("${{", " ").replace("}}", " ").split())
     e = re.sub(r"vars\.CI_HOSTED == 'true'", repr(hosted_var), e)
+    e = re.sub(r"vars\.HEAVY_RUNNER", repr(heavy_var), e)   # the repository variable: None (unset) or its JSON text
+    e = re.sub(r"vars\.LIGHT_RUNNER", repr(light_var), e)   # likewise
+    e = re.sub(r"github\.event\.pull_request\.head\.repo\.fork", repr(fork), e)   # a pull request from a fork (false on any other event)
     e = re.sub(r"github\.event_name == '([^']*)'", lambda m: repr(event == m.group(1)), e)
     e = re.sub(r"github\.ref == '([^']*)'", lambda m: repr(ref == m.group(1)), e)
     e = e.replace("inputs.hosted", repr(hosted_input))
@@ -1625,19 +1853,33 @@ def pool(expr, event, ref, hosted_var, hosted_input):
     m = re.fullmatch(r"fromJSON\((.*)\)", e)
     if not m: raise ValueError(f"a `runs-on:` outside the shape this test reads: {expr!r}")
     inner = m.group(1).replace("&&", " and ").replace("||", " or ")
-    if re.sub(r"True|False|and|or|\(|\)|\s|L\d+", "", inner): raise ValueError(f"a `runs-on:` outside the subset this test reads: {expr!r} -> {inner!r}")
+    if re.sub(r"True|False|None|and|or|\(|\)|\s|L\d+", "", inner): raise ValueError(f"a `runs-on:` outside the subset this test reads: {expr!r} -> {inner!r}")
     return json.loads(eval(inner, {"__builtins__": {}}, {f"L{i}": l[1:-1] for i, l in enumerate(lits)}))
 UBU, LIGHT, HEAVY = "ubuntu-latest", ["self-hosted", "pool", "light"], ["self-hosted", "pool", "heavy"]
+HEAVY_SELF = ["self-hosted", "heavy"]
 bad = []
 for kind, (ev, ref, *_) in EVENTS.items():
     for hv, hi in ((False, False), (True, False), (False, True)):
         if hi and ev != "workflow_dispatch": continue   # the manual input exists on a manual run only
-        for jname, job, light in (("proof", prj, True), ("shards", pj, True), ("measure", mj, False), ("suites", uj, ev == "push" and ref == "refs/heads/main")):
+        for jname, job, light in (("proof", prj, True), ("suites", uj, ev == "push" and ref == "refs/heads/main")):
             want = UBU
             have_pool = pool(job["runs-on"], ev, ref, hv, hi)
             if have_pool != want: bad.append((jname, kind, hv, hi, have_pool, want))
-check("tests.yml: the proof job, the shard plan, the shards and the `suites` job run on ubuntu-latest for every kind of event (the whole `runs-on` expression evaluated)",
-      not bad and len(EVENTS) == 8, bad[:3])
+        # the shards (`measure`) follow the repository variable HEAVY_RUNNER: hosted while it is unset or empty, the labels it holds otherwise, for every kind of event
+        # ...except a merge-queue entry (merge_group): always hosted, so the queue never waits behind pull_request runs on the local pool
+        for var, want in ((None, [UBU]), ("", [UBU]), ('["self-hosted","heavy"]', [UBU] if ev == "merge_group" else HEAVY_SELF), ('["ubuntu-latest"]', [UBU])):
+            have_pool = pool(mj["runs-on"], ev, ref, hv, hi, var)
+            if have_pool != want: bad.append(("measure", kind, var, have_pool, want))
+            # the light jobs (the shard plan here, tool-text and single-writer in the other check) follow LIGHT_RUNNER the same way
+            have_pool = pool(pj["runs-on"], ev, ref, hv, hi, light_var=var)
+            if have_pool != want: bad.append(("shards", kind, var, have_pool, want))
+            # a fork's pull request is hosted whatever the variables say: its code never reaches a self-hosted runner
+            if ev == "pull_request":
+                for jn, jj, kw in (("measure", mj, {"heavy_var": var}), ("shards", pj, {"light_var": var})):
+                    fp = pool(jj["runs-on"], ev, ref, hv, hi, fork=True, **kw)
+                    if fp != [UBU]: bad.append((jn + " (fork)", kind, var, fp, [UBU]))
+check("tests.yml: the proof job and the `suites` job run on ubuntu-latest for every kind of event; the shards (`measure`) follow HEAVY_RUNNER and the shard plan LIGHT_RUNNER (ubuntu-latest while unset or empty, the runner named otherwise, and ubuntu-latest for a fork's pull request whatever it says; the whole `runs-on` expression evaluated)",
+      not bad and len(EVENTS) == 9, bad[:3])
 # GitHub's native merge queue (merge_group): THE GATE. Its run is the full run, PLAIN, in shards, and its `suites` job (the check main requires) is never skipped; no map is made, saved or published in it
 MG, MAINPUSH, PROVEN = "a merge-queue entry", "a push to main", "a proven push to main"
 mg_on = y[True].get("merge_group")
@@ -1657,10 +1899,35 @@ check("the map's cache is read the same way everywhere: key suitemap-newest (nev
 plan_cache = next(st for st in pj["steps"] if st.get("name") == "the suite map")
 check("the shard plan reads the map exactly as the suites job does (the same key and fallback), so the plan and a pull request's own selection come from one map; the shards read none (they run the plan's lists)",
       plan_cache["with"] == cache_step["with"] and plan_cache["uses"] == cache_step["uses"] and not any(st.get("name") == "the suite map" for st in mj["steps"]), [plan_cache["with"], cache_step["with"]])
+# The plan job's map: the cache restore misses on a self-hosted runner whose host has no zstd (actions/cache packs gzip there, a cache version the refresh's zstd entries never match), so a second step reads main's newest
+# published artifact. What the plan then does is checked through the real CLI: balanced by the measured seconds with a map, the hash plan (same count, every suite once, exit 0) with none.
+fb_step = next((st for st in pj["steps"] if st.get("name") == "the suite map, from main's newest refresh"), {})
+pj_names = [st.get("name") for st in pj["steps"]]
+check("the plan job reads the map's artifact when the cache gave none: a step after the cache step and before the selection and the plan, only while .suitemap/map.json is absent, never failing the job, with `actions: read` for the job",
+      bool(fb_step) and pj_names.index("the suite map") < pj_names.index(fb_step["name"]) < pj_names.index("the suites the change reaches")
+      and "hashFiles('.suitemap/map.json') == ''" in fb_step["if"] and fb_step["continue-on-error"] is True and pj["permissions"].get("actions") == "read"
+      and "name=suitemap" in fb_step["run"] and 'head_branch == "main"' in fb_step["run"] and "expired == false" in fb_step["run"] and "-n suitemap" in fb_step["run"] and ".suitemap/map.json" in fb_step["run"], (fb_step, pj.get("permissions")))
+def plan_lists(*extra):
+    r = real("plan", "--of", str(sm.SHARDS), *extra)
+    got = {l.split("=", 1)[0]: l.split("=", 1)[1] for l in r.stdout.splitlines() if "=" in l}
+    return r.returncode, [got.get(f"shard{i}", "").split() for i in range(sm.SHARDS)], got.get("matrix")
+rc_t, with_map, mx_t = plan_lists("--map", str(TIMES))
+secs_t = {n: 5 + (i * 37) % 300 for i, n in enumerate(every) if i}; med_t = sorted(secs_t.values())[len(secs_t) // 2]
+ld_t = [sum(secs_t.get(n, med_t) for n in p) for p in with_map]
+ld_hash = [sum(secs_t.get(n, med_t) for n in p) for p in nomap]
+check("plan job: with a map, the plan CLI exits 0, holds every suite once in all six lists, and the lists' measured seconds differ by no more than the longest suite",
+      rc_t == 0 and once(with_map) and all(with_map) and max(ld_t) - min(ld_t) <= max(secs_t.values()) and json.loads(mx_t) == {"shard": list(range(sm.SHARDS))}, (rc_t, ld_t))
+check("plan job: the measured plan's longest list is shorter than the hash plan's (the hash plan is what a missed restore gave)", max(ld_t) < max(ld_hash), (max(ld_t), ld_hash))
+junk = T / "junk-map.json"; junk.write_text("{not json", encoding="utf-8")
+blank = T / "blank-map.json"; blank.write_text("", encoding="utf-8")
+for label, extra in (("missing", ("--map", str(T / "no-such-map.json"))), ("not JSON", ("--map", str(junk))), ("empty", ("--map", str(blank))), ("not given", ())):
+    rc_f, lists_f, mx_f = plan_lists(*extra)
+    check(f"plan job: with the map {label}, the plan CLI exits 0 and falls back to the hash plan: the same six lists as with no map, every suite once, the shard count unchanged",
+          rc_f == 0 and lists_f == nomap and once(lists_f) and json.loads(mx_f) == {"shard": list(range(sm.SHARDS))}, (rc_f, [len(p) for p in lists_f]))
 conc = y["concurrency"]
 check("merge_group: the concurrency group holds the ref (each entry has its own branch, so entries never share a group) and cancel-in-progress is true for a pull_request only: an entry's run is never cancelled by another",
       "github.ref" in conc["group"] and "github.workflow" in conc["group"]
-      and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is True for k in ("a pull request", "a large pull request")) and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is False for k in EVENTS if not k.endswith("pull request")), conc)
+      and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is True for k in ("a pull request", "a large pull request", "a ready pull request")) and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is False for k in EVENTS if not k.endswith("pull request")), conc)
 pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites")]   # the jobs that read the pull request (today tool-text)
 check("merge_group: every job that reads the pull request is skipped for a merge-queue entry (its `if:` evaluated for the event: skipped counts as passing), as for a queue/** push",
       pr_jobs and all(holds(y["jobs"][n].get("if", "True"), *EVENTS[MG]) is False for n in pr_jobs), {n: y["jobs"][n].get("if") for n in pr_jobs})
@@ -1694,9 +1961,9 @@ def plan_lines(*extra):
     return r.returncode, {l.split("=", 1)[0]: l.split("=", 1)[1].split() for l in r.stdout.splitlines()}
 rc0, pl_nomap = plan_lines(); rc1, pl_timed = plan_lines("--map", str(TIMES)); rc2, pl_miss = plan_lines("--map", str(T / "no-such-map.json"))
 check(f"plan: {sm.SHARDS} lines shard0..shard{sm.SHARDS - 1}=names, the same lists as `shard --index` gives, with a map and without one",
-      rc0 == rc1 == 0 and sorted(pl_nomap) == sorted(pl_timed) == [f"shard{i}" for i in range(sm.SHARDS)]
+      rc0 == rc1 == 0 and sorted(pl_nomap) == sorted(pl_timed) == sorted([f"shard{i}" for i in range(sm.SHARDS)] + ["matrix"])
       and [pl_nomap[f"shard{i}"] for i in range(sm.SHARDS)] == nomap and [pl_timed[f"shard{i}"] for i in range(sm.SHARDS)] == timed, (pl_nomap, nomap))
-check("plan: a map that is not there (a cache miss) gives the hash plan, for all six lists alike, every suite in exactly one", rc2 == 0 and pl_miss == pl_nomap and once(list(pl_miss.values())), pl_miss)
+check("plan: a map that is not there (a cache miss) gives the hash plan, for all six lists alike, every suite in exactly one", rc2 == 0 and pl_miss == pl_nomap and once([v for k, v in pl_miss.items() if k != "matrix"]), pl_miss)
 (T / "garbage.json").write_text("not json")
 check("plan: an unreadable map gives the hash plan too", plan_lines("--map", str(T / "garbage.json"))[1] == pl_nomap)
 # ---- a pull request's selection in the shards: the plan command with --only, the workflow's steps run for real (uv stubbed: the suitemap commands run, a `run` only says what it would run), and the structure with a mutation
@@ -1710,7 +1977,7 @@ lists = lambda po: [po[f"shard{i}"] for i in range(sm.SHARDS)]
 def exactly(po, names): return sorted(x for p in lists(po) for x in p) == sorted(names)
 check("suitemap.py: SHARD_MIN is an integer between SHARDS and the number of suites, so a small selection is not sharded and a whole run always is", isinstance(sm.SHARD_MIN, int) and sm.SHARDS < sm.SHARD_MIN < len(every), (sm.SHARD_MIN, len(every)))
 check(f"plan --only: the lines are shard0..shard{sm.SHARDS - 1} and `large`, which is true for SHARD_MIN ({LARGE_N}) suites and false for one fewer; the lists hold the named suites alone, each in one shard",
-      rc_s == rc_l == rc_a == 0 and sorted(po_small) == sorted(po_large) == sorted(po_all) == sorted([f"shard{i}" for i in range(sm.SHARDS)] + ["large"])
+      rc_s == rc_l == rc_a == 0 and sorted(po_small) == sorted(po_large) == sorted(po_all) == sorted([f"shard{i}" for i in range(sm.SHARDS)] + ["large", "matrix"])
       and po_small["large"] == ["false"] and po_large["large"] == ["true"] and po_all["large"] == ["true"]
       and exactly(po_small, every[:LARGE_N - 1]) and exactly(po_large, every[:LARGE_N]) and exactly(po_all, every), (po_small.get("large"), po_large.get("large"), rc_s, rc_l))
 check("plan --only with a map is balanced by it like the whole plan (here the whole set: the same lists), and with no name plans nothing: six empty lists, `large` false, no error (a change that reaches no suite)",
@@ -1718,6 +1985,30 @@ check("plan --only with a map is balanced by it like the whole plan (here the wh
 check("plan --only: a name that is not a suite of this checkout is refused (exit 2, the name said), as `run` refuses it, so a stale selection cannot pass by running nothing",
       rc_u == 2 and "no_such_suite" in err_u, (rc_u, err_u))
 check("plan with no --only (main's and the entry's plan) prints no `large` line: the output of those events is what it was", "large" not in pl_nomap and "large" not in pl_timed)
+# ---- fewer shards for a smaller selection (s464): a pull request whose selection is just over SHARD_MIN does not take six runners. The GitHub Free plan runs 20 jobs at a time, so every runner a queued PR asks for
+# can make another PR wait; the tests of an entry take 10 to 14 minutes, the waits for a runner 50 to 90. The count is ceil(selected / SHARD_BUDGET), at most SHARDS, and the `matrix` line of `plan` lists those shards alone.
+sc = getattr(sm, "shard_count", None)
+SB = getattr(sm, "SHARD_BUDGET", None)
+check("suitemap.py: shard_count(n) is ceil(n / SHARD_BUDGET) between 1 and SHARDS: one for nothing, SHARDS for a whole run",
+      callable(sc) and isinstance(SB, int) and SB > 0 and all(sc(n) == min(sm.SHARDS, max(1, -(-n // SB))) for n in (0, 1, SB, SB + 1, sm.SHARD_MIN, 3 * SB, 99 * SB)) and sc(0) == 1 and sc(len(every)) == sm.SHARDS and sc(sm.SHARD_MIN) < sm.SHARDS,
+      (sc and [sc(n) for n in (0, 1, sm.SHARD_MIN, len(every))], SB))
+def matrix_of(po): return json.loads(" ".join(po["matrix"])) if "matrix" in po else None
+def used(po): return [i for i in range(sm.SHARDS) if po[f"shard{i}"]]
+if callable(sc):
+    SIZES = [(sm.SHARD_MIN, sc(sm.SHARD_MIN)), (sm.SHARD_MIN + SB, sc(sm.SHARD_MIN + SB)), (len(every), sm.SHARDS)]
+else:
+    SIZES = [(sm.SHARD_MIN, 2), (sm.SHARD_MIN + 20, 3), (len(every), sm.SHARDS)]
+for n, k in SIZES:
+    rc_n, po_n, _ = plan_only(every[:n])
+    check(f"plan --only: a selection of {n} suites is planned into {k} shards, `matrix` lists shard 0..{k - 1} alone, and the other lists are empty ({sm.SHARDS} shard lines stay: the job's outputs do not change)",
+          rc_n == 0 and matrix_of(po_n) == {"shard": list(range(k))} and used(po_n) == list(range(k)) and exactly(po_n, every[:n]) and sorted(po_n) == sorted([f"shard{i}" for i in range(sm.SHARDS)] + ["large", "matrix"]),
+          (rc_n, po_n.get("matrix"), used(po_n)))
+full_lines = {l.split("=", 1)[0]: l.split("=", 1)[1].split() for l in real("plan", "--of", str(sm.SHARDS)).stdout.splitlines()}
+check("plan: a selection of one suite, or none at all, has a matrix of shard 0 (the measure job does not run for it), and a plan with no --only (an entry's and main's) lists every shard",
+      matrix_of(plan_only(every[:1])[1]) == {"shard": [0]} and matrix_of(po_empty) == {"shard": [0]} and matrix_of(full_lines) == {"shard": list(range(sm.SHARDS))},
+      (po_small.get("matrix"), po_empty.get("matrix"), full_lines.get("matrix")))
+check("tests.yml: the measure matrix is the plan's `matrix` output (fromJSON), so a leg that is not planned is never started and holds no runner; the shards job hands the output on",
+      mj["strategy"]["matrix"] == "${{ fromJSON(needs.shards.outputs.matrix) }}" and pj["outputs"].get("matrix") == "${{ steps.plan.outputs.matrix }}" and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), pj.get("outputs")))
 # the steps' shell, with uv stubbed. GitHub's default shell is `bash -e`.
 STUB = T / "stubbin"; STUB.mkdir()
 (STUB / "uv").write_text(f"""#!/bin/sh
@@ -1756,6 +2047,60 @@ check("plan step: a pull request's whole selection is planned in the six lists a
       rc1 == 0 and exactly(pa, every) and pa["large"] == ["true"] and rc2 == 0 and exactly(pb, every[:3]) and pb["large"] == ["false"] and rc3 == 0 and exactly(pc, []) and pc["large"] == ["false"], (rc1, rc2, rc3, pb.get("large")))
 check("plan step: a selection with anything but names and spaces fails the step before anything is planned or written; main's push and an entry plan every suite whatever SELECTED holds and write no `large`",
       rc4 == 2 and pd == {} and rc5 == rc6 == 0 and exactly(pe, every) and exactly(pf, every) and "large" not in pe and "large" not in pf, (rc4, pd, out4[-200:], rc5, rc6))
+# A ready pull request (not a draft) runs every suite on its merge with main, as an entry does; a draft keeps the selection. The select step's shell is run for real both ways, with a stub that logs which suitemap commands it was asked for
+LOGBIN = T / "logbin"; LOGBIN.mkdir()
+LOGF = T / "uv.log"
+(LOGBIN / "uv").write_text(f"""#!/bin/sh
+echo "$@" >> "{LOGF}"
+exec {STUB}/uv "$@"
+""")
+os.chmod(LOGBIN / "uv", 0o755)
+def select_logged2(ready):   # READY is the step's own env in the workflow; here it is given by hand
+    LOGF.write_text("")
+    out = T / "gh_output"; out.write_text("")
+    e = {"PATH": f"{LOGBIN}:{os.environ['PATH']}", "HOME": str(T), "GITHUB_OUTPUT": str(out), "SUITEMAP_STRACE": "0", "STUB_ROOT": str(CHECKOUT), "READY": ready}
+    r = subprocess.run(["bash", "-e", "-c", select_step["run"]], capture_output=True, text=True, env=e, cwd=str(NOMAP_DIR))
+    return r.returncode, out.read_text().splitlines(), LOGF.read_text().splitlines()
+rd_rc, rd_lines, rd_log = select_logged2("true")
+dr_rc, dr_lines, dr_log = select_logged2("false")
+check("select step, a ready pull request (READY=true): the selection is every suite, as one `selected=` line, and `suitemap.py select` is never asked (the whole run needs no map and no diff)",
+      rd_rc == 0 and len(rd_lines) == 1 and sorted(rd_lines[0].split("=", 1)[1].split()) == sorted(every) and not any(" select " in " " + l + " " for l in rd_log) and any(" list" in l for l in rd_log), (rd_rc, rd_log, rd_lines[:1]))
+check("select step, a draft (READY=false): the selection is made by `suitemap.py select ... --base HEAD^1` as before",
+      dr_rc == 0 and any(" select " in " " + l + " " and "--base HEAD^1" in l for l in dr_log), (dr_rc, dr_log))
+check("tests.yml: the select step reads READY from `github.event.pull_request.draft == false && github.event.action != 'synchronize'` (the one full run of a ready pull request), and the pull_request trigger lists ready_for_review (a draft marked ready runs at once) with opened, synchronize and reopened",
+      select_step["env"]["READY"].replace(" ", "").startswith("${{github.event.pull_request.draft==false&&github.event.action!='synchronize'}}") and y[True]["pull_request"]["types"] == ["opened", "synchronize", "reopened", "ready_for_review"], (select_step.get("env"), y[True]["pull_request"]))
+# a ready pull request is tested whole ONCE: the full-run condition is the same text in every place that decides it, true for opened, reopened and ready_for_review of a non-draft, false for a push (synchronize) to a ready pull request and for a draft
+FULL_EXPR = "github.event.pull_request.draft == false && github.event.action != 'synchronize'"
+def full_for(draft, action): return (draft is False) and action != "synchronize"
+check("tests.yml: every place that decides the full run of a pull request uses one form (draft == false && action != 'synchronize'): the select step, the tip step, the report upload, the reports download, the check and the verdict step, and none tests the draft alone",
+      json.dumps(y).count("github.event.pull_request.draft") == json.dumps(y).count(FULL_EXPR) == 6, (json.dumps(y).count("github.event.pull_request.draft"), json.dumps(y).count(FULL_EXPR)))
+check("the full-run condition: opened, reopened and ready_for_review of a ready pull request are full; a push (synchronize) to it, and any event of a draft, are not",
+      [full_for(False, a) for a in ("opened", "reopened", "ready_for_review", "synchronize")] == [True, True, True, False] and not any(full_for(True, a) for a in ("opened", "reopened", "ready_for_review", "synchronize")))
+sync_run = what_runs(*EVENTS["a pull request"][:3], ready=full_for(False, "synchronize"))
+check("a push to a ready pull request runs what a draft's push runs (the selection, no verdict step, no reports), and its `suites` job still runs, as the required check", sync_run == got["a pull request"] and sync_run["suites job"] is True and sync_run["measured steps"] == [], sync_run)
+# the plan of a ready pull request (every suite named as its selection) is the plan an entry gets: the same six lists of the same suites, balanced by the same map
+rd_plan = plan_only(every, "--map", str(TIMES))[1]
+check("plan --only <every suite> (a ready pull request) gives the same shard lists and matrix as the plan of an entry (no --only), and says large=true so the shards run",
+      all(rd_plan[f"shard{i}"] == sorted(real("plan", "--of", str(sm.SHARDS), "--map", str(TIMES)).stdout.split(f"shard{i}=")[1].split("\n")[0].split()) for i in range(sm.SHARDS)) and rd_plan["matrix"] == plan_lines("--map", str(TIMES))[1]["matrix"] and rd_plan["large"] == ["true"], rd_plan.get("large"))
+tip_step = next(st for st in pj["steps"] if st.get("name") == "the merge is on the tip of main")
+check("tests.yml: the step that looks at main's tip runs for a ready pull request only, and never fails the run (continue-on-error)",
+      tip_step.get("continue-on-error") is True and holds(tip_step["if"], "pull_request", "refs/pull/7/merge", ready=True) is True and holds(tip_step["if"], "pull_request", "refs/pull/7/merge", ready=False) is False and holds(tip_step["if"], "merge_group", EVENTS[MG][1], ready=True) is False, tip_step)
+def tip_run(main_moved):
+    """a repo with an origin whose main is a commit, HEAD a merge of a branch onto it (parent 1 = main's tip); optionally main moves after the merge"""
+    d = T / ("tip-moved" if main_moved else "tip-same"); o = d / "origin"; w = d / "work"; o.mkdir(parents=True); w.mkdir()
+    g = lambda cwd, *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", *a], cwd=str(cwd), check=True, capture_output=True, text=True).stdout.strip()
+    g(o, "init", "-q"); (o / "f").write_text("1"); g(o, "add", "f"); g(o, "commit", "-qm", "one")
+    g(w, "clone", "-q", str(o), "."); g(w, "checkout", "-qb", "pr"); (w / "g").write_text("2"); g(w, "add", "g"); g(w, "commit", "-qm", "pr")
+    g(w, "checkout", "-q", "main"); g(w, "merge", "-q", "--no-ff", "-m", "merge", "pr"); g(w, "checkout", "-q", "--detach", "HEAD")
+    if main_moved: (o / "h").write_text("3"); g(o, "add", "h"); g(o, "commit", "-qm", "main moved")
+    r = subprocess.run(["bash", "-e", "-c", tip_step["run"]], capture_output=True, text=True, cwd=str(w), env={"PATH": os.environ["PATH"], "HOME": str(T), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"})
+    return r.returncode, r.stdout + r.stderr
+tip_ok, tip_mv = tip_run(False), tip_run(True)
+check("the tip-of-main step: says so when the merge is on main's tip, and warns (does not fail) when main has moved since",
+      tip_ok[0] == 0 and "on the tip of main" in tip_ok[1] and "::warning::" not in tip_ok[1] and tip_mv[0] == 0 and "::warning::main has moved" in tip_mv[1], (tip_ok, tip_mv))
+ready_run = what_runs(*EVENTS["a ready pull request"][:4], ready=True)
+check("a ready pull request runs what a merge-queue entry runs (every job, the shards' reports, the check that every suite ran, the verdict step named `run every suite, measured` in the job `suites`), and a draft does not run the verdict step or the reports",
+      {k: v for k, v in ready_run.items() if k != "sharded"} == {k: v for k, v in got[MG].items() if k != "sharded"} and got["a pull request"]["measured steps"] == [] and got["a large pull request"]["measured steps"] == [], (ready_run, got[MG]))
 sel_step = next(st for st in uj["steps"] if st.get("name") == SELECTION)
 def selection_sh(**env): return step_sh(sel_step, SUITE_T="900", **env)
 def would(out): return sorted(next((l for l in out.splitlines() if l.startswith("WOULD run -T 900 ")), "").split("WOULD run -T 900 ")[-1].split())
@@ -1962,7 +2307,7 @@ for what, new in VERD_MUT.items():
     check(f"mutation: with {what} in tests.yml, the verdict wiring check fails (and the text did contain it)", WF_TEXT.count(VERD_OLD) == 1 and mutated != WF_TEXT and not verdict_wired(yaml.safe_load(mutated)), what)
 MUT_STRUCT = {
     "the check step's `complete` call": (WF_TEXT.replace("suitemap.py complete \"$@\"", "suitemap.py list"), "check step"),
-    "the check step's own condition": (WF_TEXT.replace("        id: check\n        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group'\n", "        id: check\n        if: github.event_name == 'pull_request'\n"), "check step"),
+    "the check step's own condition": (WF_TEXT.replace("        id: check\n        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (github.event.pull_request.draft == false && github.event.action != 'synchronize'))\n", "        id: check\n        if: github.event_name == 'pull_request'\n"), "check step"),
 }
 for what, (mutated, _) in MUT_STRUCT.items():
     yy = yaml.safe_load(mutated)
@@ -2173,6 +2518,7 @@ def doc_forms(src):
 DOCUSE_ALLOW = {
     ("stackshot/web/tools/brief.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
     ("stackshot/web/tools/get.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
+    ("stackshot/web/tools/files.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
     ("stackshot/web/tools/create.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
     ("stackshot/web/tools/update.py", ".tool("): (1, "the mcp.tool(...)(function) registration in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),
     ("stackshot/web/tools/complete.py", ".tool("): (2, "the mcp.tool(...)(function) registrations in this tool's register: the function is called by name, and the description is given in the call, so its docstring is not a registry's read"),

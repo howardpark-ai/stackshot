@@ -3,7 +3,7 @@
 
 Until every pull request ran all the tests/*_scenario.py suites, about 8 min of the one CI turn on box-a, for
 a docs fix as for a change to server.py. Now a scheduled workflow (suitemap-refresh.yml, every 3 hours) runs every suite MEASURED
-and keeps what each one touched (a "map", in GitHub's Actions cache, and as an artifact); a pull request runs only the suites whose
+and keeps what each one touched (a "map", in GitHub's Actions cache, and as an artifact); a draft pull request, and a push to a ready one (a ready one runs every suite on its merge with main once, when opened, reopened or marked ready) runs only the suites whose
 touched code or files its own change reaches (see *The change a pick counts*), and each refresh checks the previous map's choice against the merged code's own
 measurement (`audit`). The merge queue and main's push run every suite PLAINLY (`run`), which is what decides a merge. The map is measured, never written:
 nobody keeps it by hand.
@@ -57,7 +57,14 @@ Usage (run from the checkout; `measure` in the test environment, which has cover
                                                           suite is named (a launch error, a variable that expanded to nothing, an empty `select`:
                                                           never a green run of nothing; a caller whose selection may be empty tests it first).
                                                           With --report, the run also writes FILE: which commit and which suites ran, and
-                                                          whether each passed (what `complete` reads; not a map: `select` refuses it)
+                                                          whether each passed (what `complete` reads; not a map: `select` refuses it).
+                                                          A suite that fails (not a timeout, exit 124) is run once more: a pass on the rerun is green and
+                                                          reported flaky (`== NAME: FLAKY …`, `::warning::flaky suite NAME`, a "Flaky suites" table in
+                                                          $GITHUB_STEP_SUMMARY, `flaky: true` and `first_failure` in the report); a second failure fails the run.
+                                                          A suite named in tests/quarantine.toml (owner, expires, reason; at most 30 days ahead) whose entry has
+                                                          not expired is run the same way, but its failure leaves the exit code 0 and is named with owner and
+                                                          expiry (report: `ok: false, quarantined: true, failed: true`); an expired entry is no quarantine. A
+                                                          quarantine file that does not validate stops the run (exit 2) before any suite runs
   tests/suitemap.py plan --of N [--map MAP] [--only [suite…]]
                                                           the whole plan of a full run, made once: `shard0=a b c`, `shard1=…`
                                                           lines (the format of $GITHUB_OUTPUT) for the N shards (see *Shards*). With
@@ -70,7 +77,11 @@ Usage (run from the checkout; `measure` in the test environment, which has cover
                                                           still written: a suite it lacks has no clean measurement, so it runs)
   tests/suitemap.py complete REPORT…                      the check that a full plain run ran every suite: the reports the shards wrote (`run --report`)
                                                           are of this checkout's commit, every suite of the checkout is in exactly one of them and
-                                                          none failed; else exit 1 with each fault on stdout as an error line
+                                                          none failed; else exit 1 with each fault on stdout as an error line. A flaky suite (ok, `flaky: true`)
+                                                          passes and is listed in its summary; a quarantined failure (`quarantined: true, failed: true`) is
+                                                          named in a warning and is not counted as a failure; a suite in no report still fails it
+  tests/suitemap.py quarantine-check                      read-only, for the nightly workflow quarantine-expiry.yml: exit 1 when tests/quarantine.toml does not
+                                                          validate or an entry is past its `expires` date (`::error::quarantine entry SUITE expired DATE (owner OWNER)`)
   tests/suitemap.py select [--map MAP] [--to REV] [--base REV]
                                                           print `all`, or the suites to run separated by spaces (empty: none);
                                                           the reason for each changed file goes to stderr, and to
@@ -119,7 +130,7 @@ The rules, per changed file F (git diff --name-status -M), the first that applie
      F is a link of the DATA table (tests/example_base.toml) → all
   3. F = tests/<suite>_scenario.py                                              → that suite
   4. F ends in .lock (a script's lock: the lock step checks every one)          → none;
-     F is tests/*_check.py (a manual check, not in CI)                         → none
+     F is tests/*_check.py (a browser check: CI runs it in its own workflow, not in the suite map) → none
   5. F is a new path (added, or a rename's new side) in a directory no measured suite lists, or the map has no strace →
      all: a new path is read by code that names it (its own change selects) or that lists the directory; one no suite
      lists may still be looked up by a name nobody tried before (the import machinery lists the sys.path directories, the
@@ -145,7 +156,9 @@ The rules, per changed file F (git diff --name-status -M), the first that applie
      reaches every suite: the listers of the top are nearly all of them, and a new root .py is rare, so every glob of the root
      may read it
   7. any other file → the suites that touched it; added, deleted or renamed: also the suites that listed its directory;
-     a data file of the DATA table (stackshot.example.toml) is first read by what it holds, not by who touched it: see *The example config*
+     a data file of the DATA table (stackshot.example.toml) is first read by what it holds, not by who touched it: see *The example config*;
+     a fragment of a data file written in parts (DATA_PARTS: stackshot.example.toml.d/) → the suites that opened it, and the file's own change in the same diff picks the
+     rest: when the file is not in the diff, the file counts as changed in a way that reaches its fixture readers too
   A suite the map has no clean measurement for (new since, or `ok: false`) always runs. When the union is every suite: all.
   INNER names the suites that run other suites as their own checks (scratch runs rename, redact, lead and migration to see
   that they leave no folder behind): they pass or fail with them, but the code those inner runs ran is not in the outer
@@ -177,18 +190,41 @@ and that is narrow on purpose:
     takes the header line and the one after it as one text); a comment or a blank line put there is a change. So is a change at, or directly
     after, the first line of the file (stackshot/cli.py anchors `\\A(# stackshot\\.example\\.toml)` on it for the configs it writes; the
     test is wider than that line on purpose, the safe side).
-Anything else selects the direct readers AND the fixture readers (the behaviour before this rule): any change to a code line, a trailing
-comment or the whitespace before it included; any key, table, inline table or array-of-tables row added, removed or moved; a value
-changed; an uncommented sample; a comment that is not plain. What a fixture suite breaks on depends on where a line lands and on text
-a suite patches (`re.subn(...); assert n == 1`, a bare str.replace, a regex anchored on a header), and no rule short of "the code is
-untouched" has held up against the edits reviewers tried, so none is attempted. A text that does not parse (old or new) → all; the link
+  * KEYS ADDED (rule A3, Sat Dec 5th 2026): the change adds single-line keys (a scalar or an array: no table, inline table, dotted or quoted key) to
+    existing tables and nothing else but blank lines and comments, and for every key: its table is not patched (no name of the constants above or
+    parent or child of one, `old_keys` of FLAG_SETTINGS being what as_old_keys() sets; no table a file of tests/ at the target names as a header in a
+    regex (`\\[name\\]`) or, on a line that calls re.*, .replace, .sub, .split, .partition, .index or .find, as `[name]\\n` or "[name]", nor a parent or
+    child of one: a suite that patches the text of a table says it so); the key is not the line right under a header (a pattern takes a header and the
+    next line as one text) nor above the first table; its name is no key or table of the example (old), no name of the constants and no whole word of
+    any file of the tree at the base commit, the example included (no code, suite, script or document can read, patch or grep it, and every
+    count a suite asserts on a name stays what it was); every key the table already holds is a whole word of a file of the base tree outside the
+    example (a table of data, such as [runners.ssh_hosts], is not a table of settings: code that names none of its keys reads what it holds);
+    the table is read as a whole by no .py file of the tree (read_whole: a string constant that is the name of the table or of one above it and is no
+    key access; stackshot/web/routes/client_api.py returns the whole [page_gate] in the client config, and tests/client_scenario.py compares it, so a key
+    added at its end broke the `client` suite): `**cfg[t]`, `.items()`, `dict(cfg[t])`, `t = cfg[t]`, a loop, a return, an `==` and a name kept in a tuple or a
+    variable are whole; `cfg[t][k]`, `get(t, "k")`, `k in cfg[t]`, a test's `CFG[t] = {...}` and `CFG.pop(t)` are not. The check goes by the name, so a name
+    built at run time and a walk over every table (config.py's _flat, which a reload diffs) are not seen;
+    and each comment line the change adds is plain prose, or prose with no `=` after a word, no bracket or brace and no name of the constants
+    (a commented-out sample or a note that names a table never qualifies). The old items are all still there, as they were. → the direct readers
+    A value changed in a table no suite patches is NOT in the rule: what a fixture suite reads from the base config is its behaviour (a threshold
+    its code reads, a switch), not its text, and no text check shows that none of 266 suites depends on it (the map holds no config read).
+Anything else selects the direct readers AND the fixture readers (the behaviour before these rules): any change to a code line, a trailing
+comment or the whitespace before it included; any table, inline table or array-of-tables row added, a key removed or moved or renamed, a key
+added anywhere the rule above refuses; a value changed; an uncommented sample; a comment that is not plain. What a fixture suite breaks on depends
+on where a line lands and on text a suite patches (`re.subn(...); assert n == 1`, a bare str.replace, a regex anchored on a header), and no rule
+short of "the code is untouched" or the two above has held up against the edits reviewers tried, so none other is attempted. A text that does not parse (old or new) → all; the link
 itself changes → all (rule 2 above). The names come from ONE place, the constants of tests/_instance.py at the target commit, read by
 ast.literal_eval (no import of repo code); the scenario of this tool runs apply() and fails when it changes a name the constants do not
 list, which holds for a name in a hardcoded `_set` or append of apply() (a name dropped from a constant and from apply() together is not
 caught). A _instance.py that cannot be read this way makes every change to the example count as a change of code.
-SUITEMAP_EXAMPLE_RULE=A1 (A2 by default; any other value is an error, checked when a command starts) leaves no cheap case: every change
-to the example, a comment included, selects the fixture readers too (the old behaviour of the file), for the day a comment edit is found
-to break a fixture suite: no code change, set it in tests.yml's selection step. Until main's next measured run records the link for the
+Fragments (stackshot.example.toml.d/NNN-<table>.toml, Sat Dec 5th 2026): the file is generated from them (tools/example_toml_parts.py), and no suite but the one that checks
+the file is what its fragments make opens a fragment. A pull request that changes a fragment changes the generated file in the same diff (CI's single-writer job fails it
+otherwise), and the file's diff is judged by every rule above, so the fragments pick exactly the suites the file's change picks, plus the suites that opened the fragment.
+A fragment changed with the file left as it was has no diff to read: it counts as a change that reaches the fixture readers too.
+SUITEMAP_EXAMPLE_RULE=A3 (the default; any other value than A1 and A2 is an error, checked when a command starts); A2 is the rule before the
+keys case (blank lines and plain comments only: the way back when an added key is found to break a fixture suite); A1 leaves no cheap case:
+every change to the example, a comment included, selects the fixture readers too (the old behaviour of the file), for the day a comment edit
+is found to break a fixture suite: no code change, set it in tests.yml's selection step. Until main's next measured run records the link for the
 fixture suites, the map lists the real path for every suite that opened it, so the old behaviour (every suite that read the file) holds by
 itself. `audit` applies the same rule on both maps.
 
@@ -352,7 +388,12 @@ A large pull request selection (Fri Nov 13th 2026). A pull request's selection o
 `shards` job of tests.yml makes the selection itself on a pull request (`select`), hands it to `plan --of SHARDS --only <the suites>` and reads the line `large=` it prints: true when the selection holds SHARD_MIN suites or more. Then the
 `measure` matrix runs the lists plainly (`run`: nothing is measured, no map is made or kept) and the `suites` job passes only when the plan and every shard passed; a smaller selection (and one that is empty) runs in the `suites` job as before, from
 the same selection, which the plan job hands on, so the two jobs cannot disagree about it. When the plan job fails, the `suites` job selects for itself and runs serially, as before this change. A selection that fails is every suite, as ever, and
-then a large selection. A merge-queue entry and main's push run the same shards plainly, whole.
+then a large selection.
+A merge-queue entry and main's push run the same shards plainly, whole.
+
+Fewer shards for a smaller selection. A queued pull request's six shards each waited for a runner under the repository's 20-job cap (50 to 90 minutes, for tests of 10 to 14). `plan --only` now plans a selection
+into `shard_count(n)` = ceil(n / SHARD_BUDGET) lists (1 to SHARDS), prints the other lists empty and the line `matrix={"shard":[…]}` of the shards that have one; tests.yml's `measure` job takes its matrix from it (fromJSON), so a shard that
+is not planned is never started. The required check is the `suites` job, which judges the legs that ran.
 
 The index cache. `select` and `audit` index the code of two revisions (Names: every .py file of each, parsed and walked for the names it binds and reads), which
 took about a minute of CPU and 0.7 GB per call and was the same work for a revision the call before had indexed. Now the index is built from two layers
@@ -397,7 +438,7 @@ A commit this checkout lacks (the map's, in a copy of the tree sent without hist
 (SUITEMAP_FETCH_TIMEOUT: a number above 0, any other value is an error, checked when a command starts). Without that an ssh remote with no key or known host asks on the terminal and `select` never returned;
 now the commit stays missing, and `select` says so at once: without the map's commit it picks every suite, without --base's it counts everything since the map.
 """
-import argparse, ast, atexit, collections, contextlib, datetime, difflib, fcntl, hashlib, io, json, os, pickle, re, shutil, signal, stat, subprocess, sys, tempfile, time, tomllib, zlib
+import argparse, ast, atexit, collections, contextlib, datetime, difflib, fcntl, hashlib, io, json, os, pickle, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time, tomllib, zlib
 
 FORMAT = 1
 CI_MAP_DIR = ".suitemap-ci"   # where `fetch` keeps main's map and `select` looks when no --map is named: NOT .suitemap/ (CI's, gitignored): a test runner's copy of the tree carries only the files git does not ignore
@@ -412,14 +453,18 @@ HARNESS = (".github/", "tests/run-suite", "pyproject.toml", "uv.lock", "tests/su
 # data files the selection reads by what they hold (see *The example config* above): file -> the tracked link the fixture suites read it through.
 # Another data file joins by a line here; a change to a link selects everything (the link is what the fixture readers' map entries name).
 DATA = {"stackshot.example.toml": "tests/example_base.toml"}
+# a data file written in fragments (tools/example_toml_parts.py): file -> the folder of its fragments. The suites read the file, not the fragments (only the suite that
+# checks the file is what its fragments make opens them), so a fragment is judged by the file's own change in the same diff (see *The example config*).
+DATA_PARTS = {"stackshot.example.toml": "stackshot.example.toml.d/"}
 INSTANCE = "tests/_instance.py"   # where the names the fixture suites' config building touches are declared (see *The example config*)
 
 
 def example_rule():
-    """A2 (default): a change of blank lines and plain comments only selects the direct readers; A1: every change to the example selects the fixture readers too"""
-    v = os.environ.get("SUITEMAP_EXAMPLE_RULE", "A2").strip().upper()
-    if v not in ("A1", "A2"):
-        raise SystemExit(f"suitemap: SUITEMAP_EXAMPLE_RULE={os.environ.get('SUITEMAP_EXAMPLE_RULE')!r} is not a rule: the allowed values are A1 and A2")
+    """A3 (default): a change of blank lines and plain comments, or keys added to a table no fixture suite patches (see *The example config*), selects the
+    direct readers alone; A2: blank lines and plain comments only; A1: every change to the example selects the fixture readers too"""
+    v = os.environ.get("SUITEMAP_EXAMPLE_RULE", "A3").strip().upper()
+    if v not in ("A1", "A2", "A3"):
+        raise SystemExit(f"suitemap: SUITEMAP_EXAMPLE_RULE={os.environ.get('SUITEMAP_EXAMPLE_RULE')!r} is not a rule: the allowed values are A1, A2 and A3")
     return v
 
 
@@ -2305,7 +2350,10 @@ disable_warnings = no-data-collected, module-not-imported, module-not-measured, 
     return rc
 
 
-def run_suite(name, timeout, env=None, wrap=()):
+TAIL_KEEP = 200   # lines of a suite's output `run` keeps (to name the first failure of a suite it runs again)
+
+
+def run_suite(name, timeout, env=None, wrap=(), tail=None):
     """run one suite through the checkout's tests/run-suite. A hung suite gets SIGINT at its limit, so it fails on its own
     with the traceback of where it sat, and the suites after it still run (github's pacer waiting out the hour).
     A CI cancel signals the step's top process alone, never its process group (actions/runner ProcessInvoker.cs: SIGINT,
@@ -2316,9 +2364,10 @@ def run_suite(name, timeout, env=None, wrap=()):
     clean up now, not at the job's orphan sweep; then no further suite runs. strace (`wrap`) sits inside timeout and blocks
     fatal signals itself (-o FILE: its -I3), which leaves the traced suite to get them from the group.
     timeout ends once its child has, and run-suite once its suite has (its traps wait), so the wait here outlasts the suite;
-    a last TERM to the group, and up to 2 s for it to be gone, cover a timeout that ended first all the same."""
+    a last TERM to the group, and up to 2 s for it to be gone, cover a timeout that ended first all the same.
+    With `tail` (a list), the suite's output (its stderr too) is passed on to stdout line by line as it comes and the last TAIL_KEEP lines are kept in the list."""
     t0 = time.monotonic()
-    p, stopped, sent = None, [], 0
+    p, stopped, sent, pump = None, [], 0, None
 
     def pass_on(sig=None, _frame=None):
         nonlocal sent
@@ -2334,9 +2383,21 @@ def run_suite(name, timeout, env=None, wrap=()):
     old = {s: signal.signal(s, pass_on) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
     try:
         p = subprocess.Popen(["timeout", "-s", "INT", str(timeout), *wrap, os.path.join(ROOT, "tests", "run-suite"), name],
-                             cwd=ROOT, env=env, process_group=0)
+                             cwd=ROOT, env=env, process_group=0, **({} if tail is None else {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}))
+        if tail is not None:
+            def copy():
+                for raw in iter(p.stdout.readline, b""):
+                    line = raw.decode("utf-8", "replace")
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                    tail.append(line.rstrip("\n"))
+                    del tail[:-TAIL_KEEP]
+            pump = threading.Thread(target=copy, daemon=True)
+            pump.start()
         pass_on()
         rc = p.wait()
+        if pump is not None:
+            pump.join(5)   # a process the suite left behind may hold the pipe open: the lines that came are enough
     finally:
         for s, h in old.items():
             signal.signal(s, h)
@@ -2615,19 +2676,135 @@ def no_suites(args):
 
 RUN_REPORT = "run-report"   # the `kind` of a report `run --report` writes: not a map (no `format` key), so `select` and the shard plan never read one by mistake
 
+# ---------------------------------------------------------------- quarantine
+# tests/quarantine.toml is written by hand (a suite is quarantined by a person who owns the fix), so it is not a generated file and not in .github/single-writer-files:
+# a PR that quarantines a suite edits it, and two such PRs are rare and conflict in the open.
+QUARANTINE_FILE = "tests/quarantine.toml"
+QUARANTINE_MAX_DAYS = 30   # an entry may expire at most this long after today, so no quarantine becomes permanent
+FIRST_FAILURE_LINES = 5    # the lines of a suite's first failed run that the report and the log keep
+
+
+def today():
+    """the date the quarantine is judged by: the runner's own date in UTC (a CI runner's clock), so a run and the nightly check agree on what has expired"""
+    return datetime.datetime.now(datetime.timezone.utc).date()
+
+
+def read_quarantine(path=None):
+    """({suite: {owner, expires (a date), reason}}, [problem lines]) of tests/quarantine.toml. The file is optional. A problem names the entry, and a file with any problem
+    quarantines nothing: the callers stop on it, so a typo never turns a quarantine on or off by halves. An entry needs a suite of this checkout, an owner (free text), an
+    `expires` date (a TOML date, at most QUARANTINE_MAX_DAYS after today) and a reason; a suite is quarantined once. A date in the past is valid here: it is an expired entry."""
+    path = path or os.path.join(ROOT, QUARANTINE_FILE)
+    try:
+        with open(path, "rb") as f:
+            data = tomllib.load(f)
+    except FileNotFoundError:
+        return {}, []
+    except (OSError, ValueError) as e:   # tomllib.TOMLDecodeError is a ValueError: a date like 2026-13-45 is one
+        return {}, [f"{QUARANTINE_FILE} cannot be read ({type(e).__name__}: {e})"]
+    rows = data.get("quarantine", [])
+    if not isinstance(rows, list) or set(data) - {"quarantine"}:
+        return {}, [f"{QUARANTINE_FILE}: only [[quarantine]] entries are allowed"]
+    known, now = set(suites()), today()
+    out, problems = {}, []
+    for i, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            problems.append(f"{QUARANTINE_FILE}: entry {i} is not a table")
+            continue
+        name, owner, exp, why = (row.get(k) for k in ("suite", "owner", "expires", "reason"))
+        who = f"entry {i}" + (f" ({name})" if isinstance(name, str) and name else "")
+        bad = [f"{who}: unknown key {k!r}" for k in sorted(set(row) - {"suite", "owner", "expires", "reason"})]
+        if not isinstance(name, str) or name not in known:
+            bad.append(f"{who}: `suite` must name a suite of this checkout, got {name!r}")
+        elif name in out:
+            bad.append(f"{who}: {name} is quarantined twice")
+        if not isinstance(owner, str) or not owner.strip():
+            bad.append(f"{who}: `owner` is missing or empty (a GitHub login or an agent name)")
+        if exp is None:
+            bad.append(f"{who}: `expires` is missing")
+        elif not isinstance(exp, datetime.date) or isinstance(exp, datetime.datetime):
+            bad.append(f"{who}: `expires` must be a date like 2026-12-31, got {exp!r}")
+        elif exp > now + datetime.timedelta(days=QUARANTINE_MAX_DAYS):
+            bad.append(f"{who}: `expires` {exp} is more than {QUARANTINE_MAX_DAYS} days after today ({now}): a quarantine is renewed, never open-ended")
+        if not isinstance(why, str) or not why.strip() or "\n" in why.strip():
+            bad.append(f"{who}: `reason` is missing or not one line (an issue or PR link)")
+        problems += bad
+        if not bad:
+            out[name] = {"owner": owner.strip(), "expires": exp, "reason": why.strip()}
+    return out, problems
+
+
+def quarantined(entry, now=None):
+    """True while an entry holds: its last day (`expires`) counts, the day after it does not (an expired entry is no quarantine: its suite's failure fails the run)"""
+    return entry is not None and entry["expires"] >= (now or today())
+
+
+def first_failure(lines):
+    """the last FAIL lines of a suite's output (what the scenario suites print for a failed check), else its last non-empty lines"""
+    fails = [l for l in lines if l.startswith("FAIL")]
+    return "\n".join((fails or [l for l in lines if l.strip()])[-FIRST_FAILURE_LINES:])[:1500]
+
+
+def md_cell(text):
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
 
 def run(args):
     if no_suites(args):
         return 2
+    quarantine, problems = read_quarantine()
+    if problems:   # nothing runs on a quarantine file nobody can read whole: which suites may fail would be a guess
+        for why in problems:
+            print(f"::error::suitemap run: {why}", flush=True)
+        return 2
+    now = today()
     fail = 0
     done = {}
+    flaky, listed = [], []
     for name in args.suites:
         print(f"== {name}", flush=True)
-        rc, secs = run_suite(name, args.timeout)
-        done[name] = {"ok": rc == 0, "seconds": round(secs, 1)}
+        q = quarantine.get(name)
+        held = quarantined(q, now)
+        if q and held:
+            print(f"== {name}: QUARANTINED (owner {q['owner']}, expires {q['expires']})", flush=True)
+        elif q:
+            print(f"== {name}: its quarantine expired {q['expires']} (owner {q['owner']}): a failure fails the run", flush=True)
+        tail = []
+        rc, secs = run_suite(name, args.timeout, tail=tail)
+        entry = {"ok": rc == 0}
+        first = None
+        if rc not in (0, 124):   # a timeout is not run again: a second one would only double the wait
+            first = first_failure(tail)
+            print(f"== {name}: failed, last lines of the first run (it is run once more):\n{first}", flush=True)
+            tail = []
+            rc, secs2 = run_suite(name, args.timeout, tail=tail)
+            secs += secs2
+            entry["ok"] = rc == 0
+            if rc == 0:
+                entry.update(flaky=True, first_failure=first)
+                flaky.append((name, first))
+                print(f"== {name}: FLAKY (failed once, passed on rerun)", flush=True)
+                print(f"::warning::flaky suite {name}: failed once, passed on rerun", flush=True)
+            else:
+                entry["retried"] = True
+        entry["seconds"] = round(secs, 1)
+        if q:
+            entry.update(quarantined=held, owner=q["owner"], expires=str(q["expires"]))
+            listed.append((name, q, held, rc != 0))
         if rc != 0:
-            print(f"== {name}: FAILED", flush=True)
-            fail = 1
+            if held:
+                entry["failed"] = True
+                print(f"== {name}: FAILED, quarantined (owner {q['owner']}, expires {q['expires']}): it does not fail the run", flush=True)
+            else:
+                print(f"== {name}: FAILED" + (" (again on the rerun)" if entry.get("retried") else ""), flush=True)
+                fail = 1
+        done[name] = entry
+    if flaky:
+        summary(["### Flaky suites", "These failed once and passed on the rerun; the run is green. Each needs an owner: fix it, or quarantine it in tests/quarantine.toml.", "",
+                 "| suite | first failure |", "|---|---|", *(f"| {n} | {md_cell(f)} |" for n, f in flaky)])
+    if listed:
+        summary(["### Quarantined suites", "", "| suite | owner | expires | reason | this run |", "|---|---|---|---|---|",
+                 *(f"| {n} | {md_cell(q['owner'])} | {q['expires']} | {md_cell(q['reason'])} | "
+                   f"{('FAILED' if bad else 'passed') + ('' if held else ' (expired: counts as a normal suite)')} |" for n, q, held, bad in listed)])
     if args.report:   # written after the last suite, so a run that was cut short leaves no report: the check that reads it then fails
         out = {"kind": RUN_REPORT, "commit": git("rev-parse", "HEAD").strip(), "suites": done}
         os.makedirs(os.path.dirname(os.path.abspath(args.report)), exist_ok=True)
@@ -2636,12 +2813,37 @@ def run(args):
     return fail
 
 
+def quarantine_check(args):
+    """the nightly check: exit 1 when tests/quarantine.toml cannot be read whole, or an entry has expired (an `::error::` line each); read-only, so it can run on any checkout"""
+    entries, problems = read_quarantine()
+    now = today()
+    for why in problems:
+        print(f"::error::quarantine: {why}", flush=True)
+    late = {n: e for n, e in entries.items() if not quarantined(e, now)}
+    for n, e in sorted(late.items()):
+        print(f"::error::quarantine entry {n} expired {e['expires']} (owner {e['owner']})", flush=True)
+    for n, e in sorted(entries.items()):
+        if n not in late:
+            print(f"quarantine entry {n}: owner {e['owner']}, expires {e['expires']}", flush=True)
+    if not entries and not problems:
+        print("quarantine: no suite is quarantined", flush=True)
+    return 1 if problems or late else 0
+
+
 # ---------------------------------------------------------------- shards
 SHARDS = 6   # main's measured run: the matrix in tests.yml lists 0 .. SHARDS-1 and passes --of SHARDS (suitemap_scenario.py checks both)
 # A pull request whose selection holds SHARD_MIN suites or more runs it in the same six shards (plainly, nothing measured); a smaller one stays in the one `suites` job. One serial job spends about 0.1 to 0.3 minutes a suite
 # (a 27-suite selection took 7.2 minutes, a 200-suite one 22.6), and the sharded way costs about 4 minutes before the suites (the plan job, a shard's checkout and environment, the verdict job) plus a sixth of the serial time, so the two meet
 # near 5 minutes of serial work: 18 to 44 suites by those rates. 40 is the upper end: below it the serial run is within a minute or two of the sharded one, and it takes one runner, not six.
 SHARD_MIN = 40
+# A selection that is sharded gets only the shards it needs: ceil(selected / SHARD_BUDGET), from 1 to SHARDS. A runner a pull request does not need is a runner another one can have (the Free plan runs 20 jobs at a time; a queued pull
+# request's six shards waited 50 to 90 minutes for runners while its tests took 10 to 14). 20 suites a shard keeps a shard at about 2 to 6 minutes of tests, as the serial rate above says. SHARD_MIN suites get 2 shards, 120 or more all SHARDS.
+SHARD_BUDGET = 20
+
+
+def shard_count(n):
+    """how many of the SHARDS shards a selection of n suites runs in"""
+    return min(SHARDS, max(1, -(-n // SHARD_BUDGET)))
 
 
 def shard_plan(names, n, m=None):
@@ -2683,7 +2885,7 @@ def shard(args):
 
 
 def plan(args):
-    """the whole plan, one `shardI=names` line a shard (names separated by spaces: a suite's name has none), as a job's outputs"""
+    """the whole plan, one `shardI=names` line a shard (names separated by spaces: a suite's name has none), as a job's outputs, and the line `matrix={"shard":[0,…]}` of the shards that hold a list"""
     if args.of < 1:
         print("suitemap: --of must be at least 1", file=sys.stderr)
         return 2
@@ -2694,8 +2896,12 @@ def plan(args):
         if unknown:   # a name that is no suite is never planned away: the plan would drop it and the run would pass without it
             print(f"suitemap: not a suite of this checkout: {', '.join(unknown)}", file=sys.stderr)
             return 2
-    for i, names in enumerate(shard_plan(every if only is None else only, args.of, load_map(args.map) if args.map else None)):
-        print(f"shard{i}={' '.join(names)}")
+    names = every if only is None else only
+    k = args.of if only is None else min(args.of, shard_count(len(names)))   # a selection takes the shards it needs; the others are planned empty and never started
+    lists = shard_plan(names, k, load_map(args.map) if args.map else None) + [[] for _ in range(args.of - k)]
+    for i, one in enumerate(lists):
+        print(f"shard{i}={' '.join(one)}")
+    print("matrix=" + json.dumps({"shard": list(range(k))}, separators=(",", ":")))   # the `measure` job's matrix (fromJSON): the shards that have a list
     if only is not None:
         print(f"large={'true' if len(only) >= SHARD_MIN else 'false'}")
     return 0
@@ -2753,7 +2959,7 @@ def complete(args):
         reports.append(r)
     head = git("rev-parse", "HEAD").strip()
     want = set(suites())
-    seen, twice, failed, other = set(), set(), set(), set()
+    seen, twice, failed, other, flaky, held = set(), set(), set(), set(), set(), set()
     for r in reports:
         if r["commit"] != head:
             other.add(r["commit"][:12])
@@ -2762,7 +2968,12 @@ def complete(args):
                 twice.add(k)
             seen.add(k)
             if not isinstance(e, dict) or e.get("ok") is not True:
-                failed.add(k)
+                if isinstance(e, dict) and e.get("quarantined") is True and e.get("failed") is True:
+                    held.add(k)   # a failure of a suite whose quarantine held when it ran (`run` decided that): named, never silent, not a failed run
+                else:
+                    failed.add(k)
+            elif e.get("flaky") is True:
+                flaky.add(k)
     if not args.reports:
         faults.append("no report was handed on")
     if other:
@@ -2780,8 +2991,12 @@ def complete(args):
     if faults:
         summary(["### Every suite ran", *(f"**{why}**" for why in faults)])
         return 1
-    print(f"suitemap complete: all {len(want)} suites of {head[:12]} ran once, in {len(reports)} report(s), and none failed", file=sys.stderr)
-    summary(["### Every suite ran", f"All {len(want)} suites ran once, in {len(reports)} shard(s); none failed."])
+    note = (f"; flaky (failed once, passed on the rerun): {', '.join(sorted(flaky))}" if flaky else "") + (f"; quarantined and failed, not counted: {', '.join(sorted(held))}" if held else "")
+    print(f"suitemap complete: all {len(want)} suites of {head[:12]} ran, in {len(reports)} report(s), and none failed{note}", file=sys.stderr)
+    for k in sorted(held):
+        print(f"::warning::suitemap complete: quarantined suite {k} failed (not counted)", flush=True)
+    summary(["### Every suite ran", f"All {len(want)} suites ran, in {len(reports)} shard(s); none failed" + (f" ({len(flaky)} flaky, {len(held)} quarantined and failed)." if note else ".")]
+            + ([f"Flaky (passed on the rerun): {', '.join(sorted(flaky))}"] if flaky else []) + ([f"Quarantined and failed (not counted): {', '.join(sorted(held))}"] if held else []))
     return 0
 
 
@@ -3173,7 +3388,7 @@ def plain_comment(line, words):
     return not (set(re.findall(r"[a-z]+", low)) & words) and not any(w in low for w in words if len(w) >= 4)
 
 
-def layout_only(ot, nt, pinned, words):
+def layout_only(ot, nt, pinned, words, keys=None):
     """True when the two texts differ only in whole blank lines and plain whole-line comments (outside a multi-line string) or in the blanks at the end of
     a whole-line comment or a blank line, the lines from a pinned table's header to its first code line are as they were, and no change starts at, or directly
     after, the first line (stackshot/cli.py anchors `\\A(# stackshot\\.example\\.toml)` on it; the test is wider than that line on purpose). Every other line is equal and
@@ -3202,16 +3417,217 @@ def layout_only(ot, nt, pinned, words):
             continue
         if i1 <= 1:      # a hunk that starts at old line 0 or 1: above the first line, or the first line itself
             return False
-        for raw, free, lo, hi in ((oraw, ofree, i1, i2), (nraw, nfree, j1, j2)):
-            if any(n not in free or not plain_comment(raw[n], words) for n in range(lo, hi)):
+        if any(n not in free or not plain_comment(raw[n], words) for raw, free, lo, hi in ((oraw, ofree, i1, i2), (nraw, nfree, j1, j2)) for n in range(lo, hi)):
+            if keys is None or tag != "insert" or not keys.hunk(oraw, oc, nraw, nc, nfree, i1, j1, j2):
                 return False
-    return True
+    return keys is None or keys.done()
+
+
+HEADER_LINE = re.compile(r"\s*\[.*\]\s*$")
+TABLE_HEADER = re.compile(r"\[\s*([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*\]")
+KEY_LINE = re.compile(r"([A-Za-z0-9_-]+) = (\S.*)")
+NOT_PROSE = re.compile(r"[A-Za-z0-9_-]\s*=|[\[\]{}]")      # a word and an =, the shape of a key a pattern replaces; or a bracket
+# how a suite names a table in a pattern or a string it patches the config text by: `\[name\]` (a regex, dots escaped or not: any line), and `[name]\n` or
+# `"[name]"` (a line that calls re.*, .replace, .sub, .subn, .split, .partition, .index or .find: a suite that WRITES a config says `[name]\n` too)
+HEADER_REGEX = re.compile(r"\\\[(?:\\\[)?\s*([A-Za-z0-9_.\\-]+?)\s*\\\]")
+HEADER_TEXT = re.compile(r"""(?:["']|^|\s)\[\[?([A-Za-z0-9_.-]+)\]\]?(?:\\n|["'])""")
+PATCH_CALL = re.compile(r"\bre\.[a-z]+\(|\.(?:replace|sub|subn|split|partition|index|find)\(")
+_TREE = {}
+
+
+def tree_has(rev, word, example=True):
+    """True when `word` is a whole word of a file of the tree at rev (the example config left out unless `example`), and when that cannot be told"""
+    key = (rev, word, example)
+    if key not in _TREE:
+        # the example's fragments hold the same words as the example, so they are left out with it
+        spec = ["--", ".", *([] if example else [":(exclude)stackshot.example.toml", *(f":(exclude){p.rstrip('/')}" for p in DATA_PARTS.values())])]
+        r = subprocess.run(["git", "-C", ROOT, "grep", "-q", "-w", "-F", "-e", word, rev, *spec], capture_output=True, text=True)
+        _TREE[key] = r.returncode != 1
+    return _TREE[key]
+
+
+def patched_by_tests(rev):
+    """the set of table names a file of tests/ at rev writes as a header in a pattern or a string it patches text by (see HEADER_REGEX; the plain
+    `[release] PR #1 merged` of a message, and a config a suite writes, are none), None when the files cannot be searched"""
+    if ("tests", rev) not in _TREE:
+        pats = [a for p in (r"\\\[", r"\[\[?[A-Za-z0-9_.-]+\]\]?(\\n|[\"'])") for a in ("-e", p)]
+        r = subprocess.run(["git", "-C", ROOT, "grep", "-h", "-E", *pats, rev, "--", "tests"], capture_output=True, text=True)
+        names = None
+        if r.returncode <= 1:
+            names = set()
+            for ln in r.stdout.split("\n"):
+                names |= {m.group(1).replace("\\", "") for m in HEADER_REGEX.finditer(ln)}
+                if PATCH_CALL.search(ln):
+                    names |= {m.group(1) for m in HEADER_TEXT.finditer(ln)}
+        _TREE["tests", rev] = names
+    return _TREE["tests", rev]
+
+
+KEY_WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def name_use(n, par):
+    """how a string constant `n` that is a name of a table is used in a parsed file (`par`: child -> parent): "key" (one key of the table is read, or the table's
+    presence tested: cfg[t][k], cfg[t].get(k), get(t, "k"), "k" in cfg[t], `if cfg.get(t):`, however `or {}` wraps it), "none" (no read: a key of a dict literal, a
+    comparison with the word, a docstring, `CFG[t] = {...}`, `CFG.pop(t)` as a statement) or "whole" (anything else: the table, all of it, goes somewhere: `**cfg[t]`,
+    `.items()`, `dict(cfg[t])`, `t = cfg[t]`, a return, an `==` with a dict, a loop, or the word kept as a plain constant (a tuple of names, a variable) that is
+    no key access)"""
+    p = par.get(n)
+    if isinstance(p, (ast.Expr, ast.Compare)) or (isinstance(p, ast.Dict) and n in p.keys):
+        return "none"
+    if isinstance(p, ast.Subscript) and p.slice is n:
+        if isinstance(p.ctx, (ast.Store, ast.Del)):
+            return "none"
+        e = p
+    elif isinstance(p, ast.Call) and p.args and p.args[0] is n:
+        k = p.args[1] if len(p.args) > 1 else None
+        if isinstance(k, ast.Constant) and isinstance(k.value, str) and KEY_WORD.fullmatch(k.value):
+            return "key"
+        if isinstance(par.get(p), ast.Expr) and isinstance(p.func, ast.Attribute) and p.func.attr in ("pop", "setdefault"):
+            return "none"
+        e = p
+    else:
+        return "whole"
+    q = par.get(e)
+    while isinstance(q, ast.BoolOp) or (isinstance(q, ast.IfExp) and e is not q.test):      # `cfg.get(t) or {}`: the value goes on
+        e, q = q, par.get(q)
+    if isinstance(q, ast.Subscript) and q.value is e:
+        return "key"
+    if isinstance(q, ast.Attribute) and q.value is e:
+        return "key" if q.attr in ("get", "pop", "setdefault") and isinstance(par.get(q), ast.Call) and par[q].func is q else "whole"
+    if isinstance(q, ast.Compare):
+        ops = [q.left, *q.comparators]
+        for i, op in enumerate(q.ops):
+            if (ops[i] is e and not isinstance(op, (ast.Is, ast.IsNot))) or (ops[i + 1] is e and not isinstance(op, (ast.In, ast.NotIn, ast.Is, ast.IsNot))):
+                return "whole"
+        return "key"
+    if (isinstance(q, (ast.If, ast.While, ast.IfExp, ast.Assert)) and q.test is e) or (isinstance(q, ast.UnaryOp) and isinstance(q.op, ast.Not)):
+        return "key"
+    return "whole"
+
+
+def read_whole(rev, table):
+    """True when the tree at rev may read `table` (a dotted path) AS A WHOLE, so a key added to it reaches code that names no key: a .py file (the tests, tools and the
+    package alike; not the suitemap suite and tool, which are direct readers) that holds a string constant equal to the name of the table or of a table above it, used
+    in a way that is not a key access (see name_use). Found by name, so a table read through a name built at run time is not seen (the code of the tree spells
+    its tables). Also True when that cannot be told (a file that does not parse, a failed search)."""
+    key = ("whole", rev, table)
+    if key not in _TREE:
+        names, hit = set(table.split(".")), False
+        for name in sorted(names):
+            r = subprocess.run(["git", "-C", ROOT, "grep", "-l", "-E", "-e", "[\"']" + re.escape(name) + "[\"']", rev, "--", "*.py", ":(exclude)tests/suitemap.py", ":(exclude)tests/suitemap_scenario.py"],
+                               capture_output=True, text=True)
+            if r.returncode > 1:
+                hit = True
+                break
+            for line in r.stdout.split("\n"):
+                if not line:
+                    continue
+                src = show(rev, line[len(rev) + 1:])
+                try:
+                    tree = ast.parse(src)
+                except (SyntaxError, ValueError, TypeError):      # TypeError: the file could not be read (None)
+                    hit = True
+                    break
+                par = {c: p for p in ast.walk(tree) for c in ast.iter_child_nodes(p)}
+                if any(isinstance(n, ast.Constant) and n.value in names and name_use(n, par) == "whole" for n in ast.walk(tree)):
+                    hit = True
+                    break
+            if hit:
+                break
+        _TREE[key] = hit
+    return _TREE[key]
+
+
+def key_plan(a, b, oi, ni, nt, names):
+    """the added keys a change adds ({dotted path}) when it only ADDS keys of the kind a fixture suite cannot meet, else None. A key is such when: every
+    old item is still there, as it was; the key is a scalar or an array (no table, no inline table, no array of tables) and sits in a table that exists
+    in the old text and is not patched (not a name of the constants of tests/_instance.py, nor a parent or child of one; not a table a file of tests/ at
+    b names in a pattern or a string, nor a parent or child of one); the name of the key is no key or table of the example (old), none of the constants,
+    and no word of any file of the tree at a (so no code, test, script or document could read, patch or grep it); and every key the table already
+    holds is a word of a file of the tree at a outside the example (a table of data, such as `[runners.ssh_hosts]`, is not a table of settings, and a
+    key added to it is read by code that names none of its keys), and no file of the tree reads the table as a whole (read_whole)"""
+    if oi - ni:
+        return None
+    added = ni - oi
+    flagged = patched_by_tests(b)
+    try:
+        data = tomllib.loads(nt)
+    except (tomllib.TOMLDecodeError, ValueError, TypeError):
+        return None
+    if not added or flagged is None:
+        return None
+    patched = set(names[0]) | set(names[1]) | flagged
+    seen = {s for p, _ in oi for s in p.split(".")} | {s for p in patched for s in p.split(".")}
+    plan = set()
+    for path, val in added:
+        table, _, key = path.rpartition(".")
+        if not table or val == "{}" or (table, "{}") not in oi or not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+            return None
+        if any(table == x or x.startswith(table + ".") or table.startswith(x + ".") for x in patched if x):
+            return None
+        node = data
+        for part in table.split("."):
+            node = node.get(part) if isinstance(node, dict) else None
+        v = node.get(key) if isinstance(node, dict) else None
+        if v is None or isinstance(v, dict) or (isinstance(v, list) and any(isinstance(x, dict) for x in v)):
+            return None
+        if key in seen or tree_has(a, key):
+            return None
+        sibs = [p.rpartition(".")[2] for p, sv in oi if p.rpartition(".")[0] == table and sv != "{}"]
+        if not sibs or not all(tree_has(a, s, example=False) for s in sibs) or read_whole(a, table):
+            return None
+        plan.add(path)
+    return plan
+
+
+class KeyAdds:
+    """the hunks of keys that layout_only() takes besides blank lines and plain comments (see key_plan): each is an insertion of whole lines, right
+    after a line of the old text that is no table header, into the table that is open there, made of `key = value` lines of one line each (no
+    indent, none dotted or quoted) for the keys of the plan, blank lines, and comment lines: plain ones, or ones of prose (NOT_PROSE: no `=` after a word, no bracket or brace) that hold no
+    name the constants of tests/_instance.py patch, and a trailing comment of the same kind on a key line. Every key of the plan is added by a hunk."""
+
+    def __init__(self, plan, words, patched):
+        self.plan, self.words, self.seen = plan, words, set()
+        names = {s for p in patched for s in p.split(".") if s}
+        self.names = re.compile(r"(?<![A-Za-z0-9_])(?:" + "|".join(map(re.escape, sorted(names, key=len, reverse=True))) + r")(?![A-Za-z0-9_])", re.I) if names else None
+
+    def prose(self, text):
+        return not NOT_PROSE.search(text) and not (self.names and self.names.search(text))
+
+    def hunk(self, oraw, oc, nraw, nc, nfree, i1, j1, j2):
+        if i1 < 2 or HEADER_LINE.match(next((c for n, c in oc if n == i1 - 1), "")):
+            return False       # a key right under a header: a pattern may take the header and the next line as one text
+        code = dict(nc)
+        table = None
+        for n, c in nc:
+            if n >= j1:
+                break
+            table = TABLE_HEADER.fullmatch(c.strip()) if HEADER_LINE.match(c) else table
+        if table is None:
+            return False
+        for n in range(j1, j2):
+            line = nraw[n]
+            if n in nfree:
+                if line.strip() and not plain_comment(line, self.words) and not self.prose(line.strip().lstrip("#")):
+                    return False
+                continue
+            m = KEY_LINE.fullmatch(code[n])
+            tail = line[len(code[n]):].strip()
+            path = f"{table.group(1)}.{m.group(1)}" if m else None
+            if path not in self.plan or path in self.seen or (tail and not (tail.startswith("#") and self.prose(tail.lstrip("#")))):
+                return False
+            self.seen.add(path)
+        return True
+
+    def done(self):
+        return self.seen == self.plan
 
 
 def data_change(a, b, old, new):
-    """how the data file changed between a and b: 'same' (blank lines and plain comments only: see layout_only), 'changed' (anything else,
-    the file added, deleted or renamed included), or None (a text that does not parse: the caller selects everything). Only 'same' is
-    cheap; anything that does not classify is 'changed'."""
+    """how the data file changed between a and b: 'same' (blank lines and plain comments only: see layout_only), 'added' (rule A3: that, and keys
+    added to a table no fixture suite patches: see key_plan), 'changed' (anything else, the file added, deleted or renamed included), or None (a
+    text that does not parse: the caller selects everything). Only 'same' and 'added' are cheap; anything that does not classify is 'changed'."""
     if not (old and new):
         return "changed"
     ot, nt = show(a, old), show(b, new)
@@ -3223,7 +3639,14 @@ def data_change(a, b, old, new):
     names = instance_names(b)
     if names is None:
         return "changed"
-    return "same" if layout_only(ot, nt, names[1], name_words(names[0], oi | ni)) else "changed"
+    words = name_words(names[0], oi | ni)
+    if layout_only(ot, nt, names[1], words):
+        return "same"
+    if example_rule() == "A3":
+        plan = key_plan(a, b, oi, ni, nt, names)
+        if plan and layout_only(ot, nt, names[1], words, KeyAdds(plan, words, set(names[0]) | set(names[1]))):
+            return "added"
+    return "changed"
 
 
 def selection(m, a, b, pathspec=(), skip_b=False):
@@ -3250,6 +3673,23 @@ def selection(m, a, b, pathspec=(), skip_b=False):
             return "all", why + [(f, "the harness or the gate itself")]
         if any(p in DATA.values() for p in (old, new)):
             return "all", why + [(f, "the link the fixture suites read the example config through: every suite")]
+        frag = next((d for d, p in DATA_PARTS.items() if any(q.startswith(p) for q in (old, new) if q)), None)
+        if frag:
+            # a fragment of a data file written in parts: the generated file is in the same change (CI's single-writer job fails a PR without it), and its own diff, read by what
+            # it holds, picks the readers; the fragment adds the suites that opened it (the one that checks the file is what its fragments make). A fragment changed and the
+            # file not (not regenerated, or the file reverted): what changed is not known, so the file counts as changed in a way that reaches the fixture readers too.
+            if not m.get("strace"):
+                return "all", why + [(f, "a fragment of the example config, and the map has no file measurement (no strace)")]
+            probe = [p for p in (old, new) if p]
+            alone = frag not in {p for r in ns.strip().split("\n") for p in r.split("\t")[1:]}
+            if alone:
+                probe += [frag, DATA[frag]]
+            hit = {s for s, e in S.items() if any(p in e.get("files", ()) for p in probe)
+                   or (st[0] in "ADR" and any(os.path.dirname(p) in e.get("dirs", ()) for p in (old, new) if p))}
+            why.append((f, ("a fragment of the example config and the file not changed with it: the file's readers and the fixture readers; " if alone else
+                            "a fragment of the example config: the file's own change in this diff picks its readers; ") + f"opened by {len(hit)} suite(s)"))
+            sel |= hit & now
+            continue
         ms = SUITE_RE.match(f)
         if ms:
             if ms.group(1) in now:
@@ -3341,7 +3781,8 @@ def selection(m, a, b, pathspec=(), skip_b=False):
                     return "all", why + [(f, "does not parse, in the old text or the new: every suite")]
                 if kind == "changed" or example_rule() == "A1":
                     probe.append(DATA[dp])
-                note = ("blank lines and plain comments only: its direct readers" + (" and the fixture readers (rule A1)" if example_rule() == "A1" else "") if kind == "same" else
+                note = ((("blank lines and plain comments only" if kind == "same" else "keys added to a table no fixture suite patches (rule A3)") + ": its direct readers"
+                         + (" and the fixture readers (rule A1)" if example_rule() == "A1" else "")) if kind in ("same", "added") else
                         "a code line, a setting, a name or a comment that names one changed: its direct readers and the fixture readers") + "; "
             for s, e in S.items():
                 if any(p in e.get("files", ()) for p in probe):
@@ -3700,12 +4141,13 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
     p = sub.add_parser("measure"); p.add_argument("--map", required=True); p.add_argument("--prev"); p.add_argument("-T", "--timeout", type=int, default=900); p.add_argument("suites", nargs="*")
-    p = sub.add_parser("run", description="run the named suites plainly; exit 1 when one fails. With no suite named it runs nothing and exits 2 with one line on stderr (pass names, or use `select` to list them): an empty list is never a green run. --report FILE writes which suites ran and whether each passed (`complete` reads it).")
+    p = sub.add_parser("run", description="run the named suites plainly; a failed suite is run once more (not a timeout), and a suite that passes the second run is reported flaky and passes; exit 1 when one still fails and is not quarantined (tests/quarantine.toml). With no suite named it runs nothing and exits 2 with one line on stderr (pass names, or use `select` to list them): an empty list is never a green run. --report FILE writes which suites ran and whether each passed (`complete` reads it).")
     p.add_argument("-T", "--timeout", type=int, default=600); p.add_argument("--report"); p.add_argument("suites", nargs="*")
     p = sub.add_parser("plan"); p.add_argument("--of", type=int, required=True); p.add_argument("--map"); p.add_argument("--only", nargs="*")
     p = sub.add_parser("shard"); p.add_argument("--of", type=int, required=True); p.add_argument("--index", type=int, required=True); p.add_argument("--map")
     p = sub.add_parser("merge"); p.add_argument("--map", required=True); p.add_argument("shards", nargs="+")
     p = sub.add_parser("complete"); p.add_argument("reports", nargs="*")
+    sub.add_parser("quarantine-check", description="exit 1 when tests/quarantine.toml is malformed or an entry has expired; read-only (the nightly workflow runs it)")
     p = sub.add_parser("select", description="print `all`, or the suites the change reaches. With --base (or a merge base of origin/main and --to that is not --to) only the files the change itself changes are counted, each from the map's commit; with none, everything since the map's commit.")
     p.add_argument("--map", help="the map (default: .suitemap-ci/map.json, the one `fetch` wrote)"); p.add_argument("--to", default="HEAD", help="the head of the change (default HEAD)")
     p.add_argument("--base", metavar="REV", help="the commit the change starts from, fetched from origin when this checkout lacks it (default: the merge base of origin/main and --to)")
@@ -3729,7 +4171,7 @@ def main():
     if args.cmd == "list":
         print("\n".join(suites()))
         return 0
-    return {"measure": measure, "run": run, "plan": plan, "shard": shard, "merge": merge, "complete": complete, "select": select, "fetch": fetch, "audit": audit, "lock": lock, "warm": warm}[args.cmd](args)
+    return {"measure": measure, "run": run, "plan": plan, "shard": shard, "merge": merge, "complete": complete, "quarantine-check": quarantine_check, "select": select, "fetch": fetch, "audit": audit, "lock": lock, "warm": warm}[args.cmd](args)
 
 
 if __name__ == "__main__":

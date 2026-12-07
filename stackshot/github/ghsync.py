@@ -137,6 +137,12 @@ def repo_id() -> int:
     return int(t) if t.isdigit() and int(t) > 0 else 0
 
 
+def graphql_url(api: str) -> str:
+    """The GraphQL endpoint of the REST base `api`: public GitHub's `<api>/graphql`; GitHub Enterprise Server's REST base ends `/api/v3` and its GraphQL is at `/api/graphql`."""
+    api = api.rstrip("/")
+    return api[: -len("/v3")] + "/graphql" if api.endswith("/api/v3") else api + "/graphql"
+
+
 def api_url() -> str:
     return str(_cfg.get("github", "api_url") or API_DEFAULT).rstrip("/")
 
@@ -408,19 +414,19 @@ class NamedRx:
         return self._rx().pattern
 
 
-_BOARD_ID = NamedRx(r"^(?:<B>)?#([1-9]\d*)$")
+_BOARD_ID = NamedRx(r"^(?:<B>)?#([a-z]?)([1-9]\d*)$")
 
 
 _NUM = re.compile(r"[1-9]\d*")
 
 
 def norm(text: str) -> str:
-    """#7, board#N and <this board's name>#N → g7; board-tmp-<machine>#3 and board-tmp-<machine>-3 → l3, for this
+    """#7, board#N and <this board's name>#N → g7 (and #g7, board#g7, <name>#g7 with the issues letter: the older form); board-tmp-<machine>#3 and board-tmp-<machine>-3 → l3, for this
     server's own [instance] machine only (another machine's prefix is not a form); anything else → ''."""
     t = str(text or "").strip().lower()
     m = _BOARD_ID.match(t)
-    if m:
-        return f"{letter()}{m.group(1)}"
+    if m and m.group(1) in ("", letter()):          # <name>#s7 is <name>#7 where s is this board's issues letter: the form written before the letter was left off
+        return f"{letter()}{m.group(2)}"
     p = local_prefix()
     if len(t) > len(p) + 1 and t.startswith(p) and t[len(p)] in "#-" and _NUM.fullmatch(t[len(p) + 1:]):
         return f"{local_letter()}{t[len(p) + 1:]}"
@@ -744,14 +750,14 @@ class GitHub:
         ([github] issues_repo_id: it survives a transfer, and a write is not redirected), else /repos/<owner>/<name><rest>."""
         return (f"/repositories/{self.repo_id}" if self.repo_id else f"/repos/{self.repo}") + rest
 
-    def request(self, method: str, path: str, body: Any = None, params: dict[str, Any] | None = None, etag: bool = False, max_wait: float | None = None, caller: str = "") -> Any:
+    def request(self, method: str, path: str, body: Any = None, params: dict[str, Any] | None = None, etag: bool = False, max_wait: float | None = None, caller: str = "", read: bool = False) -> Any:
         """One call. `max_wait` (a write): the most seconds the write may wait for its place under the pace and the hour's budget; over it GitHubBudget is
         raised and nothing is sent. `etag` (a GET read again and again): the last answer's
         ETag goes out as If-None-Match and a 304, which GitHub does not count against the 5,000 an hour, gives the last
         answer back; the answers are kept in this client, for the process. `caller` (ghbudget.CALLERS): who asked, kept with the call in the host's
-        ledger; none given, the thread's tag (`with ghbudget.tag(...)`), else the client's own, else "other"."""
+        ledger; none given, the thread's tag (`with ghbudget.tag(...)`), else the client's own, else "other". `read` (a POST that only reads, a GraphQL query): the call is counted and paced as a read, not as a write."""
         who = caller or _gb.current() or self.caller
-        url = self.api + path + (("?" + urllib.parse.urlencode(params)) if params else "")
+        url = (graphql_url(self.api) if path == "/graphql" else self.api + path) + (("?" + urllib.parse.urlencode(params)) if params else "")
         data = json.dumps(body).encode("utf-8") if body is not None else None
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "stackshot-ghsync"}
         t = self.tok()
@@ -759,7 +765,7 @@ class GitHub:
             headers["Authorization"] = f"Bearer {t}"
         if data is not None:
             headers["Content-Type"] = "application/json"
-        is_write = method in ("POST", "PATCH", "PUT", "DELETE")
+        is_write = method in ("POST", "PATCH", "PUT", "DELETE") and not read
         if is_write:
             _ro.guard("GitHub write")
         counts_read = self.shared and not is_write and path != "/rate_limit"      # GET /rate_limit costs GitHub nothing: never counted

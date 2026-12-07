@@ -37,6 +37,7 @@ ALLOWED = {      # path -> why a string there may hold "/items/"
     "stackshot/web/routes/answers.py": "reads an address (the back path matcher) and registers the write routes",
     "stackshot/web/routes/answer_frame.py": "registers its route and reads the route's name",
     "stackshot/web/routes/brief.py": "registers its route",
+    "stackshot/web/auth/render_cookie.py": "reads an address (the page-view matcher of the read-only cookie)",
     "stackshot/web/routes/memo_files.py": "registers its routes",
     "stackshot/web/routes/client_api.py": "registers the client routes",
     "stackshot/web/app.py": "the write-route guard's path prefixes",
@@ -44,6 +45,7 @@ ALLOWED = {      # path -> why a string there may hold "/items/"
     "stackshot/fleet/client.py": "a request path to the board's own API",
     "stackshot/web/ui/brief_assets.py": "a page script: its root is replaced by the prefix when the page is drawn",
     "stackshot/web/ui/render.py": "a page script: its root is replaced by the prefix when the page is drawn",
+    "stackshot/web/ui/render_js.py": "a page script: its root is replaced by the prefix when the page is drawn",
 }
 def strings(path):
     t = ast.parse(path.read_text(encoding="utf-8"))

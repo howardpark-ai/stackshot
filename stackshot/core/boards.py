@@ -1,0 +1,278 @@
+"""boards.py: the boards kept on this machine's disk, so a reader of the board store can look at every board and not only the one its config names.
+
+The main board is the config the process already runs with (`MAIN`, its [paths] store and state). Every other board is a folder of
+`[board_create] boards_dir` (`~/.config/stackshot/boards` by default, the folder `stackshot board-create` makes boards in) that holds a `stackshot.toml`:
+its name is the folder's name, its store and state are that file's [paths] store and state. A folder that holds no `stackshot.toml` is no board.
+
+`listing()` returns the boards and, beside them, one `(name, why)` for each folder that is a board by its file but cannot be read (an unreadable or broken toml, no
+[paths] store, a store that is no readable folder): a reader logs the second list and goes on with the first, so one broken board never stops the others.
+
+A box that only pulls a board's notices (the agents box) holds, for that board, a folder with `puller/stackshot.toml` and no `stackshot.toml`: no store or state to read, but the board's server can be asked. `listing(client_only=True)` also returns such a
+folder, as a Board whose `store` and `state` are None; only the release lookup (fleet/client.py released) asks for it, since every other reader of `listing()` needs a store.
+
+`client_config` is the file a call made AS A CLIENT of that board reads its address and token from: the board's `puller/stackshot.toml` when it has one (a box that only
+pulls the board's notices, its [client] url and secrets), else its own `stackshot.toml`. The main board's is "" (the process's own config).
+Stdlib and core/config.py only."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+from stackshot.core import config as _cfg
+
+MAIN = "main"
+DEFAULT_BOARDS_DIR = "~/.config/stackshot/boards"      # core/board_create.py DEFAULT_BOARDS_DIR (not imported: that module is the command's)
+
+
+@dataclass(frozen=True)
+class Board:
+    name: str
+    config: str            # the toml the board runs with; "" for the main board (the config of this process)
+    store: Path | None     # [paths] store: items, anchors.json, projects.json (None for a client-only board, see the module text)
+    state: Path | None     # [paths] state: the board's anchor-hub folder, inbox, routing log (None for a client-only board)
+    client_config: str     # see the module text
+    kind: str = "shared"   # [board] kind of its config: "personal" (one owner) or "shared"; a missing or bad value is "shared" (config.kind_of)
+
+    @property
+    def main(self) -> bool:
+        return self.name == MAIN
+
+
+def boards_dir_of(doc: dict) -> Path:
+    """The boards folder a parsed config names ([board_create] boards_dir, else the default)."""
+    bc = doc.get("board_create") if isinstance(doc.get("board_create"), dict) else {}
+    return Path(os.path.expanduser(str(bc.get("boards_dir") or DEFAULT_BOARDS_DIR)))
+
+
+def boards_dir() -> Path:
+    return Path(os.path.expanduser(str(_cfg.get("board_create", "boards_dir") or DEFAULT_BOARDS_DIR)))
+
+
+def main_board() -> Board:
+    return Board(MAIN, "", _cfg.path("paths", "store"), _cfg.path("paths", "state"), "", _cfg.board_kind())
+
+
+def _path(doc: dict, key: str) -> Path | None:
+    v = (doc.get("paths") or {}).get(key) if isinstance(doc.get("paths"), dict) else None
+    return Path(os.path.expanduser(str(v))) if v else None
+
+
+def _read(folder: Path) -> Board:
+    """The board a folder holds. Raises ValueError (or OSError) saying why it cannot be read."""
+    conf = folder / "stackshot.toml"
+    try:
+        doc = tomllib.loads(conf.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise ValueError(f"stackshot.toml does not parse ({e})") from None
+    store, state = _path(doc, "store"), _path(doc, "state")
+    if store is None:
+        raise ValueError("no [paths] store in its stackshot.toml")
+    if state is None:
+        raise ValueError("no [paths] state in its stackshot.toml")
+    if not store.is_dir() or not os.access(store, os.R_OK | os.X_OK):
+        raise ValueError(f"its store {store} is no readable folder")
+    pull = folder / "puller" / "stackshot.toml"
+    return Board(folder.name, str(conf), store, state, str(pull if pull.is_file() else conf),
+                 _cfg.board_kind(doc))      # the same rule as the main board's: a personal board with more than one member is shared
+
+
+def _client_only(folder: Path) -> Board | None:
+    """The board of a folder that has `puller/stackshot.toml` and no `stackshot.toml`, else None."""
+    pull = folder / "puller" / "stackshot.toml"
+    if (folder / "stackshot.toml").is_file() or not pull.is_file():
+        return None
+    return Board(folder.name, "", None, None, str(pull))
+
+
+def readable_in(folder: Path, client_only: bool = False) -> tuple[list[Board], list[tuple[str, str]]]:
+    """(the boards of `folder` that can be read, by name; (name, why) of each that cannot). The main board is not among them.
+    With `client_only`, a folder that holds only `puller/stackshot.toml` is listed too, as a board with no store or state (see the module text)."""
+    out, skipped = [], []
+    try:
+        folders = sorted(d for d in folder.iterdir() if d.is_dir() and ((d / "stackshot.toml").is_file() or (client_only and _client_only(d))))
+    except OSError:
+        return out, skipped          # no boards folder
+    for d in folders:
+        if d.name == MAIN:
+            continue
+        try:
+            out.append(_client_only(d) or _read(d))
+        except (OSError, ValueError) as e:
+            skipped.append((d.name, str(e)[:160]))
+    return out, skipped
+
+
+def listing(client_only: bool = False) -> tuple[list[Board], list[tuple[str, str]]]:
+    """(the main board and every other board of boards_dir, in that order and the others by name; (name, why) of each board folder that cannot be read). A board whose store is the main board's is the main board and is not listed twice.
+    With `client_only`, a folder that holds only `puller/stackshot.toml` is listed too, as a board with no store or state (see the module text)."""
+    main = main_board()
+    found, skipped = readable_in(boards_dir(), client_only)
+    return [main] + [b for b in found if b.store is None or os.path.realpath(b.store) != os.path.realpath(main.store)], skipped
+
+
+RECORD_FILE = "project-record.json"     # projects/project_registry.py record_path(): not imported, that module is above this one
+RECORD_SECTION = "projects"             # ...and its SECTION: {project key: entry}, an entry's "agents" a {agent name: record}
+
+
+def project_label(key: object, entry: dict) -> str:
+    """What a reader calls a project: its `page` (a path such as `projects/alpha`, a trailing `.md` stripped; none when it is a link or holds a space), else its `name`, else the section key (a permanent id)."""
+    page = entry.get("page")
+    if isinstance(page, str):
+        page = page.strip()
+        if page and "://" not in page and not any(c.isspace() for c in page):
+            return page.removesuffix(".md") or str(key)
+    name = entry.get("name")
+    return name.strip() if isinstance(name, str) and name.strip() else str(key)
+
+
+def agent_boards(boards: list[Board], unreadable: list[tuple[str, str]] | None = None) -> dict[str, list[tuple[str, str]]]:
+    """{agent name: [(board name, project label), ...]} (the label is `project_label`) for each agent on the `agents` map of a project of the record of any of `boards`, in the order of `boards`.
+    An agent belongs to exactly one board, so a name with more than one distinct board is the case a reader reports. A board with no store or no record file holds no agents; a record that cannot be
+    read (not JSON, not an object, a read error) is left out and added to `unreadable` as (board name, why) when that list is given. A project with no `agents` key is fine, and a project whose `status` is `archived` (any case) is skipped."""
+    out: dict[str, list[tuple[str, str]]] = {}
+    for b in boards:
+        if b.store is None:
+            continue
+        try:
+            doc = json.loads((b.store / RECORD_FILE).read_text(encoding="utf-8"))
+            sec = doc.get(RECORD_SECTION, {})
+            if not isinstance(sec, dict):
+                raise ValueError(f"{RECORD_SECTION} is not an object")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, AttributeError) as e:
+            if unreadable is not None:
+                unreadable.append((b.name, (getattr(e, "strerror", None) or str(e) or type(e).__name__)[:120]))
+            continue
+        for key, entry in sec.items():
+            if isinstance(entry, dict) and str(entry.get("status", "")).strip().lower() == "archived":
+                continue
+            agents = entry.get("agents") if isinstance(entry, dict) else None
+            for name in agents if isinstance(agents, dict) else []:
+                if isinstance(name, str) and name:
+                    out.setdefault(name, []).append((b.name, project_label(key, entry)))
+    return out
+
+
+ROLES_FILE = "roles-own.json"   # projects/project_registry.py ROLES_OWN: not imported, that module is above this one. Each board's own entries, never the merged roles.json (a merged file read back would keep a dropped name alive across boards)
+ROLES_MAX_AGE = 3600            # seconds: a board's file not rewritten for longer is a retired board's, and adds nothing (its server rewrites it at least every ROLES_EVERY)
+
+
+def main_state_board() -> Board | None:
+    """The board `[board_create] main_state` names (the state folder of a board this one has no folder for, read by path for its `roles-own.json` only), named by that folder's parent, or None when the key
+    is unset, the folder is this process's own state folder, or it does not exist."""
+    raw = _cfg.get("board_create", "main_state")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    folder = Path(os.path.expanduser(raw.strip()))
+    own = main_board().state
+    if not folder.is_dir() or (own is not None and os.path.realpath(folder) == os.path.realpath(own)):
+        return None
+    return Board(Path(os.path.realpath(folder)).parent.name or "state", "", None, folder, "")
+
+
+def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, str]]:
+    """({session name: roles entry}, {session name: permanent id}) read from the `roles-own.json` of each other board of `listing()`, then the one `[board_create] main_state` names (the files their servers keep in their own state folders), the earlier board
+    of the listing first where two hold a name. Only the `sessions` and `ids` maps are read, never an item or a record. A board with no state folder, no file, one last modified over `ROLES_MAX_AGE` before `now`, or one that is not JSON with an object
+    `sessions` adds nothing, and an entry that is not an object with a string `role` is left out: this never raises, and one broken board never stops the others."""
+    sessions: dict[str, dict] = {}
+    ids: dict[str, str] = {}
+    try:
+        boards = listing()[0]
+    except OSError:
+        return sessions, ids
+    now = time.time() if now is None else now
+    extra = main_state_board()
+    for b in [x for x in boards if not x.main] + ([extra] if extra else []):     # the extra board last: an earlier board wins a name, and this board's own entry wins over all
+        if b.state is None:
+            continue
+        try:
+            f = b.state / ROLES_FILE
+            if now - f.stat().st_mtime > ROLES_MAX_AGE:
+                continue
+            doc = json.loads(f.read_text(encoding="utf-8"))
+            got, gid = doc["sessions"], doc.get("ids") or {}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if not isinstance(got, dict):
+            continue
+        for name, entry in got.items():
+            if name in sessions or not isinstance(name, str) or not isinstance(entry, dict) or not isinstance(entry.get("role"), str):
+                continue
+            sessions[name] = entry
+            if isinstance(gid, dict) and isinstance(gid.get(name), str):
+                ids[name] = gid[name]
+    return sessions, ids
+
+
+PROJECTS_FILE = "projects-own.json"   # projects/projects.py sync(): this board's own published entries, none merged in (the same reason as ROLES_FILE)
+
+
+def other_projects(now: float | None = None) -> list[dict]:
+    """The project entries ({id, key, ...} as `projects.json` holds them) read from the `projects-own.json` of each other board of `listing()`, then the one `[board_create] main_state` names,
+    in that order (the caller lets an earlier entry win a key). Only the `projects` map is read. A board with no state folder, no file, one last modified over `ROLES_MAX_AGE` seconds ago
+    (a retired board's), one that is not JSON or holds no `projects` object adds nothing (a line to stderr names the malformed ones), and an entry with no string `id` and `key` is left out:
+    this never raises, and one broken board never stops the others."""
+    out: list[dict] = []
+    try:
+        boards = listing()[0]
+    except OSError:
+        return out
+    now = time.time() if now is None else now
+    extra = main_state_board()
+    for b in [x for x in boards if not x.main] + ([extra] if extra else []):
+        if b.state is None:
+            continue
+        f = b.state / PROJECTS_FILE
+        try:
+            if now - f.stat().st_mtime > ROLES_MAX_AGE:
+                continue
+        except OSError:
+            continue
+        try:
+            got = json.loads(f.read_text(encoding="utf-8"))["projects"]
+            if not isinstance(got, dict):
+                raise TypeError("projects is not an object")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            print(f"projects-own.json of board {b.name}: skipped ({e!r})", file=sys.stderr, flush=True)
+            continue
+        out.extend(e for e in got.values() if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("key"), str))
+    return out
+
+
+def other_board_of(name: str) -> tuple[str, str] | None:
+    """(board name, project label) of the project of another board that lists the agent `name` (matched without case), or None. One board per agent: a verb that lists an agent calls this and refuses on a hit.
+    The main board (this process's) is not looked at. An archived project and an agent retired from its map are not listed (see `agent_boards`), and a name that board's roles-own.json keeps only as the old name of
+    a renamed session (`renamed_to`) is none either. Never raises: a board that cannot be read lists nobody."""
+    try:
+        others = [b for b in listing()[0] if not b.main]
+    except OSError:
+        return None
+    want = name.casefold()
+    for b in others:
+        for agent, where in agent_boards([b]).items():
+            if agent.casefold() != want:
+                continue
+            try:
+                ent = json.loads((b.state / ROLES_FILE).read_text(encoding="utf-8"))["sessions"].get(agent) if b.state else None
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                ent = None
+            if isinstance(ent, dict) and ent.get("renamed_to"):
+                continue
+            return b.name, where[0][1]
+    return None
+
+
+def one_board_refusal(name: str) -> str:
+    """The refusal text for listing `name` when another board already has it, or "" when it is free."""
+    hit = other_board_of(name)
+    if hit is None:
+        return ""
+    board, label = hit
+    return (f"{name} is already listed on {label} of the board {board}, and an agent belongs to exactly one board: retire it there first "
+            f"(`agent-retire` on that board), or pick another name")

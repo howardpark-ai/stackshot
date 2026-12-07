@@ -16,6 +16,8 @@ key; every API entry point accepts the id or the key.
   <state>/projects.json         the published file (sync): {"schema": 1, "generated": <ISO Z>, "projects": {<id>: {id, key, keeper,
                                 agents: {<name>: {front, role, mandate_line}}}}, "by_key": {<key>: <id>}}; rewritten when it changed and
                                 at least every EVERY seconds, so a reader treats a file older than 10 minutes as stale.
+  <state>/projects-own.json     written beside it with the same stamp: this board's own entries only (build_own), none of the other boards' merged in; the other boards read it
+                                for their published file (merge_others) and treat it as stale the same way.
                                 An agent in the pending table (registered before the project had an entry in the record; the migration folds it into the
                                 entry and clears it, and `post project-agent` now writes the entry) whose page line is still owed is listed with `front` as
                                 it was asked for AND `page_owed: true`: a reader MUST check `page_owed` before it treats the agent as the
@@ -52,12 +54,14 @@ from stackshot.core import filecache as _fc      # what is worked out from files
 from stackshot.projects import project_registry as _pr      # the project entries of the record: the registry reads them first, the page lines are the fallback
 from stackshot.projects import keeper as _kp      # the keeper as a mark on one agent (readers only: nothing here writes a mark)
 from stackshot.model import item_project as _iproj      # an item's project by its permanent id: the page key read through the id
+from stackshot.core import boards as _boards      # the other boards' projects-own.json
 from stackshot.core import readonly as _ro      # a warm standby copy writes nothing
 from stackshot.core import store as _cstore      # is_test: a test item is no recent item of a project
 
 ID_RE = re.compile(r"^prj_[0-9a-f]{8}$")
 EVERY = 3 * 60                         # rewrite the published file at least this often (the promise to readers is every 5 minutes; the minute pace plus a slow round of 20 s must still fit)
 SCHEMA = 1
+OWN_FILE = "projects-own.json"         # beside the published file: this board's own entries, none merged in (core/boards.py PROJECTS_FILE), which the other boards read
 _LOCK = threading.Lock()               # the published file's writers inside one process
 
 
@@ -352,10 +356,45 @@ def _record(key: str, entry: dict, reg: dict, pid: str, pending: dict, mark: dic
     return rec
 
 
-def build(reg: dict | None = None, now: float | None = None) -> dict:
-    """The published file's body without its stamp: {"projects": {<id>: record}, "by_key": {<key>: <id>}}. Mints the id of any page
+def _others(now: float | None) -> list:
+    try:
+        return _boards.other_projects(now)
+    except Exception as e:  # noqa: BLE001 — another board's file must never stop this board's published file
+        print(f"projects.json: the other boards' projects were not read ({e!r})", file=sys.stderr, flush=True)
+        return []
+
+
+def merge_others(own: dict, others: list) -> dict:
+    """`own` with the other boards' entries (boards.other_projects) added, by page key: this board's entry wins a key both hold, and of two other boards the earlier wins. The one exception is
+    a retired entry (`retired` true) against a live one: when the entry held so far for a key is retired and a later board's is not, the later one replaces it (a project this board retired and
+    another board keeps live stays published). The replaced entry leaves `projects` and `by_key`, so each key has exactly one entry and no slot is left unreferenced. Each board mints its
+    own ids, so every entry keeps the id it has. An id that two different pages hold (a clash between boards) never drops an entry: the later one is kept under `<id>@<key>` in `projects`
+    (its `id` field and its `by_key` value say where) and a line to stderr names it. `own` is not changed."""
+    projects, by_key = dict(own["projects"]), dict(own["by_key"])
+    for e in others:
+        old = by_key.get(e["key"])
+        if old is not None:
+            if not (projects[old].get("retired") and not e.get("retired")):
+                continue
+            del projects[old]; del by_key[e["key"]]
+        slot = e["id"]
+        if slot in projects:
+            slot = f"{e['id']}@{e['key']}"
+            print(f"projects.json: id {e['id']} is held by two pages ({projects[e['id']].get('key')} and {e['key']}): the second is kept as {slot}", file=sys.stderr, flush=True)
+        projects[slot] = e; by_key[e["key"]] = slot
+    return {"projects": projects, "by_key": by_key}
+
+
+def build(reg: dict | None = None, now: float | None = None, others: list | None = None) -> dict:
+    """The published file's body without its stamp: build_own plus the entries of the other boards' `projects-own.json` (merge_others; `others` is read from the boards when None). With no
+    other board it is build_own."""
+    return merge_others(build_own(reg, now), _others(now) if others is None else others)
+
+
+def build_own(reg: dict | None = None, now: float | None = None) -> dict:
+    """This board's own body without its stamp: {"projects": {<id>: record}, "by_key": {<key>: <id>}}. Mints the id of any page
     that has none. A page with no registry entry has no record, whatever its id (but a project made through `post project` whose page
-    the registry has not read yet has one: with_made)."""
+    the registry has not read yet has one: with_made). This is what `projects-own.json` holds."""
     reg = with_made(registry() if reg is None else reg)
     by = _ids_for(list(reg), reg)
     pend = _pending_all(); mk = marks(); recent = recent_items(reg, now)
@@ -1073,17 +1112,21 @@ def sync(now: float | None = None, force: bool = False, reg: dict | None = None,
     if not reg: return False
     try: prune_pending(reg)
     except ValueError: pass         # a damaged id file: nothing is pruned, and build() answers from the registry's own copy of the ids
-    body = build(reg, now)
+    own = build_own(reg, now)
+    body = merge_others(own, _others(now))
     path = published_path() if path is None else path
+    own_path = path.with_name(OWN_FILE)
     with _LOCK:
         try:
             old = json.loads(path.read_text(encoding="utf-8"))
             age = now - datetime.datetime.fromisoformat(str(old["generated"]).replace("Z", "+00:00")).timestamp()
         except Exception:
             old, age = {}, float("inf")
-        if not force and old.get("schema") == SCHEMA and old.get("projects") == body["projects"] and old.get("by_key") == body["by_key"] and 0 <= age < EVERY:
+        if not force and old.get("schema") == SCHEMA and old.get("projects") == body["projects"] and old.get("by_key") == body["by_key"] and 0 <= age < EVERY and own_path.exists():
             return False
-        write_atomic(path, json.dumps({"schema": SCHEMA, "generated": _utc(now), **body}, ensure_ascii=False, indent=1, sort_keys=True))
+        stamp = _utc(now)
+        write_atomic(path, json.dumps({"schema": SCHEMA, "generated": stamp, **body}, ensure_ascii=False, indent=1, sort_keys=True))
+        write_atomic(own_path, json.dumps({"schema": SCHEMA, "generated": stamp, **own}, ensure_ascii=False, indent=1, sort_keys=True))     # written with the merged file, so its age is the merged file's: the other boards stop reading a stopped board's
     return True
 
 

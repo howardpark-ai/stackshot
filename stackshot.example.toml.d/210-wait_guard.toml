@@ -1,0 +1,9 @@
+[wait_guard]                                        # a wait a session sets on its own item (stackshot/waits/self_wait.py): a wake, or a line of its own next whose step is dated later than today, must carry
+                                                    # wait_reason (what the step waits on); one model call (the [router] command and lane, no tools) then asks whether the step could be done now,
+                                                    # and a yes refuses the write. Every failure of the call (no model, a timeout, an unreadable answer) lets the write through and is logged on stderr.
+                                                    # Not judged: a wait on another item (after), on the owner or an outside party (needs), a park (a time wait with wait_basis), a wait_kind, a hand-off.
+enabled = true                                      # false = no refusal for a missing reason and no model call (read live)
+max_calls = 30                                      # model calls in any rolling hour; a write past it goes through unjudged (0 = never call; the missing-reason refusal stays)
+timeout_seconds = 30                                # one call, seconds; the write goes through unjudged when it runs longer
+model = ""                                          # the call's model; "" = the [router] model
+

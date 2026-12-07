@@ -129,7 +129,8 @@ def part_brief():
                 "Risk: briefrisk\nHow to check: open the page briefcheck\nFirst said: in his message briefsaid")
     ask_(24, brief=BRIEFTXT); ask_(25, brief=BRIEFTXT)         # a24 has a brief and a canvas, a25 a brief and none
     ask_(26, brief="Question: q26\nNow and after: oldcombinedword")         # a brief written with the old combined part
-    (T / "store/next-id").write_text("27"); (T / "store/anchors.json").write_text("{}")
+    item("a", 27, needs=["home-here"], brief="Answer: answerword27 the reply\nmore27")         # a brief that holds only the Answer part
+    (T / "store/next-id").write_text("28"); (T / "store/anchors.json").write_text("{}")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
     git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
     git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
@@ -423,10 +424,13 @@ def part_brief():
         (T / "store/a/25.json").write_text(raw25)      # the fixture as it was, for the check that a GET writes nothing
         check("a changed brief changes the block's fingerprint and shows its new words", fp_of(a25b) != before and "anotherrisk" in a25b, a25b[:300])
         from stackshot.web.i18n_catalog import CATALOG as _CAT
-        check("the labels of the seven parts are in the catalog, English, and the combined one is gone", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "now", "after", "risk", "check", "said")) and "brief.part.now_after" not in _CAT)
+        check("the labels of the eight parts are in the catalog, English, and the combined one is gone", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "now", "after", "risk", "check", "said", "answer")) and "brief.part.now_after" not in _CAT)
         check("the panel's \"?\" is at its top right corner, before the head, and says only what the panel is: its words are the catalog's, with no item field", a24.find('class="bhelp"') < a24.find('class="bhead') and a24.count('class="bhelp"') == 1 and d24.tips["xp-brief-help-a24"] == _CAT["brief.help"] and "canvas shows above" in _CAT["brief.help"]
               and not [w for w in ("briefq", "briefrisk", "titleword") if w in _CAT["brief.help"]], d24.tips)
         check("the old combined label of a stored brief still draws, as the Now part with its text", "Now" in re.findall(r'<b class="bpl">([^<]*)</b>', article(brief("a26")[0].text)) and "oldcombinedword" in article(brief("a26")[0].text))
+
+        a27 = article(brief("a27")[0].text)
+        check("the Answer part draws under its own label with its lines, on a brief that holds nothing else", re.findall(r'<b class="bpl">([^<]*)</b>', a27) == ["Answer"] and "answerword27 the reply" in a27 and "more27" in a27 and 'bpart bpart-answer' in a27, a27[:400])
 
         # ---- 5. the answer box in the brief
         foot = art.split('<div class="bfoot">', 1)
@@ -552,7 +556,7 @@ def part_brief():
         # ---- 10. the viewer's language
         (T / "locale/ko.json").write_text(json.dumps({"item.ask.recommend": "XX-reco", "item.ask.stakes": "XX-stakes", "brief.help_name": "XX-panel", "brief.close": "XX-close", "explain.about": "XX-about {what}"}), encoding="utf-8")
         _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
-        uiprefs.set_lang(EMAIL, "ko")
+        uiprefs.set_lang(EMAIL, "ko"); uiprefs.set_lang(EMAIL2, "en")      # the other viewer chose English: with no choice they would read the board's default (ko)
         r, d = brief("a1", cookie=ME)
         check("the brief is drawn in the viewer's language, the ? included", "XX-reco" in d.shown() and "XX-stakes: " in d.shown() and 'aria-label="XX-about XX-panel"' in r.text
               and 'aria-label="XX-about Send"' in r.text, (d.shown()[:600], d.tips))
@@ -665,6 +669,7 @@ def part_item_brief():
     check("3 parts: text before the first label, and a brief with no label, is one piece with no key", BT.parts("some words\nmore words") == [("", "some words\nmore words")] and BT.parts("intro\nRisk: r")[0][0] == "" and BT.parts("intro\nRisk: r")[1] == ("risk", "r"))
     check("3 parts: another word for a part is read as the part, and a colon in a sentence is no label", BT.parts("Recommend: yes\nNote that: x")[0] == ("recommendation", "yes\nNote that: x"), BT.parts("Recommend: yes\nNote that: x"))
     check("3 parts: the old combined label is read as the Now part, and its text is kept", BT.parts("Now and after: a\nb") == [("now", "a\nb")] and BT.parts("Before and after: a") == [("now", "a")] and BT.parts("Now / after: a") == [("now", "a")])
+    check("3 parts: the Answer part is read as a part, and answer_of gives its lines alone", BT.parts("Question: q\nAnswer: a\nb") == [("question", "q"), ("answer", "a\nb")] and BT.answer_of({"metadata": {"brief": "Question: q\nAnswer: a\nb"}}) == "a\nb" and BT.answer_of({"metadata": {"brief": "Question: q"}}) == "" and BT.answer_of({}) == "" and "answer" in dict(BT.LABELS))
     check("3 parts: an empty brief has no parts", BT.parts("") == [] and BT.kept({"metadata": {"brief": "  "}}) == "" and BT.kept({}) == "")
 
     # ================================================================ 4. the tool text
@@ -753,7 +758,111 @@ def part_item_brief():
           BT.owed(S) and not BT.owed(S, S) and BT.owed({**S, "metadata": {**S["metadata"], "step": "b"}}, S) and not BT.owed({**S, "metadata": {**S["metadata"], "brief": "x"}})
           and not BT.owed({**S, "status": "completed"}) and not BT.owed({**S, "metadata": {"state": "doing", "step": "a"}}) and not BT.owed({**S, "metadata": {"state": "your-step", "step": ""}}, S)
           and not BT.owed({"status": "open", "metadata": {"state": "doing"}}, S), BT._put(S))
-    
+
+    # ================================================================ 7. a step that changes over a brief written for the earlier one; one language for the step, his lines and the brief
+    # (the repository holds no Hangul: the Korean texts are escapes)
+    STEP_EN = "Open the export run page and say if the 40 seconds holds"
+    STEP_KO = "\uc2e4\ud589 \ud398\uc774\uc9c0\ub97c \uc5f4\uc5b4 40\ucd08\uac00 \ub9de\ub294\uc9c0 \ub9d0\ud574 \uc8fc\uc138\uc694"
+    BRIEF_KO = "Question: \uc2e4\ud589 \ud398\uc774\uc9c0\uc758 40\ucd08\ub97c \ud655\uc778\ud574 \uc8fc\uc138\uc694\nRecommendation: \uc608, \uc791\uc740 \ubcc0\uacbd\uc785\ub2c8\ub2e4\nRisk: \uccab \ubc24\uc774 \ub290\ub9b4 \uc218 \uc788\uc74c"
+    WANT7 = ("written for an earlier step", "brief=<text>", "clear_brief", "Nothing was written")
+    LANG = "reads"      # the note's own word: "<owner> reads one language, and these differ: the step is English, the brief is Korean"
+    s7 = made(create(subject="[home] step that changes over its brief", mover="team-back", next="team-back: do it"))
+    r = sess(lambda: upd(s7, step=STEP_EN, brief=BRIEF))
+    check("7 first step with its brief: accepted, no language note (English and English)", r.startswith("updated") and LANG not in r, r[-400:])
+    refused_nw("7 stale brief: a new step text over a brief this call leaves alone is refused, naming both fixes", key(s7), lambda: sess(lambda: upd(s7, step=STEP_EN + " again")), *WANT7)
+    refused_nw("7 stale brief: a reworded step in the other language is refused the same way", key(s7), lambda: sess(lambda: upd(s7, step=STEP_KO)), *WANT7)
+    r = sess(lambda: upd(s7, step=STEP_EN))
+    check("7 unchanged step: the same step text again is not refused", r.startswith("updated") and rd(key(s7))["metadata"].get("brief") == BRIEF, r[-300:])
+    r = sess(lambda: upd(s7, description=SDESC + "\n- and this"))
+    check("7 unrelated write: a write that leaves the step alone is not refused", r.startswith("updated"), r[-300:])
+    BRIEF2 = BRIEF + "\nAnswer: it was 38 seconds"
+    r = sess(lambda: upd(s7, step=STEP_EN + " again", brief=BRIEF2))
+    check("7 new brief in the same call: accepted and stored", r.startswith("updated") and rd(key(s7))["metadata"].get("brief") == BRIEF2 and rd(key(s7))["metadata"].get("step") == STEP_EN + " again", r[-300:])
+    _cfg.CFG["model"]["brief_required"] = False      # a step of his with no brief is otherwise refused for the missing brief; this check is about the stale one
+    r = sess(lambda: upd(s7, step=STEP_EN + " a third time", clear_brief=True))
+    check("7 clear in the same call: clear_brief=true with a new step is accepted and the brief is gone", r.startswith("updated") and "brief" not in rd(key(s7))["metadata"], (r[-300:], rd(key(s7))["metadata"]))
+    upd(s7, brief=BRIEF)
+    r = sess(lambda: upd(s7, step=STEP_EN + " a fourth time", brief="none"))
+    check("7 clear in the same call: brief=\"none\" with a new step is accepted", r.startswith("updated") and "brief" not in rd(key(s7))["metadata"], (r[-300:], rd(key(s7))["metadata"]))
+    r = sess(lambda: upd(s7, step=STEP_EN + " a fifth time"))
+    check("7 no brief held: a new step text with no brief to go stale is not refused", r.startswith("updated"), r[-300:])
+    _cfg.CFG["model"]["brief_required"] = True
+    s7b = made(create(subject="[home] script write over a brief", mover="team-back", next="team-back: do it")); upd(s7b, step=STEP_EN, brief=BRIEF)
+    r = upd(s7b, step=STEP_EN + " by a script write")
+    check("7 not a session's write: a new step over a kept brief is not refused", r.startswith("updated"), r[-300:])
+    # the language note: a note in the reply, never a refusal
+    s8 = made(create(subject="[home] english step korean brief", mover="team-back", next="team-back: do it"))
+    r = sess(lambda: upd(s8, step=STEP_EN, brief=BRIEF_KO))
+    check("7 Korean brief over an English step: written, and the reply says which differ", r.startswith("updated") and LANG in r and "the step is English" in r and "the brief is Korean" in r and "nothing was refused" in r, r[-500:])
+    check("7 Korean brief over an English step: stored as written", rd(key(s8))["metadata"].get("brief") == BRIEF_KO and rd(key(s8))["metadata"].get("step") == STEP_EN, rd(key(s8))["metadata"])
+    s9 = made(create(subject="[home] korean step english brief", mover="team-back", next="team-back: do it"))
+    r = sess(lambda: upd(s9, step=STEP_KO, brief=BRIEF))
+    check("7 English brief under a Korean step: the note names the other way round", LANG in r and "the step is Korean" in r and "the brief is English" in r, r[-500:])
+    s10 = made(create(subject="[home] korean step korean brief", mover="team-back", next="team-back: do it"))
+    r = sess(lambda: upd(s10, step=STEP_KO, brief=BRIEF_KO))
+    check("7 Korean and Korean: no note", r.startswith("updated") and LANG not in r, r[-400:])
+    s11 = made(create(subject="[home] english step name-only brief", mover="team-back", next="team-back: do it"))
+    r = sess(lambda: upd(s11, step=STEP_EN, brief="Question: box-a `stackshot update` box-b\nRisk: #12"))
+    check("7 a brief of ASCII names, ids and a code span is neutral: no note", r.startswith("updated") and LANG not in r, r[-400:])
+    s12 = made(create(subject="[home] english step backtick korean", mover="team-back", next="team-back: do it"))
+    r = sess(lambda: upd(s12, step=STEP_EN, brief="Question: open `" + STEP_KO + "` and read the run page\nRisk: none"))
+    check("7 Hangul inside backticks is ignored: an English brief with a quoted Korean span agrees with an English step", r.startswith("updated") and LANG not in r, r[-400:])
+    # the model: language_of reads Hangul outside backticks, links and ids; no letters left is neutral
+    L = BT.language_of
+    check("7 language_of: Korean, English and neutral",
+          L(STEP_KO) == "Korean" and L(STEP_EN) == "English" and L("") == "" and L("`" + STEP_KO + "`") == "" and L("box-a box-b") == "" and L("see https://example.com/\uc2e4\ud589\ud398\uc774\uc9c0") == "" and L("#12 `x`") == ""
+          and L("Run `x` on box-a and then " + STEP_KO) == "Korean" and L("`code` open the page and check it") == "English", [L(STEP_KO), L(STEP_EN), L("box-a")])
+    own = _cfg.owner()
+    mix = {"status": "open", "metadata": {"state": "your-step", "step": STEP_EN, "next": f"{own}: {STEP_KO}", "brief": BRIEF_KO}}
+    n = BT.language_note(mix, None)
+    check("7 language_note: names the step, his next line and the brief with their languages", "the step is English" in n and "his next line is Korean" in n and "the brief is Korean" in n and not n.startswith("Refused"), n)
+    check("7 language_note: no note when they agree, when a part is neutral, or when this write touched none of them",
+          not BT.language_note({**mix, "metadata": {**mix["metadata"], "step": STEP_KO}}, None) and not BT.language_note({**mix, "metadata": {**mix["metadata"], "step": "box-a"}}, None) and not BT.language_note(mix, mix)
+          and not BT.language_note({**mix, "status": "completed"}, None))
+    check("7 stale(): a changed step over a kept brief the call does not touch; not an unchanged one, a touched brief, a cleared step or no brief",
+          BT.stale({"status": "open", "metadata": {"step": "b", "brief": "x"}}, {"status": "open", "metadata": {"step": "a", "brief": "x"}}, False)
+          and not BT.stale({"status": "open", "metadata": {"step": "a", "brief": "x"}}, {"status": "open", "metadata": {"step": "a", "brief": "x"}}, False)
+          and not BT.stale({"status": "open", "metadata": {"step": "b", "brief": "x"}}, {"status": "open", "metadata": {"step": "a", "brief": "x"}}, True)
+          and not BT.stale({"status": "open", "metadata": {"step": "", "brief": "x"}}, {"status": "open", "metadata": {"step": "a", "brief": "x"}}, False)
+          and not BT.stale({"status": "open", "metadata": {"step": "b"}}, {"status": "open", "metadata": {"step": "a"}}, False))
+    check("7 stale(): his next line changed counts as the step changed", BT.stale({"status": "open", "metadata": {"next": f"{own}: new line", "brief": "x"}}, {"status": "open", "metadata": {"next": f"{own}: old line", "brief": "x"}}, False))
+
+    # ================================================================ 8. the create path: its gate faults are still raised as refusals, and a language note is a note
+    refused("8 create: a session create that main refuses (a decision with no brief) is still refused", lambda: sess(lambda: screate(subject="[home] still refused with no brief", needs=["decision"], ask=ASK)), "Refused:", "needs a brief")
+    try:
+        sess(lambda: screate(subject="[home] two faults at once", needs=["decision"], ask=ASK, next="a line that names nobody and says nothing of a step")); msg8 = "not refused"
+    except Exception as e:
+        msg8 = str(e)
+    check("8 create: two faults in one create are refused together, the brief among them", msg8.startswith("Refused") and "needs a brief" in msg8 and msg8.count("Refused") >= 1 and msg8 != "not refused", msg8[:500])
+    out = sess(lambda: screate(subject="[home] mixed languages on a create", needs=["decision"], ask=ASK, next=f"{_cfg.owner()}: {STEP_EN}", brief=BRIEF_KO))
+    check("8 create: an English step of his over a Korean brief is filed, and the reply carries the language note", out.startswith("created") and "his next lines are English" in out and "the brief is Korean" in out and "nothing was refused" in out, out[-500:])
+
+    # ================================================================ 9. two next lines of his: one marked done is no changed step; a reworded one is
+    own = _cfg.owner()
+    s13 = made(create(subject="[home] two lines of his and a brief", mover="team-back", next="team-back: do it"))
+    upd(s13, step=STEP_EN, brief=BRIEF)
+    upd(s13, next=f"{own}: second thing to check on the run page")
+    nx13 = rd(key(s13))["metadata"].get("next", "")
+    check("9 setup: the item holds two next lines of his and a brief", nx13.count(f"{own}:") == 2 and rd(key(s13))["metadata"].get("brief") == BRIEF, nx13)
+    r = sess(lambda: upd(s13, done=[1]))
+    check("9 done=[1] on the mover's line beside two lines of his: not refused, the brief kept (no step text changed)", r.startswith("updated") and rd(key(s13))["metadata"].get("brief") == BRIEF, (r[-300:], nx13, rd(key(s13))["metadata"].get("next")))
+    s14 = made(create(subject="[home] two lines of his reworded", mover="team-back", next="team-back: do it"))
+    upd(s14, step=STEP_EN, brief=BRIEF)
+    upd(s14, next=f"{own}: second thing to check on the run page")
+    nx14 = rd(key(s14))["metadata"].get("next", "")
+    keep14 = "\n".join(ln for ln in nx14.splitlines() if STEP_EN in ln)
+    refused_nw("9 a line of his reworded to new text is still refused", key(s14), lambda: sess(lambda: upd(s14, next=f"{own}: a different second thing\n" + keep14)), *WANT7)
+    # the two ways the gate stays off: the model guards switched off, and a script's write
+    _cfg.CFG.setdefault("model", {})["guards"] = False
+    r = sess(lambda: upd(s7b, step=STEP_EN + " with the guards off"))
+    check("9 [model] guards = false: a new step over a kept brief is not refused", r.startswith("updated"), r[-300:])
+    del _cfg.CFG["model"]["guards"]
+    r = sess(lambda: upd(s7b, sender="a script on box-a", step=STEP_EN + " from a script sender"))
+    check("9 a script sender: a new step over a kept brief is not refused", r.startswith("updated"), r[-300:])
+    ow = lambda *lines: {"status": "open", "metadata": {"brief": "x", "next": "\n".join(f"{own}: {t}" for t in lines)}}
+    check("9 stale(): lines dropped in order are no change; a changed or added line, or a swap, is",
+          not BT.stale(ow("b"), ow("a", "b"), False) and not BT.stale(ow("a"), ow("a", "b"), False) and BT.stale(ow("c"), ow("a", "b"), False) and BT.stale(ow("a", "b", "c"), ow("a", "b"), False) and BT.stale(ow("b", "a"), ow("a", "b"), False))
+
     return ran, fails
 
 PARTS = {"brief": (part_brief, "brief"), "item_brief": (part_item_brief, "item brief")}

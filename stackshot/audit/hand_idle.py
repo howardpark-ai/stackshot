@@ -49,6 +49,9 @@ An item is moved when all of these hold:
     session's item is never balanced) and no front agent;
   - it waited the whole time: its hand-off (when its latest one names the mover) was delivered, else made, at least `balance_minutes` ago, and `silence.clock` is that old too;
   - it is NOT STARTED (an untaken hand-off to a session, `handoff.awaiting_session`) or QUEUED (`balance_queue`: the mover has another item in hand with activity inside the window and this one has none);
+  - CONGESTED (a third kind, `balance_look`): the mover holds `CONGESTED_HELD` (2) or more STARTED items (`held_started`) and this one is untouched, not started and with no activity for `CONGESTED_MIN` (15) minutes; it goes to a
+    FREE builder (`pick_free_why`: no open item, a pane, agent state idle), oldest first, and only when the mover's agent state is readable (busy or idle; an unreadable state is unknown, never idle). The History line names the
+    started items held and why and the builders skipped and why (`congested_why`);
   - the mover has NOT STARTED it: no `taken_at` (in the latest hand-off to it, nor in `handoff_history`), no step status in progress or done and no step marked done on a step that opens with the mover's name, no subagent running (`silence.subagent_running`), no anchor scoped to it, and
     no pull request event (a CI result, review, comment, merge or commit) as its last activity;
   - it was not moved by the idle hand-over (`metadata.hand_idle`) nor by the balancer in the last 24 hours and has been moved fewer than `BALANCE_LIFETIME` (2) times; one at the lifetime cap is left to the ladders, and -main is told once (`capped_at`).
@@ -83,6 +86,8 @@ FRESH = _hourly.SLOW_EVERY + 900.0      # an idle line older than this is no new
 BALANCE_KEY = "balance"
 BALANCE_MAX_PER_TICK = 3          # items the balancer moves in one pass
 BALANCE_LIFETIME = 2              # moves of one item by the balancer, ever: after that the existing ladders have it
+CONGESTED_HELD = 2                # a mover with this many STARTED items hands its untouched one on (the congested rule of the balancer)
+CONGESTED_MIN = 15.0              # minutes without activity that make an item of such a mover untouched
 PR_KINDS = _la.PR_VERIFIED      # the kinds of `last_activity` that are an event on a tied pull request: a build is in flight (a FAIL verdict is none)
 MOVER_EVERY = _hourly.HOUR - 300.0      # an idle item that no builder was free to take tells its mover again after this long (an hour less the ten-minute tick's slack, so the tell lands once an hour, not every second hour)
 MOVER_STRETCH = 2 * _hourly.HOUR       # a gap of more than this between two tells of the mover is a new idle stretch: its first tell gets a History line, the repeats none
@@ -316,19 +321,44 @@ def mark_balance_capped(meta: dict[str, Any], now: float) -> None:
     meta[BALANCE_KEY] = {**_kept(meta), "capped_at": now}
 
 
+def handoff_made_at(item: dict[str, Any], mover: str, same: Callable[[Any, Any], bool]) -> float:
+    """When the item's latest hand-off to `mover` was made (`at` of the open record when it names the mover, else of the newest record of `handoff_history` that does), 0.0 when none was. A later hand-off to the
+    mover starts the item over: what the mover did before it (a step, an earlier taken hand-off) is no start of this one."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    best = 0.0
+    r = _ho.record_of(item)
+    if r and same(r.get("to"), mover):
+        best = _num(r.get("at"))
+    hist = meta.get(_ho.HISTORY)
+    for h in (hist if isinstance(hist, list) else []):
+        if isinstance(h, dict) and same(h.get("to"), mover):
+            best = max(best, _num(h.get("at")))
+    return best
+
+
+def untaken_to(item: dict[str, Any], mover: str, same: Callable[[Any, Any], bool]) -> bool:
+    """Is the item's latest hand-off a record to the session `mover` that nobody has taken? Unlike `handoff.awaiting_session` a record made without a clock (`no_clock`, the server's own hand-over) counts: that flag is about the
+    retake timer, not about whether the mover took the item. A hand-off to the owner never counts."""
+    r = _ho.record_of(item)
+    return bool(r and _ho.pending(item) and not _members.is_member(r.get("to")) and same(r.get("to"), mover))
+
+
 def started_reason(item: dict[str, Any], mover: str, now: float, same: Callable[[Any, Any], bool], anchored: Callable[[dict[str, Any]], bool] | None = None) -> str:
     """Why the mover is taken to have STARTED the item ("" when it has not): the hand-off was taken, a step opening with the mover's name has a status in progress or done or is marked done, a subagent is running on it,
-    an anchor is scoped to it, or a pull request event is its last activity. Such an item is never taken from its mover."""
+    an anchor is scoped to it, or a pull request event is its last activity. Such an item is never taken from its mover. What the mover did BEFORE the item's latest hand-off to it (`handoff_made_at`) is no start of that
+    hand-off: an earlier taken hand-off, a status of its step, a step it marked done count only when they are as new as that hand-off (with no hand-off to the mover on the item there is nothing to measure from, and they count as ever)."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    since = handoff_made_at(item, mover, same)
     r = _ho.record_of(item)
     if r and r.get("taken_at") and same(r.get("to"), mover):
         return "its hand-off was taken"
     hist = meta.get(_ho.HISTORY)
-    if any(isinstance(h, dict) and h.get("taken_at") and same(h.get("to"), mover) for h in (hist if isinstance(hist, list) else [])):
-        return "an earlier hand-off to it was taken"      # the latest record may be missing, torn or another session's: what the mover took before still counts
-    if any(l["state"] in ("in progress", "done") and same(l["agent"], mover) for l in _work.lines_of(meta)):
+    if any(isinstance(h, dict) and h.get("taken_at") and same(h.get("to"), mover) and _num(h.get("taken_at")) >= since for h in (hist if isinstance(hist, list) else [])):
+        return "an earlier hand-off to it was taken"      # the latest record may be missing, torn or another session's: what the mover took before still counts, unless a later hand-off to it came
+    fresh = lambda at: _num(at) <= 0 or _num(at) >= since      # noqa: E731  — no stamp is no way to tell: it counts
+    if any(l["state"] in ("in progress", "done") and same(l["agent"], mover) and fresh(l.get("ts")) for l in _work.lines_of(meta)):
         return "a step of the mover has a status in progress or done"
-    if any(s["status"] == _steps.DONE and same(_steps.opener(s["text"]), mover) for s in _steps.view(meta)):
+    if any(s["status"] == _steps.DONE and same(_steps.opener(s["text"]), mover) and fresh(s.get("at")) for s in _steps.view(meta)):
         return "a step of the mover is marked done"
     if _silence.subagent_running(item, now):
         return "a subagent is running"
@@ -338,6 +368,26 @@ def started_reason(item: dict[str, Any], mover: str, now: float, same: Callable[
     if la and la.get("kind") in PR_KINDS:
         return "a pull request event is its last activity"
     return ""
+
+
+def held_started(items: dict[str, dict[str, Any]], gid: str, mover: str, now: float, same: Callable[[Any, Any], bool],
+                 anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> list[tuple[str, str]]:
+    """[(item, why it counts as started)] of the open items, other than `gid`, that the board shows on an agent with `mover` (names merged with `same`) and that the mover STARTED (`started_reason`), in id order: what a
+    congested mover holds. An item that cannot be read is left out."""
+    out: list[tuple[str, str]] = []
+    for g in sorted(items, key=_ac._num):
+        if g == gid or items[g].get("status") != "open":
+            continue
+        try:
+            it, _meta, after_open, m = _ac._item_view(items, g)
+            if not m or not same(m, mover) or _silence.reading(it, m, after_open, now) != "agent" or _wt.is_parked(it):
+                continue
+            why = started_reason(it, mover, now, same, (lambda x, g=g: anchored(g, x)) if anchored is not None else None)
+        except Exception:  # noqa: BLE001
+            continue
+        if why:
+            out.append((g, why))
+    return out
 
 
 def balance_queue(items: dict[str, dict[str, Any]], now: float, window: float, front: Callable[[Any, str], bool] | None = None) -> dict[str, str]:
@@ -356,61 +406,88 @@ def balance_queue(items: dict[str, dict[str, Any]], now: float, window: float, f
     return _queued.queue(cands, now, front, window, idle_hand=False)
 
 
-def balance_due(items: dict[str, dict[str, Any]], gid: str, now: float, minutes: float, front: Callable[[Any, str], bool] | None, behind: dict[str, str], same: Callable[[Any, Any], bool],
-                anchored: Callable[[str, dict[str, Any]], bool] | None = None, builder: Callable[[str], bool] | None = None) -> dict[str, Any] | None:
-    """The row of the open item `gid` when the balancer is to move it now (see the module doc), else None: {"mover", "project", "kind" ("untaken" | "queued"), "tried", "told_none", "capped"}. `behind` is the queue
-    (`balance_queue`); `anchored(gid, item)` says whether an anchor is scoped to the item; `builder(name)` says whether the mover is a builder (None reads every session as one). A row with `capped` true is an item at its lifetime cap whose -main agent is not yet told: it is not to be moved."""
+def balance_look(items: dict[str, dict[str, Any]], gid: str, now: float, minutes: float, front: Callable[[Any, str], bool] | None, behind: dict[str, str], same: Callable[[Any, Any], bool],
+                 anchored: Callable[[str, dict[str, Any]], bool] | None = None, builder: Callable[[str], bool] | None = None,
+                 mover_state: Callable[[str], str] | None = None) -> tuple[dict[str, Any] | None, str]:
+    """(the row `balance_due` gives, why not): for an item that is a candidate (an untaken hand-off to its mover, or queued) but is not to be moved now, the reason in words ("its hand-off was delivered under 10 min ago",
+    "started: a subagent is running"); "" for a row, and for an item that is no candidate at all (closed, held, not a builder's, neither untaken nor queued). Reads only."""
     item = items.get(gid) or {}
     if item.get("status") != "open":
-        return None
+        return None, ""
     it, meta, after_open, mover = _ac._item_view(items, gid)
     if not mover or _members.is_member(mover) or _silence.reading(it, mover, after_open, now) != "agent" or _wt.is_parked(it):
-        return None
+        return None, ""
     project = str(meta.get("project") or "")
     if front is not None and front(mover, project):
-        return None      # an item a front agent moves is the owner's work, never moved
+        return None, ""      # an item a front agent moves is the owner's work, never moved
     if builder is not None and not builder(mover):
-        return None      # a reviewer's (or any non-builder's) item is not the balancer's to move
+        return None, ""      # a reviewer's (or any non-builder's) item is not the balancer's to move
     window = max(_num(minutes), 0.0) * 60.0
     rec = _ho.record_of(it)
     if rec and not same(rec.get("to"), mover):
         rec = None      # an older hand-off, to someone else: it says nothing about this mover
-    if rec:
-        since = _num(rec.get("delivered_at")) or _num(rec.get("at"))
-        if since <= 0 or now - since < window:
-            return None      # a hand-off waits the whole time from its delivery
-    if now - _silence.clock(it, mover) < window:
-        return None
-    if _ho.awaiting_session(it, mover, same):
+    held: list[tuple[str, str]] = []
+    if untaken_to(it, mover, same):
         kind = "untaken"
     elif gid in behind:
         kind = "queued"
     else:
-        return None
-    if started_reason(it, mover, now, same, (lambda x: anchored(gid, x)) if anchored is not None else None):
-        return None
+        if now - _silence.clock(it, mover) < CONGESTED_MIN * 60.0:
+            return None, ""
+        held = held_started(items, gid, mover, now, same, anchored)
+        if len(held) < CONGESTED_HELD:
+            return None, ""      # a mover with fewer than two started items is not congested
+        kind = "congested"      # an untouched item of a mover that holds two or more started ones
+        window = max(window, CONGESTED_MIN * 60.0)
+    mins = f"{window / 60.0:g}"
+    if rec:
+        since = _num(rec.get("delivered_at")) or _num(rec.get("at"))
+        if since <= 0 or now - since < window:
+            return None, f"its hand-off was delivered under {mins} min ago"      # a hand-off waits the whole time from its delivery
+    if now - _silence.clock(it, mover) < window:
+        return None, f"it had activity under {mins} min ago"
+    why = started_reason(it, mover, now, same, (lambda x: anchored(gid, x)) if anchored is not None else None)
+    if why:
+        return None, (f"started: {why}" if kind != "congested" else "")      # a started item of a congested mover is one of the held, no candidate
     if balanced_recently(meta, now) or handed_recently(meta, now):
-        return None      # moved by the balancer, or by the idle hand-over (`metadata.hand_idle`), in the last 24 hours: the balancer never moves an item the idle hand-over moved inside a day (`hand_idle.due` does not read `metadata.balance`)
+        return None, "the balancer or the idle hand-over moved it in the last 24 hours"      # the balancer never moves an item the idle hand-over moved inside a day (`hand_idle.due` does not read `metadata.balance`)
     capped = balance_count(meta) >= BALANCE_LIFETIME
     if capped and balance_capped_told(meta):
-        return None
+        return None, f"it was moved {BALANCE_LIFETIME} times already and -main was told"
+    if kind == "congested":
+        try:
+            word = mover_state(mover) if mover_state is not None else ""
+        except Exception:  # noqa: BLE001
+            word = ""
+        if word not in ("busy", "idle"):
+            return None, "its mover's agent state could not be read: unknown, never idle, so nothing is taken from it"      # a mover whose state is unreadable may have a subagent on the item
     tried = [str(t) for t in ((rec or {}).get("tried") or []) if isinstance(t, str)]
-    return {"mover": mover, "project": project, "kind": kind, "tried": tried, "told_none": balance_none_told_recently(meta, now), "capped": capped}
+    return {"mover": mover, "project": project, "kind": kind, "tried": tried, "told_none": balance_none_told_recently(meta, now), "capped": capped,
+            "held": held, "since": _silence.clock(it, mover)}, ""
+
+
+def balance_due(items: dict[str, dict[str, Any]], gid: str, now: float, minutes: float, front: Callable[[Any, str], bool] | None, behind: dict[str, str], same: Callable[[Any, Any], bool],
+                anchored: Callable[[str, dict[str, Any]], bool] | None = None, builder: Callable[[str], bool] | None = None, mover_state: Callable[[str], str] | None = None) -> dict[str, Any] | None:
+    """The row of the open item `gid` when the balancer is to move it now (see the module doc), else None: {"mover", "project", "kind" ("untaken" | "queued"), "tried", "told_none", "capped"}. `behind` is the queue
+    (`balance_queue`); `anchored(gid, item)` says whether an anchor is scoped to the item; `builder(name)` says whether the mover is a builder (None reads every session as one). A row with `capped` true is an item at its lifetime cap whose -main agent is not yet told: it is not to be moved.
+    `untaken` is a latest hand-off to the mover that nobody took (`untaken_to`, with or without a clock)."""
+    return balance_look(items, gid, now, minutes, front, behind, same, anchored, builder, mover_state)[0]
 
 
 def balance_all(items: dict[str, dict[str, Any]], now: float, minutes: float, front: Callable[[Any, str], bool] | None, behind: dict[str, str], same: Callable[[Any, Any], bool],
-                anchored: Callable[[str, dict[str, Any]], bool] | None = None, builder: Callable[[str], bool] | None = None) -> list[tuple[str, dict[str, Any]]]:
-    """[(gid, row)] of every item the balancer is to deal with now, in id order; reads only. An item that cannot be read is left out."""
+                anchored: Callable[[str, dict[str, Any]], bool] | None = None, builder: Callable[[str], bool] | None = None, mover_state: Callable[[str], str] | None = None) -> list[tuple[str, dict[str, Any]]]:
+    """[(gid, row)] of every item the balancer is to deal with now, in id order (the congested ones last, the one untouched longest first); reads only. An item that cannot be read is left out."""
     out: list[tuple[str, dict[str, Any]]] = []
     for gid in sorted(items, key=_ac._num):
         if items[gid].get("status") != "open":
             continue
         try:
-            row = balance_due(items, gid, now, minutes, front, behind, same, anchored, builder)
+            row = balance_due(items, gid, now, minutes, front, behind, same, anchored, builder, mover_state)
         except Exception:  # noqa: BLE001
             continue
         if row is not None:
             out.append((gid, row))
+    out.sort(key=lambda r: (r[1]["kind"] == "congested", r[1].get("since", 0.0) if r[1]["kind"] == "congested" else 0.0))      # stable: the others keep id order
     return out
 
 
@@ -454,6 +531,41 @@ def pick_least(candidates: list[str], load: dict[str, int], status: Callable[[st
         if best is None or key < best:
             best, pick = key, c
     return pick
+
+
+def pick_free_why(candidates: list[str], load: dict[str, int], status: Callable[[str], str], dead: Callable[[str], str], same: Callable[[Any, Any], bool], frm: str = "",
+                  tried: Iterable[str] = (), front: Callable[[Any, str], bool] | None = None, project: str = "") -> tuple[str, list[str]]:
+    """(the first free builder, "" when none, and why each candidate before it was skipped: ["name (reason)"]) for the congested rule. Free: no open item on an agent (`load`), a pane (`dead` says no), and the agent-state
+    snapshot's word idle (`status`: busy, or no word, is not free; no word is unknown, never idle). The item's own mover, a name in `tried` and a front agent are no candidates and not listed."""
+    tried = [t for t in tried if t]
+    skipped: list[str] = []
+    for c in candidates:
+        if not c or (frm and same(c, frm)) or any(same(c, t) for t in tried):
+            continue
+        try:
+            if front is not None and front(c, project):
+                continue
+            n = load_of(load, c, same)
+            if dead(c):
+                why = "no pane"
+            elif n > 0:
+                why = f"holds {n} open item{'' if n == 1 else 's'}"
+            else:
+                word = status(c)
+                why = "" if word == "idle" else ("agent state busy" if word == "busy" else "agent state unknown")
+        except Exception:  # noqa: BLE001
+            why = "not readable"
+        if not why:
+            return c, skipped
+        skipped.append(f"{c} ({why})")
+    return "", skipped
+
+
+def congested_why(held: list[tuple[str, str]], skipped: list[str], label: Callable[[str], str] = str) -> str:
+    """The reason the History line and the new mover's notice carry for a congested mover's item: that the rule fired, which started items the mover holds and why, and why a free builder before the one picked was skipped."""
+    shown = "; ".join(f"{label(g)}: {w}" for g, w in held[:5]) + (f"; and {len(held) - 5} more" if len(held) > 5 else "")
+    out = f"no activity for {CONGESTED_MIN:g} min while its mover holds {len(held)} started items ({shown}), so it goes to a free builder"
+    return out + (f"; skipped: {', '.join(skipped)}" if skipped else "")
 
 
 def balance_others(candidates: list[str], frm: str, tried: Iterable[str], same: Callable[[Any, Any], bool], front: Callable[[Any, str], bool] | None = None, project: str = "") -> list[str]:

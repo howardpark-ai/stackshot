@@ -394,9 +394,9 @@ on(); got1 = [g for g, _l in HR.pass_(items(), now0, env(), None, None)]
 check("7 the gate off: a line is owed on every silent on-agent item, a2 included", got0 == ["a1", "a2", "a3", "a4", "a5", "a6"], got0)
 check("7 the gate on: none on the queued item", got1 == ["a1", "a3", "a4", "a5", "a6"], got1)
 check("7 due() on its own reads the queue too (a queued item is owed none; the item in hand is)", HR.due(items(), "a2", now0, env()) is None and HR.due(items(), "a1", now0, env()) is not None)
-written = audit_ticks_svc._hourly_tick(now=now0, items=None, env=env(), pane=lambda who: "")
+written = audit_ticks_svc._hourly_tick(now=now0, items=None, env=env(), pane=lambda who: "", subagents=lambda who: [])
 check("7 the tick writes the line on the item in hand and none on the queued one", "a1" in written and "a2" not in written and len(lines(1)) == 1 and lines(2) == [], (written, lines(1), lines(2)))
-off(); wrote_off = audit_ticks_svc._hourly_tick(now=now0 + 70 * MIN, items=None, env=env(), pane=lambda who: "")
+off(); wrote_off = audit_ticks_svc._hourly_tick(now=now0 + 70 * MIN, items=None, env=env(), pane=lambda who: "", subagents=lambda who: [])
 check("7 the gate off again: the line is owed on a2", "a2" in wrote_off and len(lines(2)) == 1, wrote_off)
 check("7 nothing was sent to anyone", sent == [], sent)
 # a line is owed after 45 minutes of quiet, the board queues after an hour: an item idle 50 minutes beside its mover's active one is queued for the line too, so it gets none (it used to read idle, "carries N other items on agents")
@@ -514,6 +514,35 @@ check("10 mutation `the stall pass no longer asks the queue` is caught: the queu
 with mutate(SL, "reading", lambda item, mover, after_open, now, behind="": "agent"):
     bad_q, bad_agent = waiting_case()
 check("10 mutation `the waiting filter removed (every open item reads on agent)` is caught by the waiting-item check: the held item becomes the item in hand", bad_q != {"a2": "a1"} and "a3" in set(bad_q.values()), bad_q)
+
+# ---- 11. the balancer's congested rule reads the queue and leaves its gap to itself
+from stackshot.audit import hand_idle as HI
+from stackshot.waits import handoff as HO
+def taken(mover, mins):
+    r = HO.new_record(mover, "", "home-front", now0 - mins * MIN); r["delivered_at"] = now0 - mins * MIN; r["taken_at"] = now0 - (mins - 2) * MIN
+    return {HO.KEY: r}
+def congested_case(started=2):
+    """home-peer: a1 untouched for 20 minutes (the newest activity, so the item in hand), `started` items its mover took (activity 40 and 50 minutes ago)."""
+    wipe(); put(1, act=20, last=20)
+    for k in range(started): put(2 + k, act=40 + 10 * k, last=40 + 10 * k, **taken("home-peer", 60))
+    its = items(); same = lambda a, b: str(a).casefold() == str(b).casefold()
+    return its, HI.balance_queue(its, now0, 600.0, None), same
+its, beh, same = congested_case()
+check("11 a mover whose item in hand is itself untouched queues nothing for the balancer (idle_hand=False): the gap the congested rule fills", beh == {}, beh)
+row, why = HI.balance_look(its, "a1", now0, 10.0, None, beh, same, None, None, lambda who: "idle")
+check("11 …and that item is congested: a row of kind `congested` holding the two started items with their reasons, untouched since 20 minutes ago", row is not None and row["kind"] == "congested"
+      and [g for g, _w in row["held"]] == ["a2", "a3"] and all(w == "its hand-off was taken" for _g, w in row["held"]) and row["since"] == now0 - 20 * MIN, (row, why))
+its1, beh1, same1 = congested_case(started=1)
+check("11 a mover with ONE started item is not congested: no row, no reason line", HI.balance_look(its1, "a1", now0, 10.0, None, beh1, same1, None, None, lambda who: "idle") == (None, ""))
+its2, beh2, same2 = congested_case()
+check("11 an untouched item that is 14 minutes old is no candidate yet", HI.balance_look(its2, "a1", now0 - 6 * MIN, 10.0, None, beh2, same2, None, None, lambda who: "idle")[0] is None)
+check("11 a mover whose agent state is unknown (no word, a raising read, no reader) is never taken from: the reason says so", all(HI.balance_look(its2, "a1", now0, 10.0, None, beh2, same2, None, None, st)[0] is None and "unknown, never idle" in HI.balance_look(its2, "a1", now0, 10.0, None, beh2, same2, None, None, st)[1]
+      for st in (lambda who: "", lambda who: (_ for _ in ()).throw(OSError("unreadable")), None)))
+check("11 …a busy mover and an idle one are both read", all(HI.balance_look(its2, "a1", now0, 10.0, None, beh2, same2, None, None, lambda who, w=w: w)[0] is not None for w in ("busy", "idle")))
+with mutate(HI, "held_started", lambda *a, **k: []):
+    reverted = HI.balance_look(its2, "a1", now0, 10.0, None, beh2, same2, None, None, lambda who: "idle")[0]
+check("11 mutation `no started item is counted` is caught: the congested row is gone", reverted is None)
+
 mine = stalltick_svc.stall_tick
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

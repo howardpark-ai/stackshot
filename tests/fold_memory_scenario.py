@@ -1,4 +1,4 @@
-"""Scenario test for the fold memory: every fold on every page of the board keeps the state its viewer left it in, per browser (ui/render.py `_FOLD_HEAD`, `_FOLD_JS` and the
+"""Scenario test for the fold memory: every fold on every page of the board keeps the state its viewer left it in, per browser (ui/render_js.py `_FOLD_HEAD`, `_FOLD_JS` and the
 swap in `_LIVE_JS`): fixture data, the pages through Starlette's test client, no live store, no network. People and addresses are made up.
 
 The pages come from the real renderer; the scripts run in node against a small fake document (a parser for the page's own markup, details elements that fire their toggle

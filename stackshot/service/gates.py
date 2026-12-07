@@ -43,6 +43,9 @@ from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
 from stackshot.model import brief_text as _brief_text, draft as _draft
 from stackshot.model import faults as _faults
+from stackshot.model import draft_head as _draft_head
+from stackshot.model import draft_links as _draft_links
+from stackshot.model import ref_links as _ref_links
 from stackshot.model import field_gates as _fg
 from stackshot.model.ids import _norm_id
 from stackshot.model import holders as _holders
@@ -65,6 +68,7 @@ from stackshot.projects import pages as _pages
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry, _roles_sync_safe
 from stackshot.router import router_live as _router_live
+from stackshot.service import admission as _admission
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import said_vouch as _said_vouch
@@ -348,6 +352,8 @@ def fix_front_mover(field: str, value: str, sender: str, project: str, current: 
     if case is None:
         return value, "", []
     key, proj, builder, _hub = case
+    if builder:      # the builder that replaces a front agent is the one admission picks (service/admission.py), not the project's first
+        builder = [_admission.pick_for(project, write=False) or builder[0]]
     told_now = field == "mover" and not (meta and _model.waits_stored(meta))      # a mover write on an item that waits names who picks it up when the wait ends: the owner's answer or the wake tells it, no write does
     if handed_back(value, sender, builder, meta, item, project, marked, ends):      # the front agent holds the item's open step and the sender is its builder or its mover (no front agent): the item goes back to it as sent, and it is told (handoff_notify, for this write's hand-back only; a then, by the answer or the wake)
         if field == "mover":
@@ -372,6 +378,7 @@ def fix_front_mover(field: str, value: str, sender: str, project: str, current: 
                            f"\n(note: {project} has no builder, so {field}={key} is not replaced by one; {key} is a front agent of the project, and if the item keeps it, the owner's answer or the wake hands it the item and tells it)"), []
         raise _front_mover_refusal(field, case, project, sender)
     via = _for_peer(key, proj)
+    _admission.stamp(builder[0], time.time())
     return builder[0], (f"\n(fixed: {field}={key} is a user-facing agent of {proj} and gets no hand-off notice from another session, so {field}={builder[0]}, the project's builder, was used instead. "
                         f"If {key} really is who should take it, send {field}={key} again: the server then keeps it as sent"
                         + (f"; {_sibling_pointer(key, verb, meta)}, and {key} is told" if sib else "")      # a sibling's second send passes as before, but only the owner's words get it told
@@ -554,6 +561,43 @@ def gate_draft_args(draft: Any, clear: bool) -> tuple[str, bool]:
     return (text if text.strip() else ""), bool(clear)
 
 
+def gate_links_arg(links: Any) -> list[dict[str, str]] | None:
+    """create/update(links=...): the reference links as they are to be stored, [] to clear, None when not passed (ref_links.parse). A bad value is refused with every fault, each naming links and the fix."""
+    got, faults = _ref_links.parse(links)
+    if faults:
+        raise _faults.refusals(faults)
+    return got
+
+
+def gate_draft_head_arg(head: Any) -> dict[str, Any] | None:
+    """create/update(draft_head=...): the draft's header facts as they are to be stored, {} to clear, None when not passed (draft_head.parse). A bad value is refused with every fault, each naming draft_head and the fix."""
+    got, faults = _draft_head.parse(head)
+    if faults:
+        raise _faults.refusals(faults)
+    return got
+
+
+def draft_head_faults(head: dict[str, Any] | None, has_draft: bool, links: list[dict[str, str]]) -> list[str]:
+    """The faults of a head this write stores (`head`: the mapping, None or {} when the write sets none), given whether the item will hold a draft and the reference links it will hold: a head describes the
+    draft, so it needs one; `in_gmail_draft` hides the box, so it needs the Gmail address in links to open instead."""
+    if not head:
+        return []
+    out = []
+    if not has_draft:
+        out.append("Refused: draft_head describes the draft's header; pass the draft too (the body text to paste), or leave draft_head out")
+    if head.get("in_gmail_draft") and not _draft_head.gmail_linked(links):
+        out.append("Refused: draft_head in_gmail_draft says the text is in the Gmail draft, so the box is not drawn; links must then hold that Gmail draft (https://mail.google.com/...) to open it")
+    return out
+
+
+def draft_link_faults(draft: str, stored: str, links: list[dict[str, str]]) -> list[str]:
+    """The faults of a draft this write sets (`draft`: the normalized text, "" when the write sets none; `stored`: the text the item holds now, "" for a create) given the reference links the item will hold:
+    a draft that holds a link line is refused naming `links` (draft_links.py). A draft the write leaves as stored is not judged, so an old card that holds a URL keeps saving."""
+    if not draft or draft == _draft.normalize(stored):
+        return []
+    return _draft_links.faults(draft, links)
+
+
 def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
     """create/update(brief=..., clear_brief=...): the item's brief as it is to be stored, and whether the write clears it → (text, clear). The text is kept as written (many lines;
     only its line breaks are made \\n and its blank lines before and after dropped); at most brief_text.MAX characters, and over the cap is refused with the cap in the line. brief="none"
@@ -581,6 +625,15 @@ def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, wri
         return
     if _brief_text.owed(item, was):
         raise ToolError(_brief_text.REFUSAL.format(what=_brief_text.what(item), max=_brief_text.MAX) + (_brief_text.CLEAR_NOTE if _brief_text.clears_ask(item, was) else ""))
+
+
+def gate_brief_stale(item: dict[str, Any], was: dict[str, Any] | None, writer: str = "", touched: bool = False) -> None:
+    """A session's update that changes the step text (or his next lines) of an item that holds a brief, and passes no brief and no clear (`touched`), is refused (brief_text.stale): the brief was written for the
+    earlier step, and he would read the new one over it. Names both fixes, nothing written. Scripts, the router and the server's own writes are not judged; [model] guards = false skips it."""
+    if not _writes.session_next() or not _hooks().model_guards_on() or _ho.is_script(writer):
+        return
+    if _brief_text.stale(item, was, touched):
+        raise ToolError(_brief_text.STALE)
 
 
 def gate_draft(item: dict[str, Any], gid: str = "", saved: dict[str, Any] | None = None) -> None:
@@ -938,7 +991,7 @@ def _wait_end_fill(item: dict[str, Any], meta: dict[str, Any], gid: str, creatin
     return line
 
 
-def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None", gid: str = "", needs: list[str] | None = None, hold: bool | None = None, desc_set: bool = True, strict: bool = False, next_text: str | None = None, windows_text: str | None = None, creating: bool = False, defers_text: str | None = None, until_wait: bool = False, date_given: bool = False, hold_given: bool = False, basis_kept: bool = False, old_end_ok: bool = False, date_ends: bool = False, before: dict[str, Any] | None = None, end_default: bool = True) -> str:
+def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None", gid: str = "", needs: list[str] | None = None, hold: bool | None = None, desc_set: bool = True, strict: bool = False, next_text: str | None = None, windows_text: str | None = None, creating: bool = False, defers_text: str | None = None, until_wait: bool = False, date_given: bool = False, hold_given: bool = False, basis_kept: bool = False, old_end_ok: bool = False, date_ends: bool = False, before: dict[str, Any] | None = None, end_default: bool = True, said_in: "list[dict[str, Any]] | None" = None) -> str:
     """The item model's write guards (model_guards.py) on the item as a create or update leaves it: refuse, with what is wrong and the fix, a write that
     leaves an alive item with no valid mover, a wait without its input, post-wake mover, reason or end, a second mover in needs, a decision with a hold, a placeholder, a next line with
     no name or one that reads as a wait, or an alarming word. `touched` = the fields the write sets (None: a create or a reopen, every field is judged): a guard on a field runs
@@ -951,7 +1004,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
     `next_text`: the lines of next this write set (the sender's own), when other sessions' lines stand beside them: the text guards on next judge these only.
     `windows_text`: the lines of next the shell-place guard on his lines judges: an update passes the lines it sets, or "" when it leaves next alone (a whole-item judgement, the switchover's or a reopen's, never rejudges a stored line); None (a create) judges all of next.
     `defers_text`: the same for the next_defers guard (a line that defers on another open item in words while `after` does not name it): the lines the write sets, "" when it leaves next alone, None on a create.
-    `old_end_ok`, `date_ends`: what an ask_by stored with no wait_kind counts for (model_guards.check).
+    `old_end_ok`, `date_ends`: what an ask_by stored with no wait_kind counts for (model_guards.check). `said_in`: the write's checked `said` entries, which the snooze refusal reads to say why none of them is his recorded words.
     `before`: an update's metadata as the item stood before the write, for the default end's test of a wait on the owner (_default_wait_end). `end_default` = False: the call gave a date of its
     own or "none" for one, cleared or dropped a wait or its end, or the item held an end or waited on the owner before it, so a wait it leaves with no end is refused as before and no
     default end is made."""
@@ -965,7 +1018,7 @@ def gate_model(item: dict[str, Any], touched: "frozenset[str] | set[str] | None"
                          after_open=lambda i_: h.after_open(i_.get("metadata") or {}),
                          anchored=lambda i_: bool(gid and h.scoped_anchors(project, gid)),
                          needs=needs, hold=hold, one_mover=bool(_cfg.get("model", "one_mover", default=True)), next_text=next_text, windows_text=windows_text, creating=creating,
-                         defers_text=defers_text, named_open=h.open_item_named, canon=_gh.resolve, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends)[0]
+                         defers_text=defers_text, named_open=h.open_item_named, canon=_gh.resolve, until_wait=until_wait, date_given=date_given, hold_given=hold_given, basis_kept=basis_kept, old_end_ok=old_end_ok, date_ends=date_ends, said_in=said_in)[0]
     try:
         probs = _run()
         if not strict and end_default and any(p.key in ("no_end", "wait_input") for p in probs) and _default_wait_end(item, gid, creating, before):      # where the check would refuse a wait with no end (a time wait: no date), the default backstop day is stored (the line goes to the reply through call_log.fixed) and the item is judged again with it; a wait whose input is missing for another reason stays refused for that
@@ -1614,7 +1667,7 @@ def _ask_pre_read(gid: str, item: dict[str, Any]) -> "dict[str, Any]":
     for k in _ASK_HELD_TEXT_KEYS:
         v = meta.get(k)
         held += [e.get("text") if isinstance(e, dict) else e for e in (v if isinstance(v, list) else [v])]
-    return {"gid": gid, "ask": h.ask_stands(item), "rec": dict(_askl.rec_of(meta)), "look": _askl.look_back(meta), "meta": {k: meta.get(k) for k in ("draft", "options")}, "old": "\n".join(x for v in held for x in _askl.text_leaves(v) if x.strip())}
+    return {"gid": gid, "ask": h.ask_stands(item), "rec": dict(_askl.rec_of(meta)), "look": _askl.look_back(meta), "meta": {k: meta.get(k) for k in ("draft", "draft_head", "options", "links")}, "old": "\n".join(x for v in held for x in _askl.text_leaves(v) if x.strip())}
 
 
 def gate_contact(name: str, project: str, keep: tuple[str, ...] = ()) -> str:
@@ -1743,6 +1796,14 @@ def until_in(item_id: str, status: str, until: str, wake: str, ask_by: str, hold
     return u, "", True, used, given
 
 
+def _reason_cut(reason: str, rmax: int) -> str:
+    """The writer's own reason cut at the limit, at a word boundary, as ` Send reason="<that>"`, or "" when the cut would be empty (or hold a double quote, which the call could not carry)."""
+    flat = " ".join(reason.split())
+    cut = flat[:rmax] if len(flat) <= rmax or flat[rmax] == " " else flat[:rmax].rpartition(" ")[0]
+    cut = cut.rstrip(" ,;:-")
+    return f' Send reason="{cut}"' if cut and '"' not in cut else ""
+
+
 def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, superseded_by: str, outcome_text: str, no_default: str = "") -> str:
     """Refuse a close that does not say how the item ended → the replacing item's id, normalised, or "". Every fault of the close is kept and refused together (model/faults.py)."""
     h = _hooks()
@@ -1765,7 +1826,7 @@ def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, supers
         rmax = _fg._close_reason_max()
         if rmax and len(reason) > rmax:
             faults.append(f"Refused: the reason is {len(reason)} characters and the limit is {rmax}. Shorten it to the end state reached and why the item closed; "
-                          "the detail goes in the outcome_text bullets (and the project page's timeline).")
+                          "the detail goes in the outcome_text bullets (and the project page's timeline)." + _reason_cut(reason, rmax))
     if outcome_text.strip():
         faults.extend(_fg.description_faults(outcome_text, "outcome_text"))
     rep = ""
@@ -1912,7 +1973,7 @@ def _said_plain(quote: str, sess: str, root: Any, prefixes: Any, phrases: Any, m
                 raise ToolError(f"Refused: said: no message of {_model.member_word()}'s own in the transcript of {_session_label(c) or sess or 'the sender'} holds that text (whitespace aside), "
                                 f"and no answer or comment of his own on this item holds it; cut his sentences verbatim from his message or from his answer on the item "
                                 f"(the item shows an answer as '<button> — <note>': quote the note alone or that whole line; an answer already stored as the words of an earlier wait is not counted twice), "
-                                f"or pass said as a list of objects, {_said.FORM}")
+                                f"or pass said as a list of objects, {_said.FORM}" + (". For a wait or a park, his answer on the item needs no said entry: send the call without it" if item is not None else ""))
             break
     if board and not msg:               # no transcript to read, or one that cannot be read: his answer on the item is the checked basis, not an unchecked entry
         return [board]
@@ -1960,7 +2021,7 @@ def gate_said(said: Any, default_session: str, by: str, dry: bool = False, item:
             return vouched
         specs = _said_plain(quote, default_session, root, prefixes, phrases, marker, dry, item)
     else:
-        specs, shape = _said.parse_all(said)      # every entry that is not well formed is a fault of its own; the well formed ones are still checked against the transcript
+        specs, shape = _said.parse_all(said, on_item=item is not None)      # every entry that is not well formed is a fault of its own; the well formed ones are still checked against the transcript
         faults.extend(f"Refused: {e}" for e in shape)
     out: list[dict[str, Any]] = []
     for i, s in enumerate(specs):

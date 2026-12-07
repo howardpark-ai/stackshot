@@ -1,4 +1,4 @@
-"""Explainer check (a browser; run by .github/workflows/explain.yml, not in the suite loop). What the "?" control (ui/explain.py) holds and what its script does are
+"""Explainer check (a browser; run by .github/workflows/browser.yml, not in the suite loop). What the "?" control (ui/explain.py) holds and what its script does are
 tests/explain_scenario.py; this is what only a browser shows. The board's renderers write fixture pages into a temporary folder (no live store, no network) and the browser opens
 the files. It checks that:
 
@@ -81,8 +81,10 @@ drawn["runners"] = ui_runners.page_html(board(), {"ts": 0, "errors": {}, "failed
 from stackshot.core import config as _cfg
 from stackshot.audit import audit, audit_overview
 audit_was = dict(_cfg.CFG["audit"])
-_cfg.CFG["audit"]["pattern_review"] = "off"
-drawn["audits-log-off"] = board().audits_html()
+from stackshot.audit import audit_overview as _ov_log
+_kept = _ov_log.log_kept; _ov_log.log_kept = lambda: False      # the log is written whatever the pattern review says: the "log off" page is only for a log that cannot be written
+try: drawn["audits-log-off"] = board().audits_html()
+finally: _ov_log.log_kept = _kept
 _cfg.CFG["audit"].update(enabled=True, pattern_review="shadow")
 card_page = T / "pages" / "audit-card.html"; card_page.write_text(board().html(), encoding="utf-8")      # the home page with the side panel's Audit card drawn
 card_status = {**audit.status(), "card": audit_overview.card(time.time())}                             # what GET /audit/status answers for that card

@@ -22,6 +22,8 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `keywords.dates.day_suffix` | `[]` | A list of words: the word written right after a day-of-month number (and after a number of days). Added to the English words; empty adds nothing. Live. | |
 | `keywords.dates.week_suffix` | `[]` | A list of words: the word written right after a number of weeks. Added to the English words; empty adds nothing. Live. | |
 | `keywords.dates.later_words` | `[]` | A list of words: the words after a number of days or weeks that mean "from now". Added to the English words; empty adds nothing. Live. | |
+| `keywords.dates.weekday_suffix` | `[]` | A list of words: the word ending that makes a weekday name (a word that ends with it names a weekday). Added to the English words; empty adds nothing. Live. | |
+| `keywords.dates.hour_suffix` | `[]` | A list of words: the word written right after an hour number (the o'clock of "1 o'clock"). Added to the English words; empty adds nothing. Live. | |
 | `keywords.dates.tomorrow` | `[]` | A list of words: other-language words for tomorrow. Added to the English words; empty adds nothing. Live. | |
 | `keywords.dates.day_after_tomorrow` | `[]` | A list of words: other-language words for the day after tomorrow. Added to the English words; empty adds nothing. Live. | |
 | `keywords.dates.next_week` | `[]` | A list of words: other-language words for next week. Added to the English words; empty adds nothing. Live. | |

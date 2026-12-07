@@ -177,7 +177,7 @@ def _ui_renewed(request: Request, resp):
                 or "public" in str(resp.headers.get("cache-control") or "")):
             return resp
         d = _ui_session(request)
-        if d and float(d["exp"]) - _ui_now() <= 86400 * _ui_days() - _UI_RENEW_AFTER:
+        if d and not d.get("ro") and float(d["exp"]) - _ui_now() <= 86400 * _ui_days() - _UI_RENEW_AFTER:      # a read-only render cookie (web/auth/render_cookie.py) is never renewed: it keeps its own 30 days and is never replaced by a full session
             _ui_set_session(resp, str(d["email"]), str(d.get("sub") or ""))
             if _access.once("renew:" + str(d["email"])):      # a person's visits renew the session often: one line an hour
                 _access.event("session_renew", "ok", actor=str(d["email"]), account=str(d["email"]), board=_board())

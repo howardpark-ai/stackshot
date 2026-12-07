@@ -1,7 +1,7 @@
 """brief_assets.py — the style and the script of the item brief (ui/brief.py), and the panel the home page opens it in.
 
 The brief is a short view of one item: what it asks, enough to decide, and the answer box. The home page shows it in a panel (on the right from 800 px wide, a bottom sheet below that);
-/items/<key>/brief shows it as a page of its own. The renderer (ui/render.py) puts CSS in every page's style, PANEL and JS on the home page.
+/items/<key>/brief shows it as a page of its own. The renderer (ui/render_brief.py) puts CSS in every page's style, PANEL and JS on the home page.
 """
 from __future__ import annotations
 
@@ -142,19 +142,28 @@ body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
 # where the browser keeps nothing, leaving asks first. A draft's fields: c the picked value, l that card's words, r the question the pick was made on (the form's ref),
 # t the note, f the kind of box the note was written in (ask, step, comment), h a note that no longer fits the item's box (offered, never put in another kind of box by
 # itself), x the words of a pick that was dropped because the question changed, e why the last send failed, s a send under way.
-_TO_ITEM = "function ssToItem(k){if(!KEY.test(k))return false;if(P)open(k,cur?'step':'click');else location.href=page(k)}"      # a link to an item in a canvas frame: the panel opens it (the brief's own page goes to it)
+_TO_ITEM = "function ssToItem(k,p){k=keyAt(p||'@ROOT@/items/',k);if(!k)return false;if(P)open(k,cur?'step':'click');else location.href=page(k)}"      # a link to an item in a canvas frame (p: the address its items start at, the frame's data-items): the panel opens it, on the board the frame is of (the brief's own page goes to it)
 JS = r"""(function(){
 if(!window.fetch||!window.DOMParser||!window.URLSearchParams)return;
 var P=document.getElementById('brief'),FULL=document.getElementById('brief-page'),V=P?document.getElementById('brief-main'):FULL;
 if(!V)return;
-var KEY=/^([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)$/,STORE='ss-brief-drafts',LIMIT=30000,
-D={},SENDING={},ANSWERED={},stored=true,armed=false,cur=null,toast=document.getElementById('brief-toast'),tt=0;
+var ID=/^([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)$/,KEY=/^(?:[a-z][a-z0-9-]{1,31}\/)?([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)$/,ADDR=/^(?:\/([A-Za-z0-9._-]+))?\/items\/([^\/?#]+)$/,OWN='@ROOT@'.slice(1),STORE='ss-brief-drafts',LIMIT=30000,
+D={},SENDING={},ANSWERED={},LINE={},LINEKEEP=120000,stored=true,armed=false,cur=null,toast=document.getElementById('brief-toast'),tt=0;
 function $(s,r){return (r||document).querySelector(s)}
 function all(s,r){return [].slice.call((r||document).querySelectorAll(s))}
-function page(k){return '@ROOT@/items/'+k}
+// An item is keyed by its number on this page's own board (a2) and by board and number on any other (other/a2), so two boards that both have a2 are two items. `page` is where the key's item is served: another board's under
+// its name (`/other/items/a2`, the address its row links), this board's at this page's own prefix.
+function idOf(k){return k.slice(k.lastIndexOf('/')+1)}
+function page(k){var i=k.indexOf('/');return i<0?'@ROOT@/items/'+k:['',k.slice(0,i),'items',k.slice(i+1)].join('/')}
+// the key of an item address `<prefix><number>` (a row's link, a canvas frame's items address plus a number), '' for any other shape: the address is matched whole, so `/x/y/items/5` is nothing and a board's name is never read off a longer path
+function keyAt(p,k){var m=ADDR.exec(p+k);if(!m||!ID.test(m[2]))return '';return m[1]&&m[1]!==OWN?m[1]+'/'+m[2]:m[2]}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
 function btn(cls,text,fn){var b=el('button',cls,text);b.type='button';if(fn)b.addEventListener('click',fn);return b}
 function link(k,cls,text){var a=el('a',cls,text);a.setAttribute('href',page(k));return a}
+// another board's article comes drawn for that board: a root-relative address in it that does not already start with the board's name is put under it, so a form posts and a link goes to the board it is of
+function under(n,k){var i=k.indexOf('/');if(i<0)return;var b='/'+k.slice(0,i);all('form',n).forEach(function(f){f.setAttribute('data-base',b);f.setAttribute('data-board',b.slice(1))});      // a form of another board asks that board for its token and returns to this page naming it
+all('[href],[action],[src]',n).forEach(function(e){['href','action','src'].forEach(function(x){var v=e.getAttribute(x);
+if(v&&v.charAt(0)==='/'&&v.charAt(1)!=='/'&&v!==b&&v.indexOf(b+'/')!==0&&v.indexOf(b+'?')!==0&&!/^\/(ui\/|fonts\/|favicon|manifest|apple-touch|icon-)/.test(v))e.setAttribute(x,b+v)})})}
 // a canvas frame is as tall as its page, so the panel is the one thing that scrolls: the page (served with ?fit=1) posts its height to this window, and only the frame it came from is sized, within 120 to 20000 px.
 // A frame drawn again (the panel redrawn) starts at the height its page last gave, and with the board's theme in its address before it is inserted, so it is asked for once.
 @FIT@
@@ -162,7 +171,9 @@ function load(url){var c=window.AbortController?new AbortController():null,t=c?s
 return fetch(url,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'},signal:c?c.signal:undefined})
 .then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(x){clearTimeout(t);var a=new DOMParser().parseFromString(x,'text/html').querySelector('article.bitem');if(!a)throw 0;return a},function(e){clearTimeout(t);throw e})}
 // ---- the rows of the home page
-function keyOf(li){var a=li&&$('a.ir-link',li),m=a&&/\/items\/([^\/?#]+)$/.exec(a.getAttribute('href')||'');return m&&KEY.test(m[1])?m[1]:''}
+function keyOf(li){var a=li&&$('a.ir-link',li),h=a&&(a.getAttribute('href')||''),m=a&&/\/items\/([^\/?#]+)$/.exec(h),x=a&&ADDR.exec(h),b=li&&li.getAttribute('data-bd')||'';      // this board's own address only: a row of another board stays a link, unless this page placed it (data-bd, all_boards_view.place), whose link must name that board
+var s=a&&/^\/\?board=([^&#]+)&item=([^&#]+)$/.exec(h);if(s){var sk='';try{sk=decodeURIComponent(s[2])}catch(e){}return sk&&(b?sk.indexOf(b+'/')===0&&KEY.test(sk):sk.indexOf('/')<0&&ID.test(sk))?sk:''}      // an item's address in the `/` shell (`/?board=<name>&item=<key>`, all_boards_view.item_href): the key is its `item`, this board's bare and another board's `<name>/<id>`
+if(!b)return m&&h===page(m[1])&&KEY.test(m[1])?m[1]:'';return x&&ID.test(x[2])&&x[1]===b&&KEY.test(b+'/'+x[2])?b+'/'+x[2]:''}
 function rows(){return all('li.irow.hrow').filter(function(li){return li.getClientRects().length&&keyOf(li)})}
 function rowFor(k){return all('li.irow.hrow').filter(function(li){return keyOf(li)===k})[0]||null}
 function rowForm(li){return li?$('form.hanswer',li):null}
@@ -193,7 +204,7 @@ function capture(k,f,t){var fam=family(f),d=entry(k);if(d.f&&d.f!==fam)stash(d);
 if(t.tagName==='TEXTAREA')d.t=t.value;else{var p=chosen(f);d.c=p?p.value:'';d.l=p?label(p):'';d.r=refOf(f);delete d.x}
 d.f=d.c||d.t?fam:'';save()}
 // the draft into a form. `fresh`: the form has just arrived from the server, so what no longer fits it is set aside; a form already on the page only shows what fits
-function put(k,f,fresh){var d=D[k];if(!f){if(fresh&&d){stash(d);save()}return}
+function put(k,f,fresh){var d=D[k];if(!f){if(fresh&&d){stash(d);delete d.x;save()}return}      // no form at all: the item asks nothing now, so a pick has no question to be picked again for
 if(!d){if(fresh)return;d={}}
 var ref=refOf(f),radios=all('input[name=choice]',f);
 if(fresh){if(d.f&&d.f!==family(f))stash(d);else if(d.c&&((ref&&d.r&&ref!==d.r)||!radios.some(function(i){return i.value===d.c}))){d.x=d.l||d.c;d.c=''}save()}
@@ -213,14 +224,15 @@ if(d.h){var dr=el('div','draft'),head=el('div','dhead'),pre=el('pre');head.appen
 if(f){var u=btn('b buse',SST('js.brief.use_held'));u.setAttribute('data-use',k);head.appendChild(u)}
 var x=btn('b bdrop',SST('js.brief.discard'));x.setAttribute('data-discard',k);head.appendChild(x);pre.appendChild(el('code','',d.h));dr.appendChild(head);dr.appendChild(pre);box.appendChild(dr)}
 var body=$('.bbody',art),s=$('.bsent',body);body.insertBefore(box,s?s.nextSibling:body.firstChild)}
-function rowNote(k){var li=rowFor(k);if(!li)return;var d=D[k],lines=words(d,rowForm(li));if(d&&d.h)lines.push(SST('js.brief.held_row'));var p=$('.bnote',li),sig=lines.join(' ');
+function rowNote(k){var li=rowFor(k);if(!li)return;var d=D[k];if(d&&d.x&&!rowForm(li)){delete d.x;save()}      // a pick set aside for a row that asks nothing now: the item moved on, there is nothing to pick again
+var lines=words(d,rowForm(li));if(d&&d.h)lines.push(SST('js.brief.held_row'));var p=$('.bnote',li),sig=lines.join(' ');
 if(!sig){if(p)p.remove();return}
 if(!p){p=el('p','isent warn bnote');p.setAttribute('role','status');li.appendChild(p)}
 if(p._said!==sig){p._said=sig;tellIn(p,k,lines)}}
 // every form of an item with a send under way is shut, wherever it is drawn, until the reply
 function lock(f,v){if(f.hasAttribute('data-lock'))return;f.setAttribute('data-lock','');f.setAttribute('aria-busy','true');
 all('button[name=act]',f).forEach(function(b){b.disabled=true;if(!b.hasAttribute('data-spent'))b.setAttribute('data-spent','lock');
-if(b.value===v){b._label=b.innerHTML;b.setAttribute('aria-busy','true');if(!b.classList.contains('sendbtn'))b.textContent=SST('js.answer.sending')}})}
+if(b.value===v){b._label=b.innerHTML;b.setAttribute('aria-busy','true')}})}
 function unlock(f){if(!f.hasAttribute('data-lock'))return;f.removeAttribute('data-lock');f.removeAttribute('aria-busy');var tk=$('input[name=token]',f);
 all('button[name=act]',f).forEach(function(b){if(b.getAttribute('data-spent')==='lock'){b.removeAttribute('data-spent');b.disabled=!(tk&&tk.value)}
 if(b._label!==undefined){b.innerHTML=b._label;delete b._label;b.removeAttribute('aria-busy')}});sync(f)}
@@ -239,11 +251,11 @@ if(r.ok&&j&&typeof j.sent==='string'&&j.sent)return end(done,j.sent);
 if(r.status>=500)return end(fail,SST('js.brief.unsure'));
 x=String(x||'').replace(/\s+/g,' ').trim();end(fail,SST('js.answer.nothing_sent',{why:!r.ok&&x&&x.length<400&&x.charAt(0)!=='<'?x:SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status})}))})})
 .catch(function(){end(fail,SST('js.brief.unsure'))})}
-function failure(k,why){if(window.ssDecided)ssDecided(k,false);var d=entry(k);d.e=why;delete d.s;save();notes();rowNote(k);if(P&&!(cur&&cur.k===k))tell(k,why)}
+function failure(k,why){if(window.ssDecided)ssDecided(idOf(k),false);var d=entry(k);d.e=why;delete d.s;save();notes();rowNote(k);if(P&&!(cur&&cur.k===k))tell(k,why)}
 function send(f,b){var k=cur.k,art=f.closest('article.bitem');if(SENDING[k])return;
 var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.value);
 var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
-var d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=snap.t;d.c=snap.c;d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=1;delete d.e;
+var d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=snap.t;d.c=snap.c;d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=Date.now();delete d.e;
 SENDING[k]={v:b?b.value:''};cur.n++;save();lockAll();notes();rowNote(k);
 post(f.getAttribute('action'),data,function(code){answered(k,code,snap)},function(why){delete SENDING[k];guard();lockAll();failure(k,why);if(cur&&cur.k===k)check()})}
 // the board replied with a code: a code that recorded something ends the draft (what he typed meanwhile stays), any other keeps all of it. Then the item is read again.
@@ -253,8 +265,8 @@ save();
 load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){delete SENDING[k];guard();
 var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?($('.isent',s)||s).textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
 if(ok&&here)yours(s,[snap.l||snap.c,snap.t.trim()].filter(Boolean).join(': '));      // the panel stays on the item: the notice names his answer, then what happens next (drawn by the server under it)
-if(window.ssDecided)ssDecided(k,ok);      // a canvas's decision block that asked for this send is told whether it was recorded
-if(ok){ANSWERED[k]=1;rowSent(k,said)}else if(rec)rowReset(k);
+if(window.ssDecided)ssDecided(idOf(k),ok);      // a canvas's decision block that asked for this send is told whether it was recorded
+if(ok){if(!!form(a)&&rowFor(k))rowAgain(k,said);else{ANSWERED[k]=1;rowSent(k,said)}}else if(rec)rowReset(k);      // an item that still asks keeps its row usable (the row is drawn again from the page); one that does not is dimmed as Sent
 lockAll();
 if(here&&snap.quiet.indexOf(code)>=0)failure(k,said);
 else if(here){cur.n++;cur.sent=ok?s.cloneNode(true):null;cur.sentFp=a.getAttribute('data-fp')||'';render(a);show()}
@@ -265,13 +277,24 @@ if(rec){ANSWERED[k]=1;rowSent(k,SST('js.brief.sent'));if(cur&&cur.k===k)unread(k
 else failure(k,SST('js.answer.nothing_sent',{why:noticeOf(code,1)}));
 window.dispatchEvent(new Event('focus'))})}
 function yours(s,words){if(!words||$('.bsaid',s))return;var p=el('p','bnow bsaid',SST('js.brief.you_said',{what:words.length>300?words.slice(0,300)+'…':words}));s.insertBefore(p,s.children[1]||null)}
-function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();sync(f);if(D[k])put(k,f,false)}}
-function rowSent(k,said){var li=rowFor(k);if(!li)return;li.classList.add('sent');var f=rowForm(li);if(f){f.reset();f.hidden=true;f.removeAttribute('data-gid')}
-if(!$('.bsentline',li)){var p=el('p','isent ok bsentline',said);li.appendChild(p)}}
+function rowReset(k){var f=rowForm(rowFor(k));if(f){f.reset();f._sent=0;sync(f);if(D[k])put(k,f,false)}}
+function rowSent(k,said){rowDim(rowFor(k),said)}
+function sentLine(li,said,t){var p=$('.bsentline',li),k=keyOf(li),f=rowForm(li);if(k)LINE[k]={s:said,t:t||Date.now(),r:f?refOf(f):(LINE[k]&&LINE[k].r)||''};if(p)p.textContent=said;else li.appendChild(el('p','isent ok bsentline',said))}      // one Sent line on a row, saying the newest send; LINE keeps it (and the question the row asked) for the lists' refresh, which draws the row anew
+function lineBack(){Object.keys(LINE).forEach(function(k){var li=rowFor(k),f=rowForm(li),l=LINE[k];if(Date.now()-l.t>LINEKEEP){delete LINE[k];return}if(!li||$('.bsentline',li))return;if(f&&l.r&&refOf(f)!==l.r){delete LINE[k];return}if(!f)li.classList.add('sent');sentLine(li,l.s,l.t)})}      // a row the refresh drew from the board keeps its Sent line, so the answer is not told for a moment and then gone; a row that asks another question now is clean, and a line is kept for two minutes only (an identical ask has the same ref, so a long-kept line could be put on a new ask)
+function rowDim(li,said){if(!li)return;li.classList.add('sent');var f=rowForm(li);if(f){f.reset();f.hidden=true;f.removeAttribute('data-gid')}
+sentLine(li,said)}
+// the item still asks after the send (a pick with a note on a question that changed, which is kept as a comment while the ask stands): the row is read again from the page itself and put back in its place, so its form
+// takes the next send; the page's address, scroll and panel are not touched. A page that cannot be read, or a row it no longer has, leaves the row as it was, form kept and reset, with the Sent line.
+function rowAgain(k,said){var li=rowFor(k),id=li&&li.id;if(!li)return;var keep=function(){var l=rowFor(k);if(!l)return;var f=rowForm(l);if(f){f.reset();f._sent=0;sync(f)}sentLine(l,said)};      // f._sent: the submit guard of the page's own script, cleared so a second send is not held back
+if(!id||!window.fetch){keep();return}
+fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'}}).then(function(r){if(!r.ok||r.redirected)throw 0;return r.text()}).then(function(t){
+var doc=new DOMParser().parseFromString(t,'text/html'),n=[].filter.call(doc.querySelectorAll('li[id]'),function(x){return x.id===id})[0],cur_=rowFor(k);
+if(!cur_)return;if(!n||!$('form.hanswer',n)){rowDim(cur_,said);ANSWERED[k]=1;return}
+var x=document.importNode(n,true);cur_.parentNode.replaceChild(x,cur_);sentLine(x,said);document.dispatchEvent(new Event('stackshot:swapped'))}).catch(keep)}
 // ---- the brief itself
 function show(){if(P)P.focus({preventScroll:true});else window.scrollTo(0,0)}
 function nextButton(s){if(P&&!$('.bnext',s))s.appendChild(btn('b bnext',SST('js.brief.next')))}
-function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);fitIn(n);
+function render(a,keep){var k=cur.k,b=$('.bbody',V),y=keep&&b?b.scrollTop:0,had=!!P&&P.contains(document.activeElement),n=document.importNode(a,true);under(n,k);fitIn(n);
 V.innerHTML='';V.appendChild(n);cur.fp=n.getAttribute('data-fp')||'';
 var f=form(n);if(cur.sent&&cur.fp!==cur.sentFp&&drawn(f))cur.sent=null;      // the item asks again: the last answer's notice goes
 put(k,f,true);if(f)sync(f);
@@ -287,10 +310,13 @@ body.insertBefore(s,body.firstChild);cur.fp='unread';
 var done=el('div','bsent');done.setAttribute('data-ok','1');done.appendChild(el('p','isent ok',SST('js.brief.sent')));cur.sent=done;cur.sentFp='';      // once the item can be read, it still says Sent
 notes();show()}
 function banner(text){var old=$('.bchanged',V);if(old)old.remove();var n=el('div','bchanged');n.setAttribute('role','status');n.appendChild(el('span','',text));n.appendChild(btn('b warn',SST('js.brief.show_latest'),latest));V.insertBefore(n,V.firstChild)}
-// each read has a number: only the newest one is drawn, so an older one cannot put the item back as it was
-function latest(){var me=cur;if(!me)return;var n=++me.n;load(page(me.k)+'/brief').then(function(a){if(cur===me&&me.n===n)render(a,true)},function(){if(cur===me&&me.n===n)banner(SST('js.brief.fail_load'))})}
+// each read has a number: only the newest one is drawn, so an older one cannot put the item back as it was. The read he asked for (Show latest, Try again) is not dropped by a check of the
+// live refresh that comes while it is under way (the refresh a write starts lands within moments of it): that check waits for the read, then runs, whether the read was drawn or failed
+function latest(){var me=cur;if(!me)return;var n=++me.n;me.asked=n;
+function end(){if(me.asked!==n)return;me.asked=0;if(me.again&&cur===me){me.again=0;check()}}
+load(page(me.k)+'/brief').then(function(a){try{if(cur===me&&me.n===n)render(a,true)}finally{end()}},function(){try{if(cur===me&&me.n===n)banner(SST('js.brief.fail_load'))}finally{end()}})}
 // the lists moved on: read the open item again; with nothing half-written it is drawn anew, else a line says it changed and the draft stays
-function check(){var me=cur;if(!me||!me.fp||SENDING[me.k])return;var n=++me.n;load(page(me.k)+'/brief').then(function(a){if(cur!==me||me.n!==n||SENDING[me.k])return;var old=$('.bchanged',V);
+function check(){var me=cur;if(!me||!me.fp||SENDING[me.k])return;if(me.asked){me.again=1;return}var n=++me.n;load(page(me.k)+'/brief').then(function(a){if(cur!==me||me.n!==n||SENDING[me.k])return;var old=$('.bchanged',V);
 if(a.getAttribute('data-fp')===me.fp){if(old)old.remove();return}
 var f=boxForm(),at=document.activeElement,typing=!!f&&f.contains(at)&&at.tagName==='TEXTAREA',d=D[me.k];
 if(!(d&&(d.c||d.t))&&!typing){render(a,true);return}
@@ -314,9 +340,11 @@ try{sessionStorage.setItem(STORE+'-probe','1');sessionStorage.removeItem(STORE+'
 D=(stored&&read())||{};
 // a row's own Send leaves the page and comes back as ?sent=<code>&item=<key>: a code that recorded something ends that draft
 if(P){var q0=new URLSearchParams(location.search),sk=q0.get('sent'),si=q0.get('item');
+if(si&&q0.get('board'))si=q0.get('board')+'/'+si;      // a row of another board comes back with that board's name beside the number
 if(sk&&si&&D[si]){var d0=D[si];delete d0.s;if(noticeOf(sk,0)==='ok'){d0.t='';d0.c='';d0.f='';delete d0.e;delete d0.x}}}
 // a send that never came back to a page: it may have been recorded
-function lost(){Object.keys(D).forEach(function(k){if(D[k].s&&!SENDING[k]){delete D[k].s;D[k].e=SST('js.brief.was_sending')}});save()}
+// the marker holds the time it was set: one older than a few minutes (or an old build's, a plain 1) is a send long settled, and says nothing
+function lost(){var now=Date.now();Object.keys(D).forEach(function(k){var d=D[k];if(d.s&&!SENDING[k]){if(now-d.s<300000)d.e=SST('js.brief.was_sending');delete d.s}});save()}
 lost();
 if(!P){var art=$('article.bitem',FULL);if(art){cur={k:art.getAttribute('data-key'),fp:art.getAttribute('data-fp')||'',sent:null,sentFp:'',n:0};var first=form(art);
 put(cur.k,first,true);if(first)sync(first);lockAll();notes()}
@@ -348,7 +376,10 @@ inerted.forEach(function(e){e.inert=false});inerted=[];
 if(n)[].forEach.call(body.children,function(e){if(e!==P&&e!==scrim&&e!==toast&&!e.inert&&e.tagName!=='SCRIPT'){e.inert=true;inerted.push(e)}})}
 function param(){var q=new URLSearchParams(location.search),k=q.get('item')||'';return !q.has('sent')&&KEY.test(k)?k:''}
 // opening from the list adds one history entry; going on to another item replaces it, so one Back returns to the lists
-function address(k){var q=location.pathname+'?item='+encodeURIComponent(k);if(param()===k)return;if(param())history.replaceState(history.state,'',q);else{history.scrollRestoration='manual';history.pushState({brief:1},'',q)}}
+// the address keeps the page's own scope (`?board=a,b`; after a row's send that scope is in `scope`, `board` being the marker) and adds the open item: `?board=other&item=other/a2`
+function where(k){var q=new URLSearchParams(location.search);if(q.has('sent')){var s=q.get('scope');['sent','item','board','scope'].forEach(function(x){q.delete(x)});if(s)q.set('board',s)}q.delete('item');if(k)q.set('item',k);
+var t=q.toString().replace(/%2F/g,'/').replace(/%2C/g,',');return location.pathname+(t?'?'+t:'')}
+function address(k){var q=where(k);if(param()===k)return;if(param())history.replaceState(history.state,'',q);else{history.scrollRestoration='manual';history.pushState({brief:1},'',q)}}
 function say(t){toast.textContent=t;toast.removeAttribute('data-k');toast.hidden=false;clearTimeout(tt);tt=setTimeout(function(){toast.hidden=true},4000)}
 // a send that failed on an item that is not on screen: stays until he opens it or dismisses it
 function tell(k,why){clearTimeout(tt);var li=rowFor(k),id=li&&$('.ir-id',li);toast.textContent='';toast.setAttribute('data-k',k);
@@ -368,7 +399,7 @@ if(how==='click'&&!MQ.matches){var li=rowFor(k);if(li)li.scrollIntoView({block:'
 fill(me)}
 function closeUI(){if(!cur)return;var k=cur.k;cur=null;P.hidden=true;P.style.transform='';V.innerHTML='';document.dispatchEvent(new Event('stackshot:redrawn'));body.classList.remove('brief-open');lay();mark();
 if(MQ.matches)window.scrollTo(0,homeY);var li=rowFor(k),a=li&&$('a.ir-link',li),t=a&&a.getClientRects().length?a:last;if(t&&t.focus)t.focus({preventScroll:true})}
-function close(){if(!cur)return;var p=param();closeUI();if(!p)return;if(history.state&&history.state.brief)history.back();else history.replaceState(null,'',location.pathname)}
+function close(){if(!cur)return;var p=param();closeUI();if(!p)return;if(history.state&&history.state.brief)history.back();else history.replaceState(null,'',where(''))}
 function step(d){if(!cur)return;var l=rows().map(keyOf),n=l.length,i=l.indexOf(cur.k);if(!n)return;var k=i<0?l[d>0?0:n-1]:l[(i+d+n)%n];if(k!==cur.k)open(k,'step')}
 // the next of his turn not answered here, the ones in a folded part of the list included
 function nextOpen(){var l=all('#your-move li.irow.hrow').map(keyOf).filter(Boolean),i=l.indexOf(cur.k),k=l.slice(i+1).concat(l.slice(0,i+1)).filter(function(x){return x!==cur.k&&!ANSWERED[x]})[0];
@@ -377,14 +408,17 @@ if(k)open(k,'step');else{close();say(SST('js.brief.all_done'))}}
 function restore(){all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)return;if(r&&!r._ss){r._ss=1;if(D[k]&&!li.classList.contains('sent'))put(k,r,!(cur&&cur.k===k&&boxForm()))}rowNote(k)})}
 document.addEventListener('stackshot:newer',function(e){if(cur&&cur.seen!==e.detail){cur.seen=e.detail;check()}});
 document.addEventListener('stackshot:swapped',function(){Object.keys(ANSWERED).forEach(function(k){var li=rowFor(k);if(li&&rowForm(li)&&!li.classList.contains('sent'))delete ANSWERED[k]});      // a row that asks again is open again
-restore();lockAll();mark();check()});
+lineBack();restore();lockAll();mark();check()});
 // a row's own Send: one at a time per item, and the item's other forms are shut with it
 document.addEventListener('submit',function(e){var f=e.target;if(!f||!f.matches||!f.matches('form.hanswer')||e.defaultPrevented)return;var k=keyOf(f.closest('li.irow.hrow')),tk=$('input[name=token]',f);if(!k||!tk||!tk.value)return;
 if(SENDING[k]){e.preventDefault();return}
-var p=chosen(f),d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=noteOf(f);d.c=p?p.value:'';d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=1;delete d.e;
+var p=chosen(f),d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=noteOf(f);d.c=p?p.value:'';d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=Date.now();delete d.e;
 var s=SENDING[k]={v:e.submitter?e.submitter.value:'',row:true};save();
 setTimeout(lockAll,0);      // after the form's data is taken: a button shut now would not be sent
 setTimeout(function(){if(SENDING[k]!==s)return;delete SENDING[k];lockAll();failure(k,SST('js.brief.unsure'))},LIMIT)},true);
+// the server answered a row's send (ui/render.py _ANSWER_JS says so before it opens the reply's page, and on a refusal): that send is no longer in flight, so it can never be "under way when the page was left"
+document.addEventListener('stackshot:replied',function(e){var f=e.target,k=f&&f.closest?keyOf(f.closest('li.irow.hrow')):'';if(!k)return;
+if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k])delete D[k].s;save();if(!(e.detail&&e.detail.ok))lockAll()});
 // the panel opens from a row's title link alone: a click on the title (not one with a modifier key, which keeps the link's own new tab) opens it; a click anywhere else on the row does nothing of its own
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest('li.irow.hrow');
 var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});
@@ -410,9 +444,11 @@ all('li.irow.hrow').forEach(function(li){var k=keyOf(li),r=rowForm(li);if(!k)ret
 // (a draft of an item that has left the lists is kept in the browser and holds nothing up). takes: a title's link opens the panel, in the installed app too.
 window.ssBrief={draft:function(){if(Object.keys(SENDING).length)return true;return Object.keys(D).some(function(k){var d=D[k];if(!(d.c||d.t||(!stored&&d.h)))return false;if(!stored)return true;
 var li=rowFor(k);return !!(cur&&cur.k===k&&boxForm())||!!(li&&rowForm(li)&&!li.classList.contains('sent'))})},
+row:function(f,code){var li=f.closest('li.irow.hrow')||f.closest('li'),k=keyOf(li);if(!k){rowDim(li,noticeOf(code,1));return true}      // a row whose link names no item this script reads is still marked sent in place: the page never reloads for a row
+var p=chosen(f);SENDING[k]={v:''};answered(k,code,{c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:noticeOf(code,0)==='ok'?[code]:[],quiet:[]});return true},      // a row's send answered with `code`: the row says Sent in place, as the panel's own send does
 takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest('li.irow.hrow'))}};
 // the canvas frame is told the board's theme (dark or light, when the person chose one; none: the device's), on load, when a panel is drawn and when the theme switch is used
 function tint(){fitIn(document)}
 if(window.MutationObserver){new MutationObserver(tint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});new MutationObserver(tint).observe(document.body,{childList:true,subtree:true})}
 tint();
-restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@ROOT@", PREFIX).replace("@FIT@", FIT_JS + LINKS_JS + _TO_ITEM)
+restore();var k0=param();if(k0)open(k0,'load')})();""".replace("__NARROW__", _NARROW).replace("@FIT@", FIT_JS + LINKS_JS + _TO_ITEM).replace("@ROOT@", PREFIX)

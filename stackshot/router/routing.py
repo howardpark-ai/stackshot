@@ -34,20 +34,20 @@ _NID = re.compile(r"[0-9a-f]{6}")      # a notice id: record() mints secrets.tok
 AUTO_RULER = "stackshot (auto)"     # who rules a log-only notice at once (the turn rule): the server's and anchor-hub's own name
 
 
-def _file(project: str) -> Path:
-    return DIR / (str(project).strip("/").replace("/", "__") + ".jsonl")
+def _file(project: str, base: Path | None = None) -> Path:
+    return (DIR if base is None else base) / (str(project).strip("/").replace("/", "__") + ".jsonl")
 
 
-def _append(project: str, line: dict[str, Any]) -> None:
-    DIR.mkdir(parents=True, exist_ok=True)
-    with open(_file(project), "a", encoding="utf-8") as f:
+def _append(project: str, line: dict[str, Any], base: Path | None = None) -> None:
+    (DIR if base is None else base).mkdir(parents=True, exist_ok=True)
+    with open(_file(project, base), "a", encoding="utf-8") as f:
         f.write(json.dumps(line, ensure_ascii=False) + "\n")
 
 
 def record(project: str, *, kind: str, to: str, label: str = "", who: str = "", text: str = "", url: str = "", target: str = "",
            pilot: bool = False, anchor: str = "", ts: float | None = None, reason: str = "", log_only: bool = False, batch: str = "",
            live: bool = False, words: str = "", handback: bool = False, head: str = "", author: str = "", etype: str = "", hold: str = "",
-           ekind: str = "", bot: bool = False, thread: bool = False) -> str:
+           ekind: str = "", bot: bool = False, thread: bool = False, base: Path | None = None) -> str:
     """One delivered notice → its id. kind: anchor · board · message. `to` = the session it went to; `target` = the agent it
     is for, or "project-wide" (pilot projects); text = the one-line gist. A line logged without delivery (a log-only direct
     anchor) has `to` empty and says why in `reason`, which the routing page shows in its reason column. `log_only` marks such a line explicitly, `"log_only": true`, so a count of the turns notices
@@ -69,6 +69,7 @@ def record(project: str, *, kind: str, to: str, label: str = "", who: str = "", 
     `ekind`, `bot`, `thread` (the anchor listener, the read-first gate in router.py): the event's kind at its source (`slack`, `slack-edit`, `gmail`, `drive`, `notion`, `notion-edit`, `github`, ...), whether its author is a bot
     (the source says so: a Slack bot post, a GitHub account of type Bot; every sender of a burst), and whether it is a reply in a thread (a Slack thread reply). They are what the gate tells a machine's news from a person's message by;
     a record without them has no author kind, which the gate reads as a person's.
+    `base`: the routing folder of another board (anchor-hub writes a notice of a board it reads beside its own into that board's log, core/boards.py); None = this board's.
     `hold` (held.KINDS): the sender's word that this notice asks nothing of a background agent (a page-owed notice, a message marked fyi).
     The router, when it passes the notice to a background agent, holds it for that agent's next turn instead (router_live._hold_kind); a front agent too, for an fyi and a page-owed notice, through the front gate (router_live._front_fyi, _front_page_owed)."""
     nid = secrets.token_hex(3)
@@ -87,7 +88,7 @@ def record(project: str, *, kind: str, to: str, label: str = "", who: str = "", 
     if ekind: line["ekind"] = str(ekind)[:20]
     if bot: line["bot"] = True
     if thread: line["thread"] = True
-    _append(project, line)
+    _append(project, line, base)
     return nid
 
 
@@ -111,7 +112,7 @@ def ruling_of(ruling: Any, next_turn: Any = "", reason: Any = "") -> str:
     return r
 
 
-def record_auto(project: str, ruling: str, why: str, next_turn: str = "", **kw: Any) -> str:
+def record_auto(project: str, ruling: str, why: str, next_turn: str = "", base: Path | None = None, **kw: Any) -> str:
     """A notice logged and not delivered, ruled at once by AUTO_RULER (the turn rule's third build: a routine
     event on the fleet's own PR, from anchor-hub): one `record` line with no recipient, `log_only` and `reason`, then its ruling
     line, appended to the same project file without the cross-project lookup rule() makes. → the notice id. `kw` = record()'s
@@ -120,9 +121,9 @@ def record_auto(project: str, ruling: str, why: str, next_turn: str = "", **kw: 
         raise ValueError(f"ruling must be one of {' | '.join(RULINGS)}")
     if ruling == HELD and not next_turn:
         ruling = ARCHIVED       # `held` is written only with the kind of hold; without one it is the older word for archived
-    nid = record(project, to="", reason=why, log_only=True, **kw)
+    nid = record(project, to="", reason=why, log_only=True, base=base, **kw)
     _append(project, {"id": nid, "ruling": ruling, "to": "", "reason": " ".join(str(why).split())[:300], "by": AUTO_RULER, "ts": time.time(),
-                      **({"next_turn": str(next_turn)[:20]} if ruling == HELD else {})})
+                      **({"next_turn": str(next_turn)[:20]} if ruling == HELD else {})}, base)
     return nid
 
 

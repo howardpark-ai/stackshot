@@ -36,7 +36,7 @@ machines, five receivers, long paths, code and links; no live store, no network)
     inside the card, no word "update"); and the rows the Audit card's script draws from GET /audit/status are the rows the server drew, for six states of the audit (no run yet,
     last run with findings, with one, with none, running, did not finish) with the button's disabled state alike.
 
-  - the buttons of the board's pages: on the home page, an item page (the decision's answer box, a step with its command and draft, the Watch / Mute / Default control), Closed, Projects, a project, Search and
+  - the buttons of the board's pages: on the home page, an item page (the decision's answer box, a step with its command and draft; no For you block of Watch / Mute / Default), Closed, Projects, a project, Search and
     Runners (with its Disable / Enable buttons), at 390 px with touch emulation and at 1280 px, light and dark, the summary panel open and closed: every `.b` computes to the secondary look (1 px solid --ibd outline, no fill,
     --fg text, 13 px, 8 px corners, 32 px tall, 44 px on a coarse pointer; a disabled one at 45% opacity, a flat grey one in the dark theme) and the composer's Send, the one `.b.main`, to the main look (a solid --acc fill, --on-acc text, 600 weight, a disabled
     one at 50%); none keeps the old Primary, Standard or Quiet class or fill, none runs past the screen or its card; on hover the outline firms up to --fg and a light fill appears (the main one darkens or lightens its fill;
@@ -502,7 +502,7 @@ with sync_playwright() as p:
       if (c.textContent.split('\\n').length < 6) o.push('lines lost');
       const k = document.querySelector('li.hrow .cmd pre code'); if (k && !/mono/i.test(getComputedStyle(k).fontFamily)) o.push('a command block is not monospace: ' + getComputedStyle(k).fontFamily);
       return o; }"""
-    NEW_WORD_PX = 79          # the card's content width up to which the Closed card's one-digit count "5 new" moves up beside the number (the label line is too narrow for it): the number of the container query in ui/render.py (ui_kit_scenario checks it)
+    NEW_WORD_PX = 79          # the card's content width up to which the Closed card's one-digit count "5 new" moves up beside the number (the label line is too narrow for it): the number of the container query in ui/render_chrome.py _hnew_css (ui_kit_scenario checks it)
     CARDS_JS = """[...document.querySelectorAll('#counts a.hcard')].map(a => { const r = a.getBoundingClientRect(), bb = a.querySelector('b'), b = bb.getBoundingClientRect(), sp = a.querySelector('span'), spr = sp.getBoundingClientRect(), nw = a.querySelector('i.hnew'),
         nr = nw ? nw.getBoundingClientRect() : null, em = nw ? nw.querySelector('em').getBoundingClientRect() : null, tn = [...sp.childNodes].find(x => x.nodeType === 3), lr = document.createRange(); if (tn) lr.selectNodeContents(tn);
         const label = [...sp.childNodes].filter(x => !(x.nodeType === 1 && x.matches('i.hnew'))).map(x => x.textContent).join('').trim(), cs = nw ? getComputedStyle(nw) : null, cw = r.width - 2 * parseFloat(getComputedStyle(a).borderLeftWidth) - 2 * parseFloat(getComputedStyle(a).paddingLeft);
@@ -517,7 +517,7 @@ with sync_playwright() as p:
             ctx = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.wait_for_timeout(100)
             fo = pg.evaluate("Object.fromEntries([...document.querySelectorAll('details.fold')].map(d => [d.dataset.fold, d.open]))")
             PANEL4 = {"machines", "runners", "anchorhub", "audit-panel", "projects-panel"}      # the side panel's sections: open on every load
-            check(f"{tag}: as the page loads the main column has Your move and Queued for release open (On agent and Waiting closed) and the panel's Machines, Runners, Anchor hub, Audit and Projects are open", {k for k, v in fo.items() if v} == BASE | PANEL4 and {"agents-at-work", "waiting-list"} <= set(fo), fo)
+            check(f"{tag}: as the page loads the main column has Your move and Queued for release open (On agent and Waiting closed) and the panel's Machines, Runners, Anchor hub, Audit and Projects are open", {k for k, v in fo.items() if v and not k.startswith("home.")} == BASE | PANEL4 and {"agents-at-work", "waiting-list"} <= set(fo) and all(v for k, v in fo.items() if k.startswith("home.")), fo)      # home.<section>.<board>: a board's own fold inside a section, open whatever the section is
             # every fold is remembered per browser. A fold toggled by hand is as it was left on the next load; untouched folds keep their defaults; a hash opens a section or the section of a row and stays in the address.
             if w == 412:
                 FOLDS = "Object.fromEntries([...document.querySelectorAll('details.fold')].map(d => [d.dataset.fold, d.open]))"
@@ -528,9 +528,9 @@ with sync_playwright() as p:
                 check(f"{tag}: closing Your move and the panel's Machines stores 0 for each", pg.evaluate(KEYS).get("stackshot.fold.your-move") == "0" and pg.evaluate(KEYS).get("stackshot.fold.machines") == "0", pg.evaluate(KEYS))
                 pg.reload(); pg.wait_for_timeout(150)
                 fo2 = pg.evaluate(FOLDS)
-                check(f"{tag}: after a reload the folds are as they were left (Waiting open, Your move and Machines closed) and every other fold keeps its default", {k for k, v in fo2.items() if v} == (BASE | PANEL4 | {"waiting-list"}) - {"your-move", "machines"}, fo2)
+                check(f"{tag}: after a reload the folds are as they were left (Waiting open, Your move and Machines closed) and every other fold keeps its default", {k for k, v in fo2.items() if v and not k.startswith("home.")} == (BASE | PANEL4 | {"waiting-list"}) - {"your-move", "machines"} and all(v for k, v in fo2.items() if k.startswith("home.")), fo2)
                 pg4 = ctx.new_page(); pg4.goto(PAGES["board"].as_uri()); pg4.wait_for_timeout(150)
-                check(f"{tag}: a second tab of the same browser starts from the stored state too", {k for k, v in pg4.evaluate(FOLDS).items() if v} == (BASE | PANEL4 | {"waiting-list"}) - {"your-move", "machines"}, pg4.evaluate(FOLDS))
+                check(f"{tag}: a second tab of the same browser starts from the stored state too", {k for k, v in pg4.evaluate(FOLDS).items() if v and not k.startswith("home.")} == (BASE | PANEL4 | {"waiting-list"}) - {"your-move", "machines"}, pg4.evaluate(FOLDS))
                 pg4.close()
                 pg.evaluate("document.querySelector('#agents-at-work summary').click()"); pg.wait_for_timeout(50)
                 check(f"{tag}: opening a section writes its key", pg.evaluate(KEYS).get("stackshot.fold.agents-at-work") == "1", pg.evaluate(KEYS))
@@ -546,23 +546,25 @@ with sync_playwright() as p:
                 check(f"{tag}: ... and keeps that hash too", pg3.evaluate("location.hash") == "#agents-at-work", pg3.evaluate("location.href"))
                 pg3.close()
                 check(f"{tag}: the On agent list has a row to link to", bool(rid), rid)
-                pg4 = ctx.new_page(); pg4.goto(PAGES["board"].as_uri() + "#" + rid); pg4.wait_for_timeout(200)
+                ctx4 = br.new_context(viewport={"width": w, "height": 900}, color_scheme=scheme)      # a browser that has stored nothing: the link is what opens the section (here On agent was opened by hand above, which is stored)
+                pg4 = ctx4.new_page(); pg4.goto(PAGES["board"].as_uri() + "#" + rid); pg4.wait_for_timeout(200)
                 fr = pg4.evaluate(FOLDS)
                 check(f"{tag}: a link to a row inside the closed On agent list opens the section and shows the row", fr.get("agents-at-work") is True and fr.get("waiting-list") is False and pg4.evaluate("(id) => document.getElementById(id).getBoundingClientRect().height > 0", rid), fr)
-                pg4.close()
+                pg4.close(); ctx4.close()
             pg.evaluate("document.querySelectorAll('details.fold').forEach(d => d.open = true)")      # the lists' rows are measured below: every section open (they load closed since)
             _src = PAGES["board"].read_text(encoding="utf-8"); _fm = re.findall(r"<form class=\"hanswer[^>]*>", _src)
             check(f"{tag}: the ask forms are in the page's markup visible from the first paint (none hidden), every button of theirs disabled until a token comes, no token in the markup",
-                  len(_fm) >= 5 and not any(" hidden" in x for x in _fm) and all(re.search(r"<button[^>]*>", b) and "disabled" in b for f in re.findall(r"<form class=\"hanswer.*?</form>", _src, re.S) for b in re.findall(r"<button[^>]*>", f))
-                  and all('name="token" value=""' in f for f in re.findall(r"<form class=\"hanswer.*?</form>", _src, re.S)), len(_fm))
-            check(f"{tag}: the three step rows show the step, a one-row note box with the arrow Send inside it, and the Done chip above the box at its left (outside the box), inside the screen",
-                  pg.evaluate("""() => { const vw = document.documentElement.clientWidth, o = []; for (const n of [65, 66, 67]) { const li = document.getElementById('task-a-' + n); if (!li) { o.push(n + ' missing'); continue }
+                  len(_fm) >= 5 and not any(" hidden" in x for x in _fm) and all(re.search(r"<button[^>]*type=\"submit\"[^>]*>", b) and "disabled" in b for f in re.findall(r"<form class=\"hanswer.*?</form>", _src, re.S) for b in re.findall(r"<button[^>]*type=\"submit\"[^>]*>", f))
+                  and all('name="token" value=""' in f for f in re.findall(r"<form class=\"hanswer.*?</form>", _src, re.S)),
+                  (len(_fm), [x[:120] for x in _fm if " hidden" in x][:2], [re.findall(r"<button[^>]*type=\"submit\"[^>]*>", f)[:3] for f in re.findall(r"<form class=\"hanswer.*?</form>", _src, re.S) if not all("disabled" in b for b in re.findall(r"<button[^>]*type=\"submit\"[^>]*>", f))][:2], [f[:300] for f in re.findall(r"<form class=\"hanswer.*?</form>", _src, re.S) if 'name="token" value=""' not in f][:1]))
+            _steps = pg.evaluate("""() => { const vw = document.documentElement.clientWidth, o = []; for (const n of [65, 66, 67]) { const li = document.getElementById('task-a-' + n); if (!li) { o.push(n + ' missing'); continue }
                     const f = li.querySelector('form.hstep'); if (!f) { o.push(n + ' no step form'); continue }
                     f.hidden = false; const bs = [...f.querySelectorAll('button[name=act]')], bx = f.querySelector('.abox'), dn = f.querySelector('button[value=done]'), sd = f.querySelector('button[value=note]'); if (bs.map(b => b.value + ':' + b.textContent.trim() + ':' + b.getAttribute('aria-label')).join() !== 'note::Send,done:Done:null') o.push(n + ' buttons ' + bs.map(b => b.value + ':' + b.textContent.trim()));
-                    if (!bx || !dn || !sd || bx.contains(dn) || !bx.contains(sd)) o.push(n + ' the chip is not outside the box, or the arrow not inside'); else { const q = bx.getBoundingClientRect(), c = dn.getBoundingClientRect(), a = sd.getBoundingClientRect(), t = f.querySelector('textarea').getBoundingClientRect(); if (c.bottom > q.top + 0.5) o.push(n + ' the chip is not above the box'); if (c.left - q.left > 12) o.push(n + ' the chip is not at the left'); if (a.right < q.right - 12 || a.left < t.right - 1) o.push(n + ' the arrow is not at the right of the text, on its row'); if (t.height > 40) o.push(n + ' the box is not one row at rest'); }
+                    if (!bx || !dn || !sd || bx.contains(dn) || !bx.contains(sd)) o.push(n + ' the chip is not outside the box, or the arrow not inside'); else { const q = bx.getBoundingClientRect(), c = dn.getBoundingClientRect(), a = sd.getBoundingClientRect(), t = f.querySelector('textarea').getBoundingClientRect(); if (f.clientWidth < 560) { if (c.bottom > q.top + 0.5) o.push(n + ' the chip is not above the box'); if (c.left - q.left > 12) o.push(n + ' the chip is not at the left'); } else { if (c.right > q.left + 0.5) o.push(n + ' the chip is not left of the box'); if (c.bottom < q.bottom - 12) o.push(n + ' the chip is not in the box row, at its bottom'); } if (a.right < q.right - 12 || a.left < t.right - 1) o.push(n + ' the arrow is not at the right of the text, on its row'); if (t.height > 40) o.push(n + ' the box is not one row at rest'); }
                     for (const e of [...bs, f.querySelector('textarea'), ...li.querySelectorAll('.cmd pre')]) { const b = e.getBoundingClientRect(); if (b.width === 0 || b.left < -0.5 || b.right > vw + 0.5) o.push(n + ' ' + e.tagName + ' not inside ' + Math.round(b.left) + '..' + Math.round(b.right)); }
                     for (const b of bs) if (b.getBoundingClientRect().height < 28) o.push(n + ' a button is too short'); }
-                    return o }""") == [], pg.evaluate("document.getElementById('task-a-65') && document.getElementById('task-a-65').innerText.slice(0, 200)"))
+                    return o }""")
+            check(f"{tag}: the three step rows show the step, a one-row note box with the arrow Send inside it, and the Done chip above the box at its left (outside the box), inside the screen", _steps == [], _steps)
             dl = pg.evaluate(DRAFTROW)
             check(f"{tag}: a row's draft is labelled \"draft\" with Copy just beside the label, under the step line and above the note box and buttons, collapsed as the page loads", dl == [], dl)
             pg.click("#task-a-67 .hdraft button.copy"); pg.wait_for_timeout(50)
@@ -1233,7 +1235,7 @@ with sync_playwright() as p:
     ctx.close()
     # ---- the composer: a home row's box and the item page's are ONE ROW in one bordered box: the textarea (grows by itself, no handle) and the square up-arrow Send at the right on the textarea's row ----
     ctx = br.new_context(viewport={"width": 360, "height": 800}); pg = ctx.new_page(); pg.goto(PAGES["board"].as_uri()); pg.evaluate(OPEN); pg.wait_for_timeout(200)
-    CMP = """(sel) => { const f = document.querySelector(sel), box = f.querySelector('.abox'), ta = f.querySelector('textarea'), bt = [...f.querySelectorAll('button[name=act]')], r = e => e.getBoundingClientRect(), br = r(box);
+    CMP = """(sel) => { const f = document.querySelector(sel), box = f.querySelector('.abox'), ta = f.querySelector('textarea'), bt = [...f.querySelectorAll('button.sendbtn')], r = e => e.getBoundingClientRect(), br = r(box);
       return {inside: bt.every(b => box.contains(b)), noHandle: !f.querySelector('.rsz'), border: getComputedStyle(box).borderTopWidth, taBorder: getComputedStyle(ta).borderTopWidth, grow: getComputedStyle(ta).fieldSizing,
               box: [br.left, br.right], btn: bt.map(b => [r(b).left, r(b).right, r(b).width, r(b).height]), page: document.documentElement.scrollWidth,
               one: bt.length > 0 && bt.every(b => r(b).left >= r(ta).right - 1 && r(b).top >= r(ta).top - 1 && r(b).bottom <= r(ta).bottom + 8 && Math.abs(r(b).bottom - r(ta).bottom) < 8) && r(ta).height < 40, noText: bt.every(b => b.textContent.trim() === '' && b.getAttribute('aria-label') === 'Send' && b.querySelector('svg path[d="M12 20V4M6 10l6-6 6 6"]'))}; }"""
@@ -1536,12 +1538,11 @@ with sync_playwright() as p:
                 if HSHOTS and scheme == "light" and w in (390, 1280) and nm in ("item", "Projects"):
                     pg.screenshot(path=os.path.join(HSHOTS, f"header-{re.sub(chr(32), '-', nm.lower())}-{w}.png"), full_page=True)
                 ctx.close()
-    # ---- the buttons of the board's pages: one light look (ui/render.py _BTN_CSS) ----
+    # ---- the buttons of the board's pages: one light look (ui/render_css.py _BTN_CSS) ----
     ui_runners.switch_enabled = lambda: True; ui_runners.switch_boxes = lambda: {"box-a", "box-b", "box-c"}      # the Disable / Enable forms are drawn (a pool-mode.sh is configured on the host); the page is handed its tokens
     _sw = {"box-a": {"ok": True, "mode": "on"}, "box-b": {"ok": True, "mode": "off", "since": time.time() - 600}, "box-c": {"ok": False, "why": "unread"}}
-    _WQ = {"action": "/items/a1/watch", "token": "W", "flag": "watch", "watched": True, "why": "you asked"}
     _BA = {"action": "/items/a60/answer", "token": "T", "sent": ""}
-    BTN_PAGES = {"home": b.html(), "item (decision)": b.item_html("a60", answer=_BA), "item (comment)": b.item_html("a1", answer={**_BA, "action": "/items/a1/answer"}, watch=_WQ),
+    BTN_PAGES = {"home": b.html(), "item (decision)": b.item_html("a60", answer=_BA), "item (comment)": b.item_html("a1", answer={**_BA, "action": "/items/a1/answer"}),
                  "item (step)": b.item_html("a81", answer={**_BA, "action": "/items/a81/answer"}), "Closed": b.landed_html(), "Projects": b.projects_html(), "project": b.routing_html("projects/alpha"),
                  "Search": HEADER_PAGES["Search"], "runners": ui_runners.page_html(b, {**_six, "switch": _sw}, token=lambda b: "T")}
     BTN_FILES = {}
@@ -1626,8 +1627,8 @@ with sync_playwright() as p:
                     if HSHOTS and step == 0 and scheme == "light" and nm in ("item (decision)", "runners"):
                         pg.screenshot(path=os.path.join(HSHOTS, f"buttons-{re.sub(chr(32), '-', nm)}-{w}.png"), full_page=True)
                 ctx.close()
-    check("the buttons: every kind was measured (Audit now is a text link now, checked in the panel alignment block): Send, Copy, Clear, Clear all, Watch, Mute, Default, Disable, Enable, the title bar's icon buttons, in the panel open and closed at both widths",
-          {"Send", "Copy", "Clear", "Clear all", "Watch", "Mute", "Default", "Disable", "Enable", "Theme: system", "Search"} <= seen_btn["labels"]
+    check("the buttons: every kind was measured (Audit now is a text link now, checked in the panel alignment block): Send, Copy, Clear, Clear all, Disable, Enable, the title bar's icon buttons, in the panel open and closed at both widths; no item page has a Watch or a Mute button",
+          {"Send", "Copy", "Clear", "Clear all", "Disable", "Enable", "Theme: system", "Search"} <= seen_btn["labels"] and not ({"Watch", "Mute"} & seen_btn["labels"])
           and {(390, "open"), (390, "closed"), (1280, "open"), (1280, "closed")} <= seen_btn["states"] and len(seen_btn["pages"]) == len(BTN_FILES), (sorted(seen_btn["labels"]), sorted(seen_btn["states"])))
     # ---- the color tool (shared/colortool.js, stackshot's settings in ui/colortool.py): on every page a Colors button (a bare two-color circle split by a diagonal line, no text, no frame) at the very bottom of the side panel, on the dark theme only. At 360, 390 and 412 px (touch)
     # and 800, 1100 and 1440 px it overlaps no other fixed control (the reload and Back to top buttons, the title bar's theme and panel buttons); the panel it opens is fixed in the page body, opens upward from the button, lies above the reload and Back to top

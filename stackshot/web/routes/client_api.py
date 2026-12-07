@@ -1,4 +1,4 @@
-"""client_api.py: the client API, /client/...: what a machine's puller and a session's hooks call (write, for-you seen, item watch and the read calls of /client/{what}).
+"""client_api.py: the client API, /client/...: what a machine's puller and a session's hooks call (write, for-you seen and the read calls of /client/{what}).
 
 `_client_post` is the POST dispatcher of /client/{what}: one branch per `what`, each handing the body to the service that does the work (service/recycle.py, released.py, question.py, terminal_prompt.py, job_gap.py, job_alert.py, item_open.py, catches.py and the others) and answering (status, JSON).
 It is the surface's: it names the services and the status codes, and writes nothing itself. A suite that replaces a function of one of those services sets it on that module and calls `_client_post` here.
@@ -62,10 +62,10 @@ from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_rename, _project_agent_retire, _project_list
-from stackshot.service.store import _load
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
 from stackshot.web import client_item as _client_item
+from stackshot.web.routes import canvas as _rt_canvas
 from stackshot.web import requestlog as _requestlog
 from stackshot.web.publish import _publish
 from stackshot.web.tools import anchors as _anchors_tool
@@ -559,16 +559,16 @@ async def client_write(request: Request):
     return JSONResponse(out, status_code=status, headers=nocache)
 
 
-# The For you list's two writes for the fleet tool's web server, which holds the machine token and has no board cookie or page token. Sub-paths of
-# /client, so their own routes (the generic one takes a single segment). Only the New session form's caller may (a live pass of an approved key whose
-# label covers `sender`, service/caller_pass.py form_pass_ok): a session that holds the machine token must not be able to mute his items or clear his list.
+# The For you list's write for the fleet tool's web server, which holds the machine token and has no board cookie or page token. A sub-path of
+# /client, so its own route (the generic one takes a single segment). Only the New session form's caller may (a live pass of an approved key whose
+# label covers `sender`, service/caller_pass.py form_pass_ok): a session that holds the machine token must not be able to clear his list.
 # Any other caller: 403 with the reason.
 _FORYOU_NOT_FORM = ("refused: only the web form may change the For you list: the call must carry a pass of an approved key, "
                     "and `sender` must be that key's label or start with it and a `-`")
 
 
 def _foryou_form_gate(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]] | str:
-    """The checks both routes share -> the sender label to log, or (status, JSON) to answer: 400 for a sender that is no label, 403 unless the call carries a pass of an approved key that covers `sender`."""
+    """The checks the route makes -> the sender label to log, or (status, JSON) to answer: 400 for a sender that is no label, 403 unless the call carries a pass of an approved key that covers `sender`."""
     sender = body.get("sender")
     if not isinstance(sender, str) or not sender.strip() or len(sender.strip()) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in sender.strip()):
         return 400, {"error": "sender = the caller's own label: one line of at most 80 characters"}
@@ -593,27 +593,7 @@ def _client_foryou_seen(machine: str, body: dict[str, Any]) -> tuple[int, dict[s
     if gone:
         print(f"for-you: seen {'all rows' if rid == 'all' else 'row'} {gone} by {gate} (machine {machine})", file=sys.stderr, flush=True)
         _publish()
-    return 200, {"ok": True, "seen": gone, "rows": _fy.payload(_gh.shown)["rows"]}
-
-
-def _client_item_watch(machine: str, key: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """`POST /client/items/{key}/watch` body {state: watch | mute | default, sender} -> 200 {ok, item: <board name>#N, state, flags: the whole map as
-    GET /client/for-you serves it}; 400 a bad state, 403 not the web form, 404 an unknown item."""
-    gate = _foryou_form_gate(machine, body)
-    if not isinstance(gate, str):
-        return gate
-    state = body.get("state")
-    if state not in ("watch", "mute", "default"):
-        return 400, {"error": "state = watch | mute | default"}
-    try:
-        gid = _norm_id("board#" + key if key.isdigit() else key)
-        _load(gid)
-    except ToolError:
-        return 404, {"error": f"no item {key!r}: an id as shown, <board name>#<n>, or its store id"}
-    _fy.set_flag(gid, state)
-    print(f"for-you: {_gh.shown(gid)} set to {state} by {gate} (machine {machine})", file=sys.stderr, flush=True)
-    _publish()
-    return 200, {"ok": True, "item": _gh.shown(gid), "state": state, "flags": _fy.payload(_gh.shown)["flags"]}
+    return 200, {"ok": True, "seen": gone, "rows": _fy.payload()["rows"]}
 
 
 async def _client_foryou_call(request: Request, fn: Any, *args: Any):
@@ -635,10 +615,6 @@ async def client_foryou_seen(request: Request):
     return await _client_foryou_call(request, _client_foryou_seen)
 
 
-async def client_item_watch(request: Request):
-    return await _client_foryou_call(request, _client_item_watch, str(request.path_params.get("key", "")))
-
-
 async def client_item(request: Request):
     """`GET /client/items/{key}`: one item, read only (web/client_item.py). A machine's token or a live pass of an approved key opens it (`_client_caller`); the other `/client` reads take the token alone."""
     from starlette.concurrency import run_in_threadpool
@@ -646,6 +622,16 @@ async def client_item(request: Request):
     if not machine:
         return PlainTextResponse("unauthorized: a machine token or a pass is required (Authorization: Bearer …)", status_code=401)
     status, out = await run_in_threadpool(_client_item.payload, str(request.path_params.get("key", "")))
+    return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+async def client_canvas(request: Request):
+    """`GET /client/canvases/{n}`: the current page of one canvas, read only (routes/canvas.py `client_payload`). The callers `client_item` lets in: a machine's token or a live pass of an approved key."""
+    from starlette.concurrency import run_in_threadpool
+    machine, _refused = _client_caller(request)
+    if not machine:
+        return PlainTextResponse("unauthorized: a machine token or a pass is required (Authorization: Bearer …)", status_code=401)
+    status, out = await run_in_threadpool(_rt_canvas.client_payload, str(request.path_params.get("n", "")))
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
 
@@ -741,8 +727,8 @@ def register(mcp, *, client_get, recycle_wanted_tokens) -> None:
     _client_get, _recycle_wanted_tokens = client_get, recycle_wanted_tokens
     mcp.custom_route("/client/{what}", methods=["POST"])(client_write)
     mcp.custom_route("/client/for-you/seen", methods=["POST"])(client_foryou_seen)
-    mcp.custom_route("/client/items/{key}/watch", methods=["POST"])(client_item_watch)
     mcp.custom_route("/client/items/{key}", methods=["GET"])(client_item)
+    mcp.custom_route("/client/canvases/{n}", methods=["GET"])(client_canvas)
     mcp.custom_route("/client/{what}", methods=["GET"])(client_api)
     mcp.custom_route("/keys/enroll", methods=["POST"])(keys_enroll)
     mcp.custom_route("/keys/pass", methods=["POST"])(keys_pass)

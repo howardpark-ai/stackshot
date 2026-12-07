@@ -80,7 +80,7 @@ def _mockup_url(item: dict[str, Any]) -> str:
 
 
 def _question_ref(item: dict[str, Any]) -> str:
-    """The reference of the question the item asks now, as its page's answer forms carry it (ui/render.py `question_ref`)."""
+    """The reference of the question the item asks now, as its page's answer forms carry it (ui/render_parts.py `question_ref`)."""
     from stackshot.web.ui import render as _ui_render
     return _ui_render.question_ref(item)
 

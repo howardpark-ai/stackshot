@@ -1,0 +1,6 @@
+[board_check]                                       # the end-of-turn board check (stackshot/projects/pages.py check, the Stop hook): a turn that did real work (a board or
+mode = "off"                                        # connector write, a message, a commit, a push, a PR, a deploy) while its session owns open items it did
+                                                    # not update or confirm is asked once to update them, confirm them, or end with `Board: no change, <reason>`.
+                                                    # off (the default) | block | note (the question is said at the next prompt instead of holding the turn).
+                                                    # A machine needs a stackshot/projects/pages.py with this check; a provision brings it there
+

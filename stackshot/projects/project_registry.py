@@ -57,6 +57,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _store
@@ -614,6 +615,7 @@ def _registry(name: str) -> dict[str, Any]:
 # create gate's rebuild) and from the runner's fleet pass (every 60 s), when the roles changed or the file is ROLES_EVERY old: a
 # reader treats a file over an hour old as stale, so a live server keeps it fresh even when nothing changes.
 ROLES = _cfg.state("roles.json")
+ROLES_OWN = _cfg.state("roles-own.json")       # this board's own entries, none merged in: what the other boards read (core/boards.py ROLES_FILE), so a name a board dropped is not carried round by the merge
 ROLES_EVERY = 30 * 60
 _ROLES_LOCK = threading.Lock()
 
@@ -641,19 +643,30 @@ def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
     live = None if rows is None else set().union(*_anc.sessions_of(rows))
     sessions = _anc.file_roles(reg, live, renames)
     ids = _anc.role_ids(sessions)          # step B: beside each name its permanent id where the registry resolves it (an extra top-level key; the keys of `sessions` stay names)
+    try:
+        theirs, their_ids = _boards.other_roles(now)      # an agent that sits only on another board keeps its entry (one board each): the other boards' files are read, this board's own entry wins a name both hold
+    except Exception as e:  # noqa: BLE001 — another board's file must never stop this board's roles
+        print(f"roles.json: the other boards' roles were not read ({e!r})", file=sys.stderr, flush=True)
+        theirs, their_ids = {}, {}
+    own_sessions, own_ids = sessions, ids
+    ids = {**{n: i for n, i in their_ids.items() if n not in sessions}, **ids}        # a name this board holds keeps its entry and its id (or none) as it has them
+    sessions = {**theirs, **sessions}
     with _ROLES_LOCK:
         try:
             old = json.loads(ROLES.read_text(encoding="utf-8"))
             age = now - dt.datetime.fromisoformat(str(old["generated"]).replace("Z", "+00:00")).timestamp()
         except Exception:
             old, age = {}, float("inf")
-        if old.get("sessions") == sessions and (old.get("ids") or {}) == ids and 0 <= age < ROLES_EVERY:
+        if old.get("sessions") == sessions and (old.get("ids") or {}) == ids and 0 <= age < ROLES_EVERY and ROLES_OWN.exists():
             return False
         gen = dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         ROLES.parent.mkdir(parents=True, exist_ok=True)
         tmp = ROLES.with_name(".roles.json.tmp")
         tmp.write_text(json.dumps({"generated": gen, "sessions": sessions, **({"ids": ids} if ids else {})}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
         os.replace(tmp, ROLES)
+        tmp = ROLES_OWN.with_name(".roles-own.json.tmp")      # written with the merged file, so its age is the merged file's: a board whose server stopped leaves a file the others stop reading
+        tmp.write_text(json.dumps({"generated": gen, "sessions": own_sessions, **({"ids": own_ids} if own_ids else {})}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, ROLES_OWN)
     return True
 
 
@@ -670,6 +683,7 @@ def _roles_sync_safe(now: float | None = None, rows_of: Any = None) -> None:
 # phase A: the project record's published file, <state>/projects.json ({schema, generated, projects: {<id>: {id, key, keeper,
 # agents}}, by_key}), kept as roles.json is: rewritten when a record changed and at least every projects.EVERY (3 min) seconds, so a
 # reader treats a file over 10 minutes old as stale. Ids are minted in <store>/project-record.json (projects.py), once and for good.
+# <state>/projects-own.json is written beside it: this board's own entries only, none merged in, which the other boards read for their projects.json.
 PROJECTS = _cfg.state("projects.json")
 
 

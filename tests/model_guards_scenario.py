@@ -129,7 +129,8 @@ check("alarm: each word and its everyday word, any case, word-bounded",
 check("alarm: a code span and a link are not prose", mg.alarm_in("run `kill -9 12`") == ("", "") and mg.alarm_in("see https://x.example/quota/exposed") == ("", ""), None)
 PRECISE = ["home-front: wait for the PR to merge", "home-front: waiting on Robin", "home-front: blocked on board#12", "home-front: blocked by the review", "home-front: do it until 2026-11-02",
            f"home-front: keep going until board#{BID_A}", "home-front: hold it until #12", "home-front: park until Monday", "home-front: once the PR lands, ship", "home-front: once it merges tell Robin",
-           "home-front: once Robin replies", "home-front: on hold", "home-front: 返信待機中", "home-front: 返信を待つ予定", "home-front: Wait until the build is done", "home-front: until Nov 12th"]
+           "home-front: once Robin replies", "home-front: on hold", "home-front: 返信待機中", "home-front: 返信を待つ予定", "home-front: Wait until the build is done", "home-front: until Nov 12th",
+           "home-front: the item waits for the PR 12 release", "home-front: hold the merge until PR 12 merges", "home-front: ship after PR 12 releases", "home-front: deploy after the PR is released", "home-front: stay put until PR 12 has been merged", "home-front: waiting on PR 12 to merge", "home-front: after PR 12 merges", "home-front: blocked on the release", "home-front: waits for the PR", "home-front: once it lands"]
 check("next wait: every line of the precise list is caught", all(mg.wait_lines(x)[0] for x in PRECISE), [x for x in PRECISE if not mg.wait_lines(x)[0]])
 NEG = ["home-front: no waiting for a slot", "home-front: not blocked on anything", "home-front: never wait for it", "home-front: there is no need to wait for the build", "home-front: we are not waiting on Robin"]
 check("next wait: a negation passes", not any(mg.wait_lines(x)[0] for x in NEG), [x for x in NEG if mg.wait_lines(x)[0]])
@@ -832,7 +833,7 @@ refused_nw("7 second mover: …but decision plus another project's background ag
 
 # a time wait with no words: the refusal of a near date gives the bare dated wait to send instead, and that call goes through the tool
 item(960, needs=[BACK])
-refused_nw("7 time wait: a near date with wait_kind=time and no words is refused with the call to send instead", 960, lambda: upu(960, wait_kind="time", until=day(3)), "with no reason", 'this call without wait_kind and wait_basis, with wait_reason="<what you check then>"')
+refused_nw("7 time wait: a near date with wait_kind=time and no words is refused with the call to send instead", 960, lambda: upu(960, wait_kind="time", until=day(3)), "with no reason", f'this call without wait_kind and wait_basis, with a bare until and a wait_reason: until="{day(3)}", wait_reason="<what you check then>"')
 upu(960, until=day(3), wait_reason="the build still runs until that day")
 check("7 time wait: …the same call without wait_kind, with wait_reason, goes through", W.stored_until(mt(960)) == day(3) and not mt(960).get("wait_kind"), mt(960))
 item(961, needs=[BACK], until=day(2), next="team-back: one\nteam-back: two")
@@ -859,6 +860,11 @@ check("8 next: an old item whose next has no name takes an update that does not 
 item(87, needs=[BACK])
 refused_nw("9 next wait: a line on the precise list is refused with the line, the fix named", 87, lambda: upd(87, next="home-front: wait for the PR to merge"), "next line 'home-front: wait for the PR to merge' reads as a wait (wait for / on / until)",
            "alive item", "set the wait itself", "write the action")
+refused_nw("9 next wait: …\"waits for\", the fix named with the wait fields and a reword", 87, lambda: upd(87, next="home-front: this item waits for PR 12 to release"), "reads as a wait (waits for)", "until=YYYY-MM-DD", "wait_kind=event", "wait_event=", "reword the line")
+refused_nw("9 next wait: …until a pull request merges", 87, lambda: upd(87, next="home-front: keep it until PR 12 merges"), "(until X merges / releases)")
+refused_nw("9 next wait: …after a release", 87, lambda: upd(87, next="home-front: tell Robin after PR 12 releases"), "(after X merges / releases)")
+upd(87, next="home-front: run `waits for` in the test, then merge it and release it after review")
+check("9 next wait: a code span and plain actions that only share words pass", "then merge it" in mt(87)["next"], mt(87))
 refused_nw("9 next wait: …until a date", 87, lambda: upd(87, next="home-front: park the work until 2026-11-02"), "until a date or item")
 refused_nw("9 next wait: …an item id", 87, lambda: upd(87, next="home-front: blocked on board#12"), "blocked on / by")
 refused_nw("9 next wait: …Japanese", 87, lambda: upd(87, next="home-front: 返信待機"), "wait word")
@@ -920,7 +926,7 @@ check("words: monitor, thumbs, satisfied, money, thus are no weekday: no date wo
 check("words: a weekday name or its abbreviation is a date word (Mon, Tues, Thur, Thursday, Sun)", all(mg.has_wait_words(f"until {d}") for d in ("Mon", "Tues", "Thur", "Thursday", "sun", "Wed")) and W_("home-front: ship it until Thursday")[0] and W_("home-front: ship it until Tues")[0], None)
 check("words: a bare ordinal or a fraction is no date word (the 2nd, 2/3)", not mg.has_wait_words("the 2nd of three") and not mg.has_wait_words("2/3 done") and not W_("home-front: finish until 2/3 of the tests pass")[0] and mg.has_wait_words("Oct 3rd"), None)
 check("words: a time wait whose quote only has such a word is still without a reason (the snooze guard)", not mg.has_wait_words("I like the monitor, thanks") and mg.has_wait_words("park it until Monday"), None)
-for line in ("home-front: build the Waiting lane", "home-front: implement the waiting state", "home-front: fix the waiting.py bug", "home-front: check whether the test waits for the lock"):
+for line in ("home-front: build the Waiting lane", "home-front: implement the waiting state", "home-front: fix the waiting.py bug", "home-front: check whether the test waits for the lock", "home-front: fix the loop that waits for input", "home-front: add a test that waits for the timer", "home-front: make sure it waits for the lock", "home-front: after the refactor make sure the mutex releases on error", "home-front: run the job until the lock releases"):
     check(f"words: {line!r} is no wait", not W_(line)[0], W_(line))
 check("words: wait for, waiting on, waiting for, waiting to hear stay precise", all(W_(l)[0] for l in ("home-front: wait for CI", "home-front: waiting on Robin", "home-front: waiting for the build", "home-front: waiting to hear back", "home-front: waits on Robin")), None)
 check("words: an aside in parentheses is not read by the until-date and once patterns (the cancel line passes)",
@@ -1086,8 +1092,13 @@ KO_SHORT = _ko(45236, 51068, 32, 50724, 51204, 50640, 32, 48337, 50896, 50640, 3
 KO_MSG = "bbbbbbbb-bbbb-4bbb-8bbb-000000000001"
 EN_MSG = "bbbbbbbb-bbbb-4bbb-8bbb-000000000002"
 _now_z = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-(T / f"transcripts/-home-x/{U['home-front']}.jsonl").write_text("\n".join(json.dumps({"type": "user", "uuid": u, "timestamp": _now_z, "origin": {"kind": "human"}, "message": {"role": "user", "content": c}})
-    for u, c in ((KO_MSG, KO_QUOTE), (EN_MSG, "park it until tomorrow"))) + "\n", encoding="utf-8")
+KO_THU = _ko(50724, 52992, 51060, 44, 32, 51060, 44148, 32, 51068, 45800, 32, 47785, 50836, 51068, 32, 50724, 54980, 32, 49, 49884, 50640, 32, 45796, 49884, 32, 45436, 51032, 54616, 51088)      # "ok, let us discuss this again Thursday at 1 pm": a weekday and an hour, no other date word
+KO_WEEKDAY, KO_HOUR = _ko(50836, 51068), _ko(49884)      # the word ending of a weekday name, and the word after an hour number
+KO_MSG2 = "bbbbbbbb-bbbb-4bbb-8bbb-000000000003"
+KO_OLD = "bbbbbbbb-bbbb-4bbb-8bbb-000000000004"
+_old_z = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%S.000Z")      # a message older than the cap's days
+(T / f"transcripts/-home-x/{U['home-front']}.jsonl").write_text("\n".join(json.dumps({"type": "user", "uuid": u, "timestamp": z, "origin": {"kind": "human"}, "message": {"role": "user", "content": c}})
+    for u, c, z in ((KO_MSG, KO_QUOTE, _now_z), (EN_MSG, "park it until tomorrow", _now_z), (KO_MSG2, KO_THU, _now_z), (KO_OLD, "park it until tomorrow", _old_z))) + "\n", encoding="utf-8")
 from stackshot.web.tools import update as _wt_update_
 def said_park(i, quote, msg):
     item(i, needs=[BACK])
@@ -1107,9 +1118,70 @@ try:
     check("3b snooze: …and the shorter quote of the same sentence too", said_park(904, KO_SHORT, KO_MSG) == "" and mt(904)["cap_ok"]["quote"] == KO_SHORT, mt(904))
     item(906, needs=[BACK])
     refused_nw("3b snooze: …a park by wait_kind=time and until with no words of his is still refused", 906, lambda: _wt_update_.stackshot_update("a906", sender="home-front", wait_kind="time", until=day(1) + "T09:00"), "no reason")
+    # the park of "ok, let us discuss this again Thursday at 1 pm" (a weekday and an hour: no date, no word of tomorrow), until three days out, on his checked words
+    def thu_park(i, msg=KO_MSG2, quote=KO_THU, until=3):
+        item(i, needs=[BACK])
+        try:
+            _wt_update_.stackshot_update(f"a{i}", sender="home-front", wait_kind="time", until=day(until) + "T13:00", wait_basis=f"he said so, {day(until)}", said=[{"tag": "Acked-by", "quote": quote, "msg": msg, "session": U["home-front"]}]); return ""
+        except Exception as e_:
+            return str(e_)
+    _cfg.CFG["keywords"] = {}
+    thu0 = thu_park(910)
+    check("3b snooze: a Korean weekday-and-hour quote with no [keywords.dates] weekday_suffix or hour_suffix is refused, and says his words were recorded but name no wait or date, with an excerpt of them",
+          "with no reason" in thu0 and "were found, but they name no wait or date" in thu0 and KO_THU[:20] in thu0 and "weekday" in thu0 and "were not recorded" not in thu0, thu0[:700])
+    _cfg.CFG["keywords"] = {"dates": {"weekday_suffix": [KO_WEEKDAY]}}
+    check("3b snooze: ...with weekday_suffix set, a word that ends with it is a date word: the park goes through and records the quote", thu_park(911) == "" and mt(911)["cap_ok"]["quote"] == KO_THU, mt(911))
+    _cfg.CFG["keywords"] = {"dates": {"hour_suffix": [KO_HOUR]}}
+    check("3b snooze: ...and hour_suffix alone does too (a number then the hour word)", thu_park(912) == "" and mt(912)["cap_ok"]["quote"] == KO_THU, mt(912))
+    check("3b snooze: ...the hour word with no number before it is no date word, nor a weekday ending with nothing before it",
+          not mg.has_wait_words(KO_HOUR + " " + _ko(45796, 49884)) and not mg.has_wait_words(KO_WEEKDAY) and mg.has_wait_words("3 " + KO_HOUR), None)
+    _cfg.CFG["keywords"] = {"dates": {"weekday_suffix": [KO_WEEKDAY], "hour_suffix": [KO_HOUR], "week_suffix": ["zzw"], "day_after_tomorrow": ["zzdat"]}}
+    check("3b snooze: ...week_suffix after a number and day_after_tomorrow reach the quote check as parse_date reads them", mg.has_wait_words("in 2zzw") and mg.has_wait_words("let us see zzdat") and not mg.has_wait_words("zzw"), None)
+    old_msg = thu_park(913, msg=KO_OLD, quote="park it until tomorrow")
+    check("3b snooze: a said entry whose message is older than the cap's days is not recorded: the refusal says the entry was not recorded as his words and why, and what to pass",
+          "with no reason" in old_msg and "were not recorded as his words" in old_msg and "older than" in old_msg and "msg: the uuid of his typed message" in old_msg and "were found, but" not in old_msg, old_msg[:700])
+    check("3b snooze: ...an entry stored unchecked, one with another tag and one of kind acted each get their own reason",
+          all(w in mg._no_words_cause("", [e]) for e, w in (({"tag": "Acked-by", "checked": False, "why": "no such box"}, "stored unchecked (no such box)"), ({"tag": "Done-by", "checked": True}, "only Acked-by records"), ({"tag": "Acked-by", "kind": "acted", "checked": True}, "kind acted"))), None)
+    item(914, needs=[BACK])
+    no_said = ""
+    try: _wt_update_.stackshot_update("a914", sender="home-front", wait_kind="time", until=day(3) + "T13:00")
+    except Exception as e_: no_said = str(e_)
+    check("3b snooze: ...a call with no said at all keeps the refusal as it was, with neither of the two new sentences", "with no reason" in no_said and "were found, but" not in no_said and "were not recorded" not in no_said, no_said[:500])
+    _cfg.CFG["keywords"] = {}
+    en_ok = ("park it until Thursday at 1 pm", "Thursday at 1 pm", "tomorrow at 3", "next Tuesday", "in two days", "in 2 days", "in a few days", "a week from now", "3 days from now", "the day after tomorrow", "in a week")
+    check("3b snooze: the English forms of the same words are date words without any configured key (" + ", ".join(en_ok[1:]) + ")", all(mg.has_wait_words(x) for x in en_ok), [x for x in en_ok if not mg.has_wait_words(x)])
+    en_no = ("ok, sounds good", "I looked at 3 of them", "a day like any other", "from now on it works")
+    check("3b snooze: ...and a quote with no wait or date in it is still none", not any(mg.has_wait_words(x) for x in en_no), [x for x in en_no if mg.has_wait_words(x)])
 finally:
     if _was_kw is None: _cfg.CFG.pop("keywords", None)
     else: _cfg.CFG["keywords"] = _was_kw
+
+# ---- a step that OPENS with a stated time or an outside event, for an item with no wake (reads_as_opening_wait): the opener must be the whole trigger, closed by a comma, a dash or the end
+_at9 = datetime.datetime(2026, 11, 5, 9, 0)
+rw = lambda t, at=_at9: mg.reads_as_opening_wait(t, at)
+K1 = "\uC624\uD6C4 10\uC2DC\uAC00 \uC9C0\uB09C \uB4A4 \uD68C\uC0AC \uD398\uC774\uC9C0\uC5D0\uC11C \uB450 \uAC8C\uC2DC\uBB3C\uC774 \uC62C\uB77C\uAC14\uB294\uC9C0 \uC77D\uC5B4 \uD655\uC778\uD558\uACE0, \uD504\uB85C\uC81D\uD2B8 \uD398\uC774\uC9C0\uC5D0 \uC801\uACE0 \uD56D\uBAA9\uC744 \uB2EB\uB294\uB2E4"
+K2 = "\uB450 \uAC8C\uC2DC\uBB3C\uC774 \uC62C\uB77C\uAC14\uC73C\uBA74 #news\uC5D0 \uC9C0\uB09C\uBC88 1·2\uD3B8\uCC98\uB7FC \uACF5\uC9C0\uD558\uACE0 \uC2AC\uB799 \uAE00 \uB9C1\uD06C\uB97C \uB2E4\uB978 \uC138\uC158\uC5D0\uAC8C \uC54C\uB9B0\uB2E4"
+for _t in ("after 22:00, check and close", "at 22:00 KST, check and close", "at 22:05, check the report", "after 10pm, close the item", "until 22:00 - then close", "22:05, check and close", "after 22:00",
+           "then at 22:00, close it", "until 2026-12-08, then check", "after Nov 9th, close it", "on Mon Nov 9th, check it", "from 22:00, close it", "until 22:00 Seoul, then close it", "until 22:00, then check and close", "until 22:00,", "till 22:00 - close it", "after 22:00, write the report", "at 22:00, fix the cron job", "from 22:00, analyze the logs",
+           "when the next release lands, check the fleet reaches it", "once the vendor replies, send the file", K1, K1.replace("\uAC00 \uC9C0\uB09C", " \uC9C0\uB09C"), "\uC624\uD6C4 10\uC2DC \uC774\uD6C4 \uD655\uC778\uD558\uACE0 \uB2EB\uAE30", "22:00 \uB4A4\uC5D0 \uD655\uC778", "22:00 \uC774\uD6C4 \uB2EB\uAE30", "22\uC2DC \uC9C0\uB09C \uB4A4 \uB2EB\uAE30", "22:00\uAE4C\uC9C0 \uB300\uAE30"):
+    check(f"reads_as_opening_wait reads {_t[:50]!r}", bool(rw(_t)), rw(_t))
+for _t in ("write the report after reviewing the diff", "check the diff at 22:00 sharp", "fix the retry loop and mention 22:00 in the log", "after reviewing the diff, wait", "run the build, then at 22:00 verify",
+           "after 10 minutes, check the log", "before 22:00, write the report", "by 22:00, write the report", "after 2026-11-05, close it", "after Nov 4th, close it", "when I finish the draft, send it", "once the tests pass, merge",
+           "`after 22:00` is the time the cron runs", "22:00\uAE4C\uC9C0 \uBCF4\uACE0\uC11C \uC791\uC131", "3\uC2DC\uAC04 \uB4A4\uC5D0 \uD655\uC778", "\uC624\uC804 8\uC2DC \uC774\uD6C4 \uD655\uC778", "10\uC2DC \uD68C\uC758 \uC790\uB8CC \uC791\uC131", "after 08:30, check it", "at 08:59, check it",
+           "22:00 cron job is failing: fix it", "14:00 standup notes: write them up", "2pm standup notes need a rewrite", "10pm deploy script: fix the rollback", "22:05 check and close",
+           "until 22:00, keep polling the queue", "until 22:00, fix the queue", "till 22:00 KST, keep triaging", "until 2026-11-20, keep triaging the bugs",
+           "until 22:00 keep polling the queue and fix failures", "until 2026-11-20 keep triaging the bugs", "at 22:00 the cron fires and fails; investigate the log now", "from 22:00 logs, find the error",
+           "from 22:00 onward the logs show errors; fix them", "once 22:00 logs are read, fix it", "at 22:00 logs show the crash; diagnose", "after 22:00 incident, write a postmortem", "after 22:00 build fails, bisect it",
+           "after 22:00 (UTC), close it", "after 22:00 UTC, close it", "after 22:00 PST, close it", "after 22:00 JST, close it", "after 22:00 +09:00, close it", "at 22:00 Z, close it", "at 22:00 CET, close it",
+           "22:00\uAE4C\uC9C0 \uB300\uAE30\uD558\uC9C0 \uB9D0\uACE0 \uBC14\uB85C \uD655\uC778", "\uC624\uD6C4 10\uC2DC \uC774\uD6C4 \uB300\uAE30\uD558\uC9C0 \uB9D0\uACE0 \uD655\uC778", "\uC624\uD6C4 10\uC2DC\uAC00 \uC9C0\uB09C \uB4A4 \uAE30\uB2E4\uB9AC\uC9C0 \uC54A\uACE0 \uD655\uC778", "22:00\uC5D0 cron\uC774 \uC2E4\uD328\uD55C\uB2E4"):
+    check(f"reads_as_opening_wait does not read {_t[:50]!r}", not rw(_t), rw(_t))
+check("reads_as_opening_wait: the real Korean step (after 10 p.m., read the page and close) reads at 20:00 and not at 23:00, with the subject particle or without", bool(rw(K1, datetime.datetime(2026, 11, 5, 20, 0))) and not rw(K1, datetime.datetime(2026, 11, 5, 23, 0)) and bool(rw(K1.replace("\uAC00 \uC9C0\uB09C", " \uC9C0\uB09C"), datetime.datetime(2026, 11, 5, 20, 0))), None)
+check("reads_as_opening_wait: a clock that is still ahead reads, one that passed does not (the same words at 23:00)", bool(rw("after 22:00, close it")) and not rw("after 22:00, close it", datetime.datetime(2026, 11, 5, 23, 0)), None)
+check("reads_as_timed_step is unchanged by the split (the event half): the same event opener reads", mg.reads_as_timed_step("once the vendor replies, send it", "2026-11-06T08:00") != "", None)
+for _t in ("if both posts are up, announce them in the channel", "if tests pass, merge it", K2, "\uC624\uB958\uAC00 \uC5C6\uC73C\uBA74, \uBC30\uD3EC\uD55C\uB2E4"):
+    check(f"reads_as_follow_up reads {_t[:40]!r}", mg.reads_as_follow_up(_t) is True, mg.reads_as_follow_up(_t))
+for _t in ("merge the PR if tests pass", "announce the posts", "if tests pass", "fix the retry loop", "\uC624\uB958\uB97C \uACE0\uCE5C\uB2E4", "write the report, if you can"):
+    check(f"reads_as_follow_up does not read {_t[:40]!r}", mg.reads_as_follow_up(_t) is False, mg.reads_as_follow_up(_t))
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model guards scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

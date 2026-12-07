@@ -1,0 +1,244 @@
+# The browser checks, in one workflow: every check that needs a Chromium download, run once the pull request changes what it covers.
+# They replace the nine workflows that each did the checkout, uv and the browser install on a runner of their own (all-boards, answer-frame, brief, canvas, explain, home-look, link-chips, main-user, pending-buttons).
+# A browser shows what the scenario suites cannot (layout, stacking, colors, touch, frame-ancestors, the sandbox), and tests.yml's suites install none.
+# DEVIATION from "every check runs in tests.yml", with its reason: these need a browser download, so they run on their own and only when what they cover can have changed.
+#
+# plan          which checks the changed paths reach (tools/browser_plan.py: each check's own path list, as its workflow had it; a change to this workflow or its setup runs all)
+# home-look     the three checks of the home page (home_look_check, dark_default_check, hcard_height_check), the longest
+# light-checks  the other checks, one step each; a step runs after an earlier one failed, so one failure hides no other
+# brief-queue   a merge-queue entry runs brief_check whatever it changes, as brief.yml did
+# one-check     a workflow_dispatch run with a check's name tries that one check (tests/<name>.py) in CI before it joins a job here, e.g. phone_width_check
+# browser-gate  one result for the run: red when any job failed or was cancelled, green when the rest passed or had nothing to run
+# merge_group: the browser checks stay off the queue (none is required, so they would spend slots without gating); brief keeps its queue run.
+# Chromium is cached under ~/.cache/ms-playwright by the playwright version of uv.lock (.github/actions/browser-setup).
+name: browser
+on:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: "A browser check to run once in this runner (tests/<name>.py), e.g. phone_width_check; empty runs every check"
+        required: false
+        default: ""
+concurrency:
+  group: browser-${{ github.event.pull_request.number || github.ref }}-${{ inputs.check }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    if: ${{ github.event_name != 'merge_group' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read        # the checkout
+      pull-requests: read   # the pull request's file list
+    outputs:
+      all_boards: ${{ steps.plan.outputs.all_boards }}
+      answer_frame: ${{ steps.plan.outputs.answer_frame }}
+      brief: ${{ steps.plan.outputs.brief }}
+      canvas: ${{ steps.plan.outputs.canvas }}
+      explain: ${{ steps.plan.outputs.explain }}
+      home_look: ${{ steps.plan.outputs.home_look }}
+      link_chips: ${{ steps.plan.outputs.link_chips }}
+      main_user: ${{ steps.plan.outputs.main_user }}
+      pending_buttons: ${{ steps.plan.outputs.pending_buttons }}
+      account_pages: ${{ steps.plan.outputs.account_pages }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: the checks the changed paths reach
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          CHECK: ${{ inputs.check }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          : > "$RUNNER_TEMP/changed.txt"
+          if [ "$EVENT" = "pull_request" ]; then
+            gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
+          fi
+          python3 tools/browser_plan.py < "$RUNNER_TEMP/changed.txt" | tee -a "$GITHUB_OUTPUT"
+
+  home-look:
+    # The board home as a person sees it (tests/home_look_check.py), the shipped dark look (tests/dark_default_check.py) and the count cards at every width (tests/hcard_height_check.py), one browser.
+    # home_step_send_check is not here: it fails on one check, "native: the form's top, the box's top and the arrow's offset from the text's bottom do not move as it grows". phone_width_check is not here yet:
+    # it still fails in sections beyond the home lists and joins once it passes; a workflow_dispatch run with the check's name tries one (job one-check).
+    needs: plan
+    if: ${{ github.event_name != 'merge_group' && needs.plan.outputs.home_look == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read        # the checkout
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/browser-setup
+        id: setup
+      - name: the board home's look
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          HOME_LOOK_SHOTS: ${{ runner.temp }}/home-look-shots
+        run: tests/run-suite home_look_check
+      - name: the shipped dark look
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 15
+        run: tests/run-suite dark_default_check
+      - name: the count cards
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        timeout-minutes: 15
+        run: tests/run-suite hcard_height_check
+      - name: the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-look-screenshots
+          path: ${{ runner.temp }}/home-look-shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  light-checks:
+    # The other checks, each its own step of one job. Each runs when the plan asks for it, and after an earlier step failed, so the run shows every failure.
+    needs: plan
+    if: ${{ github.event_name != 'merge_group' && (needs.plan.outputs.all_boards == 'true' || needs.plan.outputs.answer_frame == 'true' || needs.plan.outputs.brief == 'true' || needs.plan.outputs.canvas == 'true' || needs.plan.outputs.explain == 'true' || needs.plan.outputs.link_chips == 'true' || needs.plan.outputs.main_user == 'true' || needs.plan.outputs.pending_buttons == 'true' || needs.plan.outputs.account_pages == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read        # the checkout
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/browser-setup
+        id: setup
+      - name: the all-boards view at / (tests/all_boards_check.py)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.all_boards == 'true' }}
+        timeout-minutes: 15
+        env:
+          ALL_BOARDS_SHOTS: ${{ runner.temp }}/browser-shots/all-boards
+        run: tests/run-suite all_boards_check
+      - name: the answer frame (tests/answer_frame_check.py)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.answer_frame == 'true' }}
+        timeout-minutes: 15
+        env:
+          ANSWER_FRAME_SHOTS: ${{ runner.temp }}/browser-shots/answer-frame
+        run: tests/run-suite answer_frame_check
+      - name: the item brief (tests/brief_check.py)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.brief == 'true' }}
+        timeout-minutes: 15
+        env:
+          BRIEF_SHOTS: ${{ runner.temp }}/browser-shots/brief
+        run: tests/run-suite brief_check
+      - name: links in a canvas (tests/embedded_links_check.py; docs/canvas.md), in the panel, the item's page and the full-screen view
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.canvas == 'true' }}
+        timeout-minutes: 15
+        env:
+          CANVAS_SHOTS: ${{ runner.temp }}/browser-shots/canvas
+        run: tests/run-suite embedded_links_check
+      - name: the canvas (tests/canvas_check.py)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.canvas == 'true' }}
+        timeout-minutes: 15
+        env:
+          CANVAS_SHOTS: ${{ runner.temp }}/browser-shots/canvas
+        run: tests/run-suite canvas_check
+      - name: the decision block (tests/decision_block_check.py; docs/canvas.md), at 390 px in light and dark
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.canvas == 'true' }}
+        timeout-minutes: 15
+        env:
+          CANVAS_SHOTS: ${{ runner.temp }}/browser-shots/canvas
+        run: tests/run-suite decision_block_check
+      - name: the explainer "?" (tests/explain_check.py)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.explain == 'true' }}
+        timeout-minutes: 15
+        env:
+          EXPLAIN_SHOTS: ${{ runner.temp }}/browser-shots/explain
+        run: tests/run-suite explain_check
+      - name: the reference-link chips of a decision (tests/link_chips_check.py), on the home row, the item page and the side panel, at 390 and 1280 px, light and dark
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.link_chips == 'true' }}
+        timeout-minutes: 15
+        env:
+          LINK_CHIPS_SHOTS: ${{ runner.temp }}/browser-shots/link-chips
+        run: tests/run-suite link_chips_check
+      - name: the board's main user (tests/main_user_check.py; docs/main-user-check.md)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.main_user == 'true' }}
+        timeout-minutes: 20
+        env:
+          MAIN_USER_SHOTS: ${{ runner.temp }}/browser-shots/main-user
+        run: tests/run-suite main_user_check
+      - name: buttons that go pending (tests/pending_buttons_check.py)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.pending_buttons == 'true' }}
+        timeout-minutes: 15
+        run: tests/run-suite pending_buttons_check
+      - name: the account pages, Runners and Audits (tests/account_pages_check.py; docs/board-ui.md), at 1280 and 390 px, light and dark
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && needs.plan.outputs.account_pages == 'true' }}
+        timeout-minutes: 15
+        env:
+          ACCOUNT_PAGES_SHOTS: ${{ runner.temp }}/browser-shots/account-pages
+        run: tests/run-suite account_pages_check
+      - name: the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-screenshots
+          path: ${{ runner.temp }}/browser-shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  brief-queue:
+    # A merge-queue entry runs brief_check whatever it changes (a merge_group event has no pull request diff); the other checks stay off the queue.
+    if: ${{ github.event_name == 'merge_group' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read        # the checkout
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/browser-setup
+        id: setup
+      - name: the item brief (tests/brief_check.py)
+        timeout-minutes: 15
+        env:
+          BRIEF_SHOTS: ${{ runner.temp }}/browser-shots/brief
+        run: tests/run-suite brief_check
+      - name: the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-screenshots
+          path: ${{ runner.temp }}/browser-shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  one-check:
+    # A browser check that is not yet in a job above, run on demand (Actions, Run workflow, with the check's name): how a check is tried in CI before it joins this file.
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.check != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read        # the checkout
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/browser-setup
+        id: setup
+      - name: the check
+        env:
+          CHECK: ${{ inputs.check }}
+        run: |
+          case "$CHECK" in *[!a-z_]*|"") echo "not a check name: $CHECK"; exit 2;; esac
+          tests/run-suite "$CHECK"
+
+  browser-gate:
+    # One result for the run, reported whatever the jobs did. A job with nothing to run counts as passed. Not a required check.
+    if: ${{ always() }}
+    needs: [plan, home-look, light-checks, brief-queue, one-check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: red when a job failed or was cancelled
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          bad = {k: v["result"] for k, v in json.loads(os.environ["NEEDS"]).items() if v["result"] in ("failure", "cancelled")}
+          print("browser-gate:", "red, " + str(bad) if bad else "green")
+          sys.exit(1 if bad else 0)
+          PY

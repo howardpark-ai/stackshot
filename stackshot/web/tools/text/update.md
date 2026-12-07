@@ -120,7 +120,8 @@ the mover or a session named in needs; it changes no needs and owes no page. A p
 progress (changed within 90 minutes) tells the stall pass and the balancer that a build subagent is running on the
 item, so the item is not handed on meanwhile; a status left in progress stops hiding the item after that, and a status
 sent again unchanged keeps its old time, so a long job changes the words or marks the step done when the subagent
-ends.
+ends. A p1 item with no real progress for 30 minutes, or past a stated ETA, alarms its mover and {{OWNER}}'s front agent
+(see get); to work to a time, write `ETA HH:MM` (24-hour) on the work line.
 
 ## param DONE
 Open steps you finished: positions (1-based, marked steps count) or the exact first line: done=[1] or done=["my-x:
@@ -155,7 +156,7 @@ a clock renewal (see the wait text in the description). Beside waits it is the l
 Your lines of the checklist, one step per line, each opening with who takes it, then a space (a label such as
 `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the
 others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next="my-x:
-test it\nmy-x: open the PR" (one string, lines separated by \n, never a list). An item that stays open keeps one open step, a parked one the step its date leads to. Never
+test it\nmy-x: open the PR" (one string, one step per line separated by \n; a list of strings is joined with newlines and the reply says so). An item that stays open keeps one open step, a parked one the step its date leads to. Never
 reword an open step to add progress. next="none" removes your open lines; an empty next is next not passed.
 
 ## param ASK
@@ -187,7 +188,7 @@ work-in-hand state.
 step (update only; create sets no step): a ONE-LINE summary of what the person whose step it is does, for an item that
 is his step, at most {{STATE_LINE_MAX}} characters. It points at his Next lines and never holds a command: every shell
 command he runs goes in a next line that starts `{{OWNER}}:`, whole in backticks (or a ``` block), {{P_PLACE_STEP}}A
-step that carries a command (a backticked span with a space in it that reads as a shell command, a `! ` line, a ```
+step that carries a command (a backticked span that reads as a shell command, a `! ` line, a ```
 block) is refused, and the refusal says to put the command in a next line that starts `{{OWNER}}:` (a step stored with
 a command before keeps the older checks on a write that leaves it alone{{P_OLD}}). A button or menu label is not a
 command: put it in bold or quotes, not backticks ("Make a copy", **Sort by date**). A bare command
@@ -291,7 +292,7 @@ decision or an open after item, needs=external, outside, verifying, blocked). An
 not parked but names it: after=["<board name>#N"]. Nor is one that waits on {{OWNER}}: needs=decision with its ask, after=<the item that carries the ask>, or his call parked as above. An item that waits on a named person outside (needs=external) is not parked,
 unless the thread it waits on is anchored to it (anchors(project, add=[url], items=[its id])) and named in next: park
 that one with a backstop date (until, at most [waiting] cap_days out unless his words are on the item), since the notice may
-never come; the server releases the park when the project's router (or the project's builder, else its -main agent)
+never come; the server releases the park when the project's router (or the project's builder or fallback agent)
 passes or merges a notice from that anchor (never when it drops one; in a project nobody rules, when any notice from
 it arrives), and tells the sessions in its needs (else the project's builder, else the front agent). clear_hold=true
 releases it now (its date goes with it); until="none" drops the date: an item that waits on
@@ -327,21 +328,23 @@ soon, for nothing (a flag set before the provision recycled the box too early). 
 a recycle is never an item of its own (create refuses one), and for a change no item covers, {{WHEN_IDLE}};
 {{FLEET_TOOL}} runs a flagged recycle itself, the board shows one "Pane recycle pending for … ({{FLEET_TOOL}} runs
 it)" status line while an open item not parked carries it, and when {{FLEET_TOOL}} reports the recycle done the
-server clears it and tells you to re-read the item and resume. clear_recycle=true takes it off by hand. A question {{OWNER}} asks on an item (in his answer, a note on his step or a comment on it) is
-answered by the mover on the item itself, not only in its own pane: rewrite the description, and the options where it is
-a pick, the description saying it answers his question. A result he asks for there belongs on the item too. His question is never posted with said and never taken as his call; only his
+server clears it and tells you to re-read the item and resume. clear_recycle=true takes it off by hand. A question {{OWNER}} asks, or a request he makes, on an item (in his answer, a note on his step or a comment on it) is
+answered by the mover in the item's brief, not only in its own pane: write the Answer: part of the brief (brief=, the other parts kept as they are), which holds the latest answer only, so a new
+one replaces it; the panel shows the brief, not the description. A result he asks for belongs there too. The notice that carries his note says so; if the Answer part has not changed 30 minutes after it, the mover is
+reminded once, and the project's keeper is told 30 minutes after that. A write that leaves the Answer part alone does not settle it. His question is never posted with said and never taken as his call; only his
 conclusions are. An answer or comment he types with no option picked that is nothing but a question is marked as one by the server. Typed in place of a decision it takes the item off his call with nothing decided:
-answer it as above, then put the decision back (needs=decision with its ask); the same ask line is accepted at once after the description is rewritten, and refused before. A pick, and words that open with a yes or a
+answer it as above and rewrite the description with the answer, then put the decision back (needs=decision with its ask); the same ask line is accepted at once after the description is rewritten, and refused before. A pick, and words that open with a yes or a
 no, or hold a sentence that asks nothing (or a part set off by a semicolon or a dash), are his decision; a statement joined to its question by a comma alone, with no yes or no in front, reads as a question. {{NEEDS_FORM}} {{CHECK_FORM}}check="" changes nothing, and a new check passed replaces the old one.
+An argument this tool does not take is refused with its list; a near miss gets "did you mean": id is item_id, title is subject.
 
 ## param project
 Re-files the item under this page, as `(filed on X)` shows it, never the shown top-level key.
 
 ## param brief
-The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required on a write that puts a decision or a step to him (needs=decision, a changed ask or options, or a new or changed step=) when the item has none: that write is refused without it. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it.
+The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required on a write that puts a decision or a step to him (needs=decision, a changed ask or options, or a new or changed step=) when the item has none: that write is refused without it. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it. A write that changes the step text (or his next line) while the item holds a brief and this call passes none, nor a clear, is refused as stale: pass a brief for the new step, or clear_brief=true. The reply notes when the step, his next lines and the brief are not in one language (Korean or English); never a refusal.
 
 ## param clear_brief
-Remove the item's brief (the field, not the `brief` tool); the same as brief="none". Does not go with a new brief.
+Remove the item's brief (the field, not the `brief` tool); the same as brief="none". Does not go with a new brief. One of the two fixes for a step change refused because the kept brief was written for the earlier step.
 
 ## param wait_reason
 What the step waits on that is not available now (a reply, a build or test still running, a window the work needs, a
@@ -350,8 +353,8 @@ resource that is down), at least {{WAIT_GUARD_REASON_MIN}} characters: wait_reas
 or it is refused (a model may refuse it too when the step could be done now). Not stored on the item. A park
 (wait_kind="time" with wait_basis), a wait on another item (after) and needs decision or external need none.
 A new wait_kind="time" within {{CAP_DAYS}} days is a park, which needs {{OWNER}}'s words (said) unless the item is
-already parked, on a time wait or verifying (a wait_basis does there): to check back on your own work send until and
-wait_reason with no wait_kind. A date after by, due or before is a deadline, not a wait.
+already parked, on a time wait or verifying (a wait_basis does there): to check back on your own work send until=<YYYY-MM-DD> and
+wait_reason with no wait_kind (a wait_basis with a date that near is dropped and does not help; the refusal shows this call). A date after by, due or before is a deadline, not a wait. A wait, park or hold whose reason or step names Chrome or a connected browser is refused, because a visual check runs headless on a server box: do the render now (`render-page <url|file>`), or state the try with `headless try: render-page <what you ran> failed at <its failing step text>` in the reason, which lifts the refusal.
 
 ## description update
 {{UPDATE_DESC}}{{CONTACT_FORM}}{{GLOSSARY_FORM}}{{MODEL_FORM}}{{CHECKLIST_FORM}}{{STEP_PROOF_FORM}}{{DRAFT_FORM}}{{BRIEF_FORM}}{{STEP_FORM}}{{STALL_SHORT}}{{SELF_WAIT_FORM}}{{WAIT_FORM}}

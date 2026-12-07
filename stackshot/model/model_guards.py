@@ -24,8 +24,8 @@ The guards, each a key of GUARDS:
                  "In PowerShell:") passes the same command check as the step (step_commands.command_problem): a command is in backticks or a fence, a command bash for the host is written
                  `ssh -t <host> '<command>'`, a shell command says where it runs (PowerShell); with [steps] owner_shell = "sala-shell" a command is bash as typed in sala's Shell or `ssh <host> '<command>'`, no place is
                  asked for, and a PowerShell or Windows-only command outside ssh is refused; a `! ` line (pane form) is refused whatever the line says. A line that only mentions a command, and lines for other sessions, are not judged; only the lines a write sets are
-  next_wait      on an alive item a next line that reads as a wait (the precise list: wait for/on/until, waiting, blocked on/by, until <date or item>, once X lands/merges/replies,
-                 on hold, and the instance's own [keywords.model_guards] wait_words) is refused; a negation passes; the broad list (when, once, after, until) is accepted and flagged (nothing is stored: audit_checks.wait_words reads the words from next)
+  next_wait      on an alive item a next line that reads as a wait (the precise list: wait for/on/until, waits for, waiting, blocked on/by, until <date or item>, until X merges/releases,
+                 after X merges/releases, once X lands/merges/replies, on hold, and the instance's own [keywords.model_guards] wait_words) is refused; a negation passes; the broad list (when, once, after, until) is accepted and flagged (nothing is stored: audit_checks.wait_words reads the words from next)
   next_defers    a next line that defers on another open item in words (once / after / when / until / before, then a board#N) while `after` does not name that item: nothing would wake the mover when it
                  closes. Only the lines the write sets are judged (`defers_text`); the report and the brief do not count it
   alarm          an alarming word (the words in `ALARM`) in subject, ask or next, with the everyday word to use
@@ -37,6 +37,7 @@ decision_hold, second_mover) run when the write creates the item or sets any fie
 an unrelated update. A close is never judged. `touched=None` means every field is judged: a create, and the report."""
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -178,8 +179,11 @@ _WEEKDAY = r"(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?
 _DATE = (rf"(?:\d{{4}}-\d{{2}}-\d{{2}}|{_MONTH}\.?\s+\d{{1,2}}(?:st|nd|rd|th)?\b|\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\b|\b{_WEEKDAY}\b|"
          rf"tomorrow|next\s+(?:week|month)|<B>#\d+|#\d+)")
 _PRECISE: tuple[tuple[str, Any], ...] = (
-    ("wait for / on / until", re.compile(r"\bwait\s+(?:for|on|until|till)\b|\bwait(?:s|ed)\s+(?:on|until|till)\b", re.I)),      # "waits for" is a verb of code and tests as often as of a person: not here
+    ("wait for / on / until", re.compile(r"\bwait\s+(?:for|on|until|till)\b|\bwait(?:s|ed)\s+(?:on|until|till)\b", re.I)),      # "waits for" is below: a verb of code and tests as often as of a person, so it has an entry of its own
     ("waiting on / for / until / to hear", re.compile(r"\bwaiting\s+(?:on|for|until|till|to\s+hear)\b", re.I)),
+    ("waits for", re.compile(r"(?:^|[.;:,]\s*|\b(?:(?:this|the|that)\s+(?:item|step|work|task|change|pr|pull request)|(?:pr|pull request)\s*#?\d+|[\w.-]+#\d+)\s+)waits\s+for\b", re.I)),      # the 3rd-person verb, only when an item, a step, a pull request or a named PR is its subject ("this item waits for PR 12", "PR 12 waits for the freeze") or it opens a clause ("worker: waits for the freeze"): a bare "it", "that", "this", "he" or "she" is not enough ("make sure it waits for the lock", "a test that waits for the timer" are code). "waits on / until" are above. A code span is not read (_plain)
+    ("until X merges / releases", re.compile(r"\b(?:until|till)\s+(?:(?:the|this|that|its|our)\s+)?(?:(?:pr|pull request)\s*#?\d*|release|merge|item|step|change|[\w./-]*#\d+)\b[^.\n]{0,30}?\b(?:merges|releases|(?:is|are|gets?|has\s+been)\s+(?:merged|released))\b", re.I)),      # X is a PR, a release, a merge or an item ("until PR 12 merges", "until the release releases"), not any noun: "run the job until the lock releases" is code
+    ("after X merges / releases", re.compile(r"\bafter\s+(?:(?:the|this|that|its|our)\s+)?(?:(?:pr|pull request)\s*#?\d*|release|merge|item|step|change|[\w./-]*#\d+)\b[^.\n]{0,30}?\b(?:merges|releases|(?:is|are|gets?|has\s+been)\s+(?:merged|released))\b", re.I)),
     ("blocked on / by", re.compile(r"\bblocked\s+(?:on|by)\b", re.I)),
     ("until a date or item", _gh.NamedRx(rf"\b(?:until|till)\s+{_DATE}", re.I)),
     ("once X lands / merges / replies", re.compile(r"\bonce\b[^.\n]{0,80}?\b(?:lands?|landed|merges?|merged|replies|replied|reply)\b", re.I)),
@@ -195,7 +199,7 @@ _BROAD = (("when", re.compile(r"\bwhen\b", re.I)), ("once", re.compile(r"\bonce\
 _NEG_RX = re.compile(r"\b(?:no|not|never|without|nothing|none|nor|cannot)\b|n't\b|\b(?:can't|cant|don't|dont|doesn't|isn't|aren't|won't)\b", re.I)
 _NEG_WINDOW = 4          # words before the match that may carry the negation ("no need to wait for", "not blocked on")
 _CLAUSE_RX = re.compile(r"[,;:.]|\sbut\s", re.I)
-_ASIDE_ONLY = ("until a date or item", "once X lands / merges / replies")      # the patterns a parenthesised aside does not trigger ("(the free trial keeps running until Mar 20th)")
+_ASIDE_ONLY = ("until a date or item", "once X lands / merges / replies", "until X merges / releases", "after X merges / releases")      # the patterns a parenthesised aside does not trigger ("(the free trial keeps running until Mar 20th)")
 
 
 def _negated(plain: str, start: int) -> bool:
@@ -480,6 +484,11 @@ def reads_as_timed_step(text: Any, wake: Any, today: Any = None, dated_only: boo
             return why
     if dated_only:
         return ""
+    return _opening_event(plain)
+
+
+def _opening_event(plain: str) -> str:
+    """The phrase by which a step (plain, its opener off) STARTS on an outside event ("when the next release lands", "after the next deploy"), else ""."""
     m = _EVENT_OPEN_RX.match(plain)
     if m and not _negated(plain, m.start("w")):
         nx = _EVENT_NEXT_RX.match(plain)
@@ -492,6 +501,89 @@ def reads_as_timed_step(text: Any, wake: Any, today: Any = None, dated_only: boo
             if len(head.split()) >= 2 and not _SELF_RX.search(head) and not _OWN_CI_RX.search(head):
                 return clean(f"{m.group('w')} {head}").lower()
     return ""
+
+
+# ---------------------------------------------------------------------------------------------------------------- a step that opens with a stated time
+# An item on an agent with NO wake whose every open step only waits: "after 22:00, check and close". The wake-less twin of reads_as_timed_step: the step must OPEN with the time (after / at / until /
+# till / once / from <clock>, a bare clock, or a date after after / until / till / once / on), in English or Korean, and the time must still be ahead (a time that passed today is work to do now).
+# A time later in the step, or one after an action ("check the diff at 22:00"), is the step's content, not its trigger. A missed wait is fine, a false one is not.
+_OPEN_CLOCK = r"(?:(?P<h1>\d{1,2}):(?P<m1>\d{2})\s*(?P<a1>am|pm)?|(?P<h2>\d{1,2})\s*(?P<a2>am|pm))(?![\w:])"
+_OPEN_END = r"(?:\s+(?:kst|seoul))?\s*(?:,|[-–—](?=\s)|$)"      # what may follow the time: the instance's own zone word, then a comma, a dash or the end: any word straight after the time makes it the step's subject, not its trigger
+_OPEN_CLOCK_RX = re.compile(rf"^(?:then[,\s]+)?(?:(?P<w>after|at|until|till|once|from)\s+|@\s*)(?:the\s+)?{_OPEN_CLOCK}(?P<end>{_OPEN_END})", re.I)
+_OPEN_BARE_CLOCK_RX = re.compile(rf"^{_OPEN_CLOCK}\s*,", re.I)      # a bare clock opens a wait only before a comma ("22:05, check and close")
+_OPEN_DATE_RX = re.compile(r"^(?:then[,\s]+)?(?:after|until|till|once|on)\s+(?:the\s+)?(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+)?", re.I)
+_KO_CLOCK = r"(?:(?P<ap>\uC624\uC804|\uC624\uD6C4)\s*)?(?:(?P<kh>\d{1,2})\s*\uC2DC(?!\uAC04)(?:\s*(?P<km>\d{1,2})\s*\uBD84)?|(?P<ch>\d{1,2}):(?P<cm>\d{2})(?![\d:]))"
+_KO_OPEN_RX = re.compile(rf"^{_KO_CLOCK}\s*(?:[\uAC00\uC774\uB294\uC740\uB3C4])?\s*(?:(?:\uC774\uD6C4|\uC9C0\uB09C\s*\uB4A4|\uB4A4)|\uAE4C\uC9C0\s*(?:\uB300\uAE30|\uAE30\uB2E4|\uBCF4\uB958))")      # the wait-end words ("after", "once past") after the time and its subject particle; "until" only with a waiting verb
+_KO_NEGATION_RX = re.compile(r"\uB9D0\uACE0|\uC9C0\s*(?:\uB9D0|\uC54A|\uB9C8)")      # "do not wait, check now": the step says to act, not to wait
+
+
+def _ko_hours(m: "re.Match[str]") -> "list[int]":
+    """The 24-hour hours a Korean clock match can mean: the a.m. / p.m. marker settles it, a bare hour of 12 or less is ambiguous and gives both, [] for no hour."""
+    h = int(m.group("kh") or m.group("ch"))
+    mi = int(m.group("km") or m.group("cm") or 0)
+    if h > 24 or mi > 59:
+        return []
+    if m.group("ap"):
+        return [h % 12 + (12 if m.group("ap") == "\uC624\uD6C4" else 0)] if h <= 12 else []
+    return [h, h + 12] if 1 <= h < 12 else [h % 24]
+
+
+def _until_is_work(sep: str, tail: str) -> bool:
+    """Is the step "until <time>, <something>" work done DURING the time ("until 22:00, keep polling the queue")? `sep` is what closed the opener's time (a comma, a dash or nothing), `tail` the rest of the step.
+    It waits only when the step ends there, a dash closes it, or the words after the comma start with "then" ("until 22:00, then check and close"); the comma form with any other words is work.
+    "after|at|from <time>, <work>" is not asked: that step does not start before the time."""
+    return "," in sep and bool(tail.strip()) and not re.match(r"then\b", tail.strip(), re.I)
+
+
+def reads_as_opening_wait(text: Any, now: Any) -> str:
+    """What makes this step (one line of next, its `<name>: ` opener already off) wait when it has no wake, as a short phrase, else "". `now` is a datetime in the instance's zone. The step must OPEN with
+    a stated time and nothing else before its comma: "after|at|until|till|once|from <clock>[ KST]," or "after|until|till|once|on <date>," (a dash or the end of the text also closes it; a bare clock only
+    before a comma), so "after 22:00, check and close" reads and "22:00 cron job is failing" or "after 22:00 build fails, bisect it" (a noun after the time) does not. Any other zone word or offset ("(UTC)", PST,
+    +09:00) is no local time. "until|till <time>, <work>" is work done during the time and does not read, unless the step ends there, a dash follows or the words after the comma start with "then". The Korean forms: a time of day, with its subject particle, then the words for "after" or "once past", or the word for "until" followed by a waiting verb; a negation anywhere in the
+    step ("do not wait, check now") makes it work. Or an outside event as reads_as_timed_step reads it. The time must still be ahead of `now` (a clock that passed today, a date that is today or earlier is work to do
+    now); a time later in the step is not read. A negation, a code span, a link, a fenced block and a single-quoted span are not read. A miss is fine, a false flag is not."""
+    first = next((ln for ln in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines() if ln.strip()), "")
+    plain = _MARK_RX.sub("", _QUOTED_RX.sub(lambda m: " " * len(m.group(0)), _plain(clean(first))).replace("**", "")).strip()
+    if not plain:
+        return ""
+    day, minute = now.date(), now.hour * 60 + now.minute
+    if m := _OPEN_CLOCK_RX.match(plain) or _OPEN_BARE_CLOCK_RX.match(plain):
+        v = _clock_value(m)
+        if (m.groupdict().get("w") or "").lower() in ("until", "till") and _until_is_work(m.group("end") or "", plain[m.end():]):
+            return ""
+        return clean(plain[:m.start("end")] if "end" in m.groupdict() and m.group("end") is not None else plain[:m.end()]).rstrip(" ,").lower() if v and int(v[:2]) * 60 + int(v[3:]) > minute else ""
+    if m := _KO_OPEN_RX.match(plain):
+        mi = int(m.group("km") or m.group("cm") or 0)
+        hs = _ko_hours(m)
+        if _KO_NEGATION_RX.search(plain) or not hs or not all(h * 60 + mi > minute for h in hs):
+            return ""
+        return clean(plain[:m.end()])
+    if d := _OPEN_DATE_RX.match(plain):
+        rest = plain[d.end():]
+        for word, when in _states.named_dates(rest, day):
+            if rest.startswith(word):
+                e = re.match(r"(?:\s+(?:kst|seoul))?\s*(?:,|[-–—](?=\s)|$)", rest[len(word):], re.I)
+                if not e:
+                    return ""
+                if re.match(r"(?:then[,\s]+)?(?:until|till)\b", plain, re.I) and _until_is_work(e.group(0), rest[len(word) + e.end():]):
+                    return ""
+                return clean(plain[:d.end() + len(word)]).lower() if when > day else ""
+    return _opening_event(plain)
+
+
+_IF_CLAUSE_RX = re.compile(r"^if\s+[^,]{1,76},", re.I)
+_KO_IF_RX = re.compile(r"(?:\uC73C\uBA74|\uD558\uBA74|\uC774\uBA74|\uB77C\uBA74|\uB418\uBA74|\uC558\uC73C\uBA74|\uC5C8\uC73C\uBA74|\uD588\uC73C\uBA74)(?=[\s,]|$)")
+
+
+def reads_as_follow_up(text: Any) -> bool:
+    """Is this step (one line of next, its opener off) a conditional follow-up, one that only applies once something else is known ("if both posts are up, announce them")? True only when its first clause
+    (up to the first comma or sentence end, at most 80 characters) is a condition: English opens with "if " and has a comma; Korean has a conditional ending (the words for "if" / "when it is") closing a word of that clause. Anything else is work."""
+    first = next((ln for ln in str(text or "").splitlines() if ln.strip()), "")
+    plain = _MARK_RX.sub("", _plain(clean(first))).replace("**", "").strip()
+    if _IF_CLAUSE_RX.match(plain):
+        return True
+    clause = re.split(r"[,.;!?]", plain, 1)[0][:80]
+    return bool(_KO_IF_RX.search(clause)) and not _IF_CLAUSE_RX.match(plain) and bool(re.search(r"[\uAC00-\uD7A3]", clause))
 
 
 # ---------------------------------------------------------------------------------------------------------------- a next line that defers on another item in words
@@ -705,13 +797,53 @@ def ask_to_run(body: str, roster: "set[str] | None" = None) -> str:
     return _sc.SPAN_RX.sub(lambda m: m.group(1), body[:pos]) + body[pos:]
 
 
+_NUM_WORD = r"(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a\s+few|a\s+couple\s+of)"
+
+
 def _words_rx() -> "re.Pattern[str]":
-    """The wait and date words of a stored quote; the instance's own ([keywords.dates]: tomorrow, next week, next month, and a number followed by a month or day word; [keywords.waiting] park_words) add to the English ones."""
-    def build(tomorrow: str, next_week: str, next_month: str, month: str, day: str, park: str) -> str:
-        num = "|".join(x for x in (month, day) if x)
-        return (r"\bwait|\buntil\b|\btill\b|\bpark|postpone|defer|snooze|\bhold\b|put (?:it |this )?off|remind|\bresume\b|tomorrow|tonight|next\s+(?:week|month|year)|\bin\s+\d+\s+(?:day|week|month)s?\b|"
-                rf"\b{_MONTH}\.?\s+\d|\b{_WEEKDAY}\b|\d{{4}}-\d{{2}}-\d{{2}}" + _cfg.kw_pipe(tomorrow) + _cfg.kw_pipe(next_week) + _cfg.kw_pipe(next_month) + _cfg.kw_pipe(park) + (rf"|\d(?:{num})" if num else ""))
-    return _cfg.kw_rx("mg.words", build, tuple(("dates", k) for k in ("tomorrow", "next_week", "next_month", "month_suffix", "day_suffix")) + (("waiting", "park_words"),), re.I)
+    """The wait and date words of a stored quote; the instance's own ([keywords.dates]: tomorrow, the day after tomorrow, next week, next month, a number followed by a month, day or week word, a number followed by an hour word (hour_suffix),
+    a word that ends with weekday_suffix; [keywords.waiting] park_words) add to the English ones."""
+    def build(tomorrow: str, day_after: str, next_week: str, next_month: str, month: str, day: str, week: str, weekday: str, hour: str, park: str) -> str:
+        num = "|".join(x for x in (month, day, week) if x)
+        return (r"\bwait|\buntil\b|\btill\b|\bpark|postpone|defer|snooze|\bhold\b|put (?:it |this )?off|remind|\bresume\b|tomorrow|tonight|next\s+(?:week|month|year)|\bin\s+(?:\d+|" + _NUM_WORD + r")\s+(?:day|week|month)s?\b|"
+                r"\b(?:\d+|" + _NUM_WORD + r")\s+(?:day|week|month)s?\s+from\s+(?:now|today)\b|"
+                rf"\b{_MONTH}\.?\s+\d|\b{_WEEKDAY}\b|\d{{4}}-\d{{2}}-\d{{2}}" + _cfg.kw_pipe(tomorrow) + _cfg.kw_pipe(day_after) + _cfg.kw_pipe(next_week) + _cfg.kw_pipe(next_month) + _cfg.kw_pipe(park)
+                + (rf"|\d(?:{num})" if num else "") + (rf"|\d\s*(?:{hour})" if hour else "") + (rf"|\w(?:{weekday})" if weekday else ""))
+    return _cfg.kw_rx("mg.words", build, tuple(("dates", k) for k in ("tomorrow", "day_after_tomorrow", "next_week", "next_month", "month_suffix", "day_suffix", "week_suffix", "weekday_suffix", "hour_suffix")) + (("waiting", "park_words"),), re.I)
+
+
+def _excerpt(text: str, n: int = 80) -> str:
+    t = " ".join(str(text or "").split())
+    return t if len(t) <= n else t[:n - 1] + "\u2026"
+
+
+def _said_fault(e: dict[str, Any], cap: float) -> str:
+    """Why one `said` entry of this write is not recorded as his words for a wait ("" when nothing in the entry itself stops it)."""
+    if e.get("kind") == "acted":
+        return "kind acted is proof that he did a step, not his words"
+    if e.get("tag") != "Acked-by":
+        return f"its tag is {e.get('tag')}, and only Acked-by records his words for a wait"
+    if not e.get("checked"):
+        return "it was stored unchecked (" + (str(e.get("why") or "").strip() or "the transcript could not be read") + "), and a wait needs words checked against a transcript"
+    try:
+        if float(e.get("ts") or 0) < time.time() - cap * 86400.0:
+            return f"its message is older than {cap:g} days"
+    except (TypeError, ValueError):
+        pass
+    return ""
+
+
+def _no_words_cause(quote: str, said_in: "list[dict[str, Any]] | None") -> str:
+    """The sentence that says which part failed, put after the snooze refusal's first two sentences: (ii) words were recorded and name no wait or date; (i) the write carried `said` and none was recorded as his words; "" for a call with no said at all."""
+    if quote.strip():
+        return (f"His recorded words ({json.dumps(_excerpt(quote), ensure_ascii=False)}) were found, but they name no wait or date: a quote counts when it parks, waits or says until, or names a date or a time "
+                "(a weekday, a day or month, tomorrow, next week, in N days, N days from now, an hour, an ISO date, or the instance's own words for these in [keywords.dates] and [keywords.waiting]). Pass the sentence of his that says when. ")
+    got = [e for e in (said_in or []) if isinstance(e, dict)]
+    if not got:
+        return ""
+    why = "; ".join(f"said[{i}] ({e.get('tag')}): {_said_fault(e, _wt.cap_days()) or 'it was not recorded for this date'}" for i, e in enumerate(got))
+    return ("The said entries of this call were not recorded as his words (" + why + "). Pass said=[{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his typed message (the `uuid` field of its transcript entry), "
+            "session: the session he typed it in}] with a message from the last " + f"{_wt.cap_days():g}" + " days, or ask him to answer on the item. ")
 
 
 def has_wait_words(quote: Any) -> bool:
@@ -867,12 +999,12 @@ def _wait_text(w: "_model.Wait", meta: "dict[str, Any] | None" = None) -> str:
 def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str] | None" = None, gid: str = "", after_open: Callable[[dict[str, Any]], Any] | None = None,
           anchored: Callable[[dict[str, Any]], Any] | None = None, needs: list[str] | None = None, hold: bool | None = None, one_mover: bool = True, until_wait: bool = False, date_given: bool = False, hold_given: bool = False, basis_kept: bool = False,
           next_text: str | None = None, windows_text: str | None = None, creating: bool = False, defers_text: str | None = None,
-          named_open: Callable[[str], str] | None = None, canon: Callable[[str], str] | None = None, old_end_ok: bool = False, date_ends: bool = False) -> tuple[list[Problem], list[str]]:
+          named_open: Callable[[str], str] | None = None, canon: Callable[[str], str] | None = None, old_end_ok: bool = False, date_ends: bool = False, said_in: "list[dict[str, Any]] | None" = None) -> tuple[list[Problem], list[str]]:
     """(what the item, as the write leaves it, has wrong, the broad wait words its next uses). `item` is the open item after the write (a dict with status, subject, metadata);
     `touched` the fields the write sets (None: all of them: a create, a report); `needs` and `hold` override what the metadata says (the server's own naming of the writer in
     needs is not a mover the writer made; a hold the old rule drops silently is still a hold the write set). `next_text`: the lines of next the write itself set, when next is kept by writer and the write left
     other sessions' lines in place: the text guards on next judge these, not lines another session wrote and this write did not touch (None: all of next). `windows_text`: the same for the Windows-command guard on his next lines, which
-    never rejudges a stored line: an update passes the lines it sets ("" when it leaves next alone, whatever else it judges whole), a create or the report None (all of next). `until_wait`: the wait stands on a stored `until` (a wait on the date alone carries no snooze reason: that guard judges a time wait stated as one). `date_given`, `hold_given`: this write gives the date, and hold=true beside it (the snooze guard judges only a date a write gives to a time wait stated as one). `basis_kept`: the item as stored already holds a time wait (gates.basis_held), whose update keeps a wait_basis sent with a date within the cap instead of dropping it: the snooze refusal then advises the basis. `creating`: the write is a create, whose refusals offer only the fixes a create can make (it takes no state and no clear_mover). `defers_text`, `named_open`, `canon`: the next_defers guard. `defers_text` = the lines of next the write sets ("" when it leaves next alone: a stored line is never rejudged; None, a create or the report, judges all of next);
+    never rejudges a stored line: an update passes the lines it sets ("" when it leaves next alone, whatever else it judges whole), a create or the report None (all of next). `until_wait`: the wait stands on a stored `until` (a wait on the date alone carries no snooze reason: that guard judges a time wait stated as one). `date_given`, `hold_given`: this write gives the date, and hold=true beside it (the snooze guard judges only a date a write gives to a time wait stated as one). `basis_kept`: the item as stored already holds a time wait (gates.basis_held), whose update keeps a wait_basis sent with a date within the cap instead of dropping it: the snooze refusal then advises the basis. `said_in`: the `said` entries this write carried (gate_said's result), so the snooze refusal can say why none of them is his recorded words; None when the caller does not know. `creating`: the write is a create, whose refusals offer only the fixes a create can make (it takes no state and no clear_mover). `defers_text`, `named_open`, `canon`: the next_defers guard. `defers_text` = the lines of next the write sets ("" when it leaves next alone: a stored line is never rejudged; None, a create or the report, judges all of next);
     `named_open("board#N")` → the store id of that item when it exists and is open, else "" (the guard is off without it); `canon(id)` → an id as `after` stores it. A closed item is never judged. `old_end_ok`: an ask_by with no wait_kind counts as the wait's end: the update sets nothing of the wait (the audit's wait-end rule asks the mover for the repair), or it gives the ask_by itself (stored as a date that is read). `date_ends`: this write gives a date that replaces such an old ask_by, and that date is the end."""
     if item.get("status") == "completed":
         return [], []
@@ -960,7 +1092,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
                 line, why = hits[0]
                 shown_line = line if len(line) <= 90 else line[:87] + "..."
                 add("next_wait", f"next line {shown_line!r} reads as a wait ({why}) on an alive item, and next is only the action someone takes now. Either set the wait itself "
-                                 f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD) or write the action; what happened goes on the page. Put file names, commands and code in backticks.")
+                                 f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks.")
             else:
                 flags = broad
     if not state_run or mod is None:
@@ -999,7 +1131,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             add("owner_mover", f"{what} would be left with {H} as its mover but nothing for him to do: {gap}, so his item page shows no Your step and no ask. " + fix)
         why = ctx.mover_problem(mod.mover, project)
         if why:
-            who = f"its mover, {ctx.label(mod.mover)}, {why}" if mod.mover else "it names no mover (no session in needs, and no project builder or -main agent)"
+            who = f"its mover, {ctx.label(mod.mover)}, {why}" if mod.mover else "it names no mover (no session in needs, and no project builder or fallback agent)"
             add("mover", f"{what} is alive and {who}. An alive item's mover is {H}, a live session or the project's "
                          f"background agent: set mover=<that name> (or name the session in needs), or, when nothing can move it now, put it in a wait.")
     elif mod.state == _model.WAITING and mod.wait is not None:
@@ -1031,9 +1163,9 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             add("wait_input", f"{what} waits on {_wait_text(w, m)} but its input is missing: " + " ".join(miss) + "." + drop_hint)
         why = ctx.mover_problem(w.mover, project)
         if why:
-            who = f"the mover who takes it then, {ctx.label(w.mover)}, {why}" if w.mover else "it names no mover to take it then (no session in needs, and no project builder or -main agent)"
+            who = f"the mover who takes it then, {ctx.label(w.mover)}, {why}" if w.mover else "it names no mover to take it then (no session in needs, and no project builder or fallback agent)"
             add("post_wake", f"{what}'s wait: {who}. Set mover=<{H}, a live session or the project's background agent> "
-                             f"(when it is unset, the first session in needs, else the project's builder or -main agent, takes it)." + drop_hint)
+                             f"(when it is unset, the first session in needs, else the project's builder or fallback agent, takes it)." + drop_hint)
         on_until = until_wait or bool(_wt.stored_until(m))
         stated_time = clean(m.get("wait_kind")).lower() == "time" or hold_given
         wake = "" if on_until and not (stated_time and date_given) else clean(_wt.wake_value(m))      # a wait on a date alone carries its reason as a bare wake did: wait_reason (the self-wait gate). A time wait stated as one (wait_kind=time, or hold=true in this write) carries the basis or his words when this write gives its date, as a hold's wake does, written as wake or as until; a date the server chose (a kind with no date) or one stored earlier is not rejudged
@@ -1046,13 +1178,14 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
                 near_ = date_given and not hold_given and not basis_kept and days_ is not None and (not _wt.cap_needs_owner() or days_ <= _wt.cap_days())      # a park stated by wait_kind with a date this near, on an item that stores no time wait: the update tool drops a basis sent with it (gates.basis_unneeded), so only his words give it its reason (a hold's wake, the old form, and a stored time wait take the basis at any length)
                 head_ = (f"{what} waits on a time (until {wake}) with no reason: a time wait carries {H}'s words (his answer on the item, or said=[{{tag: Acked-by, quote, msg}}] with a quote that "
                          "parks, waits, says until or names a date) or a real outside date (wait_basis=\"<what happens> YYYY-MM-DD\"). ")
+                cause_ = _no_words_cause(quote, said_in)
                 tail_ = ("a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot).")
                 if near_:
-                    add("snooze", head_ + f"A park of {_wt.cap_days():g} days or less needs {H}'s recorded words: a wait_basis sent with a date this near is dropped, so adding one does not help. Ask him to answer on the item, "
+                    add("snooze", head_ + cause_ + f"A park of {_wt.cap_days():g} days or less needs {H}'s recorded words: a wait_basis sent with a date this near is dropped, so adding one does not help. Ask him to answer on the item, "
                                   "or pass said=[...] with his words. To only check back on work you keep moving, set a bare until with wait_reason "
-                                  "(this call without wait_kind and wait_basis, with wait_reason=\"<what you check then>\"; where that moves a stored date later, also mark a step done or dropped or write the next step in it), or set no date: " + tail_)
+                                  f"(this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"{wake[:10]}\", wait_reason=\"<what you check then>\"; where that moves a stored date later, also mark a step done or dropped or write the next step in it), or set no date: " + tail_)
                 else:
-                    add("snooze", head_ + "With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), "
+                    add("snooze", head_ + cause_ + "With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), "
                                   "add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: " + tail_ + " "
                                   + (f"To keep the park, send the same call again with wait_basis=\"<what the window collects> ends {wake[:10]}\"." if far_ok
                                      else f"A basis stands for a date at most {_wt.BASIS_MAX_WAKE_DAYS} days out, and this date ({wake[:10]}) is further: set a nearer one."))

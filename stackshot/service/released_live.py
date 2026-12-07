@@ -258,10 +258,16 @@ def git_ancestor(a: str, b: str, cwd: "Path | _cfg.RemoteCheckout | None" = None
         return False
 
 
+def last_good_path() -> Path:
+    """The record last_good reads: [released] last_good (an absolute path, `~` expanded) when set, else this board's <state>/releases/last-good."""
+    v = _cfg.get("released", "last_good")
+    return Path(os.path.expanduser(v.strip())) if isinstance(v, str) and v.strip() else _cfg.state("releases", "last-good")
+
+
 def last_good() -> str:
-    """The last-good commit release.sh records once main's full run passed on it ($LOGDIR/last-good, LAST_GOOD in release.sh) as a full sha, or "" when none is recorded or readable."""
+    """The last-good commit release.sh records once main's full run passed on it ($LOGDIR/last-good, LAST_GOOD in release.sh) as a full sha, or "" when none is recorded or readable. [released] last_good names the file to read instead: a second board's server on the same checkout (the dev board) reads the record the release keeps for main."""
     try:
-        return git_commit(_cfg.state("releases", "last-good").read_text(encoding="utf-8").strip())
+        return git_commit(last_good_path().read_text(encoding="utf-8").strip())
     except Exception:  # noqa: BLE001
         return ""
 
@@ -270,7 +276,7 @@ def released_live_base() -> tuple[str, str]:
     """(last-good, HEAD of the checkout read now), both full shas; raises ToolError when either cannot be read."""
     good = last_good()
     if not good:
-        raise ToolError(f"Refused: no last-good commit is recorded ({_cfg.state('releases', 'last-good')}), so no merge can be read as passed and live; nothing written")
+        raise ToolError(f"Refused: no last-good commit is recorded ({last_good_path()}), so no merge can be read as passed and live; nothing written")
     head = git_commit("HEAD")
     if not head:
         raise ToolError("Refused: the checkout's HEAD cannot be read, so no merge can be read as live; nothing written")

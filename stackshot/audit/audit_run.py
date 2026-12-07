@@ -38,7 +38,7 @@ The checks (category names as the audit agent's brief has them; one finding = {"
                           project, and for the patterns (at least `PATTERN_MIN` appearances on `PATTERN_MIN_ITEMS` items; none drafted in the last 7 days; at most `PATTERN_MAX` per run) makes ONE model call, on the audit's lane and
                           model, inside `[audit] max_minutes` and `max_calls` (the call keeps one of the calls), that drafts one guardrail per pattern: a hook, a mod, a tool's text, a rulebook line, or a new audit or an edit to one.
                           In shadow the drafts are only logged: the record's `pattern_review` holds them (with where each would go: the builder as a board item, the rulebook's own path, or the owner as a decision), the summary line names
-                          them, and nothing is sent, opened or edited. A stage that fails is recorded as failed and the run goes on.
+                          them, and nothing is sent, opened or edited. A stage that fails is recorded as failed and the run goes on. The findings log itself is written, and pruned to 14 days, whatever the review's mode (a file append, no model call): with the review off the stage only does that upkeep.
 
 Output, as the agent reported: one message per recipient per run, `<id> · <category> · <evidence> · <what would fix it>` per line. A finding goes straight to its mover only when the mover is a background agent
 (`recipient`); a front agent's, a retired, an outside or no mover's finding goes to the project's page key (`projects/<slug>`, unmarked), never to a front agent; the owner's own item (he is the mover) goes to the
@@ -56,7 +56,7 @@ Page agent lines (tools/page_agent_report.py, `audit.py page-agents` reads them 
 fallback, the first that sala knows; when none of them is live the audit's own -main agent, never the router's fallback name, which may be the gone one) ONE message listing that agent's pages' lines of the `agents:` map, `agent:` and `display-name:` that name a session sala no longer knows (`<page> · <line> · <name> · <what fixes it>`; a front
 agent's starts with `[for <owner>]`; kind `page-agents` in `messages`). It repeats each day until the line is fixed. When sala's session list cannot be read or is empty nothing is flagged and the summary says "not checked". The lines
 are on the record as `page_agents` and are no finding of the item checks: they count in neither `by_category` nor the tightening. The same message carries a third kind of line: a `type: project` page that is no sub-page, with open items
-(or items touched in the last 30 days) and no front agent on its `agents:` map (`no agents map` / `no front agent`, the name is the item count); it goes the same way and repeats the same way. A fourth kind, `session off the map`, names the live sessions that created, move or are the contact of
+(or items touched in the last 30 days) and no front agent on its `agents:` map (`no agents map` / `no front agent`, the name is the item count); it goes the same way and repeats the same way. A fourth kind, `session off the map`, names the live sessions that move or hold an open step of
 an open item of a project whose `agents:` map has no line for them (`anchors.off_map`); one line for each project page, to the same recipient.
 
 The project registry (tools/registry_report.py, `audit.py registry` reads it without sending): every run checks the project record and the pages it points at, and the findings are on the run record as `registry` (they are no finding of the item
@@ -1292,9 +1292,9 @@ def _log_path() -> Path:
 
 
 def log_findings(rows: list[dict[str, Any]]) -> None:
-    """Append appearances of findings to the findings log (`<paths.state>/audit/findings-log.jsonl`, one JSON row a line): what the pattern review reads. Each audit pass appends a finding the first time its record shows it
-    (`write_pass_record`), the run appends its fresh ones. Nothing is kept with `[audit] pattern_review` off. A log that cannot be written is never the end of a pass or a run."""
-    if not rows or _cfg.audit_pattern_review() == "off":
+    """Append appearances of findings to the findings log (`<paths.state>/audit/findings-log.jsonl`, one JSON row a line): what the pattern review reads and the Audits page counts. Each audit pass appends a finding the first time its record shows it
+    (`write_pass_record`), the run appends its fresh ones. It is a plain file append (no model call, no cost), so it is written whatever `[audit] pattern_review` says. A log that cannot be written is never the end of a pass or a run."""
+    if not rows:
         return
     data = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows).encode("utf-8")
     try:
@@ -1364,19 +1364,34 @@ def _brief_runner(env: Env, brief: str) -> Callable[[str], dict[str, Any]]:
     return runner
 
 
+def keep_log(rt: float, fresh: list[dict[str, Any]]) -> None:
+    """The findings log's own upkeep at the end of a model run, whatever the pattern review's mode and whatever became of the review (each step apart, so one failing does not stop the other): the run's own findings join
+    the log at the time of the review, after the review read them, so the next review does not read them again (a review that did not finish has no `at`, and the next window starts before them); rows past PATTERN_LOG_DAYS go."""
+    try:
+        log_findings([log_row(f, rt, "run") for f in fresh])
+    except Exception as e:  # noqa: BLE001
+        print(f"audit run: findings log not kept: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        prune_log(rt)
+    except Exception as e:  # noqa: BLE001
+        print(f"audit run: findings log not pruned: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+
+
 def pattern_stage(env: Env, t0: float, hist: list[dict[str, Any]], fresh: list[dict[str, Any]], made: int, dry: bool = False) -> dict[str, Any]:
     """The pattern review, the last stage of a model run: the findings since the review before it (the findings log, and `fresh`, this run's own), grouped by kind, agent and project into patterns, and ONE model call
     (`audit_checks.PATTERN_BRIEF`, the audit's lane and model) that drafts one guardrail for each pattern asked about: a hook, a mod, a tool's text, a rulebook line, or a new audit or an edit to one. A pattern needs
     PATTERN_MIN appearances on PATTERN_MIN_ITEMS items; one drafted in the last PATTERN_DEDUPE_DAYS days is not drafted again (the drafts are on the run records); no more than PATTERN_MAX patterns are asked about.
     The call begins only inside `[audit] max_minutes` and `max_calls` (`made` calls are spent already). Shadow ("shadow", the default): the drafts only go onto the record, nothing is sent, opened or edited, and nothing
-    outside the findings log is written; "off": nothing is read, called or logged. A stage that fails is a stage not made (`failed`, said in `note`), never the end of the run; its findings stay unread for the next review
+    outside the findings log is written; "off": nothing is read or called, no record (the findings log is still kept: `keep_log`). A stage that fails is a stage not made (`failed`, said in `note`), never the end of the run; its findings stay unread for the next review
     (`at` stays None; so it does when the cap held patterns back). `dry`: groups and picks, makes no call, writes nothing. → {"mode", "at" (when the review finished reading; None when it did not), "since", "read", "groups", "patterns", "deduped", "capped",
     "called", "failed", "timed_out", "note", "drafts": [{key, kind, agent, project, count, items, guardrail, route, draft, why, at}]}."""
     mode = _cfg.audit_pattern_review()
     info: dict[str, Any] = {"mode": mode, "at": None, "since": None, "read": 0, "groups": 0, "patterns": 0, "deduped": 0, "capped": 0, "called": 0, "failed": 0, "timed_out": False, "note": "", "drafts": []}
-    if mode == "off":
-        return info
     rt = max(env.clock(), t0)
+    if mode == "off":
+        if not dry:
+            keep_log(rt, fresh)         # the review is off, its log is not: the run's own findings still join it and old rows still go
+        return info
     try:
         since = review_since(hist, rt)
         rows = read_log(since) + [log_row(f, rt, "run") for f in fresh]
@@ -1409,16 +1424,7 @@ def pattern_stage(env: Env, t0: float, hist: list[dict[str, Any]], fresh: list[d
         info.update(failed=1, at=None, note=_clip(f"the pattern review failed: {type(e).__name__}: {e}", 200))
         print(f"audit run: {info['note']}", file=sys.stderr, flush=True)
     if not dry:
-        # the log's own upkeep, whatever became of the review (each step apart, so one failing does not stop the other): the run's own findings join the log at the time of the review, after they were read, so the
-        # next review does not read them again (a review that did not finish has no `at`, and the next window starts before them); rows past PATTERN_LOG_DAYS go
-        try:
-            log_findings([log_row(f, rt, "run") for f in fresh])
-        except Exception as e:  # noqa: BLE001
-            print(f"audit run: findings log not kept: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
-        try:
-            prune_log(rt)
-        except Exception as e:  # noqa: BLE001
-            print(f"audit run: findings log not pruned: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        keep_log(rt, fresh)
     return info
 
 
@@ -2007,10 +2013,10 @@ def carry_unreached(findings: list[dict[str, Any]]) -> None:
 
 def write_pass_record(p: Path, rec: dict[str, Any]) -> None:
     """A ten-minute pass's record, written whole through a temporary file and renamed over the old one, so a reader never sees half of it. A finding the record shows that the record before it did not (a new one, or one that
-    ended and came back) is appended to the findings log first, for the pattern review (`log_findings`); a log that cannot be kept never stops the record."""
+    ended and came back) is appended to the findings log first (`log_findings`, whatever the pattern review's mode); a log that cannot be kept never stops the record."""
     p.parent.mkdir(parents=True, exist_ok=True)
     try:
-        if _cfg.audit_pattern_review() != "off" and isinstance(rec.get("findings"), list):
+        if isinstance(rec.get("findings"), list):
             try:
                 old = json.loads(p.read_text(encoding="utf-8"))
             except (OSError, ValueError):

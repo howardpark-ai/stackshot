@@ -1,0 +1,5 @@
+[items_api]                                         # what the items API (`items?key=<session>`, which the fleet tool's web board reads) emits
+owner_mover_kind = "legacy"                         # the `mover.kind` of an item that is the owner's move. "legacy" (the default) = a legacy owner label that stays supported: the owner's
+                                                    # first name in lower case ([instance] owner; "owner" when the instance names no one). "owner" = the generic word. A reader that
+                                                    # matches only the legacy word breaks when this is "owner": set "owner" once every reader of the API takes it. Live
+

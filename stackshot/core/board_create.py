@@ -371,6 +371,15 @@ def settings_of(cfg: dict[str, Any]) -> Settings:
                     gbrain_program=str(t.get("gbrain_program") or "gbrain"), backends=_fc.parse(cfg)[0].backends)
 
 
+def check_kind(kind: str, members: tuple[str, ...]) -> str:
+    """The kind a board is made with: "shared" or "personal"; a personal board is one person's, so it takes one address. CreateError when it is neither."""
+    if kind not in ("personal", "shared"):
+        raise CreateError(f"--kind is {kind!r}: write personal or shared")
+    if kind == "personal" and len(members) != 1:
+        raise CreateError(f"a personal board is one person's: give exactly one address, not {len(members)} (or make it --kind shared)")
+    return kind
+
+
 def check_name(name: str) -> str:
     """The board's name, or CreateError. core/board_names.py is the one rule (the name's form, the reserved names and the owner's); its reason is the message."""
     reason = board_names.valid(name) or board_names.owner_refusal(name, name)
@@ -388,6 +397,7 @@ class Request:
     port: int
     base_url: str = ""
     brain_port: int = 0           # the port of the board's own gbrain; 0 = the board's port plus one
+    kind: str = "shared"          # [board] kind written to the new board's config: "shared" (the default) or "personal" (one member: check_kind)
 
     @property
     def brain(self) -> int:

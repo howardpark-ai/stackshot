@@ -1,17 +1,20 @@
-"""All-boards page check (a browser; run by .github/workflows/all-boards.yml, not in the suite loop). The markup and the numbers of the page at `/` (web/all_boards_view.py, routes/my_boards.py) are pinned in
+"""All-boards page check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The markup and the numbers of the page at `/` (web/all_boards_view.py, routes/my_boards.py) are pinned in
 tests/all_boards_scenario.py; this is what only a browser shows. The rows are the real ones: this check draws them with the board's own renderer (web/home_rows.py) from made-up items in a temporary
 folder (no live store, no network), places them as boards the server does not serve (`all_boards_view.place`), and serves the page, and the two read routes the page's script asks (`/answer-tokens`, `/<board>/answer-tokens`)
 and the answer's post, from a loopback server of its own, which records every address it is asked. At 390 px (touch) and 1280 px, light and dark, it checks that:
 
   - the page does not scroll sideways, and every row, section, header card and chip lies inside the window;
-  - the header cards come first, then the board chips, then the boards in the file's order; a card opens its list on every board and brings the first one with rows into view;
-  - a board's header stays at the top while its rows scroll under it, and shows the board's name and its counts; an empty board's header is muted;
+  - the header cards come first, then the board chips, then the four state sections (the direct children of `#boards`, boards inside them, a sub-section per board with rows in the state); a card opens its state;
+  - every state heading and every board sub-heading shows a chevron (its `::before` is not empty and differs between folded and open) and is not lighter than the heading the home page draws for the same markup (a reference one is
+    put in the page to read it from); a state's count is the sum of its boards' counts; the chips share one pill height, centre their labels and leave no band under the row;
   - the forms of this server's own board ask this server for their token, a form of another board asks that board's address (`/side/answer-tokens`), and each then shows its note box;
   - a note sent from a row of another board is posted to `/side/items/<id>/answer` and to no other address, and the page returns with the notice linking that board's item;
   - the step's Done chip posts act=done to its own board the same way;
-  - a list longer than ten rows shows ten and a tap on "Show N more" shows the rest; a grey section shows its name and reason and no count;
+  - a list of 12 rows shows all 12 and no "Show N more" fold; a grey section shows its name and reason and no count;
   - every "?" opens its explanation on a click or tap, inside the window, and Escape closes it; a fold opens and closes on a tap of its summary;
-  - `/main`, the same page scoped to one board (`scope-<width>-<scheme>.png`): no sideways scroll, the tab and the header share one title, the board's tag lies inside the window, one section, its chip marked;
+  - `/?board=main`, the same page filtered to one board (`scope-<width>-<scheme>.png`): no sideways scroll, the header's title is the board's name, one section, its chip marked;
+  - one shell, one address per view (light only): the Closed card of `/` is plain `/closed` with all of the boards and keeps a subset in the query (`/closed?board=main`, `?board=main,side`); on `/` and on `/closed`, from all of the boards and from a subset, a tap
+    on EACH chip (the all chip and every board's) stays on that view's path and changes only the selection (all: no query; a board: `?board=<name>`), with that chip marked;
   - the light and dark grounds differ, and there is no script error.
 
     tests/run-suite all_boards_check     -> exit 0 / 1
@@ -50,12 +53,14 @@ item(4, "[work] main blocked", 2 * D, after=["a1"], next="alpha-build: continue 
 (T / "store/a/7.json").write_text(json.dumps({"id": "7", "subject": "[work] main shipped", "description": "- A fixture item.", "status": "completed", "updated": now - 2 * D, "state_updated": now - 2 * D,
                                               "confirmed": now - 2 * D, "metadata": {"owner": "alpha-build", "project": "projects/alpha", "outcome": "done", "reason": "the thing shipped", "needs": []}}))
 item(6, "[work] main step", 5 * H, state="your-step", step="run the deploy command", owner_step="run the deploy command", next="run the deploy command")
+CLICKS = ["Open GitHub, org settings", "Click GitHub Apps", "Open the app, Permissions", "Check that `Repository contents` reads read-only, then save"]      # a click path: a summary line, then one line per click (one has a value to check in backticks, no command)
+item(8, "[work] main click path", 4 * H, state="your-step", step="Open GitHub, org settings (+3 more)", owner_step="Open GitHub, org settings (+3 more)", next="\n".join(["Open GitHub, org settings (+3 more)", *CLICKS]))
 (T / "store/next-id").write_text("100"); (T / "store/anchors.json").write_text("{}")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import all_boards as _ab, all_boards_view as _view, home_rows as _rows
-from stackshot.web.routes import my_boards as _mb
+from stackshot.web.routes import my_boards as _mb, my_boards_links as _mbl
 
 fails = []; ran = []
 
@@ -63,6 +68,14 @@ fails = []; ran = []
 def check(name, cond, got=None):
     ran.append(name)
     if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
+
+
+def posted(n, secs=5):
+    """wait until the server has recorded n posts (up to `secs` seconds); the checks that follow say what is missing"""
+    for _ in range(int(secs * 20)):
+        if len([a for a in ASKED if a[0] == "POST"]) >= n: return True
+        time.sleep(0.05)
+    return False
 
 
 def board_rows(name, agents=0, waiting=0):
@@ -81,11 +94,19 @@ READS = [_ab.Read("main", "main", "ok", board_rows("main")),
          _ab.Read("slow", "slow", _ab.SLOW), _ab.Read("away", "away", _ab.AWAY)]
 OWN = {"main"}
 _mb._own = lambda name: name in OWN      # this check's server is the board "main": the rest are placed as boards it does not serve
-_mb._href = lambda name: "/index.html" if name in OWN else "/" + name + "/"
-page = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS)
-page_one = _mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",), scoped=True)      # `/main`: the same renderer, one board
-check("the page is drawn for the made-up boards (a section each, the grey ones included)", all(f'id="board-{r.name}"' in page for r in READS))
+_mb.enabled = _mbl.enabled = lambda: True      # and it offers the sign-in, as a signed-in member's server does: the page has the title's Log out menu, not the bare link at the bottom
+page = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS), "ada@example.invalid")      # the app puts the signed-in person's address in on the way out (app.py _board_menu)
+page_one = _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=READS[:1], scope=("main",)), "ada@example.invalid")      # `/?board=main`: the same renderer, one board
+check("the page is drawn for the made-up boards (the grey ones their own section, the others in the states)", all(f'id="board-{r.name}"' in page for r in READS[3:]) and all(f'id="{i}"' in page for i in ("your-move", "agents-at-work", "queued-release", "waiting-list")))
 check("the rows are the board's own: decision cards, a step with its Done, in this board and in the other", page.count('class="hanswer" data-cards') >= 4 and page.count("hanswer hstep") >= 2, page.count("hanswer"))
+def shell_page(path, query):
+    """The page of a shell view as the server draws it for the scope the query names: `/` and `/closed`, every board (no `board=`) or the named subset, in the file's order."""
+    from urllib.parse import parse_qs
+    names = [n for v in parse_qs(query).get("board", []) for n in v.split(",") if n]
+    scope = tuple(r.name for r in READS if r.name in names)
+    return _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=[r for r in READS if r.name in scope] if scope else READS, scope=scope, closed=(path == "/closed")), "ada@example.invalid")
+
+
 SHOTS_DIR = pathlib.Path(SHOTS) if SHOTS else None
 if SHOTS_DIR:
     SHOTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -110,10 +131,20 @@ class H1(http.server.BaseHTTPRequestHandler):
             ASKED.append(("GET", self.path))
             ids = [x for x in (re.search(r"ids=([^&]*)", self.path) or [0, ""])[1].replace("%2C", ",").split(",") if x]
             return self._send(200, json.dumps({g: "tok-" + g for g in ids}))
+        m = re.fullmatch(r"(?:/(side))?/items/(a\d+)/brief", path)
+        if m:      # the panel's fetch of an item's brief: the article of the board the address names, drawn with that board's own root-relative addresses
+            ASKED.append(("GET", self.path)); b = m.group(1) or "main"
+            # the read that follows a send (?sent=<code>) is what the board draws: the notice of the recorded answer, and the answer's box again when the item still asks (here: any item of side; main's step is finished by its Done)
+            sent = '<div class="bsent" data-ok="1"><p class="isent ok">Sent</p></div>' if "sent=" in self.path else ""
+            asks = '<form class="ianswer" method="post" action="/items/%s/answer"></form>' % m.group(2) if sent and b == "side" else ""
+            return self._send(200, f'<article class="bitem" data-fp="{b}-{m.group(2)}"><div class="bbody">{sent}<h1 id="brief-title">{b} item {m.group(2)}</h1>'
+                                   f'<a class="inlink" href="/items/{m.group(2)}/files">files</a><form class="plain" method="post" action="/items/{m.group(2)}/answer"></form>{asks}</div></article>', "text/html; charset=utf-8")
+        if self.path == "/?board=main":
+            return self._send(200, page_one, "text/html; charset=utf-8")
+        if path == "/closed" or (path == "/" and "board=" in self.path):      # the shell's other views: the Closed review and any scope of the home, drawn by the real renderer for the scope the address names
+            return self._send(200, shell_page(path, self.path.partition("?")[2]), "text/html; charset=utf-8")
         if path == "/":
             return self._send(200, page, "text/html; charset=utf-8")
-        if path == "/main":
-            return self._send(200, page_one, "text/html; charset=utf-8")
         self._send(404, "")
 
     def do_POST(self):
@@ -127,12 +158,43 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = f"http://127.0.0.1:{srv.server_address[1]}/"
 
 GEOM = r"""() => { const vw = document.documentElement.clientWidth, out = [];
-  for (const e of document.querySelectorAll('.irow, section.bsec, .bchips, nav.hcards, .bhead')) { const r = e.getBoundingClientRect(); if (r.width && (r.left < -0.5 || r.right > vw + 0.5)) out.push(e.className + ':' + Math.round(r.left) + '-' + Math.round(r.right)); }
-  const cards = document.querySelector('nav.hcards'), chips = document.querySelector('nav.bchips'), first = document.querySelector('section.bsec');
+  for (const e of document.querySelectorAll('.irow, #boards>section, .bchips, nav.hcards, .bhead')) { const r = e.getBoundingClientRect(); if (r.width && (r.left < -0.5 || r.right > vw + 0.5)) out.push(e.className + ':' + Math.round(r.left) + '-' + Math.round(r.right)); }
+  const cards = document.querySelector('nav.hcards'), chips = document.querySelector('nav.bchips'), first = document.querySelector('#boards>section');
   const after = (a, b) => !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
   return {vw, sw: document.documentElement.scrollWidth, outside: out, order: after(cards, chips) && after(chips, first) || (!!cards && after(cards, first)), bg: getComputedStyle(document.body).backgroundColor}; }"""
-SIDE = r"""() => { const s = document.getElementById('board-side'), more = s.querySelectorAll('details.more');
-  return {more: more.length, summaries: [...more].map(m => m.querySelector('summary').textContent.trim()), shown: [...s.querySelectorAll('details.fold.sub')].map(d => d.querySelectorAll(':scope > ul > li.irow').length)}; }"""
+# The Closed review's section cards. FOLD_SET folds the section `sid` the way the page stores it (`stackshot.fold.<data-fold>` = '0') and asks, through PAD_INIT, for a 1600px spacer above the
+# sections on `/`, so the section is off screen at load; FOLD_CLEAR undoes both. SECTION reads the page's address and the section's state and box (in view: its box meets the window).
+FOLD_SET = r"""(sid) => { const d = document.getElementById(sid).querySelector(':scope>details.fold'); localStorage.setItem('stackshot.fold.' + d.getAttribute('data-fold'), '0'); localStorage.setItem('ss.test.pad', '1') }"""
+FOLD_CLEAR = r"""() => { for (const k of Object.keys(localStorage)) if (k.startsWith('stackshot.fold.') || k === 'ss.test.pad') localStorage.removeItem(k) }"""
+PAD_INIT = r"""document.addEventListener('DOMContentLoaded', () => { try { if (location.pathname === '/' && localStorage.getItem('ss.test.pad')) { const b = document.getElementById('boards'), d = document.createElement('div'); d.style.height = '1600px'; b.parentNode.insertBefore(d, b) } } catch (e) {} })"""
+SECTION = r"""(sid) => { const s = document.getElementById(sid), r = s && s.getBoundingClientRect(), d = s && s.querySelector(':scope>details.fold'); return {path: location.pathname, search: location.search, hash: location.hash, found: !!s, open: !!(d && d.open), inView: !!r && r.top < innerHeight && r.bottom > 0, top: r ? Math.round(r.top) : null, bottom: r ? Math.round(r.bottom) : null, vh: innerHeight} }"""
+SIDE = r"""() => { const s = document.querySelector('details.fold[data-fold="home.agents-at-work.side"]'), more = s.querySelectorAll('details.more');
+  return {more: more.length, summaries: [...more].map(m => m.querySelector('summary').textContent.trim()), shown: [...document.querySelectorAll('details.fold[data-fold$=".side"]')].map(d => d.querySelectorAll(':scope > ul > li.irow').length)}; }"""
+# the nesting: every state and board heading, folded and open. The reference is the markup the home page draws for a state (ui/render_chrome.py state_fold) and for a scope group (ui/groups.py fold_block), put in the same page.
+HEADS = r"""() => {
+  const REF = '<section id="refsec"><details class="fold" open><summary><h2>Ref <span class="count">0</span></h2></summary></details></section><details id="refsub" class="fold sfold hscope" open><summary><h3 class="iscope">Ref <span class="count">0</span></h3></summary></details>';
+  const holder = document.createElement('div'); holder.id = 'refbox'; holder.innerHTML = REF; document.querySelector('main').appendChild(holder);
+  const w = e => parseInt(getComputedStyle(e).fontWeight, 10), pe = (h, o, d) => { d.open = o; return getComputedStyle(h, '::before').content };
+  const ref2 = holder.querySelector('h2'), ref3 = holder.querySelector('h3'), out = {states: [], subs: [], ref: [w(ref2), w(ref3)], parents: [], sums: [], refchev: [pe(ref2, false, ref2.closest('details')), pe(ref2, true, ref2.closest('details'))]};
+  for (const sec of document.querySelectorAll('#boards>section')) {
+    const d = sec.querySelector(':scope>details.fold'); if (!d) continue; const h = d.querySelector(':scope>summary>h2'); const was = d.open;
+    const subs = [...d.querySelectorAll(':scope>details.sfold')];
+    out.states.push({id: sec.id, h2: !!h, shut: h && pe(h, false, d), open: h && pe(h, true, d), weight: h && w(h), count: h && parseInt(h.querySelector('.count').textContent, 10), subs: subs.length});
+    out.sums.push([sec.id, h && parseInt(h.querySelector('.count').textContent, 10), subs.reduce((a, x) => a + parseInt(x.querySelector('summary>h3 .count').textContent, 10), 0)]);
+    d.open = true;
+    for (const x of subs) { const h3 = x.querySelector(':scope>summary>h3.iscope'), wasx = x.open; out.subs.push({key: x.getAttribute('data-fold'), h3: !!h3, shut: h3 && pe(h3, false, x), open: h3 && pe(h3, true, x), weight: h3 && w(h3)}); x.open = wasx; }
+    d.open = was;
+  }
+  out.parents = [document.getElementById('boards').parentElement.id, [...document.querySelectorAll('#boards>section')].map(e => e.id), document.querySelectorAll('#boards details.sfold').length, [...document.querySelectorAll('#boards details.sfold')].filter(x => !x.parentElement.matches('section[id]>details.fold')).length];
+  holder.remove(); return out; }"""
+PAIR = r"""() => { const o = {}, s = {}; let side_n = 0, tabbed = 0, marked = 0;
+  document.querySelectorAll('li.irow.hrow a.ir-link').forEach(a => { const h = a.getAttribute('href'), li = a.closest('li'); let m;
+    if ((m = /^\/\?board=main&item=(a\d+)$/.exec(h))) o[m[1]] = h;
+    else if ((m = /^\/\?board=side&item=side\/(a\d+)$/.exec(h))) { s[m[1]] = h; side_n++; if (a.hasAttribute('target')) tabbed++; if (li.getAttribute('data-bd') === 'side') marked++; } });
+  return {both: Object.keys(o).filter(k => k in s), side_n, tabbed, marked}; }"""
+# the panel's key matcher on made-up rows: the other board's good row, a link that names another board, a longer path, an own row
+KEYS = r"""() => { const t = (bd, href) => { const li = document.createElement('li'); li.className = 'irow hrow'; if (bd) li.setAttribute('data-bd', bd); li.innerHTML = '<a class="ir-link" href="' + href + '">x</a>'; document.body.appendChild(li); const r = window.ssBrief.takes(li.firstChild); li.remove(); return r; };
+  return [t('side', '/side/items/a1'), t('side', '/other/items/a1'), t('', '/x/y/items/a1'), t('', '/items/a1'), t('side', '/?board=side&item=side/a1'), t('side', '/?board=other&item=other/a1'), t('', '/?board=main&item=a1'), t('', '/?board=main&item=x/y/a1')]; }"""
 OFF = r"""() => [...document.querySelectorAll('section.bsec.off')].map(s => ({id: s.id, count: s.querySelectorAll('.count').length, rows: s.querySelectorAll('li').length, why: (s.querySelector('p.why') || {}).textContent || ''}))"""
 grounds = {}
 
@@ -144,43 +206,102 @@ with sync_playwright() as p:
     for scheme in ("light", "dark"):
         for width, phone in ((390, True), (1280, False)):
             tag = f"{width} px, {scheme}"
-            ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page(); errs = []
+            ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {})); pg = ctx.new_page(); errs = []; pg.add_init_script(PAD_INIT)
             pg.on("pageerror", lambda e, errs=errs: errs.append(str(e))); ASKED.clear(); pg.goto(URL); pg.wait_for_timeout(500)
             g = pg.evaluate(GEOM)
             check(f"{tag}: the page does not scroll sideways", g["sw"] <= g["vw"] + 0.5, (g["sw"], g["vw"]))
             check(f"{tag}: every row, section, header card and chip lies inside the window", not g["outside"], g["outside"][:5])
-            check(f"{tag}: the header cards come first, then the boards", g["order"])
+            check(f"{tag}: the header cards come first, then the states", g["order"])
+            hd = pg.evaluate(HEADS)
+            STATES = ["your-move", "agents-at-work", "queued-release", "waiting-list"]
+            check(f"{tag}: #boards sits directly in the page's main", hd["parents"][0] == "top", hd["parents"])
+            check(f"{tag}: #boards' section children are the four states then the grey boards, and every board sub-section sits directly in a state's fold", [i for i in hd["parents"][1] if not i.startswith("board-")] == STATES and hd["parents"][3] == 0 and hd["parents"][2] >= 3, hd["parents"])
+            check(f"{tag}: every state heading is an h2 with a chevron that differs between folded and open, and the same weight as the home page's heading",
+                  [x["id"] for x in hd["states"]] == STATES and all(x["h2"] and x["shut"] and x["open"] and x["shut"] != x["open"] and x["weight"] >= hd["ref"][0] for x in hd["states"]), hd["states"])
+            check(f"{tag}: every board sub-heading is an h3.iscope with a chevron that differs between folded and open, no lighter than a scope group's heading on the home page", len(hd["subs"]) >= 3 and all(x["h3"] and x["shut"] and x["open"] and x["shut"] != x["open"] and x["weight"] >= hd["ref"][1] for x in hd["subs"]), hd["subs"])
+            check(f"{tag}: the home page's own heading, put in this page, shows a chevron too (so the two checks above are not vacuous)", hd["refchev"][0] and hd["refchev"][1] and hd["refchev"][0] != hd["refchev"][1] and hd["ref"][0] >= 600, (hd["refchev"], hd["ref"]))
+            check(f"{tag}: a state's count is the sum of its boards' counts", all(a == b for _i, a, b in hd["sums"]) and all(a > 0 for _i, a, _b in hd["sums"] if _i != "queued-release") and hd["sums"][2][1] == 0, hd["sums"])
+            so = pg.evaluate("() => ({forms: [...document.querySelectorAll('form[action=\"/ui/logout\"]')].map(f => !!f.closest('header.top')), links: document.querySelectorAll('a[href*=logout]').length})")
+            check(f"{tag}: exactly one sign-out control, a form[action=/ui/logout] inside header.top, and no a[href*=logout] anywhere on the page", so["forms"] == [True] and so["links"] == 0, so)
+            SUB = "() => { const s = e => { const c = getComputedStyle(e); return {fw: c.fontWeight, tt: c.textTransform, ls: c.letterSpacing, color: c.color, rule: c.borderBottomColor, fs: parseFloat(c.fontSize)} }; return {st: s(document.querySelector('#boards>section>details.fold>summary>h2')), sub: s(document.querySelector('#boards details.sfold>summary>h3'))} }"
+            sty = pg.evaluate(SUB)
             grounds.setdefault(scheme, set()).add(g["bg"])
             chip = pg.evaluate("() => [...document.querySelectorAll('nav.bchips a')].map(a => [a.getAttribute('href'), a.textContent, a.hasAttribute('aria-current')])")
-            check(f"{tag}: the chips are links, all first and marked", chip[0] == ["/", "all", True] and [c[0] for c in chip[1:3]] == ["/main", "/side"] and sum(1 for c in chip if c[2]) == 1, chip)
+            check(f"{tag}: the chips are links, all first and marked", chip[0] == ["/", "all", True] and [c[0] for c in chip[1:3]] == ["/?board=main", "/?board=side"] and sum(1 for c in chip if c[2]) == 1, chip)
+            ACC = """() => { const lum = c => { const m = c.match(/[\\d.]+/g).map(Number).slice(0, 3).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * m[0] + .7152 * m[1] + .0722 * m[2]; };
+              const h = document.querySelector('header.top'), n = h.querySelector('p.acct-n'), a = n && n.querySelector('a'), r = n && n.getBoundingClientRect(), c = a && getComputedStyle(a), g = lum(getComputedStyle(h).backgroundColor), f = a && lum(c.color);
+              return {title: document.title, name: n ? n.textContent.trim() : '', link: a ? a.getAttribute('href') : null, color: c ? c.color : '', bodyColor: getComputedStyle(document.body).color, contrast: a ? (Math.max(f, g) + .05) / (Math.min(f, g) + .05) : 0, left: r ? r.left : -1, right: r ? r.right : -1, vw: document.documentElement.clientWidth,
+                emails: (h.innerText.match(/[^\\s@:]+@[^\\s@]+/g) || []), tags: h.querySelectorAll('.btag').length, board: [...document.querySelectorAll('nav.bchips a')].some(a => h.querySelector('.site').textContent.includes(a.textContent) && a.textContent !== 'all' ),
+                menus: h.querySelectorAll('details.bsw, summary, .bmenu').length, checks: h.querySelectorAll('.bmc').length, arrow: h.textContent.includes('\\u25be')}; }"""
+            sel = pg.evaluate(ACC)
+            check(f"{tag}: the title is `stackshot: <name>` in one link to / and nothing else (the tab says the same), in the page's text color (not the accent) at 4.5:1 or more, whole inside the window, no board name, no tag, no address, no menu, no triangle", re.fullmatch(r"stackshot: [^@]+", sel["name"]) is not None and sel["title"] == sel["name"] and sel["link"] == "/" and sel["color"] == sel["bodyColor"] and sel["contrast"] >= 4.5 and sel["left"] >= -0.5 and sel["right"] <= sel["vw"] + 0.5 and not sel["emails"] and not sel["tags"] and not sel["board"] and not sel["arrow"] and not sel["checks"] and not sel["menus"], sel)
+            ICO = "() => { const q = s => document.querySelector(s).getBoundingClientRect(), t = q('#theme'), p = q('#panel-open'), l = q('#logout-open'), b = document.querySelector('#logout-open'); return {t: [t.width, t.height], l: [l.width, l.height], order: l.right <= p.left + 0.5 && p.right <= t.left + 0.5, inside: l.left >= -0.5 && l.right <= document.documentElement.clientWidth + 0.5, label: b.getAttribute('aria-label'), tip: b.getAttribute('title'), clear: q('p.acct-n').right <= l.left + 0.5}; }"
+            ic = pg.evaluate(ICO)
+            check(f"{tag}: the Log out icon sits in the icon group left of the panel and theme buttons, the same size as the theme icon, inside the window, clear of the title, with its label as tooltip", ic["l"] == ic["t"] and ic["order"] and ic["inside"] and ic["clear"] and ic["label"] == "Log out" == ic["tip"], ic)
+            OPEN = "() => document.querySelector('#logout-dialog').open"
+            url0 = pg.url
+            pg.click("#logout-open"); pg.wait_for_timeout(80)
+            dg = pg.evaluate("() => { const d = document.querySelector('#logout-dialog'), r = d.getBoundingClientRect(); return {open: d.open, text: d.querySelector('#logout-q').textContent.trim(), buttons: [...d.querySelectorAll('button')].map(x => x.textContent.trim()), action: d.querySelector('form').getAttribute('action'), method: d.querySelector('form').method, inside: r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5 && r.top >= -0.5 && r.bottom <= window.innerHeight + 0.5, h: d.querySelector('#logout-confirm').getBoundingClientRect().height}; }")
+            check(f"{tag}: the icon opens the confirm dialog (Log out?, Cancel, Log out; the confirm button's form is a GET of /ui/logout), inside the window", dg["open"] and dg["text"] == "Log out?" and dg["buttons"] == ["Cancel", "Log out"] and dg["action"] == "/ui/logout" and dg["method"] == "get" and dg["inside"] and dg["h"] >= 31.5, dg)
+            pg.keyboard.press("Escape"); pg.wait_for_timeout(60)
+            check(f"{tag}: Escape closes the dialog and signs nobody out", not pg.evaluate(OPEN) and pg.url == url0, pg.url)
+            pg.click("#logout-open"); pg.wait_for_timeout(60); pg.click("#logout-cancel"); pg.wait_for_timeout(60)
+            check(f"{tag}: Cancel closes the dialog and signs nobody out", not pg.evaluate(OPEN) and pg.url == url0, pg.url)
+            pg.click("#logout-open"); pg.wait_for_timeout(60); pg.mouse.click(2, 2); pg.wait_for_timeout(60)
+            check(f"{tag}: a click on the backdrop closes the dialog and signs nobody out", not pg.evaluate(OPEN) and pg.url == url0, pg.url)
             # the tokens: this board's forms ask this server, another board's ask its own address
             asked = [a[1] for a in ASKED if a[0] == "GET"]
             check(f"{tag}: the forms of this board ask /answer-tokens and the forms of side ask /side/answer-tokens", any(a.startswith("/answer-tokens") for a in asked) and any(a.startswith("/side/answer-tokens") for a in asked) and not any(a.startswith("/main/") for a in asked), asked)
-            shown = pg.evaluate("() => ({main: document.querySelectorAll('#board-main form.hanswer:not([hidden])').length, side: document.querySelectorAll('#board-side form.hanswer:not([hidden])').length, hidden: document.querySelectorAll('form.hanswer[hidden]').length})")
+            shown = pg.evaluate("() => ({main: document.querySelectorAll('details[data-fold$=\".main\"] form.hanswer:not([hidden])').length, side: document.querySelectorAll('details[data-fold$=\".side\"] form.hanswer:not([hidden])').length, hidden: document.querySelectorAll('form.hanswer[hidden]').length})")
             check(f"{tag}: every form is shown once its board's token came (no form stays hidden)", shown["main"] >= 3 and shown["side"] >= 3 and shown["hidden"] == 0, shown)
-            head = pg.evaluate("() => { const h = document.querySelector('#board-side .bhead'); return h ? {name: h.querySelector('h2').textContent, counts: [...h.querySelectorAll('.bcs b')].map(b => b.textContent)} : null }")
-            check(f"{tag}: a board's header shows its name and its five counts", bool(head) and head["name"] == "side" and len(head["counts"]) == 5 and head["counts"][1] == "12", head)
+            # a step that holds a click path: numbered lines, no command template, and the Done help a tooltip that a click opens
+            CP = "() => { const a = document.querySelector('details[data-fold$=\".main\"] a[href=\"/?board=main&item=a8\"]'), li = a && a.closest('li'); if (!li) return null; const ol = li.querySelector('ol.stepol'), items = ol ? [...ol.querySelectorAll(':scope>li')] : [], r = ol && ol.getBoundingClientRect(), pop = li.querySelector('.xp-pop'), b = li.querySelector('.xp-b'); return {ol: !!ol, lines: items.map(x => x.textContent.trim()), tops: items.map(x => Math.round(x.getBoundingClientRect().top)), markers: ol ? getComputedStyle(items[0] || ol).listStyleType : '', text: li.innerText, copy: li.querySelectorAll('button.copy, .copy').length, pop: !!pop, hidden: !!pop && (pop.hidden || getComputedStyle(pop).display === 'none'), help_in_text: li.innerText.includes('Finishes the step'), b: !!b, inside: !!r && r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5} }"
+            pg.evaluate("() => { window.__foldsWere = [...document.querySelectorAll('details.fold')].map(d => d.open); document.querySelectorAll('details.fold').forEach(d => d.open = true) }")      # the folds the block opens are put back as they were below
+            cp = pg.evaluate(CP)
+            check(f"{tag}: the click path row is found in this board's Your move", cp is not None, cp)
+            if cp:
+                check(f"{tag}: the click path is one numbered list, one line each (the summary's words are no line), each line below the one before, inside the window",
+                      cp["ol"] and len(cp["lines"]) == 4 and cp["lines"][0].startswith("Open GitHub, org settings") and "(+3 more)" not in " ".join(cp["lines"]) and cp["tops"] == sorted(set(cp["tops"])) and cp["inside"] and cp["markers"] != "none", cp)
+                check(f"{tag}: no command template on a click path (no `set the command below to`, no `command below`) and no stray Copy control, the backticked value kept as it is",
+                      "set the command below to" not in cp["text"].lower() and "command below" not in cp["text"].lower() and cp["copy"] == 0 and "Repository contents" in cp["text"], cp)
+                check(f"{tag}: the Done help is a tooltip: it is there, hidden, and not in the row's text", cp["pop"] and cp["b"] and cp["hidden"] and not cp["help_in_text"], cp)
+                if cp["b"]:
+                    pg.evaluate("() => document.querySelector('details[data-fold$=\".main\"] a[href=\"/?board=main&item=a8\"]').closest('li').querySelector('.xp-b').scrollIntoView({block: 'center'})")
+                    pg.click("details[data-fold$='.main'] a[href='/?board=main&item=a8'] >> xpath=ancestor::li[1] >> .xp-b"); pg.wait_for_timeout(80)
+                    tip = pg.evaluate("() => { const p = document.querySelector('details[data-fold$=\".main\"] a[href=\"/?board=main&item=a8\"]').closest('li').querySelector('.xp-pop'), r = p.getBoundingClientRect(); return {shown: !p.hidden && getComputedStyle(p).display !== 'none', text: p.textContent.trim(), inside: r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5, absolute: ['absolute', 'fixed'].includes(getComputedStyle(p).position)} }")
+                    check(f"{tag}: a click on the help's `?` shows it as a tooltip, inside the window and out of the text's flow, and a second click hides it again", tip["shown"] and tip["text"].startswith("Finishes the step") and tip["inside"] and tip["absolute"], tip)
+                    pg.click("details[data-fold$='.main'] a[href='/?board=main&item=a8'] >> xpath=ancestor::li[1] >> .xp-b"); pg.wait_for_timeout(80)
+                    check(f"{tag}: a second click on the help's `?` hides it again", pg.evaluate("() => { const p = document.querySelector('details[data-fold$=\".main\"] a[href=\"/?board=main&item=a8\"]').closest('li').querySelector('.xp-pop'); return p.hidden || getComputedStyle(p).display === 'none' }"))
+            pg.evaluate("() => { const w = window.__foldsWere || []; document.querySelectorAll('details.fold').forEach((d, i) => { d.open = !!w[i] }); delete window.__foldsWere }")
+            pg.evaluate("() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0) }"); pg.wait_for_timeout(80)      # the checks above scrolled the page to the row: the chips row's checks below measure from the top, as before
+            xp = pg.evaluate("() => { const b = document.querySelector('nav.bchips .xp-b'), h = document.querySelector('header.top'), s0 = document.querySelector('#boards>section'), r = b && b.getBoundingClientRect(), c = [...document.querySelectorAll('nav.bchips a.bchip')].pop().getBoundingClientRect(); return {in_row: !!b, tips: document.querySelectorAll('main .xp').length, same_line: !!r && Math.abs((r.top + r.bottom) / 2 - (c.top + c.bottom) / 2) < 20, gap: h && s0 ? s0.getBoundingClientRect().top - h.getBoundingClientRect().bottom : -1} }")
+            check(f"{tag}: the totals `?` sits in the chips row on the line of the last chip (not alone at the right under a rule), and the boards follow the header with no empty row", xp["in_row"] and xp["same_line"] and 0 <= xp["gap"] <= 80, xp)
+            pg.click("nav.bchips .xp-b"); pg.wait_for_timeout(80)
+            o1 = pg.evaluate("() => !document.querySelector('nav.bchips .xp-pop').hidden")
+            pg.click("nav.bchips .xp-b"); pg.wait_for_timeout(80)
+            o2 = pg.evaluate("() => !document.querySelector('nav.bchips .xp-pop').hidden")
+            pg.click("nav.bchips .xp-b"); pg.wait_for_timeout(80); pg.keyboard.press("Escape"); pg.wait_for_timeout(80)
+            o3 = pg.evaluate("() => !document.querySelector('nav.bchips .xp-pop').hidden")
+            check(f"{tag}: the `?` opens on a click, a second click closes it, and Escape closes it", o1 and not o2 and not o3, (o1, o2, o3))
+            chipg = pg.evaluate("() => { const cs = [...document.querySelectorAll('nav.bchips a.bchip')], nav = document.querySelector('nav.bchips'), s0 = document.querySelector('#boards>section'), xp = nav.querySelector('.xp-b'); return {chips: cs.map(a => { const r = a.getBoundingClientRect(), g = document.createRange(); g.selectNodeContents(a); const t = g.getBoundingClientRect(); return {h: r.height, w: r.width, dy: (t.top + t.bottom) / 2 - (r.top + r.bottom) / 2, lh: parseFloat(getComputedStyle(a).lineHeight)} }), gap: s0.getBoundingClientRect().top - nav.getBoundingClientRect().bottom, xph: xp.getBoundingClientRect().height} }")
+            one_line = [c for c in chipg["chips"] if c["h"] < 2 * c["lh"]]  # the 72-character board name wraps on a phone, and its chip is as tall as its lines
+            hs = [c["h"] for c in one_line]
+            check(f"{tag}: the one-line chips are one height, under 40 px and within 12 px of their line height (a 44 px `?` in the row does not stretch them)", len(one_line) >= 3 and max(hs) - min(hs) <= 1 and max(hs) < 40 and all(c["h"] <= c["lh"] + 12 for c in one_line), chipg)
+            check(f"{tag}: every chip's label, a wrapped one too, is centred in its box, and the one-line chips are pills (wider than tall)", all(abs(c["dy"]) <= 1 for c in chipg["chips"]) and all(c["w"] > c["h"] for c in one_line), chipg)
+            if phone: check(f"{tag}: the `?` is a 44 px target on a phone (so the chip height check is not vacuous)", chipg["xph"] >= 44, chipg)
+            check(f"{tag}: no empty band under the chips row (the first state starts within 80 px of it: the home page's heading margin)", 0 <= chipg["gap"] <= 80, chipg)
             cl = pg.evaluate("() => { const c = [...document.querySelectorAll('nav.hcards a.hcard')]; const k = c[4]; return {n: c.length, href: k && k.getAttribute('href'), text: k && k.textContent} }")
-            check(f"{tag}: five header cards, the fifth Closed: it counts every board and opens the Closed lists", cl["n"] == 5 and cl["href"] == "#closed-list" and cl["text"].startswith("2"), cl)
-            # sticky: scroll into side, its header stays at the top
-            pg.evaluate("() => { const s = document.getElementById('board-side'); window.scrollTo(0, s.getBoundingClientRect().top + window.scrollY + 300) }"); pg.wait_for_timeout(100)
-            top = pg.evaluate("() => { const h = document.querySelector('#board-side .bhead'), r = h.getBoundingClientRect(), hd = document.querySelector('header.top'), hh = hd && getComputedStyle(hd).position === 'sticky' ? hd.getBoundingClientRect().bottom : 0; return {top: r.top, hh, vis: r.bottom > 0} }")
-            check(f"{tag}: scrolled down inside a board, its header stays at the top", top["vis"] and abs(top["top"] - top["hh"]) <= 2, top)
-            pg.evaluate("() => window.scrollTo(0, 0)")
-            em = pg.evaluate(f"() => {{ const h = document.querySelector('section.bsec.empty .bhead h2 a'); return h ? [h.textContent, getComputedStyle(h).color, getComputedStyle(document.querySelector('#board-side .bhead h2 a')).color] : null }}")
-            check(f"{tag}: an empty board keeps its header, muted (its name's color differs from a board with rows)", bool(em) and em[0] == LONG and em[1] != em[2], em)
-            # a card opens its list on every board
-            pg.click("nav.hcards a[href='#your-move']", force=True); pg.wait_for_timeout(150)
-            op = pg.evaluate("() => { const all = [...document.querySelectorAll('details.fold[data-list=your-move]')], f = all.filter(d => d.querySelector('li.irow'))[0], r = f.getBoundingClientRect(); return {open: all.every(d => d.open), top: r.top, n: all.length} }")
-            check(f"{tag}: a card opens its list on every board and brings the first with rows to the top of the window", op["open"] and op["n"] == 2 and -2 <= op["top"] <= 400, op)
+            check(f"{tag}: five header cards, the fifth Closed: it counts every board and opens the review page, never an anchor", cl["n"] == 5 and cl["href"].startswith("/closed") and cl["text"].startswith("2"), cl)
+            # a card opens its state
+            pg.click("nav.hcards a[href='#agents-at-work']", force=True); pg.wait_for_timeout(150)
+            op = pg.evaluate("() => { const sec = document.getElementById('agents-at-work'), d = sec.querySelector(':scope>details.fold'), r = sec.getBoundingClientRect(); return {open: d.open, top: r.top, subs: d.querySelectorAll(':scope>details.sfold').length} }")
+            check(f"{tag}: a card opens its state (closed by default) with a sub-section per board that has rows in it, and brings it to the top of the window", op["open"] and op["subs"] == 2 and -2 <= op["top"] <= 400, op)
+            pg.evaluate("() => document.querySelectorAll('details.fold[data-fold$=\".side\"]').forEach(d => d.open = true)")
             s = pg.evaluate(SIDE)
-            check(f"{tag}: side's long On agent list shows ten rows and a 'Show N more' fold (2)", "Show 2 more" in s["summaries"] and 10 in s["shown"], s)
-            pg.evaluate("() => document.querySelectorAll('#board-side details.fold.sub').forEach(d => d.open = true)")
-            pg.click("#board-side details.more > summary", force=True); pg.wait_for_timeout(60)
-            check(f"{tag}: a tap on 'Show N more' shows the rest", pg.evaluate("() => document.querySelectorAll('#board-side details.more[open] li.irow').length") >= 2)
+            check(f"{tag}: side's long On agent list shows every row (12) and no 'Show N more' fold", s["more"] == 0 and not s["summaries"] and 12 in s["shown"], s)
             off = pg.evaluate(OFF)
             check(f"{tag}: a grey section shows its name and a reason, and no count or row", len(off) == 2 and all(o["count"] == 0 and o["rows"] == 0 and o["why"] for o in off), off)
-            fold = "section#board-side details.fold.sub[data-list=waiting-list]"
+            fold = "section#waiting-list > details.fold"
             was = pg.evaluate(f"() => document.querySelector('{fold}').open")
             pg.click(f"{fold} > summary", force=True); pg.wait_for_timeout(60)
             check(f"{tag}: a tap on a fold's summary toggles it", pg.evaluate(f"() => document.querySelector('{fold}').open") != was)
@@ -197,31 +318,127 @@ with sync_playwright() as p:
                 pg.evaluate("() => window.scrollTo(0, 0)"); pg.screenshot(path=os.path.join(SHOTS, f"all-boards-{width}-{scheme}.png"), full_page=True)
             # an action on a row of another board: a note typed in the box of side's decision goes to /side/..., to nobody else
             ASKED.clear()
-            fsel = "#board-side form.hanswer[data-cards]"
+            fsel = 'details[data-fold$=".side"] form.hanswer[data-cards]'
             pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", fsel)
             pg.fill(fsel + " textarea", "a note for side"); pg.wait_for_timeout(100)
             check(f"{tag}: the Send of a row of another board takes the typed note", pg.evaluate("(s) => !document.querySelector(s + ' button.sendbtn').disabled", fsel))
-            pg.click(fsel + " button.sendbtn", force=True); pg.wait_for_timeout(700)
+            before = pg.evaluate("() => { window.__same = 1; return [location.href, Math.round(window.scrollY)] }")
+            rid = pg.evaluate("(s) => document.querySelector(s).closest('li').id", fsel)      # the row that is answered, by its id
+            ROWLINES = "(i) => { const r = document.getElementById(i); return r ? [r.querySelectorAll('.bsentline').length, r.classList.contains('sent'), !!r.querySelector('form.hanswer') && !r.querySelector('form.hanswer').hidden] : null }"
+            pg.click(fsel + " button.sendbtn", force=True)
+            posted(1)
+            try: pg.wait_for_function("(i) => { const r = document.getElementById(i); return !!r && r.querySelectorAll('.bsentline').length === 1 }", arg=rid, timeout=5000)
+            except Exception: pass      # the check below says what is missing
+            try: pg.wait_for_function("(s) => { const i = document.querySelector(s + ' input[name=token]'), f = document.querySelector(s); return !!i && !!i.value && !f.hidden }", arg=fsel, timeout=5000)      # the row drawn again gets its token like any row
+            except Exception: pass
             posts = [a for a in ASKED if a[0] == "POST"]
             check(f"{tag}: the note is posted once, to /side/items/<id>/answer and no other address, with the note and the board's token", len(posts) == 1 and re.fullmatch(r"/side/items/a\d+/answer", posts[0][1]) and "a+note+for+side" in posts[0][2] and "token=tok-a" in posts[0][2], posts)
-            note = pg.evaluate("() => { const a = document.querySelector('a.isentl'); return a ? [a.getAttribute('href'), a.textContent] : null }")
-            check(f"{tag}: the page returns with the notice naming the board's item and linking it at /side/items/<id>", bool(note) and re.fullmatch(r"/side/items/a\d+", note[0]) and note[1].startswith("side#a"), (note, pg.url, pg.evaluate("() => (document.querySelector('p.isent') || {}).outerHTML || (document.getElementById('sent-notes') ? 'notes-present' : 'no-notes')")))
+            after = pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1, !!document.querySelector('a.isentl')]"); line = pg.evaluate(ROWLINES, rid)
+            check(f"{tag}: the answer is marked on the row, in place: same address and scroll, the document not reloaded, no ?sent= landing and no notice at the top",
+                  bool(rid) and after[:3] == before + [True] and after[3] is False and "sent=" not in after[0], (rid, before, after))
+            check(f"{tag}: the read after the send (the stub's, a crafted answer that still draws the item's box; the real server's case is brief_check's sc_inplace_again) says the item still asks, so its row has exactly one Sent line, is not dimmed, and its form is live", line == [1, False, True], (rid, line))
+            # a second send from that row goes out, and the row still has one Sent line
+            pg.evaluate("(i) => { window.__line = document.getElementById(i).querySelector('.bsentline') }", rid)
+            pg.fill(fsel + " textarea", "a second note for side"); pg.wait_for_timeout(100)
+            pg.click(fsel + " button.sendbtn", force=True)
+            posted(2)
+            try: pg.wait_for_function("(i) => { const l = document.getElementById(i).querySelector('.bsentline'); return !!l && l !== window.__line }", arg=rid, timeout=5000)
+            except Exception: pass
+            posts = [a for a in ASKED if a[0] == "POST"]; line = pg.evaluate(ROWLINES, rid)
+            redrawn = pg.evaluate("(i) => { const l = document.getElementById(i).querySelector('.bsentline'); return !!l && l !== window.__line }", rid)      # the line is the one the second send drew, not the first one left in place
+            check(f"{tag}: a second send from the row posts the second note to the same address, the page still where it was, one Sent line on the row",
+                  len(posts) == 2 and posts[1][1] == posts[0][1] and "a+second+note+for+side" in posts[1][2] and line == [1, False, True] and redrawn
+                  and pg.evaluate("() => [location.href, Math.round(window.scrollY), window.__same === 1]") == before + [True], (posts, line, redrawn))
             # the step's Done chip of this board posts to this board
             ASKED.clear()
             pg.goto(URL); pg.wait_for_timeout(500)
-            dsel = "#board-main form.hstep button[value=done]"
+            dsel = 'details[data-fold$=".main"] form.hstep button[value=done]'
             pg.evaluate("(s) => document.querySelector(s).scrollIntoView({block: 'center'})", dsel)
-            pg.click(dsel, force=True); pg.wait_for_timeout(700)
+            pg.evaluate("() => { window.__same = 1 }"); y0 = pg.evaluate("() => Math.round(window.scrollY)")
+            did = pg.evaluate("(s) => document.querySelector(s).closest('li').id", dsel)
+            pg.click(dsel, force=True); posted(1)
+            try: pg.wait_for_function("(i) => { const r = document.getElementById(i); return !!r && r.querySelectorAll('.bsentline').length === 1 }", arg=did, timeout=5000)
+            except Exception: pass
+            check(f"{tag}: the Done chip leaves the page where it was (same address, scroll and document)", pg.evaluate("() => [location.pathname, location.search, window.__same === 1]") == ["/", "", True] and pg.evaluate("() => Math.round(window.scrollY)") == y0, pg.url)
+            check(f"{tag}: the Done chip's row says Sent (one Sent line, dimmed as answered)", bool(did) and (pg.evaluate(ROWLINES, did) or [])[:2] == [1, True], (did, pg.evaluate(ROWLINES, did)))
             posts = [a for a in ASKED if a[0] == "POST"]
             check(f"{tag}: the Done chip of this board's step posts act=done to /items/<id>/answer", len(posts) == 1 and re.fullmatch(r"/items/a\d+/answer", posts[0][1]) and "act=done" in posts[0][2], posts)
-            # the page scoped to one board, `/main`: the same renderer, drawn at this width
-            pg.goto(URL + "main"); pg.wait_for_timeout(500)
+            # the side panel: an item's title on any row, another board's too, opens it on this page (the Done chip's post leaves the page where it is; the load below starts from a fresh page all the same)
+            pg.goto(URL); pg.wait_for_timeout(500)
+            pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
+            pr = pg.evaluate(PAIR)
+            check(f"{tag}: the other board's rows carry their board (data-bd), and no title of theirs opens a tab of its own", bool(pr["both"]) and pr["side_n"] >= 3 and pr["tabbed"] == 0 and pr["marked"] == pr["side_n"], pr)
+            check(f"{tag}: the panel's key reads an item address whole and by the row's board: the other board's row names its board, a longer path or another board's name is no item", pg.evaluate(KEYS) == [True, False, False, True, True, False, True, False], pg.evaluate(KEYS))
+            if pr["both"]:
+                n = pr["both"][0]; ASKED.clear()
+                asked_brief = lambda: [a[1] for a in ASKED if a[0] == "GET" and a[1].endswith("/brief")]
+                shot = lambda: pg.evaluate("() => ({shown: !document.getElementById('brief').hidden, path: location.pathname, search: location.search, title: (document.getElementById('brief-title') || {}).textContent || ''})")
+                for sel, want, board_path in ((f'a.ir-link[href="/?board=main&item={n}"]', f"main item {n}", f"/items/{n}/brief"), (f'a.ir-link[href="/?board=side&item=side/{n}"]', f"side item {n}", f"/side/items/{n}/brief")):
+                    pg.locator(sel).first.scroll_into_view_if_needed(); pg.locator(sel).first.click(force=True); pg.wait_for_timeout(500)
+                    st = shot()
+                    check(f"{tag}: a click on the title {sel} opens the panel with {want!r}, the path stays /, and no tab opens", st["shown"] and st["path"] == "/" and st["title"] == want and len(ctx.pages) == 1, st)
+                    check(f"{tag}: that title's brief is fetched from {board_path} and from no other address", asked_brief() == [board_path], asked_brief())
+                    inner = pg.evaluate("() => { const b = document.getElementById('brief-main'); return {href: b.querySelector('a.inlink').getAttribute('href'), action: b.querySelector('form.plain').getAttribute('action'), base: b.querySelector('form.plain').getAttribute('data-base')} }")
+                    own = want.startswith("main")
+                    check(f"{tag}: the brief's own addresses are the board's own ({want})", inner["href"] == (f"/items/{n}/files" if own else f"/side/items/{n}/files") and inner["action"] == (f"/items/{n}/answer" if own else f"/side/items/{n}/answer") and inner["base"] == (None if own else "/side"), inner)
+                    pg.go_back(); pg.wait_for_timeout(400)
+                    st = shot()
+                    check(f"{tag}: Back closes the panel on {want!r} and leaves the page at /", not st["shown"] and st["path"] == "/" and "item=" not in st["search"], st)
+                    ASKED.clear()
+                pg.locator(f'a.ir-link[href="/?board=side&item=side/{n}"]').first.click(force=True); pg.wait_for_timeout(400)
+                check(f"{tag}: the address of the open item names its board (?item=side/{n}), so a reload or a sent link opens that board's item", pg.evaluate("() => new URLSearchParams(location.search).get('item')") == f"side/{n}", pg.url)
+                pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+            # the page filtered to one board, `/?board=main`: the same renderer, drawn at this width
+            pg.goto(URL + "?board=main"); pg.wait_for_timeout(500)
             g1 = pg.evaluate(GEOM)
-            check(f"{tag}: /main does not scroll sideways and everything lies inside the window", g1["sw"] <= g1["vw"] + 0.5 and not g1["outside"], (g1["sw"], g1["vw"], g1["outside"][:5]))
-            one = pg.evaluate("() => { const t = document.querySelector('header.top .btag'), r = t && t.getBoundingClientRect(); return {title: document.title, site: (document.querySelector('header.top .site a') || {}).textContent || '', tag: t ? t.textContent : null, in: !!r && r.left >= 0 && r.right <= document.documentElement.clientWidth + 0.5, sections: [...document.querySelectorAll('section.bsec')].map(s => s.id), cur: [...document.querySelectorAll('nav.bchips a[aria-current]')].map(a => a.textContent), cards: document.querySelectorAll('nav.hcards a.hcard').length, tagBg: t ? getComputedStyle(t).color : ''} }")
-            check(f"{tag}: /main is one board's page: the tab and the header share one title, the board's tag is inside the window, one section, its chip marked, five cards", one["title"] == one["site"].strip() and one["tag"] == "main" and one["in"] and one["sections"] == ["board-main"] and one["cur"] == ["main"] and one["cards"] == 5, one)
+            check(f"{tag}: /?board=main does not scroll sideways and everything lies inside the window", g1["sw"] <= g1["vw"] + 0.5 and not g1["outside"], (g1["sw"], g1["vw"], g1["outside"][:5]))
+            one = pg.evaluate("() => { const h = document.querySelector('header.top'), s0 = document.querySelector('#boards>section'), site = document.querySelector('header.top p.acct-n'); return {title: document.title, site: site ? site.textContent.trim() : '', tags: document.querySelectorAll('header.top .btag').length, heads: document.querySelectorAll('.bhead').length, tips: document.querySelectorAll('[data-xp=totals]').length, gap: h && s0 ? s0.getBoundingClientRect().top - h.getBoundingClientRect().bottom : -1, sections: [...document.querySelectorAll('#boards>section')].map(s => s.id), subs: document.querySelectorAll('#boards details.sfold').length, cur: [...document.querySelectorAll('nav.bchips a[aria-current]')].map(a => a.textContent), cards: document.querySelectorAll('nav.hcards a.hcard').length} }")
+            check(f"{tag}: /?board=main is one board's page: the header's title is `stackshot: <name>` with no tag, no repeated count line, no `?` of its own, no empty gap under the header, the four states with the rows flat under each heading (no board sub-section), its chip marked, five cards", re.fullmatch(r"stackshot: [^@]+", one["site"]) is not None and one["title"] == one["site"] and one["tags"] == 0 and one["heads"] == 0 and one["tips"] == 0 and 0 <= one["gap"] <= 80 and one["sections"] == ["your-move", "agents-at-work", "queued-release", "waiting-list"] and one["subs"] == 0 and one["cur"] == ["main"] and one["cards"] == 5, one)
+            home1 = pg.evaluate("() => { const c = getComputedStyle(document.querySelector('#boards>section>details.fold>summary>h2')); return {fw: c.fontWeight, tt: c.textTransform, ls: c.letterSpacing, color: c.color, rule: c.borderBottomColor, fs: parseFloat(c.fontSize)} }")
+            st, sub = sty["st"], sty["sub"]
+            check(f"{tag}: a state heading of the all-boards page draws like the single-board home's section heading (weight, case, spacing, colour, rule)", st == home1, (st, home1))
+            check(f"{tag}: a board's sub-heading is flat and dim like the single-board home's section heading: its weight, case, spacing, text colour and rule colour, and no larger", all(sub[k] == home1[k] for k in ("fw", "tt", "ls", "color", "rule")) and sub["fs"] <= home1["fs"], (sub, home1))
             if SHOTS:
                 pg.evaluate("() => window.scrollTo(0, 0)"); pg.screenshot(path=os.path.join(SHOTS, f"scope-{width}-{scheme}.png"), full_page=True)
+            if scheme == "light":
+                # one shell, one address per view: the Closed card is plain /closed for all of the boards and keeps a subset in the query as `/` does; a chip changes the selection and never the view, on every view of the shell
+                for start, card_want in (("", "/closed"), ("?board=main", "/closed?board=main"), ("?board=main,side", "/closed?board=main,side")):
+                    pg.goto(URL + start); pg.wait_for_timeout(200)
+                    card = pg.evaluate("() => { const a = document.querySelectorAll('nav.hcards a.hcard')[4]; return a ? a.pathname + a.search : '' }")
+                    check(f"{tag}: on `/{start}` the Closed card opens `{card_want}` (plain /closed with all of the boards, no `board=`)", card == card_want, card)
+                pg.goto(URL); pg.wait_for_timeout(200)
+                with pg.expect_navigation(): pg.locator("nav.hcards a.hcard").nth(4).click()
+                check(f"{tag}: tapping the Closed card on `/` lands on plain /closed", pg.evaluate("() => location.pathname + location.search") == "/closed", pg.evaluate("() => location.href"))
+                # the Closed review's four section cards go to `/` at their section (the board subset kept in the query as `/` keeps it), the Closed card stays on /closed
+                for start, home_search in (("", ""), ("?board=main,side", "?board=main,side")):
+                    for i, sid in enumerate(("your-move", "agents-at-work", "queued-release", "waiting-list")):
+                        # the section starts folded (its own fold key, as the page stores it) and, with a spacer drawn above the sections on `/`, off screen: only the tap can open it and bring it into view
+                        pg.goto(URL); pg.wait_for_timeout(200)
+                        pg.evaluate(FOLD_SET, sid)
+                        pg.goto(URL + start); pg.wait_for_timeout(300)
+                        before = pg.evaluate(SECTION, sid)
+                        pg.goto(URL + "closed" + start); pg.wait_for_timeout(300)
+                        with pg.expect_navigation(): pg.locator("nav.hcards a.hcard").nth(i).click()
+                        pg.wait_for_timeout(800)      # the tap's scroll settles
+                        land = pg.evaluate(SECTION, sid)
+                        pg.evaluate(FOLD_CLEAR)
+                        check(f"{tag}: on `/closed{start}` the card {i + 1} lands on `/{home_search}` with the section `{sid}`, folded and off screen before the tap, open and in view after", before["found"] and not before["open"] and not before["inView"] and land["path"] == "/" and land["search"] == home_search and land["hash"] == "#" + sid and land["found"] and land["open"] and land["inView"], {"before": before, "after": land})
+                    pg.goto(URL + "closed" + start); pg.wait_for_timeout(300)
+                    with pg.expect_navigation(): pg.locator("nav.hcards a.hcard").nth(4).click()
+                    check(f"{tag}: on `/closed{start}` the Closed card stays on /closed", pg.evaluate("() => location.pathname + location.search") == "/closed" + home_search, pg.evaluate("() => location.href"))
+                for view in ("", "closed"):
+                    for start in ("", "?board=main", "?board=main,side"):
+                        pg.goto(URL + view + start); pg.wait_for_timeout(200)
+                        here = "/" + view
+                        chips = pg.evaluate("() => [...document.querySelectorAll('nav.bchips a.bchip')].map(a => ({label: a.textContent.trim(), path: a.pathname, search: a.search}))")
+                        check(f"{tag}: `{here}{start}` draws the all chip and one chip per board, each addressed on `{here}` (the view), none on another path", len(chips) == len(READS) + 1 and all(c["path"] == here for c in chips) and chips[0]["search"] == "", chips)
+                        for i in range(len(chips)):
+                            pg.goto(URL + view + start); pg.wait_for_timeout(200)
+                            with pg.expect_navigation(): pg.locator("nav.bchips a.bchip").nth(i).click()
+                            pg.wait_for_timeout(100)
+                            now_ = pg.evaluate("() => ({path: location.pathname, search: location.search, cur: [...document.querySelectorAll('nav.bchips a.bchip[aria-current]')].map(a => a.textContent.trim())})")
+                            want_search = "" if i == 0 else "?board=" + chips[i]["label"]
+                            check(f"{tag}: on `{here}{start}` a tap on the chip `{chips[i]['label'][:12]}` stays on `{here}` with {want_search or 'no selection (all)'} and marks that chip", now_["path"] == here and now_["search"] == want_search and len(now_["cur"]) == 1 and now_["cur"][0] == chips[i]["label"], now_)
             check(f"{tag}: no script error", not errs, errs)
             ctx.close()
     br.close()

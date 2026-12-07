@@ -160,6 +160,10 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
         base, _ = _anc.split_fragment(u)
         if not _anc.anchor_id(base):
             raise ToolError(f"Refused: {u!r} is not an anchor shape ({_ANCHOR_SHAPES})")
+    if any(_anc.reads_own_account(_anc.anchor_id(_anc.split_fragment(u)[0]) or "") for u in add or []) and not _cfg.personal_owner_ok(who):
+        raise ToolError("Refused: a Gmail, Drive, Slack direct-message or GitHub notifications anchor reads a person's own account. Personal board: that person and their agents; shared board: never. "
+                        + ("This board is shared (or has no kind, which counts as shared)" if _cfg.board_kind() != "personal" else "You are not this board's person or one of their agents" if who else "No signed-in caller is known here")
+                        + ". To allow it on a one-person board, set kind = \"personal\" under [board] in that board's stackshot.toml")
     boxes = _gmail_boxes()
     held = [e.get("url", "") for e in store.get(key, [])]
     add, remove = _gmail_scope_args(add, boxes, True, held), _gmail_scope_args(remove, boxes, False, held)
@@ -167,7 +171,7 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
         with _anc.LOCK:            # read again under the lock the sweep and the anchor wait take (anchors.LOCK, across processes): another writer's entry or removal since the read above is kept
             store = _anc.load()
             if add:
-                _anc.add(store, key, add, scope, by=who)
+                _anc.add(store, key, add, scope, by=who, account_ok=_cfg.personal_owner_ok(who))
             if remove:
                 _anc.remove(store, key, remove)
             _anc.save(store)
@@ -190,7 +194,7 @@ def _anchors(project: str, add: list[str] | None = None, items: list[str] | None
     except Exception:
         hub = {}
     kp = _telling.page_keeper(key)                               # its keeper
-    who_gets = f"router: rules this project; keeper: {kp or 'none: no page, hub or scope general agent lists a -main agent'}{kept}"
+    who_gets = f"router: rules this project; keeper: {kp or 'none: no page, hub or scope general agent lists a front agent'}{kept}"
     out = f"{key} anchors ({who_gets}):\n" + (_anc.fmt(store.get(key, []), hub, boxes) if store.get(key) or not mstore.get(key) else "") + _machine_listing(mstore.get(key, []))
     for u in add or []:
         q = _anc.gmail_query(_anc.split_fragment(u)[0].strip())

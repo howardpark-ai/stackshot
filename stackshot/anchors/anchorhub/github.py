@@ -472,7 +472,13 @@ def run(hub: Hub):
         if not title:
             with hub.lock: title = ((hub.status.get("anchors") or {}).get(a_id) or {}).get("title") or f"{repo.split('/')[1]}#{n}"
         hub.event(a_id, {"title": title, "who": c.get("author") or "someone", "text": f"new commit {c['sha'][:7]}", "url": f"https://github.com/{repo}/pull/{n}", "ts": when, "etype": "pr_commit", "repo_id": rid(repo), "vouched": "commit", "record_only": True, **pr_meta(c)}, kind="github-state")
-    issue_gone: set[str] = set()                      # anchors whose issue read answered 404 at the last look (memory only: a restart asks once more)
+    def opened_seen(a_id, repo, n, c, p, title=None):
+        """A watched pull request was opened on a branch of the repository itself: record it as the item's last activity and real progress. record_only (written to the event log, told to no one), stamped at the pull request's own creation time. The hub
+        reports no such event of its own, so this first sight (no head sha kept before it) is where it is found."""
+        if not title:
+            with hub.lock: title = ((hub.status.get("anchors") or {}).get(a_id) or {}).get("title") or f"{repo.split('/')[1]}#{n}"
+        hub.event(a_id, {"title": title, "who": c.get("author") or "someone", "text": "pull request opened", "url": f"https://github.com/{repo}/pull/{n}", "ts": p.get("created_at"), "etype": "pr_opened", "repo_id": rid(repo), "vouched": "opened", "record_only": True, **pr_meta(c)}, kind="github-state")
+    issue_gone: set[str] = set()                     # anchors whose issue read answered 404 at the last look (memory only: a restart asks once more)
     def gone_404(e): return bool(GONE.search(str(e)))
     def verdict_seen(a_id, repo, title, c):
         """A pull request comment just read: when its first line is a verification verdict (event_log.is_verdict) and its author is the hub's own login or the repository's own side, record it for the item's last
@@ -514,6 +520,7 @@ def run(hub: Hub):
             c["head_ref"], c["author"] = str((p.get("head") or {}).get("ref") or ""), str((p.get("user") or {}).get("login") or "")      # whose pull request it is (a builder's branch is prefixed with its name); kept with the CI state, so a 304 later still knows
             hr, br = (str((((p.get(k) or {}).get("repo")) or {}).get("full_name") or "").lower() for k in ("head", "base"))
             c["own_branch"] = bool(hr) and hr == br      # the head branch is in the repository itself, not a fork's (a deleted fork has no head repo, and a payload that does not say names none): only then is a CI result the repository's own side moving
+            if not was and c.get("sha") and c["own_branch"] and _events.event_time(p.get("created_at"), time.time()) is not None and p.get("created_at"): opened_seen(a_id, repo, n, c, p, title)      # a first sight (no head sha kept before it) of a pull request opened within the event window: it was opened for the item (an older one, or a restart that lost the kept sha, records nothing)
             if was and c["sha"] != was: commit_seen(a_id, repo, n, c, last is None or c["looked"] - last > COMMIT_DOWNTIME, title)      # the head commit changed since the last read of this pull request (a first sight has no earlier sha and records nothing; a 304 has no payload and records nothing)
         if not c.get("sha"): return
         try: r = gh(f"/repos/{repo}/commits/{c['sha']}/check-runs?per_page=100", conditional=True)

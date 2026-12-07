@@ -1,4 +1,4 @@
-"""Scenario test for the home page on the item model (home.py and Board.home_* in ui/render.py; the board item step 3, part 1; the design: gbrain
+"""Scenario test for the home page on the item model (home.py and Board.home_* in ui/render_home.py; the board item step 3, part 1; the design: gbrain
 docs/design, section 8, and its build plan, step 3) — fixture data, no live store, no network, no server.
 
 Every open item is in exactly one of the home page's lists, from model.derive (the stored model fields, else today's fields): Your move (alive, Oliver the mover, oldest first), On agent
@@ -217,9 +217,9 @@ for _name, _cls in (("root", root_render.Board), ("ui", render.Board)):
 # Last 14 days section, still uncleared, so in New), a close with no outcome, an open item's stale record, a cleared one.
 from stackshot.service import landed as _ld; from stackshot.notify import landed as _ld_rules
 try:
-    _ld.record("a30", now - 2 * D, "done", by="team-back", project="projects/alpha"); _ld.record("a32", now - 20 * D, "done", by="team-back", project="projects/alpha")
-    _ld.record("a31", now - 3 * D, "done", by="team-back", project="projects/alpha"); _ld.record("a1", now - 1 * D, "done", by="team-back", project="projects/alpha")
-    _ld.record("a33", now - 4 * D, "done", by="team-back", project="projects/alpha"); _ld.clear([_ld_rules.key("a33", now - 4 * D)], now=now)
+    _ld.record("a30", now - 2 * D, "done", by="team-back", project="projects/alpha", now=now); _ld.record("a32", now - 20 * D, "done", by="team-back", project="projects/alpha", now=now)
+    _ld.record("a31", now - 3 * D, "done", by="team-back", project="projects/alpha", now=now); _ld.record("a1", now - 1 * D, "done", by="team-back", project="projects/alpha", now=now)
+    _ld.record("a33", now - 4 * D, "done", by="team-back", project="projects/alpha", now=now); _ld.clear([_ld_rules.key("a33", now - 4 * D)], now=now)
     def landed_both():
         bb = render.Board(str(T / "store"), now=NOW); hh = bb.html(); cc = hh[hh.find('<nav class="hcards"'):hh.find("</nav>", hh.find('<nav class="hcards"'))]
         new = re.findall(r'<i class="hnew[^"]*">(\d+)<em> new</em></i>', cc)
@@ -230,8 +230,16 @@ try:
     _ld.clear([_ld_rules.key("a30", now - 2 * D)], now=now); n_card, n_lines, cc = landed_both()
     check("cards: after one Clear both read 1; after Clear all both read 0 and the badge is gone", n_card == n_lines == 1 and (_ld.clear(None, now=now), landed_both())[1][:2] == (0, 0)
           and "hnew" not in landed_both()[2] and cards_of(landed_both()[2])[-1] == ("/closed", str(ND), "Closed"))
+    # the list reads the clock it is given, not today's date: with the real clock 400 days past the scenario's, the 20-day-old close still records and stays
+    _real_time = _ld.time.time
+    try:
+        _ld.time.time = lambda: _real_time() + 400 * D
+        _ld.record("a34", now - 20 * D, "done", by="team-back", project="projects/alpha", now=now)
+        _kept = [r["gid"] for r in _ld.records(now=now)]
+    finally: _ld.time.time = _real_time
+    check("cards: a close 20 days before the scenario clock is kept when the real clock is 400 days later (the list does not depend on today's date)", _kept == ["a34"], _kept)
 finally:
-    for _g in ("a30", "a31", "a32", "a33", "a1"): _ld.forget(_g)
+    for _g in ("a30", "a31", "a32", "a33", "a34", "a1"): _ld.forget(_g)
 check("cards: the header runs title, the rendered line, the cards, the search bar; the lists follow the header",
       h.find("<header") < h.find('<h1 class="site">') < h.find('<p class="rline">') < h.find('<nav class="hcards"') < h.find("</nav>") < h.find('class="sbox"') < h.find("</header>") < h.find('<section id="your-move">') < h.find('<section id="agents-at-work">') < h.find('<section id="queued-release">') < h.find('<section id="waiting-list">'), cn)
 check("cards: the old plain count links are gone (nav.hcounts, a.hcount)", 'class="hcounts"' not in h and "a.hcount" not in h and "nav.hcounts" not in h)
@@ -340,8 +348,8 @@ _CARD = r'<label class="acard"><input type="radio" name="choice" value="([^"]+)"
 check("ask: one card per option, the recommended one first and marked, each with its line, in the item page's markup (radio name=choice)",
       [(v, rec != "", d) for v, _l, rec, d in re.findall(_CARD, f1)] == [("Ship it", True, "Ship Friday."), ("Hold it", False, "Wait a week.")], f1)
 check("ask: the cards, the note box and Send, posting to the item's answer route; the form is drawn from the first paint (not hidden), its Send disabled, with no token (the script fills it and enables Send), and the item page is linked by the row's title",
-      '<form class="hanswer" data-cards method="post" action="/items/a1/answer" data-gid="a1"><input type="hidden" name="token" value="">' in f1 and '<textarea id="atext-a1" name="text"' in f1 and 'class="b main sendbtn" name="act" value="answer" aria-label="Send" disabled>' + SEND_SVG + '</button>' in f1 and ">Send</button>" not in f1 and "Send as my answer" not in f1
-      and " hidden" not in f1.split(">", 1)[0] and f1.count("<button") == 1 and f1.count(" disabled>") == 1
+      '<form class="hanswer" data-cards method="post" action="/items/a1/answer" data-gid="a1"><input type="hidden" name="token" value="">' in f1 and '<textarea id="atext-a1" name="text"' in f1 and 'class="b main sendbtn" name="act" value="answer" aria-label="Send" disabled>' + SEND_SVG + '</button>' in f1 and "Send as my answer" not in f1
+      and " hidden" not in f1.split(">", 1)[0] and f1.count("<button") == 2 and f1.count(" disabled>") == 2
       and '<a class="ir-link" href="/items/a1"' in r1 and "token\" value=\"\"" in f1, f1)
 f3 = form(row_of(YM, 3))
 check("ask: an ask with no options has no Approve and no Decline; it gets Yes (recommended, first) and No, and the box with one Send, which posts act=answer",
@@ -356,6 +364,10 @@ check("ask: no Yes or No on a row with stored options (the owner's own or Approv
 check("ask: the decision row's box is the item page's composer: ONE row, the textarea (one line at rest) then the button row with the up-arrow Send inside the box, no drag handle, names and values unchanged",
       (m1 := re.search(r'<div class="abox"><textarea id="atext-a1" name="text" rows="1" maxlength="4000"[^>]*></textarea><div class="abtns-send"><button type="submit" class="b main sendbtn" name="act" value="answer" aria-label="Send" disabled>' + re.escape(SEND_SVG) + r'</button></div></div>', f1, re.S)) is not None
       and "rsz" not in f1 and "agrow" not in f1 and 'rows="2"' not in f1, f1)
+check("ask: the decision row has a Send button at the left of the composer, the step Done chip's place and look: a .b.done in an .aside after the box in the markup (the arrow stays the first act button), drawn at the left by the row's order, posting act=answer like the arrow, disabled with it; neither it nor the step's chip has the composer's height forced on it",
+      f1.count('<div class="alead">') == 1 and re.search(r'</div></div><div class="aside"><button type="submit" class="b done" name="act" value="answer" disabled>Send</button></div></div><p class="isent warn aerr"', f1) is not None
+      and re.findall(r'name="act" value="([a-z]+)"', f1) == ["answer", "answer"] and ".alead>.aside{order:-1}" in render._ABOX_CSS and ".aside>.b{white-space:nowrap" in render._ABOX_CSS and "min-height:48px" not in render._ABOX_CSS
+      and "form.hanswer .alead{flex-direction:column" in render._ABOX_CSS, f1)
 check("ask: the composer's style is the one row (flex, bottom aligned, the textarea flex 1, resize none, field-sizing), the page carries no drag handle's style or script",
       "display:flex;align-items:flex-end" in render._ABOX_CSS and "resize:none" in render._ABOX_CSS and "field-sizing:content" in render._ABOX_CSS and ".rsz" not in b._css() and "row-resize" not in b._css(), f1)
 check("in place: only a focused field or a typed value holds the swap (no drag handle is left in busy())",
@@ -588,9 +600,9 @@ check("step rows: a step with a command and a link boxes the command only, the l
 check("step rows: a lone-word backtick stays inline, no Copy box", "<code>default</code>" in S[57] and "<pre>" not in S[57] and 'class="b copy"' not in S[57], S[57])
 check("step rows: plain words show as they read with no block", "Call the office and say done" in S[53] and "<pre>" not in S[53], S[53])
 check("step rows: the form has an optional note box with ONE arrow, Send (act=note, needs text, the first act button) and a Done chip after it in the markup (act=done), both disabled until the token, no comment button, no Send note, the token empty and `back` empty, nothing hidden",
-      all(sform(S[n]).count('name="act"') == 2 and sform(S[n]).count('class="b" name="act" value="done" disabled>Done</button>') == 1 and sform(S[n]).count('class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text disabled>' + SEND_SVG + '</button>') == 1
+      all(sform(S[n]).count('name="act"') == 2 and sform(S[n]).count('class="b done" name="act" value="done" disabled>Done</button>') == 1 and sform(S[n]).count('class="b main sendbtn" name="act" value="note" aria-label="Send" data-needs-text disabled>' + SEND_SVG + '</button>') == 1
           and re.findall(r'name="act" value="([a-z]+)"', sform(S[n])) == ["note", "done"] and "Send note" not in sform(S[n]) and "class=\"b main\"" not in sform(S[n])
-          and sform(S[n]).index('class="abox"') < sform(S[n]).index('class="astepdone"') and sform(S[n]).index('class="astepdone"') > sform(S[n]).index("</textarea>")
+          and sform(S[n]).index('class="abox"') < sform(S[n]).index('class="astepdone aside"') and sform(S[n]).index('class="astepdone aside"') > sform(S[n]).index("</textarea>")
           and 'value="send"' not in sform(S[n]) and 'value="comment"' not in sform(S[n]) and "data-step" in sform(S[n]).split(">", 1)[0]
           and "placeholder" not in sform(S[n]) and 'aria-label="Note for the next mover (optional)"' in sform(S[n])
           and "Send with an empty box finishes the step" not in sform(S[n]) and "A note, or nothing to finish the step" not in sform(S[n])
@@ -632,17 +644,33 @@ console.log(JSON.stringify(out));
           _go[:4] == [False, True, True, False], (_go, _gr.stderr[:300]))
     check("home answer: a form with no token is cancelled, a form that is not an answer form is left alone, another answer form is not held by the first one's window",
           _go[4:] == [True, False, False, False], (_go, _gr.stderr[:300]))
+# pageScope, run in node over a stub location (no browser): a project page keeps its `board` in the address after a send (?sent= present, the redirect carried `board=`), so the next answer's back= still names the board;
+# the home page, whose redirect carries `scope=` with a send, is unchanged. The function is cut out of the page script by its own text.
+_ps0 = _hj.find("function pageScope(k){")
+_ps1 = _hj.find("\n", _ps0) if _ps0 >= 0 else -1
+check("project page scope: pageScope is found in the page script", _ps0 >= 0 and _ps1 > _ps0, _ps0)
+if _ps0 >= 0 and shutil.which("node"):
+    _ps_js = r"""
+const src = require('fs').readFileSync(0, 'utf8');
+function scope(path, search) { const ctx = {URLSearchParams, location: {pathname: path, search}}; require('vm').runInNewContext(src + ';this.r = pageScope("?board=")', ctx); return ctx.r; }
+console.log(JSON.stringify([scope('/projects/x', '?board=b&sent=done&item=5'), scope('/projects/x', '?board=a,b&sent=done&item=5'), scope('/projects/x', '?board=b'),
+  scope('/', '?sent=done&item=5&scope=b'), scope('/', '?board=b'), scope('/', '?sent=done&item=5&board=b'), scope('/projects/x', '')]));
+"""
+    _pr = subprocess.run(["node", "-e", _ps_js], input=_hj[_ps0:_ps1], capture_output=True, text=True, timeout=30)
+    _po = json.loads(_pr.stdout) if _pr.returncode == 0 and _pr.stdout.strip() else []
+    check("project page scope: after a send the project page's address keeps its board (so a second answer's back= names it), with one board or several, and with none sent it is as before",
+          _po[:3] == ["?board=b", "?board=a,b", "?board=b"] and _po[6:] == [""], (_po, _pr.stderr[:300]))
+    check("project page scope: the home page is unchanged (a send there reads `scope`, not `board`; with no send it reads `board`)", _po[3:6] == ["?board=b", "?board=b", ""], (_po, _pr.stderr[:300]))
 _aj = render._ANSWER_JS
 check("send pending: the home page carries the one shared send script once (the item page's), every home answer form (decision and step) has the error line it shows a refusal in, and the script is not a copy per form",
       h.count(_aj) == 1 and "form.ianswer,form.hanswer" in _aj and re.findall(r"<form class=\"hanswer.*?</form>", h, re.S) and all(f.count(chr(60) + "p class=\"isent warn aerr\" role=\"alert\" hidden></p>") == 1 for f in re.findall(r"<form class=\"hanswer.*?</form>", h, re.S)), None)
 _css = render.Board._css(None)
-check("send pending: a busy button draws a spinner from the existing text colour, still under reduced motion (slower), and a sending card dims; no new colour",
-      ".b[aria-busy=true]::before{" in _css and "border:2px solid currentColor" in _css and "@keyframes ss-spin" in _css and "prefers-reduced-motion:reduce){.b[aria-busy=true]::before{animation-duration:2.4s}}" in _css
-      and "[data-sending]{opacity:.6;pointer-events:none" in _css and not re.search(r"\.b\[aria-busy=true\]::before\{[^}]*#[0-9a-f]{3,6}", _css))
+check("send pending: a busy button draws no ring (nothing that takes layout), and a sending card dims; no new colour",
+      "::before{content" not in _css.split(".b.done.busy")[1].split("[data-sending]")[0] and "ss-spin" not in _css and "[data-sending]{opacity:.6;pointer-events:none" in _css)
 if shutil.which("node"):
     _send_js = r"""
 const src = require('fs').readFileSync(0, 'utf8').replace(/^<script>/, '').replace(/<\/script>$/, ''); const out = []; let handler = null, resolve, reject, calls = [], replaced = null;
-const SSD = {'js.answer.sending': 'Sending', 'js.answer.nothing_sent': 'Nothing sent: {why}', 'js.answer.bad_reply': 'bad {what}', 'js.answer.no_answer': 'no answer', 'js.answer.unexpected_page': 'page'};
+const SSD = {'js.answer.nothing_sent': 'Nothing sent: {why}', 'js.answer.bad_reply': 'bad {what}', 'js.answer.no_answer': 'no answer', 'js.answer.unexpected_page': 'page'};
 const attrs = el => el.attrs;
 function el(extra) { const e = Object.assign({attrs: {}, hidden: false, disabled: false, textContent: '', innerHTML: ''}, extra);
   e.setAttribute = (k, v) => { e.attrs[k] = v }; e.removeAttribute = k => { delete e.attrs[k] }; e.hasAttribute = k => k in e.attrs; return e; }
@@ -710,9 +738,9 @@ _lj = render._LIVE_JS
 check("in place: a decision box with text in it holds the swap — busy() also tests every form.hanswer textarea and text input for a typed value, not only the focused element",
       "form.hanswer textarea" in _lj and "form.hanswer input[type=text]" in _lj and "if(l[i].value)return true" in _lj and "||typed(r))" in _lj, _lj[_lj.find("function typed"):][:400])
 check("home.copyables: a command leaves the line (several are numbered), a link stays in the text and is no block, a plain step has none",
-      home.copyables("run `a b` then `c d`") == ("run command 1 below then command 2 below", ["a b", "c d"]) and home.copyables("open https://x.example/a?b=1.") == ("open https://x.example/a?b=1.", [])
+      home.copyables("run `git a` then `git c`") == ("run command 1 below then command 2 below", ["git a", "git c"]) and home.copyables("open https://x.example/a?b=1.") == ("open https://x.example/a?b=1.", [])
       and home.copyables("do `one` thing") == ("do `one` thing", []) and home.copyables("[the page](https://x.example/p) now") == ("[the page](https://x.example/p) now", [])
-      and home.copyables("see https://x.example/a then run `a b`") == ("see https://x.example/a then run the command below", ["a b"]))
+      and home.copyables("see https://x.example/a then run `git a`") == ("see https://x.example/a then run the command below", ["git a"]))
 check("home.list_of: waiting, the owner's alive, an agent's alive, dead", (home.list_of(model.Model(model.WAITING)), home.list_of(model.Model(model.ALIVE, mover=model.item_person().name)), home.list_of(model.Model(model.ALIVE, mover="x")), home.list_of(model.Model(model.DEAD)))
       == ("waiting", "your-move", "agents", ""))
 check("home.watched_by: the scheduler, the anchor module, the server", [home.watched_by(k) for k in ("time", "relay", "anchor", "item")] == ["the scheduler", "the scheduler", "the anchor module", "the server"])

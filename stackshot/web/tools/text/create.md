@@ -21,6 +21,9 @@ item whose date (one it still carries from before until) is more than {{DATED_WA
 (`[waiting] dated_wait_min_hours`) while every open step of its next is dated for that day or later is listed as
 waiting too (one undated step means it can act now): date a step only when it really cannot run before then; the daily
 audit asks the item's mover why such a step cannot run now.
+A next line that says the item waits ("waits for", "waiting on", "waiting for", "until … merges", "after … releases")
+while no wait is set is refused: set the wait (until, wait_kind and wait_event, or after) or reword the line as the action
+someone takes now. An item already stored with such a line is listed under Waiting, the line naming the wait, not On agent.
 
 ## param ASK_BY_PARAM_NEW
 Retired: a call that passes it is refused. The day a wait on another item, a relay or an event comes back to someone
@@ -35,7 +38,7 @@ takes the server's backstop day, 14 days from today, and the reply says so; neve
 waits it is the list's backstop day, required.
 
 ## param NEXT_CREATE
-The checklist, one step per line, each opening with who takes it: next="my-x: open the PR" (or several lines with \n; next is one string, never a list).
+The checklist, one step per line, each opening with who takes it: next="my-x: open the PR" (or several lines with \n; next is one string, one step per line; a list of strings is joined with newlines and the reply says so).
 Results and PRs go on the project page, never in next. A line opening with `{{OWNER}}:` that asks him to open or check something carries the link itself, never "the link above". A line opening with `{{OWNER}}:` over {{STEP_SPLIT_OVER}} characters
 with several actions is split into one line per action (a lead-in that ends with a colon before `1) … 2) …` stays one line, its items indented `- ` lines under it; not one over {{STEP_SPLIT_MAX}} characters or {{STEP_SPLIT_ACTIONS}} actions).
 
@@ -57,7 +60,7 @@ With no options listed the Recommend is a yes or a no. The ask line never says I
 move, a later update that changes its draft, options or ask comes off his move in the same call unless it writes a fresh ask.
 
 ## param brief
-The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required when this create puts a decision to him (needs=decision, with or without an ask): without one the create is refused.
+The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Now, After, Risk, How to check, First said; at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required when this create puts a decision to him (needs=decision, with or without an ask): without one the create is refused. The reply notes when the step, his next lines and the brief are not in one language (Korean or English); never a refusal.
 
 ## param test
 True marks the new item as a test item, one a proof or a live check makes: the home page, its counts, Your move, the brief, board.md, the For you list, the Landed record, Slack posts, the search and the audit and stall passes all leave it out, and nothing nags a mover about it; its timers and waits do not fire. Set only here at create (no update changes it); default false. `get` by its id still reads it and `client.py get test-items` lists it. Never set it on work a person is to see.
@@ -68,7 +71,7 @@ resource that is down), at least {{WAIT_GUARD_REASON_MIN}} characters: wait_reas
 03:00". Required when this write sets an until, or a line of your own next dated later than today, on an item you move,
 or it is refused (a model may refuse it too when the step could be done now). Not stored on the item. A park
 (wait_kind="time" with wait_basis), a wait on another item (after) and needs decision or external need none. A date after by,
-due or before is a deadline, not a wait.
+due or before is a deadline, not a wait. A wait, park or hold whose reason or step names Chrome or a connected browser is refused, because a visual check runs headless on a server box: do the render now (`render-page <url|file>`), or state the try with `headless try: render-page <what you ran> failed at <its failing step text>` in the reason, which lifts the refusal.
 
 ## description create
 Create a board item: something {{OWNER}} would ask "is X done?" about (a deliverable a session owns, a decision or
@@ -109,4 +112,4 @@ reply may end with a line listing up to 3 similar open or recently completed ite
 of the `Goal:` sentences (a parked item of another project too): the create always goes through, so check them for a
 duplicate before working the new item. A daily check also reports a parked item and an open one that state the same goal
 in other words. request_id: any random string of yours; a retry with the same
-one returns the item already created.
+one returns the item already created. An argument this tool does not take is refused with its list; a near miss gets "did you mean": title is subject, step is next.

@@ -1,6 +1,6 @@
 """canvas.py (web/routes): the read routes of a canvas (docs/canvas.md).
 
-    /canvas/<n>                       the shell on the current page
+    /canvas/<n>                       the shell on the current page (on a server that offers the `/` shell, one 302 to `/?board=<board>&canvas=<n>`, routes/my_boards.py `canvas_redirect`; the same bar and frame are drawn there)
     /canvas/<n>/versions/<id>         the shell on one version
     /canvas/<n>/revision              the id of the current page's revision (the hash of its bytes) as plain text, what an open shell asks to learn that a newer one exists
     …/raw after either                the page itself, what the shell's frame loads: the stored bytes, with a default link color and the shared tooltip added where the page needs them (service/canvas_page.py), and a decision block made live in the newest canvas of an item drawn in the panel or item page (`fit=1&decide=1`, service/decision_block.py)
@@ -32,9 +32,9 @@ def _refused(request: Request) -> Response | None:
     return None
 
 
-def _found(request: Request) -> tuple[dict[str, Any], str | None, dict[str, Any]] | None:
-    """The record, the version id (None: the current page) and the page entry the path names; None when the store has no such page, or the canvas has no current page yet."""
-    number, version = str(request.path_params.get("n") or ""), request.path_params.get("id")
+def lookup(number: str, version: str | None) -> tuple[dict[str, Any], str | None, dict[str, Any]] | None:
+    """The record, the version id (None: the current page) and the page entry `number` and `version` name; None when the number is no canvas number, the id no version id, or the store has no such page (or the canvas no current page yet).
+    Shared by these routes and the canvas's view in the `/` shell (routes/my_boards.py `canvas_view`), so both tell a missing canvas the same way."""
     if not re.fullmatch(_canvas.NUMBER, number) or (version is not None and _canvas.version_time(str(version)) is None):
         return None
     rec = _canvas.read(int(number))
@@ -42,6 +42,11 @@ def _found(request: Request) -> tuple[dict[str, Any], str | None, dict[str, Any]
         return None
     entry = rec["current"] if version is None else next((v for v in rec["versions"] if v["id"] == version), None)
     return None if entry is None else (rec, version, entry)
+
+
+def _found(request: Request) -> tuple[dict[str, Any], str | None, dict[str, Any]] | None:
+    """`lookup` of the number and version the request's path names."""
+    return lookup(str(request.path_params.get("n") or ""), request.path_params.get("id"))
 
 
 def _with_defaults(data: bytes, theme: str = "", fit: bool = False, rec: dict[str, Any] | None = None) -> bytes:
@@ -54,6 +59,24 @@ def _with_defaults(data: bytes, theme: str = "", fit: bool = False, rec: dict[st
         return data
     out = _canvas_page.served(text, theme, fit, under(_gh.item_page("")), _ui_canvas.decision_for(rec, text) if rec is not None else None)
     return data if out == text else out.encode("utf-8")
+
+
+def client_payload(number: str) -> tuple[int, dict[str, Any]]:
+    """`GET /client/canvases/{n}` (routes/client_api.py): the current page of one canvas for a client caller, read only. (status, JSON body): 200 `{number, title, html}`, `html` the page as the raw address serves it (`_with_defaults`: the stored
+    bytes with the base theme, link color and tooltip where the page needs them; an invalid byte read as U+FFFD, no decision block); 404 for a number that is no canvas number, a canvas the store lacks or one with no current page yet; 500 for a record
+    or page file the store holds and cannot read. The page is the author's own markup: the caller draws it in a sandboxed frame without allow-same-origin, as the board's shell does."""
+    n = str(number or "").strip()
+    if not re.fullmatch(_canvas.NUMBER, n):
+        return 404, {"error": f"no canvas {n[:80]!r}: a canvas is a number"}
+    try:
+        rec = _canvas.read(int(n))
+        entry = None if rec is None else rec["current"]
+        data = None if entry is None else _canvas.page(int(n), entry)
+    except (_canvas.Unreadable, OSError) as e:
+        return 500, {"error": f"canvas {n} cannot be read: {e.__class__.__name__}"}
+    if rec is None or entry is None or data is None:
+        return 404, {"error": f"no canvas {n}: the store has none, or it has no current page"}
+    return 200, {"number": int(n), "title": rec["title"], "html": _with_defaults(data).decode("utf-8", errors="replace")}
 
 
 def _not_found() -> Response:
@@ -71,6 +94,9 @@ async def canvas_shell(request: Request):
     got = _found(request)
     if got is None:
         return _not_found()
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in
+    if (shell := _mb.canvas_redirect(request, got[0]["number"], got[1])) is not None:      # `/<board>/canvas/<n>` is `/?board=<board>&canvas=<n>` in the `/` shell, for a canvas the store has
+        return shell
     return HTMLResponse(_ui_canvas.shell(got[0], got[1]))
 
 

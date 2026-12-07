@@ -1,0 +1,17 @@
+[rulebook_scan]                                     # the scan of the instruction files sessions read (stackshot/tools/rulebook_scan.py), run once a week, by the first run of each Monday-to-Sunday week of the audit's unit (`rulebook_scan run --weekly`; a run by hand without --weekly always scans; the sala checks are skipped, with one line, on a machine with no `sala` command)
+enabled = false                                     # (stackshot/audit/audit.py scan, after the run) and sends each file's keeper one note about a stackshot tool or parameter, a sala verb or flag, or a
+                                                    # retired term the file names and no longer exists; a finding already sent and unchanged is not sent again. false (the default): nothing
+                                                    # is sent (`stackshot/audit/audit.py scan --dry-run` still prints what it finds). The keys below are read at each run, so a change needs no restart.
+                                                    # Every key is optional; what is shown is the default.
+# terms = "tests/retired_terms.toml"                # the retired-terms list (a path relative to the checkout, or absolute); absent = that check is skipped
+# server = "stackshot/web/server.py"                              # the tools and their parameters are read from the tool definitions in this file and in the tools/ folder beside it, never by importing it
+# sala = "sala"                                     # `sala --help` is read, and `sala op --help --full` for op (its verb table); `--help` of the other verbs in help_verbs only (most verbs take --help as an argument). With no verb table `sala op`'s verbs and flags are not checked, with a note; the other sala checks still run
+# help_verbs = ["op"]
+# sala_lib = "~/salamander/lib"                     # sala's code: a flag a file names that lib/<verb>.sh takes, though `sala --help` does not list it, is a help-text gap and goes to sala_keeper
+# keeper = "my-keeper"                              # the session a set of files with no keeper of its own goes to
+# sala_keeper = "my-sala-keeper"
+# sender = "stackshot rulebook scan"
+# [[rulebook_scan.files]]                           # a set of files and the session its note goes to; with no table nothing is scanned (no default set)
+# glob = "~/rules/**/*.md"
+# keeper = "my-keeper"
+

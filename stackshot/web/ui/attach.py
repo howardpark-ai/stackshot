@@ -3,7 +3,7 @@
 The module is the pinned copy shared/attach.js with shared/attach.css (the header of each names the repository and the commit it was copied from; it is never edited here, a later copy replaces both files). It draws the attach button, the chips of what
 is attached, the upload of each file and the drag and drop; the page's own part is this file's script (`glue`), which for every `form.ianswer` and `form.hanswer` that holds the page's token:
 
-  - makes one module instance on the form's button row, with the chips under the text box, and gives the module's attach button the page's `.b` class (the module draws it from script, with its own class only), moves the form's own send button(s) into the module's slot, so the row has the one send button of the page and the module draws none (the page's CSS lays the row's items out in the box's one line: paperclip at the left, Send at the right, ui/render.py _ABOX_CSS);
+  - makes one module instance on the form's button row, with the chips under the text box, and gives the module's attach button the page's `.b` class (the module draws it from script, with its own class only), moves the form's own send button(s) into the module's slot, so the row has the one send button of the page and the module draws none (the page's CSS lays the row's items out in the box's one line: paperclip at the left, Send at the right, ui/render_css.py _ABOX_CSS);
   - uploads to `<item>/files-up/<token>` (routes/memo_files.py `upload_ref`: the module sets no header, so the token is in the path, and its answer is `{ok, name: <id>}`), with the limits of the server (10 MB a file, 4 files a note, 100 MB in all;
     an image over 5 MB is redrawn smaller by the module before it goes up);
   - holds every send button while a file is still going up, counts the attached files as a note (a note of files alone can be sent: the server records it as a comment) and hands the ids to the send (`form._ids()`, read by _ANSWER_JS);
@@ -27,7 +27,7 @@ def _read(name: str) -> str:
 
 # the page's variables under the names the module's stylesheet reads, on the forms that hold it
 CSS = ("form.ianswer,form.hanswer{--panel:var(--card);--border:var(--line);--muted:var(--mut);--text:var(--fg);--accent:var(--acc);--hover:color-mix(in srgb,var(--fg) 8%,transparent);--faint:var(--mut);--error:var(--warn)}"
-       "form[data-attach] .attach-chips{margin-top:8px}form[data-attach] .attach-chips:not(:empty){margin-bottom:0}"
+       "form[data-attach] .attach-chips:empty{display:none}form[data-attach] .attach-chips:not(:empty){margin-top:8px;margin-bottom:0}"    # the slot a script fills draws nothing, and takes no margin, until a file is attached
        "form[data-attach] .chip{background:var(--card);border-color:var(--line)}"
        "body.dragging form[data-attach]{outline:2px dashed var(--acc);outline-offset:2px}"
        "form[data-attach] .attach-status{margin-top:6px}"
@@ -37,8 +37,6 @@ CSS = ("form.ianswer,form.hanswer{--panel:var(--card);--border:var(--line);--mut
        "form[data-attach] .attach-btn.b:active:not(:disabled){background:none}"
        "form[data-attach] .attach-btn.b.busy,form[data-attach] .attach-btn.b[aria-busy=true],form[data-attach][aria-busy] .attach-btn.b{background:none}"
        "form[data-attach] .attach-btn.b.busy{color:var(--accent)}"
-       # the page's busy ring (.b[aria-busy=true]::before, 12px, bordered, spinning) would replace the module's 30px square behind the icon; the module's geometry goes back and the ring goes
-       "form[data-attach] .attach-btn.b[aria-busy=true]::before{width:30px;height:30px;border:0;border-radius:8px;animation:none}"
        "form[data-attach] .attach-btn.b:disabled{opacity:.45;cursor:default}"
        ":root:not([data-theme=light]) form[data-attach] .attach-btn.b.attach-btn:disabled,:root[data-theme=dark] form[data-attach] .attach-btn.b.attach-btn:disabled{opacity:.45;background:none;border:0;color:var(--muted)}")
 

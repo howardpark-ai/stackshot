@@ -20,7 +20,7 @@ checks. Covers:
 
 Part `button_set` - the button set:
 
-Scenario test for the button set (ui/render.py's _BTN_CSS and the classes the pages draw, ui/search.py's submit button) — fixture data, the pages rendered straight from render.Board, no server, no network, no browser.
+Scenario test for the button set (ui/render_css.py's _BTN_CSS and the classes the pages draw, ui/search.py's submit button) — fixture data, the pages rendered straight from render.Board, no server, no network, no browser.
 
 Covers:
   * every button of every page is a `.b` with no look or size class (the old Primary .pri, Standard .std, Quiet .qt, recommended .rec and the sizes .sm and .xs are gone), in two levels: the secondary
@@ -32,11 +32,11 @@ Covers:
     and the card, its text at 4.5:1 or more and at full strength (--fg, not the muted --mut), the disabled main still visible, the status blue kept for running and live;
   * the stylesheet: the secondary look (outline, no fill, full-strength text, 13 px, 32 px tall, 8 px corners), the light hover and pressed fills, the .on, .warn and .ico modifiers, the focus-visible ring, the busy look,
     the coarse-pointer sizes, the round buttons' 1.5 px edge and hover fill, and no red;
-  * the busy labels: the answer form's pressed Send reads "Sending…", Closed's Clear all reads "Clearing…" (a row's Clear keeps its label and shares a fixed width with Undo), all with aria-busy, and the script puts the label back;
+  * the busy labels: a pressed button (Send, Clear, Clear all) keeps its label, with aria-busy and no ring (a row's Clear shares a fixed width with Undo), and the script puts the state back on a failure;
 
 Part `rows_background` - the background of the item lists:
 
-Scenario test for the background of the item lists (ui/kit.py's ul.ir-rows and li.irow, ui/render.py's ul.fy-list and li.fy-row, ui/search.py's hits) — the stylesheet read straight from render.Board, no server, no network.
+Scenario test for the background of the item lists (ui/kit.py's ul.ir-rows and li.irow, ui/render_brief.py's ul.fy-list and li.fy-row, ui/search.py's hits) — the stylesheet read straight from render.Board, no server, no network.
 
 A row of Your move, On agent, Queued for release, Waiting, Closed, a project's items and the search hits is a card: the card color (--card) with the board's quiet border (--line) and a 3px left edge in the list's color (the owner's
 pick on the row format), the cards of a list in a column with a gap. The lists of the hidden For you page keep the older shape: one group on the page color (--bg) outlined in --ibd (the input outline, 3:1 on the page), rows ruled apart.
@@ -51,7 +51,7 @@ Covers:
 
 Part `orange` - the board's one orange:
 
-Scenario test for the board's one orange (ui/render.py's --orange token and what reads it; ui/kit.py's --t-you) — the source scanned, the pages rendered straight from render.Board, no server, no network.
+Scenario test for the board's one orange (core/theme.css's --orange token and what reads it; ui/kit.py's --t-you) — the source scanned, the pages rendered straight from render.Board, no server, no network.
 
 The board has ONE orange: #ad4608 on the light theme, #f0a06a on the dark one. --acc (links, focus rings, the picked card, the main button), --call (the "Your move" card's border, the "your call" markers) and
 --t-you (the "Your move" chip) are that token; --t-you-bg and --selbg are tints of it (a color-mix over the card), never hex of their own. This suite fails on any other orange.
@@ -83,7 +83,7 @@ and a project whose last agent is retired shows in the group once its page says 
 
 Part `home_step` - the Your step block on the home page:
 
-Scenario test for the Your step block on the home page's Your move rows (ui/render.py: Board.home_step) — fixture data, no live store, no network, no server.
+Scenario test for the Your step block on the home page's Your move rows (ui/render_home.py: Board.home_step) — fixture data, no live store, no network, no server.
 
 Covers:
   * a your-step item whose Next holds two open lines of the owner's, each with a command: the home row draws both lines in one numbered list and no summary line, without their
@@ -288,11 +288,9 @@ def part_button_set():
     _ATT_JS = _attach._read("attach.js").replace("</", "<\\/")      # the attachment module's source (shared/attach.js), as the pages inline it: its button is drawn from script, so it is no markup of the page; the page script adds .b to it (GLUE), which the browser check asserts
     P = lambda t: _C.without_colortool(t).replace(_ATT_JS, "") if _ATT_JS else _C.without_colortool(t)      # the shared color tool (shared/colortool.js) draws its own button and a preview strip with two inert Sends from script, which are not the board's buttons: the pages are read without its script blocks
     home = P(bd.html()); landed = P(bd.landed_html()); foryou = P(bd.for_you_html())
-    WQ = {"action": "/items/a1/watch", "token": "W", "flag": "watch", "watched": True, "why": "you asked"}
     pg = {g: P(bd.item_html(g, answer=BOX)) for g in ("a1", "a2", "a3", "a4")}
-    pw = P(bd.item_html("a1", answer=BOX, watch=WQ)); pw0 = P(bd.item_html("a1", answer=BOX, watch={**WQ, "flag": "", "watched": False}))
     srch = search.box("x")
-    ALL = {"home": home, "landed": landed, "foryou": foryou, "a1": pg["a1"], "a2": pg["a2"], "a3": pg["a3"], "a4": pg["a4"], "a1+watch": pw}
+    ALL = {"home": home, "landed": landed, "foryou": foryou, "a1": pg["a1"], "a2": pg["a2"], "a3": pg["a3"], "a4": pg["a4"]}
 
     # every button is the one look
     bad = [(name, c, lab) for name, h in ALL.items() for c, nv, lab, a in buttons(h) if not (c & {"fab", "pgrip", "pmi", "xp-b"}) and "b" not in c and 'id="audit-now"' not in a]
@@ -307,9 +305,10 @@ def part_button_set():
     def forms(h): return re.findall(r"<form\b.*?</form>", h, re.S)
     mains = [(name, b[1], b[2]) for name, h in ALL.items() for b in buttons(h) if "main" in b[0]]
     check("the main button is the composer's Send arrow and nothing else: every .main button on every page is a Send (act=answer, comment or note, the arrow named Send by its aria-label)", mains and all(nv in ("act=answer", "act=comment", "act=note") and lab == "Send" for _, nv, lab in mains), mains[:8])
-    check("one main button per form: no form on any page holds two, and every Send is a main (a step form's Done chip is secondary)",
+    check("one main button per form: no form on any page holds two, and every Send is a main (a step form's Done chip and a decision form's Send chip, both .b.done, are secondary)",
           all(len([b for b in buttons(f) if "main" in b[0]]) <= 1 for h in ALL.values() for f in forms(h))
-          and all("main" in b[0] for h in ALL.values() for b in buttons(h) if b[2] == "Send"), None)
+          and all("main" in b[0] or ("done" in b[0] and b[1] == "act=answer") for h in ALL.values() for b in buttons(h) if b[2] == "Send")      # a Send that is no main is the .b.done chip, which posts act=answer
+          and all(len([b for b in buttons(h) if b[2] == "Send" and "main" not in b[0]]) == len([b for f in forms(h) if re.search(r'class="[^"]*\bhanswer\b', re.match(r"<form\b[^>]*>", f).group(0)) for b in buttons(f) if b[2] == "Send" and "done" in b[0] and b[1] == "act=answer"]) for h in ALL.values()), None)      # and it sits in a home answer form (form.hanswer), on no other page or form
     check("every other button (Clear, Clear all, Undo, seen, Copy, Watch, Mute, Default, Reload, the icon buttons) is secondary: no .main", all("main" not in b[0] for h in ALL.values() for b in buttons(h) if b[2] not in ("Send", "Done")), None)
 
     # ---- 2. the mapping
@@ -321,20 +320,17 @@ def part_button_set():
     check("answer options: one card each, in the order drawn, the recommended one first with its badge and the others without (item page, stored options)",
           cards(pg["a1"]) == {"Ship": ("Ship", True), "Wait": ("Wait", False)} and list(cards(pg["a1"])) == ["Ship", "Wait"], cards(pg["a1"]))
     check("answer options: Yes (recommended) and No cards when none are stored", cards(pg["a2"]) == {"Yes": ("Yes", True), "No": ("No", False)}, cards(pg["a2"]))
-    check("Send is the main .b in every answer box: beside the option cards (item page), the comment box; a step's note arrow is the main .b and its Done chip a plain .b",
-          c(pg["a1"], "act=answer") == [{"b", "main", "sendbtn"}] and c(pg["a2"], "act=answer") == [{"b", "main", "sendbtn"}] and c(pg["a3"], "act=comment") == [{"b", "main", "sendbtn"}] and c(pg["a4"], "act=done") == [{"b"}] and c(pg["a4"], "act=note") == [{"b", "main", "sendbtn"}] and not c(pg["a4"], "act=send"),
+    check("Send is the main .b in every answer box: beside the option cards (item page), the comment box; a step's note arrow is the main .b and its Done chip the orange .b.done",
+          c(pg["a1"], "act=answer") == [{"b", "main", "sendbtn"}] and c(pg["a2"], "act=answer") == [{"b", "main", "sendbtn"}] and c(pg["a3"], "act=comment") == [{"b", "main", "sendbtn"}] and c(pg["a4"], "act=done") == [{"b", "done"}] and c(pg["a4"], "act=note") == [{"b", "main", "sendbtn"}] and not c(pg["a4"], "act=send"),
           (c(pg["a1"], "act=answer"), c(pg["a3"], "act=comment"), c(pg["a4"], "act=done"), c(pg["a4"], "act=note")))
     comm = bd.answer_html(json.loads((T / "store/a/3.json").read_text()) | {"gid": "a3"}, BOX, comment_only=True)
     check("the comment-only box's Send is the main .b", c(comm, "act=comment") == [{"b", "main", "sendbtn"}], comm[-300:])
     hc = cards(home)
-    check("the home row's ask form: the option cards with the recommended one badged, Send the main .b (drawn disabled until a token comes); a step's row note arrow the main .b and its Done chip a plain .b, both drawn disabled the same way",
+    check("the home row's ask form: the option cards with the recommended one badged, Send the main .b and, at the left of the box, the Send chip the .b.done (both drawn disabled until a token comes); a step's row note arrow the main .b and its Done chip the orange .b.done, both drawn disabled the same way",
           hc.get("Ship") == ("Ship", True) and hc.get("Wait") == ("Wait", False) and not [b for b in buttons(home) if b[1].startswith("choice=")]
-          and c(home, "act=answer") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=answer")) and c(home, "act=done") and all(x == {"b"} for x in c(home, "act=done")) and c(home, "act=note") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=note")) and not c(home, "act=send"),
+          and c(home, "act=answer") and all(x in ({"b", "main", "sendbtn"}, {"b", "done"}) for x in c(home, "act=answer")) and {"b", "done"} in c(home, "act=answer") and {"b", "main", "sendbtn"} in c(home, "act=answer") and c(home, "act=done") and all(x == {"b", "done"} for x in c(home, "act=done")) and c(home, "act=note") and all(x == {"b", "main", "sendbtn"} for x in c(home, "act=note")) and not c(home, "act=send"),
           (hc, c(home, "act=answer"), c(home, "act=done"), c(home, "act=note")))
-    check("Watch, Mute and Default are plain .b; the pressed one is .on with aria-pressed=true, the others aria-pressed=false",
-          c(pw, "mode=watch") == [{"b", "on"}] and c(pw, "mode=mute") == [{"b"}] and c(pw, "mode=default") == [{"b"}]
-          and 'class="b on" name="mode" value="watch" aria-pressed="true" disabled' in pw and 'class="b" name="mode" value="mute" aria-pressed="false"' in pw, [b[3] for b in buttons(pw) if b[1].startswith("mode=")])
-    check("…with no flag stored the Default button is the pressed one", c(pw0, "mode=default") == [{"b", "on"}] and c(pw0, "mode=watch") == [{"b"}])
+    check("the item page draws no Watch, Mute or Default button (the For you block is gone)", not [b for h in pg.values() for b in buttons(h) if b[1].startswith("mode=")] and not any("iwatch" in h for h in pg.values()))
     check("Closed: Clear, Clear all and Undo (the script's, which draws it) are plain .b",
           c(landed, "=") and one(landed, "Clear all") == {"b"} and one(landed, "Clear") == {"b"}
           and "mk('lundo','b'," in render._LANDED_JS and "mk('lclear','b'," in render._LANDED_JS and "b.className=look" in render._LANDED_JS, (one(landed, "Clear all"), one(landed, "Clear")))
@@ -377,10 +373,13 @@ def part_button_set():
 
     # ---- 4. the busy labels
     AJ = render._ANSWER_JS; LJ = render._LANDED_JS
-    check("the answer form: the pressed Send reads Sending… and is aria-busy, the form is busy, and a failure puts the label and the state back",
-          "s.textContent=SST('js.answer.sending')" in AJ and i18n_catalog.CATALOG["js.answer.sending"] == "Sending\u2026" and "s.name==='act'" in AJ and "s.setAttribute('aria-busy','true')" in AJ and "F.setAttribute('aria-busy','true')" in AJ and "S.innerHTML=L" in AJ and "S.removeAttribute('aria-busy')" in AJ, None)
-    check("Landed: only Clear all reads Clearing… (a row's Clear and Undo keep their label); all are aria-busy while the request runs; the label comes back when it ends",
-          "if(all)b.textContent=SST('js.closed.clearing')" in LJ and LJ.count("js.closed.clearing") == 1 and "if(!undo)b.textContent" not in LJ and "b.setAttribute('aria-busy','true')" in LJ and "b.removeAttribute('aria-busy');b.textContent=lab" in LJ and LJ.count("rest()") >= 2, None)
+    check("the answer form: the pressed Send keeps its label (no Sending\u2026 text, so its width never moves), is aria-busy, the form is busy, and a failure puts the label and the state back",
+          "SST('js.answer.sending')" not in AJ and "js.answer.sending" not in i18n_catalog.CATALOG and "s.setAttribute('aria-busy','true')" in AJ and "F.setAttribute('aria-busy','true')" in AJ and "S.innerHTML=L" in AJ and "S.removeAttribute('aria-busy')" in AJ, None)
+    check("busy buttons draw no ring: the pending look is a fill and a cursor, so no pending state adds layout to a button",
+          "::before{content" not in render._BTN_CSS and "ss-spin" not in render._BTN_CSS, None)
+    check("Landed: Clear, Undo and Clear all swap at once (optimistic), a second press while one is pending does nothing without a visual change, a failure puts the rows back and says why in the page's language",
+          "js.closed.clearing" not in LJ and "js.closed.clearing" not in i18n_catalog.CATALOG and "data-pending" in LJ and "SST('js.closed.failed')" in LJ and "js.closed.failed" in i18n_catalog.CATALOG
+          and "f.submit()" not in LJ and "aria-busy" not in LJ and LJ.index("setState(x,!undo") < LJ.index("fetch(f.action"), None)
     check("Landed rows: Clear and Undo share one fixed width so the swap never moves the text, and the swapped-in button has no colour fade",
           "li.lrow form.lclear .b,li.lrow form.lundo .b{width:64px;min-width:64px;" in css and "li.lrow .b{transition:none}" in css, None)
 
@@ -412,6 +411,16 @@ def part_button_set():
         r = ratio(fill_d, t["--bg"]); check(f"{theme}: the disabled main button (fill at {dis_op:.0%}) stays visible on the page: {r:.2f}:1 (1.5 needed) and reads fainter than the live one", 0 < dis_op < 1 and r >= 1.5 and r < ratio(t["--acc"], t["--bg"]), r)
         r = ratio(mix(t["--on-acc"], t["--bg"], dis_op * 100), fill_d); check(f"{theme}: the disabled main button's label is still readable as a label: {r:.2f}:1 (2 needed)", r >= 2, r)
         check(f"{theme}: the accent is not the status blue, and the status blue is what the running and live badges read", t["--acc"] != t["--run"] and ".badge.agent,.badge.due,.badge.done,.badge.w-assigned{--bc:var(--run)}" in css, None)
+    # the Done chip of a step form (the home card of a step, the item page) is solid orange, not the plain outline: 9b9ad3b3 had drawn it a plain .b
+    done_rule = rule(".b.done") or ""
+    check("the Done chip's rule fills with --acc and writes its label in --on-acc, with a --acc edge (never the plain outline, no grey fill)",
+          "background:var(--acc)" in done_rule and "color:var(--on-acc)" in done_rule and "border-color:var(--acc)" in done_rule and "transparent" not in done_rule and "--dis-bg" not in done_rule, done_rule)
+    for theme, t in THEMES.items():
+        r = ratio(t["--on-acc"], t["--acc"]); check(f"{theme}: the Done chip's label on its orange fill ({t['--acc']}) is {r:.2f}:1 (4.5 needed)", r >= 4.5 and t["--acc"] in ("#ad4608", "#f0a06a"), r)
+        for nm, pct in (("hover", hov_pct), ("pressed", act_pct)):
+            r = ratio(t["--on-acc"], mix(t["--fg"], t["--acc"], pct)); check(f"{theme}: the Done chip's label on its {nm} fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
+    check("the Done chip's hover, pressed and busy looks keep the orange fill and its label", all(x in css for x in (".b.done:hover:not(:disabled){background:color-mix(in srgb,var(--fg) 14%,var(--acc))", ".b.done:active:not(:disabled){background:color-mix(in srgb,var(--fg) 24%,var(--acc))",
+          ".b.done.busy,.b.done[aria-busy=true],form[aria-busy] .b.done{background:var(--acc);border-color:var(--acc);color:var(--on-acc);opacity:.75}")), None)
     check("a busy main button keeps its fill and label (the busy fill of the secondary would hide the white label), and the focus ring is the accent",
           all(x in css for x in (".b.main.busy,.b.main[aria-busy=true],form[aria-busy] .b.main{background:var(--acc)", "color:var(--on-acc);opacity:.75}")) and ".b:focus-visible{outline:2px solid var(--acc);outline-offset:2px}" in css, None)
     check("the old blue is left only as the status token --run (and the tags' own --t-agent): no page rule reads it as --acc", "--acc:#2f6fdd" not in css and "--acc:#7fb0ff" not in css and css.count("--run:#2f6fdd") == 1 and css.count("--run:#7fb0ff") == 2 and "#eef3fc" not in css and "#1c2534" not in css, None)
@@ -530,7 +539,7 @@ def part_orange():
     TINT_PCT = {"--t-you-bg": 12, "--selbg": 8}               # the tints: this % of --orange over --card
     STATUS_BLUE = {"light": {"--run": "#2f6fdd", "--t-agent": "#1f5bc4"}, "dark": {"--run": "#7fb0ff", "--t-agent": "#7fb0ff"}}
     # The amber of the status colours (waiting and due warnings, the P2 yellow, the read-only page's banner). They stay as they are: they sit at hue 41 to 49, outside the band, which the checks
-    # below assert, so a drift of an amber toward the orange is caught as well. (readonly.py's #c98a00, #3a2d00 and #fff6df; ui/kit.py's --amber; ui/render.py's --warn and --yellow.)
+    # below assert, so a drift of an amber toward the orange is caught as well. (readonly.py's #c98a00, #3a2d00 and #fff6df; ui/kit.py's --amber; core/theme.css's --warn and --yellow.)
     AMBER_TOKENS = ("--warn", "--amber", "--yellow")
     # THE ORANGE BAND, picked after listing what exists (run with ORANGE_LIST=1): the old oranges sat at hue 21.4 to 28.4 (#a34a14, #b3541e, #f0a06a and their tints #fbe9df #fbf0e8 #3a2619 #2b2118); the amber of the
     # status colours at 41.2 to 49.2; the reds at 0; every gray of the page at saturation 0.18 or less. So the band is wider than "orange" on purpose, to catch a faint tint as well as a strong colour:
@@ -637,8 +646,8 @@ def part_orange():
     check("the old oranges are gone from the source: #a34a14, #b3541e, and the old tints #fbe9df, #fbf0e8, #2b2118 appear in no file outside tests/",
           not [(rel, o) for rel, text in sources() for o in ("#a34a14", "#b3541e", "#fbe9df", "#fbf0e8", "#2b2118") if o in text.lower()], None)
     # #3a2619 was one of the old tints and is now the small labels' fill (the shipped dark look): it stays out of everything but the places that name that fill
-    check("the small-label fill #3a2619 appears only in the stylesheet's dark label tokens (stackshot/web/ui/render.py), the color tool's shipped values (stackshot/web/ui/colortool.py) and docs/color-tool.md, nowhere else outside tests/",
-          sorted({rel for rel, text in sources() if LABEL_FILL in text.lower()}) == ["docs/color-tool.md", "stackshot/web/ui/colortool.py", "stackshot/web/ui/render.py"], sorted({rel for rel, text in sources() if LABEL_FILL in text.lower()}))
+    check("the small-label fill #3a2619 appears only in the stylesheet's dark label tokens (stackshot/core/theme.css), the color tool's shipped values (stackshot/web/ui/colortool.py) and docs/color-tool.md, nowhere else outside tests/",
+          sorted({rel for rel, text in sources() if LABEL_FILL in text.lower()}) == ["docs/color-tool.md", "stackshot/core/theme.css", "stackshot/web/ui/colortool.py"], sorted({rel for rel, text in sources() if LABEL_FILL in text.lower()}))
 
     # the scan itself, on planted text: each way a rogue orange could hide is caught, and what is not a colour is left alone (the text is in memory; no file is written)
     def rogues(text, icon=False):

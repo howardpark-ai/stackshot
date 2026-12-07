@@ -69,7 +69,7 @@ def tree():
 
 # the fixture: alpha has a page, beta has none, gamma has a page and a former one; a sub-page row of alpha; the page projects/spare exists and nobody points at it
 page("projects/alpha", "home-alpha"); page("projects/spare", "home-beta"); page("projects/gamma", "home-gamma"); page("ops/beta-notes", "home-beta"); page("projects/alpha/sub", "sub")
-R1 = put({A: ent("home-alpha", "projects/alpha"), B: ent("home-beta"), C: ent("home-gamma", "projects/gamma", former_keys=["projects/gamma-old"])},
+R1 = put({A: ent("home-alpha", "projects/alpha"), B: ent("home-beta"), C: ent("home-gamma", "projects/gamma", former_keys=["projects/gamma-old"]), Q: ent("home-quill")},
          {A: "projects/alpha", C: "projects/gamma", S: "projects/alpha/sub", Q: "projects/reserved"}, commit="r1")
 IO = page_debt.PlainIO()
 UNDO_ROOT = HOME / ".local/share/stackshot-runs/project-restore"
@@ -193,6 +193,24 @@ check("cli: the top-level help lists the verb", "set-page" in out, out[:300])
 # ---- 8. nothing outside the scratch folder
 stray = [p for p in pathlib.Path("/home").glob("*/.local/share/stackshot-runs/project-restore/*") if p.stat().st_mtime > os.stat(tmp).st_ctime]
 check("no undo folder was made in any real home's stackshot-runs during this run", not stray and not UNDO_ROOT.exists(), stray)
+
+# ---- 9. an id row with no project entry (an orphan) does not hold the page; a row with an entry still does
+O, K = pid(0xc01), pid(0xc02)
+put({A: ent("home-alpha", "projects/alpha"), B: ent("home-beta"), K: ent("home-keep", "projects/keeper")},
+    {A: "projects/alpha", O: "projects/orphaned", K: "projects/keeper"})
+d9 = rec(); d9["marks"] = {O: {"keeper": "x"}}; d9["pending_agents"] = {O: {"home-echo-engineer": {"mandate_line": "m", "front": False, "role": "engineer"}}}; REC.write_text(json.dumps(d9, indent=1), encoding="utf-8")
+b9 = REC.read_bytes()
+res = pv.set_page("home-beta", "projects/orphaned", dry=True, run_dir=RUNS)
+check("orphan row, dry run: takes the page, names the dropped row in the answer, warning and lines, writes nothing",
+      res["dry"] and res["changed"] and res.get("dropped_id_row") == O and O in res.get("warning", "") and any(O in l for l in res["lines"]) and res["entry"]["page"] == "projects/orphaned" and REC.read_bytes() == b9, res)
+res = pv.set_page("home-beta", "projects/orphaned", run_dir=RUNS)
+r9 = rec()
+check("orphan row, apply: the row (and its marks and pending agents) is gone, the project has the page and its own row",
+      res["dropped_id_row"] == O and O not in r9["ids"] and O not in r9.get("marks", {}) and O not in r9.get("pending_agents", {}) and r9["ids"][B] == "projects/orphaned" and e_of(B)["page"] == "projects/orphaned", (res, r9))
+check("orphan row, apply: the other rows and entries are as they were", r9["ids"][A] == "projects/alpha" and r9["ids"][K] == "projects/keeper" and e_of(K)["page"] == "projects/keeper", r9)
+res = pv.set_page("home-beta", "projects/orphaned", run_dir=RUNS)
+check("orphan row, again: nothing more to change, no dropped row", not res["changed"] and "dropped_id_row" not in res, res)
+refused("a row whose id HAS an entry still holds the page (409)", 409, "home-beta", "projects/keeper", replace=True)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

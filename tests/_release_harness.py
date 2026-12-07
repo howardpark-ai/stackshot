@@ -22,7 +22,7 @@ def without_coverage(env): return {k: v for k, v in env.items() if not k.startsw
 # Nor the caller's own settings of what the scenarios decide for themselves (a scenario that wants one passes it through `extra`): SALA_CONFIG, XDG_STATE_HOME and every SALA_CODEX_* variable
 # (SALA_CODEX_REVIEW=off in the shell that runs the suite would switch the review off in every scenario; the rest are what the review's unit is handed, and a scenario asserts exactly which).
 def without_caller_sala(env): return {k: v for k, v in env.items() if k not in ("SALA_CONFIG", "XDG_STATE_HOME") and not k.startswith("SALA_CODEX_")}
-def _env0(): return without_caller_sala(without_coverage(os.environ))   # a function so a check can take it again with the variables set (a plain run has none at import)
+def _env0(): return {**without_caller_sala(without_coverage(os.environ)), "RELEASE_LIVE_CHECK": "off"}   # the live check of the public site (tests/release_livecheck_scenario.py) is off in every other scenario: its stubs know no site, and it would add a report   # a function so a check can take it again with the variables set (a plain run has none at import)
 ENV0 = _env0()
 NOTLIVE = "ba5e0000000000000000000000000000000000ba"   # RT_LIVE for an old-path release that fails on main: a checkout at a commit older than the merge (the git stub says "in it" for HEAD when RT_LIVE is unset)
 def check(name, cond, got=None):
@@ -35,8 +35,10 @@ def check(name, cond, got=None):
 # gives for the job list when it is not a list), "new": true (created when the PR was reopened, "after" seconds later; "age" is not read)}. Once the PR was reopened (orphan_replaced holds the
 # second it was), RT_ORPHAN_AFTER is the list when it is set; when it is not, GitHub does what it does: the same runs (a replaced run stays listed, queued, as GitHub keeps it) and one new run of each workflow
 # (and branch) among them, created at that second, in progress with a job. orphan_list(done=True): those new runs completed (the poller's view once they finished). Every run's creation second is in "_t".
+GROUP_HEAD = "7e1a0c9d4b2f6a83c5d7e9f102b4a6c8e0f2a4b6"   # the head commit of the merge group's entry (the entry's headCommit, and the commit whose check runs the stubs list)
 ORPHAN_PY = r'''
 HEAD0 = "abc1234def5678abc1234def5678abc1234def56"
+GROUP_HEAD = "@GROUP_HEAD@"   # the head commit of the merge group's entry
 def tclock():   # the clock the release reads (the date stub's): the start plus every sleep and every look's cost
     import time
     base = int(open(f"{d}/clock-base").read()) if os.path.exists(f"{d}/clock-base") else int(time.time()); add = 0.0
@@ -62,7 +64,7 @@ def orphan_list(done=False):
         if done and r.get("new") and r.get("status", "queued") != "queued": r["status"] = "completed"
         out.append(r)
     return out
-'''
+'''.replace("@GROUP_HEAD@", GROUP_HEAD)
 
 GH_SH = r'''#!/bin/bash
 [ -z "${RT_ENVDUMP:-}" ] || env > "$RT_ENVDUMP"   # a check reads the environment this stub was started in
@@ -289,7 +291,7 @@ if a[:1] == ["api"] and a[1:2] == ["graphql"]:   # GitHub's merge queue. Which q
     oid = env("RT_MERGE_OID") or "0106c0de0106c0de0106c0de0106c0de0106c0de"
     # an entry's enqueuedAt: the second of the last enqueue call the queue accepted; before any, RT_GQ_SINCE seconds before the scenario's start (an entry an earlier release made); none when neither
     since = int(open(f"{d}/enqueued_at").read()) if os.path.exists(f"{d}/enqueued_at") else orphan_base() - int(env("RT_GQ_SINCE")) if env("RT_GQ_SINCE") else None
-    ea = {} if since is None else {"enqueuedAt": iso(since)}
+    ea = {} if since is None else {"enqueuedAt": iso(since), "headCommit": {"oid": GROUP_HEAD}}   # the entry's head is the merge group's commit (GitHub gives it with the entry)
     pr_ = {"queued": {"state": "OPEN", "mergeCommit": None, "mergeQueueEntry": {"state": "QUEUED", "position": 1, **ea}},
            "awaiting": {"state": "OPEN", "mergeCommit": None, "mergeQueueEntry": {"state": "AWAITING_CHECKS", "position": 1, **ea}},
            "unmergeable": {"state": "OPEN", "mergeCommit": None, "mergeQueueEntry": {"state": "UNMERGEABLE", "position": 1, **ea}},
@@ -298,6 +300,16 @@ if a[:1] == ["api"] and a[1:2] == ["graphql"]:   # GitHub's merge queue. Which q
            "mergednocommit": {"state": "MERGED", "mergeCommit": None, "mergeQueueEntry": None},
            "closed": {"state": "CLOSED", "mergeCommit": None, "mergeQueueEntry": None}}[gv]
     print(json.dumps({"data": {"repository": {"pullRequest": pr_}}})); sys.exit(0)
+# The jobs waiting for a runner (release.sh runner_wait_look): `gh api repos/<repo>/commits/<group head>/check-runs?status=queued`. RT_QJOBS = a JSON list of {"name", "age" (seconds queued when the scenario starts; it grows
+# with the fake clock)}; RT_QJOBS_ERR=read | once (the first call only): the call errors, garbage: it answers what is not JSON; every call is a line "queued-check-runs <path>" in orphan_calls. The answer is GitHub's: only the check runs of the group's head, as its `status=queued` filter says.
+if a[:1] == ["api"] and "/check-runs" in a[1] and "status=queued" in a[1]:
+    open(f"{d}/orphan_calls", "a").write("queued-check-runs " + a[1] + "\n")
+    kq = len([l for l in open(f"{d}/orphan_calls").read().splitlines() if l.startswith("queued-check-runs")])   # this call's number
+    if env("RT_QJOBS_ERR") == "read" or env("RT_QJOBS_ERR") == "once" and kq == 1: print("gh: HTTP 502", file=sys.stderr); sys.exit(1)
+    if env("RT_QJOBS_ERR") == "garbage": print("not json"); sys.exit(0)
+    if "/commits/" + GROUP_HEAD + "/" not in a[1]: print(json.dumps({"total_count": 0, "check_runs": []})); sys.exit(0)
+    jobs = json.loads(env("RT_QJOBS") or "[]")
+    print(json.dumps({"total_count": len(jobs), "check_runs": [{"name": j.get("name", "suites"), "status": "queued", "started_at": iso(orphan_base() - int(j.get("age", 0)))} for j in jobs]})); sys.exit(0)
 if a[:1] == ["api"] and "/commits/" in a[1] and "/check-runs" in a[1]:   # the check runs of one commit (the tests job on the updated head); RT_CHECKRUNS: one answer per read, the last repeated: pass | none (not run on this commit)
     kn = int(open(f"{d}/crreads").read()) + 1 if os.path.exists(f"{d}/crreads") else 1
     open(f"{d}/crreads", "w").write(str(kn)); kseq = env("RT_CHECKRUNS", "pass").split(","); kv = kseq[min(kn, len(kseq)) - 1]
@@ -374,7 +386,8 @@ if [ -n "${RT_BG:-}" ]; then case "$1" in fetch|merge-base) setsid sh -c 'exec /
 case "$*" in
   "remote get-url origin") echo "git@github.com:example-owner/stackshot.git" ;;
   "rev-parse --short HEAD") echo "0106c0d" ;;
-  "rev-parse HEAD")   # the deployed checkout's HEAD, one per call, the last repeated: RT_HEADS (comma-separated)
+  "rev-parse HEAD")   # the deployed checkout's HEAD, one per call, the last repeated: RT_HEADS (comma-separated); once a deploy.sh that fails after moving the checkout (RT_MOVE_ON_FAIL) has run, RT_MOVED_HEAD until a rollback ran
+    if [ -f "$RT_DIR/moved" ]; then echo "$RT_MOVED_HEAD"; exit 0; fi
     n=$(( $(cat "$RT_DIR/heads" 2>/dev/null || echo 0) + 1 )); echo $n > "$RT_DIR/heads"
     echo "${RT_HEADS:-}" | tr , '\n' | sed -n "$n{p;q};\${p}" | tail -1 ;;
   "log --first-parent --reverse --format=%H %s "*)   # a rollback asks twice, in this order: the merges the failing run covers (RT_COVERED), then everything between the last good commit and the live HEAD (RT_REMOVED); ;-separated
@@ -416,6 +429,8 @@ case "$*" in
   *) exit 0 ;;
 esac
 '''
+UV = ('#!/bin/sh\necho "$*" >> "$RT_DIR/uv.log"\n[ -z "${RT_UV_FAIL:-}" ] || { echo "error: uv failed" >&2; exit 1; }\n'   # uv run --project X --locked --extra server python ARGS: logged, then ARGS run by the system python3 (a scenario has no server extra to sync)
+      '[ "$1" = run ] || exit 2\nshift; while [ "$1" != python ]; do shift; done; shift\nexec python3 "$@"\n')
 SLEEP = '#!/bin/sh\necho "$*" >> "$RT_DIR/sleep.log"\n'
 # the clock the release reads (date +%s): a fixed start plus every sleep it asked for plus what each look at main's runs cost (RT_POLL_COST), so the waits are read off a clock the test controls
 DATE = ('#!/bin/sh\nif [ "$1" = "+%s" ]; then\n  [ -f "$RT_DIR/clock-base" ] || /usr/bin/date +%s > "$RT_DIR/clock-base"\n'
@@ -550,7 +565,8 @@ DEPLOY = ('#!/bin/sh\ntouch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR
           'if [ -L /proc/$$/fd/9 ]; then echo open > "$RT_DIR/fd9"; else echo closed > "$RT_DIR/fd9"; fi\n'
           '[ -z "${RT_TRACE:-}" ] || { echo "start $RT_DIR" >> "$RT_TRACE"; python3 -c "import time; time.sleep(1)"; echo "end $RT_DIR" >> "$RT_TRACE"; }\n'
           'echo "deploy: fast-forward"\necho "  restarted stackshot.service"\n'
-          '[ -z "${RT_DEPLOY_FAIL:-}" ] || { echo "healthz did not answer"; exit 1; }\n'
+          '[ -z "${DEPLOY_ROLLBACK:-}" ] || rm -f "$RT_DIR/moved"\n'   # a rollback puts the checkout back
+          '[ -z "${RT_DEPLOY_FAIL:-}" ] || [ -n "${DEPLOY_ROLLBACK:-}" ] || { [ -z "${RT_MOVE_ON_FAIL:-}" ] || touch "$RT_DIR/moved"; echo "healthz did not answer"; exit 1; }\n'   # RT_MOVE_ON_FAIL: deploy.sh fast-forwarded first and failed later, so the checkout is at RT_MOVED_HEAD
           '[ -z "${RT_ROLLBACK_FAIL:-}" ] || [ -z "${DEPLOY_ROLLBACK:-}" ] || { echo "rollback: healthz did not answer"; exit 1; }\n')
 
 # `ssh -o BatchMode=yes -o ConnectTimeout=15 <host> '<command>'` (release.sh deploy_run, [release] deploy_ssh): one line per call in ssh.log; RT_SSH_FAIL = the connection fails (255). Otherwise the command runs here, as the host would run it, but in the
@@ -694,14 +710,14 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     for pkg in ("stackshot", "stackshot/core", "stackshot/fleet"):   # release.sh runs the checkout's modules by their package paths: stand-ins for two of them
         (box / pkg).mkdir(parents=True, exist_ok=True); (box / pkg / "__init__.py").write_text("")
     for p, body, x in (*(() if real else ((box / "stackshot/core/config.py", CONFIG, False),)), (box / "stackshot/fleet/client.py", CLIENT, False), (box / "deploy.sh", DEPLOY, True),
-                       (d / "bin/gh", GH_SH, True), (d / "bin/gh.py", GH, False), (d / "bin/git", GIT, True), (d / "bin/sleep", SLEEP, True), (d / "bin/sala", SALA, True), (d / "bin/notify", NOTIFY, True), (d / "bin/date", DATE, True), *(() if nosal else ((d / "bin/salamander", SALAMANDER_SH, True), (d / "bin/salamander.py", SALAMANDER, False)))):
+                       (d / "bin/gh", GH_SH, True), (d / "bin/gh.py", GH, False), (d / "bin/git", GIT, True), (d / "bin/sleep", SLEEP, True), (d / "bin/uv", UV, True), (d / "bin/sala", SALA, True), (d / "bin/notify", NOTIFY, True), (d / "bin/date", DATE, True), *(() if nosal else ((d / "bin/salamander", SALAMANDER_SH, True), (d / "bin/salamander.py", SALAMANDER, False)))):
         p.write_text(body); x and p.chmod(0o755)
     if real:
         for rel in REAL_CONFIG_FILES: shutil.copy(os.path.join(STACK, rel), box / rel)
         if no_agentbox: (box / "stackshot/core/agentbox.py").unlink()
         (d / "stackshot.toml").write_text(f'[paths]\nstate = "{d}"\n[release]\ndeploy_ssh = "{env.get("deploy_ssh", "")}"\n[hosts]\nlookup = "{d}/bin/where-is {{role}}"\n')
         (d / "bin/where-is").write_text(f'#!/bin/sh\ncase "$1" in box) echo {socket.gethostname()} ;; far) echo deploy-host ;; *) exit 1 ;; esac\n'); (d / "bin/where-is").chmod(0o755)
-    e = {**ENV0, **({"STACKSHOT_CONFIG": str(d / "stackshot.toml")} if real else {}), "PATH": f"{d}/bin:" + (CLEAN_PATH if nosal else os.environ.get("PATH", "")), "RT_DIR": str(d), "XDG_CONFIG_HOME": str(d / "xdg"), "RELEASE_POLL_MAIN": "20", "RELEASE_POLL_PR": "20", "RELEASE_GH_TTL": "0", "RELEASE_TRACE": str(d / "trace.log"), **{f"RT_{k.upper()}": v for k, v in env.items()}, **(extra or {})}   # the suite's waits are the 20 s ones it was written for, and no read is reused unless a scenario asks
+    e = {**ENV0, **({"STACKSHOT_CONFIG": str(d / "stackshot.toml")} if real else {}), "PATH": f"{d}/bin:" + (CLEAN_PATH if nosal else os.environ.get("PATH", "")), "RT_DIR": str(d), "XDG_CONFIG_HOME": str(d / "xdg"), "RELEASE_POLL_MAIN": "20", "RELEASE_POLL_PR": "20", "RELEASE_GH_TTL": "0", "RELEASE_TRACE": str(d / "trace.log"), "RELEASE_SWEEP_QUEUE": "", **{f"RT_{k.upper()}": v for k, v in env.items()}, **(extra or {})}   # the suite's waits are the 20 s ones it was written for, and no read is reused unless a scenario asks
     held = None; timer = None; rheld = None
     if remote_hold:
         (d / "remote/releases").mkdir(parents=True, exist_ok=True); rheld = open(d / "remote/releases/deploy.lock", "w"); fcntl.flock(rheld, fcntl.LOCK_EX)
@@ -777,7 +793,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     rd = lambda f: (d / f).read_text() if (d / f).exists() else ""
     POLLS.append((name, len(rd("sleep.log").split())))
     return {"rc": r.returncode, "out": r.stdout + r.stderr, "gh": rd("gh.log"), "sal": rd("salamander.log").splitlines(), "sleeps": rd("sleep.log").split(),
-            "released": rd("released.log").splitlines(), "msg": rd("messages.log"), "deployed": (d / "deployed").exists(), "log": rd(f"releases/pr-{pr}.log"), "dir": d,
+            "released": rd("released.log").splitlines(), "uv": rd("uv.log").splitlines(), "msg": rd("messages.log"), "deployed": (d / "deployed").exists(), "log": rd(f"releases/pr-{pr}.log"), "dir": d,
             "lock_during": rd("lock_during").strip(), "fd9": rd("fd9").strip(), "merge_fd9": rd("merge_fd9").strip(),
             "client_fd9": rd("client_fd9").split(), 
 "deploy_to": rd("deploy_to").strip(), "gq_reads": int(rd("gqreads").strip() or 0), "gq_reason_reads": len(rd("gq_reason_reads")), "gq_args": rd("gq_args").splitlines(), "enqueue_args": rd("enqueue_args").splitlines(), "wrong_calls": rd("wrong_calls").splitlines(), "mq_reads": len(rd("mq_reads")),
@@ -789,7 +805,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
             "bgpids": [int(x) for x in rd("bgpids").split()], "notice": [a for a in rd("notice.log").split("\0")][:-1], "notice_pid": rd("notice.pid").strip(), "sala": rd("sala.log"), "lock_at_live": rd("lock_at_live").split(),"git": rd("git.log"),
             "lockfile": pathlib.Path(e.get("DEPLOY_LOCK_FILE", d / "releases/deploy.lock")),
             "side_rc": side_res["r"].returncode if side_res.get("r") else None, "side_log": rd(f"releases/pr-{side}.log") if side else "", "paused_at_rollback": rd("paused_at_rollback").strip(),
-            "secs": took if not kill_at else 0.0, "codex": rd("codex.log").splitlines(), "sysrun": rd("sysrun.log").splitlines(), "codex_env": rd("codex.env").splitlines(), "codex_fds": rd("codex.fds").split(), "codex_in": rd("codex.in").strip(), "codex_sid": rd("codex.sid").split(), "codex_hung": (d / "codex.hung").exists(), "codex_done": (d / "codex.done").exists(), "codex_out": rd(f"releases/codex-review-{pr}.log"), "mq": rd("mq.log").splitlines(), "started": rd("started").split(), "queue": rd("releases/queue").split(), "started_marks": rd("releases/queue.started").split(), "paused": rd("releases/queue.paused"), "qlog": rd("releases/queue.log"),
+            "secs": took if not kill_at else 0.0, "codex": rd("codex.log").splitlines(), "sysrun": rd("sysrun.log").splitlines(), "codex_env": rd("codex.env").splitlines(), "codex_fds": rd("codex.fds").split(), "codex_in": rd("codex.in").strip(), "codex_sid": rd("codex.sid").split(), "codex_hung": (d / "codex.hung").exists(), "codex_done": (d / "codex.done").exists(), "codex_out": rd(f"releases/codex-review-{pr}.log"), "mq": rd("mq.log").splitlines(), "started": rd("started").split(), "queue": rd("releases/queue").split(), "started_marks": rd("releases/queue.started").split(), "paused": rd("releases/queue.paused"), "dpaused": rd("releases/deploy.paused"), "qlog": rd("releases/queue.log"),
             "warm_sysrun": rd("sysrun-warm.log").splitlines(), "warm": rd("warm.log").splitlines(), "warm_fds": rd("warm.fds").split(), "warm_tree": rd("warm.tree").split(),
             "warm_log": "".join(l.read_text() for l in sorted((d / "releases").glob("suitemap-warm-*.log"))) if (d / "releases").is_dir() else "",
             "warm_unit_logs": [l.name for l in sorted((d / "releases").glob("suitemap-warm-*.log"))] if (d / "releases").is_dir() else [],

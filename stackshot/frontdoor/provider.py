@@ -37,7 +37,7 @@ from stackshot.core import access_log as _access, board_addresses as _addresses,
 from stackshot.core import frontdoor_identity as _ident
 from stackshot.core.frontdoor_config import Settings
 from stackshot.core.frontdoor_identity import NOT_MEMBER_CODE
-from stackshot.frontdoor import config as _config, page_notice as _notice
+from stackshot.frontdoor import config as _config, infer as _infer, page_notice as _notice
 from stackshot.frontdoor.backend import Backends, NotMember, log
 from stackshot.frontdoor.skills_area import SkillsArea
 
@@ -45,14 +45,14 @@ LIST_CACHE_SECONDS = 60.0        # how long a caller's tool objects are reused b
 MISS_RECHECK_SECONDS = 5.0       # a call to a tool the caller's last listing did not have lists again only when that listing is older than this
 LIST_CACHE_MAX = 256             # callers kept; the oldest are dropped past it
 BOARD_PARAM = {"type": "string", "title": "Board",
-               "description": "The board this call is for, by its name (the name in its web address, or one of its aliases). Optional when you are on only one board; required when you are on several (the refusal names them)."}
+               "description": "The board this call is for, by its name (the name in its web address, or one of its aliases). Optional when you are on only one board. When you are on several it is still optional if the call names its board itself: an item id written <board>#N, a bare id in one board's form, or a `to` that only one of your boards has; otherwise required (the refusal names the boards and the fix). A board that does not answer, or an item id and a `to` of different boards, make it required too."}
 BRAIN_PARAM = {"type": "string", "title": "Board",
                "description": "The board whose brain this call is for, by its name (the name in its web address). Optional when you are on only one brain; required when you are on several (the refusal names them)."}
 
 
 # The text a client shows for each refusal. A refusal is a ToolError: the connection stays usable and the other boards are unaffected.
 def board_required(mine: list[str]) -> str:
-    return f"board required: you are on {len(mine)} boards ({', '.join(mine)}); pass board='<name>' on this call."
+    return f"board required: you are on {len(mine)} boards ({', '.join(mine)}); pass board={_infer.quoted(mine)} on this call."
 
 
 def not_your_board(board: str, mine: list[str]) -> str:
@@ -111,6 +111,7 @@ class Door:
         self.backend: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_backend")
         self.caller_var: contextvars.ContextVar[str] = contextvars.ContextVar("frontdoor_caller")
         self.instructions: Any = None      # set by app.build: the Instructions of this door
+        self.probe: Any = None      # (board id, caller, item, recipient) -> a board's answer to `GET /frontdoor/owns`, or None; None here is the real question over HTTP (infer.py); a test puts its own
         self.board_tools: set[str] = set()      # the names of the board tools the last successful board listing had
         self.notices: set[asyncio.Task] = set()      # the page-written calls to a board still running (page_notice.py); held so a task is not collected before it ends
 
@@ -230,6 +231,15 @@ class Door:
             raise ToolError(not_your_board(str(board)[:60], [self.name_of(n) for n in mine]))
         return name
 
+    async def route(self, user: str | None, args: dict[str, Any]) -> str:
+        """The board a call of a board tool goes to; takes `board` out of `args`. An explicit `board` wins; a caller on one board needs none; a caller on several gets it from the call's own words (infer.py:
+        a qualified item id, a bare id in one board's form, a recipient one board has), and is refused, the choices named, only when those leave it open."""
+        board = args.pop("board", None)
+        mine = self.boards_of(user)
+        if board in (None, "") and len(mine) > 1:
+            return await _infer.infer(self, user, mine, args)
+        return self.resolve(user, board)
+
     def refused_call(self, user: str | None, tool: str, asked: Any, brain: bool) -> None:
         """One access-log line (rate-limited: `access_log.refusal`) for a call that named no board of the caller's: the member (or the address that signed in), the tool and the reason, never
         the board text the caller typed."""
@@ -266,7 +276,7 @@ class DoorTool(ProxyTool):
         asked = args.get("board")
         try:
             if self._brain is None:
-                name = door.resolve(user, args.pop("board", None))
+                name = await door.route(user, args)
             elif self._routed:
                 name = door.brain_for(user, args.pop("board", None), self.name)
             else:

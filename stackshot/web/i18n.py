@@ -168,6 +168,14 @@ def available() -> list[str]:
     return [DEFAULT] + [c for c in LANGS if c != DEFAULT and load(c) is not None]
 
 
+def board_default() -> str:
+    """The language a person with no saved choice reads: the board's own configured locale, i.e. `ko` when `[ui] locale_dir` holds a ko.json that loaded, else English."""
+    for c in LANGS:
+        if c != DEFAULT and load(c) is not None:
+            return c
+    return DEFAULT
+
+
 def signature() -> tuple:
     """What the pages' words depend on: each available language with the stamp of its file. A kept draw of a page is made again when this changes (a catalog added, removed or edited), without waiting for its
     time to run out."""
@@ -283,7 +291,7 @@ def fmt_date(ts: Any, lang: str | None = None, clock: bool = True, tz: datetime.
 
 
 def fmt_span(seconds: float, lang: str | None = None) -> str:
-    """How long since, to the minute and with no "ago": "<1m", "46m", "1h 44m" (to a day), "2d 3h". The age of an On agent row's last activity; the page script (render.py _LACT_JS) draws the same forms from the same age.span_* keys."""
+    """How long since, to the minute and with no "ago": "<1m", "46m", "1h 44m" (to a day), "2d 3h". The age of an On agent row's last activity; the page script (ui/render_js.py _LACT_JS) draws the same forms from the same age.span_* keys."""
     m = max(int(seconds), 0) // 60
     if m < 1:
         return t("age.span_now", lang)
@@ -292,6 +300,19 @@ def fmt_span(seconds: float, lang: str | None = None) -> str:
     if m < 1440:
         return t("age.span_hour", lang, h=m // 60, m=m % 60)
     return t("age.span_day", lang, d=m // 1440, h=m % 1440 // 60)
+
+
+def fmt_dur(seconds: float, lang: str | None = None) -> str:
+    """A span of time the page's one way, without "ago": "<1m", "11m", "3h" (to 48 h), "5d". The duration inside an age label (fmt_label); the page script's fl() says the same, from the same age.* keys."""
+    m = max(int(seconds), 0) // 60
+    if m < 1:
+        return t("age.span_now", lang)
+    return t("age.dur_min", lang, n=m) if m < 60 else t("age.dur_hour", lang, n=m // 60) if m < 48 * 60 else t("age.dur_day", lang, n=m // 1440)
+
+
+def fmt_label(key: str, seconds: float, lang: str | None = None) -> str:
+    """An age that says what it counts: the template `key` (age.label.*) with the span `seconds` as fmt_dur writes it, e.g. "in the release queue for 11m"."""
+    return t(key, lang, age=fmt_dur(seconds, lang))
 
 
 def fmt_age(seconds: float, lang: str | None = None, quiet: bool = False) -> str:

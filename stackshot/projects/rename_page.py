@@ -6,9 +6,10 @@ this is its page half. The board items' `project` keys and the anchors' keys are
 
     rename_page.py plan  OLD=NEW [OLD=NEW …]      print what would be written, write nothing
     rename_page.py copy  OLD=NEW [OLD=NEW …]      put each page (and every page under it) at its new slug and read it back
-    rename_page.py stub  OLD=NEW [OLD=NEW …]      turn each old slug into a redirect stub — refused for a page that changed
-                                                  since `copy` read it (run `copy` again)
-                                                  and moves each page's project id (projects.py) to its new key
+    rename_page.py stub  OLD=NEW [OLD=NEW …]      turn each old slug into a redirect stub (its timeline rows go with
+                                                  the move: put with --drop-timeline). A page that changed since `copy` read it
+                                                  is copied again from the stub's own read first, then stubbed from that revision.
+                                                  Also moves each page's project id (projects.py) to its new key
 Options: --why "<one line for the stub's dated bullet>" · --parent SLUG (set `parent:` on the moved top page; a page nested only by `parent:`
          still needs an agents map or --no-agents-ok, the registry knows no sub-page by it) ·
          --no-agents-ok (a deliberate move to a project page with no agents map).
@@ -59,7 +60,7 @@ def _slug_of(args):
     return ""
 
 def gb(args, stdin=None, slug=None):
-    """One gbrain CLI call, with GBRAIN_HOME of the brain that holds the slug ([[brains]]; the default brain keeps the environment as it is,
+    """One gbrain CLI call, with the home directory of the brain that holds the slug ([[brains]]; the default brain keeps the environment as it is,
     unless [gbrain] home is set, which it must be once a second brain is configured: with none the call is refused). A second brain is always
     written through gbrain, whatever [pages] flavor says for the default one."""
     slug = _slug_of(args) if slug is None else slug
@@ -318,9 +319,18 @@ def main():
         else:
             try: st = json.load(open(sf))
             except Exception: print(f"FAIL {old}: no copy on record — run copy first"); bad += 1; continue
-            if st.get("rev") != rev: print(f"FAIL {old}: changed since the copy (revision {rev[:8]} ≠ {str(st.get('rev'))[:8]}) — run copy again"); bad += 1; continue
-            if get(new)[0] is None: print(f"FAIL {old}: {new} is not there"); bad += 1; continue
-            rc, res = gb(["put", old, "--expected-revision", rev], stdin=stub(content, old, new, why))
+            nc, nrev = get(new)
+            if nc is None: print(f"FAIL {old}: {new} is not there"); bad += 1; continue
+            if st.get("rev") != rev:      # the page changed after the copy: bring the copy up to this very read, so the stub never leaves a copy that is behind
+                out = transform(content, old, new, pairs, parent if top else None)
+                if body_of(nc) != body_of(out):
+                    rc, res = gb(["put", new, "--expected-revision", nrev], stdin=out)
+                    if rc != 0 or '"error"' in res: print(f"FAIL re-sync {new}: {res.strip()[:300]}"); bad += 1; continue
+                    back, _ = get(new)
+                    if back is None or body_of(back) != body_of(out): print(f"FAIL {new}: read-back differs from what was written"); bad += 1; continue
+                    print(f"  re-synced {new}: {old} changed since the copy (revision {rev[:8]} ≠ {str(st.get('rev'))[:8]})")
+            # --drop-timeline: the timeline rows were copied to the new slug and read back; the stub has none on purpose (gbrain refuses a text with no Timeline section otherwise)
+            rc, res = gb(["put", old, "--expected-revision", rev, "--drop-timeline"], stdin=stub(content, old, new, why))
             if rc != 0 or '"error"' in res: print(f"FAIL stub {old}: {res.strip()[:300]}"); bad += 1; continue
             print(f"stub {old} → {new}")
             try:        # the project's permanent id follows the page (projects.py): the old page leaves the registry, the new key must not get a fresh id

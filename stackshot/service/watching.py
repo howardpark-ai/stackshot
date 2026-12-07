@@ -155,7 +155,7 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         mod = _hooks().model_of({**it, "gid": gid})
         if mod.state != _model.WAITING or mod.wait is None:
             raise _WatchStuck(f"{gid} reads as {mod.state}, not as a wait")
-        post = mod.wait.mover or _telling.auto_mover(_telling.fallback_mover(str(meta.get("project") or "")), str(meta.get("project") or ""))      # a fallback is never a front agent when the project has a builder
+        post = mod.wait.mover or _telling.auto_mover(_telling.fallback_mover(str(meta.get("project") or "")), str(meta.get("project") or ""), admit=True, stamp=True)      # a fallback is never a front agent when the project has a builder
         until = _watch.backstop_epoch(meta)
         date = (dt.datetime.fromtimestamp(until, _hooks().zone()).strftime("%Y-%m-%d") if until else "")
         url = str(meta.get("wait_anchor") or "")

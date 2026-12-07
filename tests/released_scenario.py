@@ -245,6 +245,18 @@ try: released_svc.released(PR, sha=M[41]); check("refused: no last-good recorded
 except ToolError as e: check("refused: no last-good recorded", "no last-good commit is recorded" in str(e), str(e))
 try: released_svc.sweep_released(); check("the sweep refused: no last-good recorded", False)
 except ToolError as e: check("the sweep refused: no last-good recorded", "no last-good commit is recorded" in str(e), str(e))
+# a second board's server (the dev board) has no record of its own: [released] last_good names the one the release keeps for main
+OTHER = T / "main-state/releases/last-good"; OTHER.parent.mkdir(parents=True)
+_cfg.CFG.setdefault("released", {})["last_good"] = str(OTHER)
+check("[released] last_good: the file read is the one named, not this board's own", rlive_svc.last_good_path() == OTHER and rlive_svc.last_good() == "", (rlive_svc.last_good_path(), rlive_svc.last_good()))
+try: released_svc.released(PR, sha=M[41]); check("refused: the named record is absent, and the message names it", False)
+except ToolError as e: check("refused: the named record is absent, and the message names it", f"({OTHER})" in str(e), str(e))
+OTHER.write_text(M[43] + "\n")
+check("[released] last_good: a record there is read although this board's own is absent", rlive_svc.last_good() == M[43], rlive_svc.last_good())
+d = released_svc.released(PR, sha=M[41], dry=True)
+check("[released] last_good: the release settles against it (dry run lists the item)", any(x.get("ref") == "PR #41" and x.get("action") == "closed" for x in d["items"]), d)
+del _cfg.CFG["released"]["last_good"]
+check("[released] last_good unset: this board's own record again", rlive_svc.last_good_path() == LAST_GOOD, rlive_svc.last_good_path())
 good(M[43])
 check("…nothing written", not same(s0))
 
@@ -573,8 +585,16 @@ try:
         check("time limit: ...and a report of it is 'cannot be read' as soon", e == UNREADABLE and took < _fake_ssh.STUCK_SECONDS - 2 and not fsame(f0), (e, took))
         rlive_svc.REMOTE_SECONDS = real_limits[1]; rlive_svc.READ_SECONDS = 4; ssh.mode("slow 1.5"); ssh.clear(); got = dry(7, SIBM[7])
         check("slow machine: a report is accepted when every session there is slow, since it makes one", got == SIBM[7] and len(ssh.calls()) == 1, (got, ssh.calls()))
-        lg("reset", "-q", "--hard", SIBM[7]); rlive_svc.READ_SECONDS = 1.7; ssh.mode("slow 1"); ssh.clear(); e, took = timed(lambda: dry(7, SIBM[8]))
-        check("time limit: the sessions of one report share the limit, so answers that are each in time but slow end it", "cannot be read" in e and took < 6 and len(ssh.calls()) == 2 and not fsame(f0), (e, took, ssh.calls()))
+        # Limit 30 s, shared by the sessions of one report: the module counts what each session took on its own clock (time.monotonic in _within). This check gives it a clock that moves 27 s per ssh
+        # session, so the first session is "slow" by 27 s of the 30 and the second has 3 s. Each answer takes 4 real seconds: the first has 30 real seconds to end (a loaded runner cannot outlast
+        # that), the second 3 and is ended there, so one report took two sessions and none more. No real second is measured against a limit tighter than the box's start-up of one session.
+        class SessionClock:
+            monotonic = staticmethod(lambda: 27.0 * len(ssh.calls()))
+        real_time = rlive_svc.time
+        lg("reset", "-q", "--hard", SIBM[7]); rlive_svc.READ_SECONDS = 30; rlive_svc.time = SessionClock; ssh.mode("slow 4"); ssh.clear()
+        try: e = dry(7, SIBM[8])
+        finally: rlive_svc.time = real_time
+        check("time limit: the sessions of one report share the limit, so answers that are each in time but slow end it", "cannot be read" in e and len(ssh.calls()) == 2 and not fsame(f0), (e, ssh.calls()))
         lg("reset", "-q", "--hard", SIBM[8]); ssh.mode("")
         check("time limit: ...and the next read has its own", rlive_svc.foreign_prs(SIB)[0] == SIBM[8])
         rlive_svc.READ_SECONDS = real_limits[0]

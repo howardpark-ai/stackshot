@@ -82,7 +82,7 @@ FIX = {
     "event-missing": "add an event type for it to event_waits.py, or tell the mover to wait on a time or a relay",
     "ask-options": f"rewrite the ask with options ({_render.OPTIONS_MIN} to {_render.OPTIONS_MAX} answers {_cfg.owner()} could pick, one recommended and named in the Recommend part), or reword the Decide part as a yes/no whose Recommend answers yes or no",
     "title-cut": "reword the subject as the whole short title (never a clipped one, no \"...\" or ellipsis at its end); the rest of the thought goes in the description bullets",
-    "ask-edited": "the draft or the options changed after the ask was written, so what he sees is not what was asked: write the ask again with its options in one call (ask=, options=), or take the item off his move (needs back to its mover, with the mover's name)",
+    "ask-edited": "the draft, the options or the links changed after the ask was written, so what he sees is not what was asked: write the ask again with its options in one call (ask=, options=), or take the item off his move (needs back to its mover, with the mover's name)",
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
 }
 
@@ -439,7 +439,7 @@ def check_ask_edited(meta: dict[str, Any]) -> str:
         return ""
     at, changed = got
     zone = lambda t: dt.datetime.fromtimestamp(t, _cfg.tz()).strftime("%Y-%m-%d %H:%M")      # noqa: E731
-    return f"the ask was written {zone(at)} and its draft or options were changed {zone(changed)}, after it, with the item still on {_cfg.owner()}'s move"
+    return f"the ask was written {zone(at)} and its draft, options or links were changed {zone(changed)}, after it, with the item still on {_cfg.owner()}'s move"
 
 
 def check_ask_options(meta: dict[str, Any]) -> str:
@@ -518,6 +518,44 @@ def date_only_wait(it: dict[str, Any], meta: dict[str, Any], mover: str, after_o
     return f"read as doing, but its wake {meta.get('wake')} is {_hours(wake - now)} away and every open next line waits for it ({_clip(found[0], 60)!r}): nothing is left to do before then"
 
 
+CLOCK_WAIT_FIX = ("park it, in the form the server takes: a time within the wait cap's days (7): until=<the time> with wait_reason (no wait_kind; a wait_kind=\"time\" park that near needs his recorded words); "
+                  "a later time: until=<the time> with wait_kind=\"time\" and wait_basis (what it is, with its date YYYY-MM-DD); an event the server watches: wait_kind=\"event\" with wait_event=\"pr_merged <owner/repo#n>\"; "
+                  "any other outside event: wait_kind=\"relay\" with wait_event=<who or what> and until=<the day it comes back>; or, if a step can run now, write it as the action")
+
+
+def clock_only_wait(it: dict[str, Any], meta: dict[str, Any], mover: str, after_open: Callable[[dict[str, Any]], Any], now: float) -> str:
+    """The why-not-now check for an item with NO wake: why it reads as doing although its open steps of the mover only wait for a stated time or an outside event in their opening words ("after 22:00, check and
+    close"), as a finding's detail, "" when it does not. The item is alive and not held, has no wake and no wait fields, its mover is a session, at least one open next line is the mover's and opens with a
+    stated time still ahead or an outside event (model_guards.reads_as_opening_wait), and every other open line is the mover's conditional follow-up ("if both posts are up, announce them":
+    model_guards.reads_as_follow_up), which can run only after the waiting step. Any step that is work, or another party's, leaves the item alone. It needs no model call, so it is not capped. (The finding is sent as
+    every filing finding is: once, then reminded, as audit_run's delivery rules say.)"""
+    if _no_session(mover) or it.get("status") != "open" or _wt.wake_value(meta) or meta.get("until") or any(meta.get(k) for k in ("wait_kind", "wait_basis", "wait_event", "wait_anchor", "wait_reason")):
+        return ""
+    try:
+        mod = _model.derive(it, now, after_open)
+        if mod.state != _model.ALIVE or mod.today != "doing" or _wt.is_held(it) or _model.view(it, mod, now, after_open, check=False).state != _model.ALIVE:
+            return ""
+        at = dt.datetime.fromtimestamp(now, _wt._cfg.tz())
+        found: list[str] = []
+        for chunk in _steps.split(str(meta.get("next") or "")):
+            if _steps.is_bare(chunk):
+                continue
+            who = _steps.opener(chunk)
+            if who and _norm(who) != _norm(mover):
+                return ""
+            first = _steps.strip_opener(next((ln for ln in chunk.splitlines() if ln.strip()), ""))
+            why = _mg.reads_as_opening_wait(first, at)
+            if why:
+                found.append(why)
+            elif not _mg.reads_as_follow_up(first):
+                return ""
+    except Exception:  # noqa: BLE001  (an item the model cannot read has no wait to judge)
+        return ""
+    if not found:
+        return ""
+    return f"read as doing with no wake, but its open next lines only wait ({_clip(found[0], 60)!r}) or follow that wait: nothing is left to do before then"
+
+
 def wait_end_gaps(gid: str, it: dict[str, Any], meta: dict[str, Any], mover: str, after_open: Callable[[dict[str, Any]], Any], by_shown: dict[str, str], items: dict[str, dict[str, Any]],
                   now: float, facts: Any) -> tuple[list[Any], set[str]]:
     """The wait-end rule (wait_end.py) for one open item: the lines of its next that wait in words for something nothing tells the item has happened, and a stored wait no watcher can end, one nothing wakes, or one
@@ -586,6 +624,17 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
     known = {k.lower() for k in env.role_map()} | {_norm(k) for k in env.role_map()}
     names = session_names()      # once for the pass; None (no registry) leaves the mover-no-session check quiet
     _br.install_fallback()
+    queue_memo: list[dict[str, str]] = []
+
+    def queue() -> dict[str, str]:
+        """{item: the item it is queued behind} (silence.queued), read once and only when a clock-wait finding needs it; {} when it cannot be read."""
+        if not queue_memo:
+            from stackshot.audit import silence as _silence  # noqa: PLC0415  (silence imports this module)
+            try:
+                queue_memo.append(_silence.queued(items, now, env))
+            except Exception:  # noqa: BLE001  (an extra reading: a failure leaves the item as it was)
+                queue_memo.append({})
+        return queue_memo[0]
     wait_mode = _cfg.audit_wait_end()
     by_shown = _gh.index_by_forms(items, _nr.shown)      # every form the board reads: the wait-end rule looks up the board#N its lines are read into
     wfacts: Any = _we.Facts(anchor_url=_anc.takes_link)      # the default when the facts cannot be read: the accept test needs no read, so a stored link is still proposed
@@ -654,6 +703,8 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
             add(gid, meta, mover, "reads-as-wait", f"next line {_clip(hits[0][0], 90)!r} reads as a wait ({hits[0][1]}) on an item that is alive")
         elif dated := date_only_wait(it, meta, mover, after_open, now):      # the daily run's why-not-now shape, in code: no model call, no cap
             add(gid, meta, mover, "why-not-now", dated, fix=DATE_ONLY_FIX)
+        elif (clocked := clock_only_wait(it, meta, mover, after_open, now)) and gid not in queue():      # the same, for an item with no wake: its steps open with a time or an event; an item queued behind another of its mover's has not started, so it hides no wait
+            add(gid, meta, mover, "why-not-now", clocked, fix=CLOCK_WAIT_FIX)
         elif broad:
             flags.append({"id": _nr.shown(gid), "project": str(meta.get("project") or ""), "mover": mover, "words": broad})
     return findings, flags

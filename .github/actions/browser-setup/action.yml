@@ -1,0 +1,41 @@
+# The one setup of every browser check (.github/workflows/browser.yml), after the checkout: the runner's temp folder as TMPDIR, uv with its cache, and Chromium at the locked playwright version.
+# Chromium is cached under ~/.cache/ms-playwright, keyed on the playwright version in uv.lock; a hit installs only the operating system packages it needs, a miss downloads the browser too.
+name: browser setup
+description: uv, the test environment's playwright and Chromium, cached
+runs:
+  using: composite
+  steps:
+    - name: scratch goes to the runner's temp folder
+      shell: bash
+      run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"   # as in tests.yml
+    - uses: astral-sh/setup-uv@v5
+      with:
+        python-version: "3.14"
+        enable-cache: true
+        cache-dependency-glob: uv.lock
+    - name: the playwright version the lock file pins
+      id: pw
+      shell: bash
+      run: |
+        python3 - >> "$GITHUB_OUTPUT" <<'PY'
+        import tomllib
+        pkgs = tomllib.load(open("uv.lock", "rb"))["package"]
+        print("version=" + next(p["version"] for p in pkgs if p["name"] == "playwright"))
+        PY
+    - name: Chromium, cached
+      id: browsers
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+    - name: the browser (Chromium, at the locked playwright version)
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.browsers.outputs.cache-hit }}
+      run: |
+        export UV_PROJECT_ENVIRONMENT="$HOME/.cache/stackshot/test-venv"   # the environment tests/run-suite uses
+        if [ "$CACHE_HIT" = "true" ]; then
+          uv run --locked --only-group tests playwright install-deps chromium
+        else
+          uv run --locked --only-group tests playwright install --with-deps chromium
+        fi

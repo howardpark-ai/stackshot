@@ -11,12 +11,13 @@ from stackshot.model import ask_leaves as _askl, model as _model, states as _sta
 from stackshot.model.ids import _norm_id
 from stackshot.service import ask_page_note as _ask_page_note, page_marks_note as _page_marks_note, canvas_words_note as _canvas_words_note, gates as _gates, telling as _telling, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.service.store import _load
+from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import until_write as _uw, wait_list_write as _wlw, waiting as _wt
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
 from stackshot.model.field_gates import _fleet_tool, _when_idle
 from stackshot.web.tools.notes import _off_map_note_item, _owner_param, _sender_required
-from stackshot.web.tools.text import _SEVERAL, _AFTER_PARAM, _ALIASES, _ASK_NONE, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _MOVER_PARAM, _OPTIONS_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _P_BARE, _P_EX2, _P_OLD, _P_PLACE_STEP, _REASON_PARAM, _SAID_PARAM, _SELF_WAIT_FORM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text
+from stackshot.web.tools.text import _SEVERAL, _AFTER_PARAM, _ALIASES, _ASK_NONE, _CHECK_PARAM, _CONTACT_PARAM, _DESCRIPTION_PARAM, _SUBJECT_PARAM, _LINKS_PARAM, _DRAFT_PARAM, _DRAFT_HEAD_PARAM, _MOVER_PARAM, _OPTIONS_PARAM, _OUTCOME_PARAM, _OUTCOME_TEXT_PARAM, _P_BARE, _P_EX2, _P_OLD, _P_PLACE_STEP, _REASON_PARAM, _SAID_PARAM, _SELF_WAIT_FORM, _STEP_PROOF_PARAM, _THEN_PARAM, _WAIT_EVENT_PARAM, _WAIT_KIND_PARAM, _WAIT_MODE_PARAM, _WAITS_PARAM, _lead, load_text
 
 _ask_after_write = None      # set by register: the server's own, looked up at each call
 _sender_not_owner = None      # set by register: the server's own, looked up at each call
@@ -49,7 +50,7 @@ RANK_RETIRED = _T.piece("RANK_RETIRED")
 # The update parameters whose text is read as the write's new text (ask_leaves.author_says_wrong): the sentence that takes an ask off his move must be ALL the new text of the call, so every
 # parameter that can carry free text is listed here, and every other parameter says why it carries none. A test keeps the two lists equal to the update signature, so a parameter added
 # later has to be placed in one of them.
-_ASK_TEXT_PARAMS = ("subject", "description", "next", "options", "said", "work", "check", "wait_basis", "reason", "expected_reason", "step", "supplies", "goal", "wait_event", "draft", "brief", "watch_reason",
+_ASK_TEXT_PARAMS = ("subject", "description", "next", "options", "said", "work", "check", "wait_basis", "reason", "expected_reason", "step", "supplies", "goal", "wait_event", "draft", "draft_head", "links", "brief", "watch_reason",
                     "outcome_text", "wait_reason", "reword", "waits",                                         # free text (a list's lines carry anchors, events and item ids)
                     "owner_name", "owner", "agent", "observers", "tell_him", "step_proof",                                # stored as written, with no check against a closed set: counted as text too
                     "wait_anchor", "then")                                                                    # a stored string a session names, accepted as written (found by a real update call with a hedge in it)
@@ -166,8 +167,10 @@ def stackshot_update(
     clear_mover: bool = False,
     clear_then: bool = False,
     clear_wait: bool = False,
-    draft: str = "",
+    draft: _DRAFT_PARAM = "",
     clear_draft: bool = False,
+    links: _LINKS_PARAM = None,
+    draft_head: _DRAFT_HEAD_PARAM = None,
     brief: Annotated[str, Field(description=_T.param("brief"))] = "",
     clear_brief: Annotated[bool, Field(description=_T.param("clear_brief"))] = False,
     clear_next: bool = False,
@@ -216,6 +219,14 @@ def stackshot_update(
                 raise _gates.waits_clash(old_)
         wake, ask_by, until_wait, alias_used, alias_date = _gates.until_in(item_id, status, until, wake, ask_by, hold, "list" if list_in else wait_kind)     # the date as the gates below read it; wake, ask_by and hold are aliases of until
         alias_ends = _wait_fixes._wait_alias_gate(alias_used)
+        try:
+            _stored_browser = _browser_wait.stored_texts(_load(_norm_id(item_id, bare=True)).get("metadata") or {})      # a reason the item stores and the call sends again is no new one (the service reads the same)
+        except Exception:  # noqa: BLE001
+            _stored_browser = []      # an unknown item is _update's to refuse
+        _why_browser = _browser_wait.refusal([wait_reason, wait_basis, wait_event, step], sets_wait=bool(wake or ask_by or hold or after or until_wait or list_in or wait_kind.strip() or wait_event.strip() or wait_basis.strip())
+                                             and str(status or "").strip().lower() not in ("completed", "closed", "done"), skip=_stored_browser)      # before the self-wait check asks a model: the service's own check (service/update.py) is the one every other route reaches
+        if _why_browser:
+            raise ToolError(_why_browser)
         _gates.gate_self_wait(_norm_id(item_id, bare=True), sender, next_text=next, wake=wake, mover=mover, needs=needs, after=after or "", wait_kind=_wlw.judged_as(waits) if list_in else wait_kind, hold=hold, wait_basis=wait_basis, state="your-step" if step.strip() else "blocked" if supplies.strip() else "",
                         status=status, wait_reason=wait_reason, clear_next=clear_next, clear_wake=clear_wake, clear_needs=clear_needs, clear_after=clear_after, clear_wait=clear_wait, clear_hold=clear_hold)   # before the item lock: it may ask a model
         gid_ = _norm_id(item_id, bare=True)
@@ -231,7 +242,7 @@ def stackshot_update(
                            clear_options=clear_options, clear_ask=clear_ask, clear_after=clear_after, wait_basis=wait_basis, clear_wait_basis=clear_wait_basis,
                            expected_by=expected_by, expected_reason=expected_reason, step=step, supplies=supplies,
                            goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until_wait=until_wait,
-                           clear_goal=clear_goal, clear_mover=clear_mover, clear_then=clear_then, clear_wait=clear_wait, draft=draft, clear_draft=clear_draft, brief=brief, clear_brief=clear_brief, clear_next=clear_next, clear_check=clear_check,
+                           clear_goal=clear_goal, clear_mover=clear_mover, clear_then=clear_then, clear_wait=clear_wait, draft=draft, clear_draft=clear_draft, links=links, draft_head=draft_head, brief=brief, clear_brief=clear_brief, clear_next=clear_next, clear_check=clear_check,
                            done=done, dropped=dropped, step_proof=step_proof, watch_reason=watch_reason, wait_reason=wait_reason, outcome_text=outcome_text, contact=contact, reword=reword, fixes=fixes, waits=waits, wait_mode=wait_mode,
                            **({"busy_note": busy_note} if busy_note is not None else {})) + fix_note + gloss_note
             if alias_used:

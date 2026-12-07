@@ -31,6 +31,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from stackshot.core import board_names as _bn
 from stackshot.core import members as _members
 from stackshot.anchors import anchors as _anc
 from stackshot.anchors import anchor_scope as _ascope
@@ -253,11 +254,18 @@ class Env:
         return ""
 
     def resolve(self, text: str) -> str:
-        """An item id as the call wrote it (board#N, #N, g7) → the store's id when that item exists, else ''."""
-        m = re.search(r"(?:board)?#?\s*([a-z]?)(\d+)", clean(text).lower())
-        if not m:
+        """An item id as the call wrote it (board#N, <board name>#N, #N, g7) → the store's id when that item exists, else ''. Of a plain and a <board name>#N match, the one that starts first wins."""
+        low = clean(text).lower()
+        named = re.search(_bn.NAME + r"#\s*(\d+)", low)     # <board name>#N: the number after the #, whatever digit the name holds (web2#7)
+        m = re.search(r"(?:board)?#?\s*([a-z]?)(\d+)", low)
+        if named and (not m or named.start() <= m.start() + len(m.group(0)) - len(m.group(0).lstrip())):   # the plain match may begin on the blank before its id
+            m = None
+        else:
+            named = None
+        if not (named or m):
             return ""
-        cands = [f"{m.group(1)}{m.group(2)}"] if m.group(1) else [f"g{m.group(2)}", f"l{m.group(2)}"]
+        letter, num = ("", named.group(1)) if named else (m.group(1), m.group(2))
+        cands = [f"{letter}{num}"] if letter else [f"g{num}", f"l{num}"]
         return next((c for c in cands if c in self.items), "")
 
     def choices(self, gid: str, it: dict[str, Any], mod: "_model.Model | None" = None) -> dict[str, str]:
@@ -537,7 +545,8 @@ def _hidden_record(plan: Plan, gid: str, read: dict[str, Any]) -> dict[str, Any]
 
 def _relay_owner(m: dict[str, Any], set_: dict[str, Any], picker: str = "") -> str:
     """Whom a relay wait's news comes to in the History line of a migrated item: the member the item's mover (as set, else the picker the wait names, else as stored) names, else what model.member_word says."""
-    p = _members.person_of(clean(set_.get("mover") or picker or m.get("mover")))
+    who = clean(set_.get("mover") or picker or m.get("mover"))
+    p = _members.person_of(who) or _members.agent_member(who)
     return p.name if p is not None else _model.member_word()
 
 

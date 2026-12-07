@@ -15,7 +15,14 @@ and no pause lasts longer than 24 hours. An `audit:` line is the newest hourly a
 not idle, `Audit hh:mm: a subagent of the mover is running, not tied to an item, nothing verified` or `Audit hh:mm:
 the mover's subagents could not be read, nothing verified`), about every 50 minutes for the first 24 hours the item is
 silent and then every 6 hours; it is the server's own record of what it saw, not a step of the stall pass and not a
-write by the mover.
+write by the mover. A `p1 alarm:` line is the stalled top-priority alarm, which is no step of the stall pass: an open p1
+item an agent moves (not one waiting on {{OWNER}}, not a parked one) that has had no real progress for 30 minutes
+(`[stall] alarm_minutes`), or whose newest work line states an `ETA HH:MM` that has passed, sends one message to its
+mover and one to {{OWNER}}'s front agent (the item's contact), at most once an hour per item, grouped when more than 3
+items alarm together. Real progress is a step marked done, a pull request opened or merged on one of the item's anchors,
+a commit on an anchored pull request or a passed verification; a confirm, a next edit, a work-line edit, a note and a
+description edit are not. The ETA is read only in the form `ETA HH:MM` (24-hour, {{OWNER}}'s time zone, any case, an
+optional colon after ETA) on the newest work line.
 
 ## param item_id
 An item id (<board name>#N, and board#N still reads; a bare number N or #N is read as <board name>#N; <letter><n> for an older item), or a notice id: the six hex
@@ -51,7 +58,7 @@ itself left out) and that item's live state, so nobody relays a stale status: `<
 step is done or dropped a `checklist:` block lists every step in order with its position, status, who marked it and
 when: the positions `update` takes in done=[…] and dropped=[…]. What a write recorded with `said` shows as one line
 each: `Acked-by:`, `Suggested-by:`, `Reported-by:` or `Done-by:` (a pasted result that proves a step, not his words)
-with the session, the time, checked or unchecked, and the quote. A `brief:` block is the item's brief (the text its mover wrote for deciding; the field, not the `brief` tool), printed as stored. The item model is on docs/design. item_id can also be
+with the session, the time, checked or unchecked, and the quote. A `brief:` block is the item's brief (the text its mover wrote for deciding; the field, not the `brief` tool), printed as stored (its Answer: part is the mover's reply to his latest note). The item model is on docs/design. item_id can also be
 a notice id, the six hex characters a message to a project returns ("notice a1b2c3"): get then shows the notice
 instead of an item, with its `sender:`, `sent:` and `project:`, a `text:` excerpt, the router's `ruling:`
 (passed to whom, merged, archived, held or dropped) with its `reason:`, its `rule:` (a code rule or the router's call) and
@@ -61,4 +68,4 @@ and when that is `expected:`, and a `last try:` line when the router's last judg
 gave up on shows `ruling: none, stuck` and its `reason:`); an id no routing log holds answers "no notice
 <id>". A note he sent with files shows them on its answer line (`[files: name (size), …]`) and, under his answers,
 a `files:` line for each with its address: fetch one with `Authorization: Bearer <this machine's client token>` (a GET to
-that address; the same token the client calls take). A file is kept until 30 days after the item closes. A reply that begins `moved to` followed by the new board, the new number and a link is a stub: the item left this board, and the new number is the one to use.{{STALL_FORM}}
+that address; the same token the client calls take); a session with no token reads it with `get_file` (the item id and the file id in that address). A file is kept until 30 days after the item closes. A reply that begins `moved to` followed by the new board, the new number and a link is a stub: the item left this board, and the new number is the one to use.{{STALL_FORM}}

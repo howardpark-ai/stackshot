@@ -225,8 +225,7 @@ ALLOWED = {
     ("stackshot/tools/migrate_model.py", "main"): "one run's own maps: every key and every lookup is made by the same shown() in the same run",
     ("stackshot/tools/migrate_model.py", "<lambda>"): "the same run's sets, as main",
     ("stackshot/web/render.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
-    ("stackshot/web/ui/render.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
-    ("stackshot/notify/foryou.py", "payload"): "the API payload's flags, keyed as a client reads them back from the same payload",
+    ("stackshot/web/ui/render_state.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
     ("stackshot/web/plan_steps.py", "refs"): "the ids a step line names, written as shown() writes them and handed to ghsync.norm (render.plan_state), which reads either word",
     ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_run, ghsync.as_shown)",
 }
@@ -319,6 +318,7 @@ SRCH.reset()
 
 # ---- 8. the census: every hand-written id pattern of stackshot/ is listed with the reason it reads every name the grammar allows
 ID_SHAPE = re.compile(r"(?:#|\[#-\])\??(?:\\s\*)?\(?(?:\?:)?(?:\\d|\[0-9\]|\[1-9\])"      # a # (or [#-]) before a digit class: #\d, #(\d, #?\d, #[1-9], #\s*\d …
+                      r"|#\(\[a-z\]\?\)\(\[1-9\]"                                                                      # a store letter before the digits: #([a-z]?)([1-9]\d*)
                       r"|(?:\]|\\w)(?:[*+]|\{\d*,?\d*\})(?:\)[*+?]?)*#")                     # a repeated class or \w right before a #: the name part of an id written by hand (a lookbehind's [\w#-] is none)
 PR = "a pull request's or an issue's number (PR #12, owner/repo#12, the #12 of a merge line), no item id"
 WORDS = "built on ghsync.NamedRx <B> or id_word(): the board word and this board's own name, escaped, so every name the grammar allows"
@@ -328,24 +328,24 @@ GRAMMAR = "its name part is core/board_names.NAME, the grammar every board name 
 CENSUS = {
     **{("stackshot/" + f, o): PR for f, o in (
         ("anchors/merge_log.py", "_ANCHOR"), ("audit/audit_checks.py", "_PR_REF_RX"), ("audit/busy_hold.py", "_OTHER_PR"), ("audit/busy_hold.py", "_PR_NUM"),
-        ("model/last_activity.py", "_PR_NUMBER"), ("model/merge_tie.py", "BARE"), ("model/next_rules.py", "RX_PAST"), ("model/next_rules.py", "RX_STATUS"),
-        ("model/step_proof.py", "_REF"), ("router/router.py", "_MQ_LINE"), ("service/proofs.py", "proof_ref"), ("service/released.py", "sweep_released"),
+        ("model/last_activity.py", "_PR_NUMBER"), ("model/merge_tie.py", "BARE"), ("model/model_guards.py", "_PRECISE"), ("model/next_rules.py", "RX_PAST"), ("model/next_rules.py", "RX_STATUS"),
+        ("model/step_proof.py", "_REF"), ("router/router.py", "_MQ_LINE"), ("service/green_tick.py", "WAITS_FOR_PR"), ("service/proofs.py", "proof_ref"), ("service/released.py", "sweep_released"),
         ("service/released_live.py", "RELEASED_MERGE"), ("waits/event_waits.py", "_PR"), ("waits/wait_end.py", "_BARE_PR"), ("waits/wait_end.py", "_DELIVERY_WHOLE"), ("waits/wait_end.py", "_PURE_WAIT"),
         ("waits/wait_end.py", "_REPO_REF"), ("waits/wait_end.py", "_delivery_gap"), ("web/ui/releasing.py", "_OTHER_PR"), ("web/ui/releasing.py", "_PR_NUM"))},
     **{("stackshot/" + f, o): WORDS for f, o in (
         ("audit/audit_run.py", "_BOARD_RX"), ("core/call_log.py", "kind_of"), ("fleet/stale_notice.py", "_ITEM"), ("github/ghsync.py", "_BOARD_ID"),
-        ("model/ask_leaves.py", "_CITE_RX"), ("model/ask_leaves.py", "_REF"), ("model/ids.py", "_ID_FORM"), ("model/model_guards.py", "_BOARD_REF_RX"),
+        ("model/ask_leaves.py", "_CITE_RX"), ("model/ask_leaves.py", "_REF"), ("model/brief_text.py", "_ID"), ("model/ids.py", "_ID_FORM"), ("model/model_guards.py", "_BOARD_REF_RX"),
         ("model/model_guards.py", "_DATE"), ("projects/pages.py", "_item_ref"), ("projects/pages.py", "_reply_id"), ("router/router.py", "_MQ_BOARD"),
         ("tools/board_report.py", "_REF_RX"), ("tools/cap_words.py", "main"), ("tools/cap_words.py", "pairs"), ("tools/rebullet_descriptions.py", "parse_ids"),
         ("tools/refusal_report.py", "_item_key"), ("waits/reports.py", "_IDS"), ("web/plan_steps.py", "_REF"), ("web/middleware.py", "_ID_LIKE"), ("web/middleware.py", "_LINK_RX"),
-        ("web/middleware.py", "_unlink_ids"), ("web/render.py", "_BOARD_MENTION"), ("web/tools/get.py", "_BOARD_REF_RX"), ("web/ui/render.py", "_BOARD_MENTION"))},
+        ("web/middleware.py", "_unlink_ids"), ("web/render.py", "_BOARD_MENTION"), ("web/tools/get.py", "_BOARD_REF_RX"), ("web/ui/render_parts.py", "_BOARD_MENTION"))},
     **{("stackshot/" + f, o): NORM for f, o in (
         ("model/ids.py", "_item_gid"), ("model/ids.py", "_norm_id"), ("model/model_guards.py", "add"), ("projects/pages.py", "tid_of"),
         ("router/router_live.py", "_item_refs_loose"), ("router/router_live.py", "_item_refs_plain"), ("service/agent_names.py", "_item_refs"), ("service/asks.py", "_ask_lookup"),
-        ("service/canvas_write.py", "_checked"), ("service/canvas_write.py", "_item_of"), ("service/update.py", "_wait_refs"), ("waits/wait_end.py", "_item_refs"),
-        ("waits/wait_loop.py", "waits_on"), ("web/client_item.py", "payload"), ("web/routes/client_api.py", "_client_item_watch"), ("web/tools/get.py", "_next_names_lines"))},
+        ("service/canvas_write.py", "_checked"), ("service/canvas_write.py", "_item_of"), ("service/update_waits.py", "_wait_refs"), ("waits/wait_end.py", "_item_refs"),
+        ("waits/wait_loop.py", "waits_on"), ("web/client_item.py", "payload"), ("web/tools/get.py", "_next_names_lines"))},
     **{("stackshot/" + f, o): GRAMMAR for f, o in (
-        ("model/field_gates.py", "_NOT_WORDS"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"))},
+        ("model/field_gates.py", "_NOT_WORDS"), ("model/migration.py", "resolve"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"))},
     ("stackshot/projects/pages.py", "_ITEM_TOKEN_TMP"): TMP,
     ("stackshot/anchors/merge_log.py", "BOARD_REF"): "the fallback when model/ids.py cannot be imported (refs): the board word alone, the form refs stores every id in",
     ("stackshot/anchors/merge_log.py", "refs"): f"stores <this board's name>#N as {BW}#N, so a later rename does not strand the ref; read back through ghsync.norm",
@@ -394,7 +394,7 @@ check("8 every hand-written id pattern of stackshot/ is in CENSUS with its reaso
       [f"{f}:{seen[(f, o)][0]} in {o}" for f, o in new])
 check("8 every CENSUS entry is still in the tree (a stale entry is taken out)", not set(CENSUS) - set(seen), sorted(set(CENSUS) - set(seen)))
 check("8 the census sees what it is for: a name class before a # and a #\\d in a literal, not the name grammar itself or a lookbehind's class",
-      all(ID_SHAPE.search(x) for x in (r"[a-z][a-z-]*#", r"x#(\d+)", r"\w+#\d", r"[A-Za-z]\w*(?:-[A-Za-z]\w*)*#")) and not any(ID_SHAPE.search(x) for x in (BN.SLUG.pattern, r"(?<![\w#/-])", r"[\w#-]{2,80}")))
+      all(ID_SHAPE.search(x) for x in (r"[a-z][a-z-]*#", r"x#(\d+)", r"#([a-z]?)([1-9]\d*)", r"\w+#\d", r"[A-Za-z]\w*(?:-[A-Za-z]\w*)*#")) and not any(ID_SHAPE.search(x) for x in (BN.SLUG.pattern, r"(?<![\w#/-])", r"[\w#-]{2,80}")))
 
 # ---- 9. every module-level regex of stackshot/ that holds a # reads <name>#7 as it reads the board word's #7, for every name of NAMES
 import importlib, pkgutil, stackshot

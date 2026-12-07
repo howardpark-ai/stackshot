@@ -31,23 +31,33 @@ def _bearer(request: Request) -> str:
     return h[len("bearer "):] if h.lower().startswith("bearer ") else ""
 
 
+async def member_of(mcp: Any, request: Request) -> tuple[str, Response | None]:
+    """(the member's key, None) for a request that carries the front door's two checks and a member this board lists; else ("", the refusal to send): 403 and the sentence for no identity or one that does not
+    verify, 401 `invalid_token` for a bearer the board does not take, 403 `not_member` for a person the board does not list. The one check of every route of this kind (`home-rows`, `owns`)."""
+    res = _door.check(request.headers.get(_ident.HEADER))
+    if not res.who:
+        return "", PlainTextResponse(res.refusal, status_code=403, headers=_NO_STORE)
+    auth = getattr(mcp, "auth", None)
+    if auth is not None:
+        token = _bearer(request)
+        at = await auth.verify_token(token) if token else None
+        if at is None:
+            return "", JSONResponse({"error": "invalid_token"}, status_code=401, headers=_NO_STORE)
+    person = next((p for p in _members.members() if p.declared and p.name == res.who), None)      # the member's key, exactly, as a tool call asks it (oauth._who)
+    if person is None:
+        return "", JSONResponse({"error": "not_member"}, status_code=403, headers=_NO_STORE)
+    return person.name, None
+
+
 def make(mcp: Any):
     async def home_rows(request: Request) -> Response:
-        res = _door.check(request.headers.get(_ident.HEADER))
-        if not res.who:
-            return PlainTextResponse(res.refusal, status_code=403, headers=_NO_STORE)
         try:
-            auth = getattr(mcp, "auth", None)
-            if auth is not None:
-                token = _bearer(request)
-                at = await auth.verify_token(token) if token else None
-                if at is None:
-                    return JSONResponse({"error": "invalid_token"}, status_code=401, headers=_NO_STORE)
-            person = next((p for p in _members.members() if p.declared and p.name == res.who), None)      # the member's key, exactly, as a tool call asks it (oauth._who)
-            if person is None:
-                return JSONResponse({"error": "not_member"}, status_code=403, headers=_NO_STORE)
-            viewer = person.name if len(_members.members()) > 1 else ""
-            return JSONResponse(await run_in_threadpool(_rows.read, viewer), headers=_NO_STORE)
+            who, refused = await member_of(mcp, request)
+            if refused is not None:
+                return refused
+            viewer = who if len(_members.members()) > 1 else ""
+            page = request.query_params.get("page", "")      # the page of the Last 14 days rows (home_rows.CLOSED_ROWS to a page); anything but a whole number is the first
+            return JSONResponse(await run_in_threadpool(_rows.read, viewer, int(page) if page.isdecimal() and len(page) < 9 else 1), headers=_NO_STORE)
         except Exception as e:  # noqa: BLE001  (a read that failed says so and nothing more)
             print(f"home lists read failed: {e.__class__.__name__}", file=sys.stderr, flush=True)
             return JSONResponse({"error": "unavailable"}, status_code=503, headers=_NO_STORE)

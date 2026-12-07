@@ -351,6 +351,16 @@ def gbrain_bin() -> str:
     return os.path.expanduser(v) if v else "gbrain"
 
 
+def pages_mirror() -> tuple[str, str, str]:
+    """[pages] mirror_source, mirror_checkout, mirror_branch (stackshot/projects/pages_mirror.py): the folder whose files are mirrored, the git checkout they are copied into (its push remote already set),
+    and the branch that is pushed. A path may start with ~. The source or the checkout empty (the default) = the mirror is off; the branch is "main" unless set."""
+    def one(key: str) -> str:
+        v = get("pages", key)
+        return os.path.expanduser(v.strip()) if isinstance(v, str) else ""
+    branch = get("pages", "mirror_branch")
+    return one("mirror_source"), one("mirror_checkout"), branch.strip() if isinstance(branch, str) and branch.strip() else "main"
+
+
 def copy_project_lines() -> bool:
     """[pages] copy_project_lines: whether stackshot copies a project's record (name, status, agents) onto its page's `display-name:`, `status:` and `agents:`
     lines after a project verb. True unless the key is the boolean false: the one switch that retires the copy on every brain (a shared brain's pages never get
@@ -408,7 +418,7 @@ def board_check_mode() -> str:
 # puller (puller.sessions) skips a registry record that lives in such a directory, so the call is never a client session.
 ROUTER_CWD_PREFIX = "stackshot-router-"
 
-from stackshot.core.config_audit import AUDIT_BUILDER, AUDIT_SENDER, audit_agent, audit_at, audit_balance, audit_balance_minutes, audit_builder, audit_busy_tell, audit_busy_tell_hours, audit_enabled, audit_front_step_move_hours, audit_hand_idle, audit_hourly_line, audit_lane, audit_main, audit_max_calls, audit_max_minutes, audit_mode, audit_model, audit_mover_tell, audit_orphan_handover, audit_pattern_review, audit_project, audit_remind_hours, audit_summary_to, audit_threshold, audit_wait_end, audit_wait_end_settle_minutes, is_audit_sender  # noqa: E402,F401
+from stackshot.core.config_audit import AUDIT_BUILDER, agent_state_shared_path, AUDIT_SENDER, audit_agent, audit_at, audit_hourly, audit_registry_on, audit_times, audit_balance, audit_balance_minutes, audit_builder, audit_busy_tell, audit_busy_tell_hours, audit_enabled, audit_front_step_move_hours, audit_hand_idle, audit_hourly_line, audit_lane, audit_main, audit_max_calls, audit_max_minutes, audit_mode, audit_model, audit_mover_tell, audit_orphan_handover, audit_pattern_review, audit_project, audit_remind_hours, audit_stale_feed_project, audit_summary_to, audit_threshold, audit_wait_end, audit_wait_end_settle_minutes, is_audit_sender  # noqa: E402,F401
 
 
 def background_agent_enabled() -> bool:
@@ -508,6 +518,13 @@ def release_suitemap_warm() -> list[str]:
         return shlex.split(str(get("release", "suitemap_warm_cmd") or ""))
     except ValueError:
         return []
+
+
+def release_running_from() -> str:
+    """[release] running_from: an absolute folder path where this instance reads the running releases (the pr-<n> entries release_running.py writes), instead of <state>/releases/running. For a board that runs
+    beside the main one with no deploy_ssh of its own: release.sh tells only the main instance, so this board points at the folder that one writes. "" (the default) = <state>/releases/running. Only the reader follows it."""
+    v = get("release", "running_from")
+    return v.strip() if isinstance(v, str) else ""
 
 
 def release_deploy_ssh() -> str:
@@ -712,6 +729,43 @@ def owner() -> str:
     return _members().first().name
 
 
+BOARD_KINDS = ("personal", "shared")
+
+
+def kind_of(value: Any) -> str:
+    """A board's kind from a `[board] kind` value: "personal" (one owner) or "shared" (several members). Anything else, a missing key and a bad value included, is "shared": a board
+    that does not say it is one person's is never trusted with a person's own accounts."""
+    v = str(value).strip().lower() if isinstance(value, str) else ""
+    return v if v in BOARD_KINDS else "shared"
+
+
+def board_kind(cfg: dict[str, Any] | None = None) -> str:
+    """The kind of the board this config runs, the one every consumer reads: `[board] kind` through `kind_of`, except that a personal board with more than one member is shared (it is one
+    person's board no longer, and a mailbox read for its first member must not reach the others). The members are read as they are now, so a members change at run time counts."""
+    k = kind_of(get("board", "kind", default=None, cfg=cfg))
+    if k == "personal" and len(_members().build(cfg) if cfg is not None else _members().members()) > 1:
+        return "shared"
+    return k
+
+
+def kind_line(cfg: dict[str, Any] | None = None) -> str:
+    """One plain sentence naming the board's kind and what it means for a person's own accounts, for the instructions text and the headers of the answers."""
+    if board_kind(cfg) == "personal":
+        return "Board kind: personal (one person). The agents that act for that person may read the person's own accounts (mailbox, Drive, Slack direct messages)."
+    return "Board kind: shared. It never reads a person's own accounts (mailbox, Drive, Slack direct messages); a board with no kind counts as shared."
+
+
+def personal_owner_ok(who: str) -> bool:
+    """May a capability that reads a person's own accounts (mailbox, calendar, drive) act for `who`, the signed caller: personal board: its owner and its owner's agents; shared board: never.
+    The board's agents act for its one member (they connect with the machine token, which stands for `[auth] portal_identity`, the owner by default), so the caller is the owner's identity; any
+    other caller, and an empty one (sign-in off, a job with no caller), is refused."""
+    if board_kind() != "personal" or not who:
+        return False
+    m = _members()
+    p = m.person_of_email(who) or next((x for x in m.members() if x.declared and x.name == who), None)      # a front door signs the member's name when the member has no address
+    return p is not None and p.declared and p.name == m.first().name
+
+
 OWNER_KIND = "owner"          # the generic word for the owner's mover kind (the kind the code uses inside, and what [items_api] owner_mover_kind = "owner" emits)
 
 
@@ -881,6 +935,8 @@ KEYWORDS: dict[str, dict[str, tuple[str, str]]] = {
         "day_suffix": ("words", "the word written right after a day-of-month number (and after a number of days)"),
         "week_suffix": ("words", "the word written right after a number of weeks"),
         "later_words": ("words", "the words after a number of days or weeks that mean \"from now\""),
+        "weekday_suffix": ("words", "the word ending that makes a weekday name (a word that ends with it names a weekday)"),
+        "hour_suffix": ("words", "the word written right after an hour number (the o'clock of \"1 o'clock\")"),
         "tomorrow": ("words", "other-language words for tomorrow"),
         "day_after_tomorrow": ("words", "other-language words for the day after tomorrow"),
         "next_week": ("words", "other-language words for next week"),

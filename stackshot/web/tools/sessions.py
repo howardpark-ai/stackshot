@@ -103,6 +103,7 @@ def _sessions_listing(q: str = "", now: float | None = None) -> str:
         else:
             continue
         rows.append((v["name"].lower(), f"- {v['name']} — {v.get('url') or '(no link now)'} · {names.get(v.get('machine', ''), v.get('machine', ''))}{role(v['name'], sid)}{tag}"))
+    out.append(f"Board kind: {_cfg.board_kind()}")
     out.append(f"Sessions ({len(rows)}):")
     out += [r for _, r in sorted(rows)]
     return "\n".join(out)

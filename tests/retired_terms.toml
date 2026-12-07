@@ -50,6 +50,8 @@ allow = [
     "the owner's Claude sessions",
     "the owner's instruction",
     "the owner's answer",
+    "the owner's front agent",      # the stalled p1 alarm: the front agent the item's contact names
+    "the owner's time zone",        # the same alarm text: the ETA is read in the instance's zone
     "the owner's:",
     "the owner's Windows machine",
     "shell command of the owner's",
@@ -269,11 +271,11 @@ files = ["stackshot/*.py", "stackshot/**/*.py"]
 files = ["stackshot/web/tools/text/*.md"]
 kind = "sections"
 
-# The guides, read line by line (a phrase wrapped across two lines is for a person to catch). They are written about the instance's person, whom they call
+# The guides (docs/*.md, and the parts in docs/<name>/ that four of them are written in and generated from), read line by line (a phrase wrapped across two lines is for a person to catch). They are written about the instance's person, whom they call
 # "the owner" on almost every page (the `[instance] owner` key; the `owner` term's `use` above sanctions the word for that person), so the `owner` term is not
 # checked here: its allow list is the code's and the tools' text, phrase by phrase, and cannot hold a guide's prose. Every other retired word is.
 [[scan]]
-files = ["docs/*.md"]
+files = ["docs/*.md", "docs/**/*.md"]
 skip_terms = ["owner"]
 
 [[scan]]

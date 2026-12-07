@@ -60,14 +60,14 @@ def _save(closes: dict[str, dict[str, Any]]) -> None:
     os.replace(tmp, p)
 
 
-def record(gid: str, ts: float, outcome: str, by: str = "", project: str = "") -> bool:
-    """An agent closed an item: its record, uncleared (the item's earlier record, if any, is replaced). Nothing for an outcome that does not land. → True when a record was made or replaced."""
+def record(gid: str, ts: float, outcome: str, by: str = "", project: str = "", now: float | None = None) -> bool:
+    """An agent closed an item: its record, uncleared (the item's earlier record, if any, is replaced). Nothing for an outcome that does not land. → True when a record was made or replaced. `now` is the clock the keep-days pruning reads (default: the real one)."""
     if outcome not in _ld.OUTCOMES:
         forget(gid)
         return False
     ts = int(float(ts or 0)) or int(time.time())
     with _LOCK:
-        d = _ld.with_record(_load(strict=True), gid, ts, outcome, by, project, time.time())
+        d = _ld.with_record(_load(strict=True), gid, ts, outcome, by, project, time.time() if now is None else now)
         if d is None:
             return False                              # the same close recorded twice
         _save(d)

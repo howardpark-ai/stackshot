@@ -92,13 +92,13 @@ Do not pass `--yes` unless every answer is given as a flag. `--yes` fills gaps w
 | `[stall] enabled` | `true` | Moves an open item on when its mover session is idle past `minutes`. Needs `[model] handoff`. It leaves alone a pane the CLI's registry does not show, and its last rung (one message to the fleet's builder) needs `[fleet] operator_session`, which a board-alone install leaves empty (stackshot/waits/stall.py header) |
 | `[ladder] enabled` | `false` | The one-ladder rework of the hand-off and stall ladders. Leave off |
 | `[board_check] mode` | `"off"` | Optional later: `"note"` or `"block"` |
-| `[audit] enabled` | `false` | No daily audit timer |
+| `[audit] enabled` | `false` | No audit timer |
 | `[github] sync` | `false` | No GitHub item mirror |
 | `[anchor_hub] enabled` | `false` | No anchor-hub unit |
 | `[portal] account_id` | `""` | No portal-sync unit |
 | `[router] *` | defaults | Needs Claude Code signed in on the box |
 | `[machines_panel] latest_lookups` | `true` | Asks npm for the latest Claude Code version. Shows `?` without `npm` |
-| `[runners]` | empty | Optional: no table, or empty `repos`, = the board does not use runners; the page and side panel say so and nothing is read |
+| `[runners]` | empty | Optional: no table, or empty `repos`, = the board does not use runners; the page and side panel say so and nothing is read. `token_file` (optional) names a file with the token for the page's GitHub reads, for an organization whose runners need a token minted for that organization |
 | `[fleet] *`, `[steps] *`, `[terminal] *` | empty | No fleet tool |
 | `[client] session_links / session_view / lanes_file` | `""` | No fleet tool |
 
@@ -340,7 +340,7 @@ In the new session, call `create` with:
 - `description`: 1 to 8 lines, each starting `- `, at most 120 characters (no `resolved:` or `done:` words); the first bullet opens `Goal:` and states the finished outcome (the subject names the work that closes the item, as a task: an English imperative such as "Keep hand-off times on closed items", in Korean ending in -hagi or a noun task; never the symptom "X fails when Y", a statement, a should sentence or a question); a symptom goes in a later bullet that opens `Problem:`
 - `project`: `projects/getting-started`
 - `sender`: a short stable name for this session
-- `mover`: the same name. A fresh page lists no agents, so it has no default mover (`fallback_mover` in stackshot/service/telling.py: the project's builder, else its `-main` agent; the page's `display-name:` line names the project and keeps no one): name the `mover` in `create`, or the item has no one to move it and the stall pass logs "nobody could take it".
+- `mover`: the same name. A fresh page lists no agents, so it has no default mover (`fallback_mover` in stackshot/service/telling.py: the project's builder, else its fallback agent; the page's `display-name:` line names the project and keeps no one): name the `mover` in `create`, or the item has no one to move it and the stall pass logs "nobody could take it".
 - `next`: one line per step, each starting with `<name>: `
 
 Expected: the call succeeds and returns an id.
@@ -405,7 +405,7 @@ Check with `get` that `mover:` shows your session. If a message or notice stays 
 | T19 | `create` refused: a description line "is not a `- ` bullet", or "the description must open with its goal" | Gate texts | stackshot/web/server.py | Fix the call. Read `rules` for the shape |
 | T20 | `create` refused: "metadata.project ... names no page" | The page file does not exist or the registry is stale | stackshot/web/server.py | Create `pages/projects/<slug>.md`; `python3 ~/stackshot/stackshot/projects/pages.py registry` |
 | T21 | Notice shows as archived (delivered to no one); router log says "no agent can take it" | Page and scope list no user-facing agent | stackshot/router/router_live.py:494-495 | `TODO(verify)` whether a solo install ever produces one. Fix: list an agent in the page's `agents:` frontmatter, or set `[router] general_general` |
-| T22 | Router calls time out or fail | `claude` not on the login-shell PATH, not signed in, or slow | example `[router]` (`command`, `timeout_seconds`, `login_shell`); stackshot/router/router.py:146 (timeout_seconds), stackshot/router/router.py:1187 (login_shell) | Run `bash -lc 'claude --version'` as the user; sign in. The notice is retried then passed to a `-main` agent (stackshot/router/router_live.py:18-19) |
+| T22 | Router calls time out or fail | `claude` not on the login-shell PATH, not signed in, or slow | example `[router]` (`command`, `timeout_seconds`, `login_shell`); stackshot/router/router.py:146 (timeout_seconds), stackshot/router/router.py:1187 (login_shell) | Run `bash -lc 'claude --version'` as the user; sign in. The notice is retried then passed to the project's fallback agent (stackshot/router/router_live.py:18-19) |
 | T23 | Claude Code lists only `authenticate` stubs for the connector | Connector not signed in for the CLI | n/a | Hand-off H3, then a new session. `TODO(verify)` |
 | T24 | New connector tools or parameters do not appear after an update | claude.ai caches the tool list for about a day | docs/board-and-connector.md, "A new tool or parameter" | Wait, or call the new form through a portal. Not needed for a board-alone setup |
 | T25 | Config edit seems ignored | Restart-only key | `RESTART_ONLY` in stackshot/core/config.py; [INSTALL.md](../INSTALL.md) "Changing the config" | `systemctl --user restart stackshot.service`; for `[server] port`/`[instance] timezone` run `./install.sh units` first |

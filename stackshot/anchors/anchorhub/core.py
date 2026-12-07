@@ -22,11 +22,13 @@ import urllib.error
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime
+from pathlib import Path
 
 from stackshot import paths as _paths
 STACKSHOT = str(_paths.ROOT)
 from stackshot.core import readonly as _ro   # STACKSHOT_READ_ONLY: the hub does nothing on a standby copy; anchor-hub.py never gets here then, these guards are the backstop
 from stackshot.core import config as _cfg   # stackshot.toml: the paths and identities of this instance
+from stackshot.core import boards as _boards   # the other boards on this machine's disk (anchors.json of each is read; a notice goes to the board that held the binding)
 from stackshot.core import interp as _interp   # a missing interpreter (its uv environment deleted) never stops a delivery
 from stackshot.anchors import anchors as _anc  # the project-anchors store + bindings (shared with the stackshot server)
 from stackshot.anchors import merge_log as _merges  # the pull requests seen merging, for the server's merge pass (one line each, no read of its own)
@@ -38,6 +40,7 @@ try: from stackshot.router import router as _router_rules       # the router's o
 except Exception: _router_rules = None
 MIRROR = str(_cfg.path("paths", "store"))
 PUSH = [sys.executable, _paths.program("fleet", "push")]   # the delivery script (push.py)
+ROUTES_CMD = [sys.executable, _paths.program("anchors", "anchors"), "routes-json"]   # another board's routes: `anchors.py routes-json` run with that board's config
 ADIR = str(_cfg.state("anchor-hub"))            # status, cursors, queues, ctl, pause flags — the hub's own state
 EXTRA = f"{ADIR}/extra.json"
 STATUS = f"{ADIR}/status.json"
@@ -272,12 +275,85 @@ def answer_line(ev: Event) -> str:
 
 
 _FILTERS: dict[tuple[str, str], str] = {}   # (anchor, session) → text that must appear in the event (URL fragment #mention=…)
-_ROUTES: dict[str, list[dict]] = {}         # anchor → [{project, session, target, pilot, filter}] (anchors.routes): which project a delivery is for
+_ROUTES: dict[str, list[dict]] = {}         # anchor → [{project, session, target, pilot, filter}] (anchors.routes): which project a delivery is for. A route of another board carries `board` (its name); this board's carry none
+_BOARD_BINDINGS: dict[str, dict[str, set[str]]] = {}      # board name → anchor id → sessions, for every board but this one (what the last load_bindings read from each)
+_BOARD_FILTERS: dict[tuple[str, str, str], str] = {}      # (board, anchor, session) → mention filter, as _FILTERS for another board
+_BOARDS: dict[str, "_boards.Board"] = {}                  # the other boards as the last load_bindings listed them, by name
+_MAIN_BINDINGS: dict[str, set[str]] = {}                  # this board's own bindings (extra.json included) as the last load_bindings read them
+BOARD_PULL = 30        # s: a board whose files did not change is read again after this long at most (its movers change in its items, which no stamp here covers)
+BOARD_TIMEOUT = 90     # s: one board's routes are read by a child process of that board's own config
+_PULLED: dict[str, dict] = {}                             # board name → {stamp, at, routes}: the last good read of its routes, which a failed read leaves in place (a binding that vanished for a minute would drop its read position)
+
+
+def _stamp(b: "_boards.Board") -> tuple:
+    out = []
+    for f in ("anchors.json", "projects.json", "project-record.json"):
+        try: st = os.stat(b.store / f); out.append((st.st_mtime_ns, st.st_size))
+        except OSError: out.append(None)
+    return tuple(out)
+
+
+def _read_routes(b: "_boards.Board") -> dict[str, list[dict]]:
+    """The routes of one other board: anchors.routes() of that board's own config, read by a child process (the module's store, registry and keepers are fixed at import to the
+    config of the process, so a board's config is a process's). Raises with the reason a board cannot be read."""
+    r = subprocess.run([*_interp.resilient(ROUTES_CMD)], capture_output=True, text=True, timeout=BOARD_TIMEOUT, env={**os.environ, "STACKSHOT_CONFIG": b.config})
+    if r.returncode != 0: raise RuntimeError((r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1][:160])
+    d = json.loads(r.stdout)
+    if not isinstance(d, dict): raise ValueError("not a map of anchors")
+    return d
+
+
+_WARNED: dict[str, str] = {}      # board name → the last reason logged for it (a board that stays unreadable is said once, not every minute)
+def _skip(name: str, why: str):
+    if _WARNED.get(name) != why: log.warning("board %s skipped: %s", name, why); _WARNED[name] = why
+
+
+_REFUSED: set[str] = set()      # boards whose refused notices were said once
+def _refuse(board: str, anchor: str):
+    """A notice for a board that has no state now (skipped, broken or gone) is not delivered: it would fall back to this board's own routing log and inbox."""
+    if board not in _REFUSED: log.warning("notice for board %s (%s) not delivered: the board has no state", board, anchor); _REFUSED.add(board)
+
+
+_KIND_SAID: dict[str, tuple] = {}      # board name → the anchor ids last said dropped for it (said again only when they change, not at every rescan)
+def _personal_only(name: str, kind: str, routes: dict) -> dict:
+    """The routes a board of this kind may be sent. A route whose anchor reads a person's own account (anchors.reads_own_account: Gmail, Drive, a Slack direct message, a repo's notifications) is for a
+    personal board only: on a shared board, or one with no kind, it is dropped here, so the hub never delivers what it read from that account to it. A drop is logged with the board's name."""
+    if kind == "personal": _KIND_SAID.pop(name, None); return routes
+    drop = tuple(sorted(a for a in routes if _anc.reads_own_account(a)))
+    if drop != _KIND_SAID.get(name, ()):
+        if drop: log.warning("board %s is %s, not personal: %d route(s) to a person's own account dropped (%s); set kind = \"personal\" under [board] in its stackshot.toml to allow them", name, kind, len(drop), ", ".join(drop[:5]) + (", ..." if len(drop) > 5 else ""))
+        _KIND_SAID[name] = drop
+    return {a: v for a, v in routes.items() if a not in drop}
+
+
+def load_board_routes() -> dict[str, dict[str, list[dict]]]:
+    """board name → anchor id → [route] for every board but this one that boards_dir lists (core/boards.py). A board that cannot be read is skipped with one log line and never stops the others. A board that is skipped
+    (a toml that does not parse, a store gone) or whose folder is gone loses its routes; only a failed child read keeps the routes it had when it last could be read."""
+    try: others, skipped = _boards.listing()
+    except Exception as e: log.warning("boards not listed: %s", str(e)[:160]); others, skipped = [], []
+    others = [b for b in others if not b.main]
+    for name, why in skipped: _skip(name, why)
+    names = {b.name for b in others}      # a skipped board (broken toml, store gone) is not here: it has no board state to deliver through, so its routes go with it
+    for k in [k for k in _PULLED if k not in names]: del _PULLED[k]
+    for k in [k for k in _WARNED if k not in names and k not in {n for n, _ in skipped}]: del _WARNED[k]
+    _BOARDS.clear(); _BOARDS.update({b.name: b for b in others}); _REFUSED.intersection_update(names)
+    for b in others:
+        st, now = _stamp(b), time.time(); cur = _PULLED.get(b.name)
+        if cur and cur["stamp"] == st and now - cur["at"] < BOARD_PULL: continue
+        try:
+            routes = _read_routes(b)
+            _PULLED[b.name] = {"stamp": st, "at": now, "routes": routes}; _WARNED.pop(b.name, None)
+        except Exception as e:
+            _skip(b.name, f"its routes cannot be read ({type(e).__name__}: {str(e)[:120]})")
+            if cur: cur["at"] = now        # tried: asked again after BOARD_PULL, not at every rescan
+    return {k: _personal_only(k, _BOARDS[k].kind, v["routes"]) for k, v in _PULLED.items() if k in names}
+
+
 def load_bindings() -> dict[str, set[str]]:
-    """anchor id → sessions. Anchors belong to projects (board-data/anchors.json); the sessions are
+    """anchor id → sessions, of this board and of every other board on this machine's disk (the receivers watch the union). Anchors belong to projects (board-data/anchors.json); the sessions are
     derived: the project's keeper (its page's session) + the movers of the open items in the anchor's scope — or, for a
-    project in the pilot, the keeper alone (anchors.routes)."""
-    rs = _anc.routes()
+    project in the pilot, the keeper alone (anchors.routes). `_MAIN_BINDINGS` is this board's part and `_BOARD_BINDINGS` each other board's: a notice goes to the board the binding came from."""
+    rs = _personal_only(_boards.MAIN, _cfg.board_kind(), _anc.routes())
     _ROUTES.clear(); _ROUTES.update(rs)
     b: dict[str, set[str]] = {}; _FILTERS.clear()
     for a, lst in rs.items():
@@ -288,9 +364,31 @@ def load_bindings() -> dict[str, set[str]]:
         try:
             for url, sessions in json.load(open(EXTRA)).items():
                 a = _anc.anchor_id(url)
-                if a: b.setdefault(a, set()).update(_anc.canonical(x) for x in sessions)   # one identity per pane
+                if a and (_cfg.board_kind() == "personal" or not _anc.reads_own_account(a)): b.setdefault(a, set()).update(_anc.canonical(x) for x in sessions)   # one identity per pane
         except Exception as e: log.warning("extra.json unreadable: %s", e)
-    return b
+    _MAIN_BINDINGS.clear(); _MAIN_BINDINGS.update({a: set(v) for a, v in b.items()})
+    _BOARD_BINDINGS.clear(); _BOARD_FILTERS.clear()
+    union = {a: set(v) for a, v in b.items()}
+    for name, brs in load_board_routes().items():
+        bb: dict[str, set[str]] = {}
+        for a, lst in brs.items():
+            for r in lst:
+                r["board"] = name; _ROUTES.setdefault(a, []).append(r)
+                bb.setdefault(a, set()).add(r["session"]); union.setdefault(a, set()).add(r["session"])
+                if r.get("filter"): _BOARD_FILTERS[(name, a, r["session"])] = r["filter"]
+        _BOARD_BINDINGS[name] = bb
+    return union
+
+
+def main_routes(anchor: str) -> list[dict]:
+    """The routes of an anchor on this board alone (the ones with no `board`)."""
+    return [r for r in _ROUTES.get(anchor, []) if not r.get("board")]
+
+
+def _board_state(board: str) -> "Path | None":
+    b = _BOARDS.get(board)
+    return b.state if b else None
+
 
 def _restore_call(project: str, url: str, entry: dict | None) -> str:
     """The anchors call that puts an entry back: its url, scoped to the items it was scoped to (written as a person writes an id)."""
@@ -313,8 +411,10 @@ def _jsonable(x):
 
 class Hub:
     def __init__(self):
-        self.bindings: dict[str, set[str]] = {}
-        self.pending: dict[tuple[str, str], dict] = {}   # (anchor, session) → {first, count, label, last: the newest Event}
+        self.bindings: dict[str, set[str]] = {}          # anchor → sessions, of every board (what the receivers watch)
+        self.main_bindings: dict[str, set[str]] | None = None   # this board's part of it; None = all of it (no other board read)
+        self.board_bindings: dict[str, dict[str, set[str]]] = {}   # another board's part, by the board's name
+        self.pending: dict[tuple, dict] = {}   # (anchor, session) → {first, count, label, last: the newest Event}; (anchor, session, board) for a binding of another board
         self.lock = threading.Lock()
         self.stopping = threading.Event()      # set when a clean stop begins: the receivers' loops end then, and not before
         self._status_io = threading.Lock()     # one status.json write at a time (its text is made and replaced inside it, so the newest text is the file's)
@@ -347,6 +447,8 @@ class Hub:
         with self.lock:
             if b.keys() != self.bindings.keys(): log.info("bindings: %d anchors %s", len(b), sorted(b))
             self.bindings = b
+            self.board_bindings = {k: {a: set(v) for a, v in x.items()} for k, x in _BOARD_BINDINGS.items()}
+            self.main_bindings = {a: set(v) for a, v in _MAIN_BINDINGS.items()} if self.board_bindings else None
             self.status["bindings"] = len(b)
             for k in [k for k in self.status["anchors"] if k not in b]: del self.status["anchors"][k]   # the record is for watched anchors only
             def due(a):         # never named yet (or named before type and title were kept apart) · unreadable and its next try has come
@@ -399,8 +501,8 @@ class Hub:
         names none), recorded in the routing log like any notice. With `removal` (the warning that starts the removal clock) the line ends with when the
         anchor is removed and the call that puts it back."""
         store = _anc.load()
-        for project in sorted({r["project"] for r in _ROUTES.get(anchor, [])}):
-            rs = [r for r in _ROUTES[anchor] if r["project"] == project]
+        for project in sorted({r["project"] for r in main_routes(anchor)}):      # this board's anchors: another board's are not reported from here
+            rs = [r for r in main_routes(anchor) if r["project"] == project]
             ent = next((e for e in store.get(project, []) if _anc.anchor_id(_anc.split_fragment(e.get("url", ""))[0]) == anchor), None)
             url = ent.get("url") if ent else anchor
             tail = f". If it stays unreadable for {_anc.unreadable_days()} days it is removed from {project}; the call that puts it back: {_restore_call(project, url, ent)}" if removal else ""
@@ -427,12 +529,13 @@ class Hub:
     def flush_queues(self):
         """Retry every queue: anchor-hub's own (queue/) and stackshot's messages (queue-msg/). push.py refuses while that
         source is paused for a reboot (exit 5), so a paused queue simply waits."""
-        for src, d in (("hub", "queue"), ("msg", "queue-msg")):
-            for qf in glob.glob(f"{ADIR}/{d}/*.jsonl"):
-                name = os.path.basename(qf)[:-6]
-                if self.held_queue(name, src): continue      # a paused or held queue: push.py would answer exit 5 at once, having done nothing; the next rescan asks again, so a lifted hold flushes as soon as before
-                r = subprocess.run([*_interp.resilient(PUSH), "--flush", name], capture_output=True, text=True, env={**os.environ, "ANCHOR_PUSH_SOURCE": src})
-                if r.returncode == 0 and r.stdout.strip(): log.info(r.stdout.strip())
+        for board, adir in [("", ADIR)] + [(n, str(b.state / "anchor-hub")) for n, b in sorted(_BOARDS.items())]:      # this board's queues, then each other board's (a notice queued for it by deliver)
+            for src, d in (("hub", "queue"), ("msg", "queue-msg")):
+                for qf in glob.glob(f"{adir}/{d}/*.jsonl"):
+                    name = os.path.basename(qf)[:-6]
+                    if not board and self.held_queue(name, src): continue      # a paused or held queue: push.py would answer exit 5 at once, having done nothing; the next rescan asks again, so a lifted hold flushes as soon as before
+                    r = subprocess.run([*_interp.resilient(PUSH), "--flush", name], capture_output=True, text=True, env={**self._push_env(board), "ANCHOR_PUSH_SOURCE": src})
+                    if r.returncode == 0 and r.stdout.strip(): log.info(r.stdout.strip())
 
     def _event_of(self, anchor: str, summary: dict, kind: str) -> "Event":
         return Event(anchor=anchor, kind=kind, title=summary["title"], who=summary["who"], text=summary["text"],
@@ -489,24 +592,32 @@ class Hub:
             if not sessions:
                 with open(UNBOUND, "a") as f: f.write(f"{now_iso()} {ev.anchor} {ev.label} {ev.who}\n")
                 return
-            for s in sessions:
-                flt = _FILTERS.get((ev.anchor, s))
+            for board, s in self._targets(ev.anchor):
+                flt = _BOARD_FILTERS.get((board, ev.anchor, s)) if board else _FILTERS.get((ev.anchor, s))
                 if flt and flt.lower() not in f"{ev.text} {ev.who} {ev.body}".lower():
-                    log.info("%s → %s: skipped, no mention of %r", ev.anchor, s, flt); continue
+                    log.info("%s → %s%s: skipped, no mention of %r", ev.anchor, s, f" ({board})" if board else "", flt); continue
                 if why:
-                    rs = [r for r in _ROUTES.get(ev.anchor, []) if r["session"] == s]
-                    if rs and all(r["pilot"] for r in rs): logged.append((s, rs)); continue
-                p = self.pending.get((ev.anchor, s))
+                    rs = [r for r in _ROUTES.get(ev.anchor, []) if r["session"] == s and r.get("board", "") == board]
+                    if rs and all(r["pilot"] for r in rs): logged.append((board, s, rs)); continue
+                key = (ev.anchor, s, board) if board else (ev.anchor, s)
+                p = self.pending.get(key)
                 if p is None:
-                    self.pending[(ev.anchor, s)] = {"first": time.time(), "last_at": time.time(), "count": 0, "label": ev.label, "last": ev, "kind": ev.kind, "etypes": [], "whos": [], "texts": [], "bots": []}
-                    deliver.append((s, notice(ev)))
+                    self.pending[key] = {"first": time.time(), "last_at": time.time(), "count": 0, "label": ev.label, "last": ev, "kind": ev.kind, "etypes": [], "whos": [], "texts": [], "bots": []}
+                    deliver.append((board, s, notice(ev)))
                 else:
                     p["count"] += 1; p["last"] = ev; p["last_at"] = time.time()
                     p.setdefault("etypes", []).append(ev.etype); p.setdefault("whos", []).append(ev.who); p.setdefault("texts", []).append(ev.text); p.setdefault("bots", []).append(ev.bot)
-        for s, rs in logged: self.log_routine(ev, s, rs, why)
-        for s, text in deliver: self.send(ev.anchor, s, text, ev, ev.text)
+        for board, s, rs in logged: self.log_routine(ev, s, rs, why, board)
+        for board, s, text in deliver: self.send(ev.anchor, s, text, ev, ev.text, *([board] if board else []))
 
-    def log_routine(self, ev: "Event", session: str, routes: list[dict], why: str):
+    def _targets(self, anchor: str) -> list[tuple[str, str]]:
+        """(board, session) of every binding of an anchor: board "" for this board's, the other board's name for a binding that board holds. An anchor bound on two boards is two targets (a session on both is two)."""
+        main = self.bindings.get(anchor, ()) if self.main_bindings is None else self.main_bindings.get(anchor, ())
+        out = [("", s) for s in main]
+        for name, bb in sorted(self.board_bindings.items()): out += [(name, s) for s in sorted(bb.get(anchor, ()))]
+        return out
+
+    def log_routine(self, ev: "Event", session: str, routes: list[dict], why: str, board: str = ""):
         """A routine event on the fleet's own PR (the turn rule's third build): one line per project
         the route serves, with no recipient, marked log_only, the reason `why`, and ruled `merged` by stackshot (auto) at once
         (routing.record_auto). It stays on the routing page; a held item scoped to the anchor is released by the
@@ -515,11 +626,12 @@ class Hub:
         for r in routes:
             try:
                 nid = _routing.record_auto(r["project"], "merged", self._why_for(r["project"], why), kind="anchor", label=ev.label, who=ev.who,
-                                           text=f"{ev.title}: {ev.who} {ev.text}", url=ev.url, target=r["target"], pilot=True, anchor=ev.anchor)
+                                           text=f"{ev.title}: {ev.who} {ev.text}", url=ev.url, target=r["target"], pilot=True, anchor=ev.anchor,
+                                           **({"base": self._routing_dir(board)} if board else {}))
                 log.info("%s: %s, not delivered (%s, notice %s)", ev.anchor, ev.etype, r["project"], nid)
             except Exception as e:
                 log.warning("routing log %s: %s; delivering instead", r["project"], str(e)[:120])
-                self.send(ev.anchor, session, notice(ev), ev, ev.text); return
+                self.send(ev.anchor, session, notice(ev), ev, ev.text, *([board] if board else [])); return
 
     def _seen(self, ev: "Event"):
         """The board's record of a watched anchor's last change (the caller holds the lock)."""
@@ -537,7 +649,7 @@ class Hub:
         to = _anc.canonical(session)          # one identity per pane, as the bindings name it (a live pane's name → its uuid)
         with self.lock:
             if ev.anchor in self.bindings: self._seen(ev)
-        for project in sorted({r["project"] for r in _ROUTES.get(ev.anchor, [])}):
+        for project in sorted({r["project"] for r in main_routes(ev.anchor)}):      # the direct lane is this board's config
             try: _routing.record(project, kind="anchor", to=to, label=ev.label, who=ev.who, text=ev.text, url=ev.url,
                                  target="direct", pilot=False, anchor=ev.anchor)
             except Exception as e: log.warning("routing log %s: %s", project, str(e)[:120])
@@ -551,7 +663,7 @@ class Hub:
         and a line with no recipient releases no item that waits on the anchor (service/wakes.py anchor_release)."""
         with self.lock:
             if ev.anchor in self.bindings: self._seen(ev)
-        projects = sorted({r["project"] for r in _ROUTES.get(ev.anchor, [])})
+        projects = sorted({r["project"] for r in main_routes(ev.anchor)})
         for project in projects:
             try: _routing.record(project, kind="anchor", to="", label=ev.label, who=ev.who, text=ev.text, url=ev.url,
                                  target="direct", pilot=False, anchor=ev.anchor, reason=LOG_ONLY_REASON)
@@ -566,10 +678,10 @@ class Hub:
                 win = _quiet().get(p.get("kind") or "", 0)
                 ripe = (now - p["last_at"] >= win or now - p["first"] >= _quiet_max()) if win else (now - p["first"] >= DEBOUNCE)
                 if ripe: due.append((k, p)); del self.pending[k]
-        for (anchor, session), p in due:
-            if p["count"]: self.send_burst(anchor, session, p)
+        for k, p in due:
+            if p["count"]: self.send_burst(k[0], k[1], p, *k[2:])
 
-    def send_burst(self, anchor: str, session: str, p: dict):
+    def send_burst(self, anchor: str, session: str, p: dict, board: str = ""):
         """The follow-up for the events that came after the first one: delivered and recorded as one notice, but it keeps what the router
         decides by. Its event type is the types of the whole burst joined with "+" in order of appearance (an unclassified event reads `other`), its
         sender the senders joined with ", ", and its recorded gist carries any earlier text of the burst that names the owner or is for him
@@ -588,7 +700,7 @@ class Hub:
             if p.get("bots"): ev = replace(ev, bot=all(p["bots"]))      # a follow-up is a bot's only when every event it folds is (the gate reads a mixed burst as a person's)
         except Exception as e:      # the follow-up is never lost for the router's sake: sent as before
             log.warning("burst %s: %s; sent as before", anchor, str(e)[:120]); ev, gist = p["last"], f"{p['count']} more, the last: {p['last'].text}"
-        self.send(anchor, session, follow_up(p), ev, gist)
+        self.send(anchor, session, follow_up(p), ev, gist, *([board] if board else []))
 
     def persist(self) -> str:
         """Write every receiver's read position to CURSORS (atomic). Returns the time it was saved."""
@@ -609,30 +721,34 @@ class Hub:
         t0 = time.time()
         while self.inflight and time.time() - t0 < 25: time.sleep(0.2)
         with self.lock: due = [(k, p) for k, p in self.pending.items() if p["count"]]; self.pending.clear()
-        for (anchor, session), p in due: self.send_burst(anchor, session, p)
+        for k, p in due: self.send_burst(k[0], k[1], p, *k[2:])
         saved = self.persist()
         with self.lock: self.status["stopped"] = now_iso()
         self.write_status()
         log.info("stopped cleanly: read positions saved %s, %d follow-up(s) handed over", saved, len(due))
 
-    def send(self, anchor: str, session: str, text: str, ev: "Event", gist: str):
+    def send(self, anchor: str, session: str, text: str, ev: "Event", gist: str, board: str = ""):
         """Record the notice in the routing log of every project this (anchor, session) serves, then deliver it. For a
         project in the pilot the text also says whom the notice is for and carries the id the ruling is made on."""
+        if board and not _board_state(board): _refuse(board, anchor); return        # a board with no state is never delivered through this board's
         tags, held, kept = [], [], 0
         for r in _ROUTES.get(anchor, []):
-            if r["session"] != session: continue
-            live = r["pilot"] and self.holds(r["project"], session)      # live router: the router rules it, the keeper is not told
+            if r["session"] != session or r.get("board", "") != board: continue
+            live = not board and r["pilot"] and self.holds(r["project"], session)      # live router: the router rules it, the keeper is not told (this board's only: the router runs on this board)
             try:
                 nid = _routing.record(r["project"], kind="anchor", to="" if live else session, label=ev.label, who=ev.who, text=gist, url=ev.url,
                                       target=r["target"], pilot=r["pilot"], anchor=anchor, live=bool(live), head=getattr(ev, "head", ""), author=getattr(ev, "author", ""), etype=getattr(ev, "etype", ""),
-                                      ekind=getattr(ev, "kind", ""), bot=bool(getattr(ev, "bot", False)), thread=bool((getattr(ev, "meta", None) or {}).get("thread_ts")))
+                                      ekind=getattr(ev, "kind", ""), bot=bool(getattr(ev, "bot", False)), thread=bool((getattr(ev, "meta", None) or {}).get("thread_ts")),
+                                      **({"base": self._routing_dir(board)} if board else {}))
             except Exception as e: log.warning("routing log %s: %s", r["project"], str(e)[:120]); kept += 1; continue
             if live: held.append(nid); _live.stash(nid, text); continue
             kept += 1
             if r["pilot"]: tags.append(f"{r['target']} · notice {nid}")
         if held and not kept:
             log.info("%s → %s: held for the router (%s), not delivered", anchor, session, ", ".join(held)); return
-        self.deliver(anchor, session, text + (" — " + "; ".join(tags) if tags else ""))
+        out = text + (" — " + "; ".join(tags) if tags else "")
+        if board: self.deliver(anchor, session, out, board)
+        else: self.deliver(anchor, session, out)
 
     @staticmethod
     def _why_for(project: str, why: str) -> str:
@@ -646,16 +762,30 @@ class Hub:
         try: return bool(_live and _live.holds(project, session))
         except Exception: return False
 
-    def deliver(self, anchor: str, session: str, text: str):
+    @staticmethod
+    def _routing_dir(board: str) -> "Path | None":
+        """The routing log folder of another board (None = this board's)."""
+        st = _board_state(board) if board else None
+        return st / "routing" if st else None
+
+    @staticmethod
+    def _push_env(board: str) -> dict:
+        """The environment push.py runs in. For another board it is that board's own config and its inbox and queue folders, written locally (the notice is in the board's inbox for its server to hand out,
+        with no address or token of its own: this process writes a file the board's server reads on the same machine), as the board's own anchor-hub would."""
+        b = _BOARDS.get(board) if board else None
+        return {**os.environ, "STACKSHOT_CONFIG": b.config, "ANCHOR_PUSH_MODE": "local"} if b else dict(os.environ)
+
+    def deliver(self, anchor: str, session: str, text: str, board: str = ""):
         _ro.guard("anchor-hub delivery")
+        if board and not _board_state(board): _refuse(board, anchor); return
         with self.lock: self.inflight += 1
-        try: r = subprocess.run([*_interp.resilient(PUSH), "--from", "anchor-hub", session, text], capture_output=True, text=True)
+        try: r = subprocess.run([*_interp.resilient(PUSH), "--from", "anchor-hub", session, text], capture_output=True, text=True, **({"env": self._push_env(board)} if board else {}))
         finally:
             with self.lock: self.inflight -= 1
-        log.info("%s | %s", r.stdout.strip() or r.stderr.strip(), text[:100])
+        log.info("%s%s | %s", f"[{board}] " if board else "", r.stdout.strip() or r.stderr.strip(), text[:100])
         with self.lock:
             self.status["notices"] += 1
-            self.status["last_notice"] = {"at": now_iso(), "session": session, "anchor": anchor, "result": r.stdout.strip()}
+            self.status["last_notice"] = {"at": now_iso(), "session": session, "anchor": anchor, "result": r.stdout.strip(), **({"board": board} if board else {})}
         self.write_status()
 
     def hook_server(self):

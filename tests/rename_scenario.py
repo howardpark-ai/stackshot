@@ -45,13 +45,18 @@ import contextlib, io
                                                                  "projects/foo": {"title": "Foo", "type": "project", "session": "foo", "role": "name", "agents": {"foo-main": "x"}},
                                                                  "projects/quarry-core": {"title": "Quarry core", "type": "project", "session": "quarry-core", "role": "name", "agents": {"quarry-core-main": "x"}},
                                                                  "projects/shared-alpha": {"title": "Shared Alpha", "type": "project", "session": "quartz-shared", "role": "name"}}}))   # the registry: a page a sub-page can stand under, and a project whose name other sessions carry
-PAGES = {}; PUTS = []; REV = [0]
+PAGES = {}; PUTS = []; REV = [0]; PUT_ARGV = []
+TL_ROW = re.compile(r"(?m)^- \*\*\d{4}-\d\d-\d\d\*\*"); TL_HEAD = re.compile(r"(?m)^## Timeline")
 def fake_gb(args, stdin=None, slug=None):
     """The pages of a fake brain: `call get_page` reads one, `put` writes one (a new revision each time)."""
     if args[0] == "call":
         p = PAGES.get(json.loads(args[2])["slug"])
         return (0, json.dumps({"content": p[0], "revision": p[1]})) if p else (1, '{"error": "page not found"}')
     if args[0] == "put":
+        PUT_ARGV.append(list(args)); cur = PAGES.get(args[1])
+        if "--drop-timeline" not in args and cur and TL_ROW.search(cur[0]) and not TL_HEAD.search(stdin or ""):      # gbrain's guard: a text with no Timeline section over a page with timeline rows
+            return 1, '{"error": "timeline_rows_would_be_removed"}'
+        if "--expected-revision" in args and cur and cur[1] != args[args.index("--expected-revision") + 1]: return 1, '{"error": "revision_mismatch"}'
         REV[0] += 1; PAGES[args[1]] = [stdin, f"rev{REV[0]:04d}"]; PUTS.append(args[1]); return 0, "{}"
     return 2, "unknown call"
 rp.gb = fake_gb
@@ -64,6 +69,7 @@ def mv(*argv):
         try: rp.main(); rc = 0
         except SystemExit as e: rc = e.code if isinstance(e.code, int) else 1
     return rc, out.getvalue()
+body_of_eq = lambda a, b: rp.body_of(a) == rp.body_of(b)
 is_redirect = lambda slug: "type: redirect" in PAGES[slug][0]
 EX3 = "---\ntitle: example-three\ntype: project\n---\n\n# example-three\n\nbody\n"
 AGENTS = "agents:\n  example-three-main: keeps the project\n"
@@ -266,6 +272,25 @@ rc, lines = id_fail_line(__import__("socket").gethostname(), "hint-here")
 check("id move FAIL on the server host: the hint keeps the local command", rc == 1 and len(lines) == 1 and "projects/projects.py rename projects/example/hint-here projects/hint-here" in lines[0] and "ssh " not in lines[0], (rc, lines))
 rc, lines = id_fail_line("", "hint-one")
 check("id move FAIL on a config that names no server host: the hint keeps the local command", rc == 1 and len(lines) == 1 and "projects/projects.py rename" in lines[0] and "ssh " not in lines[0], (rc, lines))
+
+# ---- the stub step: put with --drop-timeline, and a page changed since the copy is re-synced from the stub's own read
+TLROW = "- **2026-01-02** | test: a row\n"
+def stub_argv(slug): return [a for a in PUT_ARGV if a[1] == slug][-1]
+mk("projects/example/tl", typ="note"); PAGES["projects/example/tl"][0] += "\n## Timeline\n\n" + TLROW
+rc, out = mv("copy", "projects/example/tl=projects/tl"); rc2, out2 = mv("stub", "projects/example/tl=projects/tl")
+check("a page with timeline rows: stub goes through (the guard refuses a put without the flag) and puts --drop-timeline", rc == 0 and rc2 == 0 and is_redirect("projects/example/tl") and "--drop-timeline" in stub_argv("projects/example/tl") and TLROW in PAGES["projects/tl"][0], (out, out2, stub_argv("projects/example/tl")))
+mk("projects/example/notl", typ="note")
+rc, out = mv("copy", "projects/example/notl=projects/notl"); rc2, out2 = mv("stub", "projects/example/notl=projects/notl")
+check("a page with no timeline rows: the flag is harmless, stub goes through", rc == 0 and rc2 == 0 and is_redirect("projects/example/notl") and "--drop-timeline" in stub_argv("projects/example/notl"), (out2, stub_argv("projects/example/notl")))
+mk("projects/example/chg", typ="note"); PAGES["projects/example/chg"][0] += "\n## Timeline\n\n" + TLROW
+rc, out = mv("copy", "projects/example/chg=projects/chg")
+PAGES["projects/example/chg"][0] += "\nadded after the copy\n"; REV[0] += 1; PAGES["projects/example/chg"][1] = f"rev{REV[0]:04d}"; final = PAGES["projects/example/chg"][0]
+rc2, out2 = mv("stub", "projects/example/chg=projects/chg")
+check("a page changed between copy and stub: the destination is re-synced to the final source text, then the old page is stubbed from that revision", rc == 0 and rc2 == 0 and "re-synced projects/chg" in out2 and "added after the copy" in PAGES["projects/chg"][0] and body_of_eq(PAGES["projects/chg"][0], rp.transform(final, "projects/example/chg", "projects/chg", [("projects/example/chg", "projects/chg")])) and is_redirect("projects/example/chg") and "--drop-timeline" in stub_argv("projects/example/chg"), (out2, PAGES["projects/chg"][0]))
+mk("projects/example/gone", typ="note"); rc, out = mv("copy", "projects/example/gone=projects/gone")
+PAGES["projects/example/gone"][0] = "---\ntitle: x\ntype: redirect\nredirect_to: projects/gone\n---\n"; n = len(PUT_ARGV)
+rc2, out2 = mv("stub", "projects/example/gone=projects/gone")
+check("a page that is already a redirect is skipped, no write", rc2 == 0 and "already a redirect" in out2 and len(PUT_ARGV) == n, out2)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": rename scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))

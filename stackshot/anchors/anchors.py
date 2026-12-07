@@ -177,6 +177,13 @@ def same_url_key(u: str) -> str:
     return _GH_HOST.sub(lambda m: m.group(1) + _cfg.canon_name(m.group(2)), str(u or "").strip(), count=1)
 
 
+def reads_own_account(aid: str) -> bool:
+    """Does the anchor id (see anchor_id) make the hub read a person's own account: a Gmail thread or query, a Drive file, a Slack direct message (channel id `D...`) or a repo's notifications (read with a
+    person's token). Only a personal board may hold one (`[board] kind`; core/config.py kind_of)."""
+    a = str(aid or "")
+    return a.startswith(("gmail:", "drive:")) or re.match(r"slack:[DG]", a, re.I) is not None or (a.startswith("github:") and a.endswith("@notifications"))
+
+
 def anchor_id(url: str) -> str | None:
     """URL (or raw id) → slack:<channel> | drive:<id> | gmail:<threadIdHex> | gmail:q:<terms> | gmail:q@<mailboxes>:<terms> | notion:<pageId32>
     | github:<owner/repo>#<n> | github:<owner/repo>@releases | github:<owner/repo>@notifications (a repo root URL). Unknown shapes → None. A #mention=<text> fragment is
@@ -466,7 +473,7 @@ def page_key(v: Any) -> str:
 
 def item_scope(meta: Any, reg: dict[str, dict[str, Any]] | None = None, ids: dict | None = None, marks_: dict | None = None) -> str:
     """The group an item is listed in, from its project: the scope (projects.scope_of, one of the names in [project_scopes] order) of the board row the item's page rolls up to, the default scope
-    for an item with no project. This is the one reading of an item's group for the text renderer (Board.item_scope, the your-move read) and the client reads (items, involved, item-facts). The home page (web/ui/render.py) keeps its own copy of the rule; tests/client_items_scenario.py (part your_move) compares the two against the real home page HTML. `ids`/`marks_` are
+    for an item with no project. This is the one reading of an item's group for the text renderer (Board.item_scope, the your-move read) and the client reads (items, involved, item-facts). The home page (web/ui/render_home.py Board.item_group) keeps its own copy of the rule; tests/client_items_scenario.py (part your_move) compares the two against the real home page HTML. `ids`/`marks_` are
     the id file's, read once by a caller that asks for many items."""
     from stackshot.projects import projects as _prj  # noqa: PLC0415
     reg = registry() if reg is None else reg
@@ -500,7 +507,7 @@ def scope_ctx() -> tuple[dict, dict, dict]:
 
 def item_group(it: dict[str, Any], sc: tuple[dict, dict, dict] | None = None) -> str:
     """An item's group alone, from its project (item_scope); "" for an item with no group to show, and "" on a single-scope instance too (projects.scopes() < 2: there is nothing to tell one
-    group from another, the same rule projects.label_scope and web/ui/render.py's item_group use for their own surfaces). `sc` is scope_ctx(), read once by a caller that lists many items.
+    group from another, the same rule projects.label_scope and web/ui/render_home.py's item_group use for their own surfaces). `sc` is scope_ctx(), read once by a caller that lists many items.
     group_title puts this beside the title; a caller that shows its own line about the item (not the bare title) and still wants the group beside it (a decision row's own decide text) reads
     this directly. A client row (service/client_reads.py's items/involved/item-facts rows, and the board-hook rows built from them) carries its group ready-made as `scope` and no `metadata`
     at all (the project is not sent to a hook or a client): read that straight off, rather than falling to item_scope's no-project default, which is a different project's group, not "no group"."""
@@ -1066,14 +1073,19 @@ def bindings(store: dict | None = None, all_items: list | None = None, reg: dict
 
 
 # ---------- edits (the server's tool) ----------
-def add(store: dict, project: str, urls: list[str], scope: list[str] | None, by: str) -> list[dict[str, Any]]:
+def add(store: dict, project: str, urls: list[str], scope: list[str] | None, by: str, account_ok: bool = False) -> list[dict[str, Any]]:
     """Add URLs (or widen an existing anchor's scope: adding a URL already present with new items unions the items;
     adding it project-wide makes it project-wide). A URL that is already there is put on again, so its `added` time is now: the anchor sweep's quiet rule counts its 14 days from the later of the
-    issue's last activity and `added`, and an anchor someone has just added again must not go on the next tick. Returns the project's list."""
+    issue's last activity and `added`, and an anchor someone has just added again must not go on the next tick. Returns the project's list.
+    The one place an anchor is stored, so the one place the board's kind is kept: an anchor that reads a person's own account (reads_own_account) is stored only with `account_ok` (the caller has
+    checked the signed caller is the personal board's owner: config.personal_owner_ok) and only on a personal board; any other is skipped with one line, never raised."""
     lst = store.setdefault(project, [])
     now = time.time()
     for u in urls:
         u = u.strip()
+        if reads_own_account(anchor_id(split_fragment(u)[0]) or "") and not (account_ok and _cfg.board_kind() == "personal"):
+            print(f"anchors: not stored on {project}: {u[:60]!r} reads a person's own account and this board is not personal, or the caller is not its owner", file=_sys.stderr, flush=True)
+            continue
         cur = next((e for e in lst if e.get("url") == u), None) or next((e for e in lst if same_url_key(e.get("url", "")) == same_url_key(u)), None)   # [github.moved]: the old-name entry of the same PR is the one
         if cur is None:
             lst.append({"url": u, "items": sorted(set(scope)) if scope else None, "added": now, "by": by})
@@ -1152,10 +1164,18 @@ def migrate() -> str:
         gid = f"{os.path.basename(os.path.dirname(f))}{t['id']}"
         project = project_of(t)
         if t.get("status") != "completed" and project:
+            kept = []
             for u in md.get("anchors") or []:
-                add(store, project, [str(u)], [gid], by="migration")
+                if reads_own_account(anchor_id(split_fragment(str(u))[0]) or "") and _cfg.board_kind() != "personal":
+                    kept.append(u)       # an account read is not stored off a personal board: it stays on the item, not deleted
+                    continue
+                add(store, project, [str(u)], [gid], by="migration", account_ok=True)      # on a personal board the legacy anchor is the board's own person's
                 moved += 1
-        md.pop("anchors", None)
+            md["anchors"] = kept
+        else:
+            md["anchors"] = []
+        if not md["anchors"]:
+            md.pop("anchors", None)
         t["metadata"] = md
         st = os.stat(f)
         tmp = f + ".tmp"
@@ -1176,6 +1196,9 @@ if __name__ == "__main__":
     elif cmd == "list":
         for p, es in load().items():
             print(p); print(fmt(es))
+    elif cmd == "routes-json":
+        # `routes()` of the config this process runs with, as one JSON object {anchor id: [route]}: how anchor-hub reads another board's bindings (STACKSHOT_CONFIG=<that board's toml>)
+        print(json.dumps(routes(), ensure_ascii=False))
     else:
         b, fl = bindings()
         for a, s in sorted(b.items()):

@@ -12,7 +12,7 @@ the checklist, or the question that stands on the item), and any other member's 
 waits for). A member whose step stands beside a question asked of another member sees it wait too: its Done is not taken until that pick is in. With no viewer (one member, nobody signed in, board.md and the brief) any member's move is Your move.
 
 This module is the pure half: which list an item is in, the row's immediate next step (the first `next` line, its `<mover>: ` prefix stripped), when its state began, the
-age's colour, who watches a wait, the sorts. The HTML is render.py's (Board.home_html). Pure functions of items, the model's reading and a clock: no server import, so the
+age's colour, who watches a wait, the sorts. The HTML is ui/render_home.py's (Board.home_lists, Board.home_row). Pure functions of items, the model's reading and a clock: no server import, so the
 board, the project pages and the tests share one copy."""
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import queued as _queued
+from stackshot.model import step_commands as _sc
 from stackshot.model import steps as _steps
 from stackshot.waits import waiting as _wt
 
@@ -62,6 +63,8 @@ def wait_words(mod: "_model.Model") -> str:
     """The kind of a wait in words, as board.md and the brief say it ("a time", "an anchor event", "another item's close", "news only <owner> relays", "a fleet event"): the model's own KIND_WORDS. "" for an item that is not waiting."""
     if mod.state != _model.WAITING or mod.wait is None:
         return ""
+    if mod.wait.said:
+        return mod.wait.event      # an item whose next line says it waits (model/said_wait.py): the line is the wait's name
     return _model.KIND_WORDS.get(mod.wait.kind, "").format(owner=_model.wait_owner(mod))
 
 
@@ -145,7 +148,7 @@ def since(item: dict[str, Any], mod: "_model.Model", same: Callable[[Any, Any], 
 
 def end_of(mod: "_model.Model") -> str | None:
     """The stored date (YYYY-MM-DD, or with THH:MM) a wait ends on: a time wait's wake (or a verifying item's end date), a relay's ask-by day, an item or anchor wait's backstop; None when it has none
-    or the stored text is no date. The one reader of a wait's end: the Waiting sort (end_epoch) and the end date a Waiting row shows (ui/render.py home_row) both read it, so they cannot disagree."""
+    or the stored text is no date. The one reader of a wait's end: the Waiting sort (end_epoch) and the end date a Waiting row shows (ui/render_home.py home_row) both read it, so they cannot disagree."""
     w = mod.wait
     if not w:
         return None
@@ -215,11 +218,11 @@ def sort_waiting(pairs: list[tuple[dict[str, Any], "_model.Model"]], tie: Callab
 
 
 def copyables(step: str) -> tuple[str, list[str]]:
-    """(the step's text, the blocks to copy) for a step only the owner takes: each backticked command (a span with a space in it; a lone word stays inline) leaves the line for a block
+    """(the step's text, the blocks to copy) for a step only the owner takes: each backticked command (a span _is_span_command reads as one: a flag, an assignment, a path separator, a cmdlet or a known command name; a label or a lone word stays inline) leaves the line for a block
     of its own, the text saying "the command below". With no command the text comes back whole and no block: a link stays in the line, drawn as a link like any other. The text is returned with its markdown as written."""
-    cmds = [m.group(1) for m in re.finditer(r"`([^`\n]+)`", step) if " " in m.group(1).strip()]
+    cmds = [m.group(1) for m in re.finditer(r"`([^`\n]+)`", step) if _sc._is_span_command(m.group(1))]
     if cmds:
         n = iter(range(1, len(cmds) + 1))
-        text = re.sub(r"`([^`\n]+)`", lambda m: (_i18n.t("home.cmd_below") if len(cmds) == 1 else _i18n.t("home.cmd_n_below", n=next(n))) if " " in m.group(1).strip() else m.group(0), step)
+        text = re.sub(r"`([^`\n]+)`", lambda m: (_i18n.t("home.cmd_below") if len(cmds) == 1 else _i18n.t("home.cmd_n_below", n=next(n))) if _sc._is_span_command(m.group(1)) else m.group(0), step)
         return text, [c.strip() for c in cmds]
     return step, []

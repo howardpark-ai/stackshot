@@ -1,11 +1,11 @@
 """ui/groups.py — rows in one foldable subsection per scope: the one grouping and the one subsection markup that home's four lists and the Closed page (New and Last 14 days) all draw.
 
 Why a module of its own: home and the Closed page showed their rows in two shapes (home a plain div per scope, Closed a scope heading with a heading per project under it). Both now
-call this, so the order of the scopes, the heading, the count and the fold are one piece of code. Nothing here reads the store; render.py's Board says which scope an item is in
+call this, so the order of the scopes, the heading, the count and the fold are one piece of code. Nothing here reads the store; ui/render_home.py's Board.item_group says which scope an item is in
 (Board.scope_groups) and how a row is drawn, and this puts them in the one shape.
 
 A subsection is a native `<details class="fold sfold hscope" open>` whose `<summary>` holds the same `h3.iscope` the project page's lists use (the name and the count of its rows), then the
-rows as one `ul.ir-rows`. It renders open: a viewer closes it by a tap, and the page's fold script (`_FOLD_JS` in render.py) remembers that per browser under the data-fold key (the live swap on home carries a subsection's open state over
+rows as one `ul.ir-rows`. It renders open: a viewer closes it by a tap, and the page's fold script (`_FOLD_JS` in ui/render_js.py) remembers that per browser under the data-fold key (the live swap on home carries a subsection's open state over
 by it too), so each key here names its list and its scope."""
 from __future__ import annotations
 

@@ -387,6 +387,17 @@ for label, got, want_kept in (("a checked Acked-by", chk, True), ("an unchecked 
 v, note, fx = _gates.fix_front_mover("mover", SIDE, MAIN, "projects/delta", "", {}, None)
 check("fix_front_mover: no words handed at all is the swap", v == BUILD and POINTER in note, (v, note))
 
+# admission: the builder that replaces a front agent is the one admission picks (the least-loaded), and that builder is stamped as handed an item; the project's first builder only when admission names none
+_real_pf, _real_st = _gates._admission.pick_for, _gates._admission.stamp
+_stamped = []
+_gates._admission.pick_for = lambda project, now=None, frm="", tried=(), write=True: "home-delta-lighter"; _gates._admission.stamp = lambda name, at: _stamped.append(name)
+v, note, fx = _gates.fix_front_mover("mover", SIDE, MAIN, "projects/delta", "", {}, None)
+check("fix_front_mover: the swap goes to the builder admission picks, not the first", v == "home-delta-lighter" and "home-delta-lighter" in fx[0][2] and _stamped == ["home-delta-lighter"], (v, fx, _stamped))
+_gates._admission.pick_for = lambda *a, **k: ""
+v, note, fx = _gates.fix_front_mover("mover", SIDE, MAIN, "projects/delta", "", {}, None)
+check("fix_front_mover: admission names nobody: the project's own builder, as before", v == BUILD, v)
+_gates._admission.pick_for, _gates._admission.stamp = _real_pf, _real_st
+
 # a hand-back: a front agent that holds the item's first open named step, as the item stands before the write, is kept as sent when the sender is the item's mover or the project's builder and the front agent is live,
 # and a mover is told as a turn; every other case is the swap, as before
 import contextlib, io

@@ -34,6 +34,7 @@ from stackshot.web import itempage as _ip  # the item page's words on the item m
 from stackshot.model import steps as _steps   # the checklist behind next: done, dropped and open steps (steps.py)
 from stackshot.waits import dated_wait as _dw   # a stored doing item whose open steps are all dated for a later day reads as waiting (dated_wait.py)
 from stackshot.model import model as _model   # the item model: dead, alive or waiting, the mover and the wait (model.py)
+from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting (said_wait.py)
 from stackshot.model import queued as _queued   # a mover busy on another item: its other items on an agent read waiting, queued behind it (queued.py)
 from stackshot.web import i18n as _i18n   # the languages the pages' string table names (LANGS)
 from stackshot.web.ui import kit as _kit   # the state words: the heading the home page draws over each list (kit.title)
@@ -883,7 +884,7 @@ class Board:
         n_call  = [r for r in needs if needs_kind(r) == "call"]
         n_relay = [r for r in needs if needs_kind(r) == "relay"]
         agent   = sorted([r for r in live if not needs_kind(r)], key=sort_key)   # the next move is a session's (status is open|completed, no in-progress)
-        done    = sorted([r for r in rows if r.get("status") == "completed" and (now - r["_updated"]).days <= 14], key=lambda r: r["_updated"], reverse=True)
+        done    = sorted([r for r in rows if r.get("status") == "completed" and not _model.is_moved_stub(r) and (now - r["_updated"]).days <= 14], key=lambda r: r["_updated"], reverse=True)
         n_open  = len(needs) + len(agent)              # active open items only; the totals drawn (brief(), the stat tiles, board.md) add the held ones
         open_rows = needs + agent + held               # on hold is a kind of on agent: parked work on the agent side keeps its project row
         by_proj = {}                                   # project page → open items (the index is by project, sessions are a column)
@@ -1147,7 +1148,7 @@ class Board:
             self.__dict__["_scope_ids"] = (ids, _prj.marks())
         return self.__dict__["_scope_ids"]
     def item_scope(self, r):
-        """The group a row's data carries: anchors.item_scope, the reading the client reads and the home page share (the home page in ui/render.py keeps its own copy of the rule, which the
+        """The group a row's data carries: anchors.item_scope, the reading the client reads and the home page share (the home page in ui/render_home.py Board.item_group keeps its own copy of the rule, which the
         your-move scenario compares with this one), never suppressed — a data field for a client to read and strip itself, not a text line a person reads (text_group, below, is that one).
         board.md's own grouping by subsection (proj_scope, [scopes]) is another setting, not this one."""
         return _anc.item_scope(r.get("metadata") or {}, self.proj, *self.scope_ids())
@@ -1428,6 +1429,10 @@ class Board:
                                else f"state cleared (was {e(pm.get('state'))})"))
                 if s_ != "completed" and (pm.get("draft") or "") != (m.get("draft") or ""):   # the draft's own line its text is on the item
                     ev.append(("edit", "draft cleared" if not m.get("draft") else "draft edited" if pm.get("draft") else "draft set"))
+                if s_ != "completed" and (pm.get("draft_head") or None) != (m.get("draft_head") or None):   # the draft's header facts, drawn above its box
+                    ev.append(("edit", "draft head cleared" if not m.get("draft_head") else "draft head edited" if pm.get("draft_head") else "draft head set"))
+                if s_ != "completed" and (pm.get("links") or None) != (m.get("links") or None):   # the reference links beside the ask
+                    ev.append(("edit", "links cleared" if not m.get("links") else "links edited" if pm.get("links") else "links set"))
                 if s_ != "completed" and pm.get("rank") != m.get("rank"):   # the builder's queue order
                     ev.append(("hold", f"rank set to <b>{e(m['rank'])}</b>" if m.get("rank") else f"rank cleared (was {e(pm.get('rank'))})"))
                 if s_ != "completed":                       # a step the stall pass took (its mover's pane had no turn running), one line each, said by stackshot
@@ -1508,7 +1513,7 @@ class Board:
         """The item as the model reads it before the queue rule (model.derive, then model.view: a doing item whose wake is far out with every step dated reads as waiting), once per row."""
         m = r.get("_base")
         if m is None:
-            m = r["_base"] = _model.view(r, _model.derive(r, self.now.timestamp(), after_open=after_open, anchored=lambda it: str(it["gid"]) in self.scoped_urls()), self.now.timestamp(), after_open)
+            m = r["_base"] = _saidwait.overlay(r, _model.view(r, _model.derive(r, self.now.timestamp(), after_open=after_open, anchored=lambda it: str(it["gid"]) in self.scoped_urls()), self.now.timestamp(), after_open))
         return m
 
     def queue_map(self):

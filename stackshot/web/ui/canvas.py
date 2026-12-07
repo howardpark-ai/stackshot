@@ -53,22 +53,34 @@ def address(number: int, version: str | None = None) -> str:
     return under(f"{_canvas.PATH}/{number}" + (f"/versions/{version}" if version else ""))
 
 
-def shell(rec: dict[str, Any], version: str | None) -> str:
-    """The shell of canvas `rec`, on its current page or on `version`, in the request's language."""
+def link(number: int, version: str | None = None) -> str:
+    """Where a canvas is opened from a page of the board: its view in the `/` shell (`/?board=<board>&canvas=<n>`, `&v=<id>`) on a server that offers the shell, else its own page `address`."""
+    from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
+    return _mb.canvas_at(number, version) if _mb.enabled() else address(number, version)
+
+
+def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> str:
+    """The shell of canvas `rec`, on its current page or on `version`, in the request's language. `in_shell` (the canvas drawn at `/?board=<board>&canvas=<n>`, routes/my_boards.py `canvas_view`) is the same bar and the
+    same frame, with the bar's own links the `/` shell's addresses; the frame's address and the revision address stay the board's own, the canvas's raw path."""
     t, lang = _i18n.t, _i18n.current()
     number = rec["number"]
     name = t("canvas.name", n=number)
     title = name + (f" · {rec['title']}" if rec["title"] else "")
-    bar = [f'<a href="{_esc(under("/"))}">&#8249; {_esc(t("canvas.board"))}</a><span class="cv-name">{_esc(title)}</span>']
+    if in_shell:
+        from stackshot.web.routes import my_boards as _mb      # at the call, as `link` does
+        where, home, item = _mb.canvas_at, _mb.own_home(), _mb.item_at(_gh.href_id(rec["item"])) if rec["item"] else ""
+    else:
+        where, home, item = address, under("/"), under(_gh.item_path(rec["item"])) if rec["item"] else ""
+    bar = [f'<a href="{_esc(home)}">&#8249; {_esc(t("canvas.board"))}</a><span class="cv-name">{_esc(title)}</span>']
     if rec["item"]:
-        bar.append(f'<a href="{_esc(under(_gh.item_path(rec["item"])))}">{_esc(_gh.shown(rec["item"]))}</a>')
+        bar.append(f'<a href="{_esc(item)}">{_esc(_gh.shown(rec["item"]))}</a>')
     if version:
-        bar.append(f'<a href="{_esc(address(number))}">{_esc(t("canvas.current"))}</a>')
+        bar.append(f'<a href="{_esc(where(number))}">{_esc(t("canvas.current"))}</a>')
     rows = []
     for v in sorted(rec["versions"], key=lambda x: x["id"], reverse=True):
         when = _i18n.fmt_date(_canvas.version_time(v["id"]).astimezone(_cfg.tz()))
         here = ' aria-current="page"' if v["id"] == version else ""
-        rows.append(f'<li><a href="{_esc(address(number, v["id"]))}"{here}>{_esc(t("canvas.until", when=when))}</a></li>')
+        rows.append(f'<li><a href="{_esc(where(number, v["id"]))}"{here}>{_esc(t("canvas.until", when=when))}</a></li>')
     if rows:
         label = _esc(t("canvas.versions"))
         bar.append(f'<details><summary aria-label="{label}" title="{label}">{_CLOCK}</summary><ul>{"".join(rows)}</ul></details>')
@@ -124,7 +136,7 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
         src = f'{address(n)}/raw?v={rec["current"]["sha256"][:12]}' + ("&fit=1" if fit else "") + ("&decide=1" if fit and not older else "")      # only the newest canvas may decide: an older one is read
         title = _t("brief.canvas") + (f" {n}" if older else "")
         return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{_esc(src)}" data-items="{_esc(under(_gh.item_page("")))}" title="{_esc(title)}" loading="{"lazy" if older else "eager"}"></iframe>'
-                f'<a class="bcanvas-open" href="{_esc(address(n))}">{_esc(_t("brief.canvas_open"))}</a></section>')
+                f'<a class="bcanvas-open" href="{_esc(link(n))}">{_esc(_t("brief.canvas_open"))}</a></section>')
     out = one(recs[0], False)
     if len(recs) > 1:
         head = _t("brief.canvas_older_one") if len(recs) == 2 else _t("brief.canvas_older", n=len(recs) - 1)

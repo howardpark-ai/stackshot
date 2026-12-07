@@ -106,8 +106,8 @@ put(14, start(14, "2026-06-02T01:30:00Z", s7("h14")) + merged_fast(14, "2026-06-
 put(11, start(11, "2026-06-03T09:40:00Z", s7("hX"), "A refused change") + "2026-06-03T10:00:00Z FAILED at checks: a check failed: tool-text-model=fail, suites=pending\n")
 put(12, start(12, "2026-06-03T08:30:00Z", s7("hc")) + "2026-06-03T08:50:00Z FAILED at checks: still pending after 50 min\n"
         + start(12, "2026-06-03T12:50:00Z", s7("hc")) + "2026-06-03T12:51:00Z checks pass\n2026-06-03T12:55:00Z update-branch round 1 of 3: main's tip " + s7("B2") + " is not in the PR head; merging main into the branch (a merge, no force push)\n"
-        "2026-06-03T12:55:01Z update-branch: the PR conflicts with main; looking for a conflict in tests/tool_text.snapshot.json alone (regeneration 1 of 2): merging main into " + s7("hq") + " in a temporary worktree\n"
-        "2026-06-03T12:55:02Z update-branch: the snapshot is not regenerated: declined: the conflict is not only the snapshot: a.txt\n"
+        "2026-06-03T12:55:01Z update-branch: the PR conflicts with main; looking for a conflict in generated files alone (regeneration 1 of 2): merging main into " + s7("hq") + " in a temporary worktree\n"
+        "2026-06-03T12:55:02Z update-branch: the generated files are not regenerated: declined: the conflict is not only the snapshot: a.txt\n"
         "2026-06-03T13:00:00Z FAILED at update-branch: X Cannot update PR branch due to conflicts; the branch could not be brought up to date, nothing was merged (a conflict with main is for the PR's author to resolve)\n")
 retest = lambda pr, ts, h, tip: f"{ts} retest needed for the PR head {h} on main's tip {s7(tip)}: main's side changes tests/tool_text.snapshot.json\n"
 put(20, start(20, "2026-06-03T13:20:00Z", s7("hg20")) + retest(20, "2026-06-03T13:26:30Z", s7("hg20"), "B2") + merged_fast(20, "2026-06-03T13:20:00Z", H["M20"], H["B2"], "g20", 9000017, H["M21"]))
@@ -118,7 +118,7 @@ put(30, "2026-06-03T10:00:00Z release of PR #30 starts in /home/user/stackshot (
 put(31, start(31, "2026-06-03T10:00:00Z", "deadbee") + "2026-06-03T10:20:00Z FAILED at checks: a check failed: suites=fail\n")
 put(32, start(32, "2026-06-03T15:30:00Z", s7("hL")) + "2026-06-03T15:50:00Z FAILED at checks: a check failed: suites=fail\n")
 # no `(head ...)` line at all: the head is the sha of `merging main into`
-put(34, start(34, "2026-06-03T09:40:00Z", None) + "2026-06-03T09:45:00Z update-branch: the PR conflicts with main; looking for a conflict in tests/tool_text.snapshot.json alone (regeneration 1 of 2): merging main into " + s7("hX") + " in a temporary worktree\n"
+put(34, start(34, "2026-06-03T09:40:00Z", None) + "2026-06-03T09:45:00Z update-branch: the PR conflicts with main; looking for a conflict in generated files alone (regeneration 1 of 2): merging main into " + s7("hX") + " in a temporary worktree\n"
         "2026-06-03T10:00:00Z FAILED at checks: a check failed: suites=fail\n")
 put(33, start(33, "2026-06-03T10:00:00Z", s7("hX")) + "2026-06-03T10:20:00Z FAILED at mergeable: GitHub says UNKNOWN (a conflict with main, or still computing)\n")
 

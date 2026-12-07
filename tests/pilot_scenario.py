@@ -30,6 +30,7 @@ toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t
 toml, n = re.subn(r"(?m)^tell_owner = true", "tell_owner = false", toml); assert n == 1   # the owner's notice of another session's change has its own section at the end; the checks before it count pushes without it
 toml, n = re.subn(r'(?m)^guards = true', 'guards = false', toml); assert n == 1   # [model] guards off: this suite is about the notices, its ~280 writes carry plain next lines and bare holds (the write guards have their own suite: model_guards)
 toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the notices, its writes replace next wholesale (a step that leaves next unmarked reads as dropped); the checklist has its own suite: checklist
+toml, n = re.subn(r'(?m)^kind = "shared"', 'kind = "personal"', toml); assert n == 1      # the anchors here are Gmail and Drive: the hub delivers those only to a personal board
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")   # the session and machine state is a fixture under fleet/
 S, A, B, X = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333", "44444444-4444-4444-8444-444444444444"
@@ -824,10 +825,10 @@ ns = _pg("projects/beta")
 check("item rows: one home-page row per item, the anchor id kept, one top line (the number and the goal linking /items/<gid>, the age)",
       '<li class="irow hrow" id="task-a-61" data-st="you"><div class="ir-top"><span class="ir-title"><a class="ir-link" href="/items/a61" target="_blank" rel="noopener"><span class="ir-id">a61</span> <span class="hgoal">queue item 61</span></a></span>' in ns, ns[:900])
 check("…the age at the right of the top line, no mover on a Your move row, the step alone on its own line, no project label",
-      re.search(r'id="task-a-61" data-st="you"><div class="ir-top">.*?<span class="tip ir-age" data-ts="\d+"[^>]*>3h ago</span></div>.*?<div class="ir-det"><span class="hnext">pick vendor A or B; then tell the keeper</span></div>', ns)
+      re.search(r'id="task-a-61" data-st="you"><div class="ir-top">.*?<span class="tip ir-age" data-ts="\d+"[^>]*>your move for 3h</span></div>.*?<div class="ir-det"><span class="hnext">pick vendor A or B; then tell the keeper</span></div>', ns)
       and "hwho" not in ns[ns.find('id="task-a-61"'):ns.find("</li>", ns.find('id="task-a-61"'))] and "hproj" not in ns and "iown" not in ns, ns)
 check("…the due badge is kept on the project page's rows, alone on the line under the top line; the home page's rows carry none",
-      re.search(r'3h ago</span></div><div class="ir-who"><span class="badge due">Due in 5 d \(\d\d-\d\d [A-Z][a-z]{2}\)</span></div><div class="ir-det">', ns[ns.find('id="task-a-61"'):]) and "badge due" not in bd.html(), ns[ns.find('id="task-a-61"'):][:700])
+      re.search(r'your move for 3h</span></div><div class="ir-who"><span class="badge due">Due in 5 d \(\d\d-\d\d [A-Z][a-z]{2}\)</span></div><div class="ir-det">', ns[ns.find('id="task-a-61"'):]) and "badge due" not in bd.html(), ns[ns.find('id="task-a-61"'):][:700])
 _ns_a = _pg("projects/alpha")
 check("…an item with no next step says so on its row", '<li class="irow hrow" id="task-a-60" data-st="you">' in _ns_a and 'no next step on the item' in _ns_a[_ns_a.find('id="task-a-60"'):][:600], _ns_a[:900])
 _bh = bd.html()
@@ -2183,7 +2184,7 @@ check("anchor wait: …and the notice itself does once it arrives, saying the pr
       and any(m[1].startswith(f"[stackshot] {g5} woke: a notice from {TH}, the anchor it waited on, arrived (nobody rules this project's notices)") for m in p[n0:]), (rel, p[n0:]))
 check("anchor wait: the pass releases once", wakes_svc.anchor_pass() == [])
 _pj["pages"]["projects/beta"]["session"] = _keep_beta; (T / "store/projects.json").write_text(json.dumps(_pj))
-check("anchor wait: the update description says how the park is released", "releases the park when the project's router (or the project's builder, else its -main agent) passes or merges a notice from that anchor" in _wt_update._UPDATE_DESC)
+check("anchor wait: the update description says how the park is released", "releases the park when the project's router (or the project's builder or fallback agent) passes or merges a notice from that anchor" in _wt_update._UPDATE_DESC)
 
 # last confirmed: set on create and on a state change, never on a filing edit
 it5 = rd(g4); check("confirmed: set on create (with both clocks)", rd(g1)["confirmed"] == rd(g1)["updated"] == rd(g1)["state_updated"], rd(g1))
@@ -2306,7 +2307,7 @@ check("ask/stale project page: a decision's row carries the ask and its answer f
 check("ask/stale project page: on others and on agent say no confirmation", '<span class="iwarn" title="no confirmation for 4 d — may be out of date">⚠</span>' in _kl(86)
       and '<span class="iwarn" title="no confirmation for 3 d — may be out of date">⚠</span>' in _kl(82), (_kl(86), _kl(82)))
 check("ask/stale project page: a fresh row is unchanged: no ⚠, no flag beside its age", _kl(84).startswith('<li class="irow hrow" id="task-a-84" data-st="you"><div class="ir-top"><span class="ir-title"><a class="ir-link" href="/items/a84"') and "⚠" not in _kl(84) and "⚠" not in _kl(81) and "iwarn" not in _kl(84), _kl(84))
-check("ask/stale project page: nothing else new in a stale row: the text is the number, the goal, the age, the ⚠, then the ask", re.sub(r"<[^>]+>", "", _kl(83)).startswith("a83") and re.search(r"^a83.*? ago⚠", re.sub(r"<[^>]+>", "", _kl(83))), re.sub(r"<[^>]+>", "", _kl(83)))
+check("ask/stale project page: nothing else new in a stale row: the text is the number, the goal, the age, the ⚠, then the ask", re.sub(r"<[^>]+>", "", _kl(83)).startswith("a83") and re.search(r"^a83.*?your move for \d+[mhd]⚠", re.sub(r"<[^>]+>", "", _kl(83))), re.sub(r"<[^>]+>", "", _kl(83)))
 km = bk.markdown()
 _mi = lambda gid: km[km.find(f"**a{gid} · "):].split("\n- mover:", 1)[0]
 check("ask/stale board.md: a your-call item carries its ask, a stale one says stale (before the ask)", _mi(83).endswith(f"p2 · stale · ask: {KASK}")
@@ -2490,12 +2491,11 @@ _LOG.write_text("\n".join(json.dumps(r) for r in (
     {"at": _now.timestamp() - 90000, "source": "filing", "id": f"board#{4}", "kind": "stuck-elsewhere", "agent": "a", "project": "projects/x", "detail": "older than a day"})) + "\n")
 check("audit on, findings in the log: counted per group in the last 24 hours (the older one left out), a nonzero number marked 'hit', the groups with no log still a dash",
       _aw(ui_render.Board(f"{tmp}/store", now=_now).html()) == _HD + _CARD({"silence": 1, "filing": 2}) + '</span>' + _BTN, _aw(ui_render.Board(f"{tmp}/store", now=_now).html()))
-_pr_was = render._cfg.CFG["audit"].get("pattern_review"); render._cfg.CFG["audit"]["pattern_review"] = "off"
-check("audit on, the findings log off: every group a dash and the note says the log is off (a count of nothing is never a zero)",
+_ov_kept = _ov.log_kept; _ov.log_kept = lambda: False      # the log is written whatever the pattern review says: the "off" card is only for a log that cannot be written
+check("audit on, the findings log cannot be written: every group a dash and the note says the log is off (a count of nothing is never a zero)",
       _aw(ui_render.Board(f"{tmp}/store", now=_now).html()) == _HD + _CH + "".join(f'<span class="lbl">{g["name"]}</span><span class="val a-n">{len(g["audits"])}</span><span class="val a-n">\u2013</span>' for g in _ov.GROUPS)
       + '<span class="a-cn">\u2013 the findings log is off</span></span>' + _BTN, _aw(ui_render.Board(f"{tmp}/store", now=_now).html()))
-if _pr_was is None: render._cfg.CFG["audit"].pop("pattern_review", None)
-else: render._cfg.CFG["audit"]["pattern_review"] = _pr_was
+_ov.log_kept = _ov_kept
 _LOG.unlink()
 (_AD / "run-2026-02-23.json").write_text(json.dumps({"started": _at(5, 12, 40), "finished": None, "findings": []}))
 check("audit on, a run in progress: 'Audit running since 12:40…' above the shortlist, the button disabled",

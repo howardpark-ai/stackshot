@@ -1,0 +1,9 @@
+[description]
+max_lines = 8                                       # short `- ` bullets, one line each, is the rule; 8 lines is the hard ceiling (a numbered list and its done line need more than 6)
+line_max = 120                                      # every line is a `- ` bullet of at most this many characters; a link counts by its
+                                                    # text (the URL of [text](url) and a naked URL do not), so a board id link costs its words only
+require_bullets = true                              # false switches all of its strictness off (a way back): the bullet and length checks, the refusal of a long next line (the old note
+                                                    # returns), the question route's bulleting and clipping, the cold call's re-bulleting. The line cap and forbid_tokens stay. [model] description_guard
+                                                    # is inert while this is true (a description that is not bullets is refused before that guard sees it). Live
+forbid_tokens = ["resolved:", "done:"]              # a description is live state, never a changelog
+

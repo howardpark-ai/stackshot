@@ -166,7 +166,8 @@ def server_tools(server_py: Path) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for f in files:
         out.update(_tool_registrations(ast.parse(f.read_text(encoding="utf-8"))))
-    return out
+    # The front door (stackshot/frontdoor/provider.py, BOARD_PARAM) adds an optional `board` to every board tool's schema, so a call may pass it though no function declares it.
+    return {name: [*ps, "board"] if "board" not in ps else ps for name, ps in out.items()}
 
 
 FLAG = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")

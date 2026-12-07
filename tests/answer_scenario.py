@@ -161,6 +161,9 @@ item("a", 82, needs=["decision", "home-agent"], ask=YESNO, mover="Oliver", then=
 item("a", 84, hold=True, wake="2020-01-01", hold_set={"by": "t", "at": now}, mover="home-agent", then="home-agent")   # D2: a then that already is the mover, hold due
 item("a", 85, needs=["decision"], ask=ASK, mover="Oliver", then="home-agent",
      options=[{"label": "Park", "line": "Park it until the date", "recommended": True, "wake": "2099-01-01"}, {"label": "Go", "line": "Go on now", "recommended": False}])   # D3: a park with a then
+item("a", 300, needs=["home-agent"], brief="Question: q300\nAnswer: the old reply")          # a note of his, answered in the brief's Answer part (section 7b)
+item("a", 301, needs=["home-agent"])                                                         # the same on an item with no brief at all
+item("a", 302, needs=["home-agent"], brief="Question: q302\nAnswer: the old reply")          # the reminder and the escalation
 (T / "store/next-id").write_text("20"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
@@ -376,6 +379,27 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     rx = [post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": b}, headers={**SAME, "Accept": "application/json"}).json().get("to") for b in ("/?board=a,b&x=1", "/items/a12?board=a", "//evil.example/?board=a", "/?board=a%2Cb", "/?board=a,B")]
     check("home answer: a send from /?board=a,b returns to that combination (`scope`), and a back with any other query, a combination on another page or an address of another origin is dropped",
           rs.status_code == 200 and rs.json() == {"sent": "empty", "to": "/?sent=empty&item=a12&scope=side%2Cmain#task-a-12"} and rx == [None] * 5, (rs.text, rx))
+    # (a guard on the server half only: the server already built these addresses before the row script stopped using them, so these pass on the old code; the client half is asserted in all_boards_scenario and brief_check)
+    r1 = post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": "/?board=side#task-a-12"}, headers={**SAME, "Accept": "application/json"})
+    r0 = post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": "/"}, headers={**SAME, "Accept": "application/json"})
+    check("home answer: a send from /?board=side returns to that one board (`scope`, the sent marker never `board`), one from / with no chip returns to / with no board at all, and an off-site back gets no `to`",
+          r1.json() == {"sent": "empty", "to": "/?sent=empty&item=a12&scope=side#task-a-12"} and r0.json() == {"sent": "empty", "to": "/?sent=empty&item=a12"}
+          and "board=" not in r0.json()["to"] and post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": "https://evil.example/?board=side"}, headers={**SAME, "Accept": "application/json"}).json() == {"sent": "empty"}, (r1.text, r0.text))
+    # a project's page is at /projects/<p>?board=<boards> in the shell, so the row's `back` carries the query there too; the answer returns to that address in one redirect (never the old /<board>/projects/<p> form, which would drop `sent` and `item`)
+    pj = lambda back, **h: post("/items/a12/answer", {"token": tok("a12"), "text": " ", "act": "comment", "back": back}, headers={**SAME, **h})
+    r_pp = pj("/projects/alpha?board=side"); r_pq = pj("/projects/alpha/sub?board=side,main#task-a-12"); r_pj = pj("/projects/alpha?board=side,main#task-a-12", Accept="application/json")
+    check("project answer: back = /projects/<p>?board=<b> is a 303 to /projects/<p>?board=<b>&sent=..&item=.., not to the item's page",
+          r_pp.status_code == 303 and r_pp.headers["location"] == "/projects/alpha?board=side&sent=empty&item=a12" and r_pp.headers.get("cache-control") == "no-store", (r_pp.status_code, r_pp.headers.get("location")))
+    check("project answer: a two-board combination and an anchor are kept, the comma as it is, the anchor last, on a sub-page too; the JSON ask gets the same address as `to`",
+          r_pq.headers["location"] == "/projects/alpha/sub?board=side,main&sent=empty&item=a12#task-a-12" and r_pj.json() == {"sent": "empty", "to": "/projects/alpha?board=side,main&sent=empty&item=a12#task-a-12"}, (r_pq.headers.get("location"), r_pj.text))
+    _bq = [pj(b, Accept="application/json").json().get("to") for b in ("/projects/alpha?board=A,B", "/projects/alpha?board=a%2Cb", "/projects/alpha?board=a,", "/projects/alpha?board=", "/projects/alpha?board=a&x=1", "/projects/alpha?foo=1", "/items/a12?board=a", "/items/a12?board=a,b#task-a-12", "/projects/..?board=a", "//evil.example/projects/alpha?board=a", "/foo?board=a")]
+    check("project answer: a bad query (an unnamed or malformed board, another query, ?board= on an item's page, a path out of the pages, another origin) is refused into the old fallback: no `to`, so the redirect goes to the item's page",
+          _bq == [None] * len(_bq) and pj("/projects/alpha?foo=1").headers["location"] == "/items/a12?sent=empty", _bq)
+    check("project answer: `sent` and `item` survive in every accepted Location, whose path is the project page's own and never the old /<board>/projects/.. form",
+          all(urlsplit(x).path.startswith("/projects/alpha") and parse_qs(urlsplit(x).query)["sent"] == ["empty"] and parse_qs(urlsplit(x).query)["item"] == ["a12"] and not x.startswith("/side/") and not x.startswith("/main/")
+              for x in (r_pp.headers["location"], r_pq.headers["location"], r_pj.json().get("to", ""))), (r_pp.headers["location"], r_pq.headers["location"]))
+    check("project answer: _answer_back_scoped takes the board query on / and /projects/.. alone", _rt_answers._answer_back_scoped("/projects/alpha?board=a,b#x") == (("/projects/alpha", "#x"), "a,b")
+          and _rt_answers._answer_back_scoped("/?board=a") == (("/", ""), "a") and _rt_answers._answer_back_scoped("/items/a1?board=a") == (None, "") and _rt_answers._answer_back_scoped("/projects/alpha") == (("/projects/alpha", ""), ""))
     check("home answer: _answer_back keeps (path, anchor) for a known page and None for the rest", _rt_answers._answer_back("/#task-a-5") == ("/", "#task-a-5") and _rt_answers._answer_back("/projects/alpha/sub") == ("/projects/alpha/sub", "")
           and _rt_answers._answer_back("/index.html") == ("/index.html", "") and _rt_answers._answer_back(None) is None and _rt_answers._answer_back("//x") is None)
     c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
@@ -428,7 +452,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           and a5["state_updated"] == before5["state_updated"], (r.status_code, r.headers.get("location"), a5["metadata"]))
     check("the comment is stored with kind comment and its text", [(a["kind"], a["text"], a["via"]) for a in a5["metadata"]["answers"]] == [("comment", "What about the\nother box?", "board")],
           a5["metadata"].get("answers"))
-    check("the owner hears it, one line, the text's break flattened", [(t[1], t[2]) for t in told] == [(OWNER, f"[stackshot] Oliver commented on a5 on the board: What about the / other box? An answer or result asked for belongs on the item, not only in your own pane. → {BOARD}/items/a5")], told)
+    check("the owner hears it, one line, the text's break flattened", [(t[1], t[2]) for t in told] == [(OWNER, f"[stackshot] Oliver commented on a5 on the board: What about the / other box? {telling.ON_BRIEF} → {BOARD}/items/a5")], told)
     check("his comment queues no GitHub job either", jobs() == [], jobs())
     for p in G.pending(): p.unlink()
     told.clear()
@@ -732,7 +756,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     pg = page("/items/a16").text; pg_done = page("/items/a13?sent=done").text
     check("the item page of a step item draws the step, the optional note box with ONE arrow (act=note, needs text, the first act button) and the Done chip after it in the markup (act=done), no Send note, no comment button, with the token",
           'class="iask istep"' in pg and 'name="act" value="done">Done</button>' in pg and 'name="act" value="note" aria-label="Send" data-needs-text><svg' in pg and "Send note" not in pg and pg.count('name="act"') == 2 and re.findall(r'name="act" value="([a-z]+)"', pg) == ["note", "done"]
-          and 'class="b" name="act" value="done"' in pg and 'class="b main" name="act" value="done"' not in pg and 'value="send"' not in pg and 'value="comment"' not in pg and 'placeholder="Note' not in pg
+          and 'class="b done" name="act" value="done"' in pg and 'class="b main" name="act" value="done"' not in pg and 'value="send"' not in pg and 'value="comment"' not in pg and 'placeholder="Note' not in pg
           and "Note for the next mover (optional)" in pg and "Send with an empty box finishes the step" not in pg and "A note, or nothing to finish the step" not in pg and 'name="token"' in pg and 'name="choice"' not in pg, pg[pg.find("Your step") - 200:][:600] if "Your step" in pg else pg[:300])
     check("after Done the item page's notice names who takes it: Done: home-agent takes it from here.", "Done: home-agent takes it from here." in pg_done, re.findall(r'class="isent[^>]*>.*?</p>', pg_done))
     pg_dn = page("/items/a13?sent=donenote").text; pg_en = page("/items/a13?sent=emptynote").text
@@ -774,6 +798,7 @@ check("get shows his answers to the session reading the item, with the chosen op
       "Oliver's answers on the board:\n- " in _wt_get.stackshot_get("a1") and "answer: Ship [chosen option: Ship: Ship it now as it is]" in _wt_get.stackshot_get("a1")
       and "options:" not in _wt_get.stackshot_get("a1") and "ask:" not in _wt_get.stackshot_get("a1"), _wt_get.stackshot_get("a1"))
 
+_st = _web_answers._answers_load(); _web_answers._answers_save({g: e for g, e in _st.items() if "answer_was" not in e})      # the notes recorded above wait for the brief's Answer part: section 7b below checks them, the escalation of a decision here counts the decisions
 # ---- 8. the escalation: 30 min without a write by a session it was sent to → the keeper, once
 st = _web_answers._answers_load()
 check("pending: a1, a2, a6 and a7 (decisions), not the comments", sorted(st) == ["a1", "a2", "a6", "a7"] and st["a1"]["told"] == [AGENT], st)
@@ -794,6 +819,40 @@ check("…in one line: what he answered, that its mover has not written, and the
       and "As the keeper of projects/alpha" in s7 and s7.endswith(f"→ {BOARD}/items/a7"), s7)
 told.clear()
 check("a second pass tells nobody again", answer_svc._answer_tick(time.time() + 7200) == [] and not told and _web_answers._answers_load() == {}, told)
+
+# ---- 7b. a note of his on the item is answered in the brief's Answer part: the line says so, the note stays pending until a told session changes that part, then it is reminded, then the keeper is told
+from stackshot.model import brief_text as _bt
+told.clear()
+check("7b the note on an item is recorded as a comment", answer_svc._answer("a300", "", "can you also check the log?", "comment") == "comment")
+line300 = [t[2] for t in told if t[1] == AGENT]
+check("7b the line to the session that acts names the Answer part of the brief, not the description, and no longer the general wording",
+      len(line300) == 1 and "Answer part of the item's brief" in line300[0] and telling.ON_BRIEF in line300[0] and telling.ON_ITEM not in line300[0], line300)
+p300 = _web_answers._answers_load().get("a300", {})
+check("7b the comment is pending, for the session told (its mover), with the Answer part as it stood", sorted(p300.get("told", [])) == [AGENT] and p300.get("answer_was") == "the old reply", p300)
+_update_svc._update("a300", next="home-agent: looking at the log", sender="home-agent")
+check("7b a write by a told session that leaves the Answer part alone does not settle it", "a300" in _web_answers._answers_load(), _web_answers._answers_load().get("a300"))
+_update_svc._update("a300", brief="Question: q300\nAnswer: the old reply", sender="home-agent")
+check("7b …nor does a write that passes the same Answer part again", "a300" in _web_answers._answers_load())
+_update_svc._update("a300", brief="Question: q300\nAnswer: the log is clean", sender="home-agent")
+check("7b a write that changes the Answer part settles it", "a300" not in _web_answers._answers_load() and _bt.answer_of(rd("a", 300)) == "the log is clean", (_web_answers._answers_load().get("a300"), rd("a", 300)["metadata"].get("brief")))
+told.clear(); answer_svc._answer("a301", "", "what did it cost?", "comment")
+check("7b an item with no brief: the note is pending with no Answer part to compare", _web_answers._answers_load().get("a301", {}).get("answer_was") == "", _web_answers._answers_load().get("a301"))
+_update_svc._update("a301", brief="Answer: it cost 4 minutes", sender="home-agent")
+check("7b a brief that holds only the Answer part is accepted on an item that has none, and settles the note",
+      rd("a", 301)["metadata"].get("brief") == "Answer: it cost 4 minutes" and _bt.parts(_bt.kept(rd("a", 301))) == [("answer", "it cost 4 minutes")] and "a301" not in _web_answers._answers_load(), (rd("a", 301)["metadata"].get("brief"), _web_answers._answers_load().get("a301")))
+told.clear(); answer_svc._answer("a302", "", "and the second box?", "comment")
+_update_svc._update("a302", next="home-agent: on the second box", sender="home-agent")
+told.clear()
+check("7b before 30 min nobody is reminded", answer_svc._answer_tick(time.time() + 600) == [] and not told, told)
+t0 = time.time() + 1801; out302 = answer_svc._answer_tick(t0)
+rem = [t for t in told if t[0] == "a302"]
+check("7b at 30 min with the Answer part as it was, its mover is reminded once to write it, and the keeper is not told yet",
+      out302 == [] and [t[1] for t in rem] == [AGENT] and "Answer part" in rem[0][2] and "has not changed in 30 min" in rem[0][2] and not [t for t in told if t[1] == STEW and t[0] == "a302"] and "a302" in _web_answers._answers_load(), (out302, told))
+told.clear()
+check("7b the reminder is sent once: the next pass within the interval tells nobody", answer_svc._answer_tick(t0 + 600) == [] and not told, told)
+out302 = answer_svc._answer_tick(t0 + 1801); stew302 = [t for t in told if t[1] == STEW and t[0] == "a302"]
+check("7b one interval after the reminder the project's keeper is told, once, and the record is dropped",
+      out302 == ["a302"] and len(stew302) == 1 and "Answer part of the item's brief" in stew302[0][2] and "a302" not in _web_answers._answers_load(), (out302, told))
 
 # ---- 9. no session writes as Oliver
 for nm in ("Oliver", "oliver", " OLIVER ", "Oliver · board"):

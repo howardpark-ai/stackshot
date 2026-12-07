@@ -1,0 +1,4 @@
+[registries.projects]
+key = "pages"                                       # projects.json: {"pages": {"<type>/<slug>": {title, session, …}}}, written by the publisher from paths.brain
+match = ["projects/{value}", "{value}"]
+

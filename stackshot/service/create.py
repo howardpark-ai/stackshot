@@ -47,6 +47,7 @@ from stackshot.model import next_rules as _nr
 from stackshot.model import steps as _steps
 from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_sessions
 from stackshot.projects import pages as _pages
+from stackshot.service import admission as _admission
 from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import checks as _checks
 from stackshot.service import ask_page_note as _ask_page_note
@@ -54,6 +55,7 @@ from stackshot.service import page_marks_note as _page_marks_note
 from stackshot.service import canvas_words_note as _canvas_words_note
 from stackshot.service import size_notice as _size_notice
 from stackshot.service import gates as _gates
+from stackshot.service import item_read as _item_read
 from stackshot.service import proofs as _proofs
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -170,6 +172,15 @@ def _hooks() -> Hooks:
     return _hooks_
 
 
+def _language_mix_note(item: dict[str, Any], session: bool, gid: str) -> str:
+    """The reply line of a session's create whose step, his next lines and brief are not in one language (brief_text.language_note): a note, never a refusal; a failed note is a stderr line."""
+    try:
+        return _brief_text.language_note(item) if session else ""
+    except Exception as e:  # noqa: BLE001  — the item is filed
+        print(f"create: {gid} language mix note not made: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
+
+
 @_faults.collected
 def create_item(
     subject: str,
@@ -199,6 +210,8 @@ def create_item(
     wait_event: str = "",
     ask_by: str = "",
     draft: str = "",
+    links: Any = None,
+    draft_head: Any = None,
     brief: str = "",
     step_proof: list[dict[str, Any]] | str | None = None,
     contact: str = "",
@@ -316,6 +329,12 @@ def create_item(
         meta["contact"] = contact_v
     brief_txt, _ = fc.call(_gates.gate_brief_args, brief, False, default=("", False))             # the item's brief (brief_text.py): a decision's mover writes it, a create stores it as written
     draft_txt, _ = fc.call(_gates.gate_draft_args, draft, False, default=("", False))             # the verbatim text the owner pastes elsewhere; a create has no state to guard it by (the guard runs when an update sets your-step)
+    links_txt = fc.call(_gates.gate_links_arg, links, default=None)                               # the reference links (ref_links.py), drawn beside the ask; never in the draft
+    head_txt = fc.call(_gates.gate_draft_head_arg, draft_head, default=None)                      # the draft's header facts (draft_head.py), drawn above the box; never in the draft
+    for why in _gates.draft_head_faults(head_txt, bool(draft_txt), links_txt or []):
+        fc.add(why)
+    for why in _gates.draft_link_faults(draft_txt, "", links_txt or []):      # a link line in the draft: the link goes in links (draft_links.py)
+        fc.add(why)
     if anchors:
         fc.add("Refused: anchors belong to the project, not the item — create the item, then anchors(project=<its project>, add=[url…], items=[<its id>]) for a thread about this item, or without items for a project-wide one", text=True)
     owing = h.owing_note(owner) if not by else ""      # a script owes no page; a session's create is never refused or held for a page debt: the reply says it went through and the page is still owed
@@ -348,6 +367,10 @@ def create_item(
     then_note += h.owner_then_default(None, meta, "open", _session_label(owner) or owner, "then" in model_set, mover.strip())      # D9: an item created for his call has the agent doing the work as its then (a builder that files its own decision item is its own then), not the front agent that relayed it
     if draft_txt:
         meta["draft"] = draft_txt
+    if links_txt:
+        meta["links"] = links_txt
+    if head_txt:
+        meta["draft_head"] = head_txt
     if brief_txt:
         meta["brief"] = brief_txt
     fc.call(_gates.gate_metadata, meta, creating=True)
@@ -366,7 +389,7 @@ def create_item(
     fc.call(_gates.gate_brief_owed, {"status": "open", "metadata": meta})          # a decision put by a session carries its brief
     fc.call(_mgates.gate_members, meta)                                           # several members: a decision or a `you:` line names which member (no check with one)
     asked += _dg._options_note(meta) + _dg._actor_note(meta)
-    desc_note = fc.call(_gates.gate_model, {"status": "open", "subject": subject, "description": description, "metadata": meta}, None, creating=True, date_given=bool(until_v), end_default=not until_v, default="")    # the write guards of the item model, every field judged on a create
+    desc_note = fc.call(_gates.gate_model, {"status": "open", "subject": subject, "description": description, "metadata": meta}, None, creating=True, date_given=bool(until_v), end_default=not until_v, said_in=said_l, default="")    # the write guards of the item model, every field judged on a create
     fc.call(h.anchor_wait_gate, {}, meta, creating=True)                  # an anchor wait: its anchor must be on the project's list already (after the model guards, whose refusals are more specific)
     if _writes.session_next() and not by and not next_bad and not fc.marked(_faults.NEXT) and (not _nl.split(meta.get("next")) or str(meta.get("next")).strip().lower() in _nl.NONE_WORDS) \
             and not _model.stood_his({"status": "open", "metadata": meta}, lambda i_: h.after_open(i_.get("metadata") or {})):      # N6: a session's create leaves the item with an open step (his server-made step, from needs=decision with an ask or a your-step, counts)
@@ -375,6 +398,13 @@ def create_item(
         fc.call(_gates.gate_owner_step, {"status": "open", "subject": subject, "description": description, "metadata": meta}, create=True)     # The owner's step under an agent's state is refused, as on an update
     if _writes.session_next() and not by and h.model_guards_on():
         fc.call_depending(*_faults.MOVER_FRONT_STEP, fc.marked(_faults.MOVER), _gates.gate_front_step, "", {"status": "open", "subject": subject, "metadata": meta}, [], _steps.view(meta, keeper=owner), owner)     # a step that opens with a front agent on an item another session moves: nothing could wake it for the step
+    if not meta.get("mover") and not meta.get("then") and not _needs_sessions(meta) and meta.get("project"):      # admission: an item nothing names a mover for goes to the project's least-loaded builder, stored (service/admission.py)
+        try:
+            mod_ = _item_read._model_of({"status": "open", "metadata": meta})
+            if mod_.state == _model.ALIVE and mod_.mover and mod_.mover == _telling.fallback_mover(str(meta.get("project") or "")):      # the derived default would take it: not the owner's, not a wait's
+                _admission.place_new(meta)
+        except Exception as e:  # noqa: BLE001  — the derived default stands
+            print(f"create: admission not asked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if meta.get("mover") or meta.get("then") or _needs_sessions(meta):     # step 2: a hand-off at creation to a session with no pane is refused: an item created with no mover is nobody's hand-off, the project's builder or -main agent takes it (D1)
         fc.call_depending(*_faults.MOVER_HANDOFF, fc.marked(_faults.MOVER), _gates.gate_handoff, "", None, {"status": "open", "subject": subject, "metadata": meta}, by or owner)
     fc.raise_now()                         # every gate has run: what was found is refused together, nothing is stored
@@ -450,5 +480,5 @@ def create_item(
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
     return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + offer_note + title_note
-                 + _brief_text.hint(item) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
+                 + _brief_text.hint(item) + _language_mix_note(item, goal_judged, gid) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
 

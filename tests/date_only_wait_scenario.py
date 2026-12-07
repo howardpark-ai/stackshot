@@ -254,5 +254,69 @@ sus, _skipped = AR.suspects(shape, now, AR.Env(roles=ROLES, fallback=lambda p: "
 check("3 the daily run makes no why-not-now suspect (the check is code only now), this shape included", not [s for s in sus if "why-not-now" in s["checks"]], sus)
 check("3 the filing pass keeps the check and the fix text is the pass's own", "why-not-now" in AC.CHECKS_FILING and AC.FIX["why-not-now"].startswith("do the step now"), None)
 
+# ================================================================ 4. an item with NO wake whose every open step opens with a stated time or an outside event
+# "after 22:00, check and close" on an item on an agent sat unflagged for hours: no wake, so the date-only check had nothing to read, and no wait word matched "after 22:00".
+n9 = (now + ZONE_OFFSET) // 86400 * 86400 - ZONE_OFFSET + 9 * H            # 09:00 today in the instance zone, whatever the clock says
+def nitem(i, nxt, **kw):
+    d = {"id": str(i), "subject": f"[home] item a{i}", "description": "- A thing, finished when it works", "status": "open", "updated": n9 - H, "written_at": n9 - H, "written_by": "home-agent",
+         "state_updated": n9 - H, "confirmed": n9 - H,
+         "metadata": {"owner": U["home-front"], "project": "projects/alpha", "state": "doing", "needs": ["home-agent"], "next": nxt, **kw}}
+    return f"a{i}", d
+def clocked(items, at=None):
+    return sorted(f["id"].split("#")[-1] for f in AC.filing_findings(items, {}, n9 if at is None else at, env())[0] if f["category"] == "why-not-now")
+nw = dict([nitem(9201, "home-agent: after 22:00, check and close"),
+           nitem(9202, "home-agent: at 22:00 KST, check the report\nhome-agent: after 10pm, close the item"),
+           nitem(9203, "home-agent: \uC624\uD6C4 10\uC2DC \uC774\uD6C4 \uD655\uC778\uD558\uACE0 \uB2EB\uAE30"),
+           nitem(9204, "home-agent: when the next vendor release lands, check the fleet reaches it"),
+           nitem(9205, "home-agent: \uC624\uD6C4 10\uC2DC\uAC00 \uC9C0\uB09C \uB4A4 \uD68C\uC0AC \uD398\uC774\uC9C0\uC5D0\uC11C \uB450 \uAC8C\uC2DC\uBB3C\uC774 \uC62C\uB77C\uAC14\uB294\uC9C0 \uC77D\uC5B4 \uD655\uC778\uD558\uACE0, \uD504\uB85C\uC81D\uD2B8 \uD398\uC774\uC9C0\uC5D0 \uC801\uACE0 \uD56D\uBAA9\uC744 \uB2EB\uB294\uB2E4\nhome-agent: \uB450 \uAC8C\uC2DC\uBB3C\uC774 \uC62C\uB77C\uAC14\uC73C\uBA74 #news\uC5D0 \uC9C0\uB09C\uBC88 1·2\uD3B8\uCC98\uB7FC \uACF5\uC9C0\uD558\uACE0 \uC2AC\uB799 \uAE00 \uB9C1\uD06C\uB97C \uB2E4\uB978 \uC138\uC158\uC5D0\uAC8C \uC54C\uB9B0\uB2E4"),
+           nitem(9206, "home-agent: after 22:00, check and close\nhome-agent: if both posts are up, announce them in the channel")])
+got = clocked(nw)
+check("4 no wake, every open step opens with a stated time or an outside event (English, two steps, Korean, an event, a wait step with a conditional follow-up in both languages): one why-not-now finding each", got == ["9201", "9202", "9203", "9204", "9205", "9206"], got)
+f1 = next(f for f in AC.filing_findings(nw, {}, n9, env())[0] if f["id"].split("#")[-1] == "9201")
+check("4 …to the mover, from code, naming the step, with the park as the fix (a time wait with wait_kind, an event wait too)", f1["mover"] == "home-agent" and f1["source"] == "code" and "no wake" in f1["detail"] and "after 22:00" in f1["detail"] and "follow that wait" in f1["detail"]
+      and f1["fix"] == AC.CLOCK_WAIT_FIX and 'wait_kind="time"' in f1["fix"] and "wait_event" in f1["fix"] and "wait_reason" in f1["fix"], f1)
+check("4 …one finding for an item with two such steps, not one per step", [f["id"].split("#")[-1] for f in AC.filing_findings(nw, {}, n9, env())[0] if f["category"] == "why-not-now"].count("9202") == 1, None)
+no = dict([nitem(9210, "home-agent: after 22:00, check and close\nhome-agent: fix the retry loop"),                          # one step is plain work
+           nitem(9211, "home-agent: write the report after reviewing the diff"),
+           nitem(9212, "home-agent: check the diff at 22:00 sharp"),                                                   # opens with an action, mentions a time later
+           nitem(9213, "home-agent: after 22:00, check and close", hold=True),                                         # held
+           nitem(9214, "ops-other: after 22:00, check and close"),                                                     # another party's step
+           nitem(9215, "home-agent: after 22:00, check and close\nops-other: review the draft"),
+           nitem(9216, "home-agent: after 22:00, check and close", wake=wake_f(n9 + 13 * H)),                          # it has a wake: the date-only check's, not this one
+           nitem(9217, "home-agent: after 22:00, check and close", wait_kind="event", wait_event="vendor release"),    # it waits already
+           nitem(9218, "home-agent: after 22:00, check and close", wait_kind="time", wait_basis={"text": "the window", "wake": "x", "by": "home-agent", "at": n9}),
+           nitem(9219, "home-agent: after 08:00, check and close"),
+           nitem(9221, "home-agent: after 22:00, check and close\nhome-agent: announce the result in the channel"),            # a plain step beside the waiting one
+           nitem(9222, "home-agent: if both posts are up, announce them in the channel"),                                    # a conditional step alone
+           nitem(9223, "home-agent: if tests pass, merge it"),
+           nitem(9224, "home-agent: 22:00 cron job is failing: fix it"),                                                      # a time that is the step's subject
+           nitem(9225, "home-agent: after 22:00 (UTC), close it")])                                                    # the time has passed: it can run now
+check("4 not flagged: a plain-work step among them, work that mentions a time, a held item, another party's step, an item with a wake or a wait of its own, a time already past",
+      [i for i in clocked(no) if i != "9216"] == [], clocked(no))
+check("4 …and the date-only check's own item (a wake) is still read by that check alone, not twice", clocked({"a9216": no["a9216"]}) == [], clocked({"a9216": no["a9216"]}))
+check("4 the same words after 22:00 are work to do now: no finding at 23:00", clocked({"a9201": nw["a9201"]}, n9 + 14 * H) == [], None)
+pins = dict([nitem(9230, "home-agent: until 22:00, keep polling the queue"), nitem(9231, "home-agent: until 22:00, fix the queue"),
+             nitem(9232, "home-agent: until 22:00, then check and close"), nitem(9233, "home-agent: after 22:00, write the report"),
+             nitem(9234, "home-agent: at 22:00, fix the cron job"), nitem(9235, "home-agent: from 22:00, analyze the logs")])
+got = clocked(pins)
+check("4 the until-comma opener with work after it is work done during the time (not flagged); at/after/from <clock>, <work> and until <clock>, then <work> stay waits (flagged)", got == ["9232", "9233", "9234", "9235"], got)
+# an item queued behind another of its mover's (derived: the mover's other item has the newer activity and this one none) has not started: no finding while the queue is read, one when it is off
+from stackshot.core import config as _cfgq
+from stackshot.audit import silence as _slq
+qa = dict([nitem(9240, "home-agent: after 22:00, check and close"), nitem(9241, "home-agent: fix the retry loop")])
+qa["a9241"]["metadata"]["last_activity"] = {"at": n9 - 600, "kind": "audit", "what": "audit verified the mover's pane is in a turn"}
+check("4 …an item with no queue read still flagged", clocked(qa) == ["9240"], clocked(qa))
+_cfgq.CFG.setdefault("model", {})["queued_behind"] = True
+try:
+    qd = _slq.queued(qa, n9, env())
+    check("4 …the queue is really derived for these two (the one with no activity waits behind the one with the newer)", qd == {"a9240": "a9241"}, qd)
+    check("4 …an item queued behind another of its mover's is not flagged (it has not started)", clocked(qa) == [], clocked(qa))
+    check("4 …but the same item alone (nothing in front of it) is flagged", clocked({"a9240": qa["a9240"]}) == ["9240"], clocked({"a9240": qa["a9240"]}))
+finally:
+    _cfgq.CFG["model"].pop("queued_behind", None)
+sent.clear()
+r4 = AR.filing_pass(now=n9, items=dict([nitem(9220, "home-agent: after 22:00, check and close")]), anchors={}, env=env())
+check("4 the pass sends it to the mover once, headed as a filing check, with the park as the fix", r4["fresh"] == 1 and len(sent) == 1 and sent[0][0] == "home-agent" and "· why-not-now ·" in sent[0][1] and sent[0][1].count("park it, in the form the server takes") == 1, (r4, sent))
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": date only wait scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

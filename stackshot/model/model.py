@@ -81,6 +81,12 @@ def clean(v: Any) -> str:
     return " ".join(str(v or "").split())
 
 
+def is_moved_stub(item: dict[str, Any]) -> bool:
+    """A completed item that is only the pointer a move to another board left behind (`metadata.moved_to`, or the close outcome `moved`): the work lives on as the copy on the other board, so no count of closed work takes it in."""
+    m = item.get("metadata") or {}
+    return item.get("status") == "completed" and (isinstance(m.get("moved_to"), dict) or clean(m.get("outcome")) == "moved")
+
+
 def named_people(meta: dict[str, Any] | None = None, extra: Any = "") -> list[_members.Person]:
     """The members an item names, each once, in this order: the one its stored `mover` names, then the one the first line of `extra` (a step's text) opens with, then the ones the lines of its `next`
     open with (a `you:` line names none). [] when it names none."""
@@ -96,14 +102,20 @@ def named_people(meta: dict[str, Any] | None = None, extra: Any = "") -> list[_m
 
 
 def item_person(meta: dict[str, Any] | None = None) -> _members.Person:
-    """The member an item is for: the one its stored `mover` names, else the one a line of its `next` opens with, else the first member (the only one while a board serves one member).
+    """The member an item is for: the one its stored `mover` names, else the one a line of its `next` opens with, else the member an agent of the item (its mover, else a session in its needs) acts as (`[[members]] agents`), else the first member (the only one while a board serves one member).
     With no item, the first member."""
     m = meta or {}
     p = _members.person_of(clean(m.get("mover")))
     if p is not None:
         return p
     named = named_people(m)
-    return named[0] if named else _members.first()
+    if named:
+        return named[0]
+    for s in (m.get("mover"), *_states.sessions_of(m)):      # an agent the board lists under a member (`[[members]] agents`): the mover's, else the first one in needs
+        p = _members.agent_member(clean(s))
+        if p is not None:
+            return p
+    return _members.first()
 
 
 def item_name(meta: dict[str, Any] | None = None) -> str:
@@ -120,7 +132,8 @@ def member_word(meta: dict[str, Any] | None = None) -> str:
 
 def wait_owner(mod: "Model") -> str:
     """Who a relay wait (KIND_WORDS["relay"]) is relayed to: the member who picks the wait up (`mod.wait.mover`), else, for a wait an agent picks up, what member_word says (the first member's name on a board of one, "the item's member" on a board of several)."""
-    p = _members.person_of(clean(mod.wait.mover)) if mod.wait is not None else None
+    who = clean(mod.wait.mover) if mod.wait is not None else ""
+    p = _members.person_of(who) or _members.agent_member(who)
     return p.name if p is not None else member_word()
 
 
@@ -203,6 +216,7 @@ class Wait:
     basis: str = ""            # a time wait's reason: a real outside date (wait_basis text) …
     owner_words: bool = False  # … or the owner's recorded words (cap_ok)
     queued: bool = False       # an item wait that is no stored wait: the mover is busy on the item in `after` and this one stands in line behind it (model/queued.py, derived and never stored)
+    said: bool = False         # an event wait that is no stored wait: the item's own next line says it waits, and `event` is that line (model/said_wait.py, derived and never stored)
 
     @property
     def post_explicit(self) -> bool:
@@ -621,6 +635,8 @@ def words(mod: Model, label: Callable[[str], str] = str, shown: Callable[[str], 
         what = "the mover's other item (queued behind " + (", ".join(shown(x) for x in w.after) or "no item stored") + ")"
     elif w.kind == "item":
         what = "the close of " + (", ".join(shown(x) for x in w.after) or "no item stored") + ("" if w.after else (" (" + back(f"backstop wake {w.backstop}") + ")" if w.backstop else ""))      # the backstop stays stored and in force; with an item named the line says only what the item waits on
+    elif w.kind == "event" and w.said:
+        what = "what its next line says (" + w.event + ")"
     elif w.kind == "event":
         what = "a fleet event (" + (w.event or "wait_event not set") + ("; " + back(f"backstop {w.backstop}") if w.backstop else "") + ")"
     elif w.kind == _wl.LIST:

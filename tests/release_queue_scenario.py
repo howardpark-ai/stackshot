@@ -126,34 +126,18 @@ check("a re-run of an older commit (C, run 21) created after the tip's run (D, r
       s["rc"] == 0 and s["deploy_to"] == SC and "the run 20 on ddddddd failed after the pass on ccccccc" in s["log"], (s["log"], s["deploy_to"]))
 
 # the same rule for the watch after the deploy (main_green post)
-s = fast("post-covered", merge="ok", runs=json.dumps([{"databaseId": 8, "headSha": NEWER}, {"databaseId": 7, "headSha": MERGE}]), main7="cancelled", main8="pass")
-check("after the fast deploy: the run on the merge was cancelled, a later run on a commit that contains it passed: not unknown, no rollback; recorded as the last good commit, the log names the later commit",
-      s["rc"] == 0 and s["deploys"] == [MERGE] and not red(s) and s["lastgood"] == MERGE and "main's tests passed on 0106c0d (run 8, on 0107c0d, which contains 0106c0d)" in s["log"], (s["msgs"], s["log"], s["lastgood"]))
 s = fast("post-covered-list", merge="ok", runs=json.dumps([{"databaseId": 8, "headSha": NEWER, "status": "completed", "conclusion": "success", "attempt": 1},
                                                             {"databaseId": 7, "headSha": MERGE, "status": "completed", "conclusion": "cancelled", "attempt": 1}]), main7="pass", main8="pass")
 check("a run the list says is completed and cancelled is skipped with no run view; the later run decides, and the list asks for status, conclusion and attempt",
       s["rc"] == 0 and "run view 7" not in s["gh"] and "run view 8" in s["gh"] and "--json databaseId,headSha,status,conclusion,attempt" in s["gh"] and not red(s), (s["gh"], s["msgs"]))
-s = fast("post-covered-later", merge="ok", runs=json.dumps([{"databaseId": 8, "headSha": NEWER}, {"databaseId": 7, "headSha": MERGE}]), main7="replaced", main8="queued,pending,pass")
-check("…a covering run still queued is waited for (two 20 s polls) and passes: green",
-      s["rc"] == 0 and s["deploys"] == [MERGE] and not red(s) and s["sleeps"] == ["20", "20"] and "(run 8, on 0107c0d, which contains 0106c0d)" in s["log"], (s["msgs"], s["sleeps"]))
 s = fast("post-pass-then-fail", merge="ok", runs=json.dumps([{"databaseId": 8, "headSha": NEWER}, {"databaseId": 7, "headSha": MERGE}]), main7="pass", main8="fail", heads=f"{BASE},{MERGE}")
 check("after the fast deploy: the run on the merge passed and the next commit's failed: not this release's, no rollback, the log names the failed run",
       s["rc"] == 0 and s["deploys"] == [MERGE] and not red(s) and s["lastgood"] == MERGE and "the run 8 on 0107c0d failed after the pass on 0106c0d" in s["log"], (s["msgs"], s["deploys"], s["log"]))
-s = fast("post-fail-later", merge="ok", runs=json.dumps([{"databaseId": 8, "headSha": NEWER}, {"databaseId": 7, "headSha": MERGE}]), main7="replaced", main8="fail", heads=f"{BASE},{MERGE}")
-check("after the fast deploy: the run on the merge was cancelled and the next commit's failed: rolled back to the last good commit, the report naming the commit that decided",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and "the run on main for 0107c0d failed" in red(s)[0]
-      and "0107c0d is the oldest commit after the merge 0106c0d whose run failed, and no run on 0106c0d or between them passed, so that run decided it" in red(s)[0], (s["deploys"], s["msgs"]))
 # the board item on the post-deploy check: a finished green run whose step results are not in yet is waited for, never rolled back
-s = fast("post-late", merge="ok", main7="late,late,pass")
-check("after the fast deploy: completed and green but the suites step has no conclusion yet: waited for (two 20 s polls), then passes: no rollback, no red report, recorded as the last good commit",
-      s["rc"] == 0 and s["deploys"] == [MERGE] and not red(s) and s["sleeps"] == ["20", "20"] and s["lastgood"] == MERGE and "main's tests passed on 0106c0d (run 7)" in s["log"], (s["rc"], s["deploys"], s["msgs"], s["sleeps"], s["lastgood"]))
 s = fast("post-late-never", merge="ok", main7="late", heads=f"{BASE},{MERGE}", extra={"RELEASE_WAIT_STEPS": "60"})
 check("after the fast deploy: the step results never arrive (the run concluded success): given up after RELEASE_WAIT_STEPS, the run counts as green: no rollback, no red report, recorded as the last good commit, a WARNING in the log",
       s["rc"] == 0 and s["deploys"] == [MERGE] and not red(s) and s["sleeps"] == ["20"] * 3 and s["lastgood"] == MERGE
       and "WARNING: main's run 7 on 0106c0d concluded success but GitHub never filled in its step results in 1 min: counted as green (not rolled back)" in s["log"], (s["rc"], s["deploys"], s["sleeps"], s["msgs"], s["log"]))
-s = fast("post-queued-forever", merge="ok", main7="queued", extra={"RELEASE_CAP_MAIN": "100"})
-check("after the fast deploy: a covering run that never starts is given up at the cap, unknown: deployed and NOT rolled back, both limits named",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and s["sleeps"] == ["20"] * 5 and "the cap is 1 min) and 0 min since a covering run started (the limit is 90 min): deployed at 0106c0d and NOT rolled back" in red(s)[0], (s["msgs"], s["sleeps"]))
 
 
 # ---- 15. the CI-run poller: sala keeps a file of the repo's newest runs; a fresh one that shows the commit's run still going makes a cycle wait with no GitHub call.
@@ -223,13 +207,6 @@ s = scenario("main-wait-no-salamander", merge="ok", nosalamander=True, main="pen
 check("main's wait: no salamander on PATH: the GitHub read every look", s["rc"] == 0 and s["sleeps"] == ["20"] and run_lists(s) == 2 and not s["sal"], (s["sleeps"], s["gh"]))
 
 # main's wait, the deploy at the merge: the run of the merge is watched after the deploy
-s = fast("fast-poller", merge="ok", salamander="completed,running,running,completed", main="pass")
-check("gate open: the deploy at the merge, then main's run watched through the poller: two looks with no GitHub call, the third reads GitHub and passes, recorded as last good; nothing else changes",
-      s["rc"] == 0 and s["deploys"] == [MERGE] and s["order"] == [f"deploy:{MERGE}", "client:message", "run-view"] and s["sleeps"] == ["20", "20"] and run_lists(s) == 1 and s["lastgood"] == MERGE
-      and not red(s) and lock_views(s) == ["free"] and "main's tests passed on 0106c0d (run 7)" in s["log"], (s["rc"], s["deploys"], s["order"], s["sleeps"], s["gh"], s["log"]))
-s = fast("fast-poller-fail", merge="ok", salamander="completed,running,completed", main="fail", heads=f"{BASE},{MERGE}")
-check("gate open: the poller shows the run completed and the GitHub read says it failed: rolled back to the last good commit, as without the poller",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and "FAILED at main's tests: rolled back to 600d000" in red(s)[0] and run_lists(s) == 1, (s["deploys"], s["msgs"], s["gh"]))
 s = fast("fast-poller-stale", merge="ok", salamander="completed,stale", main="pending,pass")
 check("gate open: a stale poller file: the GitHub read at every look, polled every 20 s", s["rc"] == 0 and s["deploys"] == [MERGE] and s["sleeps"] == ["20"] and run_lists(s) == 2, (s["sleeps"], s["gh"]))
 
@@ -332,12 +309,6 @@ home = subprocess.run(["bash", os.path.join(STACK, "release.sh"), "--help"], cap
 check("--help: names the queue's four forms and its rules", all(t in home.stdout for t in ("./release.sh queue N [N...]", "queue --list", "queue --drop N", "queue --resume", "pauses the queue", "skipped")), home.stdout[:200])
 
 # the queue's release reaches "deployed": it leaves the queue and starts the next waiting PRs then, before it waits on main's run
-s = fast("q-deploy", merge="ok", files=QF(["23", "25", "35"], started=["23"]), units="")
-check("queue: the release the queue started leaves the queue when it is deployed (after the deploy and its report, before main's run) and the waiting PRs start",
-      s["rc"] == 0 and s["deploys"] == [MERGE] and s["started"] == ["25", "35"] and s["order"] == [f"deploy:{MERGE}", "client:message", "start:25", "start:35", "run-view"]
-      and s["queue"] == ["25", "35"] and s["started_marks"] == ["25", "35"] and "release queue: started the release of PR #25 (1 of at most 4 running, 2 queued)" in s["log"], (s["order"], s["started"], s["queue"], s["log"][-600:]))
-s = scenario("q-deploy-old-path", merge="ok", files=QF(["23", "25"], started=["23"]), units="")
-check("queue: with the gate closed (main's tests first) the next one starts at the deploy too", s["rc"] == 0 and s["deployed"] and s["started"] == ["25"] and s["order"][-1] == "start:25" and s["queue"] == ["25"], (s["order"], s["started"]))
 s = fast("q-deploy-last", merge="ok", files=QF(["23"], started=["23"]), units="")
 check("queue: the last queued release finds nothing more to start and lets go of the queue", s["rc"] == 0 and not s["started"] and not s["queue"] and not s["started_marks"] and "the release queue is empty" in s["log"], (s["started"], s["queue"]))
 s = fast("q-deploy-by-hand", merge="ok", files=QF(["25"], started=["25"]), units="25")
@@ -360,12 +331,11 @@ check("queue: a queued PR GitHub removes from its merge queue is FAILED at merge
 s = scenario("q-skip-by-hand", merge="ok", checks="fail", files=QF(["25"], started=["25"]), units="25")
 check("queue: a failure of a release that is not in the queue starts nothing from it, and its report says nothing of a queue", s["rc"] == 1 and not s["started"] and "queue" not in s["msg"].replace("merge queue", "") and s["queue"] == ["25"], (s["started"], s["msg"]))
 
-# main's run fails for a merged release: the queue pauses, and the rollback and the red report run as ever
-s = fast("q-main-fail", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", files=QF(["23", "25", "35"], started=["23"]), units="")
-check("queue: main's run fails after the deploy at the merge: rolled back and reported as ever, and the queue is paused (the waiting PRs had started at the deploy)",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["started"] == ["25", "35"] and "FAILED at main's tests: rolled back to 600d000" in red(s)[0]
-      and "PR #23 failed at main's tests after its merge" in s["paused"] and s["queue"] == ["25", "35"]
-      and "the release queue is paused with 2 queued (25 35): release.sh queue --resume once main is fixed" in red(s)[0], (s["deploys"], s["started"], s["paused"], s["msgs"]))
+# main's run fails for a merged release (before its deploy: the deploy waits for main's tests): the queue pauses, the red report runs as ever; the merge already ended the release's turn in the queue, so the waiting PRs had started
+s = scenario("q-main-fail", merge="ok", main="fail", files=QF(["23", "25", "35"], started=["23"]), units="")
+check("(g) queue: main's run fails after the merge: FAILED at main's tests, nothing deployed, the queue is paused (queue.paused, never deploy.paused), and the PRs behind it had started at the merge",
+      s["rc"] == 1 and not s["deployed"] and "FAILED at main's tests" in s["msg"] and "PR #23 failed at main's tests after its merge" in s["paused"] and s["dpaused"] == ""
+      and s["started"] == ["25", "35"] and s["queue"] == ["25", "35"], (s["rc"], s["paused"], s["dpaused"], s["started"], s["queue"], s["msg"]))
 sp = scenario("q-paused-next", reuse=s, pr="25", merge="ok", units="")
 check("queue: a pause stops a release the queue had started before it (25, started at 23's deploy) before it enqueues: FAILED at queue paused, nothing enqueued, no hand-off, still first in the queue and no longer marked as running",
       sp["rc"] == 1 and "pr merge 25" not in sp["gh"] and sp["deploys"] == s["deploys"] and "FAILED at queue paused: the release queue is paused (PR #23 failed at main's tests after its merge" in sp["msg"]
@@ -381,13 +351,6 @@ check("queue --list says it is paused and why", "paused: PR #23 failed at main's
 sp = q("q-resume", "--resume", reuse=s)
 check("queue --resume: the pause ends, and the queued releases that are not running (killed, or stopped by the pause) start again, then the waiting ones",
       sp["rc"] == 0 and not sp["paused"] and sp["started"][-3:] == ["25", "35", "37"] and sp["queue"] == ["25", "35", "37"] and "resumed" in sp["qlog"] and "PR #35 was started but its release is not running: it starts again" in sp["out"], (sp["started"], sp["queue"], sp["out"]))
-s = scenario("q-old-path-main-fail", merge="ok", main="fail", live=NOTLIVE, files=QF(["23", "25"], started=["23"]), units="")
-check("queue: main's run fails with the gate closed (merged, not deployed): FAILED at main's tests as ever, nothing started, the queue paused; the failed PR leaves the queue",
-      s["rc"] == 1 and not s["deployed"] and "FAILED at main's tests" in s["msg"] and "merged, not deployed" in s["msg"] and not s["started"] and s["queue"] == ["25"]
-      and "PR #23 failed at main's tests after its merge" in s["paused"], (s["deployed"], s["started"], s["paused"], s["msg"]))
-s = fast("q-main-unknown", merge="ok", main="replaced", files=QF(["23", "25"], started=["23"]), units="", extra={"RELEASE_CAP_MAIN": "60"})
-check("queue: a main run that cannot be read after the deploy is no failure of the code: reported as ever, the queue not paused (the next one started at the deploy)",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and "NOT rolled back, main's run was not read" in red(s)[0] and not s["paused"] and s["started"] == ["25"], (s["deploys"], s["paused"], s["msgs"]))
 s = scenario("q-old-path-main-unknown", merge="ok", runs="[]", files=QF(["23", "25", "35"], started=["23"]), units="", extra={"RELEASE_WAIT_MAIN": "60", "RELEASE_CAP_MAIN": "60"})
 check("queue: with the gate closed a main run that cannot be read in time (merged, not deployed) is no failure: FAILED as ever, but the queue is NOT paused, the merged PR leaves it, and the waiting ones start",
       s["rc"] == 1 and not s["deployed"] and "no finished run on main covers 0106c0d" in s["msg"] and "merged, not deployed" in s["msg"] and not s["paused"]
@@ -396,34 +359,14 @@ check("queue: with the gate closed a main run that cannot be read in time (merge
 # the rollback takes out riders (releases deployed on top): they are merged and stay on main, so they are not queued again; the report and the log name them
 s = fast("q-riders", merge="ok", main="fail", heads=f"{BASE},{BASE},{LATER}", removed="5ec0000 Merge pull request #35 from agent/other;0107c0d Merge pull request #37 from agent/more", files=QF(["23", "44"], started=["23"]), units="")
 RIDER_NOTE = "rolled back with it, merged and not live: #35 #37; they go live with the next release once main is fixed, or ./deploy.sh once main's tip run is green"
-check("queue: the PRs a rollback took out with the failed one (35, 37) are not queued again (they are merged: release.sh N would fail at pr state): the queue keeps only the one that was waiting (44), the failed PR is gone from it",
-      s["rc"] == 1 and "PR #35 was rolled back with #23's failure" in "\n".join(s["msgs"]) and s["queue"] == ["44"] and "PR #23 failed at main's tests after its merge" in s["paused"]
-      and "the release queue is paused with 1 queued (44)" in red(s)[0], (s["queue"], s["paused"], s["msgs"][-1]))
-check("…the failed PR's report names them with how they go live, and the queue's log says they are not queued again; each one's own message says the same",
-      RIDER_NOTE in red(s)[0] and "PR #35 was rolled back with PR #23: merged and not live, not queued again" in s["qlog"] and "PR #37 was rolled back with PR #23" in s["qlog"] and "back at the front" not in s["qlog"]
-      and sum("it goes live with the next release once main is fixed, or ./deploy.sh once main's tip run is green" in m for m in s["msgs"]) == 2 and not any("release it again" in m for m in s["msgs"]), (s["qlog"], s["msgs"]))
 s2 = q("q-riders-resume", "--resume", reuse=s)
 check("queue --resume after that: the one that was waiting (44, started at the deploy and not running now) is released again, the riders are not started", s2["rc"] == 0 and not s2["paused"] and s2["started"] == ["44", "44"] and s2["queue"] == ["44"] and s2["started_marks"] == ["44"], (s2["started"], s2["queue"], s2["out"]))
 s = fast("q-no-riders", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", files=QF(["23", "25"], started=["23"]), units="")
 check("queue: a rollback that took nothing else out says nothing of riders", s["rc"] == 1 and "rolled back with it" not in red(s)[0], red(s)[0])
 
 # the pause is on disk while the rollback holds the deploy lock, so a release that gets the lock after it finds it
-s = fast("q-pause-first", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", files=QF(["23", "25", "35"], started=["23"]), units="")
-check("queue: a rollback writes the pause before its deploy runs (the lock is held and is let go after it), and the pause names the step",
-      s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["paused_at_rollback"] == "present" and "PR #23 failed at main's tests after its merge" in s["paused"]
-      and "written before the deploy lock was let go" in s["qlog"], (s["paused_at_rollback"], s["paused"], s["qlog"]))
-s = fast("q-pause-first-plain", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}")
-check("no queue: a plain release.sh N whose rollback runs writes no pause at all", s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["paused_at_rollback"] == "absent" and not s["paused"], (s["paused_at_rollback"], s["paused"]))
-s = fast("q-pause-first-deploy", merge="ok", deploy_fail="1", files=QF(["23", "25"], started=["23"]), units="")
-check("queue: a deploy that fails after the merge pauses the queue before the lock is let go too (the queue's log says so), and the report says it is paused",
-      s["rc"] == 1 and "FAILED at deploy" in red(s)[0] and "PR #23 failed at deploy after its merge" in s["paused"] and "PR #23 failed at deploy after its merge (written before the deploy lock was let go)" in s["qlog"]
-      and "the release queue is paused" in red(s)[0], (s["paused"], s["qlog"], s["msgs"]))
 
 # a release the queue started, whose deploy over ssh (deploy_ssh) succeeded but whose checkout here cannot follow: the server is live, the release is red and the queue is paused, as for a failed deploy
-s = fast("q-pause-ssh-follow", merge="ok", deploy_ssh="deploy-host", localdiff="stackshot/fleet/puller.py", dirty=" M release.sh", files=QF(["23", "25"], started=["23"]), units="")
-check("queue: a deploy over ssh whose checkout here cannot follow pauses the queue before the lock is let go (the queue's log says so), and the red report says the server is live and the queue paused",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and "FAILED at deploy" in red(s)[0] and "is live at" in red(s)[0] and "could not follow" in red(s)[0] and "PR #23 failed at deploy after its merge" in s["paused"]
-      and "PR #23 failed at deploy after its merge (written before the deploy lock was let go)" in s["qlog"] and "the release queue is paused" in red(s)[0], (s["paused"], s["qlog"], s["msgs"]))
 
 # a recovery rollback (a release process ended before main's run was read) of a PR the queue started pauses the queue before it takes the deploy lock
 QLOG_a = "2026-11-02T00:00:00Z started PR #26 (release.sh queue); 2 in the queue\n"
@@ -440,14 +383,8 @@ check("queue: …and one the started file names (26, started by the queue and no
       s["rc"] == 0 and s["deploys"][0] == f"rollback {GOOD}" and "PR #26 failed at main's tests after its merge" in s["paused"] and s["paused_at_rollback"] == "present", (s["paused"], s["deploys"], s["msgs"]))
 
 # a failure of a release the queue did not start pauses nothing
-s = fast("q-plain-main-fail", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}")
-check("no queue: a plain release.sh N whose main run fails is rolled back and reported as ever and leaves no paused file", s["rc"] == 1 and s["deploys"] == [MERGE, f"rollback {GOOD}"] and "FAILED at main's tests: rolled back to 600d000" in red(s)[0]
-      and not s["paused"] and "release queue" not in red(s)[0] and not (s["dir"] / "releases/queue.paused").exists(), (s["paused"], s["msgs"]))
 s = scenario("q-plain-old-path-fail", merge="ok", main="fail", live=NOTLIVE)
 check("no queue: a plain release.sh N whose main run fails with the gate closed leaves no paused file", s["rc"] == 1 and "merged, not deployed" in s["msg"] and not (s["dir"] / "releases/queue.paused").exists(), s["msg"])
-s = fast("q-hand-main-fail", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", files=QF(["25"], started=["25"]), units="25")
-check("queue: a release started by hand (the queue runs another) whose main run fails is rolled back as ever and does not pause the queue", s["rc"] == 1 and "FAILED at main's tests: rolled back to 600d000" in red(s)[0]
-      and not s["paused"] and s["queue"] == ["25"] and "release queue" not in red(s)[0], (s["paused"], s["queue"], s["msgs"]))
 
 # a queued release that is killed (its unit gone) is still in the queue file: listed, and --resume starts it again
 s = q("q-killed-list", "--list", files=QF(["23", "25"], started=["23"]), units="")
@@ -466,9 +403,6 @@ check("queue: a queued PR that changes only files run fresh at each call picks n
 # ---- 17. the review of the first version: a late member of a merge group, after a rollback paused the queue, does not deploy onto a main that is red
 def pause_while_waiting(d): (d / "releases/queue.paused").write_text(PAUSED)   # a rollback of another release wrote the pause while this one waited for the deploy lock
 s = fast("q-late-member", hold="until-waiting", lockhook=pause_while_waiting, files=QF(["25"], started=["25"]), units="25", pr="25")
-check("queue: a release the queue started that finds the queue paused when it gets the deploy lock does not deploy: FAILED at queue paused, merged and not deployed, and it leaves the queue (the pause stays as it was)",
-      s["rc"] == 1 and not s["deploys"] and not s["deployed"] and "FAILED at queue paused" in s["msg"] and "merged and not deployed" in s["msg"] and "release queue" in s["msg"] and s["queue"] == [] and s["paused"] == PAUSED
-      and "PR #25 is merged and was not deployed: the queue is paused" in s["qlog"] and not s["started"], (s["rc"], s["msg"], s["queue"], s["paused"], s["qlog"]))
 check("queue: …before it waits for main's tests (the pause is read as soon as the lock is had, not only at the end of that wait)", "run-view" not in s["order"], s["order"])
 check("queue: …and the lock is let go and no report child inherited it", lock_free(s), s["client_fd9"])
 s = fast("q-late-member-main-wait", files=QF(["25"], started=["25"]), units="25", pr="25", pause_at_run=PAUSED, main="pass", lastgood=LATER)
@@ -476,18 +410,36 @@ check("queue: a release the queue started whose pause comes while it waits for m
       s["rc"] == 1 and not s["deploys"] and "run-view" in s["order"] and "FAILED at queue paused" in s["msg"] and "merged and not deployed" in s["msg"] and s["queue"] == [] and s["paused"] == PAUSED, (s["rc"], s["order"], s["msg"], s["queue"], s["paused"], s["deploys"]))
 s = fast("q-late-live", hold="until-waiting", lockhook=pause_while_waiting, files=QF(["25"], started=["25"]), units="25", pr="25", heads=f"{NEWER},{NEWER}")
 check("queue: a release whose merge is live already (4a) has nothing to deploy, so the pause does not stop it: it reports as ever", s["rc"] == 0 and "already live" in s["log"] and "queue paused" not in s["msg"], (s["rc"], s["log"], s["msg"]))
-s = fast("q-late-hand", hold="until-waiting", lockhook=pause_while_waiting)
-check("a release started by hand that finds the queue paused at the lock is not refused, but the gate is closed by the pause: it waits for main's tests, then deploys",
-      s["rc"] == 0 and s["order"][0] == "run-view" and s["deploys"] == [MERGE] and "not deployed at the merge yet: the release queue is paused (PR #22 failed at main's tests after its merge" in s["log"], (s["order"], s["log"]))
-s = fast("q-gate-paused", files={"releases/queue.paused": PAUSED})
-check("gate: a paused release queue closes the deploy gate on its own (everything else open)", s["rc"] == 0 and s["order"][0] == "run-view" and "the release queue is paused" in s["log"], (s["order"], s["log"]))
-s = fast("q-failed-deploy-first", deploy_fail="1", files=QF(["23", "25"], started=["23"]), units="")
-s2 = fast("q-after-failed-deploy", pr="25", reuse=s, files={})
-check("queue: a failed deploy pauses the queue, and the pause closes the gate of the next release (started by hand here): it waits for main's tests before it deploys",
-      s["rc"] == 1 and "PR #23 failed at deploy after its merge" in s["paused"] and s2["rc"] == 0 and "not deployed at the merge yet: the release queue is paused (PR #23 failed at deploy" in s2["log"], (s["paused"], s2["rc"], s2["log"][-600:]))
-s = fast("q-late-tip-after-rollback", merge="ok", main="fail", heads=f"{BASE},{BASE},{MERGE}", files=QF(["23", "25"], started=["23"]), units="")
-check("queue: after a rollback the pause is on disk before the deploy lock is let go, which is what the late member's check at the lock reads",
-      s["rc"] == 1 and s["paused_at_rollback"] == "present", (s["paused_at_rollback"], s["paused"]))
+# ---- 17b. the deploy lane has its own pause. A merged release leaves the queue at the merge (its slot frees then); a deploy that fails after the merge is rolled back to the last good commit and pauses DEPLOYS (deploy.paused), never the release queue
+DPAUSED = "PR #22 failed at deploy after its merge, 2026-11-02T00:00:00Z\n"
+def d(name, *args, **kw): return scenario(name, args=args, front=True, pr="deploy", **{"units": "", **kw})
+s = fast("dp-a", merge="ok", deploy_fail="1", move_on_fail="1", moved_head=MERGE, files=QF(["23", "25"], started=["23"]), units="")
+check("(a) a deploy that fails after the merge: FAILED at deploy, deploy.paused written with the step, queue.paused never written, and the PR behind it started at the merge",
+      s["rc"] == 1 and "FAILED at deploy" in s["msg"] and "PR #23 failed at deploy after its merge" in s["dpaused"] and s["paused"] == "" and s["started"] == ["25"] and s["queue"] == ["25"]
+      and "deploys paused" in s["qlog"] and "paused: PR #23" not in s["qlog"].replace("deploys paused", ""), (s["rc"], s["dpaused"], s["paused"], s["started"], s["queue"], s["qlog"], s["msg"]))
+check("(c) a deploy.sh that moved the checkout and failed: the release takes the deploy lock again and rolls back to the last good commit before it reports; the report says rolled back to the sha",
+      s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["locks"] == ["held", "held"] and lock_free(s) and "rolled back to 600d000" in s["msg"], (s["deploys"], s["locks"], s["msg"]))
+s = fast("dp-d", merge="ok", deploy_fail="1", files=QF(["23", "25"], started=["23"]), units="")
+check("(d) a deploy that was refused with the checkout unchanged: no reset, no rollback deploy, the report says nothing was rolled back; deploys are paused all the same",
+      s["rc"] == 1 and s["deploys"] == [MERGE] and "nothing was rolled back" in s["msg"] and "rolled back to" not in s["msg"] and "PR #23 failed at deploy" in s["dpaused"] and s["paused"] == "" and lock_free(s), (s["deploys"], s["msg"], s["dpaused"]))
+sa = fast("dp-a2", merge="ok", deploy_fail="1", move_on_fail="1", moved_head=MERGE, files=QF(["23", "25"], started=["23"]), units="")
+sb = fast("dp-b", merge="ok", reuse=sa, pr="25", units="")   # the PR behind it, which the queue started at the merge, runs on while deploy.paused stands
+check("(b) the next queued PR starts at the failed one's merge and goes on while deploy.paused stands: merged by the queue, not stopped before its merge, not stopped at the deploy lock (the pause was there when it merged)",
+      sb["rc"] == 0 and sb["deployed"] and "PR #25 FAILED" not in sb["msg"] and "PR #25 merged and deployed" in sb["msg"] and sb["started"] == ["25"], (sb["rc"], sb["msg"], sb["started"], sb["log"][-500:]))
+check("(f) ...and its green deploy (main's run passed) clears deploy.paused by itself, the log says so", sb["dpaused"] == "" and "the deploy pause is cleared" in sb["log"], (sb["dpaused"], sb["log"][-500:]))
+def dpause_while_waiting(d): (d / "releases/deploy.paused").write_text(DPAUSED)   # a deploy of another release failed while this one waited for the deploy lock
+s = fast("dp-e", hold="until-waiting", lockhook=dpause_while_waiting, files=QF(["25"], started=["25"]), units="25", pr="25")
+check("(e) a release that waits for the deploy lock while deploy.paused appears fails \"deploy paused\": merged, not deployed, it left the queue, queue.paused untouched; the lock is let go",
+      s["rc"] == 1 and not s["deploys"] and "FAILED at deploy paused" in s["msg"] and "merged and not deployed" in s["msg"] and s["queue"] == [] and s["paused"] == "" and s["dpaused"] == DPAUSED and lock_free(s), (s["rc"], s["msg"], s["queue"], s["paused"], s["deploys"]))
+sa3 = fast("dp-a3", merge="ok", deploy_fail="1", move_on_fail="1", moved_head=MERGE, units="")
+sr = d("dp-resume", "--resume", reuse=sa3)
+check("(f) release.sh deploy --resume: deploys go on (deploy.paused gone), the queue's own pause is not touched", sr["rc"] == 0 and sr["dpaused"] == "" and "deploys resumed" in sr["out"], (sr["rc"], sr["out"], sr["dpaused"]))
+sr = d("dp-resume-both", "--resume", files={"releases/deploy.paused": DPAUSED, "releases/queue.paused": PAUSED})
+check("(f) ...with both pauses standing it clears only deploy.paused and says queue --resume is the other", sr["dpaused"] == "" and sr["paused"] == PAUSED and "release.sh queue --resume resumes it" in sr["out"], (sr["out"], sr["paused"]))
+sq = q("dp-qresume", "--resume", files={"releases/deploy.paused": DPAUSED, "releases/queue.paused": PAUSED})
+check("(f) queue --resume resumes queue.paused only and says deploys are still paused", sq["paused"] == "" and sq["dpaused"] == DPAUSED and "deploys are still paused" in sq["out"] and "deploy --resume" in sq["out"], (sq["out"], sq["paused"], sq["dpaused"]))
+sl = q("dp-list", "--list", files={"releases/deploy.paused": DPAUSED, "releases/queue.paused": PAUSED})
+check("queue --list shows both pauses, each with its own resume", "paused: PR #22 failed at main's tests" in sl["out"] and "deploys paused: PR #22 failed at deploy" in sl["out"] and "deploy --resume" in sl["out"], sl["out"])
 
 # ---- 18. the two merge queues. GitHub's merge queue is the default (no host file, mode off, shadow, a file that does not read); the host file's `mode = "on"` hands the PRs to salamander's own merge queue (`salamander mq`) instead.
 # The release queue then routes by COUNT and starts ONE thing at a time: one PR waiting is a lone release (run(), no call to `salamander mq`), two or more go as ONE group (`salamander mq add N1 N2...`, `mq wait` for each, one deploy of
@@ -1260,6 +1212,34 @@ check("a rerun on a PR in the merge queue already: the orphaned run of its entry
 s = scenario("orphan-mq-rerun-ghost", merge="ok", gq=QUEUED5, enq_fails="1", enq_kind="already", gq_since="4200", orphan_runs=orph({**GHOST, "age": 5000, "wf": "answer-frame"}, {**MQRUN, "age": 4000, "jobs": JOB}))
 check("...and a group run older than that entry (an earlier entry's) is still not this entry's: nothing fails for it, its job list is not read",
       s["rc"] == 0 and s["deployed"] and dequeues(s) == [] and len(enqueues(s)) == 1 and not any(" 5900 " in l for l in views(s)), (s["rc"], oc(s), s["log"][-800:]))
+
+# ---- 20. jobs of the merge group waiting for a runner (RELEASE_RUNNER_WAIT, 20 min by default): said once, in the log, and nothing else
+# GitHub's Free plan runs 20 jobs at once, so a group's jobs can sit `queued` for most of an hour while the entry looks like a slow test run. The look is one read of the check runs of the group's head (status=queued), made
+# only on a cycle that read the PR in the queue, once the entry is RELEASE_RUNNER_WAIT s old and until it is told; a job's wait is its started_at. A failed read says nothing and stops nothing.
+def qreads(s): return [l for l in oc(s) if l.startswith("queued-check-runs")]
+def runner_lines(s): return [l for l in s["log"].splitlines() if "waiting for a runner" in l]
+RW = {"RELEASE_RUNNER_WAIT": "300"}
+QJ = [{"name": "suites (shard 1/4)", "age": 0}, {"name": "suites (shard 2/4)", "age": 0}, {"name": "lint", "age": 0}]
+GQ10 = ",".join(["queued"] * 10) + ",merged"
+s = scenario("runner-wait-told", merge="ok", gq=GQ10, qjobs=json.dumps(QJ), extra=RW)
+check("3 jobs queued for a runner past the 300 s cap: one line in the PR's log, saying 3 jobs wait for a runner, since when, and that it is not a test failure; the release goes on to merge and deploy",
+      s["rc"] == 0 and s["deployed"] and len(runner_lines(s)) == 1 and "3 job(s)" in runner_lines(s)[0] and "not a test failure" in runner_lines(s)[0] and "since " in runner_lines(s)[0], (s["rc"], runner_lines(s), s["log"][-800:]))
+check("...it is the only change: no message, no notice, one enqueue", len(s["msgs"]) == 1 and len(enqueues(s)) == 1, (s["msgs"], enqueues(s)))
+check("...said once, never twice: the jobs still wait on every later cycle and the check runs are not read again after the line", len(qreads(s)) == 1, qreads(s))
+check("...the read is the group head's queued check runs, one call", qreads(s) == [f"queued-check-runs repos/example-owner/stackshot/commits/{GROUP_HEAD}/check-runs?status=queued&per_page=100"], qreads(s))
+s = scenario("runner-wait-young", merge="ok", gq=GQ10, qjobs=json.dumps(QJ), extra={"RELEASE_RUNNER_WAIT": "1200"})
+check("jobs queued and the entry is younger than a 1200 s cap (10 polls of 60 s): no line, and no extra read of GitHub at all", s["rc"] == 0 and s["deployed"] and runner_lines(s) == [] and qreads(s) == [], (runner_lines(s), qreads(s)))
+GQ25 = ",".join(["queued"] * 25) + ",merged"
+s = scenario("runner-wait-default", merge="ok", gq=GQ25, qjobs=json.dumps([{"name": "suites", "age": 0}]))
+check("the default cap is 20 min: the entry is read for 25 polls of 60 s, nothing is read before it is 1200 s old, and the line says 20 min", s["rc"] == 0 and len(runner_lines(s)) == 1 and "20 min" in runner_lines(s)[0] and len(qreads(s)) == 1, (runner_lines(s), qreads(s)))
+s = scenario("runner-wait-running", merge="ok", gq=GQ10, qjobs="[]", extra=RW)
+check("no job waits (they run): no line; the check runs are read at most once per 60 s poll, until the merge", s["rc"] == 0 and s["deployed"] and runner_lines(s) == [] and 1 <= len(qreads(s)) <= 11, (runner_lines(s), len(qreads(s))))
+s = scenario("runner-wait-readfail", merge="ok", gq=GQ10, qjobs=json.dumps(QJ), qjobs_err="read", extra=RW)
+check("the read of the check runs fails every time: no line, nothing fails, the release merges and deploys", s["rc"] == 0 and s["deployed"] and runner_lines(s) == [] and len(qreads(s)) >= 1 and len(enqueues(s)) == 1, (s["rc"], s["msg"], s["log"][-800:]))
+s = scenario("runner-wait-nonjson", merge="ok", gq=GQ10, qjobs=json.dumps(QJ), qjobs_err="garbage", extra=RW)
+check("an answer that is not what GitHub gives: no line, nothing fails, the release merges and deploys", s["rc"] == 0 and s["deployed"] and runner_lines(s) == [], (s["rc"], s["msg"], s["log"][-800:]))
+s = scenario("runner-wait-readfail-then-ok", merge="ok", gq=GQ10, qjobs=json.dumps(QJ), qjobs_err="once", extra=RW)
+check("the first read fails, the next one works: the line comes then, once", s["rc"] == 0 and len(runner_lines(s)) == 1 and len(qreads(s)) == 2, (runner_lines(s), qreads(s)))
 
 
 finish()

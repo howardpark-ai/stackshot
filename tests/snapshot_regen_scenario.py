@@ -122,12 +122,12 @@ check("the helper's details go to stderr, not stdout", "snapshot_regen:" in r.st
 check("the new tip descends from the old head (fast-forward)", subprocess.run(["git", "-C", str(wd["origin"]), "merge-base", "--is-ancestor", wd["head"], new], env=ENV).returncode == 0)
 
 # ---- 2. other paths in the conflict: declined, nothing pushed
-for nm, kw, expect in (("snap-and-other", dict(pr_other=True, main_other=True), "the conflict is not only the snapshot: src/other.py, tests/tool_text.snapshot.json"),
+for nm, kw, expect in (("snap-and-other", dict(pr_other=True, main_other=True), "the conflict is not only generated files: src/other.py, tests/tool_text.snapshot.json"),
                        ("other-only", dict(pr_other=True, main_other=True, main_tool=False), None)):
     wd = world(nm, **kw)
     if nm == "other-only":   # main changes src/other.py but not the tool text: the snapshot does not conflict, src/other.py does
         g(wd["work"], "checkout", "--quiet", "main"); (wd["work"] / "src/other.py").write_text("MAIN\ntwo\nthree\n"); g(wd["work"], "add", "-A"); g(wd["work"], "commit", "--quiet", "-m", "main edits other"); g(wd["work"], "push", "--quiet", "origin", "main")
-        expect = "the conflict is not only the snapshot: src/other.py"
+        expect = "the conflict is not only generated files: src/other.py"
     r = regen(wd)
     check(f"{nm}: declined (exit 1, one stdout line) with the paths named, so release.sh fails as before", r.returncode == 1 and one_line(r) and r.stdout.strip() == f"declined: {expect}", (r.returncode, r.stdout, r.stderr))
     check(f"{nm}: nothing pushed (the PR's branch is where it was), no worktree or temp folder left", origin_ref(wd, "refs/heads/agent/topic") == wd["head"] and len(worktrees(wd)) == 1 and not left_over(wd), (worktrees(wd), left_over(wd)))
@@ -151,9 +151,9 @@ check("the PR's branch moved since --head: the push is refused (declined), the a
       r.returncode == 1 and one_line(r) and "was refused or failed" in r.stdout and origin_ref(wd, "refs/heads/agent/topic") == moved and moved != wd["head"] and len(worktrees(wd)) == 1 and not left_over(wd), (r.stdout, r.stderr, moved))
 
 # ---- 5. the regeneration itself goes wrong
-for nm, knob, expect in (("update-fails", "REGEN_TEST_UPDATE_FAIL", "tool_text.py update failed: update: cannot import the server"),
-                         ("check-fails", "REGEN_TEST_CHECK_FAIL", "tool_text.py check fails on the regenerated snapshot: check: the snapshot differs from the live text"),
-                         ("update-strays", "REGEN_TEST_STRAY", "tool_text.py update changed more than the snapshot: src/other.py")):
+for nm, knob, expect in (("update-fails", "REGEN_TEST_UPDATE_FAIL", "`python3 tools/tool_text.py update` failed: update: cannot import the server"),
+                         ("check-fails", "REGEN_TEST_CHECK_FAIL", "`python3 tools/tool_text.py check` fails on the regenerated tests/tool_text.snapshot.json: check: the snapshot differs from the live text"),
+                         ("update-strays", "REGEN_TEST_STRAY", "the generators changed more than the conflicted files: src/other.py")):
     wd = world(nm)
     r = regen(wd, extra={knob: "1"})
     check(f"{nm}: declined with the reason, nothing pushed, no worktree or temp folder left",

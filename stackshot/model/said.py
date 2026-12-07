@@ -93,7 +93,7 @@ def parse(spec: Any) -> list[dict[str, str]]:
     return out
 
 
-def parse_all(spec: Any) -> tuple[list[dict[str, str]], list[str]]:
+def parse_all(spec: Any, on_item: bool = False) -> tuple[list[dict[str, str]], list[str]]:
     """`parse`, with every fault of the list kept: → (the entries that are well formed, one text per entry or argument that is not). A said that is no list at all has the one fault and no entries."""
     if isinstance(spec, str):
         s = spec.strip()
@@ -113,13 +113,18 @@ def parse_all(spec: Any) -> tuple[list[dict[str, str]], list[str]]:
     errs: list[str] = []
     for i, x in enumerate(spec):
         try:
-            out.append(_entry(i, x))
+            out.append(_entry(i, x, on_item))
         except ValueError as e:
             errs.append(str(e))
     return out, errs
 
 
-def _entry(i: int, x: Any) -> dict[str, str]:
+# For a wait, a park or a date past the cap the server reads his answer on the item as his words (owner_words._owner_words_on), so a write with no said entry stands on it.
+# Said only on an item (`on_item`): a create has no item and so no answer of his to stand on.
+_BOARD_ANSWER_HINT = ". For a wait or a park, his answer on the item needs no said entry: send the call without it"
+
+
+def _entry(i: int, x: Any, on_item: bool = False) -> dict[str, str]:
     """One entry of a said list, checked for shape; ValueError with the hint when it is not well formed."""
     if not isinstance(x, dict):
         raise ValueError(f"said[{i}]: an object {{tag, quote, msg, session}} or {{kind: acted, quote, msg, session}}, {FORM}")
@@ -144,10 +149,10 @@ def _entry(i: int, x: Any) -> dict[str, str]:
     msg = str(x.get("msg") or "").strip()
     what = "the attachment entry" if kind == ACTED else "his message"
     if not msg:
-        raise ValueError(f"said[{i}] ({tag}): msg is required: the uuid of {what}, the `uuid` field of its transcript entry")
+        raise ValueError(f"said[{i}] ({tag}): msg is required: the uuid of {what}, the `uuid` field of its transcript entry" + _BOARD_ANSWER_HINT * (on_item and kind != ACTED))
     if not _UUID.match(msg):
         whose = "the attachment entry's" if kind == ACTED else "the message's"
-        raise ValueError(f"said[{i}] ({tag}): msg must be {whose} uuid (the `uuid` field of its transcript entry, 36 characters) — got {msg!r}")
+        raise ValueError(f"said[{i}] ({tag}): msg must be {whose} uuid (the `uuid` field of its transcript entry, 36 characters) — got {msg!r}" + _BOARD_ANSWER_HINT * (on_item and kind != ACTED))
     return {"tag": tag, "quote": quote.strip(), "msg": msg.lower(), "session": str(x.get("session") or "").strip(), "kind": kind}
 
 
@@ -550,7 +555,7 @@ def recorded_words(entries: list[dict[str, Any]]) -> str:
 
 # A close with the owner's own words on the item was told to a
 # front agent mover in one line, and no other close was; that close is a row on his For you list (notify/foryou.py),
-# and the same words make an item watched there (_foryou_watched). The front agent mover is told of any close by another
+# and the same words make an item watched there (notify/foryou_rows.py watched). The front agent mover is told of any close by another
 # session, his words or not, in its own marked line (tell_owner_close), beside that row. His words are on it when (1) a `said` entry is (metadata.said: his sentences
 # cut from his own message, checked against his transcript), or (2) the description or the close's reason quotes him: his name and a colon
 # before an opening quote mark, or his name, a comma and a weekday. The second is the loosest and deliberately

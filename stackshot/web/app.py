@@ -3,6 +3,7 @@
 server.py calls `build` once, at import, and keeps the result as `mcp`. What the tools and the routes need from the rest of the server (the passes, the stores, the helpers of the service areas) arrives as keyword arguments from web/wiring.py, late-bound: a callable looked up when it is called, so a suite that replaces the server's own still reaches it. This module imports nothing of server.py (web/ is one layer; CONTRIBUTING.md, Layout)."""
 from __future__ import annotations
 
+import html
 import sys
 from pathlib import Path
 
@@ -17,11 +18,13 @@ from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs
 from stackshot.web.auth import oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
+from stackshot.web.auth import render_cookie as _render_cookie
 from stackshot.web.board_home import _board_home_drop, use_viewer as _use_viewer
 from stackshot.web.tools.text import ZONE, _BOARD, _DESC_LINE_MAX, _DESC_MAX_LINES, _NEXT_WORDS, _SEVERAL, _WHO
 from stackshot.web.tools import notes as _tool_notes
 from stackshot.web.tools import brief as _tool_brief
 from stackshot.web.tools import get as _tool_get
+from stackshot.web.tools import files as _tool_files
 from stackshot.web.tools import create as _tool_create
 from stackshot.web.tools import update as _tool_update
 from stackshot.web.tools import complete as _tool_complete
@@ -38,7 +41,7 @@ from stackshot.web.middleware import _ArgShape, _Fingerprint, _LinkIds, _Members
 from stackshot.web.routes import client_api as _routes_client_api
 from stackshot.web.routes import answers as _routes_answers
 from stackshot.web.routes import memo_files as _routes_memo_files
-from stackshot.web.routes import door_home as _routes_door_home, door_verify as _routes_door_verify
+from stackshot.web.routes import door_home as _routes_door_home, door_owns as _routes_door_owns, door_verify as _routes_door_verify
 from stackshot.web import page_notes as _page_notes
 from stackshot.web.routes import join as _routes_join
 from stackshot.web.routes import my_boards as _routes_my_boards
@@ -60,8 +63,8 @@ _BOARD_OF = "the members'" if _SEVERAL else f"{_members.first_name()}'s"      # 
 
 
 def _request_lang(request) -> str:
-    """The language a request's page is drawn in: the signed-in person's stored choice (uiprefs.lang_of) when that language has a catalog loaded (i18n.available), else English. Worked out once per
-    request (kept on request.state); a visitor not signed in, a person who never picked one and a board with no locale folder read English without a second look at the catalog."""
+    """The language a request's page is drawn in: the signed-in person's stored choice (uiprefs.lang_of) when that language has a catalog loaded (i18n.available), else the board's default. Worked out once per
+    request (kept on request.state); a visitor not signed in and a board with no locale folder read English without a second look at the catalog; a signed-in person who never picked reads the board's default (i18n.board_default: Korean when the locale folder holds a loaded ko.json, else English), and a saved choice, English included, wins."""
     try:
         got = getattr(request.state, "ui_lang", None)
         if got is not None:
@@ -90,7 +93,7 @@ def _request_viewer(request) -> str:
 
 
 def _panel_ordered(request, resp):
-    """A page's HTML answer with the side panel as the signed-in person left it: its sections in their saved order (ui/render.py apply_panel_order) and the panel closed when they closed
+    """A page's HTML answer with the side panel as the signed-in person left it: its sections in their saved order (ui/render_chrome.py apply_panel_order) and the panel closed when they closed
     it (apply_panel_open), and in their language (apply_lang: <html lang>, the page scripts' words, the fixed buttons); any other answer, a visitor not signed in and a person who never moved a
     section, closed the panel or picked a language get it as it is. The page is drawn in the default order with the panel open (the home is one kept draw per language), so both are put in on
     the way out and are in the first paint. A page that cannot be read or changed is served as it was, never refused for it."""
@@ -119,18 +122,19 @@ def _panel_ordered(request, resp):
 
 
 def _board_menu(request, resp):
-    """A page's HTML answer with the board switcher's menu listing the boards of the signed-in person (my_boards.with_boards); any other answer, and a page that cannot be changed, as it is."""
+    """A page's HTML answer with the signed-in person's name in its account slots (my_boards.with_account); any other answer, and a page that cannot be changed, as it is."""
     try:
         if (request.method != "GET" or not isinstance(resp, HTMLResponse) or resp.status_code != 200
                 or not str(resp.media_type or "").startswith("text/html")):
             return resp
         page = bytes(resp.body).decode("utf-8")
-        out = _routes_my_boards.with_boards(page, _signin._ui_email(request)) if 'class="bsw"' in page else page
+        who = _signin._ui_email(request)
+        out = _routes_my_boards.with_account(page, who)
         if out != page:
             resp.body = out.encode("utf-8")
             resp.headers["content-length"] = str(len(resp.body))
-    except Exception as e:  # noqa: BLE001  — a menu that cannot be filled is the one row, never a refused page
-        print(f"board menu not filled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    except Exception as e:  # noqa: BLE001  — a name that cannot be filled is the neutral word, never a refused page
+        print(f"account name not filled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return resp
 
 
@@ -275,12 +279,33 @@ class BoardAddress:
     async def _not_found(scope: dict[str, Any], receive: Any, send: Any) -> None:
         await PlainTextResponse("not found", status_code=404)(scope, receive, send)
 
+    async def _unknown_board(self, scope: dict[str, Any], receive: Any, send: Any, request: Any) -> None:
+        """The 404 for a signed-in person at a path that names no board of theirs. A browser opening a page (GET or HEAD, asking for HTML, a plain `/name/...` path with no trick in it) gets a small page that says the board
+        was not found and links the list of boards at `/`; the page holds nothing of the path, so a board that exists and an invented name get the same bytes. Anything else (a script, a write, a trick) gets the plain 404."""
+        path, raw = str(scope.get("path") or "/"), bytes(scope.get("raw_path") or b"").split(b"?", 1)[0].decode("latin-1")
+        if (scope.get("method") not in ("GET", "HEAD") or "text/html" not in request.headers.get("accept", "") or not _signin._ui_is_navigation(request)
+                or path.startswith("//") or self._tricked(path, raw)):
+            await self._not_found(scope, receive, send)
+            return
+        from stackshot.web.routes import join as _join
+        tok = _i18n.set_current(_request_lang(request))
+        try:
+            title, say, link = (html.escape(_i18n.t(k)) for k in ("boards.unknown.title", "boards.unknown", "boards.unknown.link"))
+            lang = html.escape(_i18n.current())
+        finally:
+            _i18n.reset_current(tok)
+        page = (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">'
+                f'<meta name="robots" content="noindex,nofollow"><title>{title}</title><style>{_join._STYLE}</style></head><body><h1>{title}</h1><p>{say}</p><p><a href="/">{link}</a></p></body></html>')
+        await HTMLResponse(page, status_code=404, headers=_join._HEADERS)(scope, receive, send)
+
     async def _legacy(self, scope: dict[str, Any], receive: Any, send: Any) -> bool:
         """The old root address of a board page (web/legacy_redirect.py): True when this answered it. A member of the board (or anyone, where the edge decides who comes in) gets a 302 to the same address under
         the prefix, query kept; a browser not signed in gets the sign-in redirect for the new address; a person signed in and on no list of this board's, a script's request and every other method get what the app says
         today, so no Location tells a non-member the board's address. With [web] legacy_redirects off a GET or HEAD of such an address is the one 404."""
         from stackshot.web import legacy_redirect as _lr
         if scope.get("method") not in ("GET", "HEAD") or not _lr.is_page(str(scope.get("path") or "")):
+            return False
+        if _lr.shell_page(str(scope.get("path") or ""), bytes(scope.get("query_string") or b"").decode("latin-1")):      # the shell's own address of a view is no old address: it is served, with the switch on or off
             return False
         if not _lr.enabled():
             await self._not_found(scope, receive, send)
@@ -304,6 +329,21 @@ class BoardAddress:
         await resp(scope, receive, send)
         return True
 
+    async def _shell_view(self, scope: dict[str, Any], receive: Any, send: Any) -> bool:
+        """True when this answered a shell view (`/projects?board=...` or a project's page, web/legacy_redirect.py `shell_page`; never an account view, `ACCOUNT_VIEWS`) asked by a person signed in who is no member of this board: the one 404 that
+        `/<name>/audits` gives them (`_unknown_board`), so the shell's address shows a non-member nothing the board's own address does not. A member, a board with no sign-in of its own, and a person not signed in
+        (the route's own sign-in answer) go on to the route."""
+        from starlette.requests import Request
+        from stackshot.web import legacy_redirect as _lr
+        path = str(scope.get("path") or "")
+        if path in _lr.ACCOUNT_VIEWS or not _lr.shell_page(path, bytes(scope.get("query_string") or b"").decode("latin-1")):      # the account's views belong to no one board: /closed asks the person's boards itself (my_boards.closed_review), /audits and /runners the admin guard
+            return False
+        request = Request(scope)
+        if _signin._ui_open() or _signin._auth_mode() == "off" or not _signin._ui_signed_in(request) or _signin._ui_email(request):
+            return False
+        await self._unknown_board(scope, receive, send, request)
+        return True
+
     async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
@@ -311,6 +351,8 @@ class BoardAddress:
         where, rest = self._address(scope)
         if where == "root":
             if await self._legacy(scope, receive, send):
+                return
+            if await self._shell_view(scope, receive, send):
                 return
             await self.app(scope, receive, send)
             return
@@ -331,7 +373,7 @@ class BoardAddress:
             await resp(scope, receive, send)
             return
         elif where == "none" or not _signin._ui_email(request):      # signed in, and no member of this board (or this is no board of this server's)
-            await self._not_found(scope, receive, send)
+            await self._unknown_board(scope, receive, send, request)
             return
         if where == "alias":      # past the sign-in and member check above, so a non-member learns nothing of the board's name: a permanent redirect to the same path under the board's own name, query kept
             from starlette.responses import RedirectResponse
@@ -420,11 +462,11 @@ def build(
         version=_version.read() or "unknown",      # serverInfo.version of the MCP initialize answer
         icons=[_Icon(src=_ICON, mime_type="image/svg+xml")],
         instructions=(
-            f"{NAME} — {_BOARD_OF} task board (web UI: {_inst.BOARD_URL}). Items are HUMAN-LEVEL: a deliverable a session owns, a decision or "
+            f"{NAME} — {_BOARD_OF} task board (web UI: {_inst.BOARD_URL}). {_cfg.kind_line()} Items are HUMAN-LEVEL: a deliverable a session owns, a decision or "
             f"input {_WHO} must give, a blocker on someone outside, a handoff — never a working step. Subject = the finished outcome, with no tag (the group comes from the item's project). "
             f"Description = the item's background: what the item is + where it lives + what done means, as short `- ` bullets (one fact each, at most "
             f"{_DESC_MAX_LINES} lines of {_DESC_LINE_MAX} characters; parallel bullets under one parent, indented two spaces; the server refuses prose), live state only, never steps or commands for {_WHO} (those go in step). metadata.project = the item's gbrain page, projects/<slug> or infra/<slug> for a machine/service item (required; a bare slug is accepted and stored as the full key). sender = your "
-            f"own session (cse_… id or name) on a create, an update, a confirm and a complete: the server records it as the item's creator ('created by' in History). mover = who moves it now (with none, the project's builder, else its -main agent) (the item model, docs/design). metadata.needs = decision | external. A decision item on {_WHO}'s move (an ask written) comes off it, the server doing it in that same call, when the call changes its draft, options or ask, or a session the item names takes it over and marks it in progress, unless the call writes a fresh ask with its options. due = YYYY-MM-DD {_cfg.get('instance', 'timezone')}, only from a real deadline. next = {_NEXT_WORDS} "
+            f"own session (cse_… id or name) on a create, an update, a confirm and a complete: the server records it as the item's creator ('created by' in History). mover = who moves it now (with none, the project's builder or fallback agent) (the item model, docs/design). metadata.needs = decision | external. A decision item on {_WHO}'s move (an ask written) comes off it, the server doing it in that same call, when the call changes its draft, options or ask, or a session the item names takes it over and marks it in progress, unless the call writes a fresh ask with its options. due = YYYY-MM-DD {_cfg.get('instance', 'timezone')}, only from a real deadline. next = {_NEXT_WORDS} "
             f"An update replaces only your own lines of next, and a line of yours it leaves out stays open unless marked done or dropped (clear_next=true wipes all). Ids read <board name>#<n> for a new item (its GitHub issue number; board#<n> still reads), {_gh.local_prefix()}#<n> for one created while "
             f"GitHub was down or the hour's writes were spent (temporary, until it takes its issue number), and <letter><n> for older items; write an id in "
             f"that shown form, never a store id such as {_gh.letter()}7. A board change that reflects a state change is matched by a project-page "
@@ -443,6 +485,7 @@ def build(
     mcp.add_middleware(_ArgShape(mcp))
     install_board_address(mcp)      # [web] path_prefix: the board's pages at /<name>/..., and the one answer for any other board's address (BoardAddress). Innermost, so the guards outside it treat its answers as a route's
     _door_guard.install(mcp)      # a board behind a front door checks the signed identity of a call to /mcp (web/door_guard.py); with no [behind_frontdoor] identity_secret_file it touches nothing. Before the request log's wrapper, so the log is the outermost and sees a refusal too
+    _render_cookie.install(mcp)      # a request with a read-only render cookie is served for GET and HEAD of page views only, and refused 403 otherwise (web/auth/render_cookie.py). Inside the frame guard, so its refusals say the frame headers too
     _frame_guard.install(mcp)      # every response says that only this server's own origin may frame it (web/frame_guard.py). Around the guard above, so its refusals say it too; inside the request log
     _canvas_guard.install(mcp)      # the isolation headers of every answer under /canvas and /mockup (web/canvas_guard.py): in front of every route's sign-in guard, and around the frame guard, whose headers it replaces there
     _stopping.install(mcp)      # a held client poll ends at once when the server is told to stop (web/stopping.py); touches nothing else
@@ -452,6 +495,7 @@ def build(
     _tool_notes.bind(main_agent=main_agent)
     _tool_brief.register(mcp, handoff_brief=handoff_brief, is_parked=is_parked)
     _tool_get.register(mcp)
+    _tool_files.register(mcp)      # the `get_file` tool: a comment file read by a session with no token (web/tools/files.py)
     _tool_create.register(mcp, evwait_preread=evwait_preread, sender_not_owner=sender_not_owner)
     _tool_update.register(mcp, ask_after_write=ask_after_write, sender_not_owner=sender_not_owner, update=update, busy_live=busy_live)
     _tool_complete.register(mcp, sender_not_owner=sender_not_owner)
@@ -466,6 +510,7 @@ def build(
     _signin.register(mcp)
     _routes_door_verify.register(mcp)      # `GET /frontdoor/verify` for the sign-in service, only on a board whose [behind_frontdoor] names a verify_secret_file (web/routes/door_verify.py)
     _routes_door_home.register(mcp)      # `GET /frontdoor/home-rows`: one board's home rows for one member, the read of the all-boards view at the address root (web/routes/door_home.py); only on a board that checks a front door's identity
+    _routes_door_owns.register(mcp)      # `GET /frontdoor/owns`: which board an item id or a recipient belongs to, the front door's question when a call names no board and the caller is on several (web/routes/door_owns.py); only on a board that checks a front door's identity
     _page_notes.register(mcp)      # `POST /frontdoor/page-written`: the front door says a brain write happened, the board commits that page (web/page_notes.py); door-internal, no tool
     _routes_client_api.register(mcp, client_get=client_get, recycle_wanted_tokens=recycle_wanted_tokens)
     _routes_answers.register(mcp, answer=answer)

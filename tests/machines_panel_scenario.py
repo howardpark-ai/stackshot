@@ -1,4 +1,4 @@
-"""Scenario test for the Machines panel and the machine list a fleet manager posts (service/machines_panel.py, fleet/caller_keys.py `paired()`, ui/render.py `Board.fleet_list_notes` and the panel's machines block): fixture data in a
+"""Scenario test for the Machines panel and the machine list a fleet manager posts (service/machines_panel.py, fleet/caller_keys.py `paired()`, ui/render_brief.py `Board.fleet_list_notes` and the panel's machines block): fixture data in a
 temporary instance, the board's own renderer, no live store, no network, no server. Names and addresses are made up.
 
 Covers:

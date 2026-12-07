@@ -33,11 +33,11 @@ def folder(name, toml):
 
 rc, out, err = load(STACK, home=TMP / "home")
 live = parse(out)
-check("loader: this checkout's release.toml loads (exit 0, no stderr), every key of the schema once", rc == 0 and err == "" and len(live) == len(out.splitlines()) == 27, (rc, err, out[:300]))
+check("loader: this checkout's release.toml loads (exit 0, no stderr), every key of the schema once", rc == 0 and err == "" and len(live) == len(out.splitlines()) == 28, (rc, err, out[:300]))
 
 # --- what release.sh does today: each assignment of a setting, its variable and its default, read from release.sh's own text, run by bash with and without the variable
 SETTINGS = {   # loader key -> (release.sh variable, the variables that override it); poll_s is one number in the toml and three settings in release.sh
-    "wait.checks_s": [("WAIT_CHECKS", "RELEASE_WAIT_CHECKS")], "wait.queue_s": [("QUEUE_WAIT", "RELEASE_QUEUE_WAIT")], "wait.orphan_queued_s": [("ORPHAN_QUEUED", "RELEASE_ORPHAN_QUEUED")],
+    "wait.checks_s": [("WAIT_CHECKS", "RELEASE_WAIT_CHECKS")], "wait.queue_s": [("QUEUE_WAIT", "RELEASE_QUEUE_WAIT")], "wait.orphan_queued_s": [("ORPHAN_QUEUED", "RELEASE_ORPHAN_QUEUED")], "wait.runner_wait_s": [("RUNNER_WAIT", "RELEASE_RUNNER_WAIT")],
     "wait.lock_s": [("LOCK_WAIT", "DEPLOY_LOCK_WAIT")], "repo.tests_check": [("TESTS_CHECK", "RELEASE_TESTS_CHECK")],
     "wait.poll_s": [("POLL_PR", "RELEASE_POLL_PR"), ("POLL_MAIN", "RELEASE_POLL_MAIN"), ("POLL_QUEUE", "RELEASE_POLL_QUEUE")],
 }
@@ -127,7 +127,7 @@ check("trace: a line names the enqueue once, as the stand-in saw it", t.count("g
 check("trace: a line names the deploy once and the report as often as the stand-in sent it", t.count("call deploy local") == len(a["deploys"]) == 1 and t.count("client message") == len(a["msgs"]), (t.count("call deploy local"), len(a["deploys"]), t.count("client message"), len(a["msgs"])))
 check("trace: git and gh calls are traced by their words (pr view, fetch), none holds a number or a commit id", all(re.fullmatch(r"(git|gh) [A-Za-z :/_.-]*", l) for l in t if l.startswith(("git ", "gh "))), [l for l in t if l.startswith(("git ", "gh ")) and not re.fullmatch(r"(git|gh) [A-Za-z :/_.-]*", l)][:5])
 check("trace: a say line keeps its words with numbers, commit ids and paths made words", any(l.startswith("say enqueued: the merge queue accepted the head <sha>") for l in t) and not any(re.search(r"[0-9]", l) for l in t if l.startswith("say ") and "<sha>" not in l and "N" not in l), t[:8])
-check("trace: every function entered is a line `fn <name>`", "fn run" in t and "fn wait_merged" in t and "fn deploy_gate" in t, t[:5])
+check("trace: every function entered is a line `fn <name>`", "fn run" in t and "fn wait_merged" in t and "fn main_green" in t, t[:5])
 c = scenario("trace-off", merge="ok", gq="queued,queued,merged", extra={"RELEASE_TRACE": ""})
 check("trace: with RELEASE_TRACE empty nothing is written and the release does the same", c["trace"] == [] and c["rc"] == a["rc"] and [l.split()[0] for l in c["gh"].splitlines()] == [l.split()[0] for l in a["gh"].splitlines()] and c["deployed"] == a["deployed"] and len(c["msgs"]) == len(a["msgs"]), (c["trace"][:3], c["rc"], len(c["gh"]), len(a["gh"]), len(c["msgs"]), len(a["msgs"])))
 

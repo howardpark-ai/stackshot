@@ -65,8 +65,8 @@ class Capture(logging.Handler):
 LOGS = Capture(); logging.getLogger().addHandler(LOGS); logging.getLogger().setLevel(logging.DEBUG)
 
 LIVE = {
-    "Ada": {"boards": ["main", "stackshot-dev", "stackshot-dev-brain"], "aliases": ["HP", "Ada Park"], "emails": ["ada@example.invalid"]},
-    "Ada test": {"boards": ["stackshot-dev", "stackshot-dev-brain"], "emails": ["test-one@example.invalid", "Test-Two@Example.Invalid"]},
+    "Ada": {"boards": ["main", "stackshot-dev", "scratch-board"], "aliases": ["HP", "Ada Park"], "emails": ["ada@example.invalid"]},
+    "Ada test": {"boards": ["stackshot-dev", "scratch-board"], "emails": ["test-one@example.invalid", "Test-Two@Example.Invalid"]},
     "Idle": {"boards": [], "aliases": ["Idler"], "emails": ["idle@example.invalid"]},                  # a member on no board, in the middle of the file
     "trial-admin@example.invalid": {"boards": ["trial-brain", "trial-brain-brain"]},                   # the key is its address
     "ADA": {"boards": ["main"], "emails": ["dup@example.invalid"]},                                 # folds to Ada: not a member

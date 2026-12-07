@@ -291,9 +291,11 @@ if not os.path.isfile(d + "/hosts.yml"):             # the real gh: no login rea
 cancelled = open(FAKE + "/cancelled").read().split() if os.path.exists(FAKE + "/cancelled") else []
 if a[:2] == ["run", "list"] and "--branch" in a:
     f = FAKE + "/runs/" + a[a.index("--branch") + 1].replace("/", "_")
-    delay = float(open(FAKE + "/run-delay").read()) if os.path.exists(FAKE + "/run-delay") else 0.0       # GitHub lists a run a little after the push
-    import time
-    if os.path.exists(f) and time.time() - os.path.getmtime(f) >= delay and open(f).read().strip() not in cancelled: print(open(f).read().strip())
+    hide = int(open(FAKE + "/run-delay").read()) if os.path.exists(FAKE + "/run-delay") else 0       # GitHub lists a run a little after the push: the first `hide` listings of a pushed run say nothing (counted, not timed: a loaded box looks as late as it likes)
+    if os.path.exists(f) and hide:
+        seen = f + ".looks"; n = int(open(seen).read()) if os.path.exists(seen) else 0; open(seen, "w").write(str(n + 1))
+        if n < hide: sys.exit(0)
+    if os.path.exists(f) and open(f).read().strip() not in cancelled: print(open(f).read().strip())
 if a[:2] == ["run", "cancel"]: open(FAKE + "/cancelled", "a").write(a[2] + "\n"); open(FAKE + "/cancel.log", "a").write(a[2] + "\n")
 sys.exit(0)
 '''
@@ -597,7 +599,7 @@ try:
     # ============================================================ the idle gate at the start
     (FAKE / "release_units").write_text("stackshot-release-9.service loaded active running release of PR 9\n")
     p = popen("gate1", "--cases", "t01")
-    time.sleep(1.5)
+    wait_for(lambda: "waiting for the box to be idle" in (ROOT / "gate1.err").read_text(), 60); time.sleep(1.5)     # the gate has looked and holds (a loaded box takes long to start) before the hold is lifted
     check("idle gate at start: a release going means nothing is started (no practice ref, no mq add) and the run waits", p.poll() is None and practice_refs() == [] and not [c for c in calls(ev="add") if c["run"] == "gate1"])
     (FAKE / "release_units").unlink()
     try: p.wait(60)
@@ -608,7 +610,7 @@ try:
 
     (LOGS / "queue").write_text("612\n")
     p = popen("gateq", "--cases", "t01")
-    time.sleep(1.5)
+    wait_for(lambda: "waiting for the box to be idle" in (ROOT / "gateq.err").read_text(), 60); time.sleep(1.5)     # the gate has looked and holds (a loaded box takes long to start) before the hold is lifted
     check("idle gate (queue file in the instance's release folder): a queued release holds the run back", p.poll() is None and not [c for c in calls(ev="add") if c["run"] == "gateq"])
     (LOGS / "queue").write_text("")
     try: p.wait(60)
@@ -681,7 +683,7 @@ try:
     check("wait child: the run is resumable, and the resumed run gives both cases a matching row", r.returncode == 0 and R5["t10"][5] == "yes" and R5["t11"][5] == "yes", (r.returncode, r.stderr[-300:], R5))
 
     # ============================================================ a run GitHub lists a little after the push is still found (one more look after --settle)
-    (FAKE / "late-t10").write_text("x"); (FAKE / "run-delay").write_text("0.8")
+    (FAKE / "late-t10").write_text("x"); (FAKE / "run-delay").write_text("1")
     canc0 = len((FAKE / "cancel.log").read_text().split()); gh0 = len((FAKE / "gh.log").read_text().splitlines())
     p = popen("late2", "--profile", "full", "--concurrency", "1", "--cases", "t10", "--settle", "4")
     grp_file = OUTER_STATE / "stackshot" / "mq-replay" / "late2" / "cases" / "t10" / "state" / "mergequeue" / SLUG.replace("/", "__") / "groups" / "g1.json"

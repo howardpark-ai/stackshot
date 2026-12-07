@@ -118,7 +118,7 @@ def stamp(meta: dict[str, Any], before_meta: dict[str, Any] | None, who: str, no
         meta[REC] = {"by": who, "at": now, "text": ask}
         meta.pop(LEFT, None)      # a new ask is a new question: a late pick on the one taken off reads stale from now on
     elif before_meta is not None and rec_of(meta) and not (isinstance(meta.get("watch"), dict) and meta["watch"].get("asked")) and fields_changed(meta, before_meta):
-        meta[REC]["fields_at"] = now      # the options or the draft changed under the same ask: the time the audit compares with the ask's own (`stale_fields`)
+        meta[REC]["fields_at"] = now      # the options, the draft or the links changed under the same ask: the time the audit compares with the ask's own (`stale_fields`)
 
 
 def _draft_text(meta: dict[str, Any] | None) -> str:
@@ -126,18 +126,30 @@ def _draft_text(meta: dict[str, Any] | None) -> str:
     return " ".join(v.split()) if isinstance(v, str) else ""
 
 
+def _head_of(meta: dict[str, Any] | None) -> dict[str, Any] | None:
+    return (meta or {}).get("draft_head") or None      # {} and an absent key are the same: no head
+
+
+def _links_of(meta: dict[str, Any] | None) -> list[Any] | None:
+    return (meta or {}).get("links") or None      # [] and an absent key are the same: no links
+
+
 def fields_changed(meta: dict[str, Any] | None, before_meta: dict[str, Any] | None) -> list[str]:
-    """What of the question's own fields (the draft, the options) this save changed against the one before it, in words: [] when neither did."""
+    """What of the question's own fields (the draft, the options, the reference links) this save changed against the one before it, in words: [] when neither did."""
     out = []
     if _draft_text(meta) != _draft_text(before_meta):
         out.append("draft")
     if ((meta or {}).get("options") or None) != ((before_meta or {}).get("options") or None):
         out.append("options")
+    if _head_of(meta) != _head_of(before_meta):
+        out.append("draft_head")
+    if _links_of(meta) != _links_of(before_meta):
+        out.append("links")
     return out
 
 
 def stale_fields(meta: dict[str, Any]) -> tuple[float, float] | None:
-    """(when the ask was written, when its draft or options were changed after that) of a record that keeps a later time for the fields (`fields_at`, stamped by `stamp`); None when the ask has no record or the
+    """(when the ask was written, when its draft, options or links were changed after that) of a record that keeps a later time for the fields (`fields_at`, stamped by `stamp`); None when the ask has no record or the
     fields were not changed since."""
     r = rec_of(meta)
     try:

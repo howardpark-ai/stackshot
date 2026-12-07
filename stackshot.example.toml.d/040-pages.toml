@@ -1,0 +1,28 @@
+[pages]                                             # the project pages, under paths.brain
+dirs = ["projects"]                                 # the sub-directories that hold pages, in order; a bare slug names a page in the first (e.g. ["projects", "infra"]).
+                                                    # Keep [registries.projects] match in step with this list
+flavor = "plain"                                    # how a session is told to update its page: plain = edit <paths.brain>/<key>.md, commit and push ·
+                                                    # gbrain = through gbrain's tools (add_timeline_entry, get_page/edit_page/put_page)
+                                                    # With plain, the server itself writes the pages as markdown files in paths.brain (a new project's page, the router's timeline
+                                                    # notes, the page-debt pass) and runs no git on them: committing and pushing that checkout is the instance's job. `stackshot/projects/rename_page.py` is a gbrain tool and
+                                                    # refuses under plain with a message that says so.
+template_page = ""                                  # the page whose "Part 2" holds the project template a new project's page is made from (a key under the dirs, e.g. "projects/template"); "" = the short built-in page
+rules_line = ""                                     # the bullet a new project's page carries to link the rules, written as given; "" = "- Not written yet."
+timeline_source = "stackshot"                       # the source word on the timeline line a page move writes (stackshot/projects/rename_page.py; gbrain flavor)
+copy_project_lines = true                           # the copy of a project's record onto its page: `display-name:`, `status:` and the `agents:` block, written after every project verb (project_verbs.mirror).
+                                                    # false retires the copy on every brain at once: the record is the one place those fields live, and a script that needs them reads
+                                                    # `stackshot projects fields <project>` (the record first, the page's lines for a project the record does not cover yet). A brain marked
+                                                    # `shared` never gets the copy, whatever this says. false does not stop the creation of a page for a new project (`create --make-page` still makes it from the template on a brain not marked `shared`, with no copied
+                                                    # line written onto it). Turn it off once nothing outside stackshot reads the page lines
+
+# mirror_source = ""                                # OPTIONAL: a folder of pages that no git runs in (gbrain's managed content folder) is kept as a git mirror by `stackshot pages-mirror` (docs/pages-mirror.md): this is the
+#                                                   # folder, mirror_checkout the git checkout (its push remote set) the files are copied into, committed and pushed from. Either empty = off, and no timer is installed
+# mirror_checkout = ""                              # (with both set, `./install.sh units` installs stackshot-pages-mirror.timer: a run every 5 minutes)
+# mirror_branch = "main"                            # the branch the mirror commits to and pushes
+
+# [hosts]                                           # OPTIONAL: a setting that names a machine (a host) may name its ROLE instead, written `host:<role>` (letters, digits, `-`, `_`, `.`), so a machine that moves between boxes changes one record, not
+                                                    # this file. These keys say how a role is looked up (stackshot/core/config.py; docs/configuration.md, "Host words"). Live. Unset = a `host:<role>` word stays as written and fails where it is used
+# lookup = "/usr/local/bin/where-is {role}"         # a command, run WITHOUT a shell: split into words, each `~`-expanded, `{role}` replaced inside the word. It prints the host on its first line (one word of letters, digits and . _ @ -; at most 4096 bytes are read); anything else, or a non-zero exit, is a failure
+# timeout = 5                                       # seconds one lookup may take
+# cache_seconds = 30                                # an answer is trusted this long; a failed lookup keeps the last good answer and is tried again after 5 seconds
+

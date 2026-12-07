@@ -1,4 +1,4 @@
-"""Scenario test for the home page per signed-in member (home.py, ui/render.py, web/board_home.py, routes/board_pages.py, app.py) — made-up data, a temp folder, no live store, no network.
+"""Scenario test for the home page per signed-in member (home.py, ui/render.py, ui/render_home.py, web/board_home.py, routes/board_pages.py, app.py) — made-up data, a temp folder, no live store, no network.
 
 One fixture store is drawn for a board of one member and for a board of two (member-a, member-b with the alias MB; scribe-agent acts for member-a, mail-agent for member-b). Covers:
 
@@ -293,6 +293,7 @@ with group("the server"):
             if person: c.cookies.set(_signin._UI_COOKIE, COOKIE[person])
             return c.get(path, follow_redirects=False)
 
+        uiprefs.set_lang(ADA, "en"); uiprefs.set_lang(BEA, "en")      # the board has a locale: with no choice a member reads it, these two chose English
         board_home._board_home_drop()
         first = get("/", ADA)
         second = get("/", BEA)

@@ -9,7 +9,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.instance import NAME
 from stackshot.core.lines import MSG_MAX      # re-exported: server.py and the tools read it from here
-from stackshot.model import brief_text as _brief_text, draft as _draft, step_commands as _sc
+from stackshot.model import brief_text as _brief_text, draft as _draft, draft_head as _draft_head, draft_links as _draft_links, ref_links as _ref_links, step_commands as _sc
 from stackshot.waits import event_waits as _ew, waiting as _wt
 from stackshot.web import render as _rmod
 from stackshot.model.decision_gates import _OPT_FORM
@@ -49,13 +49,15 @@ elif _sc.sala_shell():
     # The owner types his commands in sala's Shell (a terminal in the sala web UI): bash on the host, `ssh <host> '<command>'` for another machine, Shift+Insert to paste.
     _PLACE = _sc.shell_place()
     _OTHER = _sc.other_host_form()
-    _P_RUN = (f", as typed in {_PLACE}, bash on {_HOST}: a command for {_HOST} is written as it stands, one for another machine as `{_OTHER}` (`ssh -t` when it asks for input); "
+    _NAMES = (f"; a text that names another machine of the fleet needs the ssh form for that machine, or `Type at <machine>:` before a command typed at that machine's own console (its box then says "
+              f"\"Type at <machine>\" and has no shell link), since a command typed in the Shell runs on {_HOST}")
+    _P_RUN = (f", as typed in {_PLACE}, bash on {_HOST}: a command for {_HOST} is written as it stands, one for another machine as `{_OTHER}` (`ssh -t` when it asks for input){_NAMES}; "
               "a PowerShell or Windows-only command outside ssh is refused, and no line saying where it runs is asked for")
     _P_BANG = f"write it in backticks as typed in {_PLACE}"
     _P_CHK = f" (bash as typed in {_PLACE}, the ssh form for another machine)"
     _P_EX = '"In sala\'s Shell:"'
     _P_EX2 = '"In sala\'s Shell: ls -la"'
-    _P_PLACE_STEP = (f"as typed in {_PLACE}, a terminal in the sala web UI that runs bash on {_HOST} (a command for {_HOST} is written as it stands, one for another machine as `{_OTHER}`; "
+    _P_PLACE_STEP = (f"as typed in {_PLACE}, a terminal in the sala web UI that runs bash on {_HOST} (a command for {_HOST} is written as it stands, one for another machine as `{_OTHER}`{_NAMES}; "
                      f"he pastes there with Shift+Insert, not Ctrl+V); never a `! ` line, the pane form, which is refused in a step and in a next line that starts {_STARTS}, whatever else the line says. ")
     _P_OLD = ""
     _P_BARE = ""
@@ -107,6 +109,12 @@ VALUES = {
     "OPTIONS_MAX": str(_rmod.OPTIONS_MAX),
     "OPTION_LINE_MAX": str(_rmod.OPTION_LINE_MAX),
     "DRAFT_MAX": str(_draft.MAX),
+    "HEAD_LINE_MAX": str(_draft_head.LINE_MAX),
+    "HEAD_ATT_MAX": str(_draft_head.ATT_MAX),
+    "LINKS_MAX": str(_ref_links.MAX_LINKS),
+    "DRAFT_TAIL": str(_draft_links.TAIL),
+    "LINK_LABEL_MAX": str(_ref_links.LABEL_MAX),
+    "LINK_URL_MAX": str(_ref_links.URL_MAX),
     "BRIEF_MAX": str(_brief_text.MAX),
     "DRAFT_STEMS": str(_draft.STEMS),
 }
@@ -155,6 +163,9 @@ _REASON_PARAM = Annotated[str, Field(description=_T.param("REASON"))]
 _SUBJECT_PARAM = Annotated[str, Field(description=_T.param("SUBJECT"))]
 _DESCRIPTION_PARAM = Annotated[str, Field(description=_T.param("DESCRIPTION"))]
 _OPTIONS_PARAM = Annotated[list[dict[str, Any]] | str | None, Field(description=_T.param("OPTIONS"))]
+_LINKS_PARAM = Annotated[list[dict[str, str]] | str | None, Field(description=_T.param("LINKS"))]
+_DRAFT_PARAM = Annotated[str, Field(description=_T.param("DRAFT"))]
+_DRAFT_HEAD_PARAM = Annotated[dict[str, Any] | str | None, Field(description=_T.param("DRAFT_HEAD"))]
 _CHECK_PARAM = Annotated[str, Field(description=_T.param("CHECK"))]
 _STEP_PROOF_PARAM = Annotated[list[dict[str, Any]] | str | None, Field(description=_T.param("STEP_PROOF"))]
 _WAIT_KIND_PARAM = Annotated[str, Field(description=_T.param("WAIT_KIND"))]

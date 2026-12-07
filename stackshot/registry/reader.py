@@ -11,12 +11,14 @@ worker thread the reader gives twice the connect seconds (default 4 s): a read t
 """
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 import time
 from dataclasses import dataclass, field
 
 from stackshot.registry import connect as _connect
+from stackshot.registry.store import entry_of
 
 log = logging.getLogger("stackshot.registry")
 
@@ -26,8 +28,15 @@ Pairs = list[tuple[str, dict]]
 @dataclass(frozen=True)
 class Read:
     state: str                                   # "database" | "not-loaded" | "down"
-    members: Pairs = field(default_factory=list)  # (member, {"boards": [...], "aliases": [...], "emails": [...]}) in the file's order
+    members: Pairs = field(default_factory=list)  # (member, entry) in the file's order, an entry shaped as `store.entry_of` shapes it (boards, then aliases and emails when not empty, then the member's other keys from `members.extra`)
     addresses: dict[str, str] = field(default_factory=dict)
+    extras: dict[str, dict] | None = None        # member -> the other fields of its entry (an `invited` object), whole; None when the database is below the migration that holds them
+
+    def documents(self) -> Pairs | None:
+        """The members as the members file holds them, every field of an entry kept (what the invite tool reads); None when this read does not carry the other fields."""
+        if self.state != "database" or self.extras is None:
+            return None
+        return [(n, copy.deepcopy({**e, **self.extras.get(n, {})})) for n, e in self.members]       # an entry is already shaped as the file writes it (`entry_of`: no empty aliases or emails)
 
 
 _lock = threading.Lock()
@@ -45,18 +54,20 @@ def reset() -> None:
 def _load(conn) -> Read:
     with conn.transaction():
         conn.execute("SET TRANSACTION READ ONLY ISOLATION LEVEL REPEATABLE READ")
-        row = conn.execute("SELECT loaded FROM registry_state WHERE id = 1").fetchone()
+        row = conn.execute("SELECT loaded, schema_version FROM registry_state WHERE id = 1").fetchone()
         if row is None or row[0] is not True:
             return Read("not-loaded")
-        members = conn.execute("SELECT id, name FROM members ORDER BY ord").fetchall()
+        has_extra = row[1] is not None and int(row[1]) >= 2         # the migration that adds members.extra; below it the column is not there to read
+        members = conn.execute(f"SELECT id, name, {'extra' if has_extra else 'NULL'} FROM members ORDER BY ord").fetchall()
         if not members:
             return Read("not-loaded")       # a loaded flag over no member is a mistake, never a reason to lock everyone out
-        lists: dict[int, dict[str, list[str]]] = {i: {"boards": [], "aliases": [], "emails": []} for i, _n in members}
+        lists: dict[int, dict[str, list[str]]] = {i: {"boards": [], "aliases": [], "emails": []} for i, _n, _x in members}
         for key, table, col in (("boards", "member_boards", "board"), ("aliases", "member_aliases", "alias"), ("emails", "member_emails", "email")):
             for mid, val in conn.execute(f"SELECT member_id, {col} FROM {table} ORDER BY member_id, ord").fetchall():
                 lists[mid][key].append(val)
         addresses = {b: a for b, a in conn.execute("SELECT board, address FROM board_addresses").fetchall()}
-        return Read("database", [(n, lists[i]) for i, n in members], addresses)
+        extras = {n: dict(x or {}) for _i, n, x in members} if has_extra else None
+        return Read("database", [(n, entry_of(lists[i]["boards"], lists[i]["aliases"], lists[i]["emails"], dict(x or {}))) for i, n, x in members], addresses, extras)
 
 
 def _bounded(s: _connect.Settings) -> Read:

@@ -1,4 +1,4 @@
-"""Scenario test for the owner's name staying out of every card header (Board.project_line in ui/render.py; the line above a row's title, `.ir-proj`, in ui/kit.py; the brief's head in ui/brief.py) — fixture data, no live store, no network, no server.
+"""Scenario test for the owner's name staying out of every card header (Board.project_line in ui/render_home.py; the line above a row's title, `.ir-proj`, in ui/kit.py; the brief's head in ui/brief.py) — fixture data, no live store, no network, no server.
 
 A card header names the project alone. The owner (the item's contact, the session the item page's side column shows as Owner) is data, kept in that side column, and never drawn in a header.
 
@@ -65,8 +65,8 @@ item(10, "[home] filed on a sub-page", project="projects/alpha/sub-work", contac
 item(11, "[home] closed, filed on a sub-page", project="projects/alpha/sub-work", status="completed", age=1 * H, outcome="done", reason="shipped", contact=GONE)                   # New and Last 14 days
 logging.disable(logging.INFO)
 from stackshot.service import landed
-landed.record("a6", now - 2 * H, "done", by="team-back", project="projects/alpha")
-landed.record("a11", now - 1 * H, "done", by="team-back", project="projects/alpha/sub-work")
+landed.record("a6", now - 2 * H, "done", by="team-back", project="projects/alpha", now=now)
+landed.record("a11", now - 1 * H, "done", by="team-back", project="projects/alpha/sub-work", now=now)
 
 fails, ran = [], []
 def check(name, cond, got=None):

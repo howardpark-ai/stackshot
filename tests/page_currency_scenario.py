@@ -806,7 +806,7 @@ try: left = _pdebts._owed_settle()
 finally: _pdebts._page_ts, p.ct_changed_since = _kept_pts, _kept_ct; _pdebts._owed_save({})
 check("owing: …and it settles as before, once the page's Current state has changed in the copy", "projects/gamma" not in left, left)
 # the retry-later sentence is gone: there is no write to retry
-src = "".join(open(os.path.join(STACK, f), encoding="utf-8").read() for f in ("stackshot/projects/pages.py", "stackshot/web/page_debts.py", "stackshot/service/update.py", "stackshot/service/create.py", "docs/page-rule-and-hooks.md"))
+src = "".join(open(os.path.join(STACK, f), encoding="utf-8").read() for f in ("stackshot/projects/pages.py", "stackshot/web/page_debts.py", "stackshot/service/update.py", "stackshot/service/update_close.py", "stackshot/service/update_hooks.py", "stackshot/service/create.py", "docs/page-rule-and-hooks.md"))
 check("owing: the retry-later sentence about the copy's lag is gone from the code and the doc, and nothing says a write is refused for a page debt",
       not hasattr(p, "PAGE_COPY_LAG") and "retry then" not in src and "not a broken mirror" not in src and "follows GitHub about every 5 minutes" not in src
       and "then retry this write" not in src and "you owe a project-page update" not in src and "refuses your next board write" not in src, [w for w in ("retry then", "not a broken mirror", "then retry this write", "you owe a project-page update") if w in src])
@@ -1059,6 +1059,13 @@ rc, err = bstop(A, transcript("ship it", COMMIT, "Pushed.\nBoard: no change")); 
 nb, nn = len(blog("block")), len(blog("note"))
 rc, err = bstop(A, transcript("ship it", COMMIT, "[quiet]")); check("quiet: a reply of exactly [quiet] is an ordinary reply: asked", rc == 2 and err.startswith("BOARD: this turn did real work") and "s5 " in err and "s6 " in err, (rc, err[:200]))
 rc, err = bstop(A, transcript("ship it", COMMIT, "  [quiet]\n")); check("quiet: [quiet] with surrounding whitespace: asked", rc == 2 and "s5 " in err and "s6 " in err, (rc, err[:200]))
+NR = "No response requested."      # a reply that is only this (a notice that needs no answer) is asked nothing, in block and note mode, and no note is kept for the next prompt
+for md in ("block", "note"):
+    fresh(); p.save_state(A, {}); rc, err = bstop(A, transcript("ship it", COMMIT, final=NR), mode=md); check(f"no-response: {md}: the stub alone is not asked", rc == 0 and err == "" and not p.load_state(A).get("notes"), (rc, err[:200], p.load_state(A)))
+    fresh(); p.save_state(A, {}); rc, err = bstop(A, transcript("ship it", COMMIT), mode=md, last_assistant_message="\n " + NR + " \n"); check(f"no-response: {md}: the payload's message, trimmed, is the stub: not asked", rc == 0 and err == "" and not p.load_state(A).get("notes"), (rc, err[:200]))
+    fresh(); p.save_state(A, {}); rc, err = bstop(A, transcript("ship it", COMMIT, final=NR + " Also done."), mode=md); check(f"no-response: {md}: the stub plus another sentence is still asked", (rc == 2 if md == "block" else bool(p.load_state(A).get("notes"))) and "s5 " in (err or " ".join(p.load_state(A).get("notes") or [])), (rc, err[:200]))
+    fresh(); p.save_state(A, {}); rc, err = bstop(A, transcript("ship it", COMMIT, final=""), mode=md); check(f"no-response: {md}: an empty reply is asked as before", (rc == 2 if md == "block" else bool(p.load_state(A).get("notes"))) and "s5 " in (err or " ".join(p.load_state(A).get("notes") or [])), (rc, err[:200]))
+fresh()
 rc, err = bstop(A, transcript("ship it", COMMIT), last_assistant_message="[quiet]\n"); check("quiet: [quiet] as the payload's last message: asked", rc == 2 and "s5 " in err and "s6 " in err, (rc, err[:200]))
 check("quiet: …and the asks are logged as blocks", len(blog("block")) > nb, (nb, blog("block")[-1:]))
 p.save_state(A, {}); rc, err = bstop(A, transcript("ship it", COMMIT, "[quiet]"), mode="note")

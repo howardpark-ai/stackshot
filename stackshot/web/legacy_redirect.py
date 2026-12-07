@@ -39,9 +39,49 @@ def is_page(path: str) -> bool:
     return bool(first) and "/" in path[1:] and first.lower() in {d.split("/", 1)[0].lower() for d in _cfg.page_dirs()}      # /<page dir>/<slug>
 
 
+def names_boards(query: str) -> bool:
+    """Whether a `/closed` query names a board: some `board=` value that is not blank. The one rule of the shell's Closed address, asked by `shell_page` (what stays at the root) and by `closed_redirect` /
+    `landed_page` (what the shell serves), so they cannot disagree: a blank `board=` names none."""
+    from urllib.parse import parse_qs
+    return any(parse_qs(query).get("board") or [])
+
+
+SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects"})      # the views that the `/` shell draws, each at its own root address (web/routes/my_boards.py `own_view`); `/projects` with `?board=<name>`, the account's views plain
+ACCOUNT_VIEWS = frozenset({"/closed", "/audits", "/runners"})      # the account's own views: each stands at its plain root address with no board picked (`/closed` also with `?board=` for a subset); an old link to one with a board, or under `/<board>`, lands on the plain page
+
+
+def is_project_page(path: str) -> bool:
+    """True for a project's page at its one address, `/<page dir>/<slug>` (`/projects/x`, `/infra/x/sub`): not the `.html` or trailing-slash forms, which move on to it."""
+    import re
+    from stackshot.core import config as _cfg
+    key = path[1:]
+    return bool(key) and not key.endswith((".html", "/")) and ".." not in key and re.fullmatch(_cfg.page_dirs_re() + r"/[\w./-]+", key) is not None
+
+
+def shell_page(path: str, query: str) -> bool:
+    """True for the account's views `/closed`, `/audits` and `/runners` (plain: no board picked; `/closed` also with `?board=...` for a subset) and for `/projects` or a project's page (`/projects/x`) with `?board=...`, on a server that offers the `/` shell
+    (routes/my_boards.py): the shell's own address of the view, which stays at the root (the board's `/<name><path>` redirects to it, so it must never redirect back). Only the account's views stand without a board in their query."""
+    if (path not in SHELL_VIEWS and not is_project_page(path)) or (path not in ACCOUNT_VIEWS and not names_boards(query)):
+        return False
+    from stackshot.web.routes import my_boards as _mb
+    return _mb.enabled()
+
+
 def enabled() -> bool:
     from stackshot.core import config as _cfg
     return _cfg.web_legacy_redirects()
+
+
+_DATA = frozenset({"answer-frame", "files", "raw", "revision"})      # the subpaths of an item or canvas that serve data to a frame or a script: they have no shell page, so an old link keeps its move under the prefix
+
+
+def bare_home(path: str, query: str) -> str | None:
+    """Where an old root page address that names no board goes on a server that offers the `/` shell: `/` (every board), `/closed` (with its query) for `/landed`; None where the shell is off, the query names a board (the
+    old move under the prefix keeps it) or the path is a data subpath. A redirect never picks the board the server holds: the person chooses it at `/`."""
+    from stackshot.web.routes import my_boards as _mb
+    if not _mb.enabled() or names_boards(query) or _DATA & set(path.split("/")):
+        return None
+    return "/closed" + ("?" + query if query else "") if path == "/landed" else "/"
 
 
 def moved(prefix: str, address: str) -> str | None:
@@ -49,8 +89,10 @@ def moved(prefix: str, address: str) -> str | None:
     if not prefix or not enabled():
         return None
     path = address.split("?", 1)[0].split("#", 1)[0]
-    if not is_page(path):
+    if not is_page(path) or shell_page(path, address.partition("?")[2].split("#", 1)[0]):
         return None
+    if (home := bare_home(path, address.partition("?")[2].split("#", 1)[0])) is not None:
+        return home
     return prefix + "/" + address[len("/index.html"):] if path == "/index.html" else prefix + address      # the old home goes straight to the clean address `<prefix>/`
 
 
@@ -63,6 +105,10 @@ def target(scope: dict[str, Any], prefix: str) -> str | None:
     if path.startswith("//") or not is_page(path) or not raw.startswith("/") or not raw.isascii() or not raw.isprintable() or " " in raw:
         return None
     query = bytes(scope.get("query_string") or b"").decode("latin-1")
+    if shell_page(path, query):
+        return None
+    if (home := bare_home(path, query)) is not None:      # no board named: every board, never this server's
+        return home
     if path == "/index.html":      # the old home goes straight to the clean address `<prefix>/`, one hop (BoardAddress sends `<prefix>/index.html` there too)
         return prefix + "/" + ("?" + query if query else "")
     return prefix + raw + ("?" + query if query else "")

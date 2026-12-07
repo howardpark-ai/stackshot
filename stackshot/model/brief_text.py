@@ -2,8 +2,8 @@
 
 Not the `brief` tool (the board at a glance, web/tools/brief.py). This is the item field `metadata.brief`, read as `item.brief`.
 
-It is one string of plain text, many lines, stored and shown as written. Its seven parts are labeled lines (LABELS): the question, the recommendation, the situation now and the situation after as a
-real scenario each, the risk, how he can check it, and where he first said it. A mover writes it in one go and a person can read it raw; the panel (ui/brief.py) draws each labeled part under
+It is one string of plain text, many lines, stored and shown as written. Its eight parts are labeled lines (LABELS): the question, the recommendation, the situation now and the situation after as a
+real scenario each, the risk, how he can check it, where he first said it, and the answer to a note of his (the mover's reply to a question or request he sent on the item, the latest one only). A mover writes it in one go and a person can read it raw; the panel (ui/brief.py) draws each labeled part under
 its own label and any other text as it is. At most MAX characters; this module is the one place that reads, cuts and measures it.
 
 Required on a session's write that puts a decision or a step to the owner (owed, REFUSAL): a create or update through the tools that leaves an open item with a decision put to him (needs has
@@ -23,7 +23,7 @@ MAX = 2000                                    # the characters a brief may hold
 NONE = ("none", "clear", "-")                 # a whole value of these clears the field (brief="" is the default and means "not passed")
 KEY = "brief"                                 # the item's metadata key
 
-# The seven parts in the order the panel draws them: (key, the label a mover writes). Another word for a part is read as the part (ALIASES).
+# The eight parts in the order the panel draws them: (key, the label a mover writes). Another word for a part is read as the part (ALIASES).
 LABELS: tuple[tuple[str, str], ...] = (
     ("question", "Question"),
     ("recommendation", "Recommendation"),
@@ -32,11 +32,20 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("risk", "Risk"),
     ("check", "How to check"),
     ("said", "First said"),
+    ("answer", "Answer"),
 )
 ALIASES = {"recommend": "recommendation", "before": "now", "today": "now", "later": "after", "how he can check": "check",
            "where first said": "said", "where he first said it": "said", "first said by him": "said",
            "now and after": "now", "now / after": "now", "before and after": "now"}      # the last three are the old combined part: a stored brief that has it shows its text as the Now part
 _BY_WORD = {**{label.lower(): key for key, label in LABELS}, **ALIASES}
+ANSWER = "answer"                             # the part that holds the mover's answer to his latest note
+
+
+def answer_of(item: dict[str, Any]) -> str:
+    """The text of the item's Answer part ("" when the brief has none); a brief that names the part twice reads as the two joined."""
+    return "\n".join(v for k, v in parts(kept(item)) if k == ANSWER)
+
+
 _LINE = re.compile(r"^\s*([A-Za-z][A-Za-z /]{1,30}?)\s*:\s*(.*)$")      # a line that may open a part: a short label, a colon, the rest of the line
 
 HINT = ("\n(hint: this decision has no brief; pass brief=<question, recommendation, now and after, risk, how to check, where he first said it> "
@@ -61,7 +70,7 @@ def kept(item: dict[str, Any]) -> str:
 
 
 def parts(text: str) -> list[tuple[str, str]]:
-    """The brief cut into (key, text) pieces in the order written: a line that opens with one of the six labels starts that part, and the lines under it belong to it until the next
+    """The brief cut into (key, text) pieces in the order written: a line that opens with one of the labels starts that part, and the lines under it belong to it until the next
     label. Text before the first label (or a brief with no label at all) is one piece with the key "". A label's own line keeps what follows its colon."""
     out: list[list[str]] = []
     for line in text.splitlines():
@@ -125,3 +134,66 @@ def owed(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
         return False
     now, before = _put(item), _put(was)
     return any(n is not None and n != b for n, b in zip(now, before))
+
+
+# ----------------------------------------------------------------------------- a step that changes over a brief written for the earlier one; one language for the step, his lines and the brief
+STALE = ("Refused: the item's brief was written for an earlier step, and this write changes the step (or his next line) and leaves the brief as it is, so he would read the new step over the old brief. "
+         "Fix it in this same call, either way: write a brief for the new step (brief=<text>), or clear the old one (clear_brief=true). Nothing was written.")
+
+
+def _owner_next(item: dict[str, Any] | None) -> tuple[str, ...]:
+    """The texts of the item's next lines that are his (model_guards.owner_next_lines), imported at call time: that module reads this one's neighbours."""
+    from stackshot.model import model_guards as _mg
+    return tuple(" ".join(t.split()) for _, t in _mg.owner_next_lines(((item or {}).get("metadata") or {}).get("next")))
+
+
+def _step_text(item: dict[str, Any] | None) -> str:
+    return " ".join(str(((item or {}).get("metadata") or {}).get("step") or "").split())
+
+
+def stale(item: dict[str, Any], was: dict[str, Any] | None, touched: bool) -> bool:
+    """Does this write leave the item's brief behind a step it changed? The item is open and holds a brief, the call passes none (`touched`: it sets or clears the brief), and the call changes the step
+    text to another text or adds or rewrites a next line of his (a cleared step or line, and a line that leaves the list with the others as they were, are no new step). Nothing records which step a brief was written for, so a changed step is the whole rule: a write
+    that leaves the step text as it was is never judged."""
+    if touched or item.get("status") != "open" or not kept(item):
+        return False
+    step, step_was = _step_text(item), _step_text(was)
+    nxt, nxt_was = _owner_next(item), _owner_next(was)
+    it = iter(nxt_was)
+    taken_off = all(line in it for line in nxt)      # every line of his now is one of the old, in order (a line marked done or dropped left the list): no new step text
+    return bool(step and step != step_was) or bool(nxt and not taken_off)
+
+
+_CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+_URL = re.compile(r"https?://\S+|\[[^\]]*\]\([^)]*\)")
+_ID = re.compile(r"\b[\w-]*#\d+\b|#\d+")
+_HANGUL = re.compile(r"[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
+_WORD = re.compile(r"(?<![\w./@#-])[A-Za-z][A-Za-z']+(?![\w@#/-]|\.\w)")      # a plain word: a machine name (box-a), a file, a tool name with a mark in it or an id is no word
+_ENGLISH_WORDS = 2
+
+
+def language_of(text: Any) -> str:
+    """"Korean" when the text holds Hangul outside backtick spans, links and ids; "English" when it holds none and at least two plain Latin words; "" (neutral) otherwise, a text with no letters outside
+    backticks and one of ASCII names and ids included."""
+    t = _ID.sub(" ", _URL.sub(" ", _CODE.sub(" ", str(text or ""))))
+    if _HANGUL.search(t):
+        return "Korean"
+    return "English" if len(_WORD.findall(t)) >= _ENGLISH_WORDS else ""
+
+
+def language_note(item: dict[str, Any], was: dict[str, Any] | None = None) -> str:
+    """The reply line of a write on an open item whose step, next lines of his and brief are not all in one language (language_of; a neutral text agrees with any): which part is in which. Only a write that changes
+    one of the three (`was`: the item before, none for a create). "" when they agree. A note, never a refusal."""
+    if item.get("status") != "open":
+        return ""
+    was = was or {}
+    parts = [("the step", _step_text(item), _step_text(was)), ("his next line" if len(_owner_next(item)) < 2 else "his next lines", "\n".join(_owner_next(item)), "\n".join(_owner_next(was))), ("the brief", kept(item), kept(was))]
+    if all(now == before for _, now, before in parts):
+        return ""
+    langs = [(name, language_of(now)) for name, now, _ in parts if now]
+    langs = [(n, v) for n, v in langs if v]
+    if len({v for _, v in langs}) < 2:
+        return ""
+    from stackshot.core import config as _cfg
+    return (f"\n(note: {_cfg.owner()} reads one language, and these differ: {', '.join(f'{n} {"are" if n.endswith("lines") else "is"} {v}' for n, v in langs)}; write the step, his lines and the brief in the language he reads, "
+            "so he does not read one over another; nothing was refused)")

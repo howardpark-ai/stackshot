@@ -105,6 +105,13 @@ try:
         _inst.BOARD_URL = ""
         try: bare = got("a3").json()
         finally: _inst.BOARD_URL = BASE0
+        from stackshot.web import ui as _ui
+        _inst.BOARD_URL = "https://x.example/demo-board"; _ui.PREFIX = "/demo-board"      # a board served under its name: the url carries the name once
+        try: named = got("a3").json()
+        finally: _inst.BOARD_URL = BASE0; _ui.PREFIX = ""
+        _inst.BOARD_URL = "https://x.example"
+        try: host_only = got("a3").json()
+        finally: _inst.BOARD_URL = BASE0
         ym = {x["shown"]: x for x in json.loads(cr._client_get("your-move", {})[2])["items"]}
         _ro._reload_for_test(True)
         try: sb = got("a1")
@@ -123,6 +130,9 @@ check("an item with no description or brief: empty strings, an empty canvases li
 check("canvases: every canvas with a page shown with the item, lowest number first, {number, title, url}; none of another item's, none without a page",
       j3["canvases"] == [{"number": 7, "title": "first view", "url": BASE0 + "/canvas/7"}, {"number": 12, "title": "second view", "url": BASE0 + "/canvas/12"}] and [c["number"] for c in j1["canvases"]] == [9], (j3["canvases"], j1["canvases"]))
 check("canvases: the url is the path alone when the instance has no board address", [c["url"] for c in bare["canvases"]] == ["/canvas/7", "/canvas/12"], bare["canvases"])
+check("canvases: on a board under its name the url is the board's address + /canvas/<n>, the name once",
+      [c["url"] for c in named["canvases"]] == ["https://x.example/demo-board/canvas/7", "https://x.example/demo-board/canvas/12"] and all(c["url"].count("/demo-board/") == 1 for c in named["canvases"]), named["canvases"])
+check("canvases: on a board with no name in its address the url is the host + /canvas/<n>", [c["url"] for c in host_only["canvases"]] == ["https://x.example/canvas/7", "https://x.example/canvas/12"], host_only["canvases"])
 check("updated is the item's last write in epoch seconds", j1["updated"] == UPDATED, j1["updated"])
 check("the same item as your-move lists it: the same title, ask and updated time", j1["key"] in ym and ym[j1["key"]]["subject"] == j1["title"] and ym[j1["key"]]["ask"] == j1["ask"] and ym[j1["key"]]["updated"] == j1["updated"], (ym.get(j1["key"]), j1))
 check("the key reads the same in either case", by_n.json() == by_gid.json() == j1, [x.status_code for x in (by_n, by_gid)])

@@ -83,7 +83,7 @@ async def panel_open_save(request: Request):
 async def lang_save(request: Request):
     """Save the language the signed-in person reads the board's pages in: the page's KO/EN switch at the foot of the side panel sends it. Body (JSON): {"lang": "en"} or {"lang": "ko"}, one of the codes
     in i18n.LANGS (anything else, a body that is not an object, or no `lang` is 400). Kept per person on the server beside the panel settings (uiprefs.py), so every page, reload, browser and device reads
-    the same language; English is the default and is stored as no key. A code with no catalog loaded is kept all the same and draws in English until its catalog (the folder [ui] locale_dir names) loads.
+    the same language; a person with no saved choice reads the board's default (Korean when the locale folder holds a loaded ko.json, else English), and English is stored as a saved choice like any other. A code with no catalog loaded is kept all the same and draws in English until its catalog (the folder [ui] locale_dir names) loads.
     The gates are the order save's (_prefs_body): signed in to the board (403 otherwise), from the board's own origin (403), a JSON body of at most 4 KB (413, 415, 400). A settings file that cannot be
     read or written is 503 ("could not be saved"), and nothing is changed. Answers {"lang": code}."""
     email, d, refused = await _prefs_body(request, "language")
@@ -273,9 +273,13 @@ async def site_search(request: Request):
     from starlette.concurrency import run_in_threadpool
 
     rmod, smod, _ = _ui_mods()
+    from stackshot.web.routes import my_boards as _mb
+    if (every := _mb.needs_board(request)) is not None:      # `/search` at the root names no board: with the `/` shell it goes to every board, never this one's search
+        return every
+    chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
 
     def page() -> str:         # the filters (When, Kind, State, how many rows) come from the address too
-        return smod.results_html(rmod.Board(str(_store.STORE)), str(request.query_params.get("q") or ""), request.query_params)
+        return smod.results_html(rmod.Board(str(_store.STORE)), str(request.query_params.get("q") or ""), request.query_params, chips=chips)
     return HTMLResponse(await run_in_threadpool(page), headers={"Cache-Control": "no-store"})
 
 
@@ -283,7 +287,9 @@ async def landed_moved(request: Request):
     """The Landed page is now the Closed page, at /closed: an old address (a bookmark, a link from a message) goes there with its query (?page=N) kept. A permanent redirect, never cached ("no-store"), so a later move needs no
     cache purge. Not behind the sign-in: it says nothing but where the page is, and the page itself asks."""
     q = request.url.query
-    return RedirectResponse(under("/closed") + (f"?{q}" if q else ""), status_code=301, headers={"Cache-Control": "no-store"})
+    from stackshot.web.routes import my_boards as _mb
+    to = "/closed" if _mb.enabled() and not request.scope.get("board_own_address") else under("/closed")      # a bare `/landed` names no board: `/closed` (every board), never this board's
+    return RedirectResponse(to + (f"?{q}" if q else ""), status_code=301, headers={"Cache-Control": "no-store"})
 
 
 async def landed_page(request: Request):
@@ -294,6 +300,11 @@ async def landed_page(request: Request):
         return g
     from starlette.concurrency import run_in_threadpool
 
+    from stackshot.web.routes import my_boards as _mb
+    if request.scope.get("board_own_address") and _mb.enabled():      # `/<board>/closed`: the Closed page lives in the `/` shell, at `/closed?board=<board>` (that address has no such mark, so no loop)
+        return _mb.closed_redirect(request)
+    if _mb.enabled():      # the shell's Closed page: plain /closed is every board of the person's, /closed?board=a,b a subset (the Closed card of `/`), each board nested in its sections
+        return await _mb.closed_review(request)
     rmod = _ui_mods()[0]
 
     kw = {"page": request.query_params.get("page")}        # the Closed page pages its Completed section (?page=N)
@@ -304,15 +315,19 @@ async def landed_page(request: Request):
 
 
 async def projects_page(request: Request):
-    """The Projects page: each project with its live agents and its items (ui/render.py Board.projects_html), the project index that left the home. Behind the board's sign-in, drawn on request."""
+    """The Projects page: each project with its live agents and its items (ui/render_panel.py Board.projects_html), the project index that left the home. Behind the board's sign-in, drawn on request."""
     g = _ui_guard(request)
     if g is not None:
         return g
+    from stackshot.web.routes import my_boards as _mb
+    if (shell := _mb.view_redirect(request, "/projects")) is not None:      # `/<board>/projects` is `/projects?board=<board>` in the `/` shell
+        return shell
     from starlette.concurrency import run_in_threadpool
 
     from stackshot.web.ui import render as r2
 
-    return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).projects_html()), headers={"Cache-Control": "no-store"})
+    chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
+    return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).projects_html(chips=chips)), headers={"Cache-Control": "no-store"})
 
 
 async def _landed_change(request: Request, change):
@@ -335,7 +350,9 @@ async def _landed_change(request: Request, change):
         _publish()
     if "application/json" in str(request.headers.get("accept") or "").lower():
         return JSONResponse({"ok": True, "changed": n}, headers={"Cache-Control": "no-store"})
-    return RedirectResponse(under("/closed"), status_code=303, headers={"Cache-Control": "no-store"})
+    from stackshot.web.routes import my_boards as _mb
+    back = _mb.closed_back(request) if _mb.enabled() else under("/closed")      # with the `/` shell the Closed page is `/closed?board=<board>` (the page the form came from, its query kept), never `/<board>/closed`
+    return RedirectResponse(back, status_code=303, headers={"Cache-Control": "no-store"})
 
 
 async def _landed_clear(request: Request):
@@ -359,7 +376,7 @@ async def landed_seen(request: Request):
 
 
 def _runners_switch_token(email: str, box: str) -> str:
-    """The Disable / Enable form's token on the CI runners page: an HMAC over the signed-in address and the machine, as _watch_token, under its own label."""
+    """The Disable / Enable form's token on the CI runners page: an HMAC over the signed-in address and the machine, as _answer_token, under its own label."""
     import hashlib, hmac
     return hmac.new(_ui_key(), f"runners-switch\x00{email}\x00{box}".encode(), hashlib.sha256).hexdigest()
 
@@ -380,6 +397,9 @@ async def site_runners(request: Request):
     g = _admin.guard(request)
     if g is not None:
         return g
+    from stackshot.web.routes import my_boards as _mb
+    if (plain := _mb.account_redirect(request, "/runners")) is not None:      # an account page: `/<board>/runners` and `/runners?board=<name>` are plain `/runners`, no board picked
+        return plain
     from starlette.concurrency import run_in_threadpool
     token = _runners_token_maker(request)
 
@@ -441,7 +461,8 @@ async def site_routing(request: Request):
     key = _details_key(str(request.path_params.get("key", "")))
     if not key:
         return PlainTextResponse("not found", status_code=404)
-    return RedirectResponse(under("/" + key), status_code=301)
+    from stackshot.web.routes import my_boards as _mb
+    return RedirectResponse(_mb.page_at(request, key), status_code=301)
 
 
 # The daily board audit: the board's "Audit now" button and its "last audit ran" line. Both sit
@@ -466,11 +487,14 @@ async def audit_now(request: Request):
 
 
 async def audits_page(request: Request):
-    """The Audits page: the paces the audits run at, the audit groups with their audits, the latest findings and the recent runs (ui/render.py Board.audits_html, from audit_overview). Behind the board's sign-in,
+    """The Audits page: the paces the audits run at, the audit groups with their audits, the latest findings and the recent runs (ui/render_panel.py Board.audits_html, from audit_overview). Behind the board's sign-in,
     drawn on request; its Audit now button posts to /audit/now, like the side panel card's."""
     g = _admin.guard(request)
     if g is not None:
         return g
+    from stackshot.web.routes import my_boards as _mb
+    if (plain := _mb.account_redirect(request, "/audits")) is not None:      # an account page: `/<board>/audits` and `/audits?board=<name>` are plain `/audits`, no board picked
+        return plain
     from starlette.concurrency import run_in_threadpool
 
     from stackshot.web.ui import render as r2

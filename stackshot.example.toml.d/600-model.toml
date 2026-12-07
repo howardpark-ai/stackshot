@@ -1,0 +1,84 @@
+[model]                                             # the item model's write guards (stackshot/model/model_guards.py): dead | alive | waiting. A create or update that would leave
+                                                    # an item wrong is refused with what is wrong and the fix: an alive item with no valid mover (the owner, a live session or the
+                                                    # project's background agent), a wait without its input, post-wake mover, reason (his words or a real date) or end, a decision with a
+                                                    # hold, a second mover in needs, a placeholder (TBD), a next line with no `<name>:` or one that reads as a wait, a next line that defers on an open item in words (once, after,
+                                                    # when, until or before, then a <board name>#N) while `after` does not name it, an alarming word
+                                                    # (the words in `model_guards.ALARM`). A guard on a field runs when the write sets that field, the state checks when it
+                                                    # sets a field that defines the state or the wait; a close is never refused. The brief carries one line with what the guards would
+                                                    # refuse on the items already there (stackshot/tools/model_guard_report.py has it in full); those items are only reported, never changed
+guards = true                                       # false: no write is refused by these guards (the report still reads). Live
+one_mover = true                                    # false: needs may name more than one mover again (two sessions, or decision plus a session); only that one guard is off. Live
+description_guard = "note"                           # a thick description (a paragraph over 300 characters, or over 400 with no `- ` bullet; fenced code and `>` quotes do not count) draws guidance
+                                                    # Note = the write goes through and the
+                                                    # reply carries the guidance (this release); refuse = the write is refused with it (a later release). Live
+queued_behind = false                               # true: a session that moves several open items is working on the one with its newest visible activity (metadata.last_activity); each of its other items on an agent with no
+                                                    # activity for an hour reads WAITING, "queued behind <item>" (an item wait), and the hourly audit line, the idle hand-over and the stall ladder leave it alone as they do a waiting item.
+                                                    # Derived when the board is read, never stored: it ends when the mover moves the item, the item it waits behind closes or is handed on, or the mover has one item left.
+                                                    # The item in hand stays on agent however long it is idle: the audit tells its mover every hour until it works or hands back.
+                                                    # A front agent's items are never queued. Off by default. Live (read at use)
+brief_required = true                               # true (the default): a session's create or update that puts a decision to the owner (the need is new, or its ask changes) with no brief is refused, with the lines to add. false = never refused for it. Live (read at use)
+busy_hold_guard = true                              # true (the default): an update by an item's mover that parks it (a time wait with a wait_basis, or a date alone) is refused while a running subagent of that mover, or a running release of a pull request tied to the item (its unit active, its log written within 15 minutes), is tied to the item (a description
+                                                    # or brief that names the item or a pull request anchored to it, as the hourly audit reads it): an item being moved is kept in hand, never paused. Anything that cannot be
+                                                    # read passes the write. false: no such refusal. Live
+rebullet_machines = []                              # the machines whose token may write through /client/rebullet, e.g. ["myhost"]; [] = none, the call is refused (stackshot/tools/rebullet_descriptions.py --apply: an open item's description
+                                                    # rewritten as bullets, as the author `rebullet`, with nothing lost; the state clock and confirm stay). The server box only. Live
+                                                    #
+                                                    # The waits' watchers (stackshot/waits/watchers.py). They act ONLY on an item that stores a wait_kind (time | item | anchor | relay | event);
+                                                    # every other item keeps today's wake pass and `after` release until the step 4 migration. They always run (the switch `[model] watchers` is retired). When the wait ends
+                                                    # the item turns alive with its post-wake mover, who is told in one line (several items for one recipient in one pass are one message):
+                                                    # a time wait at its wake; an item wait when the last `after` item closes; an anchor wait when anchor-hub's notice for the anchor reaches
+                                                    # the server (a date beside an item or anchor wait is its backstop: the item comes back anyway, with the note that the item is still
+                                                    # open or the anchor stayed silent); a relay wait on its ask-by day, when it comes to the owner as a question (it happened / wait 1
+                                                    # more week / stop waiting; any other wait is a note in the box). A relay or anchor wait that an older write logged two chases on comes to him at its next end as the "stop waiting?" question
+pause = false                                       # true: the board-wide pause (after an outage or a limit stop): no wait ends and no wake fires (today's wake pass included); set it back
+                                                    # to false and every one that came due fires in one pass, one message per recipient. Live
+# The hand-off (stackshot/waits/handoff.py): an alive item whose mover changes to another session is handed over, and the hand-over is recorded on the item
+# (metadata.handoff: to, from, at, delivered_at, taken_at). The clock starts when the push to the new mover is delivered and stops at that session's first write that shows work started
+# on the item (a step marked done, a step status in progress or done, the item closed; a note or a confirm does not), or when its turn ends with no write. A hand-off nobody takes goes to the project's builder, then (cold_call) to one `claude -p` call that answers hand to
+# <session> | close with <outcome> | ask the owner; only when none can take it, back to the sender, else the fleet's builder is sent one message. The clock and the gone-mover pass act only on
+# items with a hand-off record made by this machinery; an older item whose mover has no pane is counted in the brief ("mover gone: n"), never moved. The key `pause` of this
+# section (defined above, with the watchers) holds the clock and the gone-mover pass too; what is due fires in one batch, one message per recipient, when it is turned off. Live
+handoff = true                                      # false: nothing is recorded and no clock runs (the send-time refusal of a hand-off to a session with no pane goes too)
+handoff_minutes = 10                                # minutes a handed-over item waits for the new mover to start work on it (a background agent, or a front agent of a front-only project handed the item by a session some project page lists, is reminded once at this mark, and the ladder goes on after another one; an anchor scoped to the item counts as taken)
+handoff_inbox_grace_minutes = 10                    # a line that waits in the inbox (or the pane is not reachable now) counts as read this long after it was queued when the puller's ack was not seen; the ack, when seen, starts the clock at once
+cold_call = true                                    # false: no `claude -p` call for a hand-off nobody took; it goes back to the sender, else the fleet's builder is sent one message
+handoff_idle_seconds = 20                           # a session idle this long without a write counts as having ended its turn on the item
+handoff_gone_days = 14                              # a mover with no pane is looked for only on items written in the last this many days (older ones are the migration's)
+#
+# The migration onto the item model (stackshot/model/migration.py and stackshot/tools/migrate_model.py: the script plans, this server applies each write through POST /client/migrate as the author
+# `migration`: no hand-off recorded, no notice sent, no clock moved; the server holds the board-wide pause itself while the pass runs and lifts it at the end, when what came due fires in one
+# batch; the end sends nothing: the per-owner texts of what each owner must set by hand are written down by the script, and `stackshot/tools/migrate_model.py --send-wake <dir>` sends them once a person has read them). The switchover is a separate, later switch: the model becomes the board's one rule. Run the migration first; with it on, every open item carries its mover and its wait.
+migration = false                                   # true: POST /client/migrate (the pass above) answers; false (the default): it answers 403 to everyone. The operator turns it on for the run and off after.
+                                                    # Even on, only a sender in migration_senders, with a token of a machine in migration_machines, may begin, apply or end a pass (only the caller
+                                                    # that began one may apply or end it), and one pass holds the board for an hour at most, whatever renews it. Live
+migration_senders = []                              # the sessions that may run the pass, e.g. ["my-builder"] (the default: none, the pass is refused until they are named)
+migration_machines = []                             # the machines whose token may, e.g. ["myhost"] (the default: none; a label alone proves nothing, any token holder can type it)
+switchover = false                                  # true (needs guards = true): the guards judge every write whole, old items included (a write that only files, or a rename, is still
+                                                    # judged by what it touches); the hand-off pass looks for a gone mover on every open alive item, not only those with a hand-off record; the
+                                                    # the board's lists and the brief name the mover, not the owner. The old wake pass and the
+                                                    # `after` release go on serving an item no watcher owns (a wait the migration left with residue) unless switchover_fallback is false. Live
+switchover_fallback = true                          # with switchover on: false switches the old wake pass and `after` release off too; an item no watcher owns then waits until it is set by hand
+                                                    # (the brief lists them: "waits no watcher owns"). Live
+#
+# The tools say mover: `owner` is no longer a parameter of create or update. The server stores the creator (create's `sender`) as a fact of the record's History ("created by"), and who moves an
+# item is `mover` (and `then`). An `owner` passed in is still accepted, with a note in the reply naming `mover`, up to and including this date, and refused after it. Read at every call, so moving
+# the date needs no release. With no key the code's default stands: 2099-03-03. The example below keeps it open, so the fixtures that still pass
+# `owner` (the test suites copy this file) do not start failing on a date; an instance's own file leaves the key out, or sets the day it wants.
+owner_param_until = "2099-12-31"
+#
+# The old wait parameters (wake, ask_by, hold) are aliases of `until`: a call that passes one still works, with a note in the reply naming `until`, up to and including this date, and is refused after it
+# (the update tool; the date as first set is 14 days after the release that stores `until`). Read at every call, so moving the date needs no release. With no key the code's default stands
+# (until_write.ALIAS_UNTIL) and the server says so once at its start. An instance's own file lists the key, so the start is silent. (The test suites start from this file with the window held open
+# by their own fixture, so no suite starts failing on this date.)
+wait_alias_until = "2026-11-25"
+
+# builder_capacity = 3                              # [handoff] a builder holds this many open items before the project counts as full. It never limits spreading: a new item always goes to the builder with the
+                                                    # fewest open items. Only when EVERY builder holds this many or more is one more builder asked for (not available yet: the least-loaded builder takes the item and its History says
+                                                    # so). Whole number above 0; anything else reads as 3. Read at each call
+# [handoff.builder_by_page]                         # the builder of an area: a new item with no mover is handed to the project's builder with the FEWEST open items (the lead counts as one builder among equals); this table
+                                                    # sends the items filed on a page to one builder of the same project whatever its load (a hard override). Key = a project page key, matched as a prefix on the page the item is filed on (the page itself and
+                                                    # the pages under it; the longest key wins); value = the background agent. The agent must be listed on the item's project as a background agent, else the least-loaded builder takes
+                                                    # the item (never an error). An explicit mover on a create always wins. A mover stored at a create stays: a later change of this table does not move the item. ABSENT or empty = every item goes by load
+                                                    # Read at each call: a reload applies it. Uncomment the header and the lines you need
+# "projects/app/web" = "my-ui-engineer"
+

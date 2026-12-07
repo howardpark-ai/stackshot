@@ -383,14 +383,14 @@ CHARS_PER_TOKEN = 4                      # the usual estimate: a token is about 
 DAY_HOURS = 24
 WEEK_DAYS = 7
 NEEDS_FIX = "needs a fix (no hint yet)"
-READS = ("get", "brief", "sessions", "anchors", "rules", "autonomy")          # the tools that only read: an error of one is a read error (route and bump_versions write)
+READS = ("get", "get_file", "brief", "sessions", "anchors", "rules", "autonomy")          # the tools that only read: an error of one is a read error (route and bump_versions write)
 READ_PREFIX = "read: "          # a read that errors is counted under its text with this before it
 READ_HINT = "an error of a read, not a rule of the board: check the item id, project or name before reading, and read the list first when unsure."
 
 # kind of refusal → the one line a caller is told to avoid it. The keys are the kind names of call_log.kind_of (a message refusal: "message: " and its kind slug). A repeating kind with no entry is listed as needing a fix.
 HINTS: dict[str, str] = {
     "a step left out of next with no done or dropped": "keep every step the item had in next, or mark it done or dropped; read the item first and send the whole list.",
-    "a description bullet over its limit": "keep each description bullet within its limit: the server splits a longer one only while the description stays within its line limit, so shorten bullets or cut facts.",
+    "a description bullet over its limit": "keep each description bullet within its limit: the server splits a longer one only while the description stays within its line limit, so shorten bullets or cut facts (when the split would still pass the line limit the refusal names the longest bullets: merge or cut those).",
     "an outcome_text bullet over its limit": "keep each outcome_text bullet within its limit: the server splits a longer one only while the text stays within its line limit, so shorten bullets or cut facts.",
     "a description over its line limit": "cut the description to its line limit; move detail to the item's pages or its history.",
     "a description that does not open with its goal": "open the description with its goal as the first bullet.",
@@ -414,8 +414,8 @@ HINTS: dict[str, str] = {
     "an ask with a second question in its Decide part": "ask one question and one decision per item, with one Decide and one Recommend part, neither split into several; another goes on an item of its own.",
     "an ask that approves a design or plan with no link in the ask": "link the design, plan or mockup inside the ask itself, as [words](url).",
     "an option without its label and line": "send 2 to 6 options as {label, line, recommended}: a label of at most 40 characters, a one-sentence line of at most 160, exactly one recommended.",
-    "a said entry in the wrong form": "send said as a list of {tag, quote, msg} objects, msg being the uuid of the user's message in your transcript.",
-    "a time wait with no recorded words or basis": "to check back on your own work send until and wait_reason with no wait_kind; a new park within the wait cap needs the user's words (said), and one past it takes said or a wait_basis.",
+    "a said entry in the wrong form": "send said as a list of {tag, quote, msg} objects, msg being the uuid of the user's message in your transcript; on an item, for a wait or a park, his answer on the item needs no said entry, so send the call without it.",
+    "a time wait with no recorded words or basis": "to check back on your own work send until=<YYYY-MM-DD> and wait_reason with no wait_kind (a wait_basis with a date that near is dropped and does not help); a new park within the wait cap needs the user's words (said), and one past it takes said or a wait_basis.",
     "a date moved later with nothing else changed": "do not only move a date: in the same call mark a step done or dropped, write the next step or state the new reason.",
     "a date past the wait cap": "set a date within the wait cap; a later one needs the user's words (said) or a wait_basis that names a real date.",
     "a line of next that reads as a wait on a live item": "set the wait with until, after or wait_kind, and keep next to the action someone takes now.",
@@ -425,7 +425,7 @@ HINTS: dict[str, str] = {
     "a reword of another session's step": "reword only a step your own session wrote; mark another's done or dropped, or ask its writer.",
     "an open item left with no open step": "keep one open step in next, opening with who takes it, or close the item.",
     "a close with a part missing": "send outcome, reason and outcome_text together in the closing call.",
-    "a close reason over its limit": "keep the close reason within its limit; put the detail in outcome_text.",
+    "a close reason over its limit": "keep the close reason to at most 120 characters, one line; put the detail in outcome_text (the refusal names your own reason cut at the limit when it can).",
     "a status state the work line does not have": "a work state is defined, assigned, in progress or done; a wait is set with until, after or wait_kind.",
     "clear_wait sent beside a new wait": "to change a wait send the new wait_kind without clear_wait, with a new value or \"none\" for a stored wait_anchor or wait_event; clear_wait alone ends the wait.",
     "an anchor park with no backstop date": "give a park that waits on an anchor a backstop, until=YYYY-MM-DD within the wait cap: the notice may never come.",
@@ -446,7 +446,7 @@ HINTS: dict[str, str] = {
     "a front agent's date on handed-off work": "a front agent sets no date on work another session moves, whose close or hand-back reaches it; where no push does, pass watch_reason=<why>.",
     "options that are no list": "send options as a list of {label, line, recommended} objects; a string that is not that list written as JSON is refused.",
     "a canvas action that is none of its actions": "pass action as one of add, update, history, undo, list or read, for example canvas(action=\"update\", number=7, page=\"<html>…\", sender=\"my-x\"); list shows the canvases, history one canvas's versions and read a page's HTML.",
-    "an argument the tool does not take": "send only the arguments the refusal lists after \"it takes only:\" and drop the one it names, whatever the tool: a close's summary goes in complete's outcome_text (with outcome and reason; the complete tool takes no done marks, those go on update's done=[n]), an item's title is its subject, and a canvas is named by number=<its number>, with no id.",
+    "an argument the tool does not take": "send only the arguments the refusal lists after \"it takes only:\" and drop the one it names, whatever the tool: a close's summary goes in complete's outcome_text (with outcome and reason; the complete tool takes no done marks, those go on update's done=[n]), an item's title is its subject, and a canvas is named by number=<its number>, with no id (the refusal says \"did you mean\" for id, title, canvas_id and step).",
     "a canvas page that is empty": "pass the whole page as page=\"<html>…\" on canvas add and update; read the canvas first (action=\"read\", number=<n>) when you only mean to change part of it.",
     "a decision put to the user with no brief": "add brief=<text> to the same call, as labeled lines Question, Recommendation, Now, After, Risk, How to check and First said (it is the item's own field, not the brief tool); or, to put nothing to the user, clear the step or the decision in the same call.",
     "an argument of the wrong type": "send each argument in the type the tool's parameter list gives it (a string as a string, a list as a list, a number as a number, true or false as a boolean) and leave out one you do not mean to set.",

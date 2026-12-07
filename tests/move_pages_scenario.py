@@ -42,13 +42,27 @@ TIMELINE_ROW = {"id": 1, "slug": "", "date": "2026-01-01", "source": "src", "sum
 NOTICE = "\nUPGRADE_AVAILABLE 0.1 0.2\ngbrain 0.1 -> 0.2 available.\n"
 class Brain:
     """One scripted brain: slug -> [content, revision]; every call is logged."""
-    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None; self.sources = {}; self.calls = []; self.putargs = []; self.tl_extra = {}; self.thin = False; self.no_ids = False; self.named = []
+    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None; self.sources = {}; self.calls = []; self.putargs = []; self.tl_extra = {}; self.thin = False; self.no_ids = False; self.named = []; self.stuck = set(); self.other_err = {}
     def rev(self): self.n += 1; return f"{self.name}-r{self.n}"
     def set(self, slug, content): self.pages[slug] = [content, self.rev()]
     def writes(self): return [x for x in self.log if x[0] in ("put", "delete")]
 
 SRC, DST = Brain("src"), Brain("dst")
 def err(code): return 1, json.dumps({"error": code, "code": code, "message": code})
+def drops_rows(b, s_, new):
+    """What gbrain's put does: a put whose text has fewer dated timeline rows than the page holds is refused, nothing written."""
+    n = len(mp.DATED.findall(b.pages[s_][0])) if s_ in b.pages else 0
+    return n and len(mp.DATED.findall(new)) < n
+REFUSED = "Error [timeline_rows_would_be_removed]: This put_page has no Timeline section, so it would delete rows; nothing was written\n"
+SHRINK_FLOOR = 256 * 1024
+def shrink_refusal(b, s_, new, args):
+    """What gbrain's put does with a page over 256 KB: a body under half the stored one is refused unless `--allow-shrink` is given (a slug in `stuck` is refused even then); `other_err` holds a slug's fixed refusal."""
+    if s_ in b.other_err: return b.other_err[s_]
+    if s_ not in b.pages: return None
+    old = len(b.pages[s_][0].encode()); n = len(new.encode())
+    if old > SHRINK_FLOOR and n * 2 < old and ("--allow-shrink" not in args or s_ in b.stuck):
+        return f"Error [page_shrink_refused]: Refusing to replace {s_} ({old} bytes) with {n} bytes: under 50% of the stored body. Nothing was written.\nFix: pass allow_shrink\n"
+    return None
 # A thin-client brain (what the main brain is on a client box). Shapes read from the real CLI of such a client: `call <tool>` exits 1 with the error on stderr and nothing on stdout;
 # `list ... --json` answers with the bare array of rows (slug, source_id, type, title, updated_at, updated_at_iso), at most 100 a call; `get` answers as the local one; `timeline SLUG --json`
 # answers with a bare array of rows (id, page_id, date, source, summary, detail, trust_tier, origin, ...) and `[]` for a page it has not; `get` of a missing page exits 1 with page_not_found.
@@ -76,8 +90,11 @@ def thin_gb(b, side, args, stdin):
         s_ = args[1]; n = len(mp.DATED.findall(b.pages[s_][0])) + b.tl_extra.get(s_, 0) if s_ in b.pages else 0
         return 0, json.dumps([{**TL_REAL, "id": i} for i in range(min(n, int(flag("--limit") or 100)))], indent=2)
     if args[0] == "put":
-        s_ = args[1]
+        s_ = args[1]; b.putargs.append((s_, list(args[2:])))
         if s_ in b.pages and b.pages[s_][1] != flag("--expected-revision"): return 1, "Error [revision_conflict]: stale\n"
+        why = shrink_refusal(b, s_, stdin, args)
+        if why: return 1, why
+        if drops_rows(b, s_, stdin): return 1, REFUSED
         b.log.append(("put", s_)); b.set(s_, stdin); return 0, "{}"
     return 1, "Error [unknown_command]\n"
 def fake_gb(side, args, stdin=None):
@@ -112,6 +129,9 @@ def fake_gb(side, args, stdin=None):
         if s in b.pages:
             if "--expected-revision" not in args: return err("revision_required")
             if b.pages[s][1] != args[args.index("--expected-revision") + 1]: return err("revision_conflict")
+        if drops_rows(b, s, stdin): return 1, REFUSED
+        why = shrink_refusal(b, s, stdin, args)
+        if why: return 1, why
         b.log.append(("put", s)); b.set(s, b.mangle(s, stdin) if b.mangle else stdin); return 0, "{}"
     return 1, "{}"
 REAL_GB = mp.gb
@@ -124,7 +144,7 @@ def run(*argv, expect=None):
 MAN = T / "run" / "manifest.json"; LED = T / "run" / "manifest.json.ledger.jsonl"
 def reset():
     mp.THIN.clear(); SRC.thin = DST.thin = SRC.no_ids = False; SRC.named.clear(); DST.named.clear()
-    SRC.pages.clear(); DST.pages.clear(); SRC.log.clear(); DST.log.clear(); SRC.fail_put.clear(); DST.fail_put.clear(); DST.mangle = None
+    SRC.pages.clear(); DST.pages.clear(); SRC.log.clear(); DST.log.clear(); SRC.fail_put.clear(); DST.fail_put.clear(); DST.mangle = None; SRC.stuck.clear(); SRC.other_err.clear()
     for b in (SRC, DST): b.calls.clear(); b.putargs.clear(); b.sources.clear(); b.tl_extra.clear()
     for f in (MAN, LED):
         if f.exists(): f.unlink()
@@ -440,6 +460,135 @@ check("pointer page we stubbed: copy skips it, verify checks the target against 
 DST.pages[NS][0] = DST.pages[NS][0].replace("plain", "plaim")
 rc, out = run(*KEEP, "--phase", "verify", "--apply")
 check("pointer page we stubbed: a changed target is still a FAIL in verify", rc == 1 and f"FAIL {NS}: stubbed; target differs from the manifest" in out, out)
+
+# ---- the stub keeps the source page's timeline rows (the brain refuses a put that would drop them) and adds its own row after them
+import types
+A = types.SimpleNamespace(to_name="the new brain", to_mirror=MIRROR, why="moved")
+TODAY = mp.datetime.datetime.now(mp._cfg.tz()).strftime("%Y-%m-%d")
+NEWROW = f"- **{TODAY}** | " + str(mp._cfg.get("pages", "timeline_source") or "stackshot") + " - Moved to the new brain: moved\n"
+def rows_of(t): return re.findall(r"(?m)^- \*\*\d{4}-\d\d-\d\d\*\*.*$", t)
+src_page = page("Stackshot", "body", ["one", "two", "three"])
+st = mp.stub_text(src_page, "projects/demo", A)
+check("stub text: every source row is kept unchanged and the new row follows them in order", rows_of(st) == rows_of(src_page) + [NEWROW.rstrip("\n")] and st.endswith(NEWROW) and "<!-- timeline -->" in st and st.startswith("---\ntype: redirect\n"), st)
+head = src_page.split("<!-- timeline -->")[0] + "<!-- timeline -->\n\n## Timeline\n"
+rows = "".join(f"- **2026-02-0{i}** | src - r{i}\n" for i in (1, 2))
+st = mp.stub_text(head + rows, "projects/demo", A)
+check("stub text: a page with a `## Timeline` heading keeps marker, heading and rows", st.endswith("<!-- timeline -->\n\n## Timeline\n" + rows + NEWROW) and mp.is_redirect(st), st)
+st = mp.stub_text(page("Notes", "plain", []), "projects/demo/notes", A)
+check("stub text: a page without rows gets the same stub as before", st == "---\ntype: redirect\ntitle: moved to the new brain: projects/demo/notes\nredirect_to: projects/demo/notes\ntags:\n  - t1\n---\n\n# moved to the new brain\n\n"
+      "This page moved to the new brain under the same slug `projects/demo/notes`: [Notes](" + MIRROR.replace("{slug}", "projects/demo/notes") + ")\n\n" + NEWROW, st)
+st = mp.stub_text("---\ntype: project\nname: Bare\n---\n# Bare\n\nno timeline at all\n", "projects/demo/bare", A)
+check("stub text: a page with no timeline section ends with the new row alone", rows_of(st) == [NEWROW.rstrip("\n")] and "<!-- timeline -->" not in st, st)
+seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply")
+before = {k: SRC.pages[k][0] for k in SET}
+rc, out = run(*KEEP, "--phase", "stub", "--apply")
+check("stub: the brain, which refuses a put that drops rows, takes every pointer and the source keeps all its rows", rc == 0 and "timeline_rows_would_be_removed" not in out
+      and all(SRC.pages[k][0].startswith("---\ntype: redirect") and rows_of(SRC.pages[k][0])[:-1] == rows_of(before[k]) for k in SET), out)
+# ---- a page over 256 KB: the brain refuses a put under half its size unless the shrink override is given; the stub of a verified copy retries once with it
+def big_seed():
+    seed(); SRC.set("projects/demo", page("Stackshot", "filler line of the huge root page\n" * 9000, ["one", "two"])); SRC.log.clear()
+    run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply"); SRC.putargs.clear()
+mp._brains.all_brains = lambda: [THIN_BRAIN]        # the thin source's client secret
+for thin in (False, True):
+    tag = "thin source: " if thin else ""
+    big_seed(); SRC.thin = thin
+    rc, out = run(*KEEP, "--phase", "stub", "--apply")
+    pa = [a for s_, a in SRC.putargs if s_ == "projects/demo"]
+    check(tag + "stub: a huge page is stubbed through one retry and reads back as the pointer", rc == 0 and SRC.pages["projects/demo"][0].startswith("---\ntype: redirect") and len(pa) == 2 and "--allow-shrink" not in pa[0] and "--allow-shrink" in pa[1], (out, pa))
+    check(tag + "stub: the retry keeps the revision guard and the output says it was forced", pa[1][:2] == pa[0][:2] and pa[0][0] == "--expected-revision" and "--force" not in pa[1] and "stub projects/demo (forced past the shrink guard: verified copy)" in out, (out, pa))
+    check(tag + "stub: a small page never takes the retry", all(len(a) == 2 for s_, a in SRC.putargs if s_ != "projects/demo") and len([1 for s_, a in SRC.putargs if s_ == "projects/demo/notes"]) == 1 and "forced" not in out.replace("stub projects/demo (forced", ""), SRC.putargs)
+    big_seed(); SRC.thin = thin; SRC.other_err["projects/demo"] = "Error [revision_conflict]: stale\n"
+    rc, out = run(*KEEP, "--phase", "stub", "--apply")
+    check(tag + "stub: another error code is not retried and stays a failure", rc == 1 and "FAIL stub projects/demo" in out and "revision_conflict" in out and len([1 for s_, a in SRC.putargs if s_ == "projects/demo"]) == 1 and "forced" not in out, (out, SRC.putargs))
+    big_seed(); SRC.thin = thin; SRC.stuck.add("projects/demo")
+    rc, out = run(*KEEP, "--phase", "stub", "--apply")
+    check(tag + "stub: a shrink refusal that persists with the override is a failure after one retry", rc == 1 and "FAIL stub projects/demo" in out and "page_shrink_refused" in out and len([1 for s_, a in SRC.putargs if s_ == "projects/demo"]) == 2
+          and SRC.pages["projects/demo"][0].startswith("---\ntype: project") and "projects/demo" not in [k for k, v in json.loads(MAN.read_text())["pages"].items() if v.get("stubbed")], (out, SRC.putargs))
+# ---- --restub: a stubbed pointer gets the mirror link; dry run by default, one page with --limit 1, idempotent, only stubbed pages
+NEWMIR = "https://mirror.example.invalid/acme/brain/blob/main/{slug}.md"
+RS = ["--phase", "stub", "--to-mirror", NEWMIR, "--restub"]
+def stubbed_seed(only=None):
+    seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply"); run(*KEEP, "--phase", "stub", "--apply", *(["--only", only] if only else []))
+    SRC.log.clear(); SRC.putargs.clear()
+stubbed_seed(); old = {k: SRC.pages[k][0] for k in SET}; oldm = MAN.read_text()
+rc, out = run(*KEEP, *RS)
+check("restub dry run: says what it would do, writes nothing (no put, no manifest change, no ledger row)", rc == 0 and out.count("would restub") == 3 and not SRC.writes() and MAN.read_text() == oldm
+      and all(SRC.pages[k][0] == old[k] for k in SET) and "restub" not in LED.read_text(), out)
+rc, out = run(*KEEP, *RS, "--apply", "--limit", "1")
+man = json.loads(MAN.read_text())["pages"]; done = [k for k in SET if "restubbed" in man[k]]
+url0 = NEWMIR.replace("{slug}", "projects/demo")
+check("restub --apply --limit 1: one page is rewritten, with the mirror link and its target label; the manifest records the URL", rc == 0 and done == ["projects/demo"] and SRC.writes() == [("put", "projects/demo")]
+      and f"[Stackshot]({url0})" in SRC.pages["projects/demo"][0] and man["projects/demo"]["restubbed"] == url0 and man["projects/demo"]["stubbed"], (out, man))
+new0 = SRC.pages["projects/demo"][0]
+check("restub: only the link line changed, the pointer keeps its frontmatter and its timeline rows", mp.is_redirect(new0) and rows_of(new0) == rows_of(old["projects/demo"])
+      and [l for l in new0.split("\n") if l not in old["projects/demo"].split("\n")] == [l for l in new0.split("\n") if url0 in l] and SRC.putargs[0][1][0] == "--expected-revision", new0)
+check("restub: the other pages were not touched", all(SRC.pages[k][0] == old[k] for k in SET if k != "projects/demo"))
+rc, out = run(*KEEP, *RS, "--apply", "--limit", "1", "--only", "projects/demo")
+check("restub: a second run of the same page skips it and writes nothing", rc == 0 and "skip projects/demo: already restubbed" in out and len(SRC.writes()) == 1, out)
+rc, out = run(*KEEP, *RS, "--apply", "--limit", "1")
+man = json.loads(MAN.read_text())["pages"]
+check("restub --limit 1: the next run skips the done page and advances to the next one", rc == 0 and "restub projects/demo/design" in out and len(SRC.writes()) == 2 and "restubbed" in man["projects/demo/design"] and "restubbed" not in man["projects/demo/notes"], out)
+rc, out = run(*KEEP, *RS, "--apply")
+man = json.loads(MAN.read_text())["pages"]
+check("restub: the full run does the last one and skips the done ones", rc == 0 and out.count("already restubbed") == 2 and len(SRC.writes()) == 3 and all(man[k]["restubbed"] == NEWMIR.replace("{slug}", k) for k in SET), out)
+rc, out = run(*KEEP, *RS, "--apply")
+check("restub: a third run is a no-op", rc == 0 and out.count("already restubbed") == 3 and len(SRC.writes()) == 3, out)
+# the live pointer already carries the link (manifest lost the mark): not put again, the mark is recorded
+mm = json.loads(MAN.read_text()); [e.pop("restubbed") for e in mm["pages"].values()]; MAN.write_text(json.dumps(mm))
+rc, out = run(*KEEP, *RS, "--apply")
+check("restub: a pointer that already carries the link is not put again, the manifest gets the mark", rc == 0 and len(SRC.writes()) == 3 and out.count("already carries the link") == 3 and all("restubbed" in e for e in json.loads(MAN.read_text())["pages"].values()), out)
+# --limit counts the pages put or recorded, not the ones listed: batches advance
+def restubbed(): return [k for k in SET if "restubbed" in json.loads(MAN.read_text())["pages"][k]]
+stubbed_seed(); outs = []
+for i in range(4): outs.append(run(*KEEP, *RS, "--apply", "--limit", "1"))
+check("restub --limit 1 --apply, run again and again: page 1, then 2, then 3, then nothing", [rc for rc, _ in outs] == [0] * 4 and [len(re.findall(r"(?m)^restub ", o)) for _, o in outs] == [1, 1, 1, 0]
+      and "restub projects/demo/design" in outs[1][1] and "restub projects/demo/notes" in outs[2][1] and len(SRC.writes()) == 3 and restubbed() == SET, outs)
+# the first slugs are not stubbed: the limit is not used up on them
+stubbed_seed(only="projects/demo/notes")
+rc, out = run(*KEEP, *RS, "--apply", "--limit", "1")
+check("restub --limit 1: pages at the front that are not stubbed do not use up the limit", rc == 0 and restubbed() == ["projects/demo/notes"] and SRC.writes() == [("put", "projects/demo/notes")], out)
+# a dry run names the page an apply would take, and writes nothing
+stubbed_seed(); run(*KEEP, *RS, "--apply", "--limit", "1"); SRC.log.clear(); m1 = MAN.read_text(); l1 = LED.read_text()
+rc, out = run(*KEEP, *RS, "--limit", "1")
+check("restub dry run --limit 1 after page 1 is done: names page 2 only, writes nothing", rc == 0 and out.count("would restub") == 1 and "would restub projects/demo/design" in out and not SRC.writes() and MAN.read_text() == m1 and LED.read_text() == l1, out)
+# a failed put: no mark, reported, the next run retries it and the limit goes on to the next page
+stubbed_seed(); SRC.fail_put.add("projects/demo")
+rc, out = run(*KEEP, *RS, "--apply", "--limit", "1")
+check("restub: a failed put is reported, the page is not marked, and the limit moves on to the next page", rc == 1 and "FAIL restub projects/demo:" in out and "restubbed" not in json.loads(MAN.read_text())["pages"]["projects/demo"]
+      and restubbed() == ["projects/demo/design"], out)
+SRC.fail_put.clear(); SRC.log.clear()
+rc, out = run(*KEEP, *RS, "--apply", "--limit", "1")
+check("restub: the next run retries the failed page", rc == 0 and "restub projects/demo\n" in out + "\n" and restubbed() == ["projects/demo", "projects/demo/design"], out)
+# a revision conflict on a put (the page changed after the read) is a failure as well
+stubbed_seed(); orig_gb = mp.gb
+def conflict_gb(side, args, stdin=None):
+    if side.name == "source" and args[:2] == ["put", "projects/demo"]: return 1, "Error [revision_conflict]: stale\n"
+    return orig_gb(side, args, stdin)
+mp.gb = conflict_gb
+try: rc, out = run(*KEEP, *RS, "--apply", "--limit", "1")
+finally: mp.gb = orig_gb
+check("restub: a revision conflict is a failure, no mark, and the next run retries it", rc == 1 and "FAIL restub projects/demo:" in out and "projects/demo" not in restubbed(), out)
+rc, out = run(*KEEP, *RS, "--apply", "--limit", "1")
+check("restub: after the conflict the page is retried and done", rc == 0 and "projects/demo" in restubbed() and "restub projects/demo\n" in out + "\n", out)
+# a page that is not stubbed is not touched
+stubbed_seed(only="projects/demo"); before_pages = {k: SRC.pages[k][0] for k in SET}
+rc, out = run(*KEEP, *RS, "--apply")
+man = json.loads(MAN.read_text())["pages"]
+check("restub: a page that is not stubbed is left alone (said, no FAIL, no put, no mark)", rc == 0 and "skip projects/demo/design: not stubbed by this tool" in out and "skip projects/demo/notes: not stubbed by this tool" in out
+      and all(SRC.pages[k][0] == before_pages[k] for k in SET if k != "projects/demo") and SRC.writes() == [("put", "projects/demo")] and "restubbed" not in man["projects/demo/design"] and "restubbed" in man["projects/demo"], (out, man))
+# the flag is valid only with --phase stub and --to-mirror
+bad = [run("--phase", "stub", "--restub"), run("--phase", "copy", "--restub", "--to-mirror", NEWMIR), run("--restub", "--undo-copy", "--phase", "stub", "--to-mirror", NEWMIR)]
+check("restub: refused (exit 2, nothing read) without --phase stub, without --to-mirror, or with --undo-copy", all(rc == 2 and "--restub needs" in out for rc, out in bad), bad)
+# a pointer that is not in our stub shape is not guessed at
+stubbed_seed(); SRC.set("projects/demo/notes", SRC.pages["projects/demo/notes"][0].replace("This page moved to", "Gone to")); SRC.log.clear()
+rc, out = run(*KEEP, *RS, "--apply", "--only", "projects/demo/notes")
+check("restub: a pointer with no stub link line is refused and left alone", rc == 1 and "no 'This page moved to" in out and not SRC.writes(), out)
+
+reset()
+mp.stub_text = lambda c, s_, a: "---\ntype: redirect\n---\n\n# moved\n"        # the old stub: no rows at all
+seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply")
+rc, out = run(*KEEP, "--phase", "stub", "--apply")
+check("stub: the fake brain refuses a rowless pointer (so the checks above fail without the fix)", rc == 1 and "timeline_rows_would_be_removed" in out and SRC.pages["projects/demo"][0].startswith("---\ntype: project"), out)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

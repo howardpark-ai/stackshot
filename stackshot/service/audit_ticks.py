@@ -14,6 +14,8 @@ Imports point down only: this module imports the domain, core and the services b
 from __future__ import annotations
 
 import datetime as dt
+import json
+import os
 import sys
 import threading
 import time
@@ -33,6 +35,7 @@ from stackshot.projects import project_archive as _archive
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.router import router as _router
+from stackshot.service import admission as _admission
 from stackshot.service import agents as _agents
 from stackshot.service import audit_notice as _notice
 from stackshot.service import fleet_events as _fleetev
@@ -171,6 +174,10 @@ def _silence_tick() -> "dict[str, Any] | None":
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
     try:
+        _stale_feed_tick()
+    except Exception as e:  # noqa: BLE001  — the hourly line below still runs
+        print(f"audit: the stale-feed notice not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
         _hourly_tick()
     except Exception as e:  # noqa: BLE001  — the idle hand-over below still runs
         print(f"audit: hourly line not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -204,6 +211,82 @@ def _silence_tick() -> "dict[str, Any] | None":
     except Exception as e:  # noqa: BLE001  — the lines above have run
         print(f"audit: the daily twin check not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return None
+
+
+STALE_FEED = "agent-state-stale.json"      # <state>/agent-state-stale.json: the outage the builder was told of (since, told, why, to); present while the push is quiet, removed when it is back
+_NOSNAP: Any = object()
+
+
+def _stale_marker() -> "dict[str, Any] | None":
+    """The marker of the outage told, None when there is none or the file cannot be read (then the next quiet tick tells again, once, and writes the marker whole)."""
+    try:
+        d = json.loads(_cfg.state(STALE_FEED).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def _stale_words(why: str, snap: Any, now: float) -> str:
+    """How long the push has been quiet, in plain words: minutes from the snapshot's `written`, or that none was read."""
+    written = snap.get("written") if isinstance(snap, dict) else None
+    if isinstance(written, (int, float)) and not isinstance(written, bool) and 0 < written <= now:
+        return f"The last snapshot the server read was written {int((now - written) // 60)} minutes ago ({why})."
+    if isinstance(snap, dict):
+        return f"The snapshot the server holds cannot be used ({why})."
+    return f"No snapshot could be read by the server ({why})."
+
+
+def _stale_feed_tick(now: "float | None" = None, snap: Any = _NOSNAP, send: "Callable[[str, str], Any] | None" = None) -> "dict[str, Any] | None":
+    """ONE notice when the fleet's agent-state push goes quiet (audit/agent_state.py `feed_why`: no snapshot the server can read, one with no time, one older than 15 minutes or one dated ahead of the clock), to the builder of the project named in `[audit] stale_feed_project`
+    (`_agents._builder_for(<that project>)`; unset = nobody is told, a stderr line only), who checks that the push reaches this board (docs/agents-box.md). The text says how long the push has been quiet and that the hourly audit's per-item "could not be read" lines are held back while it lasts
+    (`_hourly_tick` counts none of them toward `_unread_alarm` and `_unread_mover_tell`). The outage is kept in `<state>/agent-state-stale.json`, written only AFTER the message was delivered, so a failed delivery is tried again at the next tick and a delivered one
+    is never repeated; the file is removed when the snapshot reads and is fresh again, so the next outage tells again. With no builder found the notice is a stderr line and no marker. Stands still in a read-only copy and never raises.
+    `now`, `snap` (a snapshot already read; unset reads the file once), `send(to, text)` -> (delivered, the answer) are for tests and the tick. -> {"why", "to", "delivered"} when a notice was tried, None when it did nothing."""
+    try:
+        if _ro.is_read_only():
+            return None
+        _as = _hooks().audit_mod("agent_state")
+        now = time.time() if now is None else float(now)
+        snap = _as.snapshot() if snap is _NOSNAP else snap
+        why = _as.feed_why(now, snap)
+        path = _cfg.state(STALE_FEED)
+        if not why:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+            return None
+        if _stale_marker() is not None:
+            return None
+        project = _cfg.audit_stale_feed_project()
+        if not project:
+            print(f"audit: the agent-state push is quiet ({why}); [audit] stale_feed_project is not set, so nobody is told", file=sys.stderr, flush=True)
+            return None
+        to = _agents._builder_for(project)
+        if not to:
+            print(f"audit: the agent-state push is quiet ({why}) and no builder is found to be told", file=sys.stderr, flush=True)
+            return None
+        text = ("[stackshot] The fleet's agent-state push has gone quiet. " + _stale_words(why, snap, now)
+                + " Until it is back the hourly audit cannot read any mover's state, so its per-item \"could not be read\" lines and alarms are held back and this one notice stands for them. "
+                "Please check that the session manager's push reaches this board (docs/agents-box.md, \"The audit's agent state\"). You are told once per outage.")
+        deliver = send or (lambda to_, text_: _wait_gates._filing_deliver(to_, text_, False))
+        try:
+            got = deliver(to, text)
+        except Exception as e:  # noqa: BLE001  — a send that raised is a failed delivery: no marker, the next tick tries again
+            got = (False, f"{e.__class__.__name__}: {e}")
+        ok = got[0] if isinstance(got, tuple) else bool(got)
+        if not ok:
+            print(f"audit: the stale-feed notice to {to} was not delivered, the next tick tries again: {str(got[1] if isinstance(got, tuple) and len(got) > 1 else got)[:120]}", file=sys.stderr, flush=True)
+            return {"why": why, "to": to, "delivered": False}
+        os.makedirs(path.parent, exist_ok=True)
+        tmp = path.with_name("." + path.name + ".tmp")
+        tmp.write_text(json.dumps({"since": now, "told": now, "why": why, "to": to}), encoding="utf-8")
+        os.replace(tmp, path)
+        print(f"audit: the agent-state push is quiet ({why}); {to} told once", file=sys.stderr, flush=True)
+        return {"why": why, "to": to, "delivered": True}
+    except Exception as e:  # noqa: BLE001  — extra: never raises into the tick
+        print(f"audit: the stale-feed notice not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return None
 
 
 def _agent_state(who: str, now: float | None = None, snap: Any = None) -> Any:
@@ -243,7 +326,7 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
                  subagents: "Callable[[str], list[dict[str, Any]]] | None" = None, anchored: "dict[str, Any] | None" = None) -> list[str]:
     """The hourly audit line (audit/hourly.py, `[audit] hourly_line`, on by default), run from the ten-minute audit tick: an open item on an agent with no activity for 45 minutes (`hourly.EVERY`, so the line lands inside the hour), and no audit line in the last
     45 minutes, gets ONE History line, `Audit hh:mm: verified …` or `Audit hh:mm: idle, nothing verified`, one every 45 minutes (`hourly.FAST_GAP`) for the first 24 hours of silence and then one every 6 hours (an entry of `metadata.hourly_audit.log`, kept apart from the stall ladder's
-    `metadata.stall.log`; kind `audit`, `audit_idle` or `audit_unknown`: a line for an item the audit could not tell about, because a running subagent of the mover is tied to no item or the mover's subagents could not be read).
+    `metadata.stall.log`; kind `audit`, `audit_idle` or `audit_unknown`: a line for an item the audit could not tell about, because a running subagent of the mover is tied to no item or the mover's subagents could not be read). The "could not be read" line is the audit's own fault: twice in a row on an item, or on most of one mover's items in a pass, it is told to the project's lead (`_unread_alarm`), once per run, and written into no History; and an item idle over an hour with such a line tells its mover (`_unread_mover_tell`), once per run. This holds for a per-agent cause (the mover is not in a fresh snapshot, or its state was not read); when the whole push is quiet (no snapshot, an old one, one with no time or one dated ahead: `agent_state.feed_fault`) the line is still written, as an unknown one, but it is no `unread` entry and no row for either alarm: `_stale_feed_tick` tells the builder of the project named in `[audit] stale_feed_project` once per outage instead.
     What is verified is recorded data: the mover's pane in a turn and the subagents it has running, as the fleet's session manager last pushed them (audit/agent_state.py, `POST /client/agent-state`; this server reads no pane registry and no transcript of its own: a mover the snapshot cannot give, because it is stale, missing or unread, is unknown), a running subagent of the mover whose description or brief names THIS item or a pull request anchored to it (`_mover_subagents`, audit/subagent_tie.py: a step status in progress is only the mover's claim and is not read), and a tied pull
     request's CI result, review, comment, merge or commit in `metadata.last_activity`; nothing is read from GitHub. A line that rests on live states alone (a busy pane, a subagent) says so. A line that verified something is stamped as the item's last-activity record (kind `audit`, `hourly.stamp_signal`: it is the hourly update, so the On agent row shows it;
     newest wins), one that verified nothing is not, and neither is one that rests on a recorded event alone (the event is in the record already). The save is
@@ -280,6 +363,7 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
             anchored = {}
             print(f"audit: anchors not read for the hourly line: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     written: list[str] = []
+    rows: list[dict[str, Any]] = []      # what the pass wrote, for the audit-fault alarm (`_unread_alarm`)
     for gid, _line in _hourly.pass_(items, now, env, pane, _handoff.ho_same, subagents, anchored):
         try:
             with _writes.ITEM_LOCK:
@@ -287,16 +371,131 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
                 line = _hourly.due({**items, gid: item}, gid, now, env, pane, _handoff.ho_same, subagents, anchored)      # read again under the lock: the item may have been written, held or closed since
                 if line is None:
                     continue
-                _hlog.note(item.setdefault("metadata", {}), now, line["text"], line["kind"], pane_only=_hourly.pane_only(line))
+                meta = item.setdefault("metadata", {})
+                before, told = _hourly.unread_run(meta, now)      # the run of "could not be read" lines this one continues
+                _n, mover_told = _hourly.unread_run(meta, now, "mover_told")      # …and whether its mover was told already
+                unread = "unread" in line and not _hooks().audit_mod("agent_state").feed_fault(str(line.get("unread") or ""))      # a quiet push as a whole is told once by `_stale_feed_tick`: its lines are no per-item fault, count in no run and reach neither alarm
+                _hlog.note(meta, now, line["text"], line["kind"], pane_only=_hourly.pane_only(line), unread=unread)
+                rows.append({"gid": gid, "mover": str(line.get("mover") or ""), "project": str(meta.get("project") or ""), "unread": unread, "why": str(line.get("unread") or ""), "run": before + 1 if unread else 0, "told": told, "silent": float(line.get("silent") or 0.0), "mover_told": mover_told})
                 _hourly.stamp(item, line, now)      # a line that verified something is the hourly update: it is the item's last activity too, newest wins and never backwards (an idle line stamps nothing)
                 _writes.save(gid, item, note="audit: hourly line")
             written.append(gid)
             print(f"audit: {gid} hourly line: {line['text']}", file=sys.stderr, flush=True)
         except Exception as e:  # noqa: BLE001  — one item never stops the others
             print(f"audit: {gid} hourly line not written: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        _unread_alarm(rows, items, now)
+    except Exception as e:  # noqa: BLE001  — the alarm is extra: it never undoes the lines written
+        print(f"audit: the unread-state alarm not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        _unread_mover_tell(rows, items, now)
+    except Exception as e:  # noqa: BLE001  — the same: extra, never undoes the lines written
+        print(f"audit: the unread-state tell to the mover not run: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if written:
         _hooks().publish()
     return written
+
+
+PARK_EXIT = "park it with `until` and a `wait_reason` (a date over 7 days out takes `wait_kind=\"time\"` and a `wait_basis` instead) if its open steps only wait for a time or an outside event"      # the tells name the park, in forms the update write takes (tests/until_write_scenario.py, section 7)
+
+
+def _unread_mover_tell(rows: "list[dict[str, Any]]", items: "dict[str, dict[str, Any]]", now: float) -> "list[str]":
+    """An item idle over an hour (`hourly.HOUR`) whose mover's subagents the audit could not read goes to its MOVER: the audit cannot say the item is moving, so the mover is asked to write one line on it (a status
+    write is the hourly update) or hand it back. One message per mover, sent as the lead's alarm is (`telling.tell_woken`), and the run of "could not be read" lines is marked `mover_told` (`hourly_log.mark_told`), so a run
+    is told once and not at every tick. The lead's alarm (`_unread_alarm`) is separate and unchanged. `rows`: what `_hourly_tick` wrote. A mover this board cannot tell, or a send that raises, is left (the run is marked only after the send returned, so the next pass
+    tries again). -> the ids told."""
+    _hourly = _hooks().audit_mod("hourly")
+    todo: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        if r["unread"] and not r["mover_told"] and r["mover"] and r["silent"] > _hourly.HOUR:
+            todo.setdefault(r["mover"], []).append(r)
+    out: list[str] = []
+    for mover, rs in todo.items():
+        to = _hooks().session_id(mover) or mover
+        if not to or _members.is_member(to):
+            continue
+        gids = [r["gid"] for r in rs]
+        lines = [f"{_gh.shown(r['gid'])} \"{_anc.notice_title(items.get(r['gid']) or {})}\" ({r['project']}): quiet for {int(r['silent'] // 60)} minutes" for r in rs]
+        body = ("These items of yours have been quiet for over an hour, and the hourly audit could not read what your subagents are running, so it cannot tell that they are moving. "
+                "Write one line on each (`status`, what is happening now), or hand it back if you are not working on it, or " + PARK_EXIT + ":\n" + "\n".join("- " + x for x in lines))
+        try:
+            _telling.tell_woken(",".join(gids), to, f"[stackshot] Idle over an hour: {body}\n{_notice.no_reply_owed()} → "
+                                + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
+        except Exception as e:  # noqa: BLE001  — a send that raised marks nothing, so the next pass tells the mover again
+            print(f"audit: the mover {mover} was not told of {','.join(gids)}: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+            continue
+        told: list[str] = []
+        for gid in gids:      # marked only now, after the send returned
+            try:
+                with _writes.ITEM_LOCK:
+                    item = _svcstore._load(gid)
+                    _hooks().audit_mod("hourly_log").mark_told(item.setdefault("metadata", {}), "mover_told")
+                    _writes.save(gid, item, note="audit: unread state told to the mover")
+            except Exception as e:  # noqa: BLE001  — an item not marked is told again next pass
+                print(f"audit: {gid} unread state not marked for the mover: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+                continue
+            told.append(gid)
+        gids = told
+        out.extend(gids)
+    return out
+
+
+UNREAD_RUN = 2          # the same "could not be read" line this many times in a row on an item is an audit fault
+UNREAD_MOVER_MIN = 3     # …and so is one on more than half (and at least this many) of the items of one mover that were given a line in the same pass
+
+
+def _unread_alarm(rows: "list[dict[str, Any]]", items: "dict[str, dict[str, Any]]", now: float) -> "list[str]":
+    """The audit's own fault goes to the project's lead, not into the item's History (a quiet push as a whole is not one: `_hourly_tick` leaves those lines out of `rows`, and `_stale_feed_tick` tells the builder once): a pass wrote the unknown line "the mover's subagents could not be read" (the agent-state snapshot is missing, old or does not name the mover:
+    audit/agent_state.py) for an item whose newest line before it said the same (`UNREAD_RUN` in a row), or for more than half, and at least `UNREAD_MOVER_MIN`, of the items of one mover that were given a line in this pass. One message
+    per project's -main agent (`_agents._main_agent`, as the busy-stretch tell), sent as the busy-stretch tell sends (`telling.tell_woken`), and the run of lines is marked told (`hourly_log.mark_told`, a flag on its newest entry), so a run is told once;
+    where no -main agent is found the fault is a stderr line and the run is not marked (the next pass tries again). `rows`: what `_hourly_tick` wrote, one per item ({gid, mover, project, unread, why, run, told}). → the ids told."""
+    hit: dict[str, str] = {}      # item -> why it is told: "twice" (the same line in a row) or "most" (most of its mover's items)
+    for r in rows:
+        if r["unread"] and not r["told"] and r["run"] >= UNREAD_RUN:
+            hit[r["gid"]] = "twice"
+    by_mover: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_mover.setdefault(r["mover"].casefold(), []).append(r)
+    for rs in by_mover.values():
+        un = [r for r in rs if r["unread"]]
+        if len(un) >= UNREAD_MOVER_MIN and 2 * len(un) > len(rs):
+            for r in un:
+                if not r["told"]:
+                    hit.setdefault(r["gid"], "most")
+    if not hit:
+        return []
+    told: dict[str, list[tuple[str, str]]] = {}      # recipient -> (item, line)
+    mains: dict[str, str] = {}
+    why = {r["gid"]: r for r in rows}
+    for gid, kind in hit.items():
+        r = why[gid]
+        if r["project"] not in mains:
+            mains[r["project"]] = _agents._main_agent(r["project"])
+        to = mains[r["project"]]
+        if not to or _members.is_member(to):
+            _balance_log_once(gid, "unread-alarm-no-main", now, f"audit: {gid} the mover's subagents could not be read ({r['why']}), no -main agent to tell")
+            continue
+        try:
+            with _writes.ITEM_LOCK:
+                item = _svcstore._load(gid)
+                _hooks().audit_mod("hourly_log").mark_told(item.setdefault("metadata", {}))
+                _writes.save(gid, item, note="audit: unread state told")
+        except Exception as e:  # noqa: BLE001  — an item not marked is told again next pass, not skipped
+            print(f"audit: {gid} unread state not marked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+            continue
+        label = _sr._session_label(r["mover"]) or r["mover"]
+        what = (f"the same \"could not tell\" twice in a row for {label}'s item" if kind == "twice" else f"\"could not tell\" for most of {label}'s items in one pass")
+        told.setdefault(to, []).append((gid, f"{_gh.shown(gid)} \"{_anc.notice_title(items.get(gid) or {})}\" ({r['project']}): {what}; the reader said: {r['why'] or 'no reason given'}"))
+    out: list[str] = []
+    for to, rows_ in told.items():
+        gids, lines = [g for g, _l in rows_], [l for _g, l in rows_]
+        body = ("The hourly audit could not read what these items' movers have running, so its lines say nothing about them. This is a fault of the audit's agent-state feed, not of the items: check that the fleet's push reaches this board (docs/agents-box.md).\n"
+                + "\n".join("- " + x for x in lines))
+        _telling.tell_woken(",".join(gids), _hooks().session_id(to) or to, f"[stackshot] Audit fault: {body}\n{_notice.no_reply_owed()} → "
+                            + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
+        out.extend(gids)
+        print(f"audit: {len(gids)} item(s) with an unread agent state told to {to}", file=sys.stderr, flush=True)
+    return out
 
 
 def _busy_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None) -> list[str]:
@@ -507,7 +706,7 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
     """An idle front agent's item with an open step of its own goes to a free background agent of its project (audit/front_handon.py; `[audit] hand_idle` must be on, and it rides `[audit] hourly_line` like the pick-up), run from the ten-minute
     audit tick right after the idle hand-over and before the pick-up (`_front_pickup_tick`, its fallback). The item must pass the pick-up's own test (`front_pickup.eligible`: the board shows it on an agent, a front agent of its project moves it, its leading
     open step is that agent's own, the snapshot says the agent is idle, nobody is in that conversation, 45 minutes of quiet) and not have been handed on by the idle pass in the last 24 hours (`metadata.hand_idle`, the hand-over's own guard, written
-    by this move too). The new mover is the first free background agent of the item's own project (`hand_idle.pick_free` over `_handoff.handoff_background`, the builder first): not the mover of any open item on an agent, and the snapshot says it is
+    by this move too). The new mover is the first free background agent of the item's own project (`hand_idle.pick_free` over `_handoff.handoff_background`: the builders in admission order, then the rest): not the mover of any open item on an agent, and the snapshot says it is
     idle (fresh, read, state `idle`, as the idle hand-over reads it; busy, unknown, stale, missing are not free), and its pane may exist (`handoff_pane`). The move is the idle hand-over's own write (`_handoff.handoff_exec` -> `handoff_write_move`, `via` orphan): the background
     agent heads `needs`, the hand-off record is made from the server and it is told by the hand-off notice; the front agent stays named in `needs` (`Step.keep_frm`) and the item's contact is not touched. One History line says why and names the mover it left.
     Nobody else is told, and never the owner. With none free (or no background agent in the project) nothing is written and the pick-up has the item. `acted` (an out-set the tick gives) receives every item this pass looked at as handed on or tried to
@@ -572,6 +771,7 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
                 continue
             handed.append(gid)
             busy.append(to)
+            _admission.stamp(to, now)      # the builder was handed an item now: the tie-break between equal loads (service/admission.py)
             print(f"audit: {gid} idle front agent {row['mover']}'s own step, handed to {to}", file=sys.stderr, flush=True)
         except Exception as e:  # noqa: BLE001  — one item never stops the others
             acted.add(gid)
@@ -581,8 +781,20 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
 
 def _hand_idle_builders(project: str) -> list[str]:
     """The sessions an idle item of `project` may be handed to, best first: the project's own background agents (`_handoff.handoff_background`) and no other project's. A project's work is built, reviewed and released by its
-    own builder, so a builder of an unrelated project is never a candidate, however idle. A project with no free background agent of its own keeps the item, and `_hand_idle_tick` says so to its -main agent."""
+    own builder, so a builder of an unrelated project is never a candidate, however idle. A project with no free background agent of its own keeps the item, and `_hand_idle_tick` says so to its -main agent.
+    The tick narrows this list to the builders for an item whose mover is a builder or a front agent (`_hand_idle_receivers`)."""
     return list(_handoff.handoff_background(project))
+
+
+def _hand_idle_receivers(project: str) -> list[str]:
+    """The project's background agents whose mandate is no builder's (`_handoff.handoff_ranked` class 2: not build, maintain, merge or engineer; a receiver of anchors or deliveries, say). Front agents are in no
+    class, so they are never here and never a candidate."""
+    return [n for c, _o, n in _handoff.handoff_ranked(project) if c >= 2]
+
+
+def _hand_idle_build_only(cands: list[str], receivers: list[str]) -> list[str]:
+    """`cands` less the receivers: build work (an item whose mover is a builder or a front agent) is handed to a builder alone, and the order is kept."""
+    return [c for c in cands if not any(_handoff.ho_same(r, c) for r in receivers)]
 
 
 def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None, status: "Callable[[str], str] | None" = None,
@@ -614,6 +826,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     told_mover: dict[str, list[tuple[str, str]]] = {}      # mover -> (item, line) of its message: an idle item with no builder free tells the session that holds it
     builders: dict[str, list[str]] = {}      # per project, read once a pass (the role map is not read again for every item)
     mains: dict[str, str] = {}
+    receivers: dict[str, list[str]] = {}      # per project, read once a pass
     for gid, row in rows:
         if len(handed) >= _hi.MAX_PER_TICK:
             break
@@ -621,7 +834,13 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
             if row["project"] not in builders:
                 builders[row["project"]] = _hand_idle_builders(row["project"])
                 mains[row["project"]] = _agents._main_agent(row["project"])
-            to = _hi.pick_free(builders[row["project"]], busy, status, dead, _handoff.ho_same, row["mover"])
+            if row["project"] not in receivers:
+                receivers[row["project"]] = _hand_idle_receivers(row["project"])
+            cands = builders[row["project"]]
+            recv = receivers[row["project"]]
+            if (any(_handoff.ho_same(c, row["mover"]) for c in cands) and not any(_handoff.ho_same(r, row["mover"]) for r in recv)) or (front is not None and front(row["mover"], row["project"])):      # build work (its mover builds, or is a front agent) goes to a builder alone; any other item keeps the whole list
+                cands = _hand_idle_build_only(cands, recv)
+            to = _hi.pick_free(cands, busy, status, dead, _handoff.ho_same, row["mover"])
             main = mains[row["project"]]
             if main and _members.is_member(main):
                 main = ""      # the owner is told nothing by this pass, whatever the page names as -main
@@ -638,6 +857,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                     continue
                 handed.append(gid)
                 busy.append(to)
+                _admission.stamp(to, now)
                 if main:
                     told.setdefault(main, []).append((gid, f"{lead}: no activity for an hour and nothing the audit could verify, so it went from {_sr._session_label(row['mover'])} to {_sr._session_label(to)}"))
                 print(f"audit: {gid} idle, handed from {row['mover']} to {to}", file=sys.stderr, flush=True)
@@ -730,7 +950,7 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
     for mover, pairs in told.items():
         try:
             gids, lines = [g for g, _l in pairs], [l for _g, l in pairs]
-            body = lines[0] + "." if len(lines) == 1 else f"{len(lines)} items of yours have had no update for over an hour; update each or hand it back:\n" + "\n".join("- " + x for x in lines)
+            body = lines[0] + f", or {PARK_EXIT}." if len(lines) == 1 else f"{len(lines)} items of yours have had no update for over an hour; update each or hand it back, or {PARK_EXIT}:\n" + "\n".join("- " + x for x in lines)
             _telling.tell_woken(",".join(gids), _hooks().session_id(mover) or mover, f"[stackshot] {body}\n{_notice.no_reply_owed()} → "
                                 + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
         except Exception as e:  # noqa: BLE001
@@ -742,10 +962,12 @@ _BALANCE_LOGGED: dict[tuple[str, str], float] = {}   # (item, reason) -> when th
 BALANCE_LOG_EVERY = 3600.0
 
 
-def _balance_log_once(gid: str, key: str, now: float, line: str) -> None:
-    """One stderr line for an item the balancer leaves where it is, at most once per `BALANCE_LOG_EVERY` per item and reason (the pass looks at the item every minute for as long as it waits)."""
+def _balance_log_once(gid: str, key: str, now: float, line: str, every: float | None = None, force: bool = False) -> None:
+    """One stderr line for an item the balancer leaves where it is, at most once per `BALANCE_LOG_EVERY` (or `every`) per item and reason (the pass looks at the item every minute for as long as it waits); `force` writes the line
+    whatever the last one was and starts the interval afresh."""
+    every = BALANCE_LOG_EVERY if every is None else every
     last = _BALANCE_LOGGED.get((gid, key))
-    if last is not None and 0 <= now - last < BALANCE_LOG_EVERY:
+    if not force and last is not None and 0 <= now - last < every:
         return
     if len(_BALANCE_LOGGED) > 2000:
         _BALANCE_LOGGED.clear()
@@ -753,19 +975,37 @@ def _balance_log_once(gid: str, key: str, now: float, line: str) -> None:
     print(line, file=sys.stderr, flush=True)
 
 
+def _balance_renames() -> dict[str, str]:
+    """{an old name of a renamed builder, case-folded: the name it has now} from roles.json (`renamed_to`, which the roles build writes from sala's own list of renames); {} when the file has none or cannot be read."""
+    return {k.casefold(): v for k, v in _anc.roles_renamed().items()}
+
+
+def _balance_current(name: str, renames: dict[str, str]) -> str:
+    """The name a builder answers to now: `name` followed through `renames` (a rename chain ends at its last name), else `name` as it is."""
+    return _anc.renamed_final(name, renames) or name
+
+
 def _balance_builders(project: str) -> list[str]:
     """The sessions the balancer may move an item of `project` to, best first: the project's own BUILDERS only (the mandate says build, maintain, merge or engineer: `_handoff.handoff_ranked` classes them 0 and 1). Never another
     project's builder: a project's code is built, reviewed and released by its own builder, and a builder of an unrelated project has a different mandate. With no other builder here the item stays where it is. A reviewer or any
     other background agent is no candidate."""
-    return [n for c, _o, n in _handoff.handoff_ranked(project) if c < 2]
+    ren = _balance_renames()
+    out: list[str] = []
+    for c, _o, n in _handoff.handoff_ranked(project):      # a page may still list the old name of a renamed builder: the hand-off goes to the name its pane answers to now
+        cur = _balance_current(n, ren)
+        if c < 2 and not any(cur.casefold() == o.casefold() for o in out):
+            out.append(cur)
+    return out
 
 
 def _balance_builder_names() -> list[str]:
     """Every background agent, of any project, whose mandate says build, maintain, merge or engineer and that is not retired (raises when the registry cannot be read): who counts as a builder whose item may be balanced.
     Only the item's mover is judged by this; where an item may go is `_balance_builders` (its own project's builders)."""
     reg = _anc.registry()
-    return [n for n, r in _anc.session_roles(reg).items()
-            if r.get("role") == "back" and not r.get("retired") and _router._BUILDER.search(str(((reg.get(r.get("project", "")) or {}).get("agents") or {}).get(n) or ""))]
+    names = [n for n, r in _anc.session_roles(reg).items()
+             if r.get("role") == "back" and not r.get("retired") and _router._BUILDER.search(str(((reg.get(r.get("project", "")) or {}).get("agents") or {}).get(n) or ""))]
+    ren = _balance_renames()
+    return list(dict.fromkeys([*names, *(_balance_current(n, ren) for n in names)]))      # a renamed builder is one builder under both names: its items may be stored under either
 
 
 def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None, status: "Callable[[str], str] | None" = None,
@@ -801,17 +1041,45 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
     except Exception as e:  # noqa: BLE001  — with no view of who builds, nothing is judged a builder: nothing moves on a guess
         print(f"balance: builders not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return []
-    is_builder = lambda who: any(_handoff.ho_same(who, n) for n in names)      # noqa: E731
+    ren = _balance_renames()
+    def same(a: Any, b: Any) -> bool:      # one session under its old and its new name (roles.json) is one
+        return _handoff.ho_same(a, b) or _balance_current(str(a), ren).casefold() == _balance_current(str(b), ren).casefold()
+    is_builder = lambda who: any(same(who, n) for n in names)      # noqa: E731
+    if len(names) < 2:
+        _balance_log_once("", "few", now, f"balance: only {len(names)} builder{'' if len(names) == 1 else 's'} read, so nothing can move")
     behind = _hi.balance_queue(items, now, minutes * 60.0, front)
-    rows = _hi.balance_all(items, now, minutes, front, behind, _handoff.ho_same, anchored, is_builder)
+    def snap_of() -> Any:      # the fleet's last agent-state push (the shared file), read once for the pass and only when a rule needs it: none is {}, which reads every agent unknown; a file that cannot be read raises
+        if "snap" not in cells:
+            cells["snap"] = _hooks().audit_mod("agent_state").snapshot() or {}
+        return cells["snap"]
+    state_of = status or (lambda who: _state_word(who, now, snap_of()))      # "busy" / "idle" / "" (unknown, never idle): what the congested rule reads of a mover, and a builder's freedom
+    rows = _hi.balance_all(items, now, minutes, front, behind, same, anchored, is_builder, state_of)
+    due_ids = {g for g, _r in rows}
+    for gid in sorted(items, key=_hi._ac._num):      # why a candidate that is not due stays, once an hour per reason
+        if gid in due_ids:
+            continue
+        try:
+            row, why = _hi.balance_look(items, gid, now, minutes, front, behind, same, anchored, is_builder, state_of)
+            if row is None and why:
+                mover = _hi._ac._item_view(items, gid)[3]
+                _balance_log_once(gid, "why:" + why, now, f"balance: {gid} stays with {mover}: {why}")
+        except Exception:  # noqa: BLE001  — a line of the journal never stops the pass
+            continue
+    def pass_line(moved_n: int) -> None:      # one line per pass: at most one per balance_minutes, at once when something moved or the builders read changed
+        try:
+            scope = [g for g, it in items.items() if it.get("status") == "open" and (m := _hi._ac._item_view(items, g)[3]) and is_builder(m)]
+            line = f"balance: pass: open {len(scope)}, queued {len([g for g in behind if g in scope])}, due {len(rows)}, moved {moved_n}, builders [{', '.join(names)}]"
+            _balance_log_once("", "pass:" + ",".join(names), now, line, every=max(minutes, 0.0) * 60.0, force=moved_n > 0)
+        except Exception:  # noqa: BLE001
+            pass
     if not rows:
+        pass_line(0)
         return []
     if status is None or dead is None:
         idx = _sr._sessions_index()
-        snap = _hooks().audit_mod("agent_state").snapshot() or {}      # the fleet's last agent-state push, read once for the pass: none is {}, which reads every agent unknown
-        status = status or (lambda who: _state_word(who, now, snap))
+        status = status or state_of
         dead = dead or (lambda who: _handoff.handoff_pane(who, idx))
-    load = _hi.load_counts(_hi.busy_movers(items, now), _handoff.ho_same)
+    load = _hi.load_counts(_hi.busy_movers(items, now), same)
     moved: list[str] = []
     gone: list[tuple[str, str, str]] = []      # (the mover it left, the item, who has it now): the former mover's notice
     told: dict[str, list[tuple[str, str]]] = {}      # -main agent -> (item, line) of its message
@@ -832,8 +1100,8 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             if row["capped"]:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
-                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, _handoff.ho_same, anchored, is_builder)
-                    if cur is None or not cur["capped"] or not _handoff.ho_same(cur["mover"], row["mover"]):
+                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, same, anchored, is_builder, state_of)
+                    if cur is None or not cur["capped"] or not same(cur["mover"], row["mover"]):
                         continue
                     meta = item.setdefault("metadata", {})
                     _hi.mark_balance_capped(meta, now)
@@ -843,17 +1111,24 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                     told.setdefault(main, []).append((gid, f"{lead}: it was moved {_hi.BALANCE_LIFETIME} times to balance the builders and is still not started, so the balancer leaves it with {_sr._session_label(row['mover'])} to the ladders"))
                 print(f"balance: {gid} at its lifetime cap", file=sys.stderr, flush=True)
                 continue
-            to = _hi.pick_least(builders[project], load, status, dead, _handoff.ho_same, row["mover"], row["tried"], front, project)
-            if to and not _hi.balance_ok(row["kind"], _hi.load_of(load, to, _handoff.ho_same), _hi.load_of(load, row["mover"], _handoff.ho_same)):
+            if row["kind"] == "congested":      # a free builder only (no open item, a pane, idle by the snapshot): none free, the item stays and the pass looks again next minute
+                to, skipped = _hi.pick_free_why(builders[project], load, status, dead, same, row["mover"], row["tried"], front, project)
+                if not to:
+                    _balance_log_once(gid, "congested", now, f"balance: {gid} stays with {row['mover']}: it holds {len(row['held'])} started items, but no builder is free" + (f" ({', '.join(skipped)})" if skipped else ""))
+                    continue
+            else:
+                to = _hi.pick_least(builders[project], load, status, dead, same, row["mover"], row["tried"], front, project)
+            if to and row["kind"] != "congested" and not _hi.balance_ok(row["kind"], _hi.load_of(load, to, same), _hi.load_of(load, row["mover"], same)):
                 _balance_log_once(gid, "load", now, f"balance: {gid} stays with {row['mover']}: no builder has few enough open items")      # silent otherwise: a spread that is as good as it can be is no news
             elif to:
                 def still(item: dict[str, Any], st: "_ho.Step") -> bool:      # under the item lock, on the fresh read: still due and still with the mover it was found with; the record goes on the metadata the move saves
-                    cur = _hi.balance_due({**items, st.gid: item}, st.gid, now, minutes, front, behind, _handoff.ho_same, anchored, is_builder)
-                    if cur is None or cur["capped"] or not _handoff.ho_same(cur["mover"], st.frm):
+                    cur = _hi.balance_due({**items, st.gid: item}, st.gid, now, minutes, front, behind, same, anchored, is_builder, state_of)
+                    if cur is None or cur["capped"] or not same(cur["mover"], st.frm):
                         return False
                     _hi.mark_balanced(item.setdefault("metadata", {}), now, st.frm, st.to)
                     return True
-                st = _ho.Step("move", gid, _hi.balance_why(row["kind"], minutes) + f" (it was with {_sr._session_label(row['mover'])})", row["mover"], to, via="orphan")
+                why = _hi.congested_why(row["held"], skipped, _gh.shown) if row["kind"] == "congested" else _hi.balance_why(row["kind"], minutes)
+                st = _ho.Step("move", gid, why + f" (it was with {_sr._session_label(row['mover'])})", row["mover"], to, via="orphan")
                 try:
                     ok = bool(_handoff.handoff_exec([st], now, verify=False, recheck=still))
                 except Exception as e:  # noqa: BLE001  — a send after the save failed: the move itself was made when the item carries this pass's record
@@ -862,16 +1137,16 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                 if not ok:
                     continue
                 moved.append(gid)
-                _hi.shift(load, row["mover"], to, _handoff.ho_same)
+                _hi.shift(load, row["mover"], to, same)
                 gone.append((row["mover"], gid, to))
                 print(f"balance: {gid} {row['kind']}, moved from {row['mover']} to {to}", file=sys.stderr, flush=True)
-            elif not _hi.balance_others(builders[project], row["mover"], row["tried"], _handoff.ho_same, front, project):
+            elif not _hi.balance_others(builders[project], row["mover"], row["tried"], same, front, project):
                 _balance_log_once(gid, "alone", now, f"balance: {gid} stays with {row['mover']}: no other builder to move it to")      # a mover that is the only builder has nobody to lose: no note, no message
             else:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
-                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, _handoff.ho_same, anchored, is_builder)
-                    if cur is None or cur["capped"] or cur["told_none"] or not _handoff.ho_same(cur["mover"], row["mover"]):
+                    cur = _hi.balance_due({**items, gid: {**item, "gid": gid}}, gid, now, minutes, front, behind, same, anchored, is_builder, state_of)
+                    if cur is None or cur["capped"] or cur["told_none"] or not same(cur["mover"], row["mover"]):
                         continue
                     meta = item.setdefault("metadata", {})
                     _hi.mark_balance_none(meta, now)
@@ -903,4 +1178,5 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
                         + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall_summary")
         except Exception as e:  # noqa: BLE001
             print(f"balance: {main} not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    pass_line(len(moved))
     return moved

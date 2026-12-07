@@ -91,7 +91,10 @@ def clean_env():
     return {k: v for k, v in os.environ.items() if not k.startswith(("STACKSHOT_", "BOARD_MCP_", "XDG_", "COVERAGE_")) and not k.lower().endswith("_proxy") or k in ("STACKSHOT_XLOCK_STRICT", "COVERAGE_PROCESS_START", "COVERAGE_FILE")}
 
 (T / "home").mkdir(); (T / "tmp").mkdir()
-def own_env(**more): return {**clean_env(), "PYTHONPATH": STACK, "HOME": str(T / "home"), "TMPDIR": str(T / "tmp"), **more}
+def own_env(**more):
+    env = {**clean_env(), "PYTHONPATH": STACK, "HOME": str(T / "home"), "TMPDIR": str(T / "tmp"), "UV_PROJECT_ENVIRONMENT": str(T / "uv-env"), **more}      # install.sh's `uv run` installs the project into its environment: a private one, never the shared test environment other runs on this box use at the same time
+    env.pop("VIRTUAL_ENV", None)
+    return env
 
 
 class Server(http.server.ThreadingHTTPServer):
@@ -593,6 +596,7 @@ def g(*a, cwd=None): return subprocess.run(["git", *a], cwd=cwd, env=GENV, captu
 DP = T / "deploy"; DP.mkdir()
 g("init", "-q", "--bare", "-b", "main", str(DP / "origin.git")); g("clone", "-q", str(DP / "origin.git"), str(DP / "box")); BOX = DP / "box"
 (BOX / "units").mkdir(); (BOX / "stackshot/core").mkdir(parents=True)
+(BOX / "stackshot/__init__.py").write_text("")      # a regular package: an editable stackshot in the test environment does not outrank the stub
 shutil.copy(os.path.join(STACK, "deploy.sh"), BOX / "deploy.sh")
 (BOX / "stackshot/core/config.py").write_text('import sys\ndef runner_process(): return "inline"\nif sys.argv[1:] == ["get", "server.port"]: print("1")\n')
 (BOX / "units/scope.sh").write_text('server_ctl() { echo "server_ctl $*" >> "$RT_LOG"; }\nxdg_repair() { :; }\nstandby() { false; }\n')

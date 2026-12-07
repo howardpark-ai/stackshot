@@ -1,4 +1,4 @@
-"""Scenario test for the board pages' one item system (ui/kit.py and its use in ui/render.py): fixture store, the Board's own page methods, no network.
+"""Scenario test for the board pages' one item system (ui/kit.py and its use in ui/render.py and the ui/render_*.py modules): fixture store, the Board's own page methods, no network.
 
 Covers:
   * the colors: every tag pair and every text color reaches 4.5:1 (WCAG 1.4.3) on the surfaces it sits on, in light and dark;
@@ -214,7 +214,7 @@ BADGE = r'(?: <i class="hnew">(\d+)<em> new</em></i>)?'    # the Closed card's c
 cards = [re.sub(r"<[^>]*>", "", x[0]) for x in re.findall(r'<a class="hcard[^"]*" href="[^"]*"[^>]*><b>\d+</b><span>' + LABEL + BADGE + r'</span></a>', home)]
 check("home: the count cards run from Your move to Closed, and there is no Completed or Landed card", cards[:1] == ["Your move"] and cards[-1:] == ["Closed"] and "Waiting" in cards and "Completed" not in cards and "Landed" not in cards, cards)
 check("home: the other sections stay (Your move, On agent, Waiting, and the panel's four)", all(f'<section id="{x}">' in home for x in ("your-move", "agents-at-work", "waiting-list", "machines", "runners", "audit-panel")), ids)
-LDP = bd.landed_html(); PRJ = bd.projects_html(); ITEMP = bd.item_html("a1", answer=None, watch=None)
+LDP = bd.landed_html(); PRJ = bd.projects_html(); ITEMP = bd.item_html("a1", answer=None)
 def panel_of(h):
     m = re.search(r'<aside id="panel".*?</aside>', h, re.S); return m.group(0) if m else ""
 for nm, pg in (("home", home), ("Landed", LDP), ("Projects", PRJ), ("item", ITEMP)):
@@ -372,7 +372,7 @@ check("Search: a result opens in the page's own tab", all("target=" not in re.se
 check("Search: the title is #id then the title (no ' · ' between)", "a1 · " not in sr and re.search(r'<span class="ir-id">a1</span> <span class="hgoal">', sr) is not None)
 
 # ---- 9. the item page: the subject as the title, the goal under it, one header line, Next with the open steps first
-def page(gid, **kw): return bd.item_html(gid, answer=None, watch=None)
+def page(gid, **kw): return bd.item_html(gid, answer=None)
 p14, p1, p6, p10 = page("a14"), page("a1"), page("a6"), page("a10")
 check("item page: the title is `#id subject` (no '[work]', no ' · ' between), never the goal", re.search(r'<h1><span class="hid">a14</span> An item with steps behind it</h1>', p14) is not None and "<title>a14 · An item with steps behind it</title>" in p14, re.findall(r"<h1>.*?</h1>", p14))
 check("item page: the goal is the line under the title", '<p class="igoal">Ship the review</p>' in p14)
@@ -407,7 +407,7 @@ version(33, 7200)
 version(33, 5400, state=["a", "list"])                                      # a stored state that is no string (hand-edited): no crash
 version(33, 3600)
 bd2 = Bd()
-h31, h32, h33 = (bd2.item_html(g, answer=None, watch=None) for g in ("a31", "a32", "a33"))
+h31, h32, h33 = (bd2.item_html(g, answer=None) for g in ("a31", "a32", "a33"))
 check("History: your-call → your-step reads 'moved to Your move' (the stored state's word, not the lane's)", "moved to <b>Your move</b>" in h31 and "moved to <b>On agent</b>" not in h31, re.findall(r"moved to <b>[^<]*</b>", h31))
 check("History: an item with no stored state is read by its lane", "moved to <b>On agent</b>" in h32, re.findall(r"moved to <b>[^<]*</b>", h32))
 check("History: the creation line says the list's word (item 32 was born asking for a decision), not 'your call' / 'on agent'", re.search(r"created as “[^”]*” · Your move · ", h31) is not None and re.search(r"created as “[^”]*” · Your move · ", h32) is not None and re.search(r"created as “[^”]*” · On agent · ", h33) is not None, re.findall(r"created as [^<]*", h31 + h32 + h33)[:3])
@@ -418,7 +418,7 @@ check("list_word is looked up safely: a list, None and an unknown word give no w
 import datetime as _dt
 ZONE = _dt.timezone(_dt.timedelta(hours=4))   # the pinned instance timezone, Asia/Dubai: UTC+4, no DST
 EB = time.time()      # no wait carries a computed date in the read model, and the page prints none, whatever the clock
-def late_page(sec): return r2.Board(str(T / "store"), now=_dt.datetime.fromtimestamp(EB + sec, ZONE)).item_html("a6", answer=None, watch=None)
+def late_page(sec): return r2.Board(str(T / "store"), now=_dt.datetime.fromtimestamp(EB + sec, ZONE)).item_html("a6", answer=None)
 check("expected-by: late or not, the item page has no Expected by row and no 'past due by'", all("Expected by" not in late_page(x) and "past due by" not in late_page(x) for x in (-3600, 30, 300, 3 * 3600 + 60, 2 * 86400 + 60)))
 # agent work in progress has no expected time: a4 and a5 are stored as doing and still carry a far expected_by from before it was retired
 def li_of(sec, gid): return next((li for li in lis(sec) if f'<span class="ir-id">{gid}</span>' in li), "")
@@ -427,10 +427,10 @@ check("doing, no expected time: a4 and a5 are in On agent, not Waiting, with the
       and all(re.search(r'<span class="tip [^"]*ir-age[^"]*" data-ts="\d+"', li_of(ag5, g)) for g in ("a4", "a5")), (re.findall(r'ir-id">(a\d+)', ag5), re.findall(r'ir-id">(a\d+)', wt5)))
 check("doing, no expected time: the rows show no 'Expected by', no 'past due' and no overdue marker", not any(x in li_of(ag5, g) for g in ("a4", "a5") for x in ("Expected by", "past due", "overdue", "iwarn")), li_of(ag5, "a4")[:400])
 check("doing, no expected time: the read model carries no computed wait at all (no `_wait`)", all("_wait" not in Bd().item(g) for g in ("a4", "a5", "a6")), sorted(Bd().item("a4")))
-def far_late(gid, sec): return r2.Board(str(T / "store"), now=_dt.datetime.fromtimestamp(time.time() + sec, ZONE)).item_html(gid, answer=None, watch=None)
-pg4, pg4_late = Bd().item_html("a4", answer=None, watch=None), far_late("a4", 30 * 86400)
+def far_late(gid, sec): return r2.Board(str(T / "store"), now=_dt.datetime.fromtimestamp(time.time() + sec, ZONE)).item_html(gid, answer=None)
+pg4, pg4_late = Bd().item_html("a4", answer=None), far_late("a4", 30 * 86400)
 check("doing, no expected time: the item page has no 'Expected by' and no 'past due', not even a month on", "Expected by" not in pg4 and "past due" not in pg4 and "Expected by" not in pg4_late and "past due" not in pg4_late, re.findall(r"Expected by.{0,80}", pg4_late)[:2])
-check("a wait on a date shows no 'Expected by' on the item page", "Expected by" not in Bd().item_html("a6", answer=None, watch=None))
+check("a wait on a date shows no 'Expected by' on the item page", "Expected by" not in Bd().item_html("a6", answer=None))
 check("doing, no expected time: no On agent row carries the 7-hour marker either", "ir-age red" not in ag5 and "ir-age amber" not in ag5, re.findall(r'ir-age [a-z ]*', ag5))
 
 # ---- 10. Queued for release: an agent's item whose pull request has a release in the release script's queue (its unit is running) leaves On agent for its own open list, count card and tag
@@ -451,12 +451,12 @@ def count_card(h, href):
 def row_ids(sec): return re.findall(r'<span class="ir-id">(a\d+)</span>', sec)
 h = home_of(); q = section(h, "queued-release"); ag = section(h, "agents-at-work")
 check("queued: the home sections are Your move, On agent, Queued for release, Waiting, in that order", [x for x in re.findall(r'<section id="([^"]+)"', h) if x in ("your-move", "agents-at-work", "queued-release", "waiting-list")] == ["your-move", "agents-at-work", "queued-release", "waiting-list"])
-check("queued: an item whose PR is in the queue shows under Queued for release, count 1", row_ids(q) == ["a14"] and 'Queued for release <span class="count">1</span>' in q, row_ids(q))
+check("queued: an item whose PR is in the queue shows under Queued for release (an agent's, and a waiting one: its release is running), count 2", sorted(row_ids(q)) == ["a14", "a6"] and 'Queued for release <span class="count">2</span>' in q, row_ids(q))
 check("queued: the section is drawn open, On agent closed", '<details class="fold" data-fold="queued-release" open>' in q and '<details class="fold" data-fold="agents-at-work">' in ag)
 check("queued: that item has left On agent; one whose release is not queued (its PR is not in the queue, or is another repository's) stays there", "a14" not in row_ids(ag) and {"a31", "a32"} <= set(row_ids(ag)), row_ids(ag))
-check("queued: an item on Your move or Waiting is not moved by a queued PR", "a1" in row_ids(section(h, "your-move")) and "a6" in row_ids(section(h, "waiting-list")) and "a1" not in row_ids(q) and "a6" not in row_ids(q))
+check("queued: an item on Your move is not moved by a queued PR; a waiting one is (never left under Waiting)", "a1" in row_ids(section(h, "your-move")) and "a6" not in row_ids(section(h, "waiting-list")) and "a1" not in row_ids(q) and "a6" in row_ids(q))
 cq, ca = count_card(h, "#queued-release"), count_card(h, "#agents-at-work")
-check("queued: a count card beside the others, after On agent, with the section's count", cq == ("1", "Queued for release") and ca == (str(len(row_ids(ag))), "On agent"), (cq, ca))
+check("queued: a count card beside the others, after On agent, with the section's count", cq == ("2", "Queued for release") and ca == (str(len(row_ids(ag))), "On agent"), (cq, ca))
 check("queued: the cards are in the sections' order", re.findall(r'<a class="hcard[^"]*" href="#([a-z-]+)"', h[h.find('id="counts"'):h.find("</nav>", h.find('id="counts"'))]) == ["your-move", "agents-at-work", "queued-release", "waiting-list"])
 cn = h[h.find('<nav class="hcards"'):h.find("</nav>", h.find('<nav class="hcards"'))]
 check("cards: Queued for release has a short form (Queued, the rest in span.more), the other four cards are plain labels", '<span>Queued<span class="more"> for release</span></span>' in cn and cn.count('class="more"') == 1
@@ -589,15 +589,15 @@ _pa = bq.routing_html("projects/alpha"); _gh = group_heads(_pa); _hs = [x[0] for
 check("project page: the item groups are the home page's, same labels in the same order, Queued for release among them", _hs == [x for x in HEADS if x in _hs] and "Queued for release" in _hs and "On agent" in _hs and "Agents at work" not in _hs, _gh)
 check("project page: the Queued for release group holds the queued item, the On agent group does not", dict(_gh).get("Queued for release") == "1" and 'data-fold="project.items.release"' in _pa and 'data-fold="project.items.agents"' in _pa, _gh)
 check("project page: no 'at work' anywhere on it", "at work" not in _pa.lower(), re.findall(r".{30}at work.{30}", _pa.lower())[:3])
-check("no new-UI page says 'at work' (home, Projects, Closed, item, project, Search)", all("at work" not in pg.lower() for pg in (home, PRJ, LDP, ITEMP, _pa, bq.item_html("a31", answer=None, watch=None), sr)), None)
-check("queued: the item page carries the label, the others keep theirs", 'class="tag t-release">Queued for release</span>' in bq.item_html("a14", answer=None, watch=None) and 'class="tag t-agent">On agent</span>' in bq.item_html("a31", answer=None, watch=None)
-      and 'class="tag t-you">Your move</span>' in bq.item_html("a1", answer=None, watch=None))
+check("no new-UI page says 'at work' (home, Projects, Closed, item, project, Search)", all("at work" not in pg.lower() for pg in (home, PRJ, LDP, ITEMP, _pa, bq.item_html("a31", answer=None), sr)), None)
+check("queued: the item page carries the label, the others keep theirs", 'class="tag t-release">Queued for release</span>' in bq.item_html("a14", answer=None) and 'class="tag t-agent">On agent</span>' in bq.item_html("a31", answer=None)
+      and 'class="tag t-you">Your move</span>' in bq.item_html("a1", answer=None))
 _sm.sync(bq); srq = s2.results_html(bq, "An item with steps behind it")
 check("queued: the search row carries the label", re.search(r'<span class="tag t-release">Queued for release</span>.{0,200}a14', srq, flags=re.S) is not None, srq[:400])
 # the release ends (its unit is gone): the item goes back to its normal lane
 units.clear(); h = home_of(); q = section(h, "queued-release"); ag = section(h, "agents-at-work")
 check("queued: once the PR's release has ended the item is back On agent, the section empty, the card 0", "a14" in row_ids(ag) and not row_ids(q) and "no release is queued" in q and count_card(h, "#queued-release")[0] == "0")
-check("queued: the label is gone from its item page", 'class="tag t-agent">On agent</span>' in r2.Board(str(T / "store"), now=None).item_html("a14", answer=None, watch=None))
+check("queued: the label is gone from its item page", 'class="tag t-agent">On agent</span>' in r2.Board(str(T / "store"), now=None).item_html("a14", answer=None))
 # a PR listed in the queue file but not started has no unit: nothing is queued; an unreadable systemctl is the same
 (T / "state/releases").mkdir(parents=True, exist_ok=True); (T / "state/releases/queue").write_text("18\n")
 check("queued: a PR only listed in the queue file (no running release) is not queued", not row_ids(section(home_of(), "queued-release")))
@@ -621,20 +621,22 @@ OTHER = "alpha-builder: release https://github.com/other/repo/pull/36 and other/
 item(46, owner=X, subject="[work] names another repository's pull requests", next=OTHER, step_proof={KEY(OTHER): "pr_released other/repo#36"})
 item(47, owner=X, subject="[work] no link to any pull request", next="alpha-builder: think about the design")
 item(48, owner=X, subject="[work] linked by a pull request's merge proof", next="alpha-builder: land it", step_proof={KEY("alpha-builder: land it"): "pr_merged acme/widget#35"})
+item(50, owner=X, subject="[work] linked by a step that says PR N, no #", next="alpha-builder: when PR 31 is live, check the page and complete", steps=[{"text": "alpha-builder: when PR 32 is live, start the next stage", "status": "dropped", "by": "alpha-builder", "at": now0 - 800}])
+item(51, owner=X, subject="[work] linked by the status line of its open step", next="alpha-builder: watch it ship", steps=[{"text": "alpha-builder: watch it ship", "status": "open", "tag": {"text": "PR #33 in the merge queue", "state": "in progress", "ts": now0 - 60}}])
 item(49, subject="[work] on Your move, its step names a queued PR", needs=["decision"], ask=ASK, options=OPTS, next="Oliver: decide about PR #23")
 (T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": pr(37), "items": ["a44"], "added": now0 - 100}]}))
-units.update({23, 27, 28, 37, 29, 36, 35})
+units.update({23, 27, 28, 37, 29, 36, 35, 31, 32, 33})
 rel._run = lambda argv: "".join(f"stackshot-release-{n}.service loaded active running [systemd-run] release.sh --run {n}\n" for n in sorted(units))
 h = home_of(); q = section(h, "queued-release"); ag = section(h, "agents-at-work")
-check("queued by step: a step's URL, its words, its proof (released or merged) and an anchor each put the item in the section", set(row_ids(q)) == {"a41", "a42", "a43", "a44", "a48"}, row_ids(q))
+check("queued by step: a step's URL, its words, its proof (released or merged) and an anchor each put the item in the section", set(row_ids(q)) == {"a41", "a42", "a43", "a44", "a48", "a50", "a51"}, row_ids(q))
 check("queued by step: a done or dropped step and the description naming the PR do not, nor another repository's PR (URL, words or proof)", {"a45", "a46"} <= set(row_ids(ag)) and not {"a45", "a46"} & set(row_ids(q)), (row_ids(ag), row_ids(q)))
 check("queued by step: an item with no link stays On agent", "a47" in row_ids(ag) and "a47" not in row_ids(q))
 check("queued by step: an item on Your move stays there whatever its step names", "a49" in row_ids(section(h, "your-move")) and "a49" not in row_ids(q))
-check("queued by step: the section's count and the count card follow", 'Queued for release <span class="count">5</span>' in q and count_card(h, "#queued-release")[0] == "5")
-check("queued by step: the item page of a step-linked item carries the label", all('class="tag t-release">Queued for release</span>' in r2.Board(str(T / "store"), now=None).item_html(g, answer=None, watch=None) for g in ("a41", "a43")))
+check("queued by step: the section's count and the count card follow", 'Queued for release <span class="count">7</span>' in q and count_card(h, "#queued-release")[0] == "7")
+check("queued by step: the item page of a step-linked item carries the label", all('class="tag t-release">Queued for release</span>' in r2.Board(str(T / "store"), now=None).item_html(g, answer=None) for g in ("a41", "a43")))
 units.difference_update({23, 27})
 q = section(home_of(), "queued-release")
-check("queued by step: once a PR's release has ended its item is back On agent", set(row_ids(q)) == {"a43", "a44", "a48"}, row_ids(q))
+check("queued by step: once a PR's release has ended its item is back On agent", set(row_ids(q)) == {"a43", "a44", "a48", "a50", "a51"}, row_ids(q))
 rel._OWN[:] = [""]
 check("queued by step: a checkout with no known repository links nothing by words or proof", not {"a41", "a42", "a43", "a48"} & set(row_ids(section(home_of(), "queued-release"))))
 rel._OWN[:] = ["acme/widget"]
@@ -643,6 +645,48 @@ check("step_prs: URL, 'PR #N' and 'pull request #N' match; a bare #N, a longer n
       steps_of("a: release https://github.com/acme/widget/pull/7/files") == {7} and steps_of("a: review pull request #8 now") == {8} and steps_of("a: pr #9") == {9}
       and steps_of("a: see #38 and item a11") == set() and steps_of("a: release PR #123 and PR #1234") == {123, 1234} and steps_of("a: other/repo PR #39 and the one at https://github.com/other/repo/pull/51") == set()
       and steps_of("a: acme/widget#14") == set(), None)
+loose_of = lambda nxt, **m: rel.step_prs({"owner": X, "next": nxt, **m}, loose=True)
+check("step_prs(loose): 'PR N' without the # counts (the words two stuck items had), a longer word or another repository's PR does not; the strict reading (the busy hold's) still ignores it",
+      loose_of("a: when PR 895 is live, check it; PR 867 (replaces closed PR 834)") == {895, 867, 834} and steps_of("a: when PR 895 is live") == set()
+      and loose_of("a: other/repo PR 40, then the PR12 page and PRs 5") == set() and loose_of("a: release PR #123 and PR #1234") == {123, 1234}, None)
+
+# ---- 11b. a card's age says what it counts; on Queued for release it counts from when the release started (the unit's ActiveEnterTimestamp, or the first time a release box told this one), not from the item's state clock
+from stackshot.core import release_running as _rr
+sysd = {"show": [], "starts": {}, "fail": False}
+def _sysd(argv):
+    """The systemctl calls, stubbed: list-units lists `units`; show answers the ActiveEnterTimestamp of the units it is asked for, as `--timestamp=unix` writes it."""
+    if "show" in argv:
+        sysd["show"].append(list(argv))
+        if sysd["fail"]: raise subprocess.SubprocessError("no user bus")
+        return "\n".join(f"Id=stackshot-release-{n}.service\nActiveEnterTimestamp=" + (f"@{int(s)}" if s else "") + "\n" for n in sorted(units) if f"stackshot-release-{n}.service" in argv for s in [sysd["starts"].get(n)])
+    return "".join(f"stackshot-release-{n}.service loaded active running x\n" for n in sorted(units))
+def age_of_row(h, gid):
+    m = re.search(rf'<span class="ir-id">{gid}</span>.*?<span class="tip [^"]*ir-age[^"]*"([^>]*)>([^<]*)</span>', h, flags=re.S)
+    return (m.group(2), m.group(1)) if m else None
+for i, nxt in ((60, "alpha-builder: release PR #61"), (62, "alpha-builder: release PR #63"), (64, "alpha-builder: release PR #65, then PR #66"), (67, "alpha-builder: release PR #68")):
+    item(i, owner=X, subject=f"[work] age of the queued card {i}", age=5 * 3600, next=nxt)       # the state clock is 5 hours old
+units.update({61, 63, 65, 66}); sysd["starts"].update({61: now0 - 11 * 60 - 20, 65: now0 - 40 * 60, 66: now0 - 3 * 60})      # 63 has a unit with no start (still activating); 68 is another box's
+(T / "state/releases/running").mkdir(parents=True, exist_ok=True)
+(T / "state/releases/running/pr-68").write_text(json.dumps({"stamp": 1, "ended": False, "age": None, "tail": "", "first": now0 - 25 * 60 - 20}))
+rel._run = _sysd
+bq = r2.Board(str(T / "store"), now=None); hq = bq.html(); qq = section(hq, "queued-release")
+check("age of a queued card: a release started 11 minutes ago reads 'in the release queue for 11m' though the item's state is 5 hours old", age_of_row(qq, "a60") and age_of_row(qq, "a60")[0] == "in the release queue for 11m", age_of_row(qq, "a60"))
+check("age of a queued card: the stamp's time is the release's start (the page script keeps it current from it), the label key rides on it, the hover keeps the exact time",
+      re.search(r'data-ts="(\d+)"', age_of_row(qq, "a60")[1]) and abs(int(re.search(r'data-ts="(\d+)"', age_of_row(qq, "a60")[1]).group(1)) - (now0 - 11 * 60 - 20)) <= 2
+      and 'data-l="age.label.release"' in age_of_row(qq, "a60")[1] and re.search(r'data-tip="\d{4}-\d\d-\d\d \d\d:\d\d ', age_of_row(qq, "a60")[1]), age_of_row(qq, "a60"))
+check("age of a queued card: a unit with no start time falls back to the item's own age", age_of_row(qq, "a62") and age_of_row(qq, "a62")[0] == "in the release queue for 5h", age_of_row(qq, "a62"))
+check("age of a queued card: an item linked to two running releases counts from the earlier start", age_of_row(qq, "a64") and age_of_row(qq, "a64")[0] == "in the release queue for 40m", age_of_row(qq, "a64"))
+check("age of a queued card: a release another box told this one counts from when it was first told", age_of_row(qq, "a67") and age_of_row(qq, "a67")[0] == "in the release queue for 25m", age_of_row(qq, "a67"))
+check("age of a queued card: one systemctl show call over the active units for the whole render (no call per card), asked for the unix start time", len(sysd["show"]) == 1 and "--user" in sysd["show"][0] and "--timestamp=unix" in sysd["show"][0] and "stackshot-release-61.service" in sysd["show"][0] and "stackshot-release-68.service" not in sysd["show"][0], sysd["show"])
+sysd["fail"] = True; sysd["show"].clear(); qf = section(r2.Board(str(T / "store"), now=None).html(), "queued-release")
+check("age of a queued card: when the start cannot be read every card falls back to the item's own age and the section still lists them", age_of_row(qf, "a60")[0] == "in the release queue for 5h" and age_of_row(qf, "a64")[0] == "in the release queue for 5h" and age_of_row(qf, "a67")[0] == "in the release queue for 25m", (age_of_row(qf, "a60"), age_of_row(qf, "a64"), age_of_row(qf, "a67")))
+sysd["fail"] = False
+check("age labels: Your move says how long it has been the viewer's move", age_of_row(section(hq, "your-move"), "a1") and re.fullmatch(r"your move for \d+m", age_of_row(section(hq, "your-move"), "a1")[0]) and 'data-l="age.label.mine"' in age_of_row(section(hq, "your-move"), "a1")[1], age_of_row(section(hq, "your-move"), "a1"))
+check("age labels: an On agent row with no activity record says how long it has been on the agent", age_of_row(section(hq, "agents-at-work"), "a4") and re.fullmatch(r"on agent for \d+m", age_of_row(section(hq, "agents-at-work"), "a4")[0]), age_of_row(section(hq, "agents-at-work"), "a4"))
+check("age labels: the hover keeps the exact time on every list", all("data-tip=" in age_of_row(sec, g)[1] for sec, g in ((section(hq, "your-move"), "a1"), (qq, "a60"))), None)
+check("age labels: Waiting keeps its end-date slot", "until" in section(hq, "waiting-list") or "no end date" in section(hq, "waiting-list"))
+units.difference_update({61, 63, 65, 66}); (T / "state/releases/running/pr-68").unlink()
+rel._run = lambda argv: "".join(f"stackshot-release-{n}.service loaded active running [systemd-run] release.sh --run {n}\n" for n in sorted(units))
 
 # ---- a machine's failed setup or update is a line inside its own card, under its version rows
 def machines_of(): return r2.Board(str(T / "store"), now=None).panel_blocks()["machines"]
@@ -693,7 +737,7 @@ def cards_of(hd):
 def pages_now():
     """Every page of the board, drawn from the fixture as it is now: name -> HTML."""
     snap = {"ts": _time.time(), "errors": {}, "failed": [], "runners": [{"box": "box-a", "repo": "acme/widget", "state": "idle", "name": "box-a-1", "kind": "", "reason": "", "job": None}]}
-    return {"home": Bd().html(), "item": Bd().item_html("a1", answer=None, watch=None), "project": Bd().routing_html("projects/alpha"), "Projects": Bd().projects_html(),
+    return {"home": Bd().html(), "item": Bd().item_html("a1", answer=None), "project": Bd().routing_html("projects/alpha"), "Projects": Bd().projects_html(),
             "Closed": Bd().landed_html(), "Closed (page 2)": Bd().landed_html(page=2), "Search": s2.results_html(Bd(), "item"), "Search (no query)": s2.results_html(Bd(), ""), "runners": n2.page_html(Bd(), snap)}
 ALLPG = pages_now(); HOME_CARDS = cards_of(header_of(ALLPG["home"]))
 check("header: home's five cards are Your move, On agent, Queued for release, Waiting, Closed", [c[2] for c in HOME_CARDS] == ["Your move", "On agent", "Queued for release", "Waiting", "Closed"], HOME_CARDS)
@@ -785,18 +829,18 @@ ALLPG2 = pages_now(); H2 = cards_of(header_of(ALLPG2["home"]))
 check("header: a new Your move item raises the count on home and on every other page alike", int(H2[0][1]) == int(HOME_CARDS[0][1]) + 1
       and all([c[1:] for c in cards_of(header_of(pg))] == [c[1:] for c in H2] for pg in ALLPG2.values()), [(nm, cards_of(header_of(pg))[0]) for nm, pg in ALLPG2.items()])
 # cost: a page that is not home asks the release queue once and classifies the open items once for its cards
-calls = {"run": 0, "classify": 0}
+calls = {"run": 0, "show": 0, "classify": 0}
 _run0, _classify0 = rel._run, r2._home.classify
-rel._run = lambda argv: (calls.__setitem__("run", calls["run"] + 1), _run0(argv))[1]
+rel._run = lambda argv: (calls.__setitem__("show" if "show" in argv else "run", calls.get("show" if "show" in argv else "run", 0) + 1), _run0(argv))[1]
 r2._home.classify = lambda *a, **k: (calls.__setitem__("classify", calls["classify"] + 1), _classify0(*a, **k))[1]
 try:
-    bq = Bd(); bq.item_html("a1", answer=None, watch=None); calls_item = dict(calls)
-    calls.update(run=0, classify=0); bq = Bd(); bq.landed_html(); calls_closed = dict(calls)
-    calls.update(run=0, classify=0); bq = Bd(); bq.projects_html(); calls_prj = dict(calls)
+    bq = Bd(); bq.item_html("a1", answer=None); calls_item = dict(calls)
+    calls.update(run=0, show=0, classify=0); bq = Bd(); bq.landed_html(); calls_closed = dict(calls)
+    calls.update(run=0, show=0, classify=0); bq = Bd(); bq.projects_html(); calls_prj = dict(calls)
 finally:
     rel._run, r2._home.classify = _run0, _classify0
-check("header cost: the item page, Closed and Projects ask the release queue at most once and classify the open items once for the cards (the lists are drawn once per Board)",
-      calls_item["run"] <= 1 and calls_closed["run"] <= 1 and calls_prj["run"] <= 1 and calls_closed["classify"] == 1 and calls_prj["classify"] == 1 and calls_item["classify"] <= 2, (calls_item, calls_closed, calls_prj))
+check("header cost: the item page, Closed and Projects ask the release queue at most once (one systemctl call for the units, one for their start times) and classify the open items once for the cards (the lists are drawn once per Board)",
+      calls_item["run"] <= 1 and calls_closed["run"] <= 1 and calls_prj["run"] <= 1 and calls_item.get("show", 0) <= 1 and calls_closed.get("show", 0) <= 1 and calls_prj.get("show", 0) <= 1 and calls_closed["classify"] == 1 and calls_prj["classify"] == 1 and calls_item["classify"] <= 2, (calls_item, calls_closed, calls_prj))
 
 # ---- 12. Waiting: an item that waits on an outside event reads "On <event> · backstop <day>", never as a relay ("ask by"); an anchor wait still reads as before
 import datetime as _dt
@@ -911,7 +955,7 @@ check("recycle: the project page's lines carry the badge too", RB in br.routing_
 # the answer script and the back-forward cache reload
 AJ13 = r2._ANSWER_JS; BJ13 = r2._BFCACHE_JS
 BOX13 = {"action": "/items/a1/answer", "token": "TOKEN", "sent": ""}
-ip13, ip13_done = Bd().item_html("a1", answer=BOX13, watch=None), Bd().item_html("a40", answer=BOX13, watch=None)
+ip13, ip13_done = Bd().item_html("a1", answer=BOX13), Bd().item_html("a40", answer=BOX13)
 check("the answer is sent by script: a same-origin fetch of the form's fields and the pressed button, then location.replace with the item page it landed on, the buttons disabled meanwhile, a refusal inline",
       AJ13 in ip13 and all(x in AJ13 for x in ("F.matches('form.ianswer,form.hanswer')", "ev.preventDefault()", "if(s&&s.name)d.append(s.name,s.value)",
                                                  "fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}})", "location.replace(to)", "b.disabled=!on", "E.hidden=false"))
@@ -935,10 +979,10 @@ rev14(71, 3 * H_, subject="[home] decided item", needs=["decision"], ask=ASK14, 
 rev14(71, 1 * H_, subject="[home] decided item", needs=[], ask=ASK14, options=OPT14, state="doing", next="beta-main: carry out the answer")          # the decision left; the stored ask and options stay
 item(72, owner=B, project="projects/beta", subject="[home] still open decision", age=H_, needs=["decision"], ask=ASK14, options=OPT14, next="beta-main: wait for the answer")
 b14 = Bd(); ev71 = [(k, x) for _t, k, x in b14.item_events(b14.item("a71"))[0]]
-hist71 = (lambda h: h[h.find('data-fold="item.history"'):])(b14.item_html("a71", answer=None, watch=None))
+hist71 = (lambda h: h[h.find('data-fold="item.history"'):])(b14.item_html("a71", answer=None))
 check("open_ask and open_options: the ask and the options count only while the item still needs his decision", r2.open_ask(b14.item("a72")) == ASK14 and r2.open_options(b14.item("a72")) == OPT14
       and r2.open_ask(b14.item("a71")) == "" and r2.open_options(b14.item("a71")) == [] and r2.open_ask(b14.item("a40")) == "", (r2.open_ask(b14.item("a71")), r2.open_options(b14.item("a71"))))
-pg71, pg72 = b14.item_html("a71", answer=BOX13, watch=None), b14.item_html("a72", answer=BOX13, watch=None)
+pg71, pg72 = b14.item_html("a71", answer=BOX13), b14.item_html("a72", answer=BOX13)
 top71 = pg71[:pg71.find('data-fold="item.history"')]
 check("a decision that has left the needs draws no Ask block, no option cards and no 'Your answer' box on the item page, though the line is still stored",
       'class="iask"' not in top71 and "Recommend: ship" not in top71 and "Hold it until the review" not in top71 and "Your answer" not in pg71 and '<form class="ianswer" data-cards' not in pg71, top71[-700:])
@@ -957,7 +1001,7 @@ def ans14(**k): return {"ts": now0 - 2 * H_, "kind": "decision", "via": "board",
 def decided14(i, ans, **left):
     rev14(i, 3 * H_, subject="[home] answered item", needs=["decision"], ask=ASK14, options=OPT14, next="beta-main: wait for the answer")
     rev14(i, 1 * H_, subject="[home] answered item", needs=[], state="doing", next="beta-main: carry out the answer", answers=[ans], **left)
-    bd = Bd(); return (lambda h: h[h.find('data-fold="item.history"'):])(bd.item_html(f"a{i}", answer=None, watch=None)), [x for _t, _k, x in bd.item_events(bd.item(f"a{i}"))[0]]
+    bd = Bd(); return (lambda h: h[h.find('data-fold="item.history"'):])(bd.item_html(f"a{i}", answer=None)), [x for _t, _k, x in bd.item_events(bd.item(f"a{i}"))[0]]
 h_d, e_a = decided14(190, ans14(choice="Wait", choice_line="Hold it until the review.", text="after the review", options=OPT14))      # as the server stores it: the pick took the options off the item
 h_e, e_b = decided14(191, ans14(text="isn't a daily audit enough here?", options=OPT14), options=OPT14)                          # a note with no pick: the options stay on the item
 h_f, e_c = decided14(192, ans14(choice="Ship", choice_line="Ship it now."))                                                      # an answer from before the options were kept on it
@@ -975,7 +1019,7 @@ OPTLO = [{"label": "A", "line": "The first way.", "recommended": False}, {"label
 def decidedL(i, ans, before, **left):
     rev14(i, 3 * H_, subject="[home] answered item", needs=["decision"], ask=ASK14, options=before, next="beta-main: wait for the answer")
     rev14(i, 1 * H_, subject="[home] answered item", needs=[], state="doing", next="beta-main: carry out the answer", answers=[ans], **left)
-    bd = Bd(); return (lambda h: h[h.find('data-fold="item.history"'):])(bd.item_html(f"a{i}", answer=None, watch=None)), [x for _t, _k, x in bd.item_events(bd.item(f"a{i}"))[0]]
+    bd = Bd(); return (lambda h: h[h.find('data-fold="item.history"'):])(bd.item_html(f"a{i}", answer=None)), [x for _t, _k, x in bd.item_events(bd.item(f"a{i}"))[0]]
 h_l1, e_l1 = decidedL(194, ans14(choice="Report", choice_line="Write the report.", letter="A", options=OPTL), OPTL)
 h_l2, e_l2 = decidedL(195, ans14(choice="B Plan", choice_line="Plan it first.", options=OPTL), OPTL)
 h_l3, e_l3 = decidedL(196, ans14(choice="Fix", choice_line="Fix it now.", letter="C"), OPTL)
@@ -1013,12 +1057,12 @@ check("History: a wake set on an open item reads 'backstop set to <day>' and cle
       and "backstop cleared" in ev73 and not any("on hold" in x or "wake set" in x for x in ev73), ev73)
 
 # the heading over the box: an item he does not decide gets a comment box, not 'Your answer'
-pg_c = Bd().item_html("a4", answer=BOX13, watch=None)
+pg_c = Bd().item_html("a4", answer=BOX13)
 check("the box is headed 'Add a comment' when no decision is open, and 'Your answer' when one is", "<b>Add a comment</b>" in pg_c and "Your answer" not in pg_c and 'name="act" value="comment"' in pg_c
       and "Your answer" in ip13 and "Add a comment" not in ip13, pg_c[pg_c.find("ianswer") - 80:][:400])
 
 item(84, owner=B, project="projects/beta", subject="[home] his move, no decision", age=H_, mover="the owner", next="the owner: pick a colour", needs=[])
-pg_m = Bd().item_html("a84", answer=BOX13, watch=None)
+pg_m = Bd().item_html("a84", answer=BOX13)
 check("an item that is his to move but asks no decision has the same 'Add a comment' box, headed so", "<b>Add a comment</b>" in pg_m and "Your answer" not in pg_m and 'name="act" value="comment"' in pg_m, pg_m[pg_m.find("ianswer") - 80:][:300])
 
 # a hand-over: 'handed to X, not yet taken' only for a session, never for him
@@ -1135,8 +1179,8 @@ check("the project page says the router rules every notice; the watch words name
 
 # the Closed page's script keeps a cleared line in place, and re-enables Clear all after a successful request
 LJ = r2._LANDED_JS
-check("Closed: the page script restores the Clear all button before it draws the new state, and a Clear all shows 'Clearing…' on the button alone",
-      "function rest(){if(b){b.disabled=false;b.removeAttribute('aria-busy');b.textContent=lab}}" in LJ and "if(!d||!d.ok)throw 0;rest();lis.forEach(function(x){setState(x,!undo," in LJ and "if(all)b.textContent=SST('js.closed.clearing')" in LJ, LJ[1500:1900])
+check("Closed: the page script draws the new state before the request and puts it back on a failure; no label is swapped for a pending word",
+      "function rest(" not in LJ and "js.closed.clearing" not in LJ and LJ.index("setState(x,!undo") < LJ.index("fetch(f.action") and "if(!d||!d.ok)throw 0" in LJ and "SST('js.closed.failed')" in LJ, LJ[1500:1900])
 check("Closed: a cleared line keeps its place (no fade) and Clear and Undo share one fixed width, so the row does not jump", "li.lrow .b{transition:none}" in css
       and "li.lrow form.lclear .b,li.lrow form.lundo .b{width:64px;min-width:64px;padding-left:0;padding-right:0}" in css and re.search(r"span\.lgone\{[^}]*min-width:64px", css) is not None)
 check("the stylesheet carries no board number in a note of its own", "board#" not in css and "task-a-" not in css)

@@ -3,7 +3,7 @@
 A your-step item is written by update(step=…), which stores the state with the step (the state input of update is retired: tests/retired_inputs_scenario.py); fixtures store `state` and `step` directly.
 
   1  the field: a step with a numbered line or a fenced block keeps its lines (caps relaxed: 3000 characters, 20 lines, 500 on a line); any other step stays one line of at most 300
-  2  the parts: numbered lines make one ordered list, commands (a span with a space in it, a fenced block) go under their item, a fenced block outside a list stands alone
+  2  the parts: numbered lines make one ordered list, commands (a span that reads as a command by _is_span_command, a fenced block) go under their item, a fenced block outside a list stands alone
   3  the page: the item page's Your step block and the home row's step draw an <ol> with a copy block for each command, escaped, the draft inside the step that uses it; a one-line step is drawn as ever
   4  guard 1: a shell command in the description of a your-step item with the owner as the mover is refused, pointing at step (Japanese and English text around it)
   5  guard 2: a step with a command names where it runs (PowerShell, Windows, パワーシェル, ウィンドウズ; a `! ` pane line is refused since); a terminal on box-a is no place
@@ -141,7 +141,7 @@ check("2 parts: a plain line, one list of three items (a continuation joins its 
 t, c = SC.split_spans("Run `ssh -t box-a 'a b'` then `Get-Date -Format o` and `lone` word")
 check("2 parts: commands leave the line for 'command 1 below' placeholders, a lone word stays inline", c == ["ssh -t box-a 'a b'", "Get-Date -Format o"] and t == "Run command 1 below then command 2 below and `lone` word", (t, c))
 check("2 parts: one command is 'the command below'; a span after a colon at the line's end is dropped; a line of commands only has no text",
-      SC.split_spans("Run `a b c` now")[0] == "Run the command below now" and SC.split_spans("In PowerShell: `a b c`") == ("In PowerShell:", ["a b c"]) and SC.split_spans("`a b` and `c d`") == ("", ["a b", "c d"]), None)
+      SC.split_spans("Run `git a b` now")[0] == "Run the command below now" and SC.split_spans("In PowerShell: `git a b`") == ("In PowerShell:", ["git a b"]) and SC.split_spans("`git a` and `git c`") == ("", ["git a", "git c"]), None)
 check("2 parts: structured() is true for a numbered line or a fence, not for prose with a number in it", SC.structured("1. a") and SC.structured("x\n2) b") and SC.structured("```\nx y\n```") and not SC.structured("Step 1. do it") and not SC.structured("run 3. times"), None)
 check("2 parts: an unclosed fence runs to the end; an empty one is dropped", SC.parse("```\nssh -t box-a 'a'")[0].text == "ssh -t box-a 'a'" and SC.parse("```\n```\n1. x")[0].kind == "ol", None)
 
@@ -256,6 +256,21 @@ for lbl in ("free up 5.5 GB", "sort by Date/Time", "make 4.0", "top 3.12", "free
     check(f"5c titles: …lower case `{lbl}`: version, size and Date/Time are no argument", P(step=f"Click `{lbl}` and say done") == "", P(step=f"Click `{lbl}` and say done"))
 for c in ("Docker run -it x", "Git pull --rebase", "Export -x data", "Ping /n 3 host", "Kill $pid now", "Source ./env.sh", "Cat ~/notes.txt", "sort -u Date/Time", "sort by notes.txt", "free 5.5 -m"):
     check(f"5c titles: …`{c}` still reads as a command (a flag follows)", P(step=f"Run `{c}` and say done") != "", P(step=f"Run `{c}` and say done"))
+LABELS_5C = ("Export data", "Source code", "Kill switch", "Ping me", "Docker Desktop", "Claude Code", "Git Settings", "Python 3.12", "Su Kim", "Free up 5.5 GB", "Sort by Date/Time", "Make 4.0", "Top 10 5.5",
+             "free up 5.5 GB", "sort by Date/Time", "make 4.0", "top 3.12", "free trial 5.5", "Make sure", "Go home", "make sure", "go home", "make sense", "go back", "Make deploy", "Go build",
+             "Settings", "Open Settings", "Read only", "read only", "Yes / No", "Wi-Fi / Network", "Windows 10/11", "Sign-In page", "Pop-Up window", "Settings / Privacy", "Repository contents")
+CMDS_5C = ("Docker run -it x", "Git pull --rebase", "Export -x data", "Ping /n 3 host", "Kill $pid now", "Source ./env.sh", "Cat ~/notes.txt", "sort -u Date/Time", "sort by notes.txt", "free 5.5 -m", "make deploy", "make test", "go build", "go test", "make all",
+           "Git status", "Python script.py", "Set FOO=bar", "Dir C:\\x", "ConvertTo-SecureString x", "Open docs/readme.md", "Show /etc/hosts", "Sort data.csv", "Go main.go", "FOO=bar git status")
+check("5c agree: the home's span reads a lowercase tool of its own with a flag as a command (it always has); the guards leave it to the where-it-runs checks",
+      SC._is_span_command("x --flag") and SC._is_span_command("fetch --tags") and not SC.looks_like_command("x --flag") and not SC.looks_like_command("fetch --tags"), None)
+for lbl in LABELS_5C:
+    check(f"5c agree: `{lbl}` is a label to the home's span rule and to the step's check alike", not SC._is_span_command(lbl) and not SC.looks_like_command(lbl), (SC._is_span_command(lbl), SC.looks_like_command(lbl)))
+for c in CMDS_5C:
+    check(f"5c agree: `{c}` is a command to the home's span rule and to the step's check alike", SC._is_span_command(c) and SC.looks_like_command(c), (SC._is_span_command(c), SC.looks_like_command(c)))
+for lbl in ("Yes / No", "Wi-Fi / Network", "Windows 10/11", "Sign-In page", "Open-Source code", "Pop-Up window", "Settings / Privacy"):
+    check(f"5c spans: `{lbl}` (a bare slash between words, or a hyphenated word that is no cmdlet) is a label", not SC._is_span_command(lbl), lbl)
+for c in ("Get-Item x", "ConvertFrom-Json x", "Restart-Service spooler", "Set FOO=bar", "ConvertTo-SecureString x", "Dir C:\\x", "Python script.py", "Git status", "Run ./x.sh now", "Open docs/readme.md", "Show /etc/hosts"):
+    check(f"5c spans: `{c}` is a command", SC._is_span_command(c), c)
 check("5c titles: a cmdlet, a path and a drive letter are commands whatever the case; a /x flag must be a whole token", "does not say where" in P(step="Run `Get-Process claude`") and "does not say where" in P(step="Run `C:\\tools\\x.exe go`")
       and "does not say where" in P(step="Run `Ping /n 3 host`") and P(step="Run `Ping /n/x host`") == "", None)
 # a write that newly moves an item into your-step is judged on its whole description
@@ -622,7 +637,7 @@ check("13 legacy: …and one that names its place goes through on a write that l
 refused_nw("13 legacy: rewriting its step still holding the command is refused (it moves to a line of next)", 92, lambda: upd(91, step="In PowerShell run `ssh -t box-a 'ls'` and say done"), "step: it carries a command")
 check("13 legacy: command_problem is still the check for a stored step with no place named", "does not say where it runs" in SC.command_problem("Run `ssh -t box-a 'ls'`") and SC.command_problem("In PowerShell run `ssh -t box-a 'ls'`") == "", None)
 check("13 text: nowhere in the step's own words, the guards or the page does a pointer 'numbered below' appear",
-      "numbered below" not in pathlib.Path(STACK, "stackshot/model/step_commands.py").read_text(encoding="utf-8") + pathlib.Path(STACK, "stackshot/model/states.py").read_text(encoding="utf-8") + pathlib.Path(STACK, "stackshot", "web", "ui", "render.py").read_text(encoding="utf-8") + pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"), None)
+      "numbered below" not in pathlib.Path(STACK, "stackshot/model/step_commands.py").read_text(encoding="utf-8") + pathlib.Path(STACK, "stackshot/model/states.py").read_text(encoding="utf-8") + "".join(pathlib.Path(STACK, "stackshot", "web", "ui", f).read_text(encoding="utf-8") for f in ("render.py", "render_parts.py", "render_lookup.py", "render_item.py", "render_brief.py", "render_home.py", "render_panel.py")) + pathlib.Path(STACK, "stackshot/web/server.py").read_text(encoding="utf-8"), None)
 
 # ================================================================ 14. no pane form on the board: a `! ` line in a step or in a Oliver: line of next is refused; the fix is the ssh form
 PANE_FIX = "\"In PowerShell:\" `ssh -t box-a '<command>'`"
@@ -700,7 +715,7 @@ check("10 text: update's description says the step is a one-line summary with no
       and "in ops-x's pane" not in d and "never a `! ` line, the pane form, which is refused in a step and in a next line that starts `the owner:`" in d and "the description holds a shell command" in d and "A step that carries a command" in d
       and "points elsewhere" in d and "pointer_patterns" in d and "a step that names his Next line passes" in d and "[model] guards = false" in d, d[-2400:])
 check("10 text: …a backticked span with a space reads as a command, so a label goes in bold or quotes",
-      "a backticked span with a space in it that reads as a shell command" in d and "A button or menu label is not a command: put it in bold or quotes, not backticks" in d, None)
+      "a backticked span that reads as a shell command" in d and "A button or menu label is not a command: put it in bold or quotes, not backticks" in d, None)
 check("10 text: …a description write is judged only on the commands it adds, and a fence there counts only when tagged and is judged line by line",
       "judged only on the commands it adds or changes" in d and "tagged sh, bash, shell, powershell, pwsh or console, and each command line of a tagged fence is judged" in d and "untagged fence holds pasted output" in d, None)
 check("10 text: create's description carries no step text (it sets no step)", "step (update only" not in snap["create"]["description"] and "Say where each command runs" not in snap["create"]["description"], None)
@@ -777,6 +792,64 @@ for mode_ in ("powershell", ""):
         check(f"15 unchanged ({mode_ or 'default'}): …so a Oliver: line that says it passes", nx(98) == "Oliver: Using sala shell is fine, say done", mt(98)["next"])
     finally:
         STEPS["owner_shell"] = WAS15["owner_shell"]
+# ================================================================ 16. sala-shell: a step that names another machine, and a command that is no ssh hop to it
+# The Shell runs bash on the bash_host, so `claude auth login` typed there signs in on the bash_host, not on the machine the prose names. The machines the prose may name are those of the machine list a fleet manager posts
+# (<state>/machines-list.json, read by core/machine_names.py); no list = no refusal. The other way out of the refusal: `Type at <host>:` before the command (typed at that machine's own console).
+WAS16 = dict(STEPS)
+LIST16 = T / "state" / "machines-list.json"
+def list16(*names):
+    LIST16.write_text(json.dumps({"schema": 1, "written": 1.0, "received": 1.0, "posted_by": "x", "not_read": [], "machines": [
+        {"name": n, "hostname": h, "retired": r} for n, h, r in names]}), encoding="utf-8")
+STEPS["owner_shell"] = "sala-shell"; STEPS["bash_host"] = "host-a"
+check("16 no machine list: no refusal, whatever the step names", SC.command_problem("On host-b run `claude auth login` and say done") == "" and SC.fleet_machines() == [], SC.fleet_machines())
+list16(("host-a", "host-a", False), ("host-c", None, False), ("host-b", "host-b", False), ("host-d", "", False), ("host-old", "host-old", True), ("main", "main", False))
+try:
+    w16 = SC.command_problem("On host-b run `claude auth login` and say done")
+    check("16 refused: a non-ssh command in a step that names another machine, naming the field, the command, the machine and the hop form",
+          w16.startswith("step: ") and "`claude auth login`" in w16 and "host-b" in w16 and "`ssh -t host-b 'claude auth login'`" in w16 and "\n" not in w16, w16)
+    w16 = SC.command_problem("host-b \ud130\ubbf8\ub110\uc5d0\uc11c `claude auth login` \uc2e4\ud589")
+    check("16 refused: a Korean sentence that names the machine", w16.startswith("step: ") and "host-b" in w16 and "ssh -t host-b 'claude auth login'" in w16, w16)
+    w16 = SC.command_problem("host-b \ud130\ubbf8\ub110\uc5d0\uc11c `claude auth login` \uc2e4\ud589", "next line", who="Oliver")
+    check("16 refused: the same judgement for a next line, named `next line`", w16.startswith("next line: ") and "ssh -t host-b 'claude auth login'" in w16, w16)
+    check("16 pass: the hop to that machine is accepted", SC.command_problem("On host-b run `ssh -t host-b 'claude auth login'` and say done") == ""
+          and SC.command_problem("host-b \ud130\ubbf8\ub110\uc5d0\uc11c `ssh host-b claude auth login` \uc2e4\ud589") == "", SC.command_problem("On host-b run `ssh -t host-b 'claude auth login'` and say done"))
+    check("16 label: the hop keeps the shell link and names both ends", SC.runs_on("ssh -t host-b 'claude auth login'") == ("host-a → host-b", True) and SC.runs_on("ssh host-b claude auth login") == ("host-a → host-b", True)
+          and SC.runs_on("claude auth login") == ("Runs on host-a", True), (SC.runs_on("ssh -t host-b 'claude auth login'"), SC.runs_on("claude auth login")))
+    for k_, t_ in enumerate(("On host-a run `claude auth login` and say done", "Run `claude auth login` and say done", "On host-b-foo run `claude auth login` and say done", "On host-b2 run `claude auth login`",
+                             "Run `claude auth login` on a-host-b and say done", "host-a \ud130\ubbf8\ub110\uc5d0\uc11c `claude auth login` \uc2e4\ud589")):
+        check(f"16 pass: the bash host, no machine, or a longer word that only contains a machine name is not refused ({k_})", SC.command_problem(t_) == "", SC.command_problem(t_))
+    check("16 pass: two machines named, a command hops to one of them: not refused", SC.command_problem("Sign in on host-b, then check host-c: run `ssh -t host-b 'claude auth login'` and say done") == "",
+          SC.command_problem("Sign in on host-b, then check host-c: run `ssh -t host-b 'claude auth login'` and say done"))
+    check("16 pass: a windows-only command is the old refusal, not this one", "PowerShell or Windows" in SC.command_problem("On host-b run `Get-Process -Name claude`"), SC.command_problem("On host-b run `Get-Process -Name claude`"))
+    check("16 refused: a Korean particle glued to the name still names the machine", SC.command_problem("host-b\uc5d0\uc11c `claude auth login` \uc2e4\ud589").startswith("step: "), SC.command_problem("host-b\uc5d0\uc11c `claude auth login` \uc2e4\ud589"))
+    check("16 pass: a command that itself names the machine (scp, rsync) addresses it", SC.command_problem("Copy it to host-b: `scp a.txt host-b:/tmp/`") == "", SC.command_problem("Copy it to host-b: `scp a.txt host-b:/tmp/`"))
+    check("16 pass: the machine at the end of a sentence still matches", SC.command_problem("Sign in on host-b. Run `claude auth login`").startswith("step: "), SC.command_problem("Sign in on host-b. Run `claude auth login`"))
+    check("16 the machines: the bash host, a retired machine and a plain word are not in the names; a machine with no hostname keeps its name",
+          sorted(n for g in SC.fleet_machines() for n in g) == ["host-b", "host-c", "host-d"], SC.fleet_machines())
+    check("16 pass: a retired machine and a plain word of the list are not named", SC.command_problem("On host-old run `claude auth login`") == "" and SC.command_problem("On main run `claude auth login`") == "")
+    w16 = SC.command_problem("On host-b run `claude auth login` and say done")
+    check("16 refused: the line names both fixes, the ssh hop and the console form", "ssh -t host-b 'claude auth login'" in w16 and "`Type at host-b:`" in w16 and "\n" not in w16, w16)
+    check("16 console: `Type at <host>:` before the command is accepted, in a step and in a next line, in any case",
+          SC.command_problem("Type at host-b: `claude auth login`") == "" and SC.command_problem("Sign in. Type at host-b: `claude auth login`", "next line", who="Oliver") == "" and SC.command_problem("type at HOST-B: `claude auth login`") == "",
+          SC.command_problem("Type at host-b: `claude auth login`"))
+    check("16 console: the label is `Type at <host>` and no shell, whatever the command; without the cue it is as before",
+          SC.runs_on("claude auth login", "Type at host-b: run it") == ("Type at host-b", False) and SC.runs_on("ssh host-b id", "Type at host-b:") == ("Type at host-b", False)
+          and SC.runs_on("claude auth login", "On host-b run it") == ("Runs on host-a", True) and SC.runs_on("claude auth login") == ("Runs on host-a", True), SC.runs_on("claude auth login", "Type at host-b: run it"))
+    check("16 console: only the one form counts (no colon: no console form)", SC.command_problem("Type at host-b `claude auth login`").startswith("step: ") and SC.console_hosts("Type at host-b `x`") == [], SC.command_problem("Type at host-b `claude auth login`"))
+    LIST16.unlink()
+    check("16 pass: the list gone: no refusal again", SC.command_problem("On host-b run `claude auth login` and say done") == "", SC.command_problem("On host-b run `claude auth login` and say done"))
+    # end to end: update refuses it, the hop and the console form write through
+    list16(("host-a", "host-a", False), ("host-b", "host-b", False))
+    item(99, needs=["team-back"], next="team-back: build it", state="your-step", step="Read the lines in Next and say done")
+    refused_nw("16 next: a Oliver: line that names another machine and has no hop is refused, as `next line: ...`", 99, lambda: upd(99, next="Oliver: on host-b run `claude auth login` and say done"), "Refused: next line: ", "ssh -t host-b 'claude auth login'", "Type at host-b:")
+    upd(99, next="Oliver: on host-b run `ssh -t host-b 'claude auth login'` and say done")
+    check("16 next: ...and the hop writes through", "ssh -t host-b" in mt(99)["next"], mt(99))
+    upd(99, next="Oliver: Type at host-b: run `claude auth login` and say done")
+    check("16 next: ...and so does the console form", "Type at host-b:" in mt(99)["next"], mt(99))
+finally:
+    STEPS.clear(); STEPS.update(WAS16)
+    LIST16.unlink(missing_ok=True)
+
 # the text: a fresh process on a config of each kind
 TEXT15 = ("import asyncio, json, logging, sys\nlogging.disable(logging.WARNING)\nfrom stackshot.web import server; from stackshot.fleet import client\n"
           "print(json.dumps({'tools': {t.name: (t.description or '') for t in asyncio.run(server.mcp.list_tools())}, 'usage': client._usage()}))\n")

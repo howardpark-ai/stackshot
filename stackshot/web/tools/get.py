@@ -20,6 +20,8 @@ from stackshot.model import brief_text as _brief_text
 from stackshot.model import draft as _draft
 from stackshot.model import item_project as _ip
 from stackshot.model import member_gates as _mgates
+from stackshot.model import draft_head as _draft_head
+from stackshot.model import ref_links as _ref_links
 from stackshot.model import model as _model
 from stackshot.model import said as _said
 from stackshot.model import states as _states
@@ -147,6 +149,13 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     if item.get("status") == "open":         # where it stands: the stored state with the fields it carries; an item that stores none shows no state line (the model line below says alive or waiting)
         out.extend(w for w in [_states.words(item, lambda i_: _item_read._after_open(i_.get("metadata") or {}))] if w)
         out.extend(f"{k}: {v}" for k, v in _states.carry_of(item).items())
+        ls_ = _ref_links.of(item.get("metadata"))    # the reference links the card shows beside the ask, label: url, one per line
+        if ls_:
+            out.append("links:\n" + "\n".join(f"{x['label']}: {x['url']}" for x in ls_))
+        dh_ = _draft_head.of(item.get("metadata")) if _draft.of(item) else {}    # the draft's header facts, shown above its box and never copied, one per line
+        if dh_:
+            rows_ = [f"{k}: {', '.join(dh_[k]) if isinstance(dh_[k], list) else dh_[k]}" for k in (*_draft_head.LINES, "attachments") if dh_.get(k)]
+            out.append("draft head:\n" + "\n".join(rows_ + (["the text is in the Gmail draft linked above: the page draws no box for it"] if _draft_head.box_hidden(item.get("metadata"), ls_) else [])))
         d_ = _draft.kept(item)                       # the verbatim text the owner pastes elsewhere, as stored (many lines); the brief, which loads into every session, only says it is there
         if d_:
             size_ = f"{len(d_.splitlines())} lines, {len(d_)} characters"
@@ -224,7 +233,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         base = _inst.BOARD_URL.rstrip("/")
         out.append("files:\n" + "\n".join(f"- {f['name']} ({_memo.size_words(int(f.get('size') or 0))}) {base}/client/items/{_gh.href_id(str(item.get('gid') or item.get('id')))}/files/{f['id']}/{quote(str(f['name']), safe='')}" for f in _memo.listing(item)))
     idle = m.get("idle") if isinstance(m.get("idle"), dict) else {}
-    if idle.get("poked"):                    # what the idle pass did; the audit skips an item it poked after its last confirm. The idle pass only ever asked the fleet's builder (no code writes `recovery` now; the line reads the record it left), so this line keeps that wording: the hand-off and stall ladders, which can ask a front-only project's -main agent, write their own lines ("handoff:", "stall:")
+    if idle.get("poked"):                    # what the idle pass did; the audit skips an item it poked after its last confirm. The idle pass only ever asked the fleet's builder (no code writes `recovery` now; the line reads the record it left), so this line keeps that wording: the hand-off and stall ladders, which can ask a front-only project's front agent, write their own lines ("handoff:", "stall:")
         w = lambda k: _rmod.when_words(dt.datetime.fromtimestamp(float(idle[k]), _wttext.ZONE))
         out.append(f"idle: poked {idle.get('to') or '?'} {w('poked')}" + (f", the fleet's builder was asked to recover it {w('recovery')}" if idle.get("recovery") else ""))
     from stackshot.audit import hourly_log as _hlog

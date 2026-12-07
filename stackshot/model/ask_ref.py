@@ -8,7 +8,8 @@ The reference is read from what is stored, never from a drawn page, so the reade
   * whether `needs` holds a decision;
   * the ask line, and each stored option's label, line and recommended mark, in the stored order (three or more options are lettered by it), with whitespace collapsed;
   * the stored draft, character for character (the page shows it under the ask with its line breaks and spaces as written, and an option may send it);
-  * the mockup link the page draws beside the question, wherever the item names it (the caller reads it: which link counts is the page's rule, ui/render.py `question_ref`).
+  * the reference links (metadata.links: label and url, in the stored order), when the item has any;
+  * the mockup link the page draws beside the question, wherever the item names it (the caller reads it: which link counts is the page's rule, ui/render_parts.py `question_ref`).
 
 Nothing else counts: not who wrote the ask or when (metadata.ask_rec), not any other field or time, not the order the metadata's keys are written in. Left out although a page shows them: the title,
 the goal, the state line and the sidebar, the wait and woke lines, the Next list, the Background text apart from its mockup link, the History and comments, the draft's label, and what stands
@@ -19,6 +20,8 @@ from __future__ import annotations
 import hashlib
 import json
 from typing import Any
+
+from stackshot.model import ref_links as _ref_links
 
 HEX = 32      # the length of a reference, in hex digits
 
@@ -37,4 +40,7 @@ def ref_of(meta: dict[str, Any], mockup: str) -> str:
              [[_words(o.get("label")), _words(o.get("line")), o.get("recommended") is True] if isinstance(o, dict) else _words(o) for o in options],
              draft if isinstance(draft, str) else "",      # as stored, never collapsed: a line break or a space is part of the text he sends
              mockup]
+    links = _ref_links.of(meta)
+    if links:      # appended only when there are some: an item without links keeps the reference it had before the field existed (an open form is not made stale by the upgrade)
+        asked.append([[x["label"], x["url"]] for x in links])
     return hashlib.sha256(json.dumps(asked, separators=(",", ":")).encode("ascii")).hexdigest()[:HEX]

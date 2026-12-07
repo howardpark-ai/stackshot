@@ -28,12 +28,12 @@ from stackshot.web import i18n as _i18n, render as _rmod
 from stackshot.web.answers import _answer_token
 from stackshot.web.auth import signin as _signin
 from stackshot.web import stopping as _stopping
+from stackshot.web import legacy_redirect as _legacy
 from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.auth import admin as _admin
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
-from stackshot.web.routes.answers import _watch_box
 
 
 ZONE = _cfg.tz()
@@ -112,22 +112,20 @@ def _item_page(request: Request, gid: str):
     g = _ui_guard(request)
     if g is not None:
         return g
+    if (shell := _my_boards.item_redirect(request, _gh.href_id(gid))) is not None:      # `/<board>/items/<key>` is the board's page in the `/` shell with the item open
+        return shell
     email = _signin._ui_email(request)
     rmod = _ui_mods()[0]
     box = _answer_box(request, email, gid)
     try:
-        try:
-            watch = _watch_box(email, gid, _load(gid))
-        except Exception:  # noqa: BLE001  — the control is an extra; the page never fails for it
-            watch = None
         board = rmod.Board(str(_store.STORE))
-        kw: dict[str, Any] = {}
+        kw: dict[str, Any] = {"chips": _my_boards.admin_chips(request)}      # the `/` shell's header (account title and chips), '' where there is no shell
         if "contact" in inspect.signature(board.item_html).parameters:     # chosen by the renderer, not the URL prefix: the one that draws the side column's first row takes the derived contact (an open item's live one)
             try:
                 kw["contact"] = _contact_label(_load(gid))
             except Exception:  # noqa: BLE001  — an extra; the row then reads the stored contact
                 pass
-        return HTMLResponse(board.item_html(gid, answer=box, watch=watch, **kw), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(board.item_html(gid, answer=box, **kw), headers={"Cache-Control": "no-store"})
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
 
@@ -138,19 +136,25 @@ def _details_page(request: Request, key: str):
     g = _ui_guard(request)
     if g is not None:
         return g
+    if (shell := _my_boards.view_redirect(request, "/" + key)) is not None:      # `/<board>/<page key>` is `/<page key>?board=<board>` in the `/` shell
+        return shell
     try:
-        return HTMLResponse(_ui_mods()[0].Board(str(_store.STORE)).routing_html(key), headers={"Cache-Control": "no-store"})
+        page = _ui_mods()[0].Board(str(_store.STORE)).routing_html(key, chips=_my_boards.admin_chips(request))
     except KeyError:
         return PlainTextResponse("no such project", status_code=404)
+    if _my_boards.enabled() and _legacy.names_boards(request.url.query):      # in the shell (`/<page key>?board=<name>`): its items open in the shell too
+        from stackshot.web import all_boards_view as _view, ui as _ui
+        page = _view.item_links(page, _my_boards.resolve_board(request), _ui.PREFIX)
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
 
 
-# The web app manifest, so the board installs as an app window (Chrome "Install page as app"). render.py's _APP_HEAD links it
+# The web app manifest, so the board installs as an app window (Chrome "Install page as app"). ui/render_js.py's _APP_HEAD links it
 # with crossorigin="use-credentials" so Chrome's fetch carries the Cloudflare Access cookie; in the server's own sign-in it is
 # public like the icons it names: the favicon (icons/favicon.svg, sizes "any") and the PNGs of _APP_ICONS (a launcher
 # or splash screen that rasterises the SVG at a small size and scales it up looks soft). theme_color
 # is the light theme's --bg token, the background of the board's sticky header; background_color, the splash screen's, is the
 # mark's tile colour (#1f1f21), the full-bleed background of every PNG icon, so the splash is the icon's own dark.
-# Each icon's src carries its version (render.py icon_href, read at the start), so a new icon is a new URL to the installer;
+# Each icon's src carries its version (web/render.py icon_href, read at the start), so a new icon is a new URL to the installer;
 # the manifest itself is no-cache, so the next fetch sees the new src.
 _MANIFEST = {"id": "/", "name": "stackshot", "short_name": "stackshot", "start_url": "/", "scope": "/", "display": "standalone",
              "theme_color": "#fafaf8", "background_color": "#1f1f21",
@@ -160,7 +164,7 @@ _IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
 
 
 def _icon_file(request: Request, p: Path, media_type: str) -> FileResponse:
-    """An icon from disk. A request whose ?v= is the version of the bytes on disk now (render.py asset_version) may be kept a
+    """An icon from disk. A request whose ?v= is the version of the bytes on disk now (web/render.py asset_version) may be kept a
     year and never revalidated: that URL can only ever name these bytes. Any other request, the unversioned URL and a stale
     version included, is served exactly as before (no Cache-Control of its own)."""
     v = request.query_params.get("v")
@@ -179,12 +183,12 @@ def _page_at(request: Request, name: str):
         at = _gh.href_id(gid)             # where the page lives: the id, an issue-numbered one at its number (/items/g<n> redirects to /items/<n>),
                                           # a temporary one at board-tmp-<machine>-<n> (/items/l<n> redirects there)
         if m.group(2) or at != raw:
-            return RedirectResponse(under(_gh.item_page(at)), status_code=301)
+            return RedirectResponse(_my_boards.item_page_at(request, at), status_code=301)
         return _item_page(request, gid)
     key = _details_key(name)
     if key:                               # /<page key>: the project's details page; /<key>.html and /<key>/ → 301 to /<key>
         if name != key:
-            return RedirectResponse(under("/" + key), status_code=301)
+            return RedirectResponse(_my_boards.page_at(request, key), status_code=301)
         return _details_page(request, key)
     return None
 
@@ -323,6 +327,8 @@ async def board_home(request: Request):
     g = _ui_guard(request)
     if g is not None:
         return g
+    if (every := _my_boards.needs_board(request)) is not None:      # `/index.html` at the root names no board: with the `/` shell it is every board, never this one's home
+        return every
     from starlette.concurrency import run_in_threadpool
     page = await run_in_threadpool(_board_home)
     if page is None:

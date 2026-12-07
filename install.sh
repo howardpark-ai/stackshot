@@ -25,11 +25,12 @@
 #                                   and stackshot-puller.service, plus stackshot-portal-sync.service and its drop-in only when
 #                                   [portal] account_id is set, anchor-hub.service only when [anchor_hub] enabled = true, and
 #                                   stackshot-audit.{service,timer} only when [audit] enabled = true (the timer enabled and
-#                                   started: it only arms the schedule, the audit, or its cue in mode "agent", runs at [audit] at),
+#                                   started: it only arms the schedule, the audit, or its cue in mode "agent", runs at [audit] at: one unit for the machine, which audits every board of the registry; `at = "hourly"` is every hour),
 #                                   stackshot-memo-files-clean.{service,timer} on every box unless the run has STACKSHOT_READ_ONLY=1 (the daily pass over the memo-box files; the timer enabled and started, the service never started here),
 #                                   stackshot-unit-freshness.{service,timer} on every box unless the run has STACKSHOT_READ_ONLY=1 (every 10 minutes: which commit each server unit runs, against the last-good record; the timer enabled and started, the service never started here),
 #                                   stackshot-standby-push.{service,timer} only when [standby_copy] push_to is set (the timer enabled and
 #                                   started, the service never started here: a start is a push), removed when it is empty,
+#                                   stackshot-pages-mirror.{service,timer} only when [pages] mirror_source and mirror_checkout are both set (the timer enabled and started, the service never started here; docs/pages-mirror.md),
 #                                   and stackshot-minute.service only when [runner] process = "unit" (the default, so unless "inline" is set) on a box that is not a read-only
 #                                   standby (the minute set's runner as a process of its own; "unit" is the default, so it is installed unless [runner] process = "inline" is set)
 #                                   The front door's own (docs/front-door.md), after those and only for the tables the config has: stackshot-frontdoor.service ([frontdoor]), stackshot-signin.service
@@ -61,6 +62,8 @@
 # a timer left behind would fire every day into a cue the server refuses. Its service is never restarted here: that would cue an audit.
 # The standby push's pair is handled the same way, on [standby_copy] push_to: installed only when it is set, an installed pair disabled, stopped and removed when it is empty,
 # and its service never restarted here (that would push).
+# The pages mirror's pair (stackshot-pages-mirror.{service,timer}) is handled the same way, on [pages] mirror_source and mirror_checkout: installed only when both are set, an installed pair disabled,
+# stopped and removed when either is empty, and its service never restarted here (that would run a mirror pass).
 # And stackshot-minute.service: with [runner] process back at "inline" (a value that is neither "inline" nor "unit" counts as inline), or on a box that is a read-only standby, the unit an earlier run
 # installed is stopped, disabled and removed. At inline so a runner left running does not keep the lock the server's own runner needs; on a standby because its read-only state is read from the
 # environment at a start only, so a runner that is already running cannot notice the change and would go on writing the board (the standby's drop-in reaches stackshot.service alone, and `stackshot minute`
@@ -92,7 +95,7 @@ PORT="$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" 
 TZNAME="$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get instance.timezone)"; TZNAME="${TZNAME:-UTC}"
 PORTAL=0; [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get portal.account_id)" ] && PORTAL=1       # the portal-sync unit and its drop-in
 HUB=0; case "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get anchor_hub.enabled | tr '[:upper:]' '[:lower:]')" in true|1|yes) HUB=1 ;; esac   # anchor-hub's user unit
-read -r AUDIT AUDIT_AT RUNNER_PROCESS AUDIT_PROJECT < <(STACKSHOT_CONFIG="$CONFIG" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c; print(int(c.audit_enabled()), ",".join(c.audit_at()), c.runner_process(), c.audit_project())' "$CHECKOUT")   # the audit's timer pair, its HH:MM times (comma-joined: one OnCalendar line each), and [runner] process ("inline" for any value but "unit")
+read -r AUDIT AUDIT_AT RUNNER_PROCESS AUDIT_PROJECT < <(STACKSHOT_CONFIG="$CONFIG" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c; print(int(c.audit_enabled()), ",".join(c.audit_times()), c.runner_process(), c.audit_project())' "$CHECKOUT")   # the audit's timer pair, its HH:MM times (comma-joined: one OnCalendar line each), and [runner] process ("inline" for any value but "unit")
 UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
 server_python() {   # python as the services run it (uv run --project --locked --extra server): the one that has the registry database's driver, so a step that reads the registry (the front door check below, the splitter's board routes) reads the database and not its last-good copy
     "$UV" run --project "$CHECKOUT" --locked --extra server python "$@"
@@ -101,6 +104,7 @@ server_python() {   # python as the services run it (uv run --project --locked -
 read -r DOOR SIGNIN SPLITTER_WHY < <(STACKSHOT_CONFIG="$CONFIG" server_python -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c, frontdoor_splitter_config as sp; s = sp.parse()[0]; print(int(c.get("frontdoor") is not None), int(c.get("frontdoor_signin") is not None), "; ".join(sp.blocking(s)) if s.present else "absent")' "$CHECKOUT")
 CADDYFILE="$HOME/.config/stackshot/splitter.Caddyfile"
 PUSH=0; [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get standby_copy.push_to | tr -d '[:space:]')" ] && PUSH=1      # the standby push's timer pair
+MIRROR=0; [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get pages.mirror_source | tr -d '[:space:]')" ] && [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get pages.mirror_checkout | tr -d '[:space:]')" ] && MIRROR=1      # the pages mirror's timer pair
 . "$HERE/units/scope.sh"      # UNIT_DIR, xdg_repair, user_manager_ok (config.py refused a removed mode above, with its line)
 MEMO=1; [ "${STACKSHOT_READ_ONLY:-}" = 1 ] && MEMO=0      # the memo-box files' daily clean-up (docs/memo-files.md): not where this script runs with STACKSHOT_READ_ONLY=1 (a standby's copy of the data is the server's to change). No question to the user manager here: a standby set up by a drop-in gets the pair too, and the program itself does nothing there
 FRESH=1; [ "${STACKSHOT_READ_ONLY:-}" = 1 ] && FRESH=0      # the unit freshness check (which commit each server unit runs, against the last-good record): not where this script runs with STACKSHOT_READ_ONLY=1 (a standby keeps no last-good record)
@@ -163,6 +167,7 @@ SERVER=(stackshot.service stackshot-reload.service stackshot-reload.path); [ $PO
 USERU=(); [ $HUB = 1 ] && USERU+=(anchor-hub.service); USERU+=(stackshot-puller.service)
 AUDITU=(stackshot-audit.service stackshot-audit.timer); [ $AUDIT = 1 ] && USERU+=("${AUDITU[@]}")
 PUSHU=(stackshot-standby-push.service stackshot-standby-push.timer); [ $PUSH = 1 ] && USERU+=("${PUSHU[@]}")
+MIRRORU=(stackshot-pages-mirror.service stackshot-pages-mirror.timer); [ $MIRROR = 1 ] && USERU+=("${MIRRORU[@]}")
 MEMOU=(stackshot-memo-files-clean.service stackshot-memo-files-clean.timer); [ $MEMO = 1 ] && USERU+=("${MEMOU[@]}")
 FRESHU=(stackshot-unit-freshness.service stackshot-unit-freshness.timer); [ $FRESH = 1 ] && USERU+=("${FRESHU[@]}")
 [ $MINUTE = 1 ] && USERU+=(stackshot-minute.service)
@@ -280,6 +285,16 @@ case "$VERB" in
                     echo "  stackshot-standby-push.timer, stackshot-standby-push.service: skipped ([standby_copy] push_to is empty)"
                 fi
             fi
+            if [ $MIRROR = 0 ]; then        # no mirror: a timer pair an earlier run installed goes
+                if [ -f "$UNIT_DIR/stackshot-pages-mirror.timer" ] || [ -f "$UNIT_DIR/stackshot-pages-mirror.service" ]; then
+                    systemctl --user disable --now --quiet stackshot-pages-mirror.timer 2>/dev/null || true
+                    rm -f "$UNIT_DIR/stackshot-pages-mirror.timer" "$UNIT_DIR/stackshot-pages-mirror.service"
+                    systemctl --user reset-failed stackshot-pages-mirror.service 2>/dev/null || true
+                    echo "  stackshot-pages-mirror.timer, stackshot-pages-mirror.service: disabled and removed ([pages] mirror_source or mirror_checkout is empty)"
+                else
+                    echo "  stackshot-pages-mirror.timer, stackshot-pages-mirror.service: skipped ([pages] mirror_source or mirror_checkout is empty)"
+                fi
+            fi
             if [ $MEMO = 0 ]; then          # STACKSHOT_READ_ONLY=1 in this run: a pair an earlier run installed goes
                 if [ -f "$UNIT_DIR/stackshot-memo-files-clean.timer" ] || [ -f "$UNIT_DIR/stackshot-memo-files-clean.service" ]; then
                     systemctl --user disable --now --quiet stackshot-memo-files-clean.timer 2>/dev/null || true
@@ -329,6 +344,10 @@ case "$VERB" in
             systemctl --user enable --now --quiet stackshot-standby-push.timer 2>/dev/null || true
             case " ${changed[*]:-} " in *" stackshot-standby-push.timer "*) systemctl --user restart stackshot-standby-push.timer 2>/dev/null || true ;; esac
         fi
+        if [ "$VERB" = units ] && [ $MIRROR = 1 ]; then   # arming the timer: the first run is two minutes after the machine boots (at once when the timer starts later than that), then five minutes after each run starts
+            systemctl --user enable --now --quiet stackshot-pages-mirror.timer 2>/dev/null || true
+            case " ${changed[*]:-} " in *" stackshot-pages-mirror.timer "*) systemctl --user restart stackshot-pages-mirror.timer 2>/dev/null || true ;; esac
+        fi
         if [ "$VERB" = units ] && [ $MEMO = 1 ]; then      # arming the timer: the clean-up runs at 04:20 each day; the service is never started here
             systemctl --user enable --now --quiet stackshot-memo-files-clean.timer 2>/dev/null || true
             case " ${changed[*]:-} " in *" stackshot-memo-files-clean.timer "*) systemctl --user restart stackshot-memo-files-clean.timer 2>/dev/null || true ;; esac
@@ -356,7 +375,7 @@ case "$VERB" in
             if [ "$RESTART" = 1 ]; then
                 for n in "${changed[@]}"; do
                     case "$n" in
-                        stackshot-reload.service|stackshot-portal-sync.service|stackshot-audit.service|stackshot-audit.timer|stackshot-standby-push.service|stackshot-standby-push.timer|stackshot-memo-files-clean.service|stackshot-memo-files-clean.timer|stackshot-unit-freshness.service|stackshot-unit-freshness.timer) ;;   # the audit's: a restart of its service would cue an audit, the push's would push; the timers are re-armed above
+                        stackshot-reload.service|stackshot-portal-sync.service|stackshot-audit.service|stackshot-audit.timer|stackshot-standby-push.service|stackshot-standby-push.timer|stackshot-pages-mirror.service|stackshot-pages-mirror.timer|stackshot-memo-files-clean.service|stackshot-memo-files-clean.timer|stackshot-unit-freshness.service|stackshot-unit-freshness.timer) ;;   # the audit's: a restart of its service would cue an audit, the push's would push; the timers are re-armed above
                         stackshot-frontdoor.service|stackshot-signin.service|stackshot-splitter.service|stackshot-splitter.Caddyfile) ;;   # front_restart below: only one that runs already
                         stackshot-minute.service) systemctl --user reset-failed "$n" 2>/dev/null || true; systemctl --user restart "$n" && echo "  restarted $n" ;;   # reset-failed first: past its start limit a plain restart is refused
                         *) systemctl --user restart "$n" && echo "  restarted $n" ;;

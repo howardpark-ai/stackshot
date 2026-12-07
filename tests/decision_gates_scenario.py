@@ -80,7 +80,7 @@ store, no network, no server socket.
   1  the write gate: create and update refuse a needs=decision write whose description or next links a claude.ai artifact page while the
      ask does not, and an option (label or line) that holds a markdown link or a bare http(s) URL, saying the link goes in the ask; the refusal names the link and says to put [mockup](url) in the ask's Decide part, and nothing is written; a decision whose ask
      carries the link is accepted, and so is a decision with no artifact link anywhere; an item that is no decision is never judged
-  2  the pages (ui/render.py): the home row (Your move) and the item page's Ask block draw
+  2  the pages (ui/render_home.py, ui/render_item.py): the home row (Your move) and the item page's Ask block draw
      "Mockup ↗" beside the question, opening the first link (the ask's, then the options', then the description's) in a new tab; an item with no
      artifact link draws none, and neither does a closed item
   3  the tool text: create and update say it in one line
@@ -961,6 +961,7 @@ def part_decision_mockup():
     except Exception as ex: e = str(ex)
     check("1 create: the refusal reads like the others: one sentence of why, then the fix with the ask's form", e.startswith("Refused: this needs=decision item links a mockup") and "Decide: <what to decide> [mockup](<the mockup link>) · Recommend:" in e
           and "Oliver opens the design from the question he answers" in e, e)
+    check("1 create: …and says the link's address counts toward the ask's character limit, the limit read from the code", "the link's address counts toward that limit" in e and f"\u2264 {__import__('stackshot.web.render', fromlist=['ASK_MAX']).ASK_MAX} chars" in e, e)
     out = mk(description=DESC_ART, ask=ASK_ART)
     gid = (re.match(r"created (\w\d+)", out) or [0, ""])[1]
     check("1 create: a decision whose ask carries the link is accepted", bool(gid) and ART in rd(gid)["metadata"].get("ask", ""), out[:300])

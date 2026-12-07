@@ -150,6 +150,29 @@ def boards_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[st
     return None if got is None else tuple((shown, shown) for _i, shown in got)
 
 
+def primary_email_of(address: str, cfg: dict[str, Any] | None = None) -> str:
+    """The first sign-in address of the member of the front door's file who has `address` (a member is listed on every board of theirs, this one or not); "" when the file has no such member, cannot be read,
+    or this board reads no file."""
+    s = _door.settings(cfg)
+    if not s.members or not s.members_file or not address:
+        return ""
+    return next((rec.emails[0] for rec in _read_members(s.members_file).values() if address in rec.emails and rec.emails), "")
+
+
+def display_name_of(address: str, cfg: dict[str, Any] | None = None) -> str:
+    """The name to show for the member of the front door's file who has `address`: the entry's `display_name`, else the member's key when it is a name (a key with an `@` is an address and is never shown);
+    "" when the file has no such member, cannot be read, or holds no name for them. The caller says what to show then."""
+    s = _door.settings(cfg)
+    if not s.members or not s.members_file or not address:
+        return ""
+    records = _read_members(s.members_file)
+    who = _files.member_of_address(records, address)
+    if not who:
+        return ""
+    shown = records[who].display_name or " ".join(who.split())
+    return "" if "@" in shown else shown
+
+
 def board_ids_of(address: str, cfg: dict[str, Any] | None = None) -> tuple[tuple[str, str], ...] | None:
     """`boards_of` with each board's id (the key machines use: the members file's, the backend's) beside its shown name: ((id, name), ...) in the file's order; the same () and None."""
     from stackshot.core import frontdoor_config as _fc

@@ -1,6 +1,6 @@
 """answer_frame.py: the page of GET /items/<key>/answer-frame (docs/answer-frame.md is the contract): one item's answer block as the home page's Your move draws it (the question, the option cards,
 the note box, Send), for another site of the instance to show in a frame, and the script that tells that parent page the frame's height and state. The question, the form, the cards, the notices and
-the stylesheet are the board's own (ui/render.py); this module adds the page around them and the states a framed block goes through:
+the stylesheet are the board's own (ui/render_brief.py Board._css, ui/render_css.py); this module adds the page around them and the states a framed block goes through:
 
     open         he can answer (also after a send that failed, which the frame says in words)
     sending      (the script's own, never drawn by the server) a send is under way
@@ -173,8 +173,7 @@ function say(cls,text){var m=M.querySelector('#afmsg');m.textContent='';if(text)
 function lock(on){var f=form();busy=on;if(!f)return;var b=f.querySelector('button[name=act]');
 if(on)f.setAttribute('aria-busy','true');else f.removeAttribute('aria-busy');
 [].forEach.call(f.querySelectorAll('input[name=choice],button'),function(x){x.disabled=on});box(f).readOnly=on;
-if(b){if(on){if(!b.hasAttribute('data-label'))b.setAttribute('data-label',b.textContent);b.textContent=SST('js.answer.sending');b.setAttribute('aria-busy','true')}
-else{if(b.hasAttribute('data-label'))b.textContent=b.getAttribute('data-label');b.removeAttribute('aria-busy')}}
+if(b){if(on)b.setAttribute('aria-busy','true');else b.removeAttribute('aria-busy')}
 if(!on&&window.ssCards)ssCards.sync(f)}
 function tell(m){if(bc)try{bc.postMessage(m)}catch(e){}}
 function share(){var f=form();if(f&&state==='open'&&!busy)tell({k:'edit',ref:A('ref'),pick:picked(f),note:box(f).value})}

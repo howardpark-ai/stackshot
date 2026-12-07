@@ -1,5 +1,5 @@
 """Scenario test for who may answer on a board of several members, only the member an item asks (model/member_gates.py, service/answer.py, service/handoff.py, service/github_events.py,
-web/routes/answers.py, ui/render.py, ui/answer_frame.py) — made-up data, a temp folder, the routes through Starlette's test client, no live store, no network.
+web/routes/answers.py, ui/render_item.py, ui/render_home.py, ui/answer_frame.py) — made-up data, a temp folder, the routes through Starlette's test client, no live store, no network.
 
 A board of two members (member-a the first, member-b with the alias MB). Covers:
 
@@ -146,6 +146,7 @@ def meta(i): return rd(i)["metadata"]
 def kept(i): return {k: v for k, v in meta(i).items() if k != "answers"}      # all of the item's record but its answers
 def last(i): return (meta(i).get("answers") or [{}])[-1]
 def pending(i): return f"a{i}" in _web_answers._answers_load()
+def answered_pending(i): r = _web_answers._answers_load().get(f"a{i}"); return bool(r) and "answer_was" not in r      # a pending answer of his that is not a note: a comment waits for the brief's Answer part (tests/answer_scenario.py 7b)
 def said(i): return [text for gid, text in told if gid == f"a{i}"]
 def handoff_open(i): return _ho.pending_his({**rd(i), "gid": f"a{i}"}) is not None
 def code(r): return re.search(r"[?&]sent=([a-z]+)", r.headers.get("location", "")).group(1) if "sent=" in r.headers.get("location", "") else f"{r.status_code} {r.text[:200]}"
@@ -234,20 +235,20 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     snap = before(1)
     r = post(1, BEA, choice="Park it", text="I would wait", act="answer")
     check("another member's pick with a note is kept as their comment, the card named in front of it; nothing else of the item changes", code(r) == "comment" and only_a_comment(1, snap, "(pressed: Park it) I would wait", "member-b"), (code(r), last(1), kept(1), snap["metadata"]))
-    check("…no park, no pending answer, and the sessions are told of a comment", "until" not in meta(1) and not pending(1) and any("member-b commented on" in t and "I would wait" in t for t in said(1)), (meta(1).get("until"), pending(1), said(1)))
+    check("…no park, no pending answer, and the sessions are told of a comment", "until" not in meta(1) and not answered_pending(1) and any("member-b commented on" in t and "I would wait" in t for t in said(1)), (meta(1).get("until"), pending(1), said(1)))
     check("…the hand-off to the member asked stays open", handoff_open(1), meta(1).get("handoff"))
     for label, data, words in (("typed answer", {"act": "answer", "text": "my two cents"}, "my two cents"), ("comment", {"act": "comment", "text": "a plain word"}, "a plain word"),
                                ("note", {"act": "note", "text": "a side note"}, "a side note")):
         snap = before(1)
         r = post(1, BEA, **data)
-        check(f"another member's {label} is a comment of theirs and answers nothing", code(r) == "comment" and only_a_comment(1, snap, words, "member-b") and not pending(1) and handoff_open(1), (code(r), last(1), meta(1)))
+        check(f"another member's {label} is a comment of theirs and answers nothing", code(r) == "comment" and only_a_comment(1, snap, words, "member-b") and not answered_pending(1) and handoff_open(1), (code(r), last(1), meta(1)))
     for i, other, by, opt in ((2, ADA, "", "Hold it"), (3, ADA, "", "Hold it"), (4, BEA, "member-b", "Yes")):
         was = rd(i)
         r = post(i, other, choice=opt, act="answer")
         check(f"item {i}: a pick by the member not asked writes nothing", code(r) == "notyours" and rd(i) == was, (code(r), meta(i)))
         snap = before(i)
         r = post(i, other, choice=opt, text="from the side", act="answer")
-        check(f"item {i}: …and with a note it is their comment", code(r) == "comment" and only_a_comment(i, snap, f"(pressed: {opt}) from the side", by) and not pending(i), (code(r), last(i), meta(i)))
+        check(f"item {i}: …and with a note it is their comment", code(r) == "comment" and only_a_comment(i, snap, f"(pressed: {opt}) from the side", by) and not answered_pending(i), (code(r), last(i), meta(i)))
 
     # ---- 4. the member asked answers as before
     r = post(1, ADA, choice="Ship it", act="answer")
@@ -266,7 +267,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("a Done by a member with no part in the step writes nothing", code(r) == "nostep" and rd(5) == was, (code(r), meta(5)))
     snap = before(5)
     r = post(5, BEA, act="note", text="ran it")
-    check("…their note, even one that says done, is a comment: the step stands", code(r) == "comment" and only_a_comment(5, snap, "ran it", "member-b") and not pending(5), (code(r), last(5), meta(5)))
+    check("…their note, even one that says done, is a comment: the step stands", code(r) == "comment" and only_a_comment(5, snap, "ran it", "member-b") and not answered_pending(5), (code(r), last(5), meta(5)))
     r = post(5, ADA, act="done")
     check("…and the step's member finishes it", code(r) == "done" and meta(5).get("state") != "your-step" and meta(5).get("mover") == "alpha-build", (code(r), meta(5)))
 
@@ -409,7 +410,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     r = post(32, ADA, act="done")
     check("…nor does a Done of the member asked, which would pass the question on with the step", code(r) == "askwaits" and rd(32) == was and _mgates.asked_member(meta(32)) == "member-a", (code(r), meta(32)))
     r = post(32, ADA, act="note", text="done")
-    check("…and their note that says done is kept as a comment: the question is still theirs", code(r) == "comment" and only_a_comment(32, was, "done", "") and _mgates.asked_member(meta(32)) == "member-a" and not pending(32), (code(r), meta(32)))
+    check("…and their note that says done is kept as a comment: the question is still theirs", code(r) == "comment" and only_a_comment(32, was, "done", "") and _mgates.asked_member(meta(32)) == "member-a" and not answered_pending(32), (code(r), meta(32)))
     r = post(32, BEA, choice="Ship it", act="answer")
     check("…so the other member's pick is still not taken", code(r) == "notyours" and "options" in meta(32), (code(r), meta(32)))
     r = post(32, ADA, choice="Ship it", act="answer")

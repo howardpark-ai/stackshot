@@ -63,6 +63,22 @@ def audit_at() -> list[str]:
     return sorted(out) or [AUDIT_AT]
 
 
+def audit_hourly() -> bool:
+    """[audit] at = "hourly" (or a list that holds "hourly"): the audit runs at the top of every hour, over every board of the registry (audit/all_boards.py), instead of at times of day."""
+    v = _get("audit", "at")
+    return any(str(x or "").strip().lower() == "hourly" for x in (v if isinstance(v, (list, tuple)) else [v]))
+
+
+def audit_times() -> list[str]:
+    """What the timer's OnCalendar lines are made of, one per entry: ["*:00"] for the hourly audit, else the times of `audit_at`."""
+    return ["*:00"] if audit_hourly() else audit_at()
+
+
+def audit_registry_on() -> bool:
+    """Does a run the registry-level unit makes (STACKSHOT_AUDIT_REGISTRY=1, audit/all_boards.py) cover this board? Yes unless its own [audit] enabled says false: a board made by `board-create` carries no [audit] table and is audited."""
+    return _get("audit", "enabled") is not False
+
+
 AUDIT_MODES = ("script", "agent")
 AUDIT_ORPHAN_MODES = ("apply", "report", "off")
 AUDIT_WAIT_END_MODES = ("fix", "ask", "off")
@@ -160,6 +176,13 @@ def audit_hourly_line() -> bool:
     return _get("audit", "hourly_line", default=True) is True
 
 
+def agent_state_shared_path() -> str:
+    """[agent_state] shared_path: the agent-state snapshot of ANOTHER board on the same box (its `<paths.state>/agent-state.json`), read by the audit when this board has no snapshot of its own (audit/agent_state.py `snapshot`).
+    A text path, `~` expanded; empty, missing or not a text (the default) = off. Read at use."""
+    v = _get("agent_state", "shared_path", default="")
+    return v.strip() if isinstance(v, str) else ""
+
+
 def audit_hand_idle() -> bool:
     """[audit] hand_idle: an item the hourly audit marked idle (nothing verified) goes to a free builder and the project's -main agent is told (audit/hand_idle.py). Default true (it is the net under the hourly line); a TOML false, or any value that is not a TOML true, switches it off, read at use."""
     return _get("audit", "hand_idle", default=True) is True
@@ -193,7 +216,7 @@ AUDIT_BALANCE_MINUTES = 10.0
 
 def audit_balance() -> bool:
     """[audit] balance: an item not started, or queued behind its mover's other item, that has waited `balance_minutes` goes to the builder of its own project with the fewest open items (never another project's), and the mover it left is told to disregard it
-    (audit/hand_idle.py, audit_ticks._balance_tick). Default true; a TOML false, or any value that is not a TOML true, switches it off, read at use."""
+    (audit/hand_idle.py, audit_ticks._balance_tick; one journal line per pass). Default true; a TOML false, or any value that is not a TOML true, switches it off, read at use."""
     return _get("audit", "balance", default=True) is True
 
 
@@ -216,6 +239,11 @@ def audit_builder() -> str:
     """[audit] builder: the session a tripped threshold, and an unmoved finding or the unmoved digest of a project with no builder of its own, is sent to. A front-only project (anchors.front_only) is the exception: its -main agent takes those (audit_run.Env.chase_of), and this session only when that agent cannot be named. Default "my-engineer"."""
     from stackshot.core import config as _c      # at the call: a test sets config.AUDIT_BUILDER, and the default is read off the config module
     return str(_get("audit", "builder") or "").strip() or _c.AUDIT_BUILDER
+
+
+def audit_stale_feed_project() -> str:
+    """[audit] stale_feed_project: the project whose builder is told, once per outage, that the fleet's agent-state push has gone quiet (service/audit_ticks.py `_stale_feed_tick`). Default "" = nobody is told: the tick prints a stderr line and the per-item faults are still held back."""
+    return str(_get("audit", "stale_feed_project") or "").strip()
 
 
 def audit_main() -> str:
