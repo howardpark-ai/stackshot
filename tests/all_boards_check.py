@@ -15,6 +15,8 @@ and the answer's post, from a loopback server of its own, which records every ad
   - `/?board=main`, the same page filtered to one board (`scope-<width>-<scheme>.png`): no sideways scroll, the header's title is the board's name, one section, its chip marked;
   - one shell, one address per view (light only): the Closed card of `/` is plain `/closed` with all of the boards and keeps a subset in the query (`/closed?board=main`, `?board=main,side`); on `/` and on `/closed`, from all of the boards and from a subset, a tap
     on EACH chip (the all chip and every board's) stays on that view's path and changes only the selection (all: no query; a board: `?board=<name>`), with that chip marked;
+  - the Closed review (`/closed`, all boards, a subset, one board): a title of a New or a Last 14 days row, this board's and another's, opens the side panel on that page (the path stays `/closed`, the selection in the query stays, the chips
+    and the lists never change, Back and Escape close it there), and a Control-click keeps the link's own way;
   - the light and dark grounds differ, and there is no script error.
 
     tests/run-suite all_boards_check     -> exit 0 / 1
@@ -61,6 +63,9 @@ git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 from stackshot.web import all_boards as _ab, all_boards_view as _view, home_rows as _rows
 from stackshot.web.routes import my_boards as _mb, my_boards_links as _mbl
+
+from stackshot.service import landed as _ldsvc
+_ldsvc.record("a7", now - 2 * D, "done", by="alpha-build", project="projects/alpha")      # an agent's close he has not cleared: the Closed review's New section draws a row for it, this board's and (copied) the other's
 
 fails = []; ran = []
 
@@ -439,6 +444,39 @@ with sync_playwright() as p:
                             now_ = pg.evaluate("() => ({path: location.pathname, search: location.search, cur: [...document.querySelectorAll('nav.bchips a.bchip[aria-current]')].map(a => a.textContent.trim())})")
                             want_search = "" if i == 0 else "?board=" + chips[i]["label"]
                             check(f"{tag}: on `{here}{start}` a tap on the chip `{chips[i]['label'][:12]}` stays on `{here}` with {want_search or 'no selection (all)'} and marks that chip", now_["path"] == here and now_["search"] == want_search and len(now_["cur"]) == 1 and now_["cur"][0] == chips[i]["label"], now_)
+                # the Closed review opens an item's brief in the side panel, in place, like the home: the title of a row of New and of Last 14 days, this board's (a link of its own tab) and another's, opens the panel
+                # beside the SAME list, the path stays /closed, the query keeps its board selection and only adds `item`, the chips (which one is marked) and the lists never change; Back and Escape close it on that page
+                CHIPS = "() => [...document.querySelectorAll('nav.bchips a.bchip')].map(a => a.textContent.trim() + '|' + (a.getAttribute('aria-current') || ''))"
+                LISTS = "() => [...document.querySelectorAll('#boards details.sfold')].map(d => d.getAttribute('data-fold') + ':' + d.querySelectorAll('li.irow').length)"
+                SEEN = "() => { const q = new URLSearchParams(location.search); return {shown: !document.getElementById('brief').hidden, path: location.pathname, search: location.search, item: q.get('item'), board: q.get('board'), title: (document.getElementById('brief-title') || {}).textContent || ''} }"
+                for start, boards_in in (("", ("main", "side")), ("?board=main,side", ("main", "side")), ("?board=side", ("side",))):
+                    for sect in ("new", "completed"):
+                        for who in boards_in:
+                            pg.goto(URL + "closed" + start); pg.wait_for_timeout(400)
+                            pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
+                            sel = f'#{sect} details[data-fold="closed.{sect}.{who}"] a.ir-link'
+                            chips_0, lists_0 = pg.evaluate(CHIPS), pg.evaluate(LISTS)
+                            href = pg.locator(sel).first.get_attribute("href"); key = re.search(r"item=([^&]+)$", href or "").group(1)
+                            want_board = (re.search(r"board=([^&]+)", start) or [0, None])[1]
+                            where = f"`/closed{start}` {sect} row of {who}"
+                            pg.locator(sel).first.scroll_into_view_if_needed(); pg.locator(sel).first.click(force=True); pg.wait_for_timeout(500)
+                            st = pg.evaluate(SEEN)
+                            check(f"{tag}: on {where} a click on the title opens the panel with the item, and no tab opens", st["shown"] and st["title"] == f"{who} item {key.split('/')[-1]}" and st["item"] == key and len(ctx.pages) == 1, st)
+                            check(f"{tag}: on {where} the page stays `/closed` with its own selection ({want_board or 'all'}) and only `item` added", st["path"] == "/closed" and st["board"] == want_board, st)
+                            check(f"{tag}: on {where} the chips (the marked one) and the lists are what they were before the click", pg.evaluate(CHIPS) == chips_0 and pg.evaluate(LISTS) == lists_0, (chips_0, pg.evaluate(CHIPS), lists_0, pg.evaluate(LISTS)))
+                            pg.go_back(); pg.wait_for_timeout(400)
+                            st = pg.evaluate(SEEN)
+                            check(f"{tag}: on {where} Back closes the panel and leaves the page as it was, chips and lists included", not st["shown"] and st["path"] == "/closed" and st["search"] == start and pg.evaluate(CHIPS) == chips_0 and pg.evaluate(LISTS) == lists_0, st)
+                            pg.locator(sel).first.click(force=True); pg.wait_for_timeout(400); pg.keyboard.press("Escape"); pg.wait_for_timeout(400)
+                            st = pg.evaluate(SEEN)
+                            check(f"{tag}: on {where} Escape closes the panel on the same page, no `item` left, chips unchanged", not st["shown"] and st["path"] == "/closed" and st["item"] is None and st["board"] == want_board and pg.evaluate(CHIPS) == chips_0, st)
+                # a click with a modifier key keeps the link's own way (this board's row is a link of its own tab): the panel stays shut and the page stays where it is
+                pg.goto(URL + "closed"); pg.wait_for_timeout(400)
+                pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
+                pg.locator('#completed details[data-fold="closed.completed.main"] a.ir-link').first.click(force=True, modifiers=["Control"]); pg.wait_for_timeout(500)
+                st = pg.evaluate(SEEN)
+                check(f"{tag}: a Control-click on a Closed row's title leaves the panel shut and the page at /closed", not st["shown"] and st["path"] == "/closed" and st["item"] is None, st)
+                for extra in ctx.pages[1:]: extra.close()
             check(f"{tag}: no script error", not errs, errs)
             ctx.close()
     br.close()
