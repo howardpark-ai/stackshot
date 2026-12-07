@@ -576,7 +576,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("the stored member survives a mark, a wipe, an unlisted line and a reorder of the checklist, and a close",
           (of(_steps.apply(held, None, [0], [1], "s", now)), of(_steps.apply(held, "alpha-build: x", [], [], "s", now, wipe=True))[:2], of(_steps.apply(held, "alpha-build: x", [], [], "s", now, strict=False))[:2],
            of(_steps.apply([held[0], {**held[1], "of": "member-b"}], "- two\n- one", [], [], "s", now)), of(_steps.mark_open(held, "done", "s", now)))
-          == (["member-a"] * 2, ["member-a"] * 2, ["member-a"] * 2, ["member-b", "member-a"], ["member-a"] * 2),
+          == (["member-a"] * 2, ["member-a"] * 2, ["member-a"] * 2, ["member-a", "member-b"], ["member-a"] * 2),      # a reorder leaves each step in its slot, its member with it
           (of(_steps.apply(held, None, [0], [1], "s", now)), of(_steps.apply([held[0], {**held[1], "of": "member-b"}], "- two\n- one", [], [], "s", now))))
     gone = _steps.view_rows({"next": "member-a: here", "steps": [*stored("member-a: here"), {**stored("- gone")[0], "of": "member-b"}]})[0]
     check("…and a view of a line that left next by itself", [(x["status"], x.get("of")) for x in gone] == [("open", None), ("dropped", "member-b")], gone)
