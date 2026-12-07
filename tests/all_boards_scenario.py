@@ -391,6 +391,13 @@ try:
         check("... Clear all is each board's own, inside its sub-section: it carries that board's keys only and posts to that board", re.findall(r'class="lmark" method="post" action="([^"]*)"><input type="hidden" name="keys" value="([^"]*)">', NB["main"]) == [("/landed/clear", mk[0])] and re.findall(r'class="lmark" method="post" action="([^"]*)"><input type="hidden" name="keys" value="([^"]*)">', NB["side"]) == [("/side/landed/clear", sk[0])] and rp.count('class="lmark"') == 2, rp.count('class="lmark"'))
         check("... no answering board is a link-only entry: no `Open this board's Closed page` line and no board section of its own for main or side, and nothing of a board the person is not on", _i18n.t("boards.closed.open") not in NB["main"] + NB["side"] + DB["main"] + DB["side"] and not re.search(r'<section id="board-(main|side)"', rp) and "board-hidden" not in rp and "/hidden/" not in rp, None)
         check("... the page carries the Closed page's script (Clear, Clear all and Undo in place), and a rows script for the rows' own controls", "form.lclear,form.lundo,form.lmark" in rp and "/landed/unclear" in rp, None)
+        # a title on the Closed review opens the side panel in place, like a home row's: the click handler reads one row selector (`ROW`), and every list row that draws an item link must match it (the browser check, all_boards_check, clicks them)
+        sel = re.search(r"var ROW='([^']+)'", rp)
+        want = sel.group(1).split(".")[1:] if sel and sel.group(1).startswith("li.") else None
+        rows_of = lambda html_: re.findall(r'<li class="([^"]*)"[^>]*>(?:(?!</li>).)*?<a class="ir-link"', html_, re.S)
+        every = [c for b in (*NB.values(), *DB.values()) for c in rows_of(b)]
+        check("... the panel's click handler and its row helpers read one row selector (ROW), and every New and Last 14 days row with an item link, this board's and another's, matches it: its title opens the panel on this page, never a page of its own",
+              want is not None and "a.closest(ROW)" in rp and len(every) == 6 and all(set(want) <= set(c.split()) for c in every), (sel and sel.group(1), every))
         check("... a board that did not answer is grey with its reason and still a link to its own Closed page", 'class="bsec off"' in section(rp, "lag") and 'href="/closed?board=lag"' in section(rp, "lag") and 'href="/closed?board=gone"' in section(rp, "gone") and 'href="/closed?board=bad"' in section(rp, "bad") and "board-lag" in rp and "lag" not in NB and "lag" not in DB, section(rp, "lag")[:300])
         # a board of an older release sends no New rows: its New close is a link to its own page, never a Clear that cannot work
         _was = DATA["side"]

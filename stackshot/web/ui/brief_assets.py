@@ -1,7 +1,7 @@
-"""brief_assets.py — the style and the script of the item brief (ui/brief.py), and the panel the home page opens it in.
+"""brief_assets.py — the style and the script of the item brief (ui/brief.py), and the panel the home page and the Closed review open it in.
 
-The brief is a short view of one item: what it asks, enough to decide, and the answer box. The home page shows it in a panel (on the right from 800 px wide, a bottom sheet below that);
-/items/<key>/brief shows it as a page of its own. The renderer (ui/render_brief.py) puts CSS in every page's style, PANEL and JS on the home page.
+The brief is a short view of one item: what it asks, enough to decide, and the answer box. The all-boards pages (the home `/` and the Closed review `/closed`) show it in a panel (on the right from 800 px wide, a bottom sheet below that); a title on any list row there (`ROW` in the script) opens it in place, so the page's path and its board selection never change;
+/items/<key>/brief shows it as a page of its own. The renderer (ui/render_brief.py) puts CSS in every page's style, PANEL and JS on the home page and the Closed review (routes/my_boards.py).
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def panel_html() -> str:
 
 CSS = """
 :root{--bw:min(__DEF__px,48vw)}
-li.irow.hrow.is-open{background:var(--selbg);box-shadow:0 0 0 2px var(--acc)}
+li.irow.is-open{background:var(--selbg);box-shadow:0 0 0 2px var(--acc)}
 li.irow.hrow.sent>.ir-top,li.irow.hrow.sent>.ir-det{opacity:.45}
 li.irow.hrow>.bnote{clear:both}
 .bdismiss,.bnote .bdismiss,.aerr .bdismiss{margin-left:6px;font-size:13px}
@@ -170,12 +170,13 @@ if(v&&v.charAt(0)==='/'&&v.charAt(1)!=='/'&&v!==b&&v.indexOf(b+'/')!==0&&v.index
 function load(url){var c=window.AbortController?new AbortController():null,t=c?setTimeout(function(){c.abort()},15000):0;
 return fetch(url,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'text/html'},signal:c?c.signal:undefined})
 .then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(x){clearTimeout(t);var a=new DOMParser().parseFromString(x,'text/html').querySelector('article.bitem');if(!a)throw 0;return a},function(e){clearTimeout(t);throw e})}
-// ---- the rows of the home page
+// ---- the rows of every list this page draws: one selector for them all (the home's lists, the Closed page's New and Last 14 days, this board's rows and another's). A row opens the panel when its title link is one keyOf reads
+var ROW='li.irow';
 function keyOf(li){var a=li&&$('a.ir-link',li),h=a&&(a.getAttribute('href')||''),m=a&&/\/items\/([^\/?#]+)$/.exec(h),x=a&&ADDR.exec(h),b=li&&li.getAttribute('data-bd')||'';      // this board's own address only: a row of another board stays a link, unless this page placed it (data-bd, all_boards_view.place), whose link must name that board
 var s=a&&/^\/\?board=([^&#]+)&item=([^&#]+)$/.exec(h);if(s){var sk='';try{sk=decodeURIComponent(s[2])}catch(e){}return sk&&(b?sk.indexOf(b+'/')===0&&KEY.test(sk):sk.indexOf('/')<0&&ID.test(sk))?sk:''}      // an item's address in the `/` shell (`/?board=<name>&item=<key>`, all_boards_view.item_href): the key is its `item`, this board's bare and another board's `<name>/<id>`
 if(!b)return m&&h===page(m[1])&&KEY.test(m[1])?m[1]:'';return x&&ID.test(x[2])&&x[1]===b&&KEY.test(b+'/'+x[2])?b+'/'+x[2]:''}
-function rows(){return all('li.irow.hrow').filter(function(li){return li.getClientRects().length&&keyOf(li)})}
-function rowFor(k){return all('li.irow.hrow').filter(function(li){return keyOf(li)===k})[0]||null}
+function rows(){return all(ROW).filter(function(li){return li.getClientRects().length&&keyOf(li)})}
+function rowFor(k){return all(ROW).filter(function(li){return keyOf(li)===k})[0]||null}
 function rowForm(li){return li?$('form.hanswer',li):null}
 // ---- a form and its draft
 function form(r){return r?$('form.ianswer',r):null}
@@ -420,7 +421,7 @@ setTimeout(function(){if(SENDING[k]!==s)return;delete SENDING[k];lockAll();failu
 document.addEventListener('stackshot:replied',function(e){var f=e.target,k=f&&f.closest?keyOf(f.closest('li.irow.hrow')):'';if(!k)return;
 if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k])delete D[k].s;save();if(!(e.detail&&e.detail.ok))lockAll()});
 // the panel opens from a row's title link alone: a click on the title (not one with a modifier key, which keeps the link's own new tab) opens it; a click anywhere else on the row does nothing of its own
-document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest('li.irow.hrow');
+document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest(ROW);
 var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});
 P.addEventListener('click',function(e){var b=e.target.closest('[data-bact]');if(b){var a=b.getAttribute('data-bact');if(a==='prev')step(-1);else if(a==='next')step(1);else if(a==='close')close();return}
 if(e.target.closest('.bnext'))nextOpen()});
@@ -446,7 +447,7 @@ window.ssBrief={draft:function(){if(Object.keys(SENDING).length)return true;retu
 var li=rowFor(k);return !!(cur&&cur.k===k&&boxForm())||!!(li&&rowForm(li)&&!li.classList.contains('sent'))})},
 row:function(f,code){var li=f.closest('li.irow.hrow')||f.closest('li'),k=keyOf(li);if(!k){rowDim(li,noticeOf(code,1));return true}      // a row whose link names no item this script reads is still marked sent in place: the page never reloads for a row
 var p=chosen(f);SENDING[k]={v:''};answered(k,code,{c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:noticeOf(code,0)==='ok'?[code]:[],quiet:[]});return true},      // a row's send answered with `code`: the row says Sent in place, as the panel's own send does
-takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest('li.irow.hrow'))}};
+takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest(ROW))}};
 // the canvas frame is told the board's theme (dark or light, when the person chose one; none: the device's), on load, when a panel is drawn and when the theme switch is used
 function tint(){fitIn(document)}
 if(window.MutationObserver){new MutationObserver(tint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});new MutationObserver(tint).observe(document.body,{childList:true,subtree:true})}
