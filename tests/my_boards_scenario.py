@@ -517,15 +517,19 @@ global.setTimeout=function(f,ms){var id=++seq;armed[id]=f;return id};
 global.clearTimeout=function(id){delete armed[id]};
 Date.now=function(){return now};
 var conn={className:'',hidden:true,querySelector:function(){return null}};
+var mode='down',rlog=[],rcls='fab';
+var rl={hasAttribute:function(){return false},getAttribute:function(){return 'Reload'},setAttribute:function(){}};
+Object.defineProperty(rl,'className',{get:function(){return rcls},set:function(v){rcls=v;rlog.push(v)}});       // the floating #reload: every class the script gives it is kept
 var meta={content:'abc'};
-global.document={hidden:false,activeElement:null,getElementById:function(i){return i==='conn'?conn:i==='reload'?{className:'fab',hasAttribute:function(){return false},getAttribute:function(){return 'Reload'},setAttribute:function(){}}:{addEventListener:function(){}}},
+global.document={hidden:false,activeElement:null,getElementById:function(i){return i==='conn'?conn:i==='reload'?rl:{addEventListener:function(){}}},
   querySelector:function(q){return /stackshot-landing/.test(q)?meta:null},querySelectorAll:function(){return []},dispatchEvent:function(){},
   addEventListener:function(n,f){dls[n]=f}};
 global.window={addEventListener:function(n,f){ls[n]=f},getSelection:function(){return null},scrollY:0};
 global.location={pathname:'/main/',search:'',reload:function(){}};
-global.sessionStorage={getItem:function(){return null},setItem:function(){},removeItem:function(){}};
+global.sessionStorage={getItem:function(){return mode==='new'?'abc':null},setItem:function(){},removeItem:function(){}};
 global.Event=function(n){this.type=n};
-global.fetch=function(){return Promise.reject(new Error('down'))};
+global.fetch=function(){return mode==='down'?Promise.reject(new Error('down')):Promise.resolve({ok:true,status:200,redirected:false,text:function(){return Promise.resolve('')}})};
+global.DOMParser=function(){this.parseFromString=function(){if(mode==='new')throw new Error('page');return {querySelector:function(){return {content:'abc'}}}}};
 eval(process.env.LANDING_JS);
 var n=function(){return Object.keys(armed).length};
 function settle(){return new Promise(function(r){setImmediate(r)})}
@@ -537,6 +541,11 @@ function settle(){return new Promise(function(r){setImmediate(r)})}
   if(n()!==1)throw new Error('after a throttled focus: '+n()+' timers');
   now+=3000;ls.focus();await settle();
   if(n()!==1)throw new Error('after a later focus: '+n()+' timers');
+  mode='new';now+=3000;ls.focus();await settle();await settle();
+  if(rcls!=='fab new'||conn.className!=='conn new')throw new Error('newer board: '+rcls+' / '+conn.className);
+  mode='idle';now+=3000;ls.focus();await settle();await settle();
+  if(rcls!=='fab'||conn.className!=='conn'||!conn.hidden)throw new Error('back to idle: '+rcls+' / '+conn.className+' / '+conn.hidden);
+  if(rlog.indexOf('fab new')<0)throw new Error('no pill was ever set: '+rlog.join(','));
   console.log('ok');
 })().catch(function(e){console.log('ERR '+e.message);process.exit(1)});
 """

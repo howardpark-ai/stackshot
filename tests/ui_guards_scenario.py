@@ -440,9 +440,9 @@ def part_button_set():
     for theme, t in THEMES.items():
         r = ratio(t["--warn"], t["--card"]); check(f"{theme}: the warn text of the unreachable and signed-out strips (--warn on --card) is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
         r = ratio(t["--fg"], t["--card"]); check(f"{theme}: the strip's text (--fg) on its --card fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
-        r = ratio(t["--on-acc"], t["--acc"]); check(f"{theme}: the strip's Reload label (--on-acc) on its --acc fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
+        r = ratio(t["--on-acc"], t["--acc"]); check(f"{theme}: the pill's label (--on-acc) on its --acc fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
         for nm, pct in (("hover", 14), ("pressed", 24)):
-            r = ratio(t["--on-acc"], mix(t["--fg"], t["--acc"], pct)); check(f"{theme}: the strip's Reload label on its {nm} fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
+            r = ratio(t["--on-acc"], mix(t["--fg"], t["--acc"], pct)); check(f"{theme}: the pill's label on its {nm} fill is {r:.2f}:1 (4.5 needed)", r >= 4.5, r)
 
     return ran, fails
 
