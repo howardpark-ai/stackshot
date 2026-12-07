@@ -1503,7 +1503,7 @@ wait_push(0)
 CF = _cfg.CFG; CF.setdefault("ask", {})["refuse_after"] = ""
 ASK = "Decide: whether to take vendor A · Recommend: yes, it is cheaper · Stakes: B costs a month either way · By: Mon Mar 2nd"
 SHAPE = 'Refused: ask must read "Decide: … · Recommend: … · Stakes: … · By: …" in one line of at most 240 characters'
-NEED = 'Refused: a needs=decision item needs an ask line: ask="Decide: … · Recommend: … · Stakes: … · By: …" (≤ 240 chars). A client whose tool has no ask parameter writes the line as the first line of next instead.'
+NEED = 'Refused: a needs=decision item needs an ask line: ask="Decide: … · Recommend: … · Stakes: … · By: …" (≤ 240 chars). By names a real date from outside, never a buffer you made up; with none, write "By: no date". A client whose tool has no ask parameter writes the line as the first line of next instead.'
 NAG = '[ask] a needs=decision item carries an ask line: ask="Decide: … · Recommend: … · Stakes: … · By: …" (≤ 240 chars)'
 mk = lambda **kw: _wt_create.stackshot_create(subject="[home] ask test", description="- Goal: A decision\n- It lives here\n- Done when decided", project="beta", sender="home-beta", **{"next": "home-beta: carry on", **kw})
 gid_of = lambda res: re.match(r"created (\w+) ", res).group(1)

@@ -102,7 +102,7 @@ outside date, or a date a dependency fixes), otherwise left empty: a made-up dat
 deadline (to expect something back by a date, use until). ask: the line a needs=decision item carries, written so
 {{OWNER}} can decide from it alone and refreshed whenever the question moves, one line of at most 240 characters (a
 link's address counts too) with all four parts in this order, each opening with its label and a colon, joined by " · ": "Decide: <what to decide> · Recommend: <your recommendation> · Stakes:
-<what happens either way> · By: <a date in words such as Mon Jun 8th 2099, or no date>"; example: ask="Decide: whether
+<what happens either way> · By: <a real outside date in words such as Mon Jun 8th 2099 (a meeting, a deadline someone else set), never a buffer you made up; with none, no date>"; example: ask="Decide: whether
 to approve the sample schema · Recommend: Approve · Stakes: waiting a week delays the demo · By: Mon Jun 8th 2099",
 options=[{"label": "Approve", "line": "Approve the schema", "recommended": true}, {"label": "Decline", "line": "Wait a
 week", "recommended": false}]. An ask that only confirms {{OWNER}}'s own action is refused ("have you done X?", a bare
