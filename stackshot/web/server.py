@@ -317,6 +317,11 @@ def _start_background() -> list[str]:
     except Exception as e:
         print(f"hand-off record repair failed: {e}", file=sys.stderr, flush=True)
     _lap("hand-off repair")
+    try:
+        from stackshot.fleet import clients as _warm_clients
+        _warm_clients._links_dir()                # [agents_box] ssh set: starts the copy of the session store on a thread (returns at once), so the first page render finds it made
+    except Exception:  # noqa: BLE001  (a warm-up only)
+        pass
     _stopping.AFTER_START.append(lambda: threading.Thread(target=_late_passes, name="late-passes", daemon=True).start())  # close marks and nested steps run once the server answers, not before (_late_passes says why that is safe)
     try:
         if _wakes.wake_pass():                    # items whose wake passed while the server was down are open before the first publish

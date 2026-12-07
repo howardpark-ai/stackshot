@@ -321,10 +321,18 @@ try:
         SUM = [MAIN[k] + SIDE[k] for k in KEYS]
         DEE_C = real_rows(_rows.viewer_of(DEE))["counts"]
         check("the fixture has a decision, a step, an agent's item and a waiting one for ada", MAIN["your-move"] == 3 and MAIN["agents"] >= 1 and MAIN["waiting"] >= 1 and MAIN["release"] == 0, MAIN)
-        t0 = time.monotonic()
-        r = req("/", ADA)
-        took = time.monotonic() - t0
+        class _SlowCap(logging.Handler):
+            def __init__(self): super().__init__(); self.lines = []
+            def emit(self, rec): self.lines.append(rec.getMessage())
+        _slowcap = _SlowCap(); _abl = logging.getLogger("stackshot.all_boards"); _abl.addHandler(_slowcap)
+        try:
+            t0 = time.monotonic()
+            r = req("/", ADA)
+            took = time.monotonic() - t0
+        finally:
+            _abl.removeHandler(_slowcap)
         page = r.text
+        check("a board that did not answer in time leaves a line: its id, the language and the seconds it took", any(re.fullmatch(r"home rows of board lag: slow \(language \w+, \d+\.\d\d s\)", ln) for ln in _slowcap.lines), _slowcap.lines)
         check("the page is 200 html and never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
         check("all boards are read at once: the slow one does not hold the page past the limit (its own limit is 3 s here; it would answer after 30 s)", took < 15.0, took)
         chips = re.search(r'<nav class="bchips".*?</nav>', page, re.S).group(0)
