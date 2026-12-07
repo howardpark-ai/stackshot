@@ -15,6 +15,8 @@ written, no network, no server socket.
  10  stubs are counted apart from the completed items, never as moved or done ones
  11  a move into an issue-numbered board that stops part way: the issues already made are found again by the next run (no second issue), also when the stop came
      between the issue and the board's own record of it
+ 12  a dry run into an issue-numbered board says in one line that the apply will need --create-issues (exit code unchanged, nothing written); no line when the flag is given or the target uses a counter
+ 13  --apply takes the item lock of each board: with the lock held by someone else it waits, writes nothing, and goes on when the lock is let go
 
     tests/run-suite move_item         -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, sys, time
@@ -102,6 +104,8 @@ check("dry: says it is a dry run and writes nothing", "DRY RUN" in out and "noth
 check("dry: each item gets the number the target's counter will give", all(f"beta#s{n}" in out for n in range(40, 46)), out)
 check("dry: the steps, the anchor, the answer and the wait are printed", "1 open, 1 done, 1 dropped" in out and "anchors 1" in out and "answers 1" in out and "wait" in out, out)
 check("dry: both stores are byte for byte as they were", snap(A) == before_a and snap(B) == before_b)
+check("dry: the counts line says it gives the counts after the move, if applied", re.search(r"^counts \(after the move, if applied\)\s+alpha: open 7 -> 2, completed 2 -> 1, stubs 0 -> 6", out, re.M) is not None, out[-600:])
+check("dry: a target numbered by the counter gets no line about --create-issues", "--create-issues" not in out, out)
 
 # ---- 2 refusals of the run
 for name, argv in (("a missing target board", ["--from-board", "alpha", "--to-board", "nope", "--item", "1"]),
@@ -118,7 +122,7 @@ check("refused: nothing written by the refusals", snap(A) == before_a and snap(B
 rc, out = run(*FB, "--item", "1", "--item", "2", "--item", "3", "--item", "4", "--item", "5", "--item", "6", "--apply")
 check("apply: exit 0", rc == 0, out)
 check("apply: every item read back ok", out.count(": ok") == 6 and "FAILED" not in out, out)
-check("apply: before and after counts of both boards are printed, the stubs apart from the completed items", re.search(r"counts\s+alpha: open 7 -> 2, completed 2 -> 1, stubs 0 -> 6\s+\|\s+beta: open 0 -> 5, completed 0 -> 1, stubs 0 -> 0", out) is not None, out[-300:])
+check("apply: before and after counts of both boards are printed, the stubs apart from the completed items", re.search(r"counts \(after the move\)\s+alpha: open 7 -> 2, completed 2 -> 1, stubs 0 -> 6\s+\|\s+beta: open 0 -> 5, completed 0 -> 1, stubs 0 -> 0", out) is not None, out[-300:])
 check("apply: the target counter gave the numbers in order", [p.stem for p in sorted((B / "store/s").glob("*.json"), key=lambda p: int(p.stem))] == [str(n) for n in range(40, 46)])
 check("apply: the target's counter moved on", (B / "store/next-id").read_text().strip() == "45", (B / "store/next-id").read_text())
 for old, new in ((1, 40), (2, 41), (3, 42), (4, 43), (5, 44), (6, 45)):
@@ -275,6 +279,36 @@ check("issues: a stop between an issue and the board's record of it", rc is None
 g6 = FakeGH(602); rc, err, out = mv(g6, 33, 34)
 check("issues: the issue made just before that stop is found again, no second issue", rc == 0 and g6.made == [] and gcopies().get("s33") == "600" and gcopies().get("s34") == "601", (rc, err, g6.made, gcopies()))
 check("issues: and the board's map holds it", gmap().get("g601") == 601, gmap())
+
+# ---- 12 a dry run into an issue-numbered board names --create-issues
+put(40)
+snap_a, snap_g = snap(A), snap(BOARDS / "gamma")
+rc_i, out_i = run("--from-board", "alpha", "--to-board", "gamma", "--item", "40")
+need = [ln for ln in out_i.splitlines() if "--create-issues" in ln]
+check("issues dry: one plain line says the apply will need --create-issues and why", len(need) == 1 and need[0].startswith("the apply will need --create-issues") and "one issue per moved item" in need[0], out_i)
+check("issues dry: the exit code is the one a dry run gives, nothing is written", rc_i == 0 and snap(A) == snap_a and snap(BOARDS / "gamma") == snap_g, (rc_i, out_i))
+rc_i, out_i = run("--from-board", "alpha", "--to-board", "gamma", "--item", "40", "--create-issues")
+check("issues dry: no such line when the flag is given", rc_i == 0 and "the apply will need" not in out_i, out_i)
+rc_i, out_i = run("--from-board", "alpha", "--to-board", "gamma", "--item", "40", "--apply")
+check("issues apply: without the flag it is refused, exit 2, nothing written", rc_i == 2 and "--create-issues" in out_i and snap(A) == snap_a and snap(BOARDS / "gamma") == snap_g, (rc_i, out_i))
+
+# ---- 13 --apply takes the item lock
+import fcntl, threading
+def held(board, name):
+    fd = os.open(str(board / "state" / f"{name}.lock"), os.O_RDONLY | os.O_CREAT, 0o644); fcntl.flock(fd, fcntl.LOCK_EX); return fd
+for who, board, gid in (("old board", A, 41), ("target board", B, 42)):
+    put(gid)
+    snap_a, snap_b = snap(A), snap(B)
+    fd = held(board, "item"); box = {}
+    th = threading.Thread(target=lambda: box.update(rc=M.run(M.resolve_board("alpha", str(BOARDS)), M.resolve_board("beta", str(BOARDS)), [str(gid)], False, None, {}, True, out=lambda x="": None)), daemon=True)
+    try:
+        th.start(); th.join(1.5)
+        waited = th.is_alive() and not box and snap(A) == snap_a and snap(B) == snap_b
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN); os.close(fd)
+    th.join(30)
+    check(f"lock: with the item lock of the {who} held elsewhere, --apply waits and writes nothing", waited, (box, th.is_alive()))
+    check(f"lock: once the lock of the {who} is let go the move finishes", box.get("rc") == 0 and rd(A, gid)["metadata"].get("moved_to"), box)
 
 print(f"\n{len(ran)} checks, {len(fails)} failed")
 sys.exit(1 if fails else 0)

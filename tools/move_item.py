@@ -27,7 +27,7 @@ What a move does, per item:
   * each number the target gives (with `--create-issues`, each issue made) is written to the target's `<state>/move_item_ledger.json` at once, before the next step. A run that stopped after taking
     numbers and before writing the copies finds them in the ledger and uses them again: it never makes a second issue for an item (an issue made but not yet in the target's map is put there).
     The ledger is the tool's own file; leave it where it is.
-  * the counts line gives, for each board, the open items, the completed items and the stubs apart: a stub (a completed item that only points to where it went) is never counted as a completed or moved item.
+  * the counts line (`counts (after the move, if applied)` on a dry run) gives, for each board, the open items, the completed items and the stubs apart: a stub (a completed item that only points to where it went) is never counted as a completed or moved item.
 
 A project (`--project KEY`, a page key such as `projects/name`) selects every open item filed on KEY or on a sub-page of it (`KEY/...`; `KEY-x` is not one), the completed ones that closed within `--done-within-days`
 (default 14) and the stubs of the project that already went to the target (a second run says "already moved"). It combines with `--item`. The page key is kept as it is on the target; `--page KEY=NEW` files the project
@@ -363,8 +363,10 @@ def on_project(item: dict[str, Any], key: str) -> bool:
     return p == key or p.startswith(key + "/")
 
 
-def project_gids(src: Board, tgt: Board, key: str, days: int, now: float) -> list[str]:
-    """Every open item filed on `key` or a sub-page, the completed ones that closed within `days`, and the stubs of this project that went to `tgt` (a second run says "already moved" for them). Test items stay."""
+def project_gids(src: Board, tgt: Board, key: str, days: int, now: float, have: dict[str, str] | None = None) -> list[str]:
+    """Every open item filed on `key` or a sub-page, the completed ones that closed within `days` (or whose copy is already on `tgt`: a half-moved item is finished, however old), and the stubs of this
+    project that went to `tgt` (a second run says "already moved" for them). Test items stay."""
+    have = have or {}
     out = []
     for g, p in item_files(src):
         it = read_item(p)
@@ -374,7 +376,7 @@ def project_gids(src: Board, tgt: Board, key: str, days: int, now: float) -> lis
         if is_stub(it):
             if isinstance(mt, dict) and mt.get("board") == tgt.name:
                 out.append(g)
-        elif it.get("status") in ("open", "on_hold") or (it.get("status") == "completed" and now - closed_at(it) <= days * DAY_S):
+        elif it.get("status") in ("open", "on_hold") or (it.get("status") == "completed" and (g in have or now - closed_at(it) <= days * DAY_S)):
             out.append(g)
     return out
 
@@ -395,8 +397,9 @@ def select(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: 
     days = DONE_DAYS if done_days is None else done_days
     wanted = [parse_item(src, x) for x in items]
     gids = list(dict.fromkeys(wanted))
+    have = existing_copies(tgt, src)                       # a completed item whose copy is already there is finished whatever its age
     if project:
-        gids += [g for g in project_gids(src, tgt, project, days, now) if g not in gids]
+        gids += [g for g in project_gids(src, tgt, project, days, now, have) if g not in gids]
     if all_open:
         for g, p in item_files(src):
             it = read_item(p)
@@ -405,7 +408,7 @@ def select(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: 
         if done_days is not None:
             for g, p in item_files(src):
                 it = read_item(p)
-                if it and not _cstore.is_test(it) and it.get("status") == "completed" and g not in gids and not is_stub(it) and now - closed_at(it) <= days * DAY_S:
+                if it and not _cstore.is_test(it) and it.get("status") == "completed" and g not in gids and not is_stub(it) and (g in have or now - closed_at(it) <= days * DAY_S):
                     gids.append(g)
     jobs = []
     for g in gids:
@@ -418,7 +421,7 @@ def select(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: 
         elif is_stub(it):
             mt = meta_of(it)["moved_to"]
             job.kind, job.why = "moved", f"already moved to {mt.get('board')}#{mt.get('id')}"
-        elif it.get("status") == "completed" and now - closed_at(it) > days * DAY_S:
+        elif it.get("status") == "completed" and g not in have and now - closed_at(it) > days * DAY_S:
             job.kind, job.why = "refused", f"completed more than {days} days ago: it stays"
         elif it.get("status") not in ("open", "on_hold", "completed"):
             job.kind, job.why = "refused", f"status {it.get('status')!r} does not move"
@@ -795,8 +798,9 @@ def report(src: Board, tgt: Board, jobs: list[Job], project: str, before: tuple[
     the old board and the read-back result. Plain text, to paste."""
     (so, sc, ss), (to, tc, ts), (ao, ac, as_), (bo, bc, bs) = before[0], before[1], after[0], after[1]
     todo = [j for j in jobs if j.kind == "move"]
+    label = "after the move" if state == "applied" else "nothing was written, so unchanged" if state.startswith("apply blocked") else "after the move, if applied"
     out = [f"report: {src.name} -> {tgt.name}{', project ' + project if project else ''} ({state})",
-           f"counts   {src.name}: open {so} -> {ao}, completed {sc} -> {ac}, stubs {ss} -> {as_}   |   {tgt.name}: open {to} -> {bo}, completed {tc} -> {bc}, stubs {ts} -> {bs}",
+           f"counts ({label})   {src.name}: open {so} -> {ao}, completed {sc} -> {ac}, stubs {ss} -> {as_}   |   {tgt.name}: open {to} -> {bo}, completed {tc} -> {bc}, stubs {ts} -> {bs}",
            "old -> new:"]
     rows = [f"  {src.shown(j.gid)} -> {tgt.shown(j.new_gid) if j.new_gid else 'a new issue number on ' + tgt.name}" for j in todo]
     for j in jobs:
@@ -855,6 +859,8 @@ def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int
     pre, pre_bad = preflight(src, tgt, jobs, pages, project)
     for ln in pre:
         out(ln)
+    if not apply and tgt.issue_ids and not create_issues:
+        out(f"the apply will need --create-issues: {tgt.name} numbers its items by GitHub issue, and a move makes one issue per moved item")
     refused_n = sum(j.kind == "refused" for j in jobs)
     blocked = bool(project) and apply and bool(pre_bad or refused_n)
     bad, readback = 0, None
