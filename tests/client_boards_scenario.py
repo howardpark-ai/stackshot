@@ -110,6 +110,17 @@ check("`main` also names the own board", rc == 0 and went(c, "main.invalid", MAI
 rc, out, err, c = run("get", "item-record", I("beta", "s795"))
 check("beta#sN names the board and goes as it is written", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("beta", "s795")), (rc, c))
 
+# ---- a temporary item's id keeps its own name; only a bare number is sent in the board's own form
+TMP = I("board-tmp-x", "3")
+rc, out, err, c = run("get", "item-record", TMP)
+check("a temporary item's id with no flag goes as typed", len(c) == 1 and c[0]["key"] == TMP and c[0]["host"] == "main.invalid", (rc, c))
+rc, out, err, c = run("get", "item-record", TMP, "--board", "beta")
+check("a temporary item's id with --board beta goes as typed to beta", len(c) == 1 and c[0]["key"] == TMP and c[0]["host"] == "dev.invalid", (rc, c))
+rc, out, err, c = run("get", "item-record", "3")
+check("a bare 3 is still sent in the board's own form", len(c) == 1 and c[0]["key"] == I("board", "3"), (rc, c))
+rc, out, err, c = run("get", "item-record", "3", "--board", "beta")
+check("a bare 3 with --board beta is still sent in the board's own form", len(c) == 1 and c[0]["key"] == I("board", "3") and c[0]["host"] == "dev.invalid", (rc, c))
+
 # ---- inference from a letter form
 rc, out, err, c = run("get", "item-record", "s795")
 check("sN is asked of each board and goes to the one that has it", rc == 0 and [x["host"] for x in c] == ["main.invalid", "dev.invalid", "dev.invalid"] and c[-1]["auth"] == "Bearer " + DEV_TOK and c[0]["auth"] == "Bearer " + MAIN_TOK, (rc, c))

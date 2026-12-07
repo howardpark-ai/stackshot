@@ -26,7 +26,7 @@ call (`get`, `post`, `message` and the rest) and anywhere on the line; the names
 A board other than the machine's own is called at the `[client] url` (or `<secrets>/client.url`) of that file, with the `client.token` in its `[paths] secrets` folder; `$STACKSHOT_URL` and `$STACKSHOT_CLIENT_PASS` are the own board's and are never sent to another.
 
 Without the flag, the item id of `get item-record <id>` and `get answer <id>` names the board: `<own>#N` is the own board, `<other>#N` and `<other>#sN` the second; `sN` (the store's letter form) is asked of each board, and exactly one may have the
-item, else the call is refused and names the flag; a bare `N` (or `#N`) is the own board's, as it always was, and with `--board <other>` it is that board's item N. The client sends the id to the board as `board#N`, the form every board reads.
+item, else the call is refused and names the flag (two matches refuse only when every board answers: a board that is down or has no credentials is skipped; the flag is `--board <name>` or `--board=<name>`); a bare `N` (or `#N`) is the own board's, as it always was, and with `--board <other>` it is that board's item N. The client sends the id to the board as `board#N`, the form every board reads.
 A board name the machine does not have is refused with the list of boards, before any call; so is an id of one board with the flag of another, and a board whose token file or address is missing (the refusal names the file). The hook verbs, `mint`, `revoke`,
 `forget`, `list`, `keys` and `released` take no flag. A 400 or 404 from a machine that holds more than one board says which board the call went to and the flag to name another. Tests: `tests/client_boards_scenario.py`.
 

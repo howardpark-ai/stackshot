@@ -696,7 +696,7 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
     letter_form = bool(parts and not parts[0] and parts[1])
     if not (flag or word or letter_form):          # nothing names a board: this machine's own, as ever (a bare number is read as its `board#N`)
         _CALL.clear(); _CALL.update(cli=True, board="")
-        if parts and not parts[1]: a[3] = f"board#{parts[2]}"
+        if parts and not parts[0] and not parts[1]: a[3] = f"board#{parts[2]}"      # only a bare number: `board#N` and `board-tmp-<x>#N` pass as typed
         return a, None
     main, alias, others = _boards()
     def lookup(n: str):
@@ -722,7 +722,7 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
         hit = claimed[0] if claimed else (main, None)
     why = _activate(*hit)
     if why: print(f"stackshot: {why}", file=sys.stderr); return a, 1
-    if parts and not parts[1]: a[3] = f"board#{parts[2]}"
+    if parts and not parts[1] and (word or not parts[0]): a[3] = f"board#{parts[2]}"      # a bare number, or the name of a board just resolved; `board#N` and `board-tmp-<x>#N` pass as typed
     return a, None
 
 
