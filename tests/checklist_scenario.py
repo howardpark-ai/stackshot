@@ -560,6 +560,65 @@ tx = {"next": "a: one\nb: two", "next_by": [["k", NL.key_of("a: one")], ["w", NL
 check("nextlines.reword changes one line in place with its writer; a text that is not there changes nothing",
       NL.reword(tx, "b: two", "b: 2", "k") and tx["next"] == "a: one\nb: 2" and tx["next_by"] == [["k", NL.key_of("a: one")], ["w", NL.key_of("b: 2")]] and not NL.reword(tx, "zz: none", "z: x", "k"), tx)
 
+# ---- 14d. a new or re-added step is placed by its line's place in next, not after every open step
+def aitem(i, steps, lines, writers=None):
+    item(i, steps=steps, next="\n".join(lines), next_by=[[w, kk(l)] for l, w in zip(lines, writers or [AGENT] * len(lines))])
+op = lambda t: {"text": t, "status": "open"}
+dr = lambda t: {"text": t, "status": "dropped", "by": "home-agent", "at": now - 100}
+def opens(i):          # the open steps as the item page draws them: the order of the boxes
+    h = ui_render.Board(str(STORE)).item_html(f"a{i}")
+    return [re.sub("<[^>]+>", "", t) for t in re.findall(r'<li class="cl-open">.*?<span class="cl-t">(.*?)</span>', h)]
+A_, B_, C_, D_ = "home-agent: step a", "home-agent: step b", "home-agent: step c", "home-agent: step d"
+aitem(80, [dr(A_), op(B_), op(C_)], [B_, C_])
+before80 = st(80)
+upa(80, next="\n".join([A_, B_, C_]))
+check("a step dropped and written again first in next is drawn first among the open ones, not last (A dropped, B, C, next A B C)",
+      opens(80) == [A_, B_, C_] and mt(80)["next"] == "\n".join([A_, B_, C_]), (opens(80), st(80)))
+check("…no step's number changed for it: the three steps keep theirs, the new step has the next number (4), the one after the last",
+      st(80)[:3] == before80 and st(80)[3] == OPEN(A_) and len(st(80)) == 4, (before80, st(80)))
+upa(80, next="\n".join([A_, B_, C_]))
+check("…and the same next written again leaves the order as it is", opens(80) == [A_, B_, C_] and mt(80)["next"] == "\n".join([A_, B_, C_]), (opens(80), st(80)))
+CL_, URI_, AUD_ = "home-agent: open the client", "home-agent: add the URI", "home-agent: check the audience"
+aitem(81, [op(URI_), op(AUD_), dr(CL_)], [URI_, AUD_])
+upa(81, next="\n".join([CL_, URI_, AUD_]))
+check("the sign-in shape: 'open the client' dropped and written again must come first: it does, and the dropped one keeps its number",
+      opens(81) == [CL_, URI_, AUD_] and st(81)[:3] == [OPEN(URI_), OPEN(AUD_), ("dropped", CL_)] and st(81)[3] == OPEN(CL_), (opens(81), st(81)))
+aitem(82, [op(B_), op(C_)], [B_, C_])
+upa(82, next="\n".join([B_, D_, C_]))
+check("a new line between two open steps is drawn between them", opens(82) == [B_, D_, C_] and st(82)[:2] == [OPEN(B_), OPEN(C_)], (opens(82), st(82)))
+aitem(83, [op(B_), op(C_)], [B_, C_])
+upa(83, next="\n".join([B_, C_, D_]))
+check("a write that adds one line at the end: still last, the earlier steps keep their numbers", st(83) == [OPEN(B_), OPEN(C_), OPEN(D_)], st(83))
+aitem(84, [op(B_), op(C_)], [B_, C_])
+upa(84, next="\n".join(["home-agent: n1", B_, "home-agent: n2", "home-agent: n3", C_]))
+check("more than one new line in one write: each at its place, the ones side by side keep their order", opens(84) == ["home-agent: n1", B_, "home-agent: n2", "home-agent: n3", C_], st(84))
+K_ = "home-here: keeper line"
+aitem(85, [op(K_), op(B_), op(C_)], [K_, B_, C_], [OWNER, AGENT, AGENT])
+upa(85, next="\n".join([A_, B_, C_]))
+check("another sender's line keeps its slot and number; the new line of the writer stands after it, at its own place in next",
+      opens(85) == [K_, A_, B_, C_] and st(85)[:3] == [OPEN(K_), OPEN(B_), OPEN(C_)] and opens(85) == [x.split("\n")[0] for x in NL.split(mt(85)["next"])], (opens(85), mt(85)["next"]))
+aitem(86, [op(B_), op(K_), op(C_)], [B_, K_, C_], [AGENT, OWNER, AGENT])
+upa(86, next="\n".join([A_, B_, C_]))
+check("…and with the other sender's line between the writer's two, the open steps follow the lines of next as nextlines stores them, the new one first of the writer's",
+      opens(86) == [x.split("\n")[0] for x in NL.split(mt(86)["next"])] and opens(86).index(A_) < opens(86).index(B_) < opens(86).index(C_) and K_ in opens(86), (opens(86), mt(86)["next"]))
+aitem(87, [op(B_), op(C_), op(D_)], [B_, C_, D_])
+upa(87, reword={2: "home-agent: run the gate"})
+check("a reword of a step the sender wrote keeps its number, its place and its open state (no new line)", st(87) == [OPEN(B_), OPEN("home-agent: run the gate"), OPEN(D_)], st(87))
+OLD_O = "Oliver: look at the page"
+aitem(88, [op(B_), op(OLD_O), op(D_)], [B_, OLD_O, D_])
+upa(88, reword={2: "Oliver: look at the other page"})
+check("a reword of his step (done as drop plus add) puts the new words where the old line stood: the old step stays dropped with its number, the new one has a new number and is drawn in its place",
+      opens(88) == [B_, "Oliver: look at the other page", D_] and st(88)[:3] == [OPEN(B_), ("dropped", OLD_O), OPEN(D_)] and st(88)[3] == OPEN("Oliver: look at the other page")
+      and mt(88)["next"].split("\n") == [B_, "Oliver: look at the other page", D_], (opens(88), st(88), mt(88)["next"]))
+aitem(89, [dr(A_), op(B_), op(C_)], [B_, C_])
+upa(89, next="\n".join([A_, B_]), done=[3])
+check("a number read before the write names the same step in that write (done=[3] is step c), and a finished step keeps its number and place",
+      st(89) == [("dropped", A_), OPEN(B_), ("done", C_), OPEN(A_)] and opens(89) == [A_, B_], (opens(89), st(89)))
+aitem(90, [op(B_), op(C_)], [B_, C_])
+upa(90, next="\n".join([A_, B_, C_]))
+upa(90, done=[B_])
+check("done by the exact text after an insertion still marks that step (the text is the reference that survives any later reorder)", ("done", B_) in st(90) and opens(90) == [A_, C_], (opens(90), st(90)))
+
 # ---- 15. the tools' text
 sig = __import__("inspect").signature(_wt_update.stackshot_update.fn if hasattr(_wt_update.stackshot_update, "fn") else _wt_update.stackshot_update)
 check("update takes done and dropped; its description teaches the checklist", {"done", "dropped"} <= set(sig.parameters) and "next is a checklist" in _wt_text._lead(_wt_update._UPDATE_DESC + _wt_update._CHECKLIST_FORM)
