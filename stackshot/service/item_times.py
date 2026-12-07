@@ -9,6 +9,7 @@ once per head commit, never `--follow`), each version dated by its own clock (`u
              dropped, a state change (the status, the phase, the kind of a wait, the mover, the state, the needs: an answer that hands the item on is one), a pull request recorded as merged; the first version
              counts as the item being created. A mover's own work line with new text (a stored `last_activity` record of kind `update`, read in every version, since a later audit or comment replaces the record) counts when it is later. A confirm, an audit line, a new or reworded step,
              a note, a reply and a description edit do not.
+  confirmed  the newest `confirmed` clock across the versions: when a mover last confirmed the item. It is not progress; the `times:` line shows it only when it is later than `progress`.
 
 A store outside git, a History that cannot be read, or a missing item gives None for all three: nothing is made up. A file git has not seen (untracked or not yet committed) is dated by its own clock."""
 from __future__ import annotations
@@ -26,9 +27,10 @@ class Times(NamedTuple):
     created: float | None
     completed: float | None
     progress: float | None
+    confirmed: float | None = None
 
 
-NONE = Times(None, None, None)
+NONE = Times(None, None, None, None)
 
 
 def _rel(gid: str) -> str:
@@ -36,7 +38,7 @@ def _rel(gid: str) -> str:
 
 
 def of(gid: str, now: float, store: Path | None = None) -> Times:
-    """The three times of item `gid` (the letter and number as the store names it: "s5"), None where they cannot be told."""
+    """The times of item `gid` (the letter and number as the store names it: "s5"), None where they cannot be told."""
     store = Path(store if store is not None else _cstore.STORE)
     try:
         log, why = _lap.store_log(store)
@@ -70,6 +72,7 @@ def of(gid: str, now: float, store: Path | None = None) -> Times:
             rec = _la.read(v, now)
             if rec and rec["kind"] == _la.UPDATE and (progress is None or rec["at"] > progress):
                 progress = float(rec["at"])
-        return Times(created or None, completed, progress)
+        confirmed = max((_lap._num(v.get("confirmed")) for _ct, v in versions), default=0.0)
+        return Times(created or None, completed, progress, confirmed or None)
     except Exception:  # noqa: BLE001 — a time that cannot be read never fails a read of the item
         return NONE

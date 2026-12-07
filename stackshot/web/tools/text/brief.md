@@ -7,7 +7,7 @@ it as waiting until <time> (<why>)`. A `state:` line shows only for an item that
 line reads as in get. A line at the top says what changed in stackshot for 7 days after a release that changes a tool.
 A `Waits no watcher can end` line lists the open items whose wait has no date or anchor a watcher reads, and names those
 nothing wakes at all: give each an until, an after or a wait_anchor.
-Each item carries a `times:` line as get shows it (created, completed, last progress). To list what was completed in a
+Each item carries a `times:` line as get shows it (created, completed, last progress, and `confirmed <time>` when a confirm is newer than the last progress; a confirm is still not progress). To list what was completed in a
 window, pass completed_since (`7d`, `36h` or a day `2026-11-23`): the call then returns only the completed items, newest
 first, with created and completed times, the pull requests recorded as merged for each, its count of next lines and its
 checklist (done/all), at most 100 rows and a head line that says when the rest was cut.

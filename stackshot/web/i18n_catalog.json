@@ -375,6 +375,7 @@
   "home.empty.waiting": "nothing is waiting",
   "home.no_mover": "no mover",
   "home.handed": "handed to {who}, not yet taken",
+  "home.confirmed": "Confirmed {time}",
   "home.last": "Last: {what} at {time}",
   "home.last_label": "Last activity",
   "home.last_tip": "last activity {when} {tz}",

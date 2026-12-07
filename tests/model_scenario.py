@@ -477,13 +477,17 @@ for _i, _end in ((801, True), (802, False)):
 _tver(801, _t0 - 2 * _D, status="completed", steps=_done_step, activity=_t0 - 2 * _D, outcome="done")      # the close: a state change, the completion
 _tver(803, _t0 - 20 * _D, status="completed", steps=_done_step, activity=_t0 - 20 * _D, outcome="done")   # closed before any window below
 _w = _wt_get._when
+from stackshot.service import item_times as _it_times
 _g801, _g802 = _wt_get.stackshot_get("a801"), _wt_get.stackshot_get("a802")
 check("times: get says when the item was created, completed and last moved, in the board's time zone, under its title",
       _g801.splitlines()[1] == f"times: created {_w(_t0 - 10 * _D)} · completed {_w(_t0 - 2 * _D)} · last progress {_w(_t0 - 2 * _D)}", _g801.splitlines()[:3])
 check("times: last progress is the last step, state change or merge, not a confirm or a description edit; an open item has no completed time",
-      _g802.splitlines()[1] == f"times: created {_w(_t0 - 10 * _D)} · last progress {_w(_t0 - 8 * _D)}", _g802.splitlines()[:3])
+      _g802.splitlines()[1].startswith(f"times: created {_w(_t0 - 10 * _D)} · last progress {_w(_t0 - 8 * _D)}") and "completed" not in _g802.splitlines()[1], _g802.splitlines()[:3])
+check("times: a confirm newer than the last progress is shown as `confirmed <time>` after it, and still is not progress",
+      _g802.splitlines()[1] == f"times: created {_w(_t0 - 10 * _D)} · last progress {_w(_t0 - 8 * _D)} · confirmed {_w(_t0 - 5 * _D)}" and abs(_it_times.of("a802", _t0).progress - (_t0 - 8 * _D)) < 1, _g802.splitlines()[:3])
+check("times: no confirmed time when the confirm is not newer than the last progress (the closed item's last version is both)", "confirmed" not in _g801.splitlines()[1], _g801.splitlines()[1])
 _b = _wt_brief.stackshot_brief()
-check("times: the brief's row for an open item carries the same line", f"times: created {_w(_t0 - 10 * _D)} · last progress {_w(_t0 - 8 * _D)}" in _b, None)
+check("times: the brief's row for an open item carries the same line", f"times: created {_w(_t0 - 10 * _D)} · last progress {_w(_t0 - 8 * _D)} · confirmed {_w(_t0 - 5 * _D)}" in _b, None)
 _c7 = _wt_brief.stackshot_brief(completed_since="7d")
 check("completed_since: lists the items completed in the window (not the older ones), with created, completed, the next lines and the checklist, and not the board",
       "Completed since" in _c7.splitlines()[0] and "a801" in _c7 and "a803" not in _c7 and f"created {_w(_t0 - 10 * _D)}" in _c7
