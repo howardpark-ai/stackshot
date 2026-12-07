@@ -10,10 +10,11 @@ Covers:
   * the refusals: a board name the machine does not have (the flag's or an id's) names the known boards and the flag, and makes no call; an id of one board with the flag of another; a flag with no value or given twice;
     a command that works on this machine's own secrets takes no flag; a board whose token file is missing says which file;
   * the call carries the board's own address and token (get, `get answer`, message, post question), never the other board's, and neither $STACKSHOT_URL nor $STACKSHOT_CLIENT_PASS to another board; no token is printed;
+  * a value that reads like the flag stays a value; s#N, capitals in an id or a board name, the flag with an own-board id, and a board that is down while an sN is probed;
   * a 400 or 404 names the board the call went to and the flag, and a library call (no command line) gets the server's text as it was.
 
     tests/run-suite client_boards        -> exit 0 / 1"""
-import contextlib, io, json, os, pathlib, sys, urllib.error, urllib.parse
+import contextlib, io, json, os, pathlib, re, sys, urllib.error, urllib.parse
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -61,11 +62,14 @@ def fake_urlopen(req, timeout=0):
     u = urllib.parse.urlsplit(req.full_url); q = urllib.parse.parse_qs(u.query)
     hdr = {k.lower(): v for k, v in req.header_items()}
     body = json.loads(req.data) if req.data else None
-    calls.append({"host": u.hostname, "path": u.path, "key": (q.get("key") or [""])[0], "auth": hdr.get("authorization", ""), "body": body})
     key = (q.get("key") or [""])[0]
+    calls.append({"host": u.hostname, "path": u.path, "key": key, "auth": hdr.get("authorization", ""), "body": body, "timeout": timeout})
+    if u.hostname == "down.invalid": raise urllib.error.URLError("connection refused")
+    kn = key.lower()
+    if re.fullmatch(r"[a-z]#[0-9]+", kn): kn = kn.replace("#", "")      # the server reads any case, and s#5 as s5
     if u.path in ("/client/item-record", "/client/answer"):
-        if key in HAS[u.hostname]: return _Resp(200, json.dumps({"id": key}))
-        raise urllib.error.HTTPError(req.full_url, 404 if key.startswith(("board#", "s", "g")) else 400, "x", {}, io.BytesIO((f"no item {key}" if key.startswith(("board#", "s", "g")) else "bad item id").encode()))
+        if kn in HAS[u.hostname]: return _Resp(200, json.dumps({"id": key}))
+        raise urllib.error.HTTPError(req.full_url, 404 if kn.startswith(("board#", "s", "g")) else 400, "x", {}, io.BytesIO((f"no item {key}" if key.startswith(("board#", "s", "g")) else "bad item id").encode()))
     if u.path == "/client/message": return _Resp(200, json.dumps({"result": "delivered"}))
     if u.path == "/client/question": return _Resp(200, json.dumps({"item": I("x", "1")}))
     return _Resp(200, "{}")
@@ -181,6 +185,47 @@ check("a 404 on the second board names that board", "went to the board beta" in 
 client._CALL.clear()
 st, body = client.get("item-record", I("board", "9999"))
 check("a library call's error is the server's text as it was", st == 404 and body == "no item " + I("board", "9999"), (st, body))
+
+# ---- a flag is only a flag: a value that reads like it stays a value
+rc, out, err, c = run("post", "question", "--project", "p", "--ask", "--board=beta", "--subject", "s", "--request-id", "r1", stdin="the text")
+check("--board=<x> as the value of another option is that value, not the flag", rc == 0 and went(c, "main.invalid", MAIN_TOK) and c[0]["body"]["ask"] == "--board=beta", (rc, c, err))
+rc, out, err, c = run("post", "question", "--project", "p", "--ask", "--board", "--subject", "s", "--request-id", "r1", "--board", "beta", stdin="the text")
+check("--board as the value of another option is that value; the real flag still works", rc == 0 and went(c, "dev.invalid", DEV_TOK) and c[0]["body"]["ask"] == "--board", (rc, c, err))
+rc, out, err, c = run("post", "question", "--project", "p", "--ask", "a --board beta b", "--subject", "s", "--request-id", "r1", stdin="the text")
+check("a value that holds the words --board beta stays whole and names no board", rc == 0 and went(c, "main.invalid", MAIN_TOK) and c[0]["body"]["ask"] == "a --board beta b", (rc, c, err))
+rc, out, err, c = run("message", "someone", "x --board beta y", "--sender", "tester")
+check("message text that holds the words --board beta is sent whole to the own board", rc == 0 and went(c, "main.invalid", MAIN_TOK) and c[0]["body"]["text"] == "x --board beta y", (rc, c, err))
+rc, out, err, c = run("post", "question", "--project", "p", "--ask", "a?", "--subject", "s", "--request-id", "r1", "--test", "--board", "beta", stdin="the text")
+check("the flag after a bare switch (--test) is still the flag", rc == 0 and went(c, "dev.invalid", DEV_TOK), (rc, c, err))
+
+# ---- the other id forms and cases
+rc, out, err, c = run("get", "item-record", I("s", "795"))
+check("s#<n> is asked of each board and goes, as typed, to the one that has it", rc == 0 and [x["host"] for x in c] == ["main.invalid", "dev.invalid", "dev.invalid"] and c[-1]["key"] == I("s", "795") and c[-1]["auth"] == "Bearer " + DEV_TOK, (rc, c))
+rc, out, err, c = run("get", "item-record", "S795")
+check("S795 (capital) is the same sN and goes as typed to the board that has it", rc == 0 and [x["host"] for x in c] == ["main.invalid", "dev.invalid", "dev.invalid"] and c[-1]["key"] == "S795", (rc, c))
+rc, out, err, c = run("get", "item-record", I("Board", "2325"))
+check("a capitalized own-board id is the own board's and goes as typed (a board reads any case)", rc == 0 and went(c, "main.invalid", MAIN_TOK, I("Board", "2325")), (rc, c))
+rc, out, err, c = run("get", "item-record", I("Beta", "795"))
+check("a capitalized board name names the board beta whatever the case and goes in the board's own form", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("board", "795")), (rc, c))
+rc, out, err, c = run("get", "item-record", I("BETA", "795"), "--board", "alpha")
+check("an id of one board with the flag of another is refused whatever the case", rc == 1 and not c and "beta" in err and "alpha" in err, (rc, err))
+rc, out, err, c = run("get", "item-record", I("board", "12"), "--board", "beta")
+check("an own-board id with --board beta: `board` is no board's name, the flag wins and the id goes as typed", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("board", "12")), (rc, c, err))
+rc, out, err, c = run("get", "item-record", I("Board", "12"), "--board", "beta")
+check("a capitalized own-board id with --board beta: the flag wins whatever the case", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("Board", "12")), (rc, c, err))
+rc, out, err, c = run("get", "item-record", I("Board-Tmp-X", "3"), "--board", "beta")
+check("a temporary item's id keeps its own case and name", len(c) == 1 and c[0]["key"] == I("Board-Tmp-X", "3") and c[0]["host"] == "dev.invalid", (rc, c))
+
+# ---- a board that is down does not hold up an sN
+(T / "boards/zz-down/puller").mkdir(parents=True); (T / "boards/zz-down/secrets").mkdir()
+(T / "boards/zz-down/puller/stackshot.toml").write_text(f'[paths]\nsecrets = "{T}/boards/zz-down/secrets"\n[client]\nurl = "http://down.invalid:1"\n')
+(T / "boards/zz-down/secrets/client.token").write_text("down-token-dddddddddddd\n")
+rc, out, err, c = run("get", "item-record", "s795")
+probes = c[:-1]
+check("an sN is found on the board that has it though another board is down", rc == 0 and c[-1]["host"] == "dev.invalid" and c[-1]["auth"] == "Bearer " + DEV_TOK, (rc, c, err))
+check("a board that is down is asked once, and no probe waits longer than 3 s", [x["host"] for x in probes].count("down.invalid") == 1 and all(x["timeout"] <= 3 for x in probes), [(x["host"], x["timeout"]) for x in c])
+rc, out, err, c = run("get", "item-record", "s7000")
+check("an sN that no board answers goes to the own board with a down board among them", rc == 1 and c[-1]["host"] == "main.invalid", (rc, c))
 
 # ---- no token is ever printed
 check("no token appears in anything a command printed", all(t not in "".join(printed) for t in (MAIN_TOK, DEV_TOK, PASS)), None)

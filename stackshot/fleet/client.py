@@ -655,6 +655,7 @@ def _activate(name: str, board) -> str:
 
 
 _ITEM_FORM = re.compile(r"(?:(?P<name>[a-z][a-z0-9-]*)#)?(?P<letter>[a-z]?)(?P<num>[1-9][0-9]*)|#(?P<hnum>[1-9][0-9]*)")
+SWITCHES = ("--apply", "--back", "--dry-run", "--failed", "--front", "--fyi", "--json", "--ok", "--question", "--test")     # the options that take no value: an argument after any other `--option` is its value
 ID_READS = ("item-record", "answer")     # the reads whose key is an item id (the one place a call names the board by an id)
 NO_BOARD_FLAG = ("register", "seen", "drain", "mint", "revoke", "forget", "list", "keys", "released")     # the hook verbs, the commands of this machine's own secrets, and `released` (it asks every board itself)
 
@@ -677,7 +678,8 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
     _CALL.clear()          # a process that runs main() again (a test) starts each command on this machine's own board
     i = 1
     while i < len(a):
-        if a[i] == BOARD_FLAG:
+        if i > 1 and a[i - 1].startswith("--") and "=" not in a[i - 1] and a[i - 1] not in SWITCHES and a[i - 1] != BOARD_FLAG: i += 1      # the value of another option, whatever it reads like
+        elif a[i] == BOARD_FLAG:
             if i + 1 >= len(a) or not a[i + 1].strip() or a[i + 1].startswith("--"):
                 print(f"stackshot: {BOARD_FLAG} needs a board name ({_known_line()})", file=sys.stderr); return a, 1
             flags.append(a[i + 1].strip()); del a[i:i + 2]
@@ -717,7 +719,7 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
         claimed = []
         for n, b in [(main, None), *sorted(others.items())]:
             if _activate(n, b): continue
-            if get("item-record", key, timeout=8.0)[0] == 200: claimed.append((n, b))
+            if get("item-record", key, timeout=3.0)[0] == 200: claimed.append((n, b))
         if len(claimed) > 1: print(f"stackshot: the id {key[:60]!r} is on more than one board ({', '.join(n for n, _ in claimed)}): name one with {BOARD_FLAG} <name>", file=sys.stderr); return a, 1
         hit = claimed[0] if claimed else (main, None)
     why = _activate(*hit)
