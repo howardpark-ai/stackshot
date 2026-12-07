@@ -92,8 +92,16 @@ def setbox(**kw):
         if v is None: sec.pop(k, None)
         else: sec[k] = v
 FAST = dict(cache_seconds=0.3, retry_seconds=0.3, timeout=4, connect_timeout=2, stale_seconds=1.0)
+import threading
+def _idle(timeout=6.0):
+    """Wait until no refresh runs: no copy's lock is held and no background copy thread is alive (a thread of the state `fresh()` forgets would otherwise land its failure in the next section's)."""
+    def busy(): return any(sp.lock.locked() for sp in list(ab._SPECS.values())) or any(t.name == "agentbox-refresh" for t in threading.enumerate())
+    end = time.monotonic() + timeout
+    while time.monotonic() < end and busy(): time.sleep(0.05)
+    return not busy()
 def fresh():
-    """Forget every copy and lookup (a new look at the box), the log and the call count."""
+    """Forget every copy and lookup (a new look at the box), the log and the call count. First waits for the background copies of the state it forgets: one that failed after the reset would count the box as down for the next section."""
+    _idle()
     ab._SPECS.clear(); ab._GLOB.clear(); ab._SAID.clear(); ab._DOWN[0] = 0.0; ab._STATE.update(why="", logged=False, stale_logged=False); logs.clear(); levels.clear()
     mode("ok"); CALLS.write_text("")
 def settle(): time.sleep(0.35)      # past cache_seconds
@@ -284,11 +292,6 @@ setbox(max_file_bytes=None)
 
 # ---- a second process of the server's box starts its own copy of a folder the first one reads: the first one's files stay (the registry read empty for the length of a call, and a notice went to a session instead of being held)
 import threading
-def _idle(timeout=6.0):
-    """Wait until no refresh holds a copy's lock."""
-    end = time.monotonic() + timeout
-    while time.monotonic() < end and any(sp.lock.locked() for sp in list(ab._SPECS.values())): time.sleep(0.05)
-    return not any(sp.lock.locked() for sp in list(ab._SPECS.values()))
 regd = pathlib.Path(HOME_LOCAL, ".local/state/regtest"); PATS = ("*/sessions.json",)
 fresh(); put(".local/state/regtest/a/sessions.json", '{"one": 1}', 1700000100)
 d = ab.mirror_dir(regd, PATS, keep=True); f = d / "a/sessions.json"; _idle()      # a kept reader starts its copy on a thread: wait for it
@@ -376,6 +379,9 @@ fresh(); mode("down")
 check("the store, the lane record and the stamps of a box that refuses: no file, no raise", clients.session_links() == {} and checks.lane_record("agent-one")[1] != "" and not list(ab.prompts_dir().glob("*")))
 
 # ================================================================ 6. the commands
+# a background copy of the section before, still on its way when the next section starts, must not land its failure in that section (the box counted as down, sala_rows None under load)
+fresh(); mode("slowdown"); ab.mirror_dir(regd, PATS, keep=True); ab._SPECS.clear(); fresh()      # the copy thread fails a second after it started; fresh() waits for it
+check("fresh() waits for the copy thread of the state it forgets: the box is not counted as down by it afterwards", not ab.down() and not any(t.name == "agentbox-refresh" for t in threading.enumerate()), (ab._DOWN[0] - time.monotonic(), logs))
 fresh()
 script(".local/bin/sala", 'case "$1" in sessions) echo \'{"sessions": [{"name": "agent-one", "aliases": ["old-one"]}, {"name": "agent-two"}]}\';; *) echo "unknown $*" >&2; exit 2;; esac\n')
 clients._LINKS.update(dir=None, sig=None, map={})
