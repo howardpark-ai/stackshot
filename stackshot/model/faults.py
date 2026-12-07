@@ -61,7 +61,7 @@ def combine(parts: list[str], skipped: list[str] | None = None) -> str:
         return parts[0]
     n = len(parts)
     first = f"{n} {HEAD}; fix all of them and send the call once more." if n > 1 else f"1 {HEAD.replace('problems', 'problem')}; fix it and send the call once more."
-    out = f"{_OWN}{first}\n" +"\n".join(f"({i}) {_bare(p)}" for i, p in enumerate(parts, 1))
+    out = f"{_OWN}{first}\n" + "\n".join(f"({i}) {_bare(p)}" for i, p in enumerate(parts, 1))
     if skipped:
         out += "\nNot checked yet (they read what the faults above leave out; they run on the next send, once these are fixed):\n" + "\n".join(f"- {s}" for s in skipped)
     return out
