@@ -159,12 +159,14 @@ DATA = {"side": lambda: as_board("side", agents=14), "quiet": lambda: {"v": 2, "
         "hidden": lambda: as_board("hidden", subject="the hidden board's secret item")}
 MODE = {"side": "ok", "lag": "slow", "bad": "error", "nope": "refuse", "quiet": "ok", "hidden": "ok"}
 HITS = {n: [] for n in STAND}      # per stand-in: one (member the identity names or None, whether the bearer is this board's own token) for each request
+LANGS = {n: [] for n in STAND}      # per stand-in: the `lang` query of each request (None when it carried none)
 
 
 def stand_in(name):
     async def lists(request):
         who = _ident.verify(SECRET.encode(), request.headers.get(_ident.HEADER))
         HITS[name].append((who, request.headers.get("authorization") == "Bearer " + TOKENS[name]))
+        LANGS[name].append(request.query_params.get("lang"))
         if not who or request.headers.get("authorization") != "Bearer " + TOKENS[name]:
             return PlainTextResponse("refused", status_code=403)
         mode = MODE[name]
@@ -174,7 +176,8 @@ def stand_in(name):
             return PlainTextResponse("boom", status_code=500)
         if mode == "refuse":
             return JSONResponse({"error": "not_member"}, status_code=403)
-        return JSONResponse(DATA[name]())
+        with _i18n.use(_i18n.norm(request.query_params.get("lang", ""))):      # a board draws its rows in the language it is asked for, as door_home does
+            return JSONResponse(DATA[name]())
     return Starlette(routes=[Route("/frontdoor/home-rows", lists)])
 
 
@@ -1035,6 +1038,36 @@ try:
                     check(f"{path} is still served as it was (200, or the board's own redirect for /index.html)", r.status_code in (200, 302) and (path != "/main/index.html" or r.headers["location"] == "/main/"), (path, r.status_code))
         finally:
             _ui.PREFIX = ""
+
+        # ============================================================ the viewer's language reaches every board
+        from stackshot.core import config as _cfg
+        LOCD = T / "locales"; LOCD.mkdir(exist_ok=True)
+        MK = lambda v: f"[x:{v}]"      # the test locale: every English word wrapped, so a word left bare in a row is a word that did not follow the language
+        (LOCD / "ko.json").write_text(json.dumps({k: MK(v) for k, v in _i18n.EN.items() if not k.startswith(("date.", "age.now", "age.min", "age.hour", "age.day", "age.span"))}), encoding="utf-8")
+        _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(LOCD); _i18n._WARNED.clear(); _i18n._LOADED.clear()
+        try:
+            BOTH = frozenset({"main", "side"})
+            def rows_in(lang):
+                with _i18n.use(lang):
+                    reads = asyncio.run(_ab.read_all(ADA, BOTH))
+                return {r.id: " ".join(m for k in ("your-move", "agents") for m in r.data["lists"][k]) for r in reads if r.ok}
+            _ab.clear(); _rows.clear(); LANGS["side"].clear()
+            ko = rows_in("ko")
+            check("a Korean viewer: the other board is asked for `lang=ko` and answers with its rows in it", LANGS["side"] == ["ko"] and set(ko) == {"main", "side"}, (LANGS["side"], set(ko)))
+            en = rows_in("en")
+            check("... the cache does not serve the Korean read to an English viewer: the board is asked again, with no language", LANGS["side"] == ["ko", None], LANGS["side"])
+            check("... and the Korean read is kept: a second Korean read asks nobody again", (rows_in("ko") == ko) and LANGS["side"] == ["ko", None], LANGS["side"])
+            for b in ("main", "side"):
+                check(f"{b}: every UI word of its rows follows the viewer's language (Confirm on a decision, Done on a step, the recommended badge, the age line, the send arrow's label)",
+                      all(MK(_i18n.EN[k]) in ko[b] for k in ("home.confirm", "home.step_done", "home.recommended", "home.send")) and "[x:your move for" in ko[b], ko[b][:300])
+                bare = [w for w in (">Confirm<", ">Done<", ">Send<", ">recommended<", 'aria-label="Send"', ">your move for") if w in ko[b]]
+                check(f"{b}: no English UI word is left in its Korean rows", not bare, bare)
+                check(f"{b}: in English a decision's button is Confirm and a step's is Done, and nothing is in the test language", ">Confirm<" in en[b] and ">Done<" in en[b] and "[x:" not in en[b], en[b][:200])
+            P2, sign2 = "/frontdoor/home-rows", lambda who: {_ident.HEADER: _ident.sign(SECRET.encode(), who)}
+            kd, ed, bd = (c.get(P2 + q, headers=sign2("ada")).text for q in ("?lang=ko", "", "?lang=xx"))
+            check("the board's own route: `lang=ko` draws in Korean, no language or a code it has no catalog for in English", MK(_i18n.EN["home.confirm"]) in kd and ">Confirm<" in ed and ">Confirm<" in bd and "[x:" not in ed + bd, (kd[:100], ed[:100]))
+        finally:
+            _cfg.CFG.get("ui", {}).pop("locale_dir", None); _i18n._WARNED.clear(); _i18n._LOADED.clear(); _ab.clear(); _rows.clear()
 
         # ============================================================ a member taken off a board while the cache holds it
         MEMBERS.write_text(json.dumps({**json.loads(MEMBERS.read_text()), "ada": {"boards": ["main"], "emails": [ADA]}}), encoding="utf-8")

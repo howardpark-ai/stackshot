@@ -248,9 +248,9 @@ def _step_done_chip(gid: str, disabled: bool = False) -> str:
     return (f'<div class="astepdone aside"><button type="submit" class="b done" name="act" value="done"{" disabled" if disabled else ""}>{esc(_t("home.step_done"))}</button>'
             + _xp.explain(f"step-done-{gid}", _t("home.step_done_hint"), _t("home.step_done")) + '</div>')
 def _decision_send_chip(disabled: bool = True) -> str:
-    """A decision form's Send button, at the left of the composer: the step form's Done chip in the same place and look (an accent-filled .b.done of normal height, centred on the composer's row). It posts act=answer, the arrow's own path: the picked card and the note as one answer;
-    it is greyed with the arrow until a card is picked or the note has text (the card script, _CARDS_JS), labeled home.send (the label the arrow carries for a screen reader)."""
-    return f'<div class="aside"><button type="submit" class="b done" name="act" value="answer"{" disabled" if disabled else ""}>{esc(_t("home.send"))}</button></div>'
+    """A decision form's Confirm button (home.confirm: it confirms the picked card, which "Send" did not say), at the left of the composer: the step form's Done chip in the same place and look (an accent-filled .b.done of normal height, centred on the composer's row). It posts act=answer, the arrow's own path: the picked card and the note as one answer;
+    it is greyed with the arrow until a card is picked or the note has text (the card script, _CARDS_JS), labeled home.confirm (the arrow beside it keeps home.send for a screen reader)."""
+    return f'<div class="aside"><button type="submit" class="b done" name="act" value="answer"{" disabled" if disabled else ""}>{esc(_t("home.confirm"))}</button></div>'
 def _send_btn(act: str, extra: str = "") -> str:
     """The box's Send button: a submit button named act (value `act`) with the up arrow, labeled by home.send for a screen reader; `extra` is more attributes (disabled, data-needs-text)."""
     return f'<button type="submit" class="b main sendbtn" name="act" value="{act}" aria-label="{esc(_t("home.send"))}"{extra}>{_SEND_ICON}</button>'
