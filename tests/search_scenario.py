@@ -134,7 +134,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         if cookie: c.cookies.set(_signin._UI_COOKIE, cookie)
         return c.get(path, follow_redirects=False)
     r = get("/search?q=" + "x" * 5000)
-    check("a very long query is cut, not an error", r.status_code == 200 and len(r.text) < 200000)
+    check("a very long query is cut, not an error", r.status_code == 200 and "x" * 201 not in r.text and len(r.text) < 400000)      # the page holds the panel's scripts too (ui/brief_assets.py), so its size is no measure of the cut: the query is read to MAX_Q (200) characters
     r = get("/search?q=forged")
     check("control characters in text cannot forge a match marker (only the snippet's own <mark>)", "forged" in r.text and r.text.count("<mark>") == r.text.count("</mark>") and "\x02" not in r.text and "\x03" not in r.text, r.text.count("<mark>"))
 
