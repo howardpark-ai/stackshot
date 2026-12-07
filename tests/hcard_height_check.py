@@ -195,7 +195,7 @@ try:
       const probe = [[re.left + 1, re.top + re.height / 2], [re.left + re.width / 2, re.top + re.height / 2], [re.right - 1, re.top + re.height / 2]].map(p => hit(document.elementFromPoint(p[0], p[1]))); hide.forEach(x => x[0].style.visibility = x[1]);
       const meet = (p, q) => p.left < q.right - 0.5 && q.left < p.right - 0.5 && p.top < q.bottom - 0.5 && q.top < p.bottom - 0.5;
       return {...base, hnew: true, text: i.textContent, word: em.textContent.trim(), display: ci.display, visibility: ci.visibility, opacity: ci.opacity, eDisplay: ce.display, eVisibility: ce.visibility, eClip: ce.clipPath, eW: re.width, eH: re.height,
-              up: ci.position === 'absolute', inside: ri.left >= r.left && ri.right <= r.right - 1 && ri.top >= r.top && ri.bottom <= r.bottom, inView: ri.left >= 0 && ri.right <= base.vw, probe: probe,
+              up: ci.position === 'absolute', inside: ri.left >= r.left && ri.right <= r.right - 1 && ri.top >= r.top && ri.bottom <= r.bottom, inView: r.left >= 0 && r.right <= base.vw && Math.max(ri.left, R(sp).left) >= 0 && Math.min(ri.right, R(sp).right) <= base.vw, probe: probe,
               clearOfNumber: !meet(ri, rb), clearOfLabel: !meet(ri, l), labelLines: Math.round(l.height / 14) , labelCut: sp.scrollWidth > sp.clientWidth + 0.5, numCut: rb.right > r.right - 1 || rb.left < r.left, fs: ci.fontSize, bfs: getComputedStyle(b).fontSize,
               side: ci.position === 'absolute' ? (ri.left >= rb.right - 0.5 ? 'beside the number' : 'overlaps') : (ri.left >= l.right - 0.5 && Math.abs(ri.top - l.top) <= 3 ? 'on the label line' : 'misplaced')};
     }"""
