@@ -349,7 +349,7 @@ runs on every box.
                                 --question: a front agent asks the session it writes to something; only a reply to it is an
                                 answer. Not with --fyi, and not in the owner's own name.
                                 Every message has an id (m- and 8 lowercase hex characters, as m-a1b2c3d4): it ends the receiver's header
-                                (` · id m-…`) and is the last line of the answer printed here. --reply-to <m-id>: the message this one
+                                (` · id m-…`); the answer printed here carries a line `message id m-…` (a note about a sender missing from the project's agent list can follow it). --reply-to <m-id>: the message this one
                                 answers; the receiver's header then ends ` · re m-…`. Another shape is refused (exit 1).
                                 --release green --pr <PR url> (release.sh after a clean deploy): to a pilot project's page, the
                                 result is logged, not delivered, and ruled merged by `stackshot (auto)`; the open items anchored
@@ -805,7 +805,7 @@ def message(to: str, text: str, sender: str, timeout: float = 130.0, release: st
     itself instead of delivering it (it stays on the routing page); any other value is delivered as before. `fyi` = the message asks nothing: a background or a front agent gets it with its next turn
     and no turn of its own (a front agent needs no mark on the first line for it, as for a session's fyi). A front agent whose hook cannot fetch held lines does not get it:
     the server refuses (status 400), so the answer is a failure, never a delivery. `question` = a front agent asks the session it writes to something: only a reply to a message sent with it is an answer
-    (the server refuses it beside `fyi` and from the owner's own name). Each message has an id (`m-` and 8 hex characters, in the answer's last line and the receiver's header); `reply_to` = the id of the message this one answers
+    (the server refuses it beside `fyi` and from the owner's own name). Each message has an id (`m-` and 8 hex characters, in a line `message id m-…` of the answer, which a note about a sender missing from the project's agent list can follow, and in the receiver's header); `reply_to` = the id of the message this one answers
     (the receiver's header then names it; the server refuses another shape)."""
     body = {"to": to, "text": text, "sender": sender}
     if release: body["release"] = release
@@ -1853,7 +1853,7 @@ def main(argv: list[str]) -> int:
         sender = opt["--sender"]
         if len(a) != 2 or not sender or opt["--release"] not in ("", "green", "red") or (fyi and asks):
             print("usage: client.py message <to> <text | -> --sender <label> [--fyi | --question] [--reply-to <m-id>] [--release green|red --pr <PR url>] [--board <name>]\n"
-                  "  --reply-to: the id of the message this one answers (m- and 8 lowercase hex characters, as m-a1b2c3d4): every message has one, in its header (` · id m-…`) and on the last line of the answer to its send; the receiver's header then names it. Any other shape is refused.\n"
+                  "  --reply-to: the id of the message this one answers (m- and 8 lowercase hex characters, as m-a1b2c3d4): every message has one, in its header (` · id m-…`) and in a line `message id m-…` of the answer to its send (a note about a sender missing from the project's agent list can follow it); the receiver's header then names it. Any other shape is refused.\n"
                   "  --board: the board the message is sent on (the receiver is of that board); this machine's own board without it.\n"
                   "  --fyi: the message asks nothing of its receiver (news, a result). A background agent or a front agent gets it with its next turn, not a turn of its own, "
                   "and a front agent needs no mark on the first line for it; a front agent whose hook cannot fetch held lines does not get it, and the call fails (exit 1); without --fyi a message to a front agent that is marked for the person and names an open item of his is delivered as a turn only while he talks with that agent, else written onto the item (held for its next turn when no item can take it) and starts no turn; any other goes to the project's background agent.\n"

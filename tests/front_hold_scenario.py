@@ -1541,6 +1541,10 @@ check("13h: the message tool takes reply_to: the builder's header names it", len
 for bad_ in ("m-123", "M-A1B2C3D4", "m-a1b2c3dz", "a1b2c3d4", "m-a1b2c3d4e", "msg 12"):
     fresh(); no_log(); n0 = len(pushes()); row = site(f"reply_to {bad_!r}", "bad-reply-to", BACK, "yes, it is ready", FRONT, reply_to=bad_); settle()
     check(f"13i: reply_to {bad_!r} is refused in one line naming the shape, nothing is pushed", row is not None and pushes()[n0:] == [] and "reply_to" in row["why"] and "m-" in row["why"] and "8" in row["why"] and "\n" not in row["why"].strip(), (row, pushes()[n0:]))
+# a reply_to with a space and a newline around it is the id: accepted, and the header and the row carry the clean one
+fresh(); no_log(); n0 = len(pushes()); out = msg_raw(BACK, "yes, it is ready", FRONT, reply_to=f"  {M1}\n "); settle()
+env_ = reach(X, n0); rows_ = rows13(BACK)
+check("13i: reply_to with surrounding spaces and a trailing newline is accepted, and the header and the row carry the clean id", len(env_) == 1 and head13(env_[0]).endswith(f" · re {M1}") and len(rows_) == 1 and rows_[0].get("reply_to") == M1, (out, env_, rows_))
 # asked_by: the id first, today's sender-and-window match when there is none
 idx13 = _messaging._sr._sessions_index()
 def ask13(rows, **kw):
@@ -1561,6 +1565,7 @@ ASK13 = [
     ("reply_to names no row in the log: today's match decides, true with a question standing", [Q], {"reply_to": M3}, True),
     ("reply_to names no row in the log: today's match decides, false with none", [], {"reply_to": M3}, False),
     ("reply_to is empty: today's match", [Q], {"reply_to": ""}, True),
+    ("two rows carry the id, the older a delivered marked question of the front agent, the newer one held: the newest row decides, false", [Q, {**Q, "ago_min": 2, "outcome": "held for work-osprey-x's next turn"}], {"reply_to": M1}, False),
 ]
 for name_, rows_, kw_, want_ in ASK13:
     check(f"13j: asked_by, {name_}", ask13(rows_, **kw_) is want_, (name_, kw_))

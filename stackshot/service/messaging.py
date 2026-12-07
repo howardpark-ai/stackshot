@@ -1354,7 +1354,7 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
         out += (" " if out.rstrip().endswith((".", "!", "?", ")")) else ". ") + tail
     line = _no_item_line(text, sender, origin, fyi) if outer else ""
     out = f"{out}\n{line}" if line else out
-    return out + f"\nmessage id {mid} (a reply to it passes reply_to={mid!r})" if outer and mid else out      # the last line of the reply, so a sender finds it where it always was
+    return out + f"\nmessage id {mid} (a reply to it passes reply_to={mid!r})" if outer and mid else out      # a line of the reply after the others, so a sender finds it where it always was (the tool may append a note after it)
 
 
 def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str = "", fyi: bool = False, question: bool = False, name_items: bool = True, no_self: bool = False, reply_to: str = "") -> str:

@@ -349,7 +349,7 @@ runs on every box.
                                 --question: a front agent asks the session it writes to something; only a reply to it is an
                                 answer. Not with --fyi, and not in the owner's own name.
                                 Every message has an id (m- and 8 lowercase hex characters, as m-a1b2c3d4): it ends the receiver's header
-                                (` · id m-…`) and is the last line of the answer printed here. --reply-to <m-id>: the message this one
+                                (` · id m-…`); the answer printed here carries a line `message id m-…` (a note about a sender missing from the project's agent list can follow it). --reply-to <m-id>: the message this one
                                 answers; the receiver's header then ends ` · re m-…`. Another shape is refused (exit 1).
                                 --release green --pr <PR url> (release.sh after a clean deploy): to a pilot project's page, the
                                 result is logged, not delivered, and ruled merged by `stackshot (auto)`; the open items anchored
