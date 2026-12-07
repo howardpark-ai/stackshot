@@ -537,6 +537,7 @@ function settle(){return new Promise(function(r){setImmediate(r)})}
   if(n()!==1)throw new Error('start: '+n()+' timers');
   ls.focus();await settle();
   if(n()!==1)throw new Error('after poll A: '+n()+' timers');
+  if(conn.className!=='conn down'||rcls!=='fab'||rlog.indexOf('fab new')>=0)throw new Error('unreachable: #reload is no pill: '+rcls+' / '+conn.className+' / '+rlog.join(','));
   now+=500;ls.focus();await settle();
   if(n()!==1)throw new Error('after a throttled focus: '+n()+' timers');
   now+=3000;ls.focus();await settle();
