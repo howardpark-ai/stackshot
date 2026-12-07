@@ -196,15 +196,24 @@ check("plain: a step with no URL adds nothing and says nothing", "anchor added" 
 
 # ================================================================ a work line cut mid-URL
 from stackshot.model import steps as _st, work as _wk
-_long = "team-back: check https://github.com/ab/stack/pull/1051 log"
-_cut = _wk.apply(_st._step(_long), {})
-_m = {"owner": U["home-front"], "next": _long, "steps": [_cut]}
-check("cut line: the derived work line is cut inside the URL (the premise)", _st.tag_of(_cut)["text"].endswith("/pull/1"), _cut)
-check("cut line: only the whole pull URL registers, not the shorter one the cut leaves", _pr.pull_urls(_pr.open_texts(_m)) == ["https://github.com/ab/stack/pull/1051"], _pr.open_texts(_m))
+def _reg(step_text, spec=None):
+    st = _wk.apply(_st._step(step_text), spec or {})
+    return _st.tag_of(st)["text"], _pr.pull_urls(_pr.open_texts({"owner": U["home-front"], "next": step_text, "steps": [st]}))
+_W = "https://github.com/ab/stack/pull/1051"
+for _name, _t in (("plain", f"team-back: check {_W} log"), ("bold", f"team-back: check **{_W}** log"), ("double space", f"team-back:  check  {_W} log"),
+                  ("tab", f"team-back: check\t{_W} log"), ("cut at 40 inside the number", f"team-back: see {_W} log")):
+    _line, _got = _reg(_t)
+    check(f"cut line ({_name}): only pull/1051 registers, never the number the cut leaves", len(_line) == 40 and _got == [_W], (_line, _got))
 _short = "team-back: check the release log"
 _given = _wk.apply(_st._step(_short), {"text": "https://github.com/a/b/pull/7", "state": "in progress"})
 _m = {"owner": U["home-front"], "next": _short, "steps": [_given]}
 check("given line: a writer-supplied short line naming a short full URL still registers", _pr.pull_urls(_pr.open_texts(_m)) == ["https://github.com/a/b/pull/7"], _pr.open_texts(_m))
+_t = "team-back: check the long release review notes PR 1051 log"
+_line, _ = _reg(_t)
+_p = [(_t, False), (_line, True)]
+check("shorthand: PR 1051 cut to PR 1 in a derived line gives no hint for 1, the step's own PR 1051 is read", _line.endswith("PR 1") and len(_line) == 40 and _pr.shorthands(_p, []) == ["1051"], (_line, _pr.shorthands(_p, [])))
+_line = "x" * 20 + " " + _W + " and more"
+check("followed: a full-length line whose URL is followed by text is still read", len(_line) >= 40 and _pr.pull_urls([(_line, True)]) == [_W], _line)
 
 print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
