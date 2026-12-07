@@ -81,7 +81,7 @@ his answer is refused unless the ask changed. A reply names his answer given sin
 
 ## text CHECKLIST_FORM lead trail
 next is a checklist: the item keeps every step in the order written, open, done or dropped, and next holds the open
-steps. Write next in the order you want: a new step, or one written again after it was dropped, is placed by where its line stands among your open lines in next (not after every open step), takes a new number after the last one (no step's number changes for it), and the page and next show it in your order; get's checklist lists by number. A step of yours leaves next only by being marked in the same update: done=[…] when the work was finished,
+steps. Write next in the order you want: a new step, or one written again after it was dropped, is placed by where its line stands among your open lines in next (not after every open step), takes a new number after the last one (no step's number changes for it), and the page and next show it in your order; get lists the checklist in the order your lines stand, each step with its own number. A step of yours leaves next only by being marked in the same update: done=[…] when the work was finished,
 dropped=[…] when it is no longer wanted, each entry a step's 1-based position (marked steps count; get lists them
 under `checklist:`) or the exact text of its first line (the call example is in the description above). An update that
 replaces or removes (next="none") your lines of next and leaves one out unmarked keeps that step open as written and the reply names it (end it with done=[n] or dropped=[n]); another session's lines are never touched by your next. Parameter reword (map, position or

@@ -57,7 +57,7 @@ passes, so whoever reads it closes the item or moves it through update. `next:` 
 step first), followed by a `named in next:` block with one line for each <board name>#N the next names (up to 8, the item
 itself left out) and that item's live state, so nobody relays a stale status: `<board name>#N: closed Tue Feb 3rd 2099 14:10
 (done)`, `<board name>#N: open, mover my-engineer`, `<board name>#N: open, waiting after <board name>#N`, `<board name>#N: not found`; and once a
-step is done or dropped a `checklist:` block lists every step in order with its position, status, who marked it and
+step is done or dropped a `checklist:` block lists every step with its position (its own number, which never moves: finished steps first, then the open ones in the order the writers' lines stand in next, so a new step can read 4 before 1), status, who marked it and
 when: the positions `update` takes in done=[…] and dropped=[…]. What a write recorded with `said` shows as one line
 each: `Acked-by:`, `Suggested-by:`, `Reported-by:` or `Done-by:` (a pasted result that proves a step, not his words)
 with the session, the time, checked or unchecked, and the quote. A `brief:` block is the item's brief (the text its mover wrote for deciding; the field, not the `brief` tool), printed as stored (its Answer: part is the mover's reply to his latest note). The item model is on docs/design. item_id can also be

@@ -249,7 +249,8 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     if item.get("status") == "open" and isinstance(m.get("step_proof"), dict) and m["step_proof"]:   # a step that names the event which ticks it (step_proof)
         told_ = {str(x) for x in (m.get(_proofs.RELEASED_TOLD) or [])}
         sp_, dead_ = [], False
-        for i, s_ in enumerate(_steps.view(m, keeper=str(m.get("owner") or "")), 1):
+        for s_ in _drawn_steps(m, keeper=str(m.get("owner") or "")):
+            i = s_["n"]
             if s_["status"] == _steps.OPEN and _steps.key(s_["text"]) in m["step_proof"]:
                 pv = m["step_proof"][_steps.key(s_["text"])]
                 isdead = f"dead {_sp.read_stored(pv)[1]}" in told_
@@ -274,13 +275,13 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         if item.get("status") == "open" and not brief:
             out.extend(_next_names_lines(item))      # the live state of each item next names, so nobody relays a stale status
     try:                                     # with a step done or dropped, the whole checklist with its positions (done=[…] and dropped=[…] take them)
-        cl = _steps.view(m, closed=item.get("status") == "completed")
+        cl = _drawn_steps(m, closed=item.get("status") == "completed")
         if any(x["status"] != _steps.OPEN for x in cl):
             def _cl_line(i: int, x: dict[str, Any]) -> str:
                 who = f" · {_shown_ref(str(x['by']))}" if x.get("by") else ""
                 when = f" · {_rmod.when_words(dt.datetime.fromtimestamp(float(x['at']), _wttext.ZONE))}" if x.get("at") else ""
                 return f"{i}. [{x['status']}{who}{when}] {_clip_line(_steps.first_line(x['text']), 110)}"
-            out.append("checklist:\n" + "\n".join(_cl_line(i, x) for i, x in enumerate(cl, 1)))
+            out.append("checklist:\n" + "\n".join(_cl_line(x["n"], x) for x in cl))
     except Exception:  # noqa: BLE001  — a reading that fails never fails the get
         pass
     try:                                     # the anchors that count for this item: those scoped to it on any project's page (a page other than the item's own project is named) + its project's project-wide ones
@@ -292,6 +293,12 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     except Exception:
         pass
     return "\n".join(out)
+
+
+def _drawn_steps(m: dict[str, Any], closed: bool = False, keeper: str = "") -> list[dict[str, Any]]:
+    """The checklist in the order the item page draws it (finished steps first, then the open ones in the order of their lines in next), each step with `n`, its stored number: the one done=[…] / dropped=[…] take. Numbers never move for the order."""
+    rows, at = _steps.view_rows(m, closed=closed, keeper=keeper)
+    return _steps.drawn_order([{**x, "n": i} for i, x in enumerate(rows, 1)], None, at)
 
 
 def _when(t: float) -> str:

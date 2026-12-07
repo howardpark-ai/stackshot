@@ -436,8 +436,8 @@ check("the page's Next folds the earlier steps by the time they were marked (dro
 check("…while the stored steps, next and the checklist the tools list stay in the stored order",
       [x["text"][-1] for x in mt(41)["steps"]] == list("ABCDE") and mt(41)["next"] == "home-agent: step A\nhome-agent: step C" and [x["text"][-1] for x in S.view(mt(41))] == list("ABCDE"), mt(41))
 g41 = _get_tool._fmt({**rd(41), "gid": "a41"})
-check("…and get's checklist positions are the stored ones",
-      re.search(r"checklist:\n1\. \[open\] home-agent: step A\n2\. \[done · home-here · [^\]]+\] home-agent: step B\n3\. \[open\] home-agent: step C\n4\. \[dropped · home-here · [^\]]+\] home-agent: step D\n5\. \[done · home-here · [^\]]+\] home-agent: step E", g41) is not None, g41[g41.find("next:"):])
+check("…and get's checklist lists them in the page's order, each with its stored number",
+      re.search(r"checklist:\n4\. \[dropped · home-here · [^\]]+\] home-agent: step D\n2\. \[done · home-here · [^\]]+\] home-agent: step B\n5\. \[done · home-here · [^\]]+\] home-agent: step E\n1\. \[open\] home-agent: step A\n3\. \[open\] home-agent: step C", g41) is not None, g41[g41.find("next:"):])
 item(42, next="home-agent: build option A", steps=[
     {"text": "home-agent: first look", "status": "done", "by": "home-agent", "at": now - 500}, {"text": "home-agent: build option A", "status": "open"},
     {"text": "home-agent: second look", "status": "dropped", "by": "home-agent", "at": now - 100}],
@@ -453,8 +453,8 @@ check("his decision answers are drawn among the finished rows by time (a pick wi
 check("…a decided row: a checked box, a hidden 'Decided', 'decided on the board · when' under the text",
       re.search(r'<li class="cl-decided"><span class="cb" aria-hidden="true">✓</span><div class="cl-b"><span class="sr">Decided: </span><span class="cl-t">Oliver: picked Approve</span><span class="cl-by"><b>decided on the board</b> · [^<]+</span></div></li>', n42) is not None, n42[:1400])
 g42 = _get_tool._fmt({**rd(42), "gid": "a42"})
-check("…and get's checklist has the steps alone, at the stored positions, with no row for his decisions",
-      re.search(r"checklist:\n1\. \[done · home-agent · [^\]]+\] home-agent: first look\n2\. \[open\] home-agent: build option A\n3\. \[dropped · home-agent · [^\]]+\] home-agent: second look", g42) is not None
+check("…and get's checklist has the steps alone, in the page's order with their stored numbers, with no row for his decisions",
+      re.search(r"checklist:\n1\. \[done · home-agent · [^\]]+\] home-agent: first look\n3\. \[dropped · home-agent · [^\]]+\] home-agent: second look\n2\. \[open\] home-agent: build option A", g42) is not None
       and "picked" not in g42[g42.find("checklist:"):] and [x["text"] for x in S.view(mt(42))] == ["home-agent: first look", "home-agent: build option A", "home-agent: second look"], g42[g42.find("next:"):])
 check("drawn_order is stable for finished steps marked at the same time or with no time, and leaves the list it is given alone",
       [x["text"] for x in S.drawn_order([S._step("o1"), S._step("d1", S.DONE, "k", 5), S._step("o2"), S._step("x1", S.DROPPED, "k", 5), S._step("z", S.DONE, "k", 0)])] == ["z", "d1", "x1", "o1", "o2"])
@@ -618,6 +618,33 @@ aitem(90, [op(B_), op(C_)], [B_, C_])
 upa(90, next="\n".join([A_, B_, C_]))
 upa(90, done=[B_])
 check("done by the exact text after an insertion still marks that step (the text is the reference that survives any later reorder)", ("done", B_) in st(90) and opens(90) == [A_, C_], (opens(90), st(90)))
+
+# ---- 14e. get lists the checklist as the page draws it, each step with its stored number (numbers never move for the order)
+N_ = "home-agent: step n"
+dn = lambda t: {"text": t, "status": "done", "by": "home-agent", "at": now - 50}
+def cl_of(i):          # get's checklist block, one line per step: "<number>. [<status>…] <text>"
+    g = _get_tool._fmt({**rd(i), "gid": f"a{i}"})
+    return [re.sub(r"^(\d+)\. \[(\w+)[^\]]*\] ", r"\1 \2 ", l) for l in g.split("checklist:\n")[1].split("\n") if re.match(r"\d+\. \[", l)] if "checklist:" in g else []
+aitem(91, [dn(A_), op(B_), op(C_)], [B_, C_])
+upa(91, next="\n".join([N_, B_, C_]))
+check("get lists a new step whose line is first before the other open steps, with its own number (4); the numbers of the others do not change",
+      cl_of(91) == [f"1 done {A_}", f"4 open {N_}", f"2 open {B_}", f"3 open {C_}"] and st(91) == [("done", A_), OPEN(B_), OPEN(C_), OPEN(N_)], (cl_of(91), st(91)))
+aitem(92, [op(A_), op(B_), op(C_)], [A_, B_, C_])
+snap()
+upa(92, next="\n".join([N_, A_, C_]), done=[2])
+snap()
+ev92 = [re.sub(r"<[^>]+>", "", h) for _t, k, h in ui_render.Board(str(STORE)).item_events(ui_render.Board(str(STORE)).item("a92"))[0] if k == "step"]
+check("a call that marks step 2 done and inserts a new line first still writes History's 'step done' line for step 2, and the numbers stay (2 done, the new step is 4)",
+      f"step done: {B_}" in ev92 and st(92) == [OPEN(A_), ("done", B_), OPEN(C_), OPEN(N_)] and cl_of(92) == [f"2 done {B_}", f"4 open {N_}", f"1 open {A_}", f"3 open {C_}"], (ev92, st(92), cl_of(92)))
+aitem(95, [dr(A_), op(B_), op(C_)], [B_, C_])
+upa(95, next="\n".join([A_, B_, C_]))
+check("a step dropped and written again (one write) is listed where its line stands: the dropped one first, the new one (4) before the old open ones, the numbers unchanged",
+      cl_of(95) == [f"1 dropped {A_}", f"4 open {A_}", f"2 open {B_}", f"3 open {C_}"], cl_of(95))
+item(94, steps=[op(B_), op(C_), op(A_)], next="\n".join([A_, B_, C_]), next_by=[[AGENT, kk(l)] for l in [A_, B_, C_]],
+     step_proof={S.key(A_): "pr_merged other/repo#8", S.key(B_): "pr_merged other/repo#9"}); snap()
+g94 = _get_tool._fmt({**rd(94), "gid": "a94"})
+check("get's 'step proof:' list follows the same order with the stored numbers (3 before 1)",
+      f"step proof: 3. {A_} ← pr_merged other/repo#8; 1. {B_} ← pr_merged other/repo#9" in g94, g94[g94.find("step proof"):][:300])
 
 # ---- 15. the tools' text
 sig = __import__("inspect").signature(_wt_update.stackshot_update.fn if hasattr(_wt_update.stackshot_update, "fn") else _wt_update.stackshot_update)
