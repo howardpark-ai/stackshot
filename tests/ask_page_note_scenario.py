@@ -1,6 +1,6 @@
 """Scenario test for the ask-page-note notice (stackshot/service/ask_page_note.py; the line create and update replies end with) — fixture data, no live store, no network.
 
-Covers: a `notice:` line (never a refusal) when an open needs=decision item holds an ask with no link and no canvas names it; none when a canvas names the item, when the ask holds a link (a
+Covers: one `notice:` line (the ask rests on nothing to open, and what to link; never a refusal) when an open needs=decision item holds an ask with no link and no canvas names it; none when a canvas names the item, when the ask holds a link (a
 document, an artifact), when the item needs no decision, holds no ask or is closed; none when the canvas store has no folder; a damaged record never fails the call.
 
     tests/run-suite ask_page_note        -> exit 0 / 1"""
@@ -47,12 +47,12 @@ def check(name, ok, detail=""):
 
 
 def has(out):
-    return out.startswith("\nnotice: ") and "links this item in its opening part" in out
+    return out.startswith("\nnotice: ") and "rests on nothing to open" in out and "links this item in its opening part" in out and out.count("\n") == 1
 
 
 _cfg.CFG.setdefault("canvas", {})["write"] = True
 STORE = T / "state/canvas"
-check("no store folder: no notice, no failure", _dc.note("g7") == "", _dc.note("g7"))
+check("no store folder: no canvas can name it, so the notice, and no failure", has(_dc.note("g7")), _dc.note("g7"))
 STORE.mkdir(parents=True)
 check("decision, ask without a link, no canvas: the notice", has(_dc.note("g7")), _dc.note("g7"))
 check("the notice reads from a passed item too", has(_dc.note("g7", json.loads((T / "store/g/7.json").read_text()))))
@@ -60,6 +60,11 @@ check("ask holds a link: none", _dc.note("g8") == "")
 check("not a decision: none", _dc.note("g9") == "")
 check("closed: none", _dc.note("g10") == "")
 check("decision with no ask: none", _dc.note("g11") == "")
+for n, extra in ((12, {"draft": "The text to paste."}), (13, {"links": [{"label": "notes", "url": "https://docs.example.org/n"}]})):
+    (T / f"store/g/{n}.json").write_text(json.dumps({"id": str(n), "subject": f"[home] item {n}", "description": "A thing.", "status": "open", "updated": now, "state_updated": now,
+                                                    "metadata": {"owner": OWNER, "project": "projects/alpha", "needs": ["decision"], "ask": ASK, **extra}}))
+check("a draft on the item: none", _dc.note("g12") == "", _dc.note("g12"))
+check("reference links on the item: none", _dc.note("g13") == "", _dc.note("g13"))
 TOOL.stackshot_canvas(action="add", page=f'<html><body><a href="{BOARD}/items/7">item 7</a><p>page</p></body></html>', sender="my-x")
 check("a canvas names the item: none", _dc.note("g7") == "" and _canvas.for_item("g7") != [], _dc.note("g7"))
 (STORE / "1" / "canvas.json").write_text("{damaged")
