@@ -15,6 +15,7 @@ KEY = {   # file (relative to stackshot/) -> how many such lines it may hold; ea
     "model/model_guards.py": 1,           # a ref handed to norm
     "anchors/merge_log.py": 3,            # refs are stored in the one canonical form: a later rename must not strand them
     "service/asks.py": 1, "service/update_waits.py": 1, "service/canvas_write.py": 2, "web/tools/get.py": 1,
+    "fleet/client.py": 2,                 # a bare number handed to the board as the form every board reads (its norm)
     "service/agent_names.py": 1, "router/router_live.py": 3, "waits/wait_end.py": 1, "waits/wait_loop.py": 1,
 }
 found = {}

@@ -1,6 +1,6 @@
 # The client contract
 
-What this page covers: what a machine needs from stackshot, setup-run reports, permanent session ids, filing a question and reading the answer, the client item and For you routes, the owner's whole Your move group, a pane waiting in its terminal, the agent state the fleet's session manager pushes (the route and what it keeps), the machine list the fleet manager posts (the route, the `post machines` verb, its limits and the file it keeps), a gap in a scheduled job, a hook's catch of a turn that signed off with no question, a failed run of a scheduled job, an item a script opens for a background agent, an item a script keeps in step with a condition, the anchors a hook adds for a pull request or an issue, the import that moves a canvas in, a caller's own key, and pushing the agent state with the script client (the `post agent-state` verb). Back to the [README](../README.md).
+What this page covers: what a machine needs from stackshot, which board a `client.py` call goes to, setup-run reports, permanent session ids, filing a question and reading the answer, the client item and For you routes, the owner's whole Your move group, a pane waiting in its terminal, the agent state the fleet's session manager pushes (the route and what it keeps), the machine list the fleet manager posts (the route, the `post machines` verb, its limits and the file it keeps), a gap in a scheduled job, a hook's catch of a turn that signed off with no question, a failed run of a scheduled job, an item a script opens for a background agent, an item a script keeps in step with a condition, the anchors a hook adds for a pull request or an issue, the import that moves a canvas in, a caller's own key, and pushing the agent state with the script client (the `post agent-state` verb). Back to the [README](../README.md).
 
 A machine where Claude Code runs needs three things from stackshot, and no copy of the config:
 
@@ -18,6 +18,17 @@ A machine where Claude Code runs needs three things from stackshot, and no copy 
 
 The connector itself is per account, added once on claude.ai. See [INSTALL.md steps 6 and 7](../INSTALL.md#6-claude-code-on-the-server-box)
 for the server box and for another machine.
+
+## Which board a `client.py` call goes to
+
+`stackshot/fleet/client.py` calls one board's server for each command: this machine's own board (its `client.url` or `[client] url`, its `client.token`) unless the call names another. `--board <name>` names the board, the same on every
+call (`get`, `post`, `message` and the rest) and anywhere on the line; the names are the machine's own board (`<own>`, also `main`) and each board of `[board_create] boards_dir` that has a `puller/stackshot.toml` (`<other>`).
+A board other than the machine's own is called at the `[client] url` (or `<secrets>/client.url`) of that file, with the `client.token` in its `[paths] secrets` folder; `$STACKSHOT_URL` and `$STACKSHOT_CLIENT_PASS` are the own board's and are never sent to another.
+
+Without the flag, the item id of `get item-record <id>` and `get answer <id>` names the board: `<own>#N` is the own board, `<other>#N` and `<other>#sN` the second; `sN` (the store's letter form) is asked of each board, and exactly one may have the
+item, else the call is refused and names the flag; a bare `N` (or `#N`) is the own board's, as it always was, and with `--board <other>` it is that board's item N. The client sends the id to the board as `board#N`, the form every board reads.
+A board name the machine does not have is refused with the list of boards, before any call; so is an id of one board with the flag of another, and a board whose token file or address is missing (the refusal names the file). The hook verbs, `mint`, `revoke`,
+`forget`, `list`, `keys` and `released` take no flag. A 400 or 404 from a machine that holds more than one board says which board the call went to and the flag to name another. Tests: `tests/client_boards_scenario.py`.
 
 ## Reporting a setup run
 

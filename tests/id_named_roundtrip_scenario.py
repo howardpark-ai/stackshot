@@ -333,14 +333,14 @@ CENSUS = {
         ("service/released_live.py", "RELEASED_MERGE"), ("waits/event_waits.py", "_PR"), ("waits/wait_end.py", "_BARE_PR"), ("waits/wait_end.py", "_DELIVERY_WHOLE"), ("waits/wait_end.py", "_PURE_WAIT"),
         ("waits/wait_end.py", "_REPO_REF"), ("waits/wait_end.py", "_delivery_gap"), ("web/ui/releasing.py", "_OTHER_PR"), ("web/ui/releasing.py", "_PR_NUM"))},
     **{("stackshot/" + f, o): WORDS for f, o in (
-        ("audit/audit_run.py", "_BOARD_RX"), ("core/call_log.py", "kind_of"), ("fleet/stale_notice.py", "_ITEM"), ("github/ghsync.py", "_BOARD_ID"),
+        ("audit/audit_run.py", "_BOARD_RX"), ("core/call_log.py", "kind_of"), ("fleet/client.py", "_ITEM_FORM"), ("fleet/stale_notice.py", "_ITEM"), ("github/ghsync.py", "_BOARD_ID"),
         ("model/ask_leaves.py", "_CITE_RX"), ("model/ask_leaves.py", "_REF"), ("model/brief_text.py", "_ID"), ("model/ids.py", "_ID_FORM"), ("model/model_guards.py", "_BOARD_REF_RX"),
         ("model/model_guards.py", "_DATE"), ("projects/pages.py", "_item_ref"), ("projects/pages.py", "_reply_id"), ("router/router.py", "_MQ_BOARD"),
         ("tools/board_report.py", "_REF_RX"), ("tools/cap_words.py", "main"), ("tools/cap_words.py", "pairs"), ("tools/rebullet_descriptions.py", "parse_ids"),
         ("tools/refusal_report.py", "_item_key"), ("waits/reports.py", "_IDS"), ("web/plan_steps.py", "_REF"), ("web/middleware.py", "_ID_LIKE"), ("web/middleware.py", "_LINK_RX"),
         ("web/middleware.py", "_unlink_ids"), ("web/render.py", "_BOARD_MENTION"), ("web/tools/get.py", "_BOARD_REF_RX"), ("web/ui/render_parts.py", "_BOARD_MENTION"))},
     **{("stackshot/" + f, o): NORM for f, o in (
-        ("model/ids.py", "_item_gid"), ("model/ids.py", "_norm_id"), ("model/model_guards.py", "add"), ("projects/pages.py", "tid_of"),
+        ("fleet/client.py", "_select_board"), ("model/ids.py", "_item_gid"), ("model/ids.py", "_norm_id"), ("model/model_guards.py", "add"), ("projects/pages.py", "tid_of"),
         ("router/router_live.py", "_item_refs_loose"), ("router/router_live.py", "_item_refs_plain"), ("service/agent_names.py", "_item_refs"), ("service/asks.py", "_ask_lookup"),
         ("service/canvas_write.py", "_checked"), ("service/canvas_write.py", "_item_of"), ("service/update_waits.py", "_wait_refs"), ("waits/wait_end.py", "_item_refs"),
         ("waits/wait_loop.py", "waits_on"), ("web/client_item.py", "payload"), ("web/tools/get.py", "_next_names_lines"))},
@@ -399,6 +399,7 @@ check("8 the census sees what it is for: a name class before a # and a #\\d in a
 # ---- 9. every module-level regex of stackshot/ that holds a # reads <name>#7 as it reads the board word's #7, for every name of NAMES
 import importlib, pkgutil, stackshot
 DIFFERS = {   # a regex that reads the two differently, and why that is no misreading
+    "stackshot.fleet.client._ITEM_FORM": "captures the word before the # as the board it names, and `board` or this board's name decide which board the call goes to: the groups differ, no id is misread",
     "stackshot.anchors.merge_log.BOARD_REF": "the fallback when model/ids.py cannot be imported (refs): the board word alone",
     "stackshot.audit.audit_overview.SHOWN": "its group is the word before the #, which item_path compares with id_names()",
     "stackshot.projects.projects._YAML_NOT_A_STRING": "a YAML scalar's shape: a digit of a name is a digit there, no id is read",

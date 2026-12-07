@@ -20,7 +20,7 @@ runs on every box.
                                 item-scoped anchor): item, mover, wake, who set it and when ("before the record" for a park stored
                                 before the server wrote one), one line each, so the item's mover can release them one by one
                                 (update clear_hold=true). Reads only: nothing is released here. Exit 0 listed · 1 not reached.
-  client.py get <read> [key]    registry | rules | brief | page-ts <page key | project id> | items <session> | involved <session> | item-record <id> | open-records <session> | anchors-record | projects-record | project <id | page key | slug> | holds |
+  client.py get <read> [key] [--board <name>]    registry | rules | brief | page-ts <page key | project id> | items <session> | involved <session> | item-record <id> | open-records <session> | anchors-record | projects-record | project <id | page key | slug> | holds |
                                 answer <<board name>#N> (below) | for-you (below) | your-move (below) | test-items (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
                                 config = the instance's non-secret settings;
                                 roles = every session's role, {"generated": <UTC>, "sessions": {name: {role, project}}}; an agent
@@ -42,7 +42,7 @@ runs on every box.
                                 project with no mark. With a mark, `keeper` is the marked agent too, except on a page a split made (source split): there
                                 `keeper` stays what the page's old fields name, so `keeper_agent` is the answer and wins. A page with a
                                 `split_from:` or `parent:` line also carries it as `split_from` (optional). Every API entry that takes a project takes the id or the key.
-  client.py get answer <<board name>#N>
+  client.py get answer <<board name>#N> [--board <name>]
                                 @MEMBER@'s answer on a board item, as one line: <kind> TAB <chosen option's label> TAB <his text> TAB <when>.
                                 It is his newest decision on the item (kind decision: he answered it), even if he commented after it;
                                 only when he has decided nothing, his newest comment (kind comment). A caller resumes only on a line
@@ -213,7 +213,7 @@ runs on every box.
                                 outside, needs=["decision"] with ask for @MEMBER@'s call, step=<one line, no command> for his own step. `get items` carries each item's `state` and `state_fields` {carry field: text} when
                                 an older item still stores a state, and neither when it stores none (the word an item reads as is not sent: its `list` and `get`'s model line say where it stands). It carries each item's `list` too: the home page's list the item is in, "your-move", "agents" or "waiting", so the items sheet groups as the page does.
   client.py post question --project <key|id|slug> --ask "<ask line>" --subject "<subject>" --request-id <token>
-                                [--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>] [--test]
+                                [--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>] [--test] [--board <name>]
                                 for a script that has hit a question only @MEMBER@ can answer: file it as an open board item that needs
                                 his decision, and print its id. The question's text is read from stdin and becomes the item's
                                 description, one "- " bullet per line (each clipped as it reads to [description] line_max characters, and a line empty after its marker skipped), followed by the
@@ -341,7 +341,7 @@ runs on every box.
                                 (--reason is one line, cut to [close] reason_max; the default says the script saw the condition gone), ticks his open steps and says so in the history, and leaves the item open (ticking nothing) while another writer's step is open on it (a script may refresh with a line saying the condition cleared; the close completes once the others are done, or the agent that holds the item completes it). --sender is the script's own label (default client.py): one word of at most 60
                                 characters, never the person's name. The server files it through the create tool's own code (its subject and next gates, project page, GitHub mirror; the description's line count and length are the route's own pre-checks), and the row owes no page and tells no session. Exit 0 · 1 and the reason on stderr when
                                 refused (400 a check, 404 no such project, 409 no front agent to file under), not reached ([0]), misused (usage) or when the project record cannot be read right now (503, nothing filed).
-  client.py message <to> <text> --sender <label> [--fyi | --question]
+  client.py message <to> <text> --sender <label> [--fyi | --question] [--board <name>]
                                 for a script: send a message the way a session's `message` tool does. <to> = a session's
                                 name or id, or a page key (projects/<slug>), which reaches that project (its router rules
                                 it) and is recorded in its routing log; <text> = the message, or - to read it from stdin; <label> =
@@ -468,7 +468,7 @@ runs on every box.
                                 10), and holding again refreshes it; one never released is taken out within a minute after its time is up. At most 500 keys are held at a time. A release lifts only holds made by this call: a key that is held in
                                 another tool's file stays held and is named in `held_elsewhere`. Prints the server's JSON ({held, expires} or
                                 {released, held_elsewhere?}). Exit 0 · 1 refused or not reached.
-  client.py get item-record <id>
+  client.py get item-record <id> [--board <name>]
                                 one item's stored record exactly as the board's file holds it, open or closed, nothing derived, with the anchors that name it: {"id": the store's id, "shown": "<board name>#N", "record":
                                 {subject, status, metadata: {steps, phase, mover, wait fields …}, …}, "anchors": [{url, items, added, by, page, pages}]}. 400 a bad id, 404 an id that names no item, 503 a file that does not read. Reads only.
   client.py get open-records <session>
@@ -491,7 +491,13 @@ runs on every box.
                                 The three hook verbs never fail a hook: they answer within a few seconds and exit 0 whatever
                                 happened, printing only what the session should read.
 
-The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml.
+Which board: every get, post and message (and the other calls of a server, hook verbs and the commands of this machine's own secrets excepted: they take no flag) goes to one board. `--board <name>` names it, the same on every
+call, anywhere on the line: this machine's own board by its name (`<own>`; `main` also reads) or another board kept in `[board_create] boards_dir` (`<other>`), which is called at its own address with its own machine token
+(its `puller/stackshot.toml`: [client] url, [paths] secrets, <secrets>/client.token; $STACKSHOT_URL and $STACKSHOT_CLIENT_PASS are this board's and never go to another). Without the flag, an item id names the board: `get item-record` and
+`get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
+and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
+`client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
+The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml (this machine's own board; another board's is in its own client config, above).
 Who the call is from: this machine's token (<secrets>/client.token), unless $STACKSHOT_CLIENT_PASS holds a value: then that value goes as the
 Bearer of every get and post of that process instead, and the token file is not read. A caller with a key of its own (docs/client-contract.md, *A caller's
 own key*) trades a signed claim at POST /keys/pass for a pass (ssp_...) and sets the variable for the New session form's calls (post project-agent,
@@ -561,6 +567,7 @@ def revoke(machine: str) -> bool:
 
 
 def server_url() -> str:
+    if _CALL.get("url"): return str(_CALL["url"])       # another board of this machine: its own address, never $STACKSHOT_URL (that is this board's)
     u = os.environ.get("STACKSHOT_URL", "").strip()
     if not u:
         try: u = open(URLF, encoding="utf-8").read().strip()
@@ -574,6 +581,149 @@ PASS_ENV = "STACKSHOT_CLIENT_PASS"
 def _pass() -> str:
     """The caller's pass from $STACKSHOT_CLIENT_PASS ("" when unset, empty or blanks): sent as the Bearer in place of the machine token. Held only in this process; never printed or written."""
     return os.environ.get(PASS_ENV, "").strip()
+
+
+BOARD_FLAG = "--board"
+_CALL: dict = {}     # the board of this process's one command, set by main(): {"cli": True, "board": its name, "url", "token_file"}; url and token_file only for a board that is not this machine's own (empty = this machine's own address and token, as every caller always had)
+
+
+def _auth() -> tuple[str, str, str]:
+    """(the pass, the Bearer, why there is none): this machine's own board sends $STACKSHOT_CLIENT_PASS when it is set, else this machine's token; another board of this machine sends that board's token and never the pass (the pass is this board's)."""
+    if _CALL.get("token_file"):
+        try: return "", open(_CALL["token_file"], encoding="utf-8").read().strip(), ""
+        except Exception: return "", "", f"no token for the board {_CALL.get('board')} ({_CALL['token_file']}): that board's client token is not on this machine"
+    pas = _pass()
+    if pas: return pas, pas, ""
+    try: return "", open(TOKEN, encoding="utf-8").read().strip(), ""
+    except Exception: return "", "", f"no token on this machine ({TOKEN}): mint one on the server box and provision it"
+
+
+def _boards() -> tuple[str, list[str], dict]:
+    """(this machine's own board's name, its other names, {name: Board} of the other boards kept on this machine): the registry of core/boards.py (a folder of `[board_create] boards_dir` with a `puller/stackshot.toml`
+    or a `stackshot.toml`) and core/board_names.py for the own board's name (`<own>`; `main` when it has none). The own board is never in the second map."""
+    from stackshot.core import board_names as _bn
+    from stackshot.core import boards as _bs
+    main = _bn.id_prefix()
+    if main == "board":          # a client box's config may not hold the board's name: the last part of [instance] board_url is it (https://<host>/<name>), else `main`
+        seg = urllib.parse.urlsplit(str(_cfg.get("instance", "board_url") or "")).path.strip("/").rsplit("/", 1)[-1].lower()
+        main = seg if seg and _bn.valid(seg) is None else _bs.MAIN
+    alias = [n for n in (*_bn.id_names(), *_bn.OWNER_NAMES, _bs.MAIN) if n not in ("board", main)]
+    found, _skipped = _bs.readable_in(_bs.boards_dir(), client_only=True)
+    return main, alias, {b.name: b for b in found if b.name != main and b.name not in alias}
+
+
+def _known_line() -> str:
+    main, _alias, others = _boards()
+    return f"known boards: {', '.join([main, *sorted(others)])}; the flag is {BOARD_FLAG} <name>"
+
+
+def _wrong_board(status: int) -> str:
+    """What a 400 or 404 of the command line says more when this machine holds more than one board: which board the call went to, and the flag that sends it to another. "" for any other call (a library caller's) and any other status."""
+    if not _CALL.get("cli") or status not in (400, 404): return ""
+    try: main, _alias, others = _boards()
+    except Exception: return ""
+    if not others: return ""
+    return f" [this call went to the board {_CALL.get('board') or main}; if the item or name is on another board, add {BOARD_FLAG} <{'|'.join([main, *sorted(others)])}>]"
+
+
+def _creds(b) -> tuple[dict, str]:
+    """({url, token_file}, "") for the board `b` of core/boards.py as a client of it: its `client_config` (the board's `puller/stackshot.toml`) says [paths] secrets (the folder of its `client.token`, and of an optional `client.url`) and [client] url.
+    ({}, what is missing) when it has none, naming the file or the key (never a token)."""
+    cfgp = str(b.client_config or "")
+    if not cfgp or not os.path.isfile(cfgp): return {}, f"no client config ({cfgp or 'none'}): a client of it reads <boards_dir>/{b.name}/puller/stackshot.toml, with [paths] secrets and [client] url"
+    try: doc = _cfg.load(cfgp)
+    except Exception as e: return {}, f"its client config {cfgp} does not read ({type(e).__name__})"
+    sec = _cfg.get("paths", "secrets", cfg=doc)
+    if not sec: return {}, f"its client config {cfgp} has no [paths] secrets (the folder of its client.token)"
+    sec = os.path.expanduser(str(sec))
+    tok = os.path.join(sec, "client.token")
+    if not os.path.isfile(tok): return {}, f"its token file {tok} is missing: mint a token on that board's server box and provision it there"
+    try: url = open(os.path.join(sec, "client.url"), encoding="utf-8").read().strip()
+    except OSError: url = ""
+    url = (url or str(_cfg.get("client", "url", cfg=doc) or "")).rstrip("/")
+    if not url: return {}, f"no address: neither {os.path.join(sec, 'client.url')} nor [client] url in {cfgp}"
+    return {"url": url, "token_file": tok}, ""
+
+
+def _activate(name: str, board) -> str:
+    """Make this process's calls go to the board `name` (`board`: its core/boards.py entry, None for this machine's own). "" when it is done, else why the board cannot be called from here."""
+    _CALL.clear(); _CALL.update(cli=True, board=name)
+    if board is None: return ""
+    creds, why = _creds(board)
+    if why: return f"the board {name} cannot be called from this machine: {why}"
+    _CALL.update(creds); return ""
+
+
+_ITEM_FORM = re.compile(r"(?:(?P<name>[a-z][a-z0-9-]*)#)?(?P<letter>[a-z]?)(?P<num>[1-9][0-9]*)|#(?P<hnum>[1-9][0-9]*)")
+ID_READS = ("item-record", "answer")     # the reads whose key is an item id (the one place a call names the board by an id)
+NO_BOARD_FLAG = ("register", "seen", "drain", "mint", "revoke", "forget", "list", "keys", "released")     # the hook verbs, the commands of this machine's own secrets, and `released` (it asks every board itself)
+
+
+def _split_item(text: str) -> tuple[str, str, str] | None:
+    """(board word, letter, number) of an item id as the tools take it: `<own>#2325`, `<other>#795`, `<other>#s795`, `s795`, `s#795`, `795`, `#795`; None for any other text. A one-letter word before the # is a letter (`s#795`)."""
+    m = _ITEM_FORM.fullmatch(text.strip().lower())
+    if not m: return None
+    if m["hnum"]: return "", "", m["hnum"]
+    name, letter, num = m["name"] or "", m["letter"], m["num"]
+    if len(name) == 1 and not letter: name, letter = "", name
+    return name, letter, num
+
+
+def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
+    """The board this command goes to, set before the command runs → (argv without the flag, None) or (argv, the exit code of a refusal). The order: `--board <name>` (the same on every call); else the board named by the item id of a read
+    that takes one (`<own>#2325`, `<other>#795`) or the one board that has an id in a letter form (`s795`: each board is asked once, and exactly one must answer); else this machine's own board, as ever. A bare number is this machine's own board's
+    unless `--board` says otherwise. An id is sent to the board as `board#N`, the form every board reads. A name no board of this machine has is refused with the list of boards."""
+    a = list(argv); flags: list[str] = []
+    _CALL.clear()          # a process that runs main() again (a test) starts each command on this machine's own board
+    i = 1
+    while i < len(a):
+        if a[i] == BOARD_FLAG:
+            if i + 1 >= len(a) or not a[i + 1].strip() or a[i + 1].startswith("--"):
+                print(f"stackshot: {BOARD_FLAG} needs a board name ({_known_line()})", file=sys.stderr); return a, 1
+            flags.append(a[i + 1].strip()); del a[i:i + 2]
+        elif a[i].startswith(BOARD_FLAG + "="):
+            flags.append(a[i].partition("=")[2].strip()); del a[i]
+        else: i += 1
+    cmd = a[1] if len(a) > 1 else ""
+    if cmd in NO_BOARD_FLAG or not cmd:
+        if flags: print(f"stackshot: `{cmd}` takes no {BOARD_FLAG} (it works on this machine's own secrets, or asks every board itself)", file=sys.stderr); return a, 1
+        return a, None
+    if len(flags) > 1: print(f"stackshot: {BOARD_FLAG} is given more than once", file=sys.stderr); return a, 1
+    flag = flags[0] if flags else ""
+    key = a[3] if cmd == "get" and len(a) > 3 and a[2] in ID_READS else ""
+    parts = _split_item(key) if key else None
+    word = parts[0] if parts and parts[0] and parts[0] != "board" and not parts[0].startswith("board-tmp-") else ""
+    letter_form = bool(parts and not parts[0] and parts[1])
+    if not (flag or word or letter_form):          # nothing names a board: this machine's own, as ever (a bare number is read as its `board#N`)
+        _CALL.clear(); _CALL.update(cli=True, board="")
+        if parts and not parts[1]: a[3] = f"board#{parts[2]}"
+        return a, None
+    main, alias, others = _boards()
+    def lookup(n: str):
+        n = n.lower()
+        return (main, None) if n == main or n in alias else (n, others[n]) if n in others else None
+    def unknown(n: str) -> tuple[list[str], int]:
+        print(f"stackshot: no board named {n[:40]!r} on this machine ({_known_line()})", file=sys.stderr); return a, 1
+    hit = None
+    if flag:
+        hit = lookup(flag)
+        if not hit: return unknown(flag)
+    if word:
+        said = lookup(word)
+        if not said: return unknown(word)
+        if hit and said[0] != hit[0]: print(f"stackshot: the id {key[:60]!r} is of the board {said[0]} but {BOARD_FLAG} says {hit[0]}", file=sys.stderr); return a, 1
+        hit = hit or said
+    if not hit:           # a letter form (s795): the boards that have such an item are asked, and only one may
+        claimed = []
+        for n, b in [(main, None), *sorted(others.items())]:
+            if _activate(n, b): continue
+            if get("item-record", key, timeout=8.0)[0] == 200: claimed.append((n, b))
+        if len(claimed) > 1: print(f"stackshot: the id {key[:60]!r} is on more than one board ({', '.join(n for n, _ in claimed)}): name one with {BOARD_FLAG} <name>", file=sys.stderr); return a, 1
+        hit = claimed[0] if claimed else (main, None)
+    why = _activate(*hit)
+    if why: print(f"stackshot: {why}", file=sys.stderr); return a, 1
+    if parts and not parts[1]: a[3] = f"board#{parts[2]}"
+    return a, None
 
 
 def _scrub(text: str, tok: str) -> str:
@@ -594,26 +744,22 @@ def get(what: str, key: str = "", timeout: float = 10.0, **extra: str) -> tuple[
     """One read from the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass) → (HTTP status, body). 0 = the server could not be reached. `extra`:
     further query parameters (item-facts' ids)."""
     if what not in READS: return 404, "no such read: " + " | ".join(READS)
-    pas = _pass(); tok = pas
-    if not pas:
-        try: tok = open(TOKEN, encoding="utf-8").read().strip()
-        except Exception: return 401, f"no token on this machine ({TOKEN}): mint one on the server box and provision it"
+    pas, tok, why = _auth()
+    if why: return 401, why
     q = {**({"key": key} if key else {}), **{k: v for k, v in extra.items() if v}}
     url = f"{server_url()}/client/{what}" + ("?" + urllib.parse.urlencode(q) if q else "")
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, _scrub(r.read().decode("utf-8", "replace"), pas)
-    except urllib.error.HTTPError as e: return e.code, _scrub(e.read().decode("utf-8", "replace"), pas)
+    except urllib.error.HTTPError as e: return e.code, _scrub(e.read().decode("utf-8", "replace"), pas) + _wrong_board(e.code)
     except Exception as e: return 0, _fail(e, pas)
 
 
 def post(what: str, body: dict, timeout: float = 20.0, raw: bytes | None = None):
     """One write to the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass) → (HTTP status, the decoded JSON answer, or the text when it is not
     JSON). 0 = the server could not be reached. `raw`: the body's bytes, sent exactly as they are in place of `body` (never parsed or encoded again)."""
-    pas = _pass(); tok = pas
-    if not pas:
-        try: tok = open(TOKEN, encoding="utf-8").read().strip()
-        except Exception: return 401, f"no token on this machine ({TOKEN}): mint one on the server box and provision it"
+    pas, tok, why = _auth()
+    if why: return 401, why
     req = urllib.request.Request(f"{server_url()}/client/{what}", data=json.dumps(body).encode() if raw is None else raw, method="POST",
                                  headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": "stackshot-client"})
     def dec(answer: bytes):
@@ -622,7 +768,10 @@ def post(what: str, body: dict, timeout: float = 20.0, raw: bytes | None = None)
         except Exception: return text
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r: return r.status, dec(r.read())
-    except urllib.error.HTTPError as e: return e.code, dec(e.read())
+    except urllib.error.HTTPError as e:
+        d = dec(e.read()); hint = _wrong_board(e.code)
+        if hint: d = {**d, "error": str(d.get("error", "")) + hint} if isinstance(d, dict) else str(d) + hint
+        return e.code, d
     except Exception as e: return 0, _fail(e, pas)
 
 
@@ -1123,7 +1272,7 @@ def state_set(argv: list[str]) -> int:
 
 
 QUESTION_USAGE = ('usage: client.py post question --project <key|id|slug> --ask "<ask line>" --subject "<subject>" --request-id <token> '
-                  '[--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>] [--test]   (the question on stdin)')
+                  '[--option "<label>=<line>" ...] [--recommended <label>] [--sender <label>] [--test] [--board <name>]   (the question on stdin; --board: the board it is filed on, this machine\'s own without it)')
 
 
 def question(argv: list[str], timeout: float = 60.0, text: str | None = None) -> int:
@@ -1306,10 +1455,7 @@ def _one_line(text: str, tok: str = "", limit: int = 900) -> str:
 
 def _secret() -> str:
     """What this process sends as its Bearer, for taking it out of a text: the pass when $STACKSHOT_CLIENT_PASS is set, else this machine's token ("" when there is none)."""
-    pas = _pass()
-    if pas: return pas
-    try: return open(TOKEN, encoding="utf-8").read().strip()
-    except Exception: return ""
+    return _auth()[1]
 
 
 def _post_file(what: str, noun: str, argv: list[str], usage: str, limit: int, timeout: float, stdin_ok: bool = False) -> int:
@@ -1476,7 +1622,7 @@ def project_activity(argv: list[str], timeout: float = 20.0) -> int:
 def answer(item: str, timeout: float = 20.0) -> int:
     """The owner's latest board answer on an item, as the server's one line (<option label> TAB <text>) -> exit 0 (nothing printed while
     he has not answered), 1 when the item is not found, the server is not reached or the id is misused."""
-    if not item.strip(): print("usage: client.py get answer <<board name>#N>", file=sys.stderr); return 1
+    if not item.strip(): print("usage: client.py get answer <<board name>#N | sN | N> [--board <name>]", file=sys.stderr); return 1
     status, body = get("answer", item.strip(), timeout)
     if status != 200: print(f"stackshot: no answer read [{status}] {body}"[:600], file=sys.stderr); return 1
     if body.strip(): print(body.rstrip("\n"))
@@ -1571,6 +1717,8 @@ def _usage() -> str:
 
 
 def main(argv: list[str]) -> int:
+    argv, refused = _select_board(argv)
+    if refused is not None: return refused
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd in ("register", "seen", "drain"): return hook(cmd)
     if cmd == "recycle-wanted":
@@ -1697,7 +1845,8 @@ def main(argv: list[str]) -> int:
             a = [x for x in a if x != f]
         sender = opt["--sender"]
         if len(a) != 2 or not sender or opt["--release"] not in ("", "green", "red") or (fyi and asks):
-            print("usage: client.py message <to> <text | -> --sender <label> [--fyi | --question] [--release green|red --pr <PR url>]\n"
+            print("usage: client.py message <to> <text | -> --sender <label> [--fyi | --question] [--release green|red --pr <PR url>] [--board <name>]\n"
+                  "  --board: the board the message is sent on (the receiver is of that board); this machine's own board without it.\n"
                   "  --fyi: the message asks nothing of its receiver (news, a result). A background agent or a front agent gets it with its next turn, not a turn of its own, "
                   "and a front agent needs no mark on the first line for it; a front agent whose hook cannot fetch held lines does not get it, and the call fails (exit 1); without --fyi a message to a front agent that is marked for the person and names an open item of his is delivered as a turn only while he talks with that agent, else written onto the item (held for its next turn when no item can take it) and starts no turn; any other goes to the project's background agent.\n"
                   "  --question: a front agent asks the session it writes to something; only a reply to a message sent with it is an answer. Not with --fyi, and not in the owner's own name."); return 1

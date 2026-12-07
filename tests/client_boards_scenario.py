@@ -1,0 +1,178 @@
+"""Scenario test for the board of a command-line client call (stackshot/fleet/client.py): every get, post and message goes to one board, named by `--board <name>` or by the item id, and a call carries that board's address and token.
+
+Two boards are made up in a scratch folder: the machine's own board (`alpha`, its address and token in the process's config) and a second board (`beta`, a folder of `[board_create] boards_dir` with a
+`puller/stackshot.toml`, its own address and its own client token), and a third whose token file is missing. The HTTP boundary (`urllib.request.urlopen`) is a fake that records the address and the Bearer of each
+call and answers by address; nothing is called over a network and no real board or token is read.
+
+Covers:
+  * the id forms: `alpha#N` and a bare `N` on the own board, `beta#N`, `beta#sN`, `sN` and a bare `N` with `--board beta`; the id goes to the board as `board#N`;
+  * inference: a full id names the board with no flag; `sN` is asked of each board and goes to the one that has it, and is refused (naming the flag) when two have it; a bare number with no flag stays on the own board;
+  * the refusals: a board name the machine does not have (the flag's or an id's) names the known boards and the flag, and makes no call; an id of one board with the flag of another; a flag with no value or given twice;
+    a command that works on this machine's own secrets takes no flag; a board whose token file is missing says which file;
+  * the call carries the board's own address and token (get, `get answer`, message, post question), never the other board's, and neither $STACKSHOT_URL nor $STACKSHOT_CLIENT_PASS to another board; no token is printed;
+  * a 400 or 404 names the board the call went to and the flag, and a library call (no command line) gets the server's text as it was.
+
+    tests/run-suite client_boards        -> exit 0 / 1"""
+import contextlib, io, json, os, pathlib, sys, urllib.error, urllib.parse
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch
+tmp = _scratch.mkdtemp(prefix="clientboards-"); T = pathlib.Path(tmp)
+fails = []; ran = []
+
+
+def I(board, rest):
+    return f"{board}#{rest}"
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:500]}" if got is not None else ""))
+
+
+MAIN_URL, DEV_URL = "http://main.invalid:8020", "http://dev.invalid:18050"
+MAIN_TOK, DEV_TOK, PASS = "main-token-aaaaaaaaaaaa", "dev-token-bbbbbbbbbbbbb", "ssp_pass-cccccccccccc"
+(T / "main-secrets").mkdir(); (T / "main-secrets/client.token").write_text(MAIN_TOK + "\n")
+(T / "stackshot.toml").write_text(f'[paths]\nsecrets = "{T}/main-secrets"\n[client]\nurl = "{MAIN_URL}"\n[instance]\nboard_url = "https://board.invalid/alpha"\n[board_create]\nboards_dir = "{T}/boards"\n')
+for name, url, tok in (("beta", DEV_URL, DEV_TOK), ("zeta-nocred", "http://zeta-nocred.invalid:1", None)):
+    (T / f"boards/{name}/puller").mkdir(parents=True); (T / f"boards/{name}/secrets").mkdir()
+    (T / f"boards/{name}/puller/stackshot.toml").write_text(f'[paths]\nsecrets = "{T}/boards/{name}/secrets"\n[client]\nurl = "{url}"\n')
+    if tok: (T / f"boards/{name}/secrets/client.token").write_text(tok + "\n")
+os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
+for k in ("STACKSHOT_URL", "STACKSHOT_CLIENT_PASS", "BOARD_MCP_CONFIG"): os.environ.pop(k, None)
+
+from stackshot.fleet import client
+
+# what each board holds, by the key the fake is asked: the own board has item 2325 (and an old item s69), beta has item 795 (store id s795) and an old item s69 too
+HAS = {"main.invalid": {I("board", "2325"), "g2325", "s69"}, "dev.invalid": {I("board", "795"), "s795", I("board", "12"), "s69", I("beta", "s795")}, "override.invalid": {I("board", "2325")}}
+calls: list[dict] = []
+printed: list[str] = []      # everything the commands wrote, for the check that no token is among it
+
+
+class _Resp:
+    def __init__(self, status, body): self.status, self._b = status, body.encode()
+    def read(self): return self._b
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+
+def fake_urlopen(req, timeout=0):
+    u = urllib.parse.urlsplit(req.full_url); q = urllib.parse.parse_qs(u.query)
+    hdr = {k.lower(): v for k, v in req.header_items()}
+    body = json.loads(req.data) if req.data else None
+    calls.append({"host": u.hostname, "path": u.path, "key": (q.get("key") or [""])[0], "auth": hdr.get("authorization", ""), "body": body})
+    key = (q.get("key") or [""])[0]
+    if u.path in ("/client/item-record", "/client/answer"):
+        if key in HAS[u.hostname]: return _Resp(200, json.dumps({"id": key}))
+        raise urllib.error.HTTPError(req.full_url, 404 if key.startswith(("board#", "s", "g")) else 400, "x", {}, io.BytesIO((f"no item {key}" if key.startswith(("board#", "s", "g")) else "bad item id").encode()))
+    if u.path == "/client/message": return _Resp(200, json.dumps({"result": "delivered"}))
+    if u.path == "/client/question": return _Resp(200, json.dumps({"item": I("x", "1")}))
+    return _Resp(200, "{}")
+
+
+client.urllib.request.urlopen = fake_urlopen
+
+
+def run(*argv, stdin=""):
+    """(exit code, stdout, stderr, the calls made)."""
+    calls.clear(); out, err = io.StringIO(), io.StringIO(); old = sys.stdin; sys.stdin = io.StringIO(stdin)
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): rc = client.main(["client.py", *argv])
+    finally: sys.stdin = old
+    printed.append(out.getvalue() + err.getvalue())
+    return rc, out.getvalue(), err.getvalue(), list(calls)
+
+
+def went(c, host, tok, key=None):
+    return len(c) == 1 and c[0]["host"] == host and c[0]["auth"] == "Bearer " + tok and (key is None or c[0]["key"] == key)
+
+
+# ---- the id forms and the board each names
+rc, out, err, c = run("get", "item-record", I("alpha", "2325"))
+check("alpha#N is the own board, sent as board#N, with its token", rc == 0 and went(c, "main.invalid", MAIN_TOK, I("board", "2325")), (rc, c))
+rc, out, err, c = run("get", "item-record", "2325")
+check("a bare number with no flag stays on the own board (and reads: it is sent as board#N)", rc == 0 and went(c, "main.invalid", MAIN_TOK, I("board", "2325")), (rc, c))
+rc, out, err, c = run("get", "item-record", "#2325")
+check("#N is a bare number too", rc == 0 and went(c, "main.invalid", MAIN_TOK, I("board", "2325")), (rc, c))
+rc, out, err, c = run("get", "item-record", I("beta", "795"))
+check("beta#N goes to the second board, its address and its token", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("board", "795")), (rc, c))
+rc, out, err, c = run("get", "item-record", "795", "--board", "beta")
+check("a bare number with --board beta is that board's", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("board", "795")), (rc, c))
+rc, out, err, c = run("--board", "beta", "get", "item-record", "795")
+check("the flag may stand anywhere on the line", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("board", "795")), (rc, c))
+rc, out, err, c = run("get", "item-record", "795", "--board=beta")
+check("--board=<name> reads too", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("board", "795")), (rc, c))
+rc, out, err, c = run("get", "item-record", "795", "--board", "alpha")
+check("--board alpha is the own board (its 404 for an item it has not)", rc == 1 and went(c, "main.invalid", MAIN_TOK, I("board", "795")), (rc, c))
+rc, out, err, c = run("get", "item-record", "2325", "--board", "main")
+check("`main` also names the own board", rc == 0 and went(c, "main.invalid", MAIN_TOK, I("board", "2325")), (rc, c))
+rc, out, err, c = run("get", "item-record", I("beta", "s795"))
+check("beta#sN names the board and goes as it is written", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("beta", "s795")), (rc, c))
+
+# ---- inference from a letter form
+rc, out, err, c = run("get", "item-record", "s795")
+check("sN is asked of each board and goes to the one that has it", rc == 0 and [x["host"] for x in c] == ["main.invalid", "dev.invalid", "dev.invalid"] and c[-1]["auth"] == "Bearer " + DEV_TOK and c[0]["auth"] == "Bearer " + MAIN_TOK, (rc, c))
+rc, out, err, c = run("get", "item-record", "s69")
+check("an sN that two boards have is refused, and the flag is named", rc == 1 and "--board" in err and "alpha" in err and "beta" in err, err)
+rc, out, err, c = run("get", "item-record", "s69", "--board", "beta")
+check("the flag settles an sN two boards have", rc == 0 and went(c, "dev.invalid", DEV_TOK, "s69"), (rc, c))
+rc, out, err, c = run("get", "item-record", "s7000")
+check("an sN no board has goes to the own board, as ever (its 404)", rc == 1 and c[-1]["host"] == "main.invalid" and "404" in out + err, (rc, c, out, err))
+
+# ---- get answer takes the same ids
+rc, out, err, c = run("get", "answer", I("beta", "795"))
+check("get answer infers the board from the id", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("board", "795")) and c[0]["path"] == "/client/answer", (rc, c))
+rc, out, err, c = run("get", "answer", "2325")
+check("get answer with a bare number is the own board's", rc == 0 and went(c, "main.invalid", MAIN_TOK, I("board", "2325")), (rc, c))
+
+# ---- refusals
+rc, out, err, c = run("get", "item-record", "795", "--board", "nope")
+check("an unknown board is refused with the known boards and the flag, and nothing is called", rc == 1 and not c and "alpha, beta" in err and "--board" in err and "nope" in err, (rc, err))
+rc, out, err, c = run("get", "item-record", I("nope", "12"))
+check("an id of an unknown board is refused the same way", rc == 1 and not c and "alpha, beta" in err, (rc, err))
+rc, out, err, c = run("get", "item-record", I("beta", "795"), "--board", "alpha")
+check("an id of one board with the flag of another is refused", rc == 1 and not c and "beta" in err and "alpha" in err, (rc, err))
+rc, out, err, c = run("get", "item-record", "795", "--board")
+check("--board with no value is refused and names the known boards", rc == 1 and not c and "alpha, beta" in err, (rc, err))
+rc, out, err, c = run("get", "item-record", "795", "--board", "alpha", "--board", "beta")
+check("--board given twice is refused", rc == 1 and not c and "more than once" in err, (rc, err))
+rc, out, err, c = run("list", "--board", "beta")
+check("a command of this machine's own secrets takes no flag", rc == 1 and not c and "takes no --board" in err, (rc, err))
+rc, out, err, c = run("get", "item-record", "1", "--board", "zeta-nocred")
+check("a board whose token file is missing says which file, and nothing is called", rc == 1 and not c and str(T / "boards/zeta-nocred/secrets/client.token") in err and "missing" in err, (rc, err))
+
+# ---- message and question carry the board's address and token
+rc, out, err, c = run("message", "someone", "hello", "--sender", "tester", "--board", "beta")
+check("message --board goes to the second board, with its token and the body as it is", rc == 0 and went(c, "dev.invalid", DEV_TOK) and c[0]["path"] == "/client/message" and c[0]["body"]["to"] == "someone" and "--board" not in json.dumps(c[0]["body"]), (rc, c))
+rc, out, err, c = run("message", "someone", "hello", "--sender", "tester")
+check("message with no flag is the own board's", rc == 0 and went(c, "main.invalid", MAIN_TOK), (rc, c))
+rc, out, err, c = run("post", "question", "--project", "p", "--ask", "a?", "--subject", "s", "--request-id", "r1", "--board", "beta", stdin="the text")
+check("post question --board goes to the second board, with its token", rc == 0 and went(c, "dev.invalid", DEV_TOK) and c[0]["path"] == "/client/question" and c[0]["body"]["project"] == "p", (rc, c, err))
+rc, out, err, c = run("post", "question", "--project", "p", "--ask", "a?", "--subject", "s", "--request-id", "r1", stdin="the text")
+check("post question with no flag is the own board's", rc == 0 and went(c, "main.invalid", MAIN_TOK), (rc, c, err))
+rc, out, err, c = run("holds", "--board", "beta")
+check("holds, a plain read of a board, takes the flag", rc == 0 and went(c, "dev.invalid", DEV_TOK) and c[0]["path"] == "/client/holds", (rc, c, err))
+
+# ---- the pass and the address of the own board are not the second board's
+os.environ["STACKSHOT_URL"] = "http://override.invalid:9"; os.environ["STACKSHOT_CLIENT_PASS"] = PASS
+rc, out, err, c = run("get", "item-record", I("beta", "795"))
+check("$STACKSHOT_URL and $STACKSHOT_CLIENT_PASS never go to another board", rc == 0 and went(c, "dev.invalid", DEV_TOK, I("board", "795")), (rc, c))
+rc, out, err, c = run("get", "item-record", I("alpha", "2325"))
+check("the own board still sends the pass and the address that are its own", rc == 0 and went(c, "override.invalid", PASS, I("board", "2325")), (rc, c))
+os.environ.pop("STACKSHOT_URL"); os.environ.pop("STACKSHOT_CLIENT_PASS")
+
+# ---- errors name the board and the flag; a library call is untouched
+rc, out, err, c = run("get", "item-record", I("alpha", "9999"))
+check("a 404 names the board the call went to and the flag", rc == 1 and "went to the board alpha" in out + err and "--board <alpha|beta|zeta-nocred>" in out + err, (out, err))
+rc, out, err, c = run("get", "item-record", I("beta", "9999"))
+check("a 404 on the second board names that board", "went to the board beta" in out + err, (out, err))
+client._CALL.clear()
+st, body = client.get("item-record", I("board", "9999"))
+check("a library call's error is the server's text as it was", st == 404 and body == "no item " + I("board", "9999"), (st, body))
+
+# ---- no token is ever printed
+check("no token appears in anything a command printed", all(t not in "".join(printed) for t in (MAIN_TOK, DEV_TOK, PASS)), None)
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
