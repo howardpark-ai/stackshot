@@ -2,7 +2,7 @@
 
 The rows are the boards' own. Each board's server draws the rows of its home page (web/home_rows.py, over the front door's read), and this module only places them: it points their addresses
 at the board they came from (`place`), makes their ids unique on a page that holds several boards, and groups them. It draws no row itself, so a row here is the row of the board's own home:
-the decision cards, the note box with its Send, the Done chip, the item link. Top to bottom:
+the decision cards, the note box with its Confirm button and Send arrow, the Done chip, the item link. Top to bottom:
 
   1. the header (routes/my_boards.py): the five count cards, each the sum of what the boards that answered counted: four a link to their list on this page, Closed (with its "N new") a link to the review page, since this page holds no
      closed rows (`closed_body` draws that page's two sections, New and Last 14 days, for a combination, a sub-section per board in each); then the row of board links (`chips`);

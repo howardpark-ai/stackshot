@@ -757,7 +757,7 @@ with sync_playwright() as p:
         f.addEventListener('submit', e => { e.preventDefault(); window.__sub.push((f.classList.contains('hstep') ? 'step:' : 'ask:') + (e.submitter ? e.submitter.value : '?')) }) }) }""")
     SUBS = "() => window.__sub.slice()"
     DEC, STEP = "form.hanswer:not(.hstep) textarea", "form.hanswer.hstep textarea"
-    check("ctrl+enter home: the board page has a decision box and a step box, and the decision's Send button reads Send, not Send as my answer", pg.locator(DEC).count() > 0 and pg.locator(STEP).count() > 0 and "Send as my answer" not in PAGES["board"].read_text(encoding="utf-8") and pg.locator("form.hanswer:not(.hstep) button[value=answer]").first.text_content() == "Send")
+    check("ctrl+enter home: the board page has a decision box and a step box, and the decision's button reads Confirm, not Send as my answer", pg.locator(DEC).count() > 0 and pg.locator(STEP).count() > 0 and "Send as my answer" not in PAGES["board"].read_text(encoding="utf-8") and pg.locator("form.hanswer:not(.hstep) button.done[value=answer]").first.text_content() == "Confirm")
     pg.locator(DEC).first.click(); pg.keyboard.type("one"); pg.keyboard.press("Enter"); pg.keyboard.type("two")
     check("ctrl+enter home: Enter alone makes a new line and sends nothing", pg.locator(DEC).first.input_value() == "one\ntwo" and pg.evaluate(SUBS) == [], (pg.locator(DEC).first.input_value(), pg.evaluate(SUBS)))
     pg.evaluate("""() => { const t = document.querySelector('form.hanswer:not(.hstep) textarea'); window.__ime = [t.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', ctrlKey: true, isComposing: true, bubbles: true, cancelable: true})),

@@ -25,6 +25,13 @@ KOR = {
     "boards.title": "\ub0b4 \ubcf4\ub4dc",                         # My boards
     "boards.all": "\uc804\uccb4",                                  # all
     "home.step_done": "\uc644\ub8cc",                              # Done
+    "home.confirm": "\ud655\uc778",                              # Confirm (a decision card's button)
+    "home.send": "\ubcf4\ub0b4\uae30",                            # Send (the arrow's label for a screen reader)
+    "home.recommended": "\ucd94\ucc9c",                          # recommended (the badge)
+    "age.label.mine": "\ub0b4 \ucc28\ub840 {age}\uc9f8",             # your move for {age}
+    "age.dur_min": "{n}\ubd84",                                   # {n}m
+    "age.dur_hour": "{n}\uc2dc\uac04",                            # {n}h
+    "age.dur_day": "{n}\uc77c",                                   # {n}d
 }
 
 

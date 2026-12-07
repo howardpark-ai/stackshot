@@ -40,7 +40,7 @@ try:
 
     ENGLISH = HL.english()
     other = HL.other_board_section      # another board's rows are drawn by that board's server, in its words
-    check("the Korean values are real: seven keys of the catalog, each different from its English text, and no field in any", len(HL.KOR) == 7 and len(ENGLISH) == 7 and all("{" not in v for v in HL.KOR.values()), (HL.KOR, ENGLISH))
+    check("the Korean values are real: fourteen keys of the catalog, each different from its English text, and a field only in the age words of a card (age.*, a template the page fills, so the rule below cannot match its text whole)", len(HL.KOR) == 14 and len(ENGLISH) == 14 and all("{" not in v for k, v in HL.KOR.items() if not k.startswith("age.")), (HL.KOR, ENGLISH))
 
     # ---------------------------------------------------------------- the real page, every rendering
     pages = {}
