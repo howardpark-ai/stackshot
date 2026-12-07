@@ -262,11 +262,18 @@ def create_item(
     for f_ in _fg.next_faults(next, has_ask=bool(ask.strip()) and ask.strip().lower() not in h.ask_none, session=_writes.session_next()):
         fc.add(f_, text=True)
     ask = "" if ask.strip().lower() in h.ask_none else ask
+    ask_bad = False
     if ask:
-        ask = fc.call(h.gate_ask, ask, links=not _writes.question(), default="")      # a script's question links what it links: a script cannot make a decision page
+        ask_sent, n_ask = ask, fc.count
+        ask = fc.call_text(h.gate_ask, ask, links=not _writes.question(), default="")      # a script's question links what it links: a script cannot make a decision page
+        ask_bad = fc.count > n_ask
+        if ask_bad:
+            ask = ask_sent.strip()      # an ask that is not in the form is words, not state: the checks of the decision below read it as sent (they read a misshaped ask up to its first " · ") and its fault is listed with theirs
     for f_ in _fg.bare_url_faults({"description": description, "next": next, "ask": ask}, session=_writes.session_next()):
         fc.add(f_, text=True)
-    opts = fc.call(h.gate_options, options, links=not _writes.question())
+    n_opts = fc.count
+    opts = fc.call_text(h.gate_options, options, links=not _writes.question())
+    opts_bad = fc.count > n_opts      # the options are refused and not stored here: the checks that read them (alternatives, an open question, the Recommend part) are named as not made, never kept as the same mistake again
     needs_l = fc.call(_gates.gate_needs, needs, project, owner, default=[]) if (needs if isinstance(needs, list) else needs.strip()) and str(needs).strip().lower() not in h.ask_none else []
     if agent.strip() and agent.strip().lower() not in h.ask_none:    # the older form writes the session into needs
         if (got_agent := fc.call(_gates.gate_needs_session, agent, project, owner, "", owner, _gates.lazy_said(said, owner), "create")) is not None:      # `by` the creator: a live front agent of the project handing the item to a sibling on his words in `said` (as update does)
@@ -377,15 +384,23 @@ def create_item(
     lifted = "" if ask else h.lift_ask(meta, writer=owner, keeper=owner)   # a client without the ask parameter: the ask's form as next's first line
     if lifted and not _writes.question():                  # the ask taken from the first line of next is judged as an ask given as a parameter is (a script's question is not)
         fc.call(_dg._gate_ask_links, meta.get("ask"), meta)
-    asked = lifted + h.ask_owed(meta)       # needs=decision without an ask: a nag line, or refused from [ask] refuse_after
-    fc.call_family(*_faults.DECISION, _dg._gate_one_decision, meta, description, bool(lifted))  # one decision per item, options in words: the ask is being written
-    fc.call_family(*_faults.DECISION, _dg._gate_alternatives, meta, description)  # alternatives named, none listed
+    asked = lifted + ("" if ask_bad else h.ask_owed(meta))       # needs=decision without an ask: a nag line, or refused from [ask] refuse_after (an ask that was sent but is not in the form is that fault already)
+    if ask_bad:           # the checks that read the ask's parts (one decision, an open question, the Recommend part, his own action) cannot be judged on an ask that is not in the form: the alternatives, the design link and the mockup read its words and still run
+        fc.skip("the checks of the ask's parts (one decision, an open question, the Recommend part, his own action)", "they read the parts of the ask, which is not in the form (above)")
+    else:
+        fc.call_family(*_faults.DECISION, _dg._gate_one_decision, meta, description, bool(lifted))  # one decision per item, options in words: the ask is being written
+    if opts_bad:          # the checks that read the options cannot be judged: the list they would read is refused above (the ones that read the ask and the text still run)
+        fc.skip("the checks that the decision's wording fits its options (alternatives named, an open question, the Recommend part)", "they read the options, which are refused above")
+    else:
+        fc.call_family(*_faults.DECISION, _dg._gate_alternatives, meta, description)  # alternatives named, none listed
     if not _writes.question():    # a script's question is never lost on its wording: its Decide is the question as written, and the board may take no options
-        fc.call_family(*_faults.DECISION, _dg._gate_open_question, meta)          # an open question with no options: the page would draw Yes / No under it
-        fc.call_family(*_faults.DECISION, _dg._gate_recommend_stance, meta)       # no options and a Recommend that is no yes or no: the same Yes / No under a question it cannot answer
+        if not opts_bad and not ask_bad:
+            fc.call_family(*_faults.DECISION, _dg._gate_open_question, meta)         # an open question with no options: the page would draw Yes / No under it
+            fc.call_family(*_faults.DECISION, _dg._gate_recommend_stance, meta)       # no options and a Recommend that is no yes or no: the same Yes / No under a question it cannot answer
         fc.call(_dg._gate_design_link, meta)                                      # a design, plan or proposal asked about is linked in the ask (its own fault; a script cannot add a link, so not on its question)
-    fc.call_family(*_faults.DECISION, _dg._gate_mockup, meta, description)        # a mockup linked in the text rides on the ask too
-    fc.call_family(*_faults.DECISION, _dg._gate_own_action, meta, create=True)    # his own action asked as a decision: it is a your-step
+    fc.call(_dg._gate_mockup, meta, description)        # a mockup named or linked in the text rides on the ask too (its own fault, like the design link: no other fix of the wording changes it, so it is not held back by theirs)
+    if not ask_bad:
+        fc.call_family(*_faults.DECISION, _dg._gate_own_action, meta, create=True)   # his own action asked as a decision: it is a your-step
     fc.call(_gates.gate_brief_owed, {"status": "open", "metadata": meta})          # a decision put by a session carries its brief
     fc.call(_mgates.gate_members, meta)                                           # several members: a decision or a `you:` line names which member (no check with one)
     asked += _dg._options_note(meta) + _dg._actor_note(meta)

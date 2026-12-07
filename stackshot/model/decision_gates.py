@@ -94,6 +94,8 @@ def _gate_recommend_stance(meta: dict[str, Any]) -> None:
 # A needs=decision item whose text links a mockup (a claude.ai artifact page a fleet tool's /mockup/<n> page or the board's /canvas/<n> page) carries that link on the ask, the line the owner answers, and not only in the
 # background: the home row and the item page draw "Mockup \u2197" beside the question (render.mockup_url), and an ask with no link leaves him to hunt for it.
 _MOCKUP_ASK = "[mockup](<the mockup link>)"
+_MOCKUP_WORD_RX = re.compile(r"(?<![\w/])(canvas|mockup)\s+#?(\d+)(?![\w/])", re.I)      # "canvas 296", "mockup 12": a design named by its number, which the owner cannot open
+_MD_LINK_RX = re.compile(r"\[[^\]]*\]\([^)]*\)")      # a markdown link (its words and address): a mention inside one is the link's own, not a bare mention
 
 
 def _gate_mockup(meta: dict[str, Any], description: str) -> None:
@@ -107,6 +109,15 @@ def _gate_mockup(meta: dict[str, Any], description: str) -> None:
             raise ToolError(f"Refused: this needs=decision item links a mockup ({hit}) in its {where} but not in its ask. "
                             f"Put {_MOCKUP_ASK} in the ask's Decide part, so {_mgates.asked_word(meta)} opens the design from the question he answers: "
                             f"ask=\"Decide: <what to decide> {_MOCKUP_ASK} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_rmod.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
+    for where, text in (("ask", str(meta.get("ask") or "")), *(("description", description), ("next", str(meta.get("next") or "")), ("options", opts))):
+        m = _MOCKUP_WORD_RX.search(_MD_LINK_RX.sub(" ", text))
+        if m:
+            kind, num = m.group(1).lower(), m.group(2)
+            base = _rmod.board_canvas_base()
+            link = f"https://{base}/canvas/{num}" if kind == "canvas" and base else "<the mockup link>"
+            raise ToolError(f"Refused: this needs=decision item names {kind} {num} in its {where} in words, with no link in its ask. {_mgates.asked_word(meta).capitalize()} cannot open a number: "
+                            f"put the link itself in the ask's Decide part, {_MOCKUP_ASK.replace('<the mockup link>', link)}, so he opens the design from the question he answers: "
+                            f"ask=\"Decide: <what to decide> {_MOCKUP_ASK.replace('<the mockup link>', link)} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_rmod.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
 
 
 # ----------------------------------------------------------------------------- a decision's link is a short decision page

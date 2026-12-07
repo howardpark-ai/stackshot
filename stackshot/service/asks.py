@@ -111,7 +111,7 @@ def _gate_ask(ask: str, links: bool = True) -> str:
     if _hooks().parse_ask(ask) is None:
         why, fixed = _ask_fault(ask)
         mine = fixed != _ASK_EXAMPLE
-        raise ToolError(f'Refused: ask must read "{_hooks().ask_form()}" in one line of at most {_hooks().ask_max()} characters. This ask fails because {why}. '
+        raise ToolError(f'Refused: ask must read "{_hooks().ask_form()}" in one line of at most {_hooks().ask_max()} characters. This ask fails because {why}. By names a real date from outside (a meeting, a deadline someone else set), never a buffer you made up; with none, write "By: no date". '
                         f"{'Your ask in the form, to send again' if mine else 'An ask that passes, to copy the shape from'}:\n{fixed}")
     return ask.strip()
 
@@ -160,7 +160,7 @@ def _ask_owed(meta: dict[str, Any]) -> str:
         return ""
     after = _cfg.ask_refuse_after()
     if after and _pages.zone_now().date() >= dt.date.fromisoformat(after):
-        raise ToolError(f'Refused: a needs=decision item needs an ask line: ask="{_hooks().ask_form()}" (≤ {_hooks().ask_max()} chars). {_ASK_IN_NEXT}')
+        raise ToolError(f'Refused: a needs=decision item needs an ask line: ask="{_hooks().ask_form()}" (≤ {_hooks().ask_max()} chars). By names a real date from outside, never a buffer you made up; with none, write "By: no date". {_ASK_IN_NEXT}')
     return (f'\n[ask] a needs=decision item carries an ask line: ask="{_hooks().ask_form()}" (≤ {_hooks().ask_max()} chars'
             + (f"; refused from {_hooks().when_words(dt.date.fromisoformat(after))}" if after else "") + ")\n[ask] " + _ASK_IN_NEXT)
 

@@ -1,7 +1,8 @@
-"""ask_page_note.py: the reply line for a decision item that has no page of its own.
+"""ask_page_note.py: the reply line for a decision whose ask rests on nothing to open.
 
-A canvas names every item its opening part links, so the item panel of a decision made from a parent that has a canvas stays empty until the shared page's opening part links the new item. A decision may rest on a
-document, an artifact or need no page, so this is a `notice:` line and never a refusal. A write is never failed by it: any trouble reading the item or the canvas store gives no line."""
+A decision item whose ask links no page, whose item holds no draft and no reference link, and which no canvas names leaves him nothing to open: he decides from the ask's words alone. A decision may rest on
+words alone, so this is a `notice:` line in the reply of the create or update, never a refusal and never a message, mail or notice to him. A write is never failed by it: any trouble reading the item or
+the canvas store gives no line."""
 from __future__ import annotations
 
 import re
@@ -24,12 +25,12 @@ def note(gid: str, item: "dict[str, Any] | None" = None) -> str:
         ask = str(meta.get("ask") or "").strip()
         if it.get("status") != "open" or "decision" not in _needs_kinds(meta) or not ask or _LINK.search(ask):
             return ""
-        if not _canvas.root().is_dir():      # no store here to read: nothing is said
+        if str(meta.get("draft") or "").strip() or meta.get("links"):      # a draft and reference links are drawn beside the ask: something to open
             return ""
-        if _canvas.for_item(gid):
+        if _canvas.root().is_dir() and _canvas.for_item(gid):      # with no canvas store here no canvas names the item
             return ""
     except Exception as e:  # noqa: BLE001  — the write is saved; a line that fails is a stderr line, never a failed call
         print(f"ask page note: {gid} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
-    return ("\nnotice: this decision has no page in its panel and its ask links none. If it rests on a page, add a canvas that links this item in its opening part "
-            "(or add the link to the parent's page when the parent has one; a canvas names every item it links).")
+    return ("\nnotice: this decision's ask rests on nothing to open: it links no page, the item has no draft and no canvas names it. Link the page it rests on in the ask's Decide part "
+            "(an artifact, a document or a mockup page), or put the text to decide on in draft, or add a canvas that links this item in its opening part.")

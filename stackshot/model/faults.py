@@ -110,6 +110,15 @@ class Faults:
             self.add(e)
             return default
 
+    def call_text(self, fn: Callable[..., T], *args: Any, default: Any = None, **kwargs: Any) -> Any:
+        """`call`, for a gate on words the write only stores as given (the decision's ask, its options): the fault is kept as a text fault (`add(text=True)`), so the checks that read the stored state go on beside it
+        and the checks of the decision read the words as sent. The caller names a check that cannot read what this fault leaves out (`skip`, `call_depending`)."""
+        try:
+            return fn(*args, **kwargs)
+        except ToolError as e:
+            self.add(e, text=True)
+            return default
+
     def call_family(self, family: str, what: str, because: str, fn: Callable[..., T], *args: Any, default: Any = None, **kwargs: Any) -> Any:
         """`call`, for one of a family of checks that all read the same fields and whose faults are the same fault said from several sides (the decision's ask and options): once one refuses, the rest are named as not made (`skip`),
         since they read what that fault leaves open and one fix changes what each of them finds."""

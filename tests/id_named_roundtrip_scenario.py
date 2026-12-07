@@ -352,6 +352,7 @@ CENSUS = {
     ("stackshot/audit/audit_overview.py", "SHOWN"): "matched whole; item_path compares the word before the # with id_names() and the temporary prefix",
     ("stackshot/model/ids.py", "_GID"): "a store id (g7, g#7): one letter, no board name",
     ("stackshot/model/decision_gates.py", "_MANY_DECISIONS_RX"): "a numbered choice (choice #2), no item id",
+    ("stackshot/model/decision_gates.py", "_MOCKUP_WORD_RX"): "a design named by its number (canvas 296, mockup #12), no item id",
     ("stackshot/projects/pages.py", "item_key"): "[a-z]#?\\d+ is a store id (s#5); the rest is built on id_word()",
     ("stackshot/projects/pages.py", "_item_token"): "[A-Za-z]#?\\d+ is a store id; the rest is built on id_word(), and verdict_targets matches a token whole, so <name>#N is never cut at a store id",
     ("stackshot/router/router_live.py", "_ITEM_BARE"): f"a bare #N read as {BW}#N for the index (every id_forms form); its lookbehind holds \\w and -, so <name>#N is never read as #N",
