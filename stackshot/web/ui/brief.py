@@ -82,7 +82,7 @@ def _step(step: str, key: str) -> str:
 
 
 def _box(form: str, key: str) -> str:
-    """The page's answer box laid out for the brief: no heading, no placeholder or helper text, and under option cards a foot (the note, Confirm and the Send arrow) that stays in view, with the click-open "?" of what Confirm needs after the box."""
+    """The page's answer box laid out for the brief: no heading, no placeholder or helper text, and under option cards a foot (the note, Send) that stays in view, with the click-open "?" of what Send needs after the box."""
     if not form:
         return ""
     form = re.sub(r"\A(<form\b[^>]*>)<b>[^<]*</b>", r"\1", form)
