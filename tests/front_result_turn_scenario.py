@@ -18,6 +18,7 @@ Covers:
   8. The message log is read from its last 800 KB only: a flood that hides the count holds the message (the cap counts as reached), a log whose tail reaches back an hour is counted, a hand-over row pushed out is not found.
   9. What counts toward the cap (reached rows with the mark, to this agent, from this sender), who is never handed work, the failure paths, a mixed-case list, a boolean or an overflowing number in the keys, the note for entries that are no names.
  10. The router: a handed result that names an open item of his (he away) is a turn that keeps the mark; the notices that are no result pass (his words, a hand-back, a board line, fyi, page-owed, audit, watch, fallback, a board notice).
+ 11. The message tool's reply tells a front agent that a message with a question mark and no question=true is no ask to the router (a note line): shown to a session, absent when marked, fyi, no question mark, a front or non-front sender and recipient, a page key or slug, an answer, nobody.
 
     tests/run-suite front_result_turn   -> exit 0 / 1"""
 import asyncio, datetime, importlib, inspect, json, logging, os, pathlib, re, sys, threading, time
@@ -181,12 +182,12 @@ def held_note(out, n0, who="work-osprey-main", ref=A):
     return out.startswith(f"held for {who}'s next turn (") and "no-action note" in out and "so it starts no turn" in out and "better written on the board item it concerns" in out and reach(ref, n0) == [] and held.count(ref) == 1
 
 
-def log_row(frm, to, ago_min=1.0, text="a question?", outcome="delivered", question=True):
+def log_row(frm, to, ago_min=1.0, text="a question?", outcome="delivered", question=True, rid=""):
     """A row of the message log: `frm` wrote to `to` `ago_min` minutes ago; with `question` it carries the mark a front agent sets with question=true (the signal that a later message from `to` answers it)."""
     _messaging.MSG_LOG.parent.mkdir(parents=True, exist_ok=True)
     t = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=ago_min)).isoformat(timespec="seconds")
     with open(_messaging.MSG_LOG, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"t": t, "from": frm, "auth": "", "to": to, "outcome": outcome, "error": "", "text": text, **({"question": True} if question else {})}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"t": t, "from": frm, "auth": "", "to": to, "outcome": outcome, "error": "", "text": text, **({"question": True} if question else {}), **({"id": rid} if rid else {})}, ensure_ascii=False) + "\n")
 def no_log(): settle(); _messaging.MSG_LOG.unlink(missing_ok=True)
 def unstamp(uuid): (T / "state/prompts" / uuid).unlink(missing_ok=True)
 def act2(n, target, key=KEY, **ln):
@@ -524,6 +525,36 @@ check("9i: an audit finding is no result pass", KINDS()[-1:] != ["exempt"] and r
 fresh(); no_log(); listed(FRONT); log_row(FRONT, BACK, 60, "go", question=False); unstamp(A); n0 = len(pushes()); n = recp(STATUS, kind="message", who=WHO_X); res = act2(n, FRONT, rule="watch")
 check("9j: a notice a standing watch passes is no result pass", KINDS()[-1:] != ["exempt"] and result_rows() == [] and "handed over" not in str(res.get("reason")), (res, KINDS()))
 listed(); fresh(); no_log()
+
+# ---- 10. the send's reply tells a front agent that an unmarked question is no ask to the router
+NOTE = "not marked question=true, so it is no ask to the router"
+ASK = "can you look at the export page?"
+def noted(out): return out.startswith("delivered") and NOTE in out and out.rstrip().splitlines()[-2].startswith("note: ") and out.rstrip().splitlines()[-1].startswith("message id m-")
+def unnoted(out): return NOTE not in out
+fresh(); no_log(); listed(); out = msg(BACK, ASK, FRONT); settle()
+check("10a: front agent to a session, a question mark, no mark: the reply carries the note on its own line before the message id line", noted(out), out)
+fresh(); no_log(); out = msg(BACK, ASK, FRONT, question=True); settle()
+check("10b: marked question=true: no note", out.startswith("delivered") and unnoted(out), out)
+fresh(); no_log(); out = msg(BACK, ASK, FRONT, fyi=True); settle()
+check("10c: fyi: no note", unnoted(out), out)
+fresh(); no_log(); out = msg(BACK, "can you look at the export page, please.", FRONT); settle()
+check("10d: no question mark: no note", out.startswith("delivered") and unnoted(out), out)
+fresh(); no_log(); out = msg(FRONT, ASK, BACK)#SWAP; settle()
+check("10e: the sender is no front agent: no note", unnoted(out), out)
+fresh(); no_log(); out = msg("trio-side", mark() + "\n" + ASK, FRONT); settle()
+check("10f: the recipient is a front agent: no note", unnoted(out), out)
+fresh(); no_log(); out = msg(KEY, ASK, FRONT); settle()
+check("10g: the recipient is a project page key: no note", unnoted(out), out)
+fresh(); no_log(); out = msg("alpha", ASK, FRONT); settle()
+check("10h: the recipient is a project slug: no note", unnoted(out), out)
+fresh(); no_log(); rid = "m-0a1b2c3d"; log_row(BACK, FRONT, 5, "which page?", question=True, rid=rid)
+out = msg(BACK, ASK, FRONT, reply_to=rid); settle()
+check("10i: reply_to names a marked question the recipient put to the sender (an answer): no note", unnoted(out), out)
+fresh(); no_log(); out = msg(BACK, ASK, FRONT, reply_to="m-0a1b2c3d"); settle()
+check("10j: reply_to names no logged question: the note stays", noted(out), out)
+fresh(); no_log(); out = msg("no-such-pane", ASK, FRONT); settle()
+check("10k: a recipient that is nobody (refused): no note", NOTE not in out, out)
+listed()
 
 fresh(); no_log()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed" + ("" if not fails else f"; FAILED: {len(fails)}"))
