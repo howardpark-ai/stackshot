@@ -183,7 +183,7 @@ it leaves out an item that names no session. This read has no key and takes no q
 - **Auth.** `Authorization: Bearer <machine token>`, as for every read of `/client`: no token, an unknown or revoked token, a Basic credential or the token in the query string is 401. A caller's pass (docs, *A caller's own key*)
   opens only the form's calls and is 401 here. A read-only standby copy serves it like any other read.
 - **Shape.** 200 `{"items": [{"shown", "subject", "url", "ask", "updated", "scope"}], "group": {"en", "ko"}}`, `Cache-Control: no-store`. `shown` is the id as a person reads it (`<board name>#N`); `subject` is the item's subject; `url` is the item's page under
-  the instance's board address (`/items/<n>` alone when the instance has none); `ask` is the open ask line of a decision the owner is asked, and the empty string for an item with none (a step of his, or a decision whose ask is no longer open);
+  the item's address, `<board_url root>/?item=<board name>/<n>` (`/items/<n>` alone when the instance has none); `ask` is the open ask line of a decision the owner is asked, and the empty string for an item with none (a step of his, or a decision whose ask is no longer open);
   `updated` is the item's last write, in epoch seconds (the item file's time for an old item that stores none). An empty group is `{"items": [], "group": {...}}`, never an error.
   The answer also carries `"group": {"en": "<name>", "ko": "<name>"}`, the group's own name: the heading the home page draws over the list (the string table's `state.you`, read through the same lookup the page uses), once for each language
   of the table (`i18n.LANGS`: today `en` and `ko`). The English text is the catalog's; the second language's is the one in the instance's locale folder (`[ui] locale_dir`), so no translation is in the repository. An install with
@@ -260,7 +260,7 @@ should bring back. `items?key=<session>` is the items a session *moves*, takes a
   kept for the readers written against it and can name a session for an item the owner moves;
   `list` is the home page's list the item is in, `"your-move"`, `"agents"` or `"waiting"`, never empty; `held` is true for a parked item, one that waits on another open item and a doing item waiting for a wake that states its reason;
   `state_updated` and `updated` are epoch seconds (`updated` is any write, `state_updated` the last change of state), `null` for an old item that stores none. `url` is the item's page as `your-move` gives it: under the instance's board address,
-  `/items/<n>` alone when the instance has none. `observers` is the list of the item's observers by the name each session has now, in the stored order, without repeats, `[]` for none.
+  `/items/<n>` alone when the instance has none (the address is `<site root>/?item=<board name>/<n>`, which opens the item and sets no board chip). `observers` is the list of the item's observers by the name each session has now, in the stored order, without repeats, `[]` for none.
 - **The day it comes back.** `until` is `"YYYY-MM-DD"`, the day a held item comes back: the end date the home page's Waiting row shows after "until" (the one reader that row and its sort use), so a parked item's date, the date a time wait ends
   on, the backstop day of an item that waits on another open item and the wake of a doing item waiting for it. It is a day in the instance's own time zone, as the item stores it; a stored time of day is left off. `null` for an item
   that is not held (`held` false), whatever date it stores, and for a held item whose wait ends on no date. An item can wait without being held (news the owner relays, an anchor's event, a time wait stored
@@ -274,11 +274,11 @@ should bring back. `items?key=<session>` is the items a session *moves*, takes a
 
   ```json
   {"items": [
-    {"shown": "<board name>#<n>", "subject": "[home] ship the report", "url": "https://board.example.invalid/items/<n>", "mover": "swift-jaunty-charm",
+    {"shown": "<board name>#<n>", "subject": "[home] ship the report", "url": "https://board.example.invalid/?item=<board name>/<n>", "mover": "swift-jaunty-charm",
      "contact": "work-a", "observers": ["work-b"], "list": "agents", "held": false, "until": null, "state_updated": 1790000000.0, "updated": 1790003600.0, "scope": "hp"},
-    {"shown": "<board name>#<m>", "subject": "[home] a question", "url": "https://board.example.invalid/items/<m>", "mover": "the owner",
+    {"shown": "<board name>#<m>", "subject": "[home] a question", "url": "https://board.example.invalid/?item=<board name>/<m>", "mover": "the owner",
      "contact": "work-c", "observers": ["work-a"], "list": "your-move", "held": false, "until": null, "state_updated": 1789900000.0, "updated": 1789900000.0, "scope": "hp"},
-    {"shown": "<board name>#<p>", "subject": "[home] a parked check", "url": "https://board.example.invalid/items/<p>", "mover": "swift-jaunty-charm",
+    {"shown": "<board name>#<p>", "subject": "[home] a parked check", "url": "https://board.example.invalid/?item=<board name>/<p>", "mover": "swift-jaunty-charm",
      "contact": "work-a", "observers": [], "list": "waiting", "held": true, "until": "2026-10-05", "state_updated": 1789800000.0, "updated": 1789800000.0, "scope": "hp"}]}
   ```
 

@@ -8,7 +8,10 @@ web/auth/signin.py `_safe_next` asks `moved` for a stale sign-in link. Only GET 
 route table of the app and fails on a GET route whose first segment is in neither, so a new root page cannot be added without choosing."""
 from __future__ import annotations
 
+import re
 from typing import Any
+
+from stackshot.model.ids import _ITEM_KEY
 
 # The first segment of a root GET address that is a board page: it answers under the prefix too, so it moves there. (`/for-you` and `/mockup` have no GET route: a new one is added here with it.)
 REDIRECTED = frozenset({"items", "closed", "projects", "search", "runners", "audits", "landed", "routing", "canvas", "index.html"})
@@ -77,10 +80,12 @@ _DATA = frozenset({"answer-frame", "files", "raw", "revision"})      # the subpa
 
 def bare_home(path: str, query: str) -> str | None:
     """Where an old root page address that names no board goes on a server that offers the `/` shell: `/` (every board), `/closed` (with its query) for `/landed`; None where the shell is off, the query names a board (the
-    old move under the prefix keeps it) or the path is a data subpath. A redirect never picks the board the server holds: the person chooses it at `/`."""
+    old move under the prefix keeps it) or the path is a data subpath. A redirect never picks the board the server holds: the person chooses it at `/`. An item's address (`/items/<key>`) is the one exception: it names the item, so it goes to the item's address in the shell (`item_at`), which opens it and sets no board chip."""
     from stackshot.web.routes import my_boards as _mb
     if not _mb.enabled() or names_boards(query) or _DATA & set(path.split("/")):
         return None
+    if (item := re.fullmatch(r"/items/([^/]+?)(?:\.html|/)?", path)) and re.fullmatch(_ITEM_KEY, item.group(1)):      # an item's old address names the item, so it is opened, never dropped: the item's address in the shell (it names the board in the item and sets no chip)
+        return _mb.item_at(item.group(1))
     return "/closed" + ("?" + query if query else "") if path == "/landed" else "/"
 
 

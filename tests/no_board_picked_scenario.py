@@ -194,7 +194,7 @@ try:
         r = req(f"/{NAME}/projects")
         check("the board's own address names it: /northwind/projects is one hop to the shell's address", r.status_code == 302 and r.headers.get("location") == f"/projects?board={NAME}", (r.status_code, r.headers.get("location")))
         r = req(f"/{NAME}/items/a1")
-        check("... and /northwind/items/a1 is one hop to the item in the shell", r.status_code == 302 and names_board(r.headers.get("location") or ""), (r.status_code, r.headers.get("location")))
+        check("... and /northwind/items/a1 is one hop to the item in the shell", r.status_code == 302 and r.headers.get("location") == f"/?item={NAME}/a1", (r.status_code, r.headers.get("location")))
     _ui.PREFIX = ""
     with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         def req(path, **kw):

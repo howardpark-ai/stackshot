@@ -96,8 +96,8 @@ class Board:
 
     def link(self, gid: str) -> str:
         href = gid[1:] if gid[:1] == self.issue_letter and gid[1:].isdigit() else gid
-        base = self.board_url.rstrip("/")
-        return f"{base}/items/{href}" if base else f"/{self.name}/items/{href}"
+        from stackshot.github import ghsync as _gh      # the one writer of an item's address (ghsync.item_link)
+        return _gh.item_address(_gh.board_root(self.board_url)[0], self.name, href)
 
     def item_file(self, gid: str) -> Path:
         return self.store / gid[0] / f"{gid[1:]}.json"

@@ -303,13 +303,13 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
 
     # ================================================================ the link on the board's pages
     alone = None
-    for label, path in (("home", "/index.html"), ("an item page", "/items/a1"), ("a project page", "/projects/alpha")):
+    for label, path in (("home", "/index.html"), ("an item page", "/items/a1?board=main"), ("a project page", "/projects/alpha")):
         r = reqo("GET", path, ADA)
         check(f"{label} answers a member and carries no board dropdown", r.status_code == 200 and mylinks(r.text) == 0 and 'class="bsw"' not in r.text and 'class="bmenu"' not in r.text, (r.status_code, r.text.count("bsw")))
         check(f"{label}: its header keeps the site title and the Log out button, with no explaining text beside them", r.text.find('id="logout-open"') < r.text.find("</header>") and 'class="myb"' not in r.text and "boards.menu" not in r.text
               and re.search(r'<(?:p|h1) class="site(?: acct-n)?">' if label == "home" else r'<p class="site acct-n">', r.text) is not None)      # an item's and a project's page draw the shell's header, the account title with the chips (the board's own title is the home's alone)
     for who, why in ((ADA, "two boards"), (DEE, "one board")):
-        for path in ("/index.html", "/items/a1"):
+        for path in ("/index.html", "/items/a1?board=main"):
             r = reqo("GET", path, who)
             top = r.text.split("</header>")[0]
             got = {"status": r.status_code, "bsw": mylinks(r.text), "menu": 'role="menu"' in top, "menuitem": 'role="menuitem"' in top, "tri": "&#9662;" in top, "check": "&#10003;" in top, "tip": "Other boards appear here" in r.text, "dialogs": r.text.count(menu_form)}
@@ -385,7 +385,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         _cfg.CFG["ui"].pop("locale_dir", None); _i18n._WARNED.clear(); _i18n._LOADED.clear()
     write_members(BASE_MEMBERS)
     # the title is a link to `/` on the home, a board's view and an item's page, drawn in the title's own colour (the theme's text variable): no rule gives the account title the link or accent colour
-    for path in ("/", "/?board=main", "/?board=main,side", "/index.html", "/items/a1"):
+    for path in ("/", "/?board=main", "/?board=main,side", "/index.html", "/items/a1?board=main"):
         r = reqo("GET", path, ADA)
         head = header_of(r.text)
         check(f"{path}: the title is a link to / (the all-boards home), a plain anchor", re.search(r'<(?:p|h1) class="site[^"]*"><a href="/">', head) is not None and (path.startswith("/index") or path.startswith("/items") or "<summary" not in head), head[:300])

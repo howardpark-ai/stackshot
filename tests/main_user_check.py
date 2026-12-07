@@ -9,6 +9,7 @@ for each. A defect the owner would meet on the home fails here before it merges.
                  and the Send button sends a picked option with a typed note (the answer is read from the store)
                  the 44 px touch target is read from the stylesheet: the walk reads @media rules at the viewport's width (the pointer feature taken out) and @container rules at the width of the button's own container, and the page is
                  given the removed override and two like it as mutants, which the walk must report at 390 px (MUTANTS)
+  an old item link (`/<board>/items/<id>`) and the canonical `/?item=<board>/<id>` open the item in the panel and set no board chip; with `?board=` asked for, the chip stays
   an old canvas link (`/<board>/canvas/<n>`) lands on `/?board=..&canvas=..`: one frame, sandboxed with scripts only, at the raw address, the page's text shown inside it, no sideways scroll, no script error
   the Closed card  is a link, says the Closed word in Korean, opens the review page (a 200 with a main), with no script error
 
@@ -214,7 +215,7 @@ def one(width: int, scheme: str) -> int:
                 pg.wait_for_timeout(1200)      # the page's script has opened the panel for `item`
                 at = pg.evaluate("() => ({path: location.pathname, board: new URLSearchParams(location.search).get('board'), item: new URLSearchParams(location.search).get('item'), shown: !document.getElementById('brief').hidden, "
                                  "title: (document.getElementById('brief-title') || {}).textContent || '', body: (document.getElementById('brief-main') || {}).innerText || ''})")
-                check(f"{old} lands on the shell: / with the board as the chip and the item open, no per-board page", resp is not None and resp.status == 200 and at["path"] == "/" and at["board"] == MU.OLD_LINK["board"] and at["item"] == MU.OLD_LINK["gid"], (resp.status if resp else None, at))
+                check(f"{old} lands on the shell: / with the item open (the board named in the item) and no board chip set, no per-board page", resp is not None and resp.status == 200 and at["path"] == "/" and at["board"] is None and at["item"] == f"{MU.OLD_LINK['board']}/{MU.OLD_LINK['gid']}", (resp.status if resp else None, at))
                 check(f"{old}: the panel is open and its brief loaded (the item's title, not an error)", at["shown"] and "old link" in at["title"] and len(at["body"]) > 40, at)
                 check(f"{old}: no script error on the landing", not errs, errs); shot("old-link")
                 form = pg.locator("#brief-main form:has(label.acard)").first
@@ -231,6 +232,22 @@ def one(width: int, scheme: str) -> int:
             except Exception as e:
                 check(f"{old}: the old link opened and was answered", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("old-link")
             errs.clear()
+
+            # the canonical item address (`/?item=<board>/<id>`, what every link stackshot writes): it opens that item and sets no chip; with a chip the person already asked for (`?board=`) the chip stays
+            canon = f"/?item={MU.OLD_LINK['board']}/{MU.OLD_LINK['gid']}"
+            probe = ("() => ({path: location.pathname, board: new URLSearchParams(location.search).get('board'), item: new URLSearchParams(location.search).get('item'), shown: !document.getElementById('brief').hidden, "
+                     "title: (document.getElementById('brief-title') || {}).textContent || '', marked: [...document.querySelectorAll('nav.bchips a.bchip[aria-current]')].map(e => e.textContent.trim())})")
+            pg.goto(env.base + "/", wait_until="load"); pg.wait_for_timeout(600); plain_marks = pg.evaluate(probe)["marked"]      # the chip row of `/` with nothing asked for: what "no chip set" marks
+            for label, addr, want_board in ((canon, canon, None), (f"{canon} with ?board= already asked for", f"/?board={MU.OLD_LINK['board']}&item={MU.OLD_LINK['board']}/{MU.OLD_LINK['gid']}", MU.OLD_LINK["board"])):
+                try:
+                    resp = pg.goto(env.base + addr, wait_until="load"); pg.wait_for_timeout(1200)
+                    at = pg.evaluate(probe)
+                    check(f"{label}: opens the item in the panel", resp is not None and resp.status == 200 and at["path"] == "/" and at["item"] == f"{MU.OLD_LINK['board']}/{MU.OLD_LINK['gid']}" and at["shown"] and "old link" in at["title"], (resp.status if resp else None, at))
+                    check(f"{label}: the address names {'no board' if want_board is None else 'the chip the person asked for'} and the chip row marks {'what `/` marks' if want_board is None else 'a different chip than `/` does'}", at["board"] == want_board and (at["marked"] == plain_marks if want_board is None else at["marked"] != plain_marks), (at, plain_marks))
+                    check(f"{label}: no script error", not errs, errs)
+                except Exception as e:
+                    check(f"{label}: the canonical item address opened", False, str(e).splitlines()[0] if str(e) else repr(e)); shot("canonical-link")
+                errs.clear()
 
             # an old canvas link (`/<board>/canvas/<n>`, as an item's text or a bookmark holds it) opens the canvas in the `/` shell: the bar and one sandboxed frame that shows the page
             cv = MU.CANVAS; old = f"/{cv['board']}/canvas/{cv['number']}"

@@ -508,6 +508,41 @@ def item_path(gid: str, tail: str = "") -> str:
     return item_page(href_id(gid), tail)
 
 
+def board_root(board_url: str) -> tuple[str, str]:
+    """A configured [instance] board_url as (site root, board name): the setting is the site root, and one that still ends in a board's name (`https://host/north`, the old form) is read as that root and
+    that name, so a config written either way gives the same links. ("", "") for no address."""
+    base = str(board_url or "").strip().rstrip("/")
+    head, _, last = base.rpartition("/")
+    if head.count("/") >= 2 and last and not _bn.valid(last):      # `https://host/<name>`: the part after the host is a board's name
+        return head, last
+    return base, ""
+
+
+def board_name(board_url: str) -> str:
+    """This board's name as its links write it: the one in its address ([web] path_prefix or the stored address), else the one a board_url written in the old form ends in; "" for a board with none."""
+    return _cfg.path_prefix().strip("/") or board_root(board_url)[1]
+
+
+def item_link(board_url: str, gid: str) -> str:
+    """The one address stackshot writes for an item, for any reader: `<site root>/?item=<board name>/<id>`, the home page with that board's item open in its panel. It names the board in the query, so the item
+    is the one of that board (keys are per board), and it carries no `board=`, so opening it never sets the home page's board chip. A board with no name (no shell, no prefix) has only `<site root>/items/<id>`.
+    "" for no address. Every link a notice, a mail, a GitHub issue, a tool reply or a client read holds to an item is this one; no caller spells it."""
+    root = board_root(board_url)[0]
+    return item_address(root, board_name(board_url), href_id(gid)) if root else ""
+
+
+def board_base(board_url: str) -> str:
+    """The board's own address, `<site root>/<board name>` (no name: the root alone): where its other pages are, a canvas's `/canvas/<n>` and the machines' `/client/...` routes, which this board's server answers under its
+    name. The one place that joins them; an [instance] board_url written as the site root or with the name (the old form) gives the same."""
+    root, name = board_root(board_url)[0], board_name(board_url)
+    return f"{root}/{name}" if root and name else root
+
+
+def item_address(root: str, name: str, href: str) -> str:
+    """`item_link`'s text: `<root>/?item=<name>/<href>`, or `<root>/items/<href>` for a board with no name. For a caller that holds the board's name and the id's href itself (tools/move_item.py)."""
+    return f"{root}/?item={name}/{href}" if name else root + item_page(href)
+
+
 # ----------------------------------------------------------------------------- the GitHub client
 class GitHubError(Exception):
     """A refusal (4xx that is not a rate limit): the job is wrong, trying again will not help."""
@@ -946,7 +981,7 @@ def body_of(gid: str, item: dict[str, Any], names: dict[str, str] | None = None,
     and one footer line linking the item's page. Nothing else: not the next line, the ask, the options, the draft or a property line. `names` is kept for the callers that pass it."""
     desc = body_text(item)
     bu = board_url()
-    link = f"[{shown(gid)}]({bu}{item_path(gid)})" if bu else shown(gid)
+    link = f"[{shown(gid)}]({item_link(bu, gid)})" if bu else shown(gid)
     return "\n\n".join([marker(gid, was), desc or "_none_",
                         f"<sub>Mirrored from {link} by {str(_cfg.get('instance', 'name') or 'stackshot')}; the item is written through it, not here.</sub>"])
 

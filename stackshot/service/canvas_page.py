@@ -19,8 +19,7 @@ import json
 import re
 from html.parser import HTMLParser
 
-from stackshot.github import ghsync as _gh
-from stackshot.model.ids import _link_starts
+from stackshot.model.ids import item_head
 from stackshot.service import decision_block as _decision
 from stackshot.core import theme as _theme   # the page colors, read from core/theme.css
 
@@ -36,8 +35,8 @@ _SKIP = frozenset(("head", "script", "style", "title", "noscript", "template"))
 
 
 def _item_of(href: str, board: str) -> int | None:
-    """The item number when `href` is a link to an item of `board` (the board's address, /items/N, a trailing slash, query or fragment allowed), else None."""
-    m = re.fullmatch(_link_starts(board.rstrip("/")) + _gh.item_page(r"(\d+)") + r"/?(?:[?#].*)?", href.strip(), re.I | re.S)
+    """The item number when `href` is a link to an item of `board` (the board's address, /items/N or the shell's /?item=<board name>/N, a trailing slash, query or fragment allowed), else None."""
+    m = re.fullmatch(item_head(board.rstrip("/")) + r"(\d+)/?(?:[?#].*)?", href.strip(), re.I | re.S)
     return int(m.group(1)) if m else None
 
 

@@ -43,7 +43,7 @@ def write_on() -> bool:
 
 
 def board() -> str:
-    return str(_cfg.get("instance", "board_url") or "").strip().rstrip("/")
+    return _gh.board_base(str(_cfg.get("instance", "board_url") or ""))
 
 
 def address(number: int) -> str:

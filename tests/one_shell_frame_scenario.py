@@ -193,7 +193,7 @@ try:
         check("... it is never cached (as a page of the board it renews the sign-in like every other; only the raw page sets none)", v.headers.get("cache-control") == "no-store", dict(v.headers))
         check("... the bar names the canvas by number and title", "Release plan" in v.text and "7" in v.text)
         links = [unesc(a) for a in re.findall(r'<a\b[^>]*\bhref="([^"]*)"', v.text)]
-        check("every link of the bar is the shell's address: the board, the item, each version", "/?board=main" in links and "/?board=main&item=a1" in links and f"{SHELL}&v={V1}" in links, links)
+        check("every link of the bar is the shell's address: the board, the item, each version", "/?board=main" in links and "/?item=main/a1" in links and f"{SHELL}&v={V1}" in links, links)
         check("... and none is a /main/canvas address", not [a for a in links if "/canvas/" in a], links)
         check("the revision poll still asks the board's own revision address", 'data-url="/main/canvas/7/revision"' in v.text, re.findall(r'data-url="[^"]*"', v.text))
         vv = req(f"{SHELL}&v={V1}")
