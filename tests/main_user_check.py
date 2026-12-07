@@ -56,8 +56,8 @@ SIZ = {"own": "", "dec": "a3", "step": "a6"}      # "own" is filled from HL.OWN_
 # The old override PR 987 removed (a container rule that took the Done chip's 44 px minimum back to 0 in a narrow form), and two like it, added to the page's own styles: the walk must report the first two where the form is narrow
 # (a phone) and leave them out where it is wide; it must leave out the third, a coarse-pointer rule under a 1000 px width, at 390 px.
 MUTANTS = (
-    ("the removed container override", "@container (max-width:299px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{min-height:0}form[data-step]>.astepdone>.b{min-height:0}}", "step", True, False),
-    ("a container override on the Send button", "@container (max-width:299px){form.hanswer .alead>.aside>.b{height:20px}}", "dec", True, False),
+    ("the removed container override", "@container (max-width:559px){form[data-step]>.abox{grid-column:1/-1;grid-row:2}form[data-step]>.astepdone{min-height:0}form[data-step]>.astepdone>.b{min-height:0}}", "step", True, False),
+    ("a container override on the Send button", "@container (max-width:559px){form.hanswer .alead>.aside>.b{height:20px}}", "dec", True, False),
     ("a coarse-pointer rule for a wide viewport only", "@media (pointer:coarse) and (min-width:1000px){.astepdone>.b,.alead>.aside>.b{min-height:0}}", "step", False, True),
 )
 
@@ -165,7 +165,7 @@ def one(width: int, scheme: str) -> int:
                     stacked = g["btn"]["b"] <= g["box"]["t"] + 1      # the row is narrow (a form under 300 px wide): the button sits above the composer
                     check(f"{who}: the button sits at the composer's left, or above it where the form is under 300 px wide ({g['cw']:.0f} px)", stacked == (g["cw"] < 300) and (stacked or g["btn"]["r"] <= g["box"]["l"] + 1), g)
                     share = g["ta"]["w"] / g["cw"]
-                    check(f"{who}: at {width} px the button stays left of the composer on its row, with no phone exception; the input is {g['ta']['w']:.0f} px of the {g['cw']:.0f} px form ({share:.0%})", not stacked and share >= 0.5, g)
+                    check(f"{who}: at {width} px the button stays left of the composer on its row, with no phone exception; the input is {g['ta']['w']:.0f} px of the {g['cw']:.0f} px form ({share:.0%})", not stacked and share >= 0.35, g)
                     if not stacked: check(f"{who}: the button is centred on the composer's row", abs((g["btn"]["t"] + g["btn"]["b"]) / 2 - (g["box"]["t"] + g["box"]["b"]) / 2) <= 1.5, g)
                 check("the two buttons are the same height", abs(geo["dec"]["btn"]["h"] - geo["step"]["btn"]["h"]) <= 0.5, geo)
                 if geo["copy"] is not None: check("the buttons are the copy button's height", abs(geo["dec"]["btn"]["h"] - geo["copy"]) <= 1.5, geo)

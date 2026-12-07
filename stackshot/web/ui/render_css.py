@@ -68,7 +68,7 @@ form.ianswer label+.abox{margin-top:0}
 /* a field's name for a screen reader, not drawn: the composer has no helper text, no placeholder and no label (an instruction is a click-open "?" or nothing) */
 form.hanswer .avh,form.ianswer .avh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* a step form: the step's chip (and its ?) sits at the LEFT of the box in the box's row, bottom-aligned with it, and the box is shortened to make room (it follows the box in the markup, so the box's Send is the form's first act button).
-   A grid: the chip is column 1 and the box column 2 of row 1; the error line and the file chips take a full row under. Only where the form is under 300 px wide would the input be too narrow (a phone's form is 340 to 360 px and the panel's default about 528 px, both keep the chip at the left), so the chip stacks above-left of the box instead. */
+   A grid: the chip is column 1 and the box column 2 of row 1; the error line and the file chips take a full row under. Only where the form is under 300 px wide would the input be too narrow (a phone's form is about 318 px at 390 px wide, with the input about 40% of it, and the panel's default about 528 px, both keep the chip at the left), so the chip stacks above-left of the box instead. */
 form[data-step]{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end;column-gap:8px;container-type:inline-size}
 form[data-step]>*{grid-column:1/-1}
 form[data-step]>.abox{grid-column:2;grid-row:1}
