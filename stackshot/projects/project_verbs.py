@@ -1021,6 +1021,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
     (an agent that answers his Slack app messages, stored as `surface` on its entry); another value, a slack agent that is a background agent, the project's first agent (its keeper), or one named -main is refused (400). The record first, then the page's `agents:` block (mirror): there
     is no state in which the page owes a line. A name already listed with the same front flag and mandate changes nothing; with another, it is a 409; so is a name another board's project lists (409, naming the board: retire it there first or pick another name). A pending entry of the same name is dropped.
     → {project, key, changed, entry, mirror, name, front, mandate}."""
+    name = str(name or "").strip()
     mandate = " ".join(str(mandate or "").split())
     surface = str(surface or "").strip() or pr.DEFAULT_SURFACE
     bad = surface_refusal(name, front, surface)
@@ -1082,6 +1083,7 @@ def agent_mandate(project: str, name: str, mandate: str, *, by: str = "", io: An
     page's `agents:` block (mirror), so the page cannot undo the change: a hand edit of the page is not read and the next mirror write restores the record's line. The same line again changes nothing.
     Refused: an empty line (400: the agent would have no mandate), a line with a backslash (400), a name that is not listed (404: list it with agent_add first; a pending entry only is not listed). → {project, key, changed, entry,
     mirror, name, front, mandate, previous}."""
+    name = str(name or "").strip()
     mandate = " ".join(str(mandate or "").split())
     if "\\" in mandate:
         raise VerbError(400, "a mandate line cannot contain a backslash; write it without (the page's agents block could not be read back with one)")
@@ -1156,6 +1158,7 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
     is emptied (the project was staffed once). A name that is not listed changes nothing, with one exception: the project's own name (the page's `display-name:`) on a project that has no agents map at all
     is a one-session project's session leaving, so the record gets an empty agents map (the project was staffed once, by that session) and the answer is "line removed" with `own` true.
     → {project, key, changed, entry, mirror, result, name, front, left, own}, with `result` "line removed", "dropped" (it was only a pending entry) or "not listed"."""
+    name = str(name or "").strip()
     def work(ctx: Ctx) -> dict:
         pid = ctx.pid_of(project)
         if not pid:
@@ -1229,6 +1232,8 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
 def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
     """Rename an agent's entry in place: the same place in the map, front or background, the same mandate. Refused (404) when `old` is not listed and `new` is not either; `old` gone and `new`
     listed is "already renamed"; both listed is a 409. → {project, key, changed, entry, mirror, result, old, new, front, mandate}."""
+    old, new = str(old or "").strip(), str(new or "").strip()
+
     def work(ctx: Ctx) -> dict:
         pid = ctx.pid_of(project)
         if not pid:
