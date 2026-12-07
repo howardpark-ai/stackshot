@@ -903,7 +903,7 @@ check("the unreachable banner is hidden and names the render time in the board's
 _ld = re.search(r'<button type="button" class="fab" id="reload"[^>]*>.*?</button>', he, re.S).group(0) if re.search(r'<button type="button" class="fab" id="reload"', he) else ""
 check("the floating #reload carries the pill's dot and label (hidden until it has the class new), the page script puts the class new on it exactly while the notice shows `new`, and sets the whole sentence as its aria-label, put back when it clears",
       '<span class="fab-d"></span><span class="fab-l">New</span>' in _ld and ".fab .fab-d,.fab .fab-l{display:none}" in he and ".fab.new .fab-d,.fab.new .fab-l{display:block}" in he
-      and "F.classList.toggle('new',k==='new')" in r2._LIVE_JS and "N.textContent.trim():F.getAttribute('data-l0')" in r2._LIVE_JS and "getElementById('reload')" in r2._LIVE_JS
+      and "F.className=k==='new'?'fab new':'fab'" in r2._LIVE_JS and "N.textContent.trim():F.getAttribute('data-l0')" in r2._LIVE_JS and "getElementById('reload')" in r2._LIVE_JS
       and "conn-reload" not in r2._LIVE_JS, _ld)
 _pill = re.search(r"\.fab\.new\{([^}]*)\}", he)
 check("the pill is the accent fill with the on-accent label, grows to the left (auto width, the right edge stays), keeps the page's tokens (no color literal), and #totop is untouched",
@@ -934,8 +934,8 @@ check("a changed stylesheet changes the shell, so the open page reloads instead 
 L13 = r2._LIVE_JS
 check("the live script is on the page; it polls the stamp uncached, every 60 s, and again on focus, online, visibility and a restored page",
       L13 in he and "/render-stamp',{cache:'no-store'" in L13 and "setTimeout(poll,down?15000:60000)" in L13 and all(f"addEventListener('{e}'" in L13 for e in ("focus", "online", "offline", "visibilitychange", "pageshow")), L13[:300])
-check("the live script reloads only through reload(), only from the fallback or the banner's button; a redirect or a non-OK answer reads as unreachable",
-      L13.count("location.reload") == 1 and "function reload(){ss(KY,String(window.scrollY||0));location.reload()}" in L13 and L13.count("addEventListener('click',reload)") == 1
+check("the live script reloads only through reload(), only from the fallback; the floating Reload has its own listener; a redirect or a non-OK answer reads as unreachable",
+      L13.count("location.reload") == 1 and "function reload(){ss(KY,String(window.scrollY||0));location.reload()}" in L13 and L13.count("addEventListener('click',reload)") == 0
       and "if(k==='fail')fallback(ts)" in L13 and "if(!r.ok||r.redirected)throw 0" in L13 and "try{k=apply(t)}catch(e){k='fail'}" in L13)
 check("the in-place swap: a different shell or block set falls back to the reload; only a changed block is swapped; folds, the live audit card and the scroll position are kept; the stamp moves after the last block",
       "if(!SH||!sh||sh.content!==SH.content){if(busy())return 'busy';throw 0}" in L13 and "K.join(' ')!==Object.keys(V).join(' ')" in L13 and "if(V[k]===W[k])return;" in L13 and "if(k in f){if(d.open!==f[k])d.open=f[k]}" in L13

@@ -493,7 +493,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
                 return fp(t) is not None and t.count('id="conn"') == 1 and "@BUSY@" not in t and "@SWAPPED@" not in t and "fetch(location.pathname+location.search" in t and "function busy(" in t
             r1, r2 = preq("/?board=main", ADA), preq("/?board=main", ADA)
             check("the page at /?board=main carries the fingerprint, the connection notice and the polling script, with the home's busy guard in it", live(r1.text), r1.text[-400:])
-            check("... a notice of three messages with the home's texts: can't reach, newer board with Reload, signed out", all(k in r1.text for k in ('class="c-down"', 'class="c-new"', 'id="conn-reload"', 'class="c-out"', 'id="conn-signin"')))
+            check("... a notice of three messages with the home's texts: can't reach, newer board (its button is the floating Reload), signed out", "conn-reload" not in r1.text and 'id="reload"' in r1.text and all(k in r1.text for k in ('class="c-down"', 'class="c-new"', 'class="c-out"', 'id="conn-signin"')))
             check("... it polls every 60 s, again on focus, visibility, online and a restored page, and a 401 ends it as the home's does", all(k in r1.text for k in ("setTimeout(poll,60000)", "addEventListener('focus',poll)", "addEventListener('online',poll)", "visibilitychange", "e.persisted", "r.status===401")))
             check("... the same boards in the same state draw the same fingerprint", fp(r1.text) == fp(r2.text), (fp(r1.text), fp(r2.text)))
             write_members({**BASE_MEMBERS, "ada": {"boards": ["main", "side", "brain", "items", "extra"], "emails": [ADA]}})
@@ -518,7 +518,7 @@ global.clearTimeout=function(id){delete armed[id]};
 Date.now=function(){return now};
 var conn={className:'',hidden:true,querySelector:function(){return null}};
 var meta={content:'abc'};
-global.document={hidden:false,activeElement:null,getElementById:function(i){return i==='conn'?conn:{addEventListener:function(){}}},
+global.document={hidden:false,activeElement:null,getElementById:function(i){return i==='conn'?conn:i==='reload'?{className:'fab',hasAttribute:function(){return false},getAttribute:function(){return 'Reload'},setAttribute:function(){}}:{addEventListener:function(){}}},
   querySelector:function(q){return /stackshot-landing/.test(q)?meta:null},querySelectorAll:function(){return []},dispatchEvent:function(){},
   addEventListener:function(n,f){dls[n]=f}};
 global.window={addEventListener:function(n,f){ls[n]=f},getSelection:function(){return null},scrollY:0};

@@ -342,8 +342,8 @@ def part_button_set():
           all(c(home, nv) for nv in ("=",)) and all(x >= {"b", "ico"} for x in [b[0] for b in buttons(home) if 'id="panel-open"' in b[3] or 'id="panel-close"' in b[3] or 'id="theme"' in b[3]])
           and len([1 for b in buttons(home) if 'id="panel-open"' in b[3] or 'id="panel-close"' in b[3] or 'id="theme"' in b[3]]) == 3
           and 'class="b ico" aria-label="Search"' in srch and 'class="b ico" aria-label="Search"' in home, srch)
-    check("the newer-board banner's button reads Reload and has the warn edge; Audit now is a text link, a button with no .b class (a link look in _RUN_CSS, not a secondary button)",
-          one(home, "Reload", lambda cl, nv, a: "conn-reload" in a) == {"b", "warn"} and one(home, "Audit now") == set(), (one(home, "Reload", lambda cl, nv, a: "conn-reload" in a), one(home, "Audit now")))
+    check("the newer-board notice has no button of its own (the floating Reload is its button); Audit now is a text link, a button with no .b class (a link look in _RUN_CSS, not a secondary button)",
+          "conn-reload" not in home and one(home, "Audit now") == set(), one(home, "Audit now"))
     fab = re.search(r'<button[^>]*id="reload"[^>]*>', home)
     check("the round reload button keeps its own .fab class (a fixed overlay beside Back to top)", fab and 'class="fab"' in fab.group(0), fab and fab.group(0))
 

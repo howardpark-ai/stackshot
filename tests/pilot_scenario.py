@@ -2340,7 +2340,7 @@ check("errors: the page carries its render stamp in the head", f'<meta name="sta
 check("errors: the unreachable banner, hidden, with the render time in the board's zone",
       '<div id="conn" class="conn" role="status" aria-live="polite" hidden>' in he and "Can't reach stackshot — showing the board as of Mon Feb 23rd 12:55. Retrying…" in he, he[he.find('id="conn"'):][:400])
 check("errors: the newer-board notice is the sentence in the live region, with no button inside it; the floating #reload takes the class new for it", '<span class="c-new">The board changed while you were working. Reload to see it.</span>' in he and "conn-reload" not in he
-      and "F.classList.toggle('new',k==='new')" in ui_render._LIVE_JS and 'id="reload"' in he)
+      and "F.className=k==='new'?'fab new':'fab'" in ui_render._LIVE_JS and 'id="reload"' in he)
 L = ui_render._LIVE_JS
 check("errors: the poll script is on the page, polls /render-stamp uncached, every 60 s and on focus / visibility / online / bfcache",
       L in he and "fetch('/render-stamp',{cache:'no-store'" in L and "setTimeout(poll,down?15000:60000)" in L
@@ -2355,10 +2355,10 @@ check("errors: a newer render updates the page in place; busy (focus, selection,
 check("errors: no reload loop — a stamp already reloaded for only gets the banner; no stamp on the page never reloads",
       "function fallback(ts){if(window.ssBrief&&ssBrief.draft()){newer=true;return}if(ss(KF)!==String(ts)){ss(KF,String(ts));reload()}else newer=true}" in L and "if(!R||ts<=R)" in L)
 # the in-place update (a board write used to republish the page and reload it)
-check("in place: location.reload is reached only through reload(), and reload() only from the fallback (and the banner's own button)",
+check("in place: location.reload is reached only through reload(), and reload() only from the fallback (the floating Reload has its own delegated listener)",
       L.count("location.reload") == 1 and "function reload(){ss(KY,String(window.scrollY||0));location.reload()}" in L
       and [m.start() for m in re.finditer(r"(?<![\w.])(?<!function )reload\(\)", L)] == [L.find("reload()}else newer=true")]
-      and L.count("addEventListener('click',reload)") == 1 and L.count("fallback(") == 2 and "if(k==='fail')fallback(ts)" in L
+      and L.count("addEventListener('click',reload)") == 0 and L.count("fallback(") == 2 and "if(k==='fail')fallback(ts)" in L
       and "try{k=apply(t)}catch(e){k='fail'}" in L, L)
 check("in place: the page itself is fetched uncached, same-origin; a redirect or a non-OK answer reads as unreachable",
       "fetch(location.pathname+location.search,{cache:'no-store',credentials:'same-origin'" in L and L.count("if(!r.ok||r.redirected)throw 0") == 3

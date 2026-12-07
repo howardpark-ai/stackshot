@@ -220,14 +220,18 @@ const src = fs.readFileSync(0, 'utf8');
 const answers = JSON.parse(process.argv[1]);            // the status the stub answers, per call, then the last one repeats
 const calls = [], timers = [], listeners = {}, docListeners = {}, events = [];
 function el() { return new Proxy(function(){}, { get: (t, k) => k === 'className' ? (t.className || '') : k === 'hidden' ? !!t.hidden : (k in t ? t[k] : (k === 'addEventListener' ? () => {} : k === 'querySelector' ? () => el() : k === 'getAttribute' ? () => null : k === 'content' ? '100' : () => el())), set: (t, k, v) => { t[k] = v; return true; } }); }
-const conn = el(); conn.className = 'conn'; const connState = () => conn.className + '|' + (conn.hidden ? 'hidden' : 'shown');
+const opts = JSON.parse(process.argv[2] || '{}');
+const rel = { className: 'fab', _a: { 'aria-label': 'Reload' }, hasAttribute(k) { return k in this._a }, getAttribute(k) { return k in this._a ? this._a[k] : null }, setAttribute(k, v) { this._a[k] = v } };       // the floating #reload
+const conn = el(); conn.className = 'conn'; conn.querySelector = (q) => q === '.c-new' ? { textContent: ' The board changed while you were working. Reload to see it. ' } : el(); const connState = () => conn.className + '|' + (conn.hidden ? 'hidden' : 'shown');
 const doc = { querySelector: (s) => /stackshot-rendered/.test(s) ? { content: '100' } : /stackshot-shell|stackshot-blocks/.test(s) ? { content: 'x' } : null, querySelectorAll: () => [],
-  getElementById: (id) => id === 'conn' ? conn : el(), addEventListener: (n, f) => { (docListeners[n] = docListeners[n] || []).push(f) }, dispatchEvent: (e) => { events.push(e.type); (docListeners[e.type] || []).forEach(f => f(e)); return true }, activeElement: null, hidden: false };
+  getElementById: (id) => id === 'conn' ? conn : id === 'reload' ? rel : el(), addEventListener: (n, f) => { (docListeners[n] = docListeners[n] || []).push(f) }, dispatchEvent: (e) => { events.push(e.type); (docListeners[e.type] || []).forEach(f => f(e)); return true }, activeElement: null, hidden: false };
 const win = { addEventListener: (n, f) => { (listeners[n] = listeners[n] || []).push(f) }, scrollY: 0, getSelection: () => '' };
+if (opts.draft) win.ssBrief = global_ssBrief = { draft: () => true };       // a draft in hand: a newer board is told, not reloaded
 let i = 0;
-const ctx = { document: doc, window: win, location: { pathname: '/', search: '', reload() {} }, Event: function(n) { this.type = n }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-  DOMParser: function() { this.parseFromString = () => ({}) }, Date, JSON, Object, String, Math, Promise, isNaN, parseInt,
-  fetch: (u) => { calls.push(u); const st = answers[Math.min(i++, answers.length - 1)]; return Promise.resolve({ ok: st >= 200 && st < 300, status: st, redirected: false, json: () => Promise.resolve({ ts: 100 }), text: () => Promise.resolve('') }) },
+var global_ssBrief;
+const ctx = { document: doc, window: win, get ssBrief() { return global_ssBrief }, location: { pathname: '/', search: '', reload() {} }, Event: function(n) { this.type = n }, CustomEvent: function(n) { this.type = n }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  DOMParser: function() { this.parseFromString = () => { if (opts.fail) throw new Error('page'); return {} } }, Date, JSON, Object, String, Math, Promise, isNaN, parseInt,
+  fetch: (u) => { calls.push(u); const st = answers[Math.min(i++, answers.length - 1)]; return Promise.resolve({ ok: st >= 200 && st < 300, status: st, redirected: false, json: () => Promise.resolve({ ts: opts.ts || 100 }), text: () => Promise.resolve('') }) },
   setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length }, clearTimeout: () => {}, setInterval: () => 0, console };
 vm.createContext(ctx);
 vm.runInContext(src, ctx);
@@ -240,12 +244,12 @@ const tick = () => new Promise(r => setImmediate(r));
   (listeners['pageshow'] || []).forEach(f => f({ persisted: true }));
   timers.slice().forEach(([f]) => { try { f() } catch (e) {} });
   for (let n = 0; n < 5; n++) await tick();
-  console.log(JSON.stringify({ first, total: calls.length, state1, state2: connState(), timers: timers.length, urls: calls, events }));
+  console.log(JSON.stringify({ first, total: calls.length, state1, state2: connState(), rel: rel.className + '|' + rel._a['aria-label'], timers: timers.length, urls: calls, events }));
 })();
 """
-def run_live(statuses):
+def run_live(statuses, opts=None):
     js = R._LIVE_JS.replace("@ROOT@", "")
-    p = subprocess.run([NODE, "-e", HARNESS, json.dumps(statuses)], input=js, capture_output=True, text=True, timeout=60)
+    p = subprocess.run([NODE, "-e", HARNESS, json.dumps(statuses), json.dumps(opts or {})], input=js, capture_output=True, text=True, timeout=60)
     assert p.returncode == 0, p.stderr[:500]
     return json.loads(p.stdout.strip().splitlines()[-1])
 if NODE:
@@ -253,6 +257,11 @@ if NODE:
     check("the page's polling script: the first 401 stops it (one request; focus, online, visibility, pageshow and every timer ask for no more)", out["first"] == 1 and out["total"] == 1, out)
     check("…it shows the Signed out line, and no timer is set to ask again", "out|shown" in out["state2"] and out["timers"] == 0, out)
     check("…and tells the page's other scripts once (stackshot:signedout)", out["events"].count("stackshot:signedout") == 1, out["events"])
+    check("…the floating Reload is not a pill in the signed-out state (class fab, its own label)", run_live([401])["rel"] == "fab|Reload", run_live([401])["rel"])
+    out = run_live([200], {"ts": 200, "draft": True, "fail": True})
+    check("a newer board (held back by a draft) shows the notice as `new` and the floating Reload becomes the pill with the whole sentence as its label", "new|shown" in out["state2"] and out["rel"] == "fab new|The board changed while you were working. Reload to see it.", out)
+    out = run_live([500, 500, 500])
+    check("…and an unreachable board is the strip, not the pill: the floating Reload keeps its own label", "down|shown" in out["state2"] and out["rel"] == "fab|Reload", out)
     out = run_live([200])
     check("the polling script still polls while signed in (the stub's first answer 200: later asks are made)", out["total"] > out["first"] >= 1, out)
     out = run_live([500, 500, 500])
