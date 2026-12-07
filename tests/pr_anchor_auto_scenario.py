@@ -194,5 +194,17 @@ item(51, subject="[home] plain", needs=[BACK])
 r = nxt("a51", "team-back: do the thing")
 check("plain: a step with no URL adds nothing and says nothing", "anchor added" not in r and "no anchor" not in r and listed() == [], (r, listed()))
 
+# ================================================================ a work line cut mid-URL
+from stackshot.model import steps as _st, work as _wk
+_long = "team-back: check https://github.com/ab/stack/pull/1051 log"
+_cut = _wk.apply(_st._step(_long), {})
+_m = {"owner": U["home-front"], "next": _long, "steps": [_cut]}
+check("cut line: the derived work line is cut inside the URL (the premise)", _st.tag_of(_cut)["text"].endswith("/pull/1"), _cut)
+check("cut line: only the whole pull URL registers, not the shorter one the cut leaves", _pr.pull_urls(_pr.open_texts(_m)) == ["https://github.com/ab/stack/pull/1051"], _pr.open_texts(_m))
+_short = "team-back: check the release log"
+_given = _wk.apply(_st._step(_short), {"text": "https://github.com/a/b/pull/7", "state": "in progress"})
+_m = {"owner": U["home-front"], "next": _short, "steps": [_given]}
+check("given line: a writer-supplied short line naming a short full URL still registers", _pr.pull_urls(_pr.open_texts(_m)) == ["https://github.com/a/b/pull/7"], _pr.open_texts(_m))
+
 print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

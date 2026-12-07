@@ -27,15 +27,18 @@ _SHORT = re.compile(r"(?<![A-Za-z0-9])PR\s*#?([0-9]+)(?![0-9A-Za-z])")
 
 
 def open_texts(meta: dict[str, Any], keeper: str = "") -> list[str]:
-    """The words of the item's open steps and of their work lines, in step order."""
+    """The words of the item's open steps and of their work lines, in step order. A work line the step's own text holds is left out: one the system derived from the step's first words is cut at
+    40 characters, which can leave a pull URL ending in fewer digits (a different pull request), and the step text is read whole anyway. A line a writer supplied is cut at whole words, so it is kept."""
     out: list[str] = []
     for s in _steps.view(meta, keeper=keeper or str(meta.get("owner") or "")):
         if s["status"] != _steps.OPEN:
             continue
-        out.append(str(s.get("text") or ""))
+        text = str(s.get("text") or "")
+        out.append(text)
         tag = _steps.tag_of(s)
-        if tag:
-            out.append(str(tag.get("text") or ""))
+        line = str(tag.get("text") or "") if tag else ""
+        if line and line not in text:
+            out.append(line)
     return out
 
 
