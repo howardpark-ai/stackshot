@@ -15,7 +15,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.waits import handoff as _hand, handover as _hov, quiet as _quiet, stall as _stall, watchers as _wat, waiting as _wt
 from stackshot.audit import hourly_log as _hlog
 from stackshot.web import i18n as _i18n, item_history as _ihist, itempage as _ip, wait_words as _ww
-from stackshot.model import (member_gates as _mgates, model as _model, option_labels as _ol, queued as _queued, said as _said, said_wait as _saidwait, states as _states,
+from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model as _model, option_labels as _ol, queued as _queued, said as _said, said_wait as _saidwait, states as _states,
     steps as _steps, title_label as _tl, work as _work)
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui.render_state import (_vtime, after_of, after_open, answers_of, ask_of, confirmed_at, due_of, id_href, is_held, list_word, mockup_link, needs_kind,
@@ -601,7 +601,9 @@ class ItemMixin:
         outcome_html = fold("outcome", _t("item.outcome"), f'<div class="desc md">{self.md_html(outcome_text, r["gid"])}</div>', True, "ioutcome") if outcome_text else ""
         canvas_html = "" if parts is not None else (lambda b: b[0] + _ui_canvas.ITEM_FIT if b[1] else "")(_ui_canvas.item_block(r["gid"], fit=True))      # every canvas of the item, whatever its state (the brief draws its own, ui/brief.py)
         if parts is not None:
-            parts.update(r=r, mod=mod, state=sline, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
+            gline = _bt.goal_of(desc) if desc != r["subject"] else None      # the goal the description states, for the brief of an item that asks nothing (ui/brief.py)
+            parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said) if said else "",
+                         outcome=self.md_html(outcome_text, r["gid"]) if outcome_text else "", r=r, mod=mod, state=sline, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
                          sent=self.sent_html(answer, who_text(mod.mover) if alive else ""))
             return ""
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'

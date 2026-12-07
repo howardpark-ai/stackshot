@@ -75,6 +75,9 @@ body.brief-resizing iframe{pointer-events:none}
 .bq{display:flex;align-items:flex-start;gap:4px;margin:0;font-size:16px;font-weight:600;line-height:1.45}
 .bq>span{min-width:0}
 .bstate{margin:0 0 14px;font-size:14px;color:var(--mut)}
+.bgoal,.breason{margin:0 0 12px;font-size:14px;line-height:21px}
+.bgoal{color:var(--mut)}
+.boutcome{margin:0 0 12px;font-size:14px;line-height:21px}
 .bitem .istep{display:flex;align-items:flex-start;gap:4px}
 .bitem .istep>.istepbody{flex:1 1 auto;min-width:0;margin-top:0}
 .bitem .istep>.xp{flex:none;margin-top:4px}

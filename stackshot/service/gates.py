@@ -30,6 +30,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import access_log as _access
 from stackshot.core import agentbox as _ab
 from stackshot.core import behind_door_settings as _bds
+from stackshot.core import boards as _boards
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import store as _store
@@ -47,6 +48,7 @@ from stackshot.model import draft_head as _draft_head
 from stackshot.model import draft_links as _draft_links
 from stackshot.model import ref_links as _ref_links
 from stackshot.model import field_gates as _fg
+from stackshot.model import item_project as _iproj
 from stackshot.model.ids import _norm_id
 from stackshot.model import holders as _holders
 from stackshot.model import member_gates as _mgates
@@ -2216,7 +2218,36 @@ def registry_hit(name: str, value: str) -> tuple[str | None, dict[str, Any]]:
 
 
 
-def gate_metadata(meta: dict[str, Any], *, creating: bool) -> None:
+def other_board_refusal(value: str) -> str:
+    """The refusal of a project that lives on another board, or "" when the call may go on: `value` (a project as a call names it: a page key, a bare slug, a sub-page) is held by the own, not retired project
+    record of another board (core/boards.live_holder) and this board holds no live record of its own for it. The text names that board, as a call's `board` argument writes it. Not refused: a project no
+    board's record holds, one this board's own record holds live, a project id; no other board configured is no check. A board whose record cannot be read is no holder (fail open, a line to stderr)."""
+    try:
+        v = _pages.norm(str(value))
+        if not v or _prj.is_id(v):
+            return ""
+        pats = (_cfg.CFG.get("registries", {}).get("projects", {}) or {}).get("match") or ["{value}"]
+        keys = list(dict.fromkeys([v] + [p.format(value=str(value).strip().strip("/")) for p in pats]))
+        reg = _prj.with_made(_prj.registry())        # a read of the page registry: _prj.ref would mint the id of a page that has none, and a check stores nothing
+        live = lambda k: isinstance(reg.get(k), dict) and _prj.page_status(reg[k]) not in _prj.retired_statuses()
+        for k in keys:       # this board's own live record for the project (or the project a sub-page belongs to) wins: nothing is refused
+            top = _iproj.top_of(k)
+            if any(live(c) for c in dict.fromkeys([top] + [p.format(value=top.strip().strip("/")) for p in pats])):
+                return ""
+        cands = list(keys)
+        for k in keys:
+            parts = k.split("/")
+            cands += ["/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)] + [_iproj.top_of(k)]
+        hit = _boards.live_holder(list(dict.fromkeys(cands)))
+        if hit:
+            return f'Refused: project {hit[1]} is on board {hit[0]}: pass board="{hit[0]}"'
+    except Exception as e:  # noqa: BLE001 — a check that cannot be made never stops a write
+        print(f"project board check not made, the call goes through: {e!r}", file=sys.stderr, flush=True)
+    return ""
+
+
+def gate_metadata(meta: dict[str, Any], *, creating: bool, refile: bool = False) -> None:
+    """`refile`: an update that sets a project the item did not have (a create always is one): the project must not live on another board (other_board_refusal)."""
     rules = _cfg.CFG["metadata"]
     for key, rule in rules.items():
         val = meta.get(key)
@@ -2240,6 +2271,8 @@ def gate_metadata(meta: dict[str, Any], *, creating: bool) -> None:
         if rule.get("type") == "string" and not isinstance(val, str):
             raise ToolError(f"Refused: metadata.{key} must be a string")
         if "registry" in rule:
+            if rule["registry"] == "projects" and (creating or refile) and (why := other_board_refusal(str(val))):
+                raise ToolError(why)
             hit, _ = registry_hit(rule["registry"], str(val))
             if not hit and rule["registry"] == "projects":
                 # The registry is rebuilt on publish, i.e. after a successful write — so a page created minutes ago is

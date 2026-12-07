@@ -2,8 +2,8 @@
 
 article() is the one drawing, from the item's own fields, and it is lean: the head is the home row's own top (the project and the owner, then `#id title` as the one link to the detail view, and the age at the right), with a "?" at the panel's top right corner that
 says what the panel is and that a canvas appears above it when the decision needs a picture; what the item asks in one line, with the recommendation under it, or the step; the item's canvas (the page an agent shared for it, service/canvas.py for_item) in a sandboxed frame, when it has one;
-a draft to paste; and the answer box with its choices. No section has a heading. The ask's stakes and the date it is wanted by are one plain line. No "?" holds item text: they explain, and the description is on the detail view. An item that asks this viewer nothing shows its state line instead.
-When the item's newest canvas carries the decision (ui/canvas.py carries: a block with the item's own options, service/decision_block.py) the canvas is the one place the question, options, memo and send are drawn, and the answer form stays in the article only to send what the canvas asks. Everything else (outcome, wait, past answers, the whole description) is on the detail view alone. page() is that article as a page of its own
+a draft to paste; and the answer box with its choices. No section has a heading. The ask's stakes and the date it is wanted by are one plain line. No "?" holds item text: they explain, and the description is on the detail view. An item that asks this viewer nothing and has no step and no written brief shows its state line instead, and under it the goal its description states (the `Goal:` bullet's sentence) and, once completed, how it ended (the reason line and the outcome bullets), drawn as the detail view draws them.
+When the item's newest canvas carries the decision (ui/canvas.py carries: a block with the item's own options, service/decision_block.py) the canvas is the one place the question, options, memo and send are drawn, and the answer form stays in the article only to send what the canvas asks. Everything else (the wait, past answers, the whole description, and the outcome of an item that has a brief or asks something) is on the detail view alone. page() is that article as a page of its own
 (GET /items/<key>/brief); the home page's panel reads the same route and is given the article alone (routes/brief.py; ui/brief_assets.py). Nothing here writes, and nothing here decides who may
 answer: the answer box is the item page's own (Board.item_html hands it over), posting to the one answer route.
 """
@@ -149,6 +149,8 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
         top = _step(p["step"], key)
     else:
         top = f'<p class="bstate">{p["state"]}</p>'
+        if not written:      # nothing else says what the item was for or how it ended: its goal, and for a completed item its reason and outcome, as the detail view draws them
+            top += (f'<p class="bgoal">{p["goal"]}</p>' if p["goal"] else "") + (f'<p class="breason">{p["said"]}</p>' if p["said"] else "") + (f'<div class="boutcome desc md">{p["outcome"]}</div>' if p["outcome"] else "")
     if written and not p["ask"]:      # a brief on an item that asks this viewer nothing: the canvas and the brief lead, then the step or state
         shown += _brief_block(board, r["gid"], written, "")
     top = (shown + top if written else top + shown) + p["draft"] if p["ask"] else shown + top + p["draft"]      # canvas, then the brief, then the choices; without a brief, after the question and the recommendation, before the choices; a step's own form comes after it
