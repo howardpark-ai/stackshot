@@ -1,4 +1,4 @@
-"""tests/_create_env.py: the instance of the create-check scenarios (create_one_pass, create_by_no_date, create_bare_canvas, create_page_notice): fixture data in a scratch folder, one project with its front agent,
+"""tests/_create_env.py: the instance of the create-check scenarios (create_one_pass, create_by_no_date, create_mockup_number, create_page_notice): fixture data in a scratch folder, one project with its front agent,
 `mk` (the create tool's call with a good decision's arguments, any of them replaced), `upd` (an update), `attempt` (the call's reply and its refusal), `check` and `finish`. A suite does `from _create_env import *`
 as its first line after the docstring; the checkout is on its path from then on.
 
