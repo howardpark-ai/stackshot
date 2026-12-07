@@ -847,7 +847,7 @@ def _unmarked_ask_line(to: str, text: str, sender: str, origin: str, fyi: bool, 
     try:
         if origin or fyi or question or "?" not in text or not out.startswith(("delivered", "queued", "inbox")) or out.startswith("queued (retired"):
             return ""
-        sender, to = sender.strip(), _prj.to_key(to.strip())
+        sender, to = sender.strip(), _sr.delivery(_prj.to_key(to.strip()))      # the address the send itself resolves
         if not sender or _members.is_member(sender) or re.match(_cfg.page_dirs_re() + "/", to):
             return ""
         roles, idx = _anc.session_roles(), _sr._sessions_index()
