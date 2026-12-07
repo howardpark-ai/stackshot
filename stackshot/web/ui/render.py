@@ -33,8 +33,7 @@ from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR
 from stackshot.web.ui.render_chrome import (_panel_btn, _PANEL_BTN, _PANEL_BTN_CLOSED, _theme_btn, _THEME_BTN, _RELOAD_FAB, _TOTOP_LINK, _FAB_PAIR, _top_fold, new_head,
     completed_head, state_fold, _account_title, _viewer_is_admin, _landing, _view, _at, _audit_js, _logout_ui, _site_title, _AGE_AT, _rendered_line, _panel_frame,
     _audit_word, _AUDIT_PACES, _AUDIT_MODES, _PANEL_LABELS, _PANEL_MOVES, panel_label, _lang_toggle, _LANG_TOGGLE_RX, strip_lang_toggle, _PGRIP_SVG, _pgrip, _PSEC_RX,
-    apply_panel_order, _new_word, _HNEW_LIMITS, _HNEW_DIGIT_PX, _HNEW_SMALL_DIGIT_PX, _HNEW_SPACE_PX, _HNEW_CHAR_PX, _HNEW_WIDE_PX, _word_px, _hnew_need, _hnew_parts,
-    _HNEW_BF, _HNEW_UP, _hnew_css, _scoped, _PANEL_BODY, _PANEL_BODY_CLOSED, apply_panel_open, _CHROME, apply_lang, _abox, _SEND_ICON, _step_done_chip,
+    apply_panel_order, _scoped, _PANEL_BODY, _PANEL_BODY_CLOSED, apply_panel_open, _CHROME, apply_lang, _abox, _SEND_ICON, _step_done_chip,
     _decision_send_chip, _send_btn, decide_words, _every_m, _stale_s)   # the panel, header and chrome helpers (the render_chrome.py module), under the names this module always had
 from stackshot.core.theme import CSS as _THEME_CSS   # the page colors: every :root color variable, in core/theme.css
 from stackshot.web.ui import attach as _attach   # the files of a note: the attachment module in the note box (attach.py)
