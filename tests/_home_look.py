@@ -32,6 +32,7 @@ KOR = {
     "age.dur_min": "{n}\ubd84",                                   # {n}m
     "age.dur_hour": "{n}\uc2dc\uac04",                            # {n}h
     "age.dur_day": "{n}\uc77c",                                   # {n}d
+    "home.confirmed": "\ud655\uc778 {time}",                       # Confirmed {time} (the Last activity row, when a confirm is newer than the last progress)
 }
 
 
@@ -138,10 +139,10 @@ token_file = "{tmp}/secrets/{OTHER}-token"
         "agents": {"alpha-build": "builds it"}, "back_agents": {"alpha-build": "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 
-    def item(i, subject, age, **meta):
+    def item(i, subject, age, confirmed_ago=None, **meta):
         meta = {"owner": BUILD, "project": "projects/alpha", **meta}
         (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "- A fixture item.", "status": "open", "updated": now - age, "state_updated": now - age,
-                                                        "confirmed": now - age, "metadata": meta}))
+                                                        "confirmed": now - (age if confirmed_ago is None else confirmed_ago), "metadata": meta}))
     ASK = "Decide: {q}? · Recommend: yes · Stakes: low · By: Mon"
     item(1, "[work] harbor agent job one", 3 * H, mover="alpha-build", next="alpha-build: build it")
     item(2, "[work] harbor decision about the launch", 6 * D, needs=["decision"], ask=ASK.format(q="ship the launch"), next="ada: decide the launch")
@@ -149,6 +150,8 @@ token_file = "{tmp}/secrets/{OTHER}-token"
     item(4, "[work] harbor blocked item", 2 * D, after=["a1"], next="alpha-build: continue once a1 is done")
     item(5, "[work] harbor agent job two", 7 * H, mover="alpha-build", next="alpha-build: write it")
     item(6, "[work] harbor step to run", 5 * H, state="your-step", step="ada: run the deploy command", owner_step="ada: run the deploy command", next="ada: run the deploy command")
+    # an agent item whose confirm (20 minutes ago) is newer than its last progress (two hours ago): its Last activity row says `Confirmed <time>` after the row's own words (the other items' confirm is as old as their update)
+    item(8, "[work] harbor agent job confirmed after its last progress", 3 * H, confirmed_ago=20 * 60, mover="alpha-build", next="alpha-build: keep going", last_activity={"at": now - 2 * H, "kind": "update", "what": "the build is half done"})
     (T / "store/a/7.json").write_text(json.dumps({"id": "7", "subject": "[work] harbor shipped item", "description": "- A fixture item.", "status": "completed", "updated": now - 2 * D, "state_updated": now - 2 * D,
                                                   "confirmed": now - 2 * D, "metadata": {"owner": BUILD, "project": "projects/alpha", "outcome": "done", "reason": "the thing shipped", "needs": []}}))
     (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
@@ -170,7 +173,7 @@ token_file = "{tmp}/secrets/{OTHER}-token"
     _signin._ui_client_id = lambda: "test-client"
     _signin._auth_mode = lambda: "google"
     with _writes.ITEM_LOCK:
-        for k in ("1", "2", "3", "4", "5", "6", "7"):
+        for k in ("1", "2", "3", "4", "5", "6", "7", "8"):
             _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
 
     def other_board_rows() -> dict:

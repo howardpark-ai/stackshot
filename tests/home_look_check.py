@@ -115,6 +115,39 @@ try:
                         pg.evaluate("() => window.scrollTo(0, 0)")
                         pg.screenshot(path=os.path.join(SHOTS, f"home-{scope}-{width}-{scheme}.png"), full_page=True)
                     ctx.close()
+        # The Last activity row of an On agent item whose confirm is newer than its last progress (item a8: "Confirmed <time>" after the row's own words, in English and in Korean). The home draws On agent closed and the
+        # item page's row is in the panel, so each rendering is shot twice with the section opened: the home list, and the item (`.istat`), at 1280 and 390 px, light and dark. The person on one board (dee) is switched
+        # between the two languages in this process (the server is in it) and put back; the shots are named home-agents-open-<lang>-<width>-<theme>.png and item-confirmed-<lang>-<width>-<theme>.png.
+        from stackshot.web import uiprefs
+        WORD = {"en": "Confirmed", "ko": HL.KOR["home.confirmed"].split(" ")[0]}
+        OPEN_AGENTS = "() => { const d = document.querySelector('details[data-fold=\"agents-at-work\"]'); if (d) d.open = true; return !!d && d.open; }"
+        try:
+            for lang in ("en", "ko"):
+                uiprefs.set_lang(HL.DEE, lang)
+                for scheme in ("light", "dark"):
+                    for width, phone in ((1280, False), (390, True)):
+                        for what, path, row in (("home-agents-open", "/harbor/", "#agents-at-work #task-a-8 .ir-lconf"), ("item-confirmed", "/harbor/items/a8", ".istat .ir-lconf")):
+                            tag = f"{what}, {lang}, {width} px, {scheme}"
+                            ctx = br.new_context(viewport={"width": width, "height": 800}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {}))
+                            ctx.add_cookies([env.cookie(HL.DEE)])
+                            ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(env.base) else route.abort())
+                            pg = ctx.new_page(); errs = []
+                            pg.on("pageerror", lambda e, errs=errs: errs.append(str(e)))
+                            resp = pg.goto(env.base + path, wait_until="load"); pg.wait_for_timeout(700)
+                            check(f"{tag}: the address answers a page in {lang}", resp is not None and resp.status == 200 and f'<html lang="{lang}"' in pg.content(), resp.status if resp else None)
+                            try: pg.wait_for_selector(row, state="attached", timeout=8000)      # the item's panel is filled by the page's script
+                            except Exception: pass
+                            check(f"{tag}: the On agent section opens", pg.evaluate(OPEN_AGENTS))
+                            pg.wait_for_timeout(200)
+                            seen = pg.evaluate("(sel) => [...document.querySelectorAll(sel)].filter(e => e.checkVisibility()).map(e => e.innerText.trim())", row)
+                            check(f"{tag}: the Last activity row says the confirm, shown ({WORD[lang]} <time>) after the row's own words", len(seen) >= 1 and all(s.startswith("· " + WORD[lang] + " ") for s in seen), seen)
+                            check(f"{tag}: no script error", not errs, errs)
+                            if SHOTS:
+                                pg.evaluate("(sel) => { const e = [...document.querySelectorAll(sel)].find(e => e.checkVisibility()); if (e) e.scrollIntoView({block: 'center'}); }", row)
+                                pg.screenshot(path=os.path.join(SHOTS, f"{what}-{lang}-{width}-{scheme}.png"), full_page=True)
+                            ctx.close()
+        finally:
+            uiprefs.set_lang(HL.DEE, "ko")
         for a in api.values(): a.dispose()
         br.close()
 finally:
