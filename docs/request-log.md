@@ -29,9 +29,22 @@ A start line is `{"kind":"start","pid":...,"head":"<short commit>","mode":"unit"
 
 ## What is never written
 
-The query string, a header, a cookie, an Authorization value, a token, a request or response body, an IP address and a user agent. The route is built from the path alone; a sign-in link's one-time values travel in the query string and never reach the file. No text a client typed freely is written, apart from the one label above: the route is a template or a fixed word, the method one of seven or `OTHER`, the caller a validated label or `anon`. An exception's message is never written, because it can hold anything (a URL with a password, a header, a body); `err` is the type and the place only, and the full message stays in the server's own log with its traceback.
+The query string, a header, a cookie, an Authorization value, a token, a request or response body, an IP address and a user agent (the [arrival record](#how-a-page-request-arrived), a separate folder kept 14 days, holds a cleaned referer, redirect target, device class, member name and address). The route is built from the path alone; a sign-in link's one-time values travel in the query string and never reach the file. No text a client typed freely is written, apart from the one label above: the route is a template or a fixed word, the method one of seven or `OTHER`, the caller a validated label or `anon`. An exception's message is never written, because it can hold anything (a URL with a password, a header, a body); `err` is the type and the place only, and the full message stays in the server's own log with its traceback.
 
 The wrapper that writes the log sits outside every other layer of the HTTP app and passes each message through as it comes: it reads no body, buffers nothing and changes nothing, so a streamed response reaches the client as before.
+
+## How a page request arrived
+
+A second, shorter record answers one question: how did a person land on this page (a link in chat or mail, a typed address, a redirect)? It is for the people who run the server, read from the files on its machine.
+
+- The directory is `<state>/arrivals/`, with the same day files, gzip and pruning as above (one folder 0700, files 0600, the owner's only). Its files are deleted when they are more than 14 days old, at the first write of a day. The request log above keeps its 90 days.
+- A line is written for a page request only: a GET or HEAD that is not an MCP call, a tool call or a client-API call. A line holds `ts`, `method`, `route`, `status`, `dev` and, when there is one: `ref`, `to`, `who`, `ip`, `ua`.
+- `ref` is the Referer and `to` the Location of a redirect (a 3xx), each cut to scheme, host (no port, user or password) and path, with a path segment that looks like a token (24 or more letters, digits, `-`, `_`, with a digit) written `{token}`. Of the query string only `board` and `item` stay, and only with a name-shaped value; the fragment and every other parameter are dropped.
+- `dev` is `phone`, `desktop` or `bot` from the User-Agent (none at all is `bot`). The raw User-Agent is kept, up to 80 characters, for a bot only, since its name says which tool opened a link; a person's browser string is not kept.
+- `who` is the signed-in member's short name (the name the members file stores), never the cookie, the address or an account id. A request with no valid sign-in has none.
+- `ip` is the client address as the server reads it: when the connection comes from the loopback proxy in front of it (the splitter's Caddy, which keeps a tunnel's `X-Forwarded-For` from a trusted loopback peer), uvicorn takes the client from `X-Forwarded-For`, and that is the address kept; from any other peer the address is the peer's. No header is read by this record itself, so a caller cannot choose the address by sending one.
+- Never written: the cookie, any token, an Authorization value, a request body, a query value of any other name. Nothing reads the folder through a web route or a tool.
+- A line that cannot be formed or written is dropped: the page and the request log's own line are not touched. A read-only standby copy writes none.
 
 ## The summary
 

@@ -1,0 +1,157 @@
+"""arrivals_scenario.py: how a page request arrived (web/requestlog.py `arrival`, kept 14 days in `<state>/arrivals/`), beside the 90-day request log.
+
+Covers:
+  * the referer and the target of a redirect are recorded, cleaned: the cookie, an Authorization value, a token or code in the request's or the stored URLs' query string, a token-looking path segment and
+    a fragment are in no line of the arrival log (a mutant that removes `clean_url`'s stripping fails this suite);
+  * the device class (phone, desktop, bot), the member's short name, and the client address as the server's `scope["client"] gives it (a forwarded header is never read here);
+  * only a page request (GET or HEAD, not a tool or client-API call) has an arrival line; the request log's own line is unchanged (same keys);
+  * retention: a day's arrival file more than 14 days old is deleted at the first write of a day, a 60 day old request-log file stays (90 days);
+  * a failure writing or forming an arrival line never fails the request nor the request log's line; the files are the owner's only (0600 in a 0700 folder).
+
+    tests/run-suite arrivals        → exit 0 / 1"""
+import asyncio, datetime as dt, gzip, json, logging, os, pathlib, re, sys
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="arrivals-"); T = pathlib.Path(tmp)
+toml = _instance.apply(_instance.base_toml())
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+os.environ.pop("STACKSHOT_READ_ONLY", None)
+fails = []; ran = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
+sys.path.insert(0, STACK); logging.disable(logging.INFO)
+import httpx
+from starlette.applications import Starlette
+from starlette.responses import PlainTextResponse, RedirectResponse
+from starlette.routing import Route
+from stackshot.core import requestlog as RL
+from stackshot.web import requestlog as WR
+
+def epoch(s): return dt.datetime.fromisoformat(s).replace(tzinfo=dt.timezone.utc).timestamp()
+class Clock:
+    def __init__(self, t=0.0): self.t = t
+    def __call__(self): return self.t
+def lines(path):
+    p = pathlib.Path(path); op = gzip.open if str(p).endswith(".gz") else open
+    with op(p, "rt", encoding="utf-8") as fh: return [json.loads(x) for x in fh.read().splitlines() if x.strip()]
+def all_text(d):
+    out = b""
+    for p in sorted(pathlib.Path(d).glob("*")):
+        raw = p.read_bytes(); out += gzip.decompress(raw) if p.name.endswith(".gz") else raw
+    return out.decode("utf-8", "replace")
+def run(coro): return asyncio.run(coro)
+
+async def page(request): return PlainTextResponse("a page")
+async def moved(request): return RedirectResponse("/items/12.html?token=LOCTOK77&code=LOCCODE88&board=main&item=12#LOCFRAG", status_code=302)
+async def tool(request): return PlainTextResponse("ok")
+routes = [Route("/page", page, methods=["GET", "HEAD", "POST"]), Route("/moved", moved), Route("/client/poll", tool, methods=["GET"])]
+def build(requests, arrivals):
+    return WR.RequestLogMiddleware(Starlette(routes=routes), requests=requests, arrivals=arrivals)
+class Boom:
+    def write(self, rec): raise RuntimeError("disk gone")
+
+COOKIE, AUTH = "stackshot_ui=SECRETCOOKIE9.sig", "Bearer SECRETBEARER9"
+REF = "https://user:SECRETPW9@mail.example.com:8443/u/0/AbCdEf0123456789AbCdEf0123456789/inbox?token=SECRETREFTOK9&board=main&item=7&code=SECRETREFCODE9#SECRETFRAG9"
+SECRETS = ("SECRETCOOKIE9", "SECRETBEARER9", "SECRETPW9", "SECRETREFTOK9", "SECRETREFCODE9", "SECRETFRAG9", "AbCdEf0123456789AbCdEf0123456789", "LOCTOK77", "LOCCODE88", "LOCFRAG", "SECRETQTOK9")
+PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
+DESK = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36"
+BOT = "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)"
+
+# ------------------------------------------------------------------ the record of a request
+d1 = T / "req1"; a1 = T / "arr1"
+ck = Clock(epoch("2026-11-22T09:36:53") + 0.5)
+rq, ar = RL.RequestLog(d1, clock=ck, threaded=False), RL.RequestLog(a1, clock=ck, keep_days=14, threaded=False)
+orig_member = WR._member
+async def drive(app):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=("203.0.113.9", 4321)), base_url="http://t") as c:
+        h = {"Cookie": COOKIE, "Authorization": AUTH, "Referer": REF, "User-Agent": PHONE, "X-Forwarded-For": "198.51.100.77"}
+        await c.get("/page?token=SECRETQTOK9&board=main&item=12", headers=h)
+        await c.get("/moved", headers={**h, "User-Agent": DESK})
+        await c.get("/page", headers={"User-Agent": BOT})
+        await c.head("/page", headers={"User-Agent": DESK})
+        await c.post("/page", headers=h)
+        await c.get("/client/poll", headers=h)
+WR._member = lambda scope: "ann" if WR._header(scope, b"cookie") else ""      # stands for the sign-in check (needs a members file): a request with a cookie is the member `ann`
+run(drive(build(rq, ar)))
+WR._member = orig_member
+rq.close(); ar.close()
+arr = lines(a1 / "requests-2026-11-22.jsonl"); req = lines(d1 / "requests-2026-11-22.jsonl")
+check("one arrival line per page request (GET, HEAD), none for a POST or a client-API call", len(arr) == 4 and len(req) == 6, (len(arr), len(req)))
+check("the request log's own line keeps its keys", {k for r in req for k in r} == {"ts", "method", "route", "status", "ms", "bytes", "caller"}, req[0])
+check("no cookie, token, authorization, password, fragment or port in the arrival log", not any(s in all_text(a1) for s in SECRETS), all_text(a1)[:1500])
+check("the request log holds none of them either", not any(s in all_text(d1) for s in SECRETS))
+first = arr[0]
+check("referer recorded without its secrets, keeping the host, path and board/item", first.get("ref") == "https://mail.example.com/u/0/{token}/inbox?board=main&item=7", first)
+check("device class phone, member label and the real client address", first.get("dev") == "phone" and first.get("who") == "ann" and first.get("ip") == "203.0.113.9", first)
+check("a forwarded header the caller sent is not the address", all("198.51.100.77" not in json.dumps(r) for r in arr))
+red = arr[1]
+check("a redirect's target is recorded, cleaned", red.get("status") == 302 and red.get("to") == "/items/12.html?board=main&item=12", red)
+check("desktop class on a browser", red.get("dev") == "desktop" and "ua" not in red, red)
+bot = arr[2]
+check("a bot has its class and its short user agent, no member, no referer", bot.get("dev") == "bot" and bot.get("ua", "").startswith("Slackbot") and "who" not in bot and "ref" not in bot, bot)
+check("a person's user agent string is not kept", all("Mozilla" not in json.dumps(r) for r in arr))
+check("the line names the route and status", first.get("route") == "/page" and first.get("status") == 200 and arr[3].get("method") == "HEAD", first)
+
+# ------------------------------------------------------------------ cleaning, by itself
+cu = WR.clean_url
+check("clean_url: query values of any other name are dropped, board and item kept", cu("/x?board=b1&item=3&token=ABC&a=1") == "/x?board=b1&item=3")
+check("clean_url: a board value shaped like a secret is dropped", cu("/x?board=" + "a b/c") == "/x" and cu("/x?item=" + "z" * 80) == "/x")
+check("clean_url: a javascript or mailto target is empty", cu("javascript:alert(1)") == "" and cu("mailto:a@b.c") == "")
+check("clean_url: the upload token path segment is masked", "{token}" in cu("/items/k/files-up/Abcdef0123456789Abcdef0123456789"), cu("/items/k/files-up/Abcdef0123456789Abcdef0123456789"))
+check("clean_url: empty stays empty", cu("") == "" and cu(None) == "")
+check("device: no user agent is a bot", WR.device("") == "bot")
+
+check("the real member lookup: a request with no sign-in has no member", orig_member({"type": "http", "method": "GET", "path": "/", "headers": []}) == "")
+
+# ------------------------------------------------------------------ a failure never fails the page
+d2 = T / "req2"; ck2 = Clock(epoch("2026-11-22T09:36:53"))
+rq2 = RL.RequestLog(d2, clock=ck2, threaded=False)
+async def one(app, path="/page"):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://t") as c:
+        return await c.get(path, headers={"Referer": REF, "User-Agent": DESK})
+r = run(one(build(rq2, Boom())))
+check("a sink that cannot write: the page answers 200", r.status_code == 200 and r.text == "a page", r.status_code)
+rq2.close(); recs = lines(d2 / "requests-2026-11-22.jsonl")
+check("and the request log's line is still written", len(recs) == 1 and recs[0]["status"] == 200, recs)
+orig_arrival = WR.arrival
+def bad(*a, **k): raise ValueError("cannot form")
+WR.arrival = bad
+rq3 = RL.RequestLog(T / "req3", clock=ck2, threaded=False)
+r = run(one(build(rq3, RL.RequestLog(T / "arr3", clock=ck2, threaded=False))))
+WR.arrival = orig_arrival; rq3.close()
+check("a line that cannot be formed: the page answers 200 and the request line stands", r.status_code == 200 and len(lines(T / "req3" / "requests-2026-11-22.jsonl")) == 1)
+WR._member = lambda scope: (_ for _ in ()).throw(RuntimeError("no members"))
+a4 = RL.RequestLog(T / "arr4", clock=ck2, threaded=False)
+r = run(one(build(RL.RequestLog(T / "req4", clock=ck2, threaded=False), a4))); a4.close(); WR._member = orig_member
+l4 = lines(T / "arr4" / "requests-2026-11-22.jsonl")
+check("a member that cannot be read leaves a line without one", r.status_code == 200 and len(l4) == 1 and "who" not in l4[0], l4)
+
+# ------------------------------------------------------------------ retention
+check("the arrival log keeps 14 days, the request log 90", WR.ARRIVAL_KEEP_DAYS == 14 and RL.KEEP_DAYS == 90)
+check("the process's arrival log is under <state>/arrivals with that retention", WR.arrivals().keep_days == 14 and WR.arrivals().dir == pathlib.Path(tmp) / "state" / "arrivals", (WR.arrivals().dir, WR.arrivals().keep_days))
+WR.arrivals().close()
+def seeded(name, days):
+    d = T / name; d.mkdir()
+    for day in days: (d / f"requests-{day}.jsonl.gz").write_bytes(gzip.compress(b'{"ts":"x"}\n'))
+    return d
+days = ["2026-11-01", "2026-11-07", "2026-11-08", "2026-11-20", "2026-11-21"]
+ck5 = Clock(epoch("2026-11-22T00:00:30"))
+ad = seeded("arr5", days); rd = seeded("req5", days + ["2026-08-25", "2026-08-20"])
+RL.RequestLog(ad, clock=ck5, keep_days=WR.ARRIVAL_KEEP_DAYS, threaded=False).write({"route": "/page"})
+RL.RequestLog(rd, clock=ck5, threaded=False).write({"route": "/page"})
+left = sorted(p.name for p in ad.glob("*.gz"))
+check("14 days: the files more than 14 days old are gone, the others stay", left == [f"requests-{x}.jsonl.gz" for x in ("2026-11-08", "2026-11-20", "2026-11-21")], left)
+leftr = sorted(p.name for p in rd.glob("*.gz"))
+check("the 90-day record is unchanged by it: 2026-11-01 and an 89 day old file stay, one 94 days old goes", "requests-2026-11-01.jsonl.gz" in leftr and "requests-2026-08-25.jsonl.gz" in leftr and "requests-2026-08-20.jsonl.gz" not in leftr, leftr)
+
+# ------------------------------------------------------------------ who may read it
+fd = pathlib.Path(a1 / "requests-2026-11-22.jsonl")
+check("the folder is 0700 and the file 0600", (a1.stat().st_mode & 0o777) == 0o700 and (fd.stat().st_mode & 0o777) == 0o600, (oct(a1.stat().st_mode), oct(fd.stat().st_mode)))
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

@@ -4,7 +4,11 @@
 first byte in to the last byte out. It passes the request and every response message through as they come: it reads no body, buffers nothing and changes nothing, so the MCP endpoint's streams run as they did.
 It keeps a status, a byte count and a clock, and writes one line when the request ends (core/requestlog.py has the file and its fields).
 
-What a line never holds: the query string (the route is the path, with each path parameter's value replaced by its name), a header, a cookie, a token, a body, an address, a user agent, the text of an exception.
+A second, shorter record, the arrival log (`<state>/arrivals/`, kept ARRIVAL_KEEP_DAYS = 14 days, same writer and pruning), is written for each page request (GET or HEAD, not an MCP or client-API call): the route and status, how it
+arrived (`ref`, the Referer, and `to`, the Location of a redirect, each through `clean_url`), the device class, the signed-in member's short name and the client address (see `_client`). Its line never holds a cookie, a
+header other than those two, a token or a query value other than `board` and `item`. A failure writing it never reaches the request.
+
+What a line of the request log never holds: the query string (the route is the path, with each path parameter's value replaced by its name), a header, a cookie, a token, a body, an address, a user agent, the text of an exception.
 No free text of a visitor's reaches the file: a path that matched no route is `(unmatched)`, a path parameter is its name, a file the board does not have is `/{name}`, a client verb is kept only when the
 client API's handler took it (`/client/<verb>`; any other is `/client/{other}`), the method is one of the standard seven or `OTHER`, and an exception is written as its type and the place it was raised (`err`), never its message.
 The one label a caller supplies is the `sender` of an MCP tool call: it is the line's `caller` only for a tool the server has, after the call was accepted, and only in the strict shape a session name has; any other is `anon`.
@@ -16,11 +20,13 @@ client API's routes put the machine's name, and the verb they handled, there the
 `install(mcp)` makes `mcp.http_app` return the wrapped app. A warm standby copy (STACKSHOT_READ_ONLY) writes nothing under its state directory, so it keeps no log."""
 from __future__ import annotations
 
+import ipaddress
 import os
 import re
 import subprocess
 import time
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 from fastmcp.server.middleware import Middleware as _MW
 
@@ -36,6 +42,8 @@ OTHER = "{other}"                     # what a client verb or a tool name the se
 _RENAMED = {"what": "other"}          # the path parameter /client/{what} when no handler took its value: named by what it means, not by the value
 
 _LOG: Any = None                      # the process's RequestLog, made on first use
+_ARRIVALS: Any = None                 # the process's arrival log (how a page request arrived), made on first use
+ARRIVAL_KEEP_DAYS = 14                # the arrival log's retention; the request log's own stays `core.requestlog.KEEP_DAYS` (90)
 
 
 def log() -> Any:
@@ -44,6 +52,14 @@ def log() -> Any:
     if _LOG is None:
         _LOG = _log.RequestLog(_cfg.state("requests"))
     return _LOG
+
+
+def arrivals() -> Any:
+    """The process's arrival log under `<state>/arrivals`: the same writer, day files, gzip and pruning as the request log, kept ARRIVAL_KEEP_DAYS days."""
+    global _ARRIVALS
+    if _ARRIVALS is None:
+        _ARRIVALS = _log.RequestLog(_cfg.state("arrivals"), keep_days=ARRIVAL_KEEP_DAYS)
+    return _ARRIVALS
 
 
 def note(scope_or_request: Any, **fields: Any) -> None:
@@ -85,6 +101,86 @@ def template(path: str, params: dict[str, Any], status: int, matched: bool) -> s
     return out or "/"
 
 
+# ---------------------------------------------------------------------------- how a page request arrived
+_URL_QUERY_KEPT = frozenset({"board", "item"})              # the only query parameters a stored referer or redirect target keeps (by name: a value under any other name is dropped, whatever it looks like)
+_URL_VALUE = re.compile(r"[A-Za-z0-9_.\-]{1,64}")           # and only when the value is name-shaped
+_OPAQUE = re.compile(r"(?=[^/]*\d)[A-Za-z0-9_\-]{24,}")      # a path segment that looks like a token (long, with a digit): kept as `{token}`
+_CTRL = re.compile(r"[\x00-\x20\x7f-\x9f]")
+_BOT = re.compile(r"bot|crawl|spider|slurp|preview|fetch|monitor|curl|wget|python|httpx|java/|go-http|okhttp|node|axios|mail|slack|discord|telegram|whatsapp|facebookexternal", re.I)
+_PHONE = re.compile(r"iphone|ipod|android|mobile|windows phone", re.I)
+ARRIVAL_SKIP = ("mcp:", "tool:", "/client/")                 # the machines' own calls are not page requests
+UA_MAX = 80
+
+
+def clean_url(raw: Any, n: int = 200) -> str:
+    """A referer or a redirect target as it may be stored: scheme and host (no port, no user or password), the path with a token-looking segment replaced by `{token}`, and of the query only
+    `board` and `item` with a name-shaped value. The fragment and every other parameter go. "" for an empty value, a scheme that is not http(s), or text that does not parse."""
+    s = _CTRL.sub("", str(raw or ""))[:2000]
+    if not s:
+        return ""
+    try:
+        u = urlsplit(s)
+        host = u.hostname or ""
+    except ValueError:
+        return ""
+    if u.scheme and (u.scheme not in ("http", "https") or not host):
+        return ""
+    path = "/".join("{token}" if _OPAQUE.fullmatch(seg) else seg for seg in u.path.split("/"))
+    keep = [f"{k}={v}" for k, v in parse_qsl(u.query, keep_blank_values=False, max_num_fields=50) if k in _URL_QUERY_KEPT and _URL_VALUE.fullmatch(v)]
+    out = (f"{u.scheme}://{host}" if host else "") + path + ("?" + "&".join(keep) if keep else "")
+    return out[:n]
+
+
+def device(ua: str) -> str:
+    """`bot`, `phone` or `desktop` from a User-Agent text; no User-Agent is `bot` (a script)."""
+    if not ua or _BOT.search(ua):
+        return "bot"
+    return "phone" if _PHONE.search(ua) else "desktop"
+
+
+def _header(scope: Any, name: bytes) -> str:
+    for k, v in scope.get("headers") or ():
+        if k.lower() == name:
+            return v.decode("latin-1")
+    return ""
+
+
+def _member(scope: Any) -> str:
+    """The signed-in member's short name (the key the members file stores), "" when the request carries no valid sign-in. Only the name: never the cookie, the address or the account id."""
+    from starlette.requests import Request
+    from stackshot.core import members as _members
+    from stackshot.web.auth import signin as _signin
+    d = _signin._ui_session(Request(scope))
+    p = _members.person_of_email(d.get("email")) if d else None
+    return _label(p.name, 40) if p else ""
+
+
+def _client(scope: Any) -> str:
+    """The real client address: `scope["client"]`, which uvicorn has already set from X-Forwarded-For when (and only when) the connection comes from the loopback proxy in front of the server. A header is never read here."""
+    c = scope.get("client")
+    try:
+        return str(ipaddress.ip_address(str(c[0]))) if c and c[0] else ""
+    except ValueError:
+        return ""
+
+
+def arrival(scope: Any, route: str, status: int, location: str) -> dict[str, Any] | None:
+    """The arrival line of a page request (GET or HEAD, not a machine's own call), None for any other. Empty fields are left out. Raises nothing the caller does not catch."""
+    if scope.get("method") not in ("GET", "HEAD") or route.startswith(ARRIVAL_SKIP):
+        return None
+    ua = _CTRL.sub(" ", _header(scope, b"user-agent")).strip()
+    dev = device(ua)
+    rec: dict[str, Any] = {"method": scope.get("method"), "route": route, "status": status, "dev": dev, "ref": clean_url(_header(scope, b"referer")),
+                           "to": clean_url(location) if 300 <= status < 400 else "", "who": "", "ip": _client(scope)}
+    if dev == "bot" and ua:
+        rec["ua"] = ua[:UA_MAX]                                  # a bot's name says which tool opened the link (a preview of a link in chat or mail); a person's browser string is not kept
+    try:
+        rec["who"] = _member(scope)
+    except Exception:  # noqa: BLE001  — a line without a member is still a line
+        pass
+    return {k: v for k, v in rec.items() if v not in ("", None)}
+
+
 def _method(m: Any) -> str:
     """The request's method when it is one of METHODS, else "OTHER": a raw request line can carry any token, and a line must hold nothing a visitor chose."""
     return m if isinstance(m, str) and m in METHODS else "OTHER"
@@ -105,10 +201,11 @@ def _err(e: BaseException) -> str:
 class RequestLogMiddleware:
     """The pure ASGI wrapper. `app` is the whole HTTP application; the attributes the server reads off it (`state`, `router`, ...) come from it."""
 
-    def __init__(self, app: Any, requests: Any = None, clock: Any = time.perf_counter) -> None:
+    def __init__(self, app: Any, requests: Any = None, clock: Any = time.perf_counter, arrivals: Any = None) -> None:
         self.app = app
         self.requests = requests
         self.clock = clock
+        self.arrivals = arrivals            # a test's arrival log; with `requests` given and no `arrivals`, no arrival line is written
 
     def __getattr__(self, name: str) -> Any:      # only what the wrapper does not have itself: app.state.path and the like
         return getattr(self.__dict__["app"], name)
@@ -127,7 +224,7 @@ class RequestLogMiddleware:
         t0 = self.clock()
         holder: dict[str, Any] = {}
         scope[KEY] = holder
-        seen: dict[str, Any] = {"status": 0, "bytes": 0, "end": None, "length": None}
+        seen: dict[str, Any] = {"status": 0, "bytes": 0, "end": None, "length": None, "location": ""}
 
         async def send_logged(message: Any) -> None:
             t = message.get("type")
@@ -139,6 +236,8 @@ class RequestLogMiddleware:
                             seen["length"] = int(v)
                         except ValueError:
                             pass
+                    elif k.lower() == b"location":
+                        seen["location"] = v.decode("latin-1")
             elif t == "http.response.body":
                 seen["bytes"] += len(message.get("body") or b"")
                 if not message.get("more_body"):
@@ -172,6 +271,13 @@ class RequestLogMiddleware:
         if err:
             rec["err"] = err
         self._sink().write(rec)
+        try:                                                           # the arrival line is its own write: a failure here never touches the request line or the request
+            sink = self.arrivals if self.arrivals is not None else (arrivals() if self.requests is None else None)
+            a = arrival(scope, route, status, seen["location"]) if sink is not None else None
+            if a is not None:
+                sink.write(a)
+        except Exception:  # noqa: BLE001
+            pass
 
     async def _lifespan(self, scope: Any, receive: Any, send: Any) -> None:
         async def send_logged(message: Any) -> None:
