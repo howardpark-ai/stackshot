@@ -441,6 +441,7 @@
   "home.note_optional": "Note (optional)",
   "home.write_answer": "Write your answer",
   "home.pick_hint": "Pick an option or write a note",
+  "home.pick_hint_name": "Picking an answer",
   "home.recommended": "recommended",
   "home.options": "Options",
   "frame.title": "Answer",
