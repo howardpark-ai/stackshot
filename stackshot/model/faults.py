@@ -11,7 +11,7 @@ one). Nothing is refused or allowed that was not before: a call with one fault i
     faults.raise_now()                # at the point where the gates that read the call as it would be stored begin: raises when any fault was kept
 
 A gate that finds several faults of its own (a said list with two bad entries, two long lines of next) raises `refusals(parts)`: the collector keeps each part as a fault of its own.
-With two faults or more the refusal is `Refused: N problems in this call; …` with each fault numbered on its own line and, last, the checks that were not run (the ones that read the
+With two faults or more (or one fault and checks not made, `Refused: 1 problem in this call; …`) the refusal is `Refused: N problems in this call; …` with each fault numbered on its own line and, last, the checks that were not run (the ones that read the
 write as it would be stored run only once the faults above are fixed). Stdlib, fastmcp's ToolError and the call log (a refused write takes back the fixes its checks noted on the way)."""
 from __future__ import annotations
 
@@ -60,7 +60,8 @@ def combine(parts: list[str], skipped: list[str] | None = None) -> str:
     if len(parts) == 1 and not skipped:
         return parts[0]
     n = len(parts)
-    out = f"{_OWN}{n} {HEAD}; fix all of them and send the call once more.\n" + "\n".join(f"({i}) {_bare(p)}" for i, p in enumerate(parts, 1))
+    first = f"{n} {HEAD}; fix all of them and send the call once more." if n > 1 else f"1 {HEAD.replace('problems', 'problem')}; fix it and send the call once more."
+    out = f"{_OWN}{first}\n" +"\n".join(f"({i}) {_bare(p)}" for i, p in enumerate(parts, 1))
     if skipped:
         out += "\nNot checked yet (they read what the faults above leave out; they run on the next send, once these are fixed):\n" + "\n".join(f"- {s}" for s in skipped)
     return out

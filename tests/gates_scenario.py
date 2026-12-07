@@ -666,6 +666,11 @@ def part_form():
     res, made = upd(1, subject="[home] a prefixed subject", description=DESC, next=f"falcon-main: read [the page]({URL})\nfalcon-main: test it")
     check("1 …the same call with the three faults fixed goes through", not isinstance(res, ToolError), res)
 
+    from stackshot.model import faults as _faults
+    one = _faults.combine(["status must be open | completed"], ["the close"])
+    check("1 one fault with a check not made: the count line is singular and asks for the one fix", one.startswith("Refused: 1 problem in this call; fix it and send the call once more.\n(1) status must be") and "1 problems" not in one and "all of them" not in one, one)
+    check("1 …the call log still counts it under that fault", CL.kind_of(one) == CL.kind_of("Refused: status must be open | completed"), CL.kind_of(one))
+
     # ================================================================ 2. one fault: refused as it always was
     item(2)
     was = rd(2)

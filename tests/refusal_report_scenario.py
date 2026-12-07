@@ -184,7 +184,7 @@ def part_refusal_report():
         'Refused: 2 problems. (1) next uses "kill": Alex reads this, so say what happened in everyday words (stop), and write the line again. (2) this item waits on news the user relays but its input is missing: wait_event=<the event>.': "an alarming word in text the user reads",
         # a refusal that names several faults is counted under its first, as raised (line breaks) and as the log keeps it (folded to one line)
         "Refused: 2 problems in this call; fix all of them and send the call once more.\n(1) the reason is 130 characters and the limit is 120.\n(2) status must be open | completed": "a close reason over its limit",
-        "Refused: 2 problems in this call; fix all of them and send the call once more. (1) status must be open | completed Not checked yet, because they read what the faults above leave: the close": "a status that is not open or completed",
+        "Refused: 2 problems in this call; fix all of them and send the call once more. (1) status must be open | completed Not checked yet (they read what the faults above leave out; they run on the next send, once these are fixed): - the close": "a status that is not open or completed",
         " ".join(("Refused: 3 problems in this call; fix all of them and send the call once more.\n(1) wait_kind is one of time | anchor | item | relay | event (got 'soon')\n(2) the reason is 130 characters. " + "z " * 400).split())[:CL.WHY_MAX]: "a wait_kind that is none of the kinds",
     }
     for why, want in kinds.items():
