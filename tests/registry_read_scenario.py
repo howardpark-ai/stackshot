@@ -7,6 +7,7 @@ not loaded, or loaded over no member: the files answer; loaded and up: the datab
 `/healthz` says "database"; the database stopped after a load: the last-good copy of the database's content answers and `/healthz` is 200 "last-good, age Ns"; that copy too old or removed: the files;
 the database back: it answers again; an unreadable setup (no host, a password file that is missing, loose, or a wrong password, a port that is no number): the fallback answers, nothing crashes;
 a database that accepts the connection and then stalls (a lock held on `members`, or a statement the server never ends) is "down" within a bound, falls to the last-good copy, holds no lock of the reader's, and is asked again only after the 30 s failure window;
+the failure line names its cause once (no database driver for the python: how to run the tool; a password error: its message; any other error: its class);
 `read_strict` (the writers' reader) is the file's whatever the database holds; a read of the database is cached for `cache_seconds` and a dead one is asked once per window; no log line, answer or
 error text holds the password.
 
@@ -281,6 +282,36 @@ async def go(board):
             try: holder.execute("ROLLBACK")
             except Exception: pass      # noqa: BLE001
             holder.close()
+        rclock[0] += 100
+
+        # ------------------------------------------------ the log line names the cause: a python with no database driver, a password, any other error
+        real = rconn.connect
+        def failing_with(exc):
+            def boom(s): raise exc
+            return boom
+        def failure_lines(exc, reads=3):
+            """Read `reads` times, each past the failure window, with the connection raising `exc`; the not-readable lines it logged, and the states."""
+            rreader.reset(); switch(table(cache_seconds=0)); start_at = len(LOGS.lines); states = []
+            rconn.connect = failing_with(exc)
+            try:
+                for _ in range(reads):
+                    rclock[0] += 31; states.append(rreader.read().state)
+            finally:
+                rconn.connect = real
+            return [l for l in LOGS.lines[start_at:] if "registry database: not readable" in l], states
+        no_driver = "the database driver is not installed for this python"
+        lines, states = failure_lines(ModuleNotFoundError("No module named 'psycopg'", name="psycopg"))
+        check("no driver: the failure is logged once, in one line that says the driver is not installed", len(lines) == 1 and no_driver in lines[0], lines)
+        check("no driver: the line names the driver and the way to run the tool", len(lines) == 1 and "psycopg" in lines[0] and 'uv run --project <checkout> --extra server python <tool>' in lines[0], lines)
+        check("no driver: the line is no longer the bare class name", not any("(ModuleNotFoundError)" in l for l in lines), lines)
+        check("no driver: the fallback is as before, the read is down", states == ["down"] * 3, states)
+        lines, _ = failure_lines(ImportError("cannot import name 'x'"))
+        check("an ImportError with no module name is logged once, with the same words", len(lines) == 1 and no_driver in lines[0] and "(ImportError)" not in lines[0], lines)
+        lines, states = failure_lines(rconn.PasswordError("password file nope is missing"))
+        check("a password error is logged once, with its own message, as before", len(lines) == 1 and "not readable (password file nope is missing)" in lines[0] and no_driver not in lines[0] and states == ["down"] * 3, (lines, states))
+        lines, states = failure_lines(RuntimeError("secret host=db password=hunter2"))
+        check("any other error is logged once, as its class alone, as before", len(lines) == 1 and "not readable (RuntimeError)" in lines[0] and "hunter2" not in lines[0] and no_driver not in lines[0] and states == ["down"] * 3, (lines, states))
+        rreader.reset()
         rclock[0] += 100
 
         # ------------------------------------------------ an unreadable setup falls back, with no crash
