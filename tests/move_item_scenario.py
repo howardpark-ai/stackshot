@@ -146,9 +146,9 @@ check("stub: completed, outcome moved, the one line and the link", s["status"] =
 check("stub: the open step is closed, nothing is open or waiting", all(x["status"] != "open" for x in s["metadata"]["steps"]) and "next" not in s["metadata"] and "until" not in rd(A, 4)["metadata"], s["metadata"])
 check("stub: the old text stays", s["subject"] == "[home] item 2" and s["description"] == DESC)
 txt = _wt_get.stackshot_get("s2")
-check("get: the old number reads moved, with the link, first", txt.splitlines()[1].startswith("moved to beta#s41 ") and "/items/s41" in txt.splitlines()[1], txt[:400])
+check("get: the old number reads moved, with the link, first", txt.splitlines()[1].startswith("moved to beta#s41 ") and "/?item=beta/s41" in txt.splitlines()[1], txt[:400])
 page = _render.Board(str(A / "store")).item_html("s2")
-check("page: the old number's page shows the moved line and the link", "moved to beta#s41" in page and "/items/s41" in page, page[:300])
+check("page: the old number's page shows the moved line and the link", "moved to beta#s41" in page and "/?item=beta/s41" in page, page[:300])
 b_ = _render.Board(str(A / "store"))
 check("title: a mention of the old number reads as moved", b_.titled({"subject": "[home] item 2", "status": "completed", "metadata": s["metadata"], "id": "2", "gid": "s2"}).startswith("moved to beta#s41"), None)
 

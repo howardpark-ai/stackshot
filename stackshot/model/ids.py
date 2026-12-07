@@ -105,7 +105,7 @@ def _item_gid(raw: str) -> str:
 # id in backticks.
 _ID_FORM = r"(<B>#[a-z]?\d+|board-tmp-[a-z0-9-]+[#-]\d+|[a-z]\d+)"
 _ID_END = r"(?=$|[\s.,;:!?)\]}*…·—–]|['’]s(?!\w))"
-_ITEM_REF = _gh.NamedRx(r"(?<![^\s(\[{<*,;·—–])" + _ID_FORM + _ID_END + r"|/items/(board-tmp-[a-z0-9-]+-\d+|[a-z]?\d+)" + _ID_END, re.I | re.M)      # <B>: board or this board's own name (ghsync.id_word)
+_ITEM_REF = _gh.NamedRx(r"(?<![^\s(\[{<*,;·—–])" + _ID_FORM + _ID_END + r"|(?:/items/|[?&]item=(?:[a-z][a-z0-9-]{1,31}/)?)(board-tmp-[a-z0-9-]+-\d+|[a-z]?\d+)" + _ID_END, re.I | re.M)      # <B>: board or this board's own name (ghsync.id_word)
 _QUOTED = re.compile(r"\"[^\"\n]*\"|“[^”\n]*”|‘[^’\n]*’|(?<![\w'’])'(?=\S)(?:[^'\n]|'(?=\w))*?(?<=\S)'(?!\w)")
 
 
@@ -117,15 +117,21 @@ def _plain_text(text: str) -> str:
 
 
 def _link_starts(base: str) -> str:
-    """The regex for where a link to a board page may start: the board's address `base` ([instance] board_url, with the board's name in the path when it has one) or, then, the bare origin
-    too, which is where the board's links started before it had a name (a stored or pasted old-form link still reads)."""
+    """The regex for where a link to a board page may start: the board's address `base` ([instance] board_url, the site root, or the old form with the board's name in the path) or, then, the bare origin, with this board's
+    name after it when it has one (`https://host`, `https://host/<name>`), which is where the board's links started before and after it had a name (a stored or pasted old-form link still reads). Another board's name
+    is not read: its link is not this board's item."""
     origin = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://[^/]+", base)
-    forms = [base] + ([origin.group(0)] if origin and origin.group(0) != base else [])
-    return "(?:" + "|".join(re.escape(b) for b in forms) + ")"
+    name = _gh.board_name(base)
+    forms = [re.escape(base)] + ([re.escape(origin.group(0)) + (f"(?:/{re.escape(name)})?" if name else "")] if origin else [])
+    return "(?:" + "|".join(forms) + ")"
+
+
+def item_head(base: str) -> str:
+    """The regex for what stands before an item's id in a link to its page, either form: `<base>/items/` (the page, as every link was written) or `<base>/?item=[<this board's name>/]` (`ghsync.item_link`)."""
+    name = _gh.board_name(base)
+    return "(?:" + _link_starts(base) + r"(?:/items/|/\?item=" + (f"(?:{re.escape(name)}/)?" if name else "") + "))"
 
 
 def _item_url(gid: str) -> str:
-    """An item's page: <board_url>/items/<gid>, an issue-numbered one's at /items/<n>, a temporary id's at
-    /items/board-tmp-<machine>-<n> (ghsync.href_id)."""
-    base = _inst.BOARD_URL.rstrip("/")
-    return base + _gh.item_path(gid) if base else ""
+    """An item's address, the one ghsync.item_link writes: <site root>/?item=<board name>/<id>, the id an issue-numbered item's number, a temporary one's board-tmp-<machine>-<n> (ghsync.href_id)."""
+    return _gh.item_link(_inst.BOARD_URL, gid)

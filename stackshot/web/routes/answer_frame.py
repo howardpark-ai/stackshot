@@ -48,7 +48,8 @@ def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: 
     common = {"key": raw, "origins": origins, "lang": lang, "theme": theme, "drawn": time.time()}      # the time is taken before the store is read: an answer recorded after it is newer than this drawing
     with _i18n.use(lang):
         if not email:
-            href = under(_gh.item_page(raw))
+            from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in
+            href = _mb.item_at(raw) if _mb.enabled() else under(_gh.item_page(raw))
             return frame.page(frame.signed_out_body(href), state="signed_out", href=href, **common), 200
         gid = _item_gid(raw)
         board = render.Board(str(_store.STORE)) if gid else None

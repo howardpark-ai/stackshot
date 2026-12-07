@@ -194,6 +194,7 @@ for label, args in (("title", ["--title", "Fix the row (board#9044)"]),
     check(f"a board id in the {label} fails", rc == 1 and f"FAIL {label}" in out and "board item id" in out, (rc, out))
 check("the offending line is printed", "See board#9046 for why." in tool(["--body-file", os.path.join(tmp, "body-bad.md")])[1])
 for text, what in (("see board-tmp-boxa#2", "temporary id"), ("ht" + "tps://board.example.invalid" + "/it" + "ems/57", "items link"),
+                   ("ht" + "tps://board.example.invalid" + "/?it" + "em=main/57", "canonical item link (`/?item=<board>/N`)"),
                    ("BOARD#9", "upper case"), ("Board#9 again", "mixed case"),
                    ("see _board#5", "an underscore before board"), ("see xboard#5", "a letter before board"),
                    ("Anchor the dashboard#2 element", "a word ending in board (the price of no left boundary)"),
@@ -202,7 +203,7 @@ for text, what in (("see board-tmp-boxa#2", "temporary id"), ("ht" + "tps://boar
     rc, out = tool(["--title", text])
     check(f"generic: {what}", rc == 1, (rc, out))
 for text, what in (("Add a board column to the dashboard", "the word board"), ("Order #5 of the items list", "# and items without the id shape"),
-                    ("Raise the cap to 100 items/page", "items/ followed by a word"), ("Support board-style layout", "board- without digits"), ("branch board-7-ui", "board-N is no longer a pattern"), ("GET /items/5 returns the row", "a path without a host"), ("see /items/57", "a bare path"), ("API: GET https-less /items/5", "words around a path"), ("The board # 5 column", "a space after the board word")):
+                    ("Raise the cap to 100 items/page", "items/ followed by a word"), ("ht" + "tps://host.example.invalid/?it" + "em=main/", "an item query with no number"), ("Support board-style layout", "board- without digits"), ("branch board-7-ui", "board-N is no longer a pattern"), ("GET /items/5 returns the row", "a path without a host"), ("see /items/57", "a bare path"), ("API: GET https-less /items/5", "words around a path"), ("The board # 5 column", "a space after the board word")):
     rc, out = tool(["--title", text])
     check(f"generic does not misfire: {what}", rc == 0, (rc, out))
 

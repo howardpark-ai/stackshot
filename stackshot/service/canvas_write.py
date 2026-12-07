@@ -6,7 +6,7 @@
     history(n), listing() the versions of one canvas newest first, and the canvases
     read_page(n, version) the stored page of a canvas, or of one of its versions, as text, cut at READ_CAP bytes with a line that says how much was left out
 
-A page is saved only when it holds, in its first part, a link to an item (`href="<board>/items/N"`, canvas_page.item_link), is text (UTF-8, no NUL byte, not empty, at most MAX_BYTES). A decision page that
+A page is saved only when it holds, in its first part, a link to an item (`href="<site root>/?item=<board>/N"`, or the older `<board>/items/N`; canvas_page.item_link), is text (UTF-8, no NUL byte, not empty, at most MAX_BYTES). A decision page that
 is long or opens without a question and a recommendation is saved all the same, with a notice in the answer (canvas_page.notices), as is a page whose marked options differ from the options of an item it links (page_marks_note) and a page whose decision block (service/decision_block.py) does not fit its item. Writes are off until `[canvas] write` is true (they stay off until the
 import has moved the pages in, since two stores would give out the same numbers); the reads are never off. Each write is one stretch under the store's lock, the bytes written before the record that names
 them, as the import does. The same store, record and files as the import: a canvas written here and one moved in read alike.
@@ -43,7 +43,7 @@ def write_on() -> bool:
 
 
 def board() -> str:
-    return str(_cfg.get("instance", "board_url") or "").strip().rstrip("/")
+    return _gh.board_base(str(_cfg.get("instance", "board_url") or ""))
 
 
 def address(number: int) -> str:
@@ -92,7 +92,7 @@ def _checked(text: Any, title: Any) -> tuple[bytes, str, str]:
         raise _refuse("this board has no address ([instance] board_url), so a page has no item link to check")
     found = _page.item_link(text, base)
     if found is None:
-        raise _refuse(f'the page has no item link in its first part: open it with <a href="{base}{_gh.item_page("N")}"><board name>#N</a>, the link to the item it is for (the text <board name>#N alone is not a link)')
+        raise _refuse(f'the page has no item link in its first part: open it with <a href="{_gh.item_link(str(_cfg.get("instance", "board_url") or ""), "N")}"><board name>#N</a>, the link to the item it is for (the text <board name>#N alone is not a link)')
     return data, name, _norm_id(f"board#{found}")
 
 

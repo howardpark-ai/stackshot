@@ -230,7 +230,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
             f"- {_rmod.when_words(dt.datetime.fromtimestamp(float(a.get('ts') or 0), _wttext.ZONE))} {by(a)}{'comment' if a.get('kind') == 'comment' else step_note if a.get('kind') == 'step-reply' else 'answer'}: "
             + _answer_words(a, 1200) + (f" [chosen option: {a['choice']}: {a['choice_line']}]" if a.get("choice") and a.get("choice_line") else "") for a in ans[-3:]))
     if _memo.listing(item):                  # the files he sent with a note: where a machine fetches each (the client route, with its token)
-        base = _inst.BOARD_URL.rstrip("/")
+        base = _gh.board_base(_inst.BOARD_URL)
         out.append("files:\n" + "\n".join(f"- {f['name']} ({_memo.size_words(int(f.get('size') or 0))}) {base}/client/items/{_gh.href_id(str(item.get('gid') or item.get('id')))}/files/{f['id']}/{quote(str(f['name']), safe='')}" for f in _memo.listing(item)))
     idle = m.get("idle") if isinstance(m.get("idle"), dict) else {}
     if idle.get("poked"):                    # what the idle pass did; the audit skips an item it poked after its last confirm. The idle pass only ever asked the fleet's builder (no code writes `recovery` now; the line reads the record it left), so this line keeps that wording: the hand-off and stall ladders, which can ask a front-only project's front agent, write their own lines ("handoff:", "stall:")

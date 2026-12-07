@@ -180,9 +180,10 @@ class PanelMixin:
             return (f'<div class="agw"><details class="audg"><summary><span class="agn"><b>{e(name)}</b></span><span class="anum">{_t("audit.n_audits", n=len(g["audits"]))}</span>{num}</summary>'
                     f'<ul class="aaud">{items}</ul></details>{about}</div>')
         groups_html = "".join(group(g) for g in ov["groups"])
+        from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
         def finding(r):
             n = _ov.item_path(r["id"])
-            ref = f'<a href="{under(_gh.item_page(n))}">{e(r["id"])}</a>' if n else e(r["id"])
+            ref = f'<a href="{e(_mb.item_at(n) if _mb.enabled() else under(_gh.item_page(n)))}">{e(r["id"])}</a>' if n else e(r["id"])
             return (f'<div class="af">{ref} {e(r["detail"])}<div class="am">{e(stamp(r["at"]))} · {e(_t("audit.source." + r["source"]) if r["source"] in _ov.SOURCES else (r["source"] or _t("audit.source_default")))} · {e(r["agent"])}</div></div>')
         if not ov["log"]:
             feed, fsub = f'<p class="aempty">{_t("audit.feed_off")}</p>', _t("audit.log_off")

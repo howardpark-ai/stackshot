@@ -17,8 +17,9 @@ Covers:
   * a project's page is `/projects/<p>?board=<board>` (a project by key, `/<page key>?board=<board>`, the same): a 200 page of the shell with no redirect, a board that is not this one's the one 404, a
     person not on the board the one 404 `/<board>/projects/<p>` gives; every link to it on the shell's pages is that address, and the old `/<board>/projects/<p>` (and `/<board>/<page key>`, its `.html` and
     trailing-slash forms, `/<board>/routing/<key>.html`) is one hop to it, which opens the same page and moves no further; a POST is not moved;
-  * an item's page is `/?board=<board>&item=<key>`: `/<board>/items/<key>` is one 302 to it (`?sent=` kept as `/?sent=..&item=..&scope=<board>`), which answers 200 and moves no further; the brief, the answer
-    frame and the watch address are not redirected, a POST at the old address is not, and every link to an item the pages of the shell draw is the shell's address;
+  * an item's address is `/?item=<board>/<key>` (no `board=`, so opening it leaves the board chip as it was): `/<board>/items/<key>` and the root's `/items/<key>` are one 302 to it (`?sent=` kept as
+    `/?sent=..&item=<board>/<key>`), which answers 200 and moves no further and draws the same chips as `/`; an explicit `?board=` still sets the chip; the brief, the answer frame and the watch address are
+    not redirected, a POST at the old address is not, and every link to an item the pages of the shell draw is the shell's address;
   * the Runners and Audits pages are drawn in the shell with no board chips (they are account pages, nothing to pick; no ▾ menu), the Disable/Enable form, the runners JSON and the audit buttons at root addresses
     (the POSTs and JSON answer there, not moved), and a server with no shell draws them with the board's own header and `/<board>/...` addresses;
   * a server that offers no shell (no members file) keeps its own addresses, `/<board>/audits` and so on;
@@ -312,7 +313,7 @@ try:
         r = c.post("/main/projects/alpha", follow_redirects=False)
         check("a POST at the old project address is not moved", r.status_code != 302 and "location" not in r.headers, (r.status_code, r.headers.get("location")))
         # an item's page: the shell's address, one hop in, never a second
-        IT = "/?board=main&item=a1"
+        IT = "/?item=main/a1"
         check("the checker flags an item's page link on a page of the shell", strays('<a href="/main/items/a1">x</a><a href="/main/items/a1?sent=sent">y</a>')[0] == ["/main/items/a1", "/main/items/a1?sent=sent"], strays('<a href="/main/items/a1">x</a>'))
         r = req("/main/items/a1")
         check(f"/main/items/a1 is one 302 to {IT}", r.status_code == 302 and r.headers.get("location") == IT, (r.status_code, r.headers.get("location")))
@@ -322,8 +323,28 @@ try:
             r = req(old)
             check(f"{old} is the same one hop", r.status_code == 302 and r.headers.get("location") == IT, (r.status_code, r.headers.get("location")))
         r = req("/main/items/a1?sent=sent")
-        check("an answer notice's address (?sent=) is kept in the one hop: the item, the code and the board as the chip", r.status_code == 302 and r.headers.get("location") == "/?sent=sent&item=a1&scope=main", (r.status_code, r.headers.get("location")))
+        check("an answer notice's address (?sent=) is kept in the one hop: the item and the code, no board as the chip", r.status_code == 302 and r.headers.get("location") == "/?sent=sent&item=main/a1", (r.status_code, r.headers.get("location")))
         check("... and that address answers 200 with no further hop", (lambda h: h.status_code == 200 and "location" not in h.headers)(req(r.headers.get("location", ""))))
+        # the chip: an item's address (the canonical one and both old forms) draws the chip row of `/`; only a `?board=` the person writes changes it
+        def chips_of(path):
+            m = re.search(r'<nav class="bchips".*?</nav>', req(path).text, re.S)
+            return m.group(0) if m else None
+        plain = chips_of("/")
+        check("the chip row of `/` is there to compare (the check below is not vacuous)", bool(plain) and plain != chips_of("/?board=main"), (plain, chips_of("/?board=main")))
+        r = req("/items/a1")
+        trail = [r.headers.get("location")]
+        while r.status_code in (301, 302) and len(trail) < 4:
+            r = req(trail[-1]); trail.append(r.headers.get("location"))
+        check("the root's /items/a1 opens the item (it was a drop to `/`): it ends at the canonical address in at most the legacy hop and one more", trail[-2] == IT and trail[-1] is None and len(trail) <= 3, trail)
+        check("no hop of any old item address carries a `board=`", not any("board=" in str(h) for h in trail) and "board=" not in str(req("/main/items/a1").headers.get("location")), trail)
+        for label, path in (("canonical", IT), ("/main/items/a1", "/main/items/a1"), ("the root's /items/a1", "/items/a1")):
+            end = path
+            for _ in range(3):
+                got = req(end)
+                if got.status_code not in (301, 302): break
+                end = got.headers["location"]
+            check(f"{label}: chips after opening the item are the chips before (all boards, none picked)", got.status_code == 200 and chips_of(end) == plain, (end, got.status_code))
+        check("an explicit ?board=main in the address still sets the chip", chips_of("/?board=main&item=a1") != plain and chips_of("/?board=main&item=a1") == chips_of("/?board=main"), chips_of("/?board=main&item=a1"))
         for tail in ("/brief", "/answer-frame", "/watch"):
             r = req("/main/items/a1" + tail)
             check(f"/main/items/a1{tail} is never redirected", "location" not in r.headers and r.status_code != 302, (r.status_code, r.headers.get("location")))
@@ -350,6 +371,11 @@ try:
         item_links = {a.replace("&amp;", "&") for page in seen.values() for a in addresses(page) if re.search(r"items/a?\d+(?:[?#]|$)|[?&;]item=", a)}
         check("every link to an item a page of the shell draws is `/?board=main&item=<key>`, never /main/items/<key>", all(a.startswith("/?board=main&item=") for a in item_links), sorted(item_links)[:8])
         check("... and the pages do draw some (a link rewritten to nothing would pass the check above)", len(item_links) >= 1, sorted({a for page in seen.values() for a in addresses(page) if "item" in a})[:12])
+        # the links a page writes to an item are the canonical address (`/?item=<board>/<key>`) where the shell is offered: the audits page's findings, and the answer frame's link to the board
+        (T / "state/audit").mkdir(parents=True, exist_ok=True)
+        (T / "state/audit/findings-log.jsonl").write_text(json.dumps({"at": time.time() - 60, "source": "run", "id": "board" + "#" + "1", "kind": "stale", "agent": "x", "project": "projects/alpha", "detail": "a finding"}) + "\n", encoding="utf-8")
+        found = re.findall(r'<div class="af"><a href="([^"]*)"', req("/audits").text)
+        check("the audits page links a finding's item at `/?item=main/<n>`, not at /items/<n>", found == ["/?item=main/1"], found)
         r = req("/main/projects")
         check("/main/projects is still the one hop to /projects?board=main", r.status_code == 302 and r.headers.get("location") == "/projects?board=main", (r.status_code, r.headers.get("location")))
         kinds = set()
@@ -406,8 +432,17 @@ try:
         with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c3:
             c3.cookies.set(_signin._UI_COOKIE, COOKIE)
             pg = c3.get("/items/a1", follow_redirects=False)
-            check("an item's page at the root (a board with no path prefix) names no board: a 302 to / (every board), never to the board's own page",
-                  pg.status_code == 302 and pg.headers.get("location") == "/", (pg.status_code, pg.headers.get("location")))
+            check("an item's page at the root (a board with no path prefix) opens the item at the canonical address (no `board=`, so no chip): a 302 to /?item=main/a1, never to the board's own page and never dropping the item",
+                  pg.status_code == 302 and pg.headers.get("location") == "/?item=main/a1", (pg.status_code, pg.headers.get("location")))
+        from stackshot.core import config as _config
+        _real_origins = _config.answer_frame_origins
+        _config.answer_frame_origins = lambda cfg=None: ["https://frame.example.invalid"]
+        try:
+            with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c4:      # no cookie: a caller with no board session, in a frame (as a browser loads it)
+                fr = c4.get("/items/a1/answer-frame", headers={"Sec-Fetch-Dest": "iframe"}, follow_redirects=False)
+        finally:
+            _config.answer_frame_origins = _real_origins
+        check("a signed-out answer frame links the board's item at `/?item=main/<key>`, not at /items/<key>", fr.status_code == 200 and 'href="/?item=main/a1"' in fr.text and 'href="/items/a1"' not in fr.text, (fr.status_code, fr.headers.get("location"), re.findall(r'href="[^"]*"', fr.text)[:6]))
     finally:
         _ui.PREFIX = "/main"
 

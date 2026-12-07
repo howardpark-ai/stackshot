@@ -1,7 +1,7 @@
 """canvas_page.py: what a canvas page is checked for when it is saved, and what it is given when it is served (docs/canvas.md). Pure functions over the page's text: no store, no config, no network.
 
 Saved (service/canvas_write.py calls these):
-    item_link(page, board)        the number N of the first clickable `<a href="<board>/items/N">` in the page's first part, None when there is none. The bare text `board#N` is no link, nor is a
+    item_link(page, board)        the number N of the first clickable `<a href="<site root>/?item=<board>/N">` (or the older `<board>/items/N`) in the page's first part, None when there is none. The bare text `board#N` is no link, nor is a
                                   `data-href`, a `<link>`, or an anchor in the head, a title, a textarea, a noscript or a template, or one that is hidden. The first part is the first FIRST_PART
                                   characters once the head, comments, styles and scripts are taken out, so a link written into a script or a comment does not stand for one a reader can click.
     notices(page, board, decision)  what to tell the writer about a decision page (never a refusal): its visible text is longer than one screen, or its first line carries no question or no recommendation.
@@ -19,8 +19,7 @@ import json
 import re
 from html.parser import HTMLParser
 
-from stackshot.github import ghsync as _gh
-from stackshot.model.ids import _link_starts
+from stackshot.model.ids import item_head
 from stackshot.service import decision_block as _decision
 from stackshot.core import theme as _theme   # the page colors, read from core/theme.css
 
@@ -36,8 +35,8 @@ _SKIP = frozenset(("head", "script", "style", "title", "noscript", "template"))
 
 
 def _item_of(href: str, board: str) -> int | None:
-    """The item number when `href` is a link to an item of `board` (the board's address, /items/N, a trailing slash, query or fragment allowed), else None."""
-    m = re.fullmatch(_link_starts(board.rstrip("/")) + _gh.item_page(r"(\d+)") + r"/?(?:[?#].*)?", href.strip(), re.I | re.S)
+    """The item number when `href` is a link to an item of `board` (the board's address, /items/N or the shell's /?item=<board name>/N, a trailing slash, query or fragment allowed), else None."""
+    m = re.fullmatch(item_head(board.rstrip("/")) + r"(\d+)/?(?:[?#].*)?", href.strip(), re.I | re.S)
     return int(m.group(1)) if m else None
 
 

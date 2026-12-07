@@ -273,7 +273,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the old root address of the same board redirects a member to the page under the prefix (302, the page is there)", (lambda r: r.status_code == 302 and r.headers["location"] == "/bd/items/a1" and req("GET", "/bd/items/a1", ADA).status_code == 200)(req("GET", "/items/a1", ADA)))
     check("the old root address sends a signed-out browser to the sign-in with the new address as the way back", (lambda r: r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Fbd%2Fitems%2Fa1")(req("GET", "/items/a1")))
     from stackshot.model.ids import _item_url
-    check("instance.board_url with the prefix gives the item addresses of the tool texts, mail and GitHub sync", _item_url("a1") == f"{BOARD}/bd/items/a1", _item_url("a1"))
+    check("instance.board_url with the prefix gives the item addresses of the tool texts, mail and GitHub sync", _item_url("a1") == f"{BOARD}/?item=bd/a1", _item_url("a1"))
     from stackshot.web.ui import canvas as _ui_canvas
     rec = {"number": 7, "title": "T", "item": "a1", "versions": [{"id": "20260101T000000.000000Z", "sha256": "0" * 64, "modified": 1.0}], "current": None}
     shell = _ui_canvas.shell(rec, None)
@@ -591,6 +591,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         ("routes/answers.py", "item_answer"): "a route table", ("routes/answers.py", "register"): "the route table, which the prefix is taken off of",
         ("routes/memo_files.py", "register"): "the route table", ("routes/answer_frame.py", "register"): "the route table",
         ("app.py", ""): "_UI_WRITES: the path as the routes see it (the prefix is off)",
+        ("legacy_redirect.py", "bare_home"): "reads the old root item address, to open that item at its address in the shell",
         ("auth/render_cookie.py", ""): "PAGE_VIEWS: matched against the path with the board's prefix taken off first (is_page_view)",
     }
     BARE = re.compile(r"(?<![A-Za-z0-9_.@}\]-])/items/")

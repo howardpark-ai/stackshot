@@ -52,8 +52,8 @@ def _updated(item: dict[str, Any], gid: str) -> float:
 
 
 def _canvases(gid: str) -> list[dict[str, Any]]:
-    # BOARD_URL already ends in the board's name, so the path joins it bare: ui.under() would add the name a second time.
-    base = _inst.BOARD_URL.rstrip("/")
+    # the board's address with its name, so the path joins it bare: ui.under() would add the name a second time.
+    base = _gh.board_base(_inst.BOARD_URL)
     return [{"number": r["number"], "title": r["title"], "url": f"{base}{_canvas.PATH}/{r['number']}"} for r in _canvas.all_for_item(gid)]
 
 

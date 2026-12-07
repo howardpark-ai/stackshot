@@ -1560,7 +1560,7 @@ class Board:
         for r, _m in self.home_pairs()[_home.YOUR_MOVE]:
             try: upd = float(r.get("updated") or 0) or r["_updated"].timestamp()
             except (TypeError, ValueError): upd = r["_updated"].timestamp()
-            out.append({"shown": rid_full(r), "subject": _tl.bare(r.get("subject")), "url": base + id_href(r["gid"]), "ask": open_ask(r), "updated": upd, "scope": self.item_scope(r)})
+            out.append({"shown": rid_full(r), "subject": _tl.bare(r.get("subject")), "url": _gh.item_link(base, r["gid"]) or id_href(r["gid"]), "ask": open_ask(r), "updated": upd, "scope": self.item_scope(r)})
         return out
 
     def brief(self) -> str:
