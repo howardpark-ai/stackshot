@@ -44,7 +44,7 @@ A second, shorter record answers one question: how did a person land on this pag
 - `who` is the signed-in member's short name (the name the members file stores), never the cookie, the address or an account id. A request with no valid sign-in has none.
 - `ip` is the client address as the server reads it: when the connection comes from the loopback proxy in front of it (the splitter's Caddy, which keeps a tunnel's `X-Forwarded-For` from a trusted loopback peer), uvicorn takes the client from `X-Forwarded-For`, and that is the address kept; from any other peer the address is the peer's. No header is read by this record itself, so a caller cannot choose the address by sending one.
 - Never written: the cookie, any token, an Authorization value, a request body, a query value of any other name. Nothing reads the folder through a web route or a tool.
-- A line that cannot be formed or written is dropped: the page and the request log's own line are not touched. A read-only standby copy writes none.
+- A line that cannot be formed or written is dropped: the page and the request log's own line are not touched. A read-only standby copy writes none (the switch is read at each write, so no line is made even if it changes after the server is built); the arrivals folder is a record of requests, not the board's state, so the tests that check a GET changes no state leave it out, as they leave out the request log.
 
 ## The summary
 

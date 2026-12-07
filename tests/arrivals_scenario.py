@@ -31,6 +31,7 @@ from starlette.responses import PlainTextResponse, RedirectResponse
 from starlette.routing import Route
 from stackshot.core import requestlog as RL
 from stackshot.web import requestlog as WR
+from stackshot.core import readonly as RO
 
 def epoch(s): return dt.datetime.fromisoformat(s).replace(tzinfo=dt.timezone.utc).timestamp()
 class Clock:
@@ -140,6 +141,20 @@ a4 = RL.RequestLog(T / "arr4", clock=ck2, threaded=False)
 r = run(one(build(RL.RequestLog(T / "req4", clock=ck2, threaded=False), a4))); a4.close(); WR._member = orig_member
 l4 = lines(T / "arr4" / "requests-2026-11-22.jsonl")
 check("a member that cannot be read leaves a line without one", r.status_code == 200 and len(l4) == 1 and "who" not in l4[0], l4)
+
+r = run(one(build(Boom(), RL.RequestLog(T / "arr6", clock=ck2, threaded=False))))
+check("the request-line sink cannot write: the page answers 200 and no exception escapes", r.status_code == 200 and r.text == "a page", r.status_code)
+
+# ------------------------------------------------------------------ a standby copy writes nothing
+sb = T / "arr7"; sb_req = T / "req7"
+RO._reload_for_test(True)
+try:
+    r = run(one(build(RL.RequestLog(sb_req, clock=ck2, threaded=False), RL.RequestLog(sb, clock=ck2, threaded=False))))
+    r2 = run(one(WR.RequestLogMiddleware(Starlette(routes=routes))))        # the process's own arrival log, as the server builds it
+finally:
+    RO._reload_for_test(False)
+left = [str(x) for x in (sb, pathlib.Path(tmp) / "state" / "arrivals") if x.exists() and any(x.rglob("*"))]
+check("standby: the page is served and no arrival file is written, neither in a given folder nor in the process's own", r.status_code == 200 and r2.status_code == 200 and not left, left)
 
 # ------------------------------------------------------------------ retention
 check("the arrival log keeps 14 days, the request log 90", WR.ARRIVAL_KEEP_DAYS == 14 and RL.KEEP_DAYS == 90)

@@ -289,7 +289,7 @@ class RequestLogMiddleware:
             rec["err"] = err
         self._sink().write(rec)
         try:                                                           # the arrival line is its own write: a failure here never touches the request line or the request
-            sink = self.arrivals if self.arrivals is not None else (arrivals() if self.requests is None else None)
+            sink = None if _ro.is_read_only() else (self.arrivals if self.arrivals is not None else (arrivals() if self.requests is None else None))      # a standby copy writes nothing, checked at each write (the switch can change after the wrapper is built)
             a = arrival(scope, route, status, seen["location"]) if sink is not None else None
             if a is not None:
                 sink.write(a)
