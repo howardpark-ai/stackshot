@@ -671,13 +671,15 @@ ix(212, "Item wait, no ids", wait_kind="item", after=[], mover="alpha-helper", n
 ix(262, "Item wait, end by the server", wait_kind="item", after=["a201", "a210"], mover="alpha-helper", until="2099-03-01", until_server="2099-03-01", next="alpha-helper: go on")      # the end day the server stored when the call gave none
 ix(213, "Anchor wait", wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/9", wait_event="the review lands", mover="alpha-helper", wake="2099-02-01",
    chases=[{"at": now0 - 2 * HR, "by": "alpha-main", "note": "asked in the thread"}, {"at": now0 - HR, "by": "alpha-main", "note": "pinged the reviewer"}], next="alpha-main: wait for it")
+from stackshot.router import routing as _routing
+_routing.record("projects/alpha", kind="anchor", to=A, label="github anchor", who="someone", text="a review comment", anchor="github:o/r#9", pilot=True, ts=now0 - HR // 2)      # a notice for item 213's anchor since its stamp: its page says "1 since …, last …"
 ix(214, "Anchor wait, no event", wait_kind="anchor", wait_anchor="", mover="alpha-helper", next="alpha-main: wait for it")
 ix(215, "Relay wait", wait_kind="relay", wait_event="the contract", party="Acme", ask_by="2099-03-01", mover="alpha-helper", next="alpha-helper: read it")
 ix(216, "Relay wait, no event", wait_kind="relay", party="Acme", ask_by="2099-03-01", mover="alpha-helper", next="alpha-helper: read it")
 ix(217, "Relay wait, nobody", wait_kind="relay", ask_by="2099-03-01", mover="alpha-helper", next="alpha-helper: read it")
 ix(218, "Event wait", wait_kind="event", wait_event="a box comes up", mover="alpha-helper", wake="2099-02-01", next="alpha-helper: use it")
 ix(219, "Event wait, plain", wait_kind="event", mover="alpha-helper", wake="2099-02-01", next="alpha-helper: use it")
-ix(220, "Anchor wait, plain", wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/9", mover="alpha-helper", wake="2099-02-01", next="alpha-helper: use it")
+ix(220, "Anchor wait, plain", wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/9", mover="alpha-helper", wake="2099-02-01", next="alpha-helper: use it", watch={"set_at": now0 - HR // 4})      # stamped after that notice: its page says "none since …"
 ix(221, "Time wait, no words", wait_kind="time", wake="2099-01-01", mover="alpha-helper", next="alpha-helper: check the date")
 # links, a closed one, a reminder, a long checklist with decided rows
 # a coding-session link, put together from parts so that no literal of this file has the shape of one

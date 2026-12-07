@@ -274,6 +274,35 @@ for i in (29, 30):
 pg31 = page(31); b31 = block(pg31)
 check("8 page a31: one line still open behind the marker: today's drawing, the open line alone and no settled text", lis(b31) == [SPL[2]] and SPL[0] not in b31, b31)
 
+# 9: a value he pastes is a copy box (the line says "the value below"); a name he clicks stays inline code, never a box
+URL9 = "https://stackshot.example.org/auth/callback"
+L795 = f"under Authorized redirect URIs click Add URI, paste `{URL9}`, click Save"
+LSG = "open the client named `sala gate` in the list and check its ID starts with `3dqp`"
+item(40, step="Add the redirect URI", next=f"Oliver: {L795}\nhome-agent: check it")
+item(41, step="Check the client", next=f"Oliver: {LSG}\nhome-agent: check it")
+item(42, step="Open the callback", next=f"Oliver: `{URL9}`\nhome-agent: check it")
+item(43, step="Paste the callback", next=f"Oliver: open the console and paste `{URL9}`\nhome-agent: check it")
+item(44, step="Look at the disk", next="Oliver: in the shell run `ls -la /tmp`, then run `ssh box-a uptime`\nhome-agent: check it")
+item(45, step=f"Paste `{URL9}` into the console", next="home-agent: check it")
+bd = ui_render.Board(str(T / "store"))      # a fresh reading of the store: the items above were stored after the first board read it
+BOX9 = lambda v: f'<div class="cmd"><pre><code>{ec(v)}</code></pre><button type="button" class="b copy"'
+p40, b40, n40 = page(40), block(page(40)), nextlist(page(40))
+check("9 page: the 795 line draws its URL in a copy box and says 'the value below' (Your step block and Next list)",
+      BOX9(URL9) in b40 and "paste the value below, click Save" in b40 and BOX9(URL9) in n40 and "paste the value below, click Save" in n40 and "paste <code>https:" not in b40 + n40 and "command below" not in b40 + n40, (b40, n40))
+b41, n41 = block(page(41)), nextlist(page(41))
+check("9 page: the sala-gate line keeps the client name inline, no box, the sentence untouched, and `3dqp` inline too",
+      "named <code>sala gate</code> in the list" in b41 and "named <code>sala gate</code> in the list" in n41 and 'class="cmd"' not in b41 + n41 and "command below" not in b41 + n41 and "<code>3dqp</code>" in b41, (b41, n41))
+b42, n42 = block(page(42)), nextlist(page(42))
+check("9 page: a whole step that is one URL is a box with no sentence round it", BOX9(URL9) in b42 and BOX9(URL9) in n42 and b42.count('class="cmd"') == 1, b42)
+check("9 page: a URL at the end of the line is a box and the line ends 'paste the value below'", BOX9(URL9) in block(page(43)) and "paste the value below" in block(page(43)), block(page(43)))
+b44 = block(page(44))
+check("9 page: commands after a run cue are still boxes, numbered", BOX9("ls -la /tmp") in b44 and BOX9("ssh box-a uptime") in b44 and "command 1 below" in b44 and "command 2 below" in b44, b44)
+b45 = block(page(45))
+check("9 page: a step field with a URL in backticks is a box too, 'the value below'", BOX9(URL9) in b45 and "Paste the value below into the console" in b45, b45)
+page_home = bd.html()      # drawn again: the items above were stored after the first drawing
+h40 = row(40)
+check("9 home: the row draws the same box and words", BOX9(URL9) in h40 and "paste the value below, click Save" in h40, h40[:1200])
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()
 os._exit(1 if fails else 0)

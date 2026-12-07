@@ -14,6 +14,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     recipient in one pass are one message too.
   * the gate: the wake pass and the `after` release skip an item with a stored wait_kind and still run for the others.
   * get shows `chases: n` and `woke: <what> → <mover>` (until a session writes), the brief lists the relay waits as "waiting on the world".
+  * matches: an open anchor wait's count of the notices logged for its anchor since its stamp (none, some, another anchor, an older line, a log-only line, the fleet's routine line, a holder's page) and get's `matches:` line; none for a time wait, an item wait or a closed item.
 
     tests/run-suite watchers        → exit 0 / 1"""
 import contextlib, datetime, html, importlib.util, io, json, os, re, sys, pathlib, tempfile, time, logging
@@ -900,6 +901,37 @@ check("three choices: drop, on each of the three, closes the item as dropped", a
 three_kinds(365)
 for i_ in (365, 366, 367): answer_svc._answer(f"a{i_}", "", "wait until the lab reopens in March", "answer")
 check("three choices: a free-text note, on each of the three, still goes to the mover with his words, reads no date and sets none", all(mt(i).get("mover") == BACK and "ask_by" not in mt(i) and "wait_kind" not in mt(i) and "wait until the lab reopens in March" in mt(i)["woke"]["what"] for i in (365, 366, 367)), [mt(i) for i in (365, 366, 367)])
+
+# ================================================================ the match count of an anchor wait (anchor_matches, get's `matches:` line)
+MURL = "https://github.com/o/r/pull/88"; MKEY = "github:o/r#88"
+FL = now0 - 2 * DAY
+def mline(g): return next((l for l in _wt_get.stackshot_get(g).splitlines() if l.startswith("matches:")), "")
+def mrec(text, ts, anchor=MKEY, to=None, **kw):
+    return _routing.record("projects/alpha", kind="anchor", to=U["home-stew"] if to is None else to, label="github anchor", who="someone", text=text, anchor=anchor, pilot=True, ts=ts, **kw)
+item(880, wait_kind="anchor", wait_anchor=MURL, wait_event="PR merged", ask_by=day(5), mover=BACK, needs=[], su=now0 - 3 * DAY, watch={"set_at": FL}, subject="[home] counted anchor wait")
+got = watching_svc.anchor_matches({**rd(880), "gid": "a880"})
+check("matches: none logged yet is 0, no last time, the wait's own stamp as floor", got is not None and got[0] == 0 and got[1] == 0.0 and abs(got[2] - FL) < 1, got)
+check("matches: get says watcher alive, nothing seen, since the floor", mline("a880").startswith("matches: 0 since ") and "(watcher alive, nothing seen)" in mline("a880"), mline("a880"))
+mrec("an event on another PR", now0 - 3600, anchor="github:o/r#89")
+mrec("older than the wait's stamp", FL - 3600)
+mrec("only logged, nobody told", now0 - 3000, to="", reason="logged only", log_only=True)
+got = watching_svc.anchor_matches({**rd(880), "gid": "a880"})
+check("matches: another anchor's line, a line older than the floor and a log-only line are not counted", got[0] == 0, got)
+mrec("a review comment", now0 - 7200); mrec("PR merged", now0 - 1800)
+got = watching_svc.anchor_matches({**rd(880), "gid": "a880"})
+check("matches: two notices for the anchor since the floor are two, the last one's time is the newest", got[0] == 2 and abs(got[1] - (now0 - 1800)) < 1, got)
+check("matches: get says the count, the floor and the last time", mline("a880").startswith("matches: 2 since ") and ", last " in mline("a880") and "nothing seen" not in mline("a880"), mline("a880"))
+_routing.record_auto("projects/alpha", "passed", "the fleet's own routine line", kind="anchor", label="github anchor", who="bot", text="CI passed", anchor=MKEY, pilot=True, ts=now0 - 900)
+got = watching_svc.anchor_matches({**rd(880), "gid": "a880"})
+check("matches: the fleet's own routine line (no recipient, ruled passed by the auto ruler) counts", got[0] == 3, got)
+item(881, wait_kind="anchor", wait_anchor=MURL, wait_event="PR merged", ask_by=day(5), mover=BACK, needs=[], project="projects/beta", su=now0 - 3 * DAY, watch={"set_at": FL}, subject="[home] holder's log")
+_anc.save({**_anc.load(), "projects/alpha": [*_anc.load().get("projects/alpha", []), {"url": MURL, "items": None, "added": now0, "by": "x"}]})
+got = watching_svc.anchor_matches({**rd(881), "gid": "a881"})
+check("matches: an item of another project counts the lines of the page that holds the anchor", got is not None and got[0] == 3, got)
+item(882, wait_kind="time", wake=day(3), needs=[BACK], su=now0 - 3 * DAY, subject="[home] a time wait")
+item(883, wait_kind="item", after=["a880"], needs=[BACK], su=now0 - 3 * DAY, subject="[home] an item wait")
+item(884, wait_kind="anchor", wait_anchor=MURL, wait_event="PR merged", ask_by=day(5), status="completed", su=now0 - 3 * DAY, subject="[home] closed")
+check("matches: a time wait, an item wait and a closed item have no count and no line", all(watching_svc.anchor_matches({**rd(i), "gid": f"a{i}"}) is None for i in (882, 883, 884)) and not mline("a882") and not mline("a883") and not mline("a884"), None)
 
 # ================================================================ the example config documents the switches
 ex = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")

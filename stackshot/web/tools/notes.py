@@ -32,6 +32,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
 from stackshot.service import foryou_events as _fyev
 from stackshot.service import telling as _telling
+from stackshot.service import watching as _watching
 from stackshot.service import wait_fixes as _wait_fixes
 from stackshot.service.store import _legacy_hold, _legacy_needs, _load
 from stackshot.waits import server_fixes as _sf
@@ -392,7 +393,9 @@ def _model_lines(item: dict[str, Any], short: bool = False) -> list[str]:
             shown_as += f" (end date {_model.server_end(item.get('metadata') or {})} set by the server; its mover replaces it with the real day)"
         if short:
             return [_model.words(mod, _sr._session_label, _gh.shown, derived=False, when=_arrival_when) + shown_as] if mod.state != _model.DEAD else []
-        extra = [x for x in (_watch.chases_line(item.get("metadata") or {}, _sr._session_label), _watch.woke_line(item.get("metadata") or {}, _sr._session_label)) if x and item.get("status") == "open"]
+        got = _watching.anchor_matches(item) if mod.wait and mod.wait.kind == "anchor" else None      # an open anchor wait: how many notices came since its stamp (read from the routing log, nothing stored)
+        mline = _watch.matches_line(*got, when=_arrival_when) if got else ""
+        extra = [x for x in (_watch.chases_line(item.get("metadata") or {}, _sr._session_label), _watch.woke_line(item.get("metadata") or {}, _sr._session_label), mline) if x and item.get("status") == "open"]
         return [_model.words(mod, _sr._session_label, _gh.shown, when=_arrival_when) + shown_as] + extra + [f"model conflict: {c}" for c in mod.conflicts]
     except Exception as e:  # noqa: BLE001
         print(f"model: {item.get('gid') or item.get('id')} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)

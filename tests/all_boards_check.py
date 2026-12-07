@@ -17,6 +17,7 @@ and the answer's post, from a loopback server of its own, which records every ad
     on EACH chip (the all chip and every board's) stays on that view's path and changes only the selection (all: no query; a board: `?board=<name>`), with that chip marked;
   - the Closed review (`/closed`, all boards, a subset, one board): a title of a New or a Last 14 days row, this board's and another's, opens the side panel on that page (the path stays `/closed`, the selection in the query stays, the chips
     and the lists never change, Back and Escape close it there), and a Control-click keeps the link's own way;
+  - every list page opens an item in place (`/`, `/closed` and a search of the board, all boards and one): a tap on a row's title opens the side panel with the item and leaves the path, the rest of the query, the chips (the marked one) and the left view as they were;
   - the light and dark grounds differ, and there is no script error.
 
     tests/run-suite all_boards_check     -> exit 0 / 1
@@ -112,6 +113,16 @@ def shell_page(path, query):
     return _mb.with_account(_mb.page(tuple((r.id, r.name) for r in READS), member=True, reads=[r for r in READS if r.name in scope] if scope else READS, scope=scope, closed=(path == "/closed")), "ada@example.invalid")
 
 
+def search_page(query):
+    """The results page the server draws at `/search?board=main&q=...` (ui/search.py), as the route hands it out in the shell: the header's chips with this board marked, each hit's link written as its address in the shell."""
+    from starlette.datastructures import QueryParams
+    from stackshot.web import ui as _ui
+    from stackshot.web.ui import render as _R, search as _S
+    q = QueryParams(query)
+    html = _S.results_html(_R.Board(str(T / "store")), str(q.get("q") or ""), q, chips=_view.chips([r.name for r in READS], _mbl._scope_href, ("main",)))
+    return _mb.with_account(_view.item_links(html, "main", _ui.PREFIX), "ada@example.invalid")
+
+
 SHOTS_DIR = pathlib.Path(SHOTS) if SHOTS else None
 if SHOTS_DIR:
     SHOTS_DIR.mkdir(parents=True, exist_ok=True)
@@ -146,6 +157,8 @@ class H1(http.server.BaseHTTPRequestHandler):
                                    f'<a class="inlink" href="/items/{m.group(2)}/files">files</a><form class="plain" method="post" action="/items/{m.group(2)}/answer"></form>{asks}</div></article>', "text/html; charset=utf-8")
         if self.path == "/?board=main":
             return self._send(200, page_one, "text/html; charset=utf-8")
+        if path == "/search":      # a search of this board (the shell names it: `?board=main`)
+            return self._send(200, search_page(self.path.partition("?")[2]), "text/html; charset=utf-8")
         if path == "/closed" or (path == "/" and "board=" in self.path):      # the shell's other views: the Closed review and any scope of the home, drawn by the real renderer for the scope the address names
             return self._send(200, shell_page(path, self.path.partition("?")[2]), "text/html; charset=utf-8")
         if path == "/":
@@ -470,6 +483,27 @@ with sync_playwright() as p:
                             pg.locator(sel).first.click(force=True); pg.wait_for_timeout(400); pg.keyboard.press("Escape"); pg.wait_for_timeout(400)
                             st = pg.evaluate(SEEN)
                             check(f"{tag}: on {where} Escape closes the panel on the same page, no `item` left, chips unchanged", not st["shown"] and st["path"] == "/closed" and st["item"] is None and st["board"] == want_board and pg.evaluate(CHIPS) == chips_0, st)
+                # every list page opens an item in place: the home, the Closed review and a search, on all boards and on one. A tap (a click on a wide screen) on a row's title opens the panel with the item and
+                # changes nothing else: the same path, the query with only `item` added, the same chips (the marked one included), the same rows and headings on the left, no new tab; Escape closes it again
+                LEFT = "() => JSON.stringify({title: document.title, heads: [...document.querySelectorAll('#top h1, #top h2, #top h3, #top .se-summary')].map(e => e.textContent.trim()), rows: [...document.querySelectorAll('#top li.irow')].map(li => (li.querySelector('a.ir-link') || {}).href || li.id)})"
+                OWNROW = 'a.ir-link[href^="/?board=main&item=a"]'
+                for start in ("/", "/?board=main", "/?board=main,side", "/closed", "/closed?board=main", "/closed?board=main,side", "/search?board=main&q=main"):
+                    where = f"`{start}`"
+                    pg.goto(URL + start.lstrip("/")); pg.wait_for_timeout(400)
+                    pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
+                    chips_0, left_0, n_pages = pg.evaluate(CHIPS), pg.evaluate(LEFT), len(ctx.pages)
+                    row = pg.locator("li.irow " + OWNROW).first
+                    check(f"{tag}: {where} has a row of this board with an item to open", row.count() == 1 and len(chips_0) >= 3, (row.count(), chips_0))
+                    if row.count() != 1: continue
+                    key = re.search(r"item=([^&]+)$", row.get_attribute("href")).group(1)
+                    row.scroll_into_view_if_needed(); (row.tap(force=True) if phone else row.click(force=True)); pg.wait_for_timeout(600)
+                    st = pg.evaluate(SEEN); q_now = dict(x.split("=", 1) for x in st["search"].lstrip("?").split("&") if x); q_was = dict(x.split("=", 1) for x in start.partition("?")[2].split("&") if x)
+                    check(f"{tag}: on {where} a {'tap' if phone else 'click'} on a row's title opens the panel with the item, in place (no tab)", st["shown"] and st["title"] == f"main item {key}" and len(ctx.pages) == n_pages, st)
+                    check(f"{tag}: on {where} the path is still `{start.partition('?')[0]}` and the query is what it was with only `item={key}` added", st["path"] == start.partition("?")[0] and q_now == {**q_was, "item": key}, (st, q_was))
+                    check(f"{tag}: on {where} the chips (the marked one) and the left view (heading, rows, summary) are what they were before the tap", pg.evaluate(CHIPS) == chips_0 and pg.evaluate(LEFT) == left_0, (chips_0, pg.evaluate(CHIPS)))
+                    pg.keyboard.press("Escape"); pg.wait_for_timeout(400)
+                    st = pg.evaluate(SEEN)
+                    check(f"{tag}: on {where} Escape closes the panel on the same page, `item` gone from the address, chips and left view unchanged", not st["shown"] and st["item"] is None and st["path"] == start.partition("?")[0] and pg.evaluate(CHIPS) == chips_0 and pg.evaluate(LEFT) == left_0, st)
                 # a click with a modifier key keeps the link's own way (this board's row is a link of its own tab): the panel stays shut and the page stays where it is
                 pg.goto(URL + "closed"); pg.wait_for_timeout(400)
                 pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")

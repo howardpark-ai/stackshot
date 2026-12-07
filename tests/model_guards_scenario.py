@@ -1183,5 +1183,22 @@ for _t in ("if both posts are up, announce them in the channel", "if tests pass,
 for _t in ("merge the PR if tests pass", "announce the posts", "if tests pass", "fix the retry loop", "\uC624\uB958\uB97C \uACE0\uCE5C\uB2E4", "write the report, if you can"):
     check(f"reads_as_follow_up does not read {_t[:40]!r}", mg.reads_as_follow_up(_t) is False, mg.reads_as_follow_up(_t))
 
+# ---- paste_unboxed: a value he is told to paste, enter or type stands alone in backticks (a copy box); the guard refuses a bare one in the lines this write sets
+_OWN = _cfg.owner(); _PU_URL = "https://stackshot.example.org/auth/callback"
+def _pu(body, windows=None):
+    it_ = {"status": "open", "subject": "[home] x", "metadata": {"project": "projects/alpha", "owner": U["home-front"], "next": body}}
+    kw = {} if windows is None else {"windows_text": windows}
+    return [p for p in mg.check(it_, mg.Ctx(), touched={"next"}, **kw)[0] if p.key == "paste_unboxed"]
+check("14 paste_unboxed: it is a guard key with a label", "paste_unboxed" in mg.GUARDS and mg.LABELS.get("paste_unboxed"), mg.LABELS.get("paste_unboxed"))
+_bad = _pu(f"{_OWN}: click Add URI, paste {_PU_URL}, click Save")
+check("14 paste_unboxed: a bare URL after paste is refused, the text names the fix", len(_bad) == 1 and "put the value alone in backticks so it shows as a copy box" in _bad[0].text and _PU_URL in _bad[0].text, _bad)
+check("14 paste_unboxed: the URL alone in backticks passes", _pu(f"{_OWN}: click Add URI, paste `{_PU_URL}`, click Save") == [], _pu(f"{_OWN}: click Add URI, paste `{_PU_URL}`, click Save"))
+check("14 paste_unboxed: no paste cue passes (a link to open, a name to click)", _pu(f"{_OWN}: open {_PU_URL} and say done") == [] and _pu(f"{_OWN}: open the client named `sala gate` in the list") == [], None)
+check("14 paste_unboxed: a bare path after enter and a bare id after type are refused; a plain word is not",
+      len(_pu(f"{_OWN}: enter ~/.config/tool/key.txt in the field")) == 1 and len(_pu(f"{_OWN}: type 3dqp7x9a2b in the field")) == 1 and _pu(f"{_OWN}: paste the key into the field") == [] and _pu(f"{_OWN}: press Enter to save {_PU_URL}") == [], None)
+check("14 paste_unboxed: another session's line is not judged", _pu(f"team-back: paste {_PU_URL}") == [], None)
+check("14 paste_unboxed: only the lines this write sets: windows_text '' (a write that leaves next alone) judges none, the lines it sets are judged",
+      _pu(f"{_OWN}: paste {_PU_URL}", windows="") == [] and len(_pu("team-back: x", windows=f"{_OWN}: paste {_PU_URL}")) == 1, None)
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": model guards scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
