@@ -160,9 +160,11 @@ cx = _router.Context()
 def act(n, target, **ln):
     line = {"id": n["id"], "ruling": "passed", "target": target, "reason": "the page update is owed", "for_owner": False, "source": "code", "rule": "test", "item": "", **ln}
     return _live._act(n, KEY, KEY, line, cx, {})
-def msg(*a, **k):
+def msg_raw(*a, **k):
     try: return _messaging._message(*a, **k)
     except ToolError as e: return str(e)
+ID_LINE = re.compile(r"\nmessage id m-[0-9a-f]{8} \(a reply to it passes reply_to='m-[0-9a-f]{8}'\)\Z")
+def msg(*a, **k): return ID_LINE.sub("", msg_raw(*a, **k))      # the reply as the older checks read it, without the id line every reply now ends with (section 13 reads that line)
 
 def mlog(): return [json.loads(l) for l in _messaging.MSG_LOG.read_text().splitlines()] if _messaging.MSG_LOG.exists() else []
 def mark(): return _messaging._FOR_OWNER
@@ -178,12 +180,12 @@ def held_note(out, n0, who="work-osprey-main", ref=A):
     return out.startswith(f"held for {who}'s next turn (") and "no-action note" in out and "so it starts no turn" in out and "better written on the board item it concerns" in out and reach(ref, n0) == [] and held.count(ref) == 1
 
 
-def log_row(frm, to, ago_min=1.0, text="a question?", outcome="delivered", question=True):
+def log_row(frm, to, ago_min=1.0, text="a question?", outcome="delivered", question=True, mid=""):
     """A row of the message log: `frm` wrote to `to` `ago_min` minutes ago; with `question` it carries the mark a front agent sets with question=true (the signal that a later message from `to` answers it)."""
     _messaging.MSG_LOG.parent.mkdir(parents=True, exist_ok=True)
     t = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=ago_min)).isoformat(timespec="seconds")
     with open(_messaging.MSG_LOG, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"t": t, "from": frm, "auth": "", "to": to, "outcome": outcome, "error": "", "text": text, **({"question": True} if question else {})}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"t": t, "from": frm, "auth": "", "to": to, "outcome": outcome, "error": "", "text": text, **({"question": True} if question else {}), **({"id": mid} if mid else {})}, ensure_ascii=False) + "\n")
 def no_log(): _messaging.MSG_LOG.unlink(missing_ok=True)
 def unstamp(uuid): (T / "state/prompts" / uuid).unlink(missing_ok=True)
 def act2(n, target, key=KEY, **ln):
@@ -1502,6 +1504,73 @@ fresh(); no_log()
 fresh()
 
 fresh()
+# ---- 13. a message has an id a reply can name; `reply_to` names the message a reply answers, and asked_by reads it before the sender-and-window match
+ID13 = re.compile(r"m-[0-9a-f]{8}")
+def mid_of(text): m_ = ID13.search(text); return m_.group(0) if m_ else ""
+def tool_raw(to, text, sender, **k):
+    try: return _wt_message.stackshot_message(to=to, text=text, sender=sender, **k)
+    except ToolError as e: return str(e)
+def told13(out): return re.findall(r"(?m)^message id (m-[0-9a-f]{8})\b", out)
+def head13(x): return x[1].splitlines()[0]
+def rows13(to): return [r_ for r_ in mlog() if r_.get("to") == to]
+M1, M2, M3 = "m-" + "a1b2c3d4", "m-" + "0f1e2d3c", "m-" + "deadbeef"
+# the id in the header, the row and the reply, on the delivered path
+fresh(); no_log(); unstamp(A); n0 = len(pushes()); out = msg_raw(BACK, "is the export ready for review?", FRONT, question=True); settle()
+env_ = reach(X, n0); rows_ = rows13(BACK); id_ = (told13(out) or [""])[0]
+check("13a: a delivered message has one id: the reply says it on a line of its own, the header ends with it, the row carries it", len(told13(out)) == 1 and len(env_) == 1 and head13(env_[0]).endswith(f" · id {id_}") and len(rows_) == 1 and rows_[0].get("id") == id_, (out, env_, rows_))
+check("13b: with no reply_to the header has no `re` part and the row no reply_to", " · re " not in head13(env_[0]) and "reply_to" not in rows_[0], (head13(env_[0]), rows_))
+fresh(); no_log(); n0 = len(pushes()); out = msg_raw(BACK, "yes, it is ready", FRONT, reply_to=M1); settle()
+env_ = reach(X, n0); rows_ = rows13(BACK); id_ = (told13(out) or [""])[0]
+check("13c: a message with reply_to says it in the header after its own id, and the row carries it", len(env_) == 1 and head13(env_[0]).endswith(f" · id {id_} · re {M1}") and len(rows_) == 1 and rows_[0].get("reply_to") == M1 and rows_[0].get("id") == id_, (head13(env_[0]) if env_ else env_, rows_))
+# the other row writers: held for a background agent (fyi), held for a front agent, passed on to the builder
+fresh(); no_log(); out = msg_raw(BACK, "the docs build is done", FRONT, fyi=True, reply_to=M2); settle(); rows_ = rows13(BACK)
+check("13d: a fyi held for a background agent: the row and the reply carry the id, the row the reply_to", out.startswith("held for") and len(rows_) == 1 and told13(out) == [rows_[0].get("id")] and ID13.fullmatch(str(rows_[0].get("id"))) and rows_[0].get("reply_to") == M2, (out, rows_))
+fresh(); no_log(); out = msg_raw(SOLO, "can you look at the export page when you have a minute?", "home-beta", reply_to=M2); settle(); rows_ = rows13(SOLO)
+check("13e: a message held for a front agent: the row and the reply carry the id, the row the reply_to", out.startswith("held for solo-main's next turn") and len(rows_) == 1 and told13(out) == [rows_[0].get("id")] and ID13.fullmatch(str(rows_[0].get("id"))) and rows_[0].get("reply_to") == M2, (out, rows_))
+fresh(); no_log(); n0 = len(pushes()); out = msg_raw(FRONT, "can you look at the export page?", "home-beta", reply_to=M3); settle(); rows_ = rows13(BACK); env_ = reach(X, n0)
+check("13f: a message passed on to the builder keeps one id from the sender's call to the builder's header and the row, and its reply_to", len(rows_) == 1 and len(env_) == 1 and told13(out) == [rows_[0].get("id")] and head13(env_[0]).endswith(f" · id {rows_[0].get('id')} · re {M3}") and rows_[0].get("reply_to") == M3, (out, rows_, env_))
+fresh(); no_log(); ids13 = set()
+for i_ in range(300):
+    out = msg_raw(BACK, f"note {i_}", FRONT, fyi=True); ids13.update(told13(out))
+check("13g: 300 calls make 300 different ids", len(ids13) == 300 and {r_.get("id") for r_ in rows13(BACK)} == ids13, (len(ids13), len(rows13(BACK))))
+fresh(); no_log()
+# the tool passes reply_to on
+fresh(); no_log(); n0 = len(pushes()); out = tool_raw(BACK, "yes, it is ready", FRONT, reply_to=M1); settle()
+check("13h: the message tool takes reply_to: the builder's header names it", len(reach(X, n0)) == 1 and head13(reach(X, n0)[0]).endswith(f" · re {M1}"), (out, pushes()[n0:]))
+# a wrong shape is refused, naming the shape, nothing sent or logged as sent
+for bad_ in ("m-123", "M-A1B2C3D4", "m-a1b2c3dz", "a1b2c3d4", "m-a1b2c3d4e", "msg 12"):
+    fresh(); no_log(); n0 = len(pushes()); row = site(f"reply_to {bad_!r}", "bad-reply-to", BACK, "yes, it is ready", FRONT, reply_to=bad_); settle()
+    check(f"13i: reply_to {bad_!r} is refused in one line naming the shape, nothing is pushed", row is not None and pushes()[n0:] == [] and "reply_to" in row["why"] and "m-" in row["why"] and "8" in row["why"] and "\n" not in row["why"].strip(), (row, pushes()[n0:]))
+# asked_by: the id first, today's sender-and-window match when there is none
+idx13 = _messaging._sr._sessions_index()
+def ask13(rows, **kw):
+    no_log()
+    for r_ in rows: log_row(**r_)
+    return _messaging.asked_by(FRONT, BACK, idx13, **kw)
+Q = dict(frm=FRONT, to=BACK, ago_min=5, mid=M1)
+ASK13 = [
+    ("no reply_to, the front agent's question stands: today's match", [Q], {}, True),
+    ("no reply_to, no row: false", [], {}, False),
+    ("no reply_to, a row that is no question: false", [{**Q, "question": False}], {}, False),
+    ("reply_to names the front agent's question: true", [Q], {"reply_to": M1}, True),
+    ("reply_to names a question another agent put to the sender: not the front agent's, false although the front agent has asked too", [Q, dict(frm="work-osprey-docs", to=BACK, ago_min=3, mid=M2)], {"reply_to": M2}, False),
+    ("the same rows with no reply_to: the front agent's question counts, true", [Q, dict(frm="work-osprey-docs", to=BACK, ago_min=3, mid=M2)], {}, True),
+    ("reply_to names a row of the front agent that is no question: false although another question of his stands", [dict(Q, mid=M1), {**Q, "mid": M2, "question": False}], {"reply_to": M2}, False),
+    ("reply_to names a question whose delivery failed: false", [{**Q, "outcome": "failed: no such session"}], {"reply_to": M1}, False),
+    ("reply_to names a question the front agent put to another session: false", [{**Q, "to": "work-osprey-docs"}], {"reply_to": M1}, False),
+    ("reply_to names no row in the log: today's match decides, true with a question standing", [Q], {"reply_to": M3}, True),
+    ("reply_to names no row in the log: today's match decides, false with none", [], {"reply_to": M3}, False),
+    ("reply_to is empty: today's match", [Q], {"reply_to": ""}, True),
+]
+for name_, rows_, kw_, want_ in ASK13:
+    check(f"13j: asked_by, {name_}", ask13(rows_, **kw_) is want_, (name_, kw_))
+# end to end: the reply's reply_to reaches the answer rule through the message call
+stamp(A, 10); no_log(); fresh(); log_row(FRONT, BACK, 5, mid=M1); log_row("work-osprey-docs", BACK, 3, mid=M2); n0 = len(pushes()); out = msg_raw(FRONT, "yes, the export is ready for review", BACK, reply_to=M2); settle()
+check("13k: a reply that names another agent's question is no answer to the front agent: it is not delivered to him as an answer (held)", not out.startswith("delivered") and reach(A, n0) == [], (out, pushes()[n0:]))
+no_log(); fresh(); log_row(FRONT, BACK, 5, mid=M1); n0 = len(pushes()); out = msg_raw(FRONT, "yes, the export is ready for review", BACK, reply_to=M1); settle()
+check("13l: a reply that names the front agent's question is delivered to him as an answer, unmarked", out.startswith("delivered") and len(reach(A, n0)) == 1 and mark() not in reach(A, n0)[0][1], (out, pushes()[n0:]))
+fresh(); no_log()
+
 # ---- 9. a board of several members: a front agent takes the mark of any member
 _members_before = _cfg.CFG.get("members")
 _cfg.CFG["members"] = [{"name": "Oliver"}, {"name": "Dana"}]
