@@ -189,6 +189,10 @@ def part_refusal_report():
     }
     for why, want in kinds.items():
         check(f"1 kind_of: {want}", CL.kind_of(why) == want, CL.kind_of(why))
+    one = "Refused: 1 problem in this call; fix it and send the call once more.\n(1) status must be open | completed\nNot checked yet (they read what the faults above leave out): - the close"
+    check("1 kind_of: a lone fault with checks not made is counted under that fault", CL.kind_of(one) == "a status that is not open or completed", CL.kind_of(one))
+    wrong = "Refused: 1 problems in this call; fix it and send the call once more.\n(1) some odd thing\nNot checked yet (they read what the faults above leave out): - the close"
+    check("1 kind_of: '1 problems in this call' is no refusal shape of ours: it is not read as a combined one", CL.kind_of(wrong).startswith("N problems in this call"), CL.kind_of(wrong))
     check("1 kind_of: an unknown refusal is folded: ids and numbers become N/ID, cut to 70 characters", CL.kind_of(f"Refused: {BID(123)} has 45 odd things " + "z" * 90) == (f"{BID(123)} has 45 odd things ".replace(BID(123), "ID").replace("45", "N") + "z" * 90)[:70].rstrip()
           or CL.kind_of(f"Refused: {BID(123)} has 45 odd things " + "z" * 90).startswith("ID has N odd things"), CL.kind_of(f"Refused: {BID(123)} has 45 odd things " + "z" * 90))
     wipe()

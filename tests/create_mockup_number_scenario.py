@@ -40,8 +40,8 @@ out, e = attempt(lambda: mk(description=D("The `x` flag is old; see canvas 296."
 check("a code span elsewhere does not hide a plain mention: refused", "names canvas 296 in its description" in e, e or out)
 out, e = attempt(lambda: mk(description=D("A stray ` here.\n- The layout is drawn in canvas 296.\n- And another ` there.")))
 check("two stray backticks on different lines hide nothing: refused", "names canvas 296 in its description" in e, e or out)
-out, e = attempt(lambda: mk(description=D("Run `canvas 296` once.\n- The layout is drawn in `x` and canvas 296.")))
-check("a one-line code span hides its own words only: the later plain mention is refused", "names canvas 296 in its description" in e, e or out)
+out, e = attempt(lambda: mk(description=D("A stray ` here.\n- Run `canvas 296` once.")))
+check("a stray backtick on an earlier line leaves a later one-line code span hiding its own words: created", created(out), e or out[-300:])
 out, e = attempt(lambda: mk(needs=[], ask=None, next="home-front: write the page", description=D("Drawn in canvas 296.")))
 check("no decision needed: the mention is not judged", created(out), e or out[-300:])
 

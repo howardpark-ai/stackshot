@@ -492,7 +492,7 @@ _KINDS: tuple[tuple[str, str], ...] = (
 _KIND_RX = tuple((re.compile(p, re.I), name) for p, name in _KINDS)
 
 
-_COMBINED_RX = re.compile(r"Refused: \d+ problems?(?: in this call|\.).*?\s\(1\) (.*?)(?:\s\(2\) |\sNot checked yet|\Z)", re.S)      # the shape of faults.combine and of model_guards.refusal ("N problems."), with its line breaks or folded to spaces as a logged line is (record)
+_COMBINED_RX = re.compile(r"Refused: (?:(?:[2-9]|[1-9]\d+) problems(?: in this call|\.)|1 problem in this call).*?\s\(1\) (.*?)(?:\s\(2\) |\sNot checked yet|\Z)", re.S)      # the shape of faults.combine and of model_guards.refusal ("N problems."), with its line breaks or folded to spaces as a logged line is (record)
 
 
 def kind_of(why: str) -> str:
