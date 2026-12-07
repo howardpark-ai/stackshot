@@ -38,7 +38,7 @@ from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved 
     ACCT, acct_slot, account_title, _LOGOUT_ICON, _LOGOUT_JS, logout_ui,
     account_name, _SLOT, with_account, _scope_href, closed_of, closed_href,
     home_href, closed_of_in, own_name, own_closed, own_view, page_at,
-    _SENT, item_at, item_page_at, item_redirect, canvas_at, canvas_redirect,
+    _SENT, item_at, own_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
     named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope,
 )
 
@@ -232,7 +232,7 @@ async def root(request: Request) -> Response:
         bid = _door.settings().board
         if bid not in mine:
             return not_found()
-        return RedirectResponse(_scope_href(mine[bid]) + _item_query(request), status_code=302, headers=_HEADERS)      # the board's bare address is the home filtered to it, not a second page
+        return RedirectResponse(own_item(request) or _scope_href(mine[bid]) + _item_query(request), status_code=302, headers=_HEADERS)      # the board's bare address is the home filtered to it, not a second page
     scope = asked(request, boards)
     if scope is None:
         return not_found()
