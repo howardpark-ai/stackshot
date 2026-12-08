@@ -61,13 +61,16 @@ def part_fetch():
     # the fake gh: `gh api …` lists the runs in $FAKE_GH_RUNS, `gh run download ID … -D DIR` copies $FAKE_GH_MAP to DIR/map.json (an id in $FAKE_GH_GONE has no artifact), each call is logged
     BIN = T / "bin"; BIN.mkdir()
     (BIN / "gh").write_text(f"""#!{sys.executable}
-import os, shutil, sys
+import json, os, shutil, sys
 a = sys.argv[1:]
 with open(os.environ["FAKE_GH_LOG"], "a") as f: f.write(" ".join(a) + "\\n")
 if os.environ.get("FAKE_GH_MODE") == "denied":
     sys.stderr.write("gh: HTTP 401: Bad credentials\\n"); sys.exit(1)
 if a[0] == "api":
-    print(os.environ["FAKE_GH_RUNS"])
+    body = json.loads(os.environ["FAKE_GH_RUNS"])
+    if "status=success" in a[1]:   # GitHub filters the list by the run's conclusion
+        body["workflow_runs"] = [r for r in body.get("workflow_runs", []) if r.get("conclusion") == "success"]
+    print(json.dumps(body))
 elif a[:2] == ["run", "download"]:
     if a[2] in os.environ.get("FAKE_GH_GONE", "").split(","):
         sys.stderr.write("no valid artifacts found to download\\n"); sys.exit(1)
@@ -78,7 +81,7 @@ elif a[:2] == ["run", "download"]:
     (GITONLY / "git").symlink_to(shutil.which("git"))   # a PATH with git and no gh
     LOG = T / "gh.log"
 
-    def runs(*rows): return json.dumps({"workflow_runs": [{"id": i, "head_sha": s, "path": p, "status": "completed", "conclusion": "success", "created_at": f"2026-11-2{n}T00:00:00Z"} for n, (i, s, p) in enumerate(rows)]})
+    def runs(*rows): return json.dumps({"workflow_runs": [{"id": i, "head_sha": s, "path": p, "status": "completed", "conclusion": (c[0] if c else "success"), "created_at": f"2026-11-2{n}T00:00:00Z"} for n, (i, s, p, *c) in enumerate(rows)]})
     WF = ".github/workflows/suitemap-refresh.yml"   # the scheduled refresh publishes the map; the gate (tests.yml) does not
     ENV = {k: v for k, v in os.environ.items() if not k.startswith(("COVERAGE_", "SUITEMAP_", "GITHUB_", "GH_", "STACKSHOT_TEST"))}
     ENV.update(SUITEMAP_ROOT=str(R), SUITEMAP_CACHE_DIR=str(T / "cache"), STACKSHOT_TEST_LAUNCHER="", GIT_SSH_COMMAND="false", GIT_TERMINAL_PROMPT="0", HOME=str(T / "home"),
@@ -100,6 +103,10 @@ elif a[:2] == ["run", "download"]:
           len(dl) == 1 and dl[0].startswith("run download 7 --repo owner/name -n suitemap -D "), dl)
     check("fetch: it asks the refresh workflow's own runs (any event: a schedule is no push) that were successful on main, and the folder holds the map alone (its download folder is gone)",
           any("actions/workflows/suitemap-refresh.yml/runs" in c and "branch=main" in c and "status=success" in c and "event=" not in c for c in calls()) and leftovers() == ["map.json"], (calls(), leftovers()))
+
+    fresh(); r = tool("fetch", FAKE_GH_RUNS=runs((9, B, WF, "failure"), (8, B, WF, "skipped"), (7, A, WF)), FAKE_GH_MAP=str(GOOD))
+    check("fetch: the map of a run that ended red after it published is taken: the newest finished run of the refresh workflow, whatever its conclusion, not the older green one (a skipped run has no artifact and is not tried)",
+          r.returncode == 0 and "run 9" in r.stdout and [c.split()[2] for c in calls() if c.startswith("run download")] == ["9"] and MAPFILE.read_bytes() == GOOD.read_bytes(), (r.returncode, r.stdout, r.stderr, calls()))
 
     fresh(); r = tool("fetch", "--sha", A[:10], FAKE_GH_RUNS=runs((8, B, WF), (7, A, WF)), FAKE_GH_MAP=str(GOOD))
     check("fetch --sha: the run of that commit, not the newest one at or before HEAD", r.returncode == 0 and [c.split()[2] for c in calls() if c.startswith("run download")] == ["7"], (r.returncode, calls()))
