@@ -15,11 +15,12 @@ _cfg.CFG.setdefault("canvas", {})["write"] = True
 (T / "state/canvas").mkdir(parents=True)
 OTHER = f"{BOARD}/ops/canvas/12"
 MARK = "is a canvas of the ops board"
+STAYS = "a canvas stays on its board"                  # the module's notice text, whatever board it names
 
 out, e = attempt(lambda: mk(ask=ask_of(f"ship the fix [canvas]({OTHER})")))
 check("create: another board's canvas in the ask gives the one notice", created(out) and out.count(MARK) == 1 and "\nnotice: " in out and "ops/canvas/12" in out and "canvas tool" in out and "this board" in out, e or out[-500:])
 out, e = attempt(lambda: mk(ask=ask_of(f"ship the fix [canvas]({BOARD}/dev/canvas/12)")))
-check("create: this board's own address gives none", created(out) and MARK not in out, e or out[-500:])
+check("create: this board's own address gives none", created(out) and MARK not in out and STAYS not in out, e or out[-500:])
 out, e = attempt(lambda: mk(ask=ask_of("ship the fix at /ops/canvas/7")))
 check("create: the /<board>/canvas/<n> form gives the notice", created(out) and out.count(MARK) == 1, e or out[-500:])
 out, e = attempt(lambda: mk(ask=ask_of("ship the fix at ops/canvas/7")))
@@ -38,7 +39,7 @@ out, e = attempt(lambda: _wt_update.stackshot_update("a1", sender="home-front", 
 check("update: another board's canvas in the ask gives the one notice", out.count(MARK) == 1, e or out[-500:])
 check("update: the ask is stored as sent", OTHER in rd(1)["metadata"]["ask"], rd(1)["metadata"].get("ask"))
 out, e = attempt(lambda: _wt_update.stackshot_update("a1", sender="home-front", ask=ask_of(f"ship the fix [canvas]({BOARD}/dev/canvas/3)")))
-check("update: this board's own address gives none", out and MARK not in out, e or out[-500:])
+check("update: this board's own address gives none", out and MARK not in out and STAYS not in out, e or out[-500:])
 
 real = _cbn._strings
 _cbn._strings = lambda v: (_ for _ in ()).throw(RuntimeError("unreadable"))
