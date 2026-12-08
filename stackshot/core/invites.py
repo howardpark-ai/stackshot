@@ -43,7 +43,6 @@ from stackshot.core import frontdoor_files as _files
 from stackshot.core import readonly as _ro
 from stackshot.core.frontdoor_config import NAME
 from stackshot.registry import connect as _regdb
-from stackshot.registry import file_reads as _filereads
 from stackshot.registry import exchange as _regexchange
 from stackshot.registry import store as _regstore
 
@@ -179,7 +178,7 @@ def _document(path: str, reader: str) -> _Object:
     pairs = got.documents() if got is not None else None
     if pairs is not None:
         return _Object(pairs)
-    _filereads.note(reader)
+    _files._note_file_read(path, reader)
     return _document_file(path)
 
 
@@ -289,7 +288,7 @@ def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str =
     real = os.path.realpath(os.path.expanduser(path))
     try:
         with _locked(real):
-            _filereads.note("invites_change")
+            _files._note_file_read(real, "invites_change")
             doc = _document_file(real)
             if _twice(doc):
                 raise InviteError(f"the members file {real} writes a name twice, so changing it here would lose one: fix the file first")

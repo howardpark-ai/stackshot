@@ -141,13 +141,13 @@ def stored(members_file: str) -> dict[str, str]:
     `read_strict`, the writers' reader, never reads the database: the writers still write the file."""
     if (db := _database(members_file)) is not None:
         return db
-    _file_reads.note("addresses")
     p = path_for(members_file)
     try:
         st = os.stat(p)
     except OSError:
         _cache.pop(p, None)
         return _last_good(members_file)
+    _file_reads.note("addresses")
     sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
     have = _cache.get(p)
     if have is not None and have[0] == sig:
