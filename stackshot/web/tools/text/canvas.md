@@ -1,5 +1,5 @@
 ## description canvas
-Keep and open canvases: HTML pages you share with a reader at <board>/canvas/<n> (a link they open on a desktop or a phone; the board's sign-in guards it). action = add | update | history | undo | list | read.
+Keep and open canvases: HTML pages you share with a reader at <board>/canvas/<n> (a link they open on a desktop or a phone; the board's sign-in guards it). A canvas stays on its board: each board keeps its own, and no canvas crosses to another. action = add | update | history | undo | list | read.
 add(action="add", page="<html>…", title="…", sender="my-x") saves the page under the next number and answers its address on the first line, then `result: added`, then one `notice:` line for each thing
 worth fixing. update(action="update", number=7, page="<html>…", sender="my-x") is a revision: the page replaces page 7 under the same number and address, and the page it replaces is kept as a version;
 a revision is always update, never a new add (the reader's link to 7 would keep showing the old design). undo(action="undo", number=7) makes the newest version the page again and keeps the page it

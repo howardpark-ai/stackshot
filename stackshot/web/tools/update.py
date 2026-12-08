@@ -9,7 +9,7 @@ from pydantic import Field
 from stackshot.core import call_log as _calls, config as _cfg, members as _members
 from stackshot.model import ask_leaves as _askl, model as _model, states as _states, step_split as _step_split, work as _work
 from stackshot.model.ids import _norm_id
-from stackshot.service import ask_page_note as _ask_page_note, page_marks_note as _page_marks_note, canvas_words_note as _canvas_words_note, gates as _gates, telling as _telling, wait_fixes as _wait_fixes, writes as _writes
+from stackshot.service import ask_page_note as _ask_page_note, page_marks_note as _page_marks_note, canvas_words_note as _canvas_words_note, elsewhere_address_note as _elsewhere_address_note, gates as _gates, telling as _telling, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.service.store import _load
 from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import until_write as _uw, wait_list_write as _wlw, waiting as _wt
@@ -247,7 +247,7 @@ def stackshot_update(
                            **({"busy_note": busy_note} if busy_note is not None else {})) + fix_note + gloss_note
             if alias_used:
                 out += _uw.alias_note(alias_used, _model.clean(alias_date), alias_ends, _backstop_field(item_id, status))
-            return out + note + _off_map_note_item(sender, item_id, project) + _ask_after_write(ask_pre, sender, ask, clear_ask or ask.strip().lower() in _ASK_NONE, _ask_write_texts(locals()), work=work) + _ask_page_note.note(gid_) + (_canvas_words_note.note(gid_) if (ask or options) else "") + (_page_marks_note.for_item(gid_) if options else "")
+            return out + note + _off_map_note_item(sender, item_id, project) + _ask_after_write(ask_pre, sender, ask, clear_ask or ask.strip().lower() in _ASK_NONE, _ask_write_texts(locals()), work=work) + _ask_page_note.note(gid_) + (_canvas_words_note.note(gid_) if (ask or options) else "") + _elsewhere_address_note.note(gid_) + (_page_marks_note.for_item(gid_) if options else "")
     finally:
         _telling.HO_STATE.handback = set()      # the flag is this write's: a later write on this thread starts without it
 
