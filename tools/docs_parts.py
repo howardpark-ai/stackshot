@@ -10,6 +10,7 @@ The number of a part is its place in the page, and it is the only thing two pull
   numbered in steps of 10 (`010`, `020`, ...), so a unit between `120` and `130` is `125-<slug>.md`, and a second one `127-<slug>.md`.
 - A number is 2 or 3 digits, the same width for every part of a doc, optionally followed by one letter (`NNa-<slug>.md`, which sorts after `NN-` and before `NN+1`: `-`
   sorts before a letter). The slug is lowercase letters, digits and hyphens.
+- Every doc has its header part (number 0, `00-header.md` or `000-header.md`): this tool refuses a doc with none (the check below, and `--check`).
 - No two parts of a doc have the same number: this tool refuses a doc where they do (the check below, and `--check`), and so does the build.
 The page's text and headings are the parts' text: a link, an anchor or a test that reads docs/<name>.md reads the generated page.
 

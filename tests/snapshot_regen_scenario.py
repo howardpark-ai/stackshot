@@ -9,7 +9,7 @@ Covers: a conflict in the snapshot alone is mended and pushed (the origin branch
 text and passes `check`; the commit message says so; a plain push, origin's main and other branches untouched; the checkout's own files, HEAD and branch untouched; no worktree
 and no temp folder left; a commit made with no git identity of its own gets the release identity); the snapshot plus another path in conflict, another path alone, a clean merge and
 a head that already contains main are declined with the reason on stdout and nothing pushed; a branch that moved on origin since --head is refused by the plain push (declined, the
-newer commit still there); `update` that fails, `check` that fails after it, `update` that changes more than the snapshot: declined, nothing pushed; a bad branch name or head, a
+newer commit still there); `update` that fails, `check` that fails after it, `update` that changes more than the snapshot: declined, nothing pushed; the same two failures for a split docs page and for the example config; a bad branch name or head, a
 head not in the checkout: declined before anything is made; a SIGTERM while `update` runs ends the helper (exit 143) and takes the worktree and the temp folder with it.
 
     tests/run-suite snapshot_regen        → exit 0 / 1"""
@@ -158,6 +158,59 @@ for nm, knob, expect in (("update-fails", "REGEN_TEST_UPDATE_FAIL", "`python3 to
     r = regen(wd, extra={knob: "1"})
     check(f"{nm}: declined with the reason, nothing pushed, no worktree or temp folder left",
           r.returncode == 1 and one_line(r) and r.stdout.strip() == f"declined: {expect}" and origin_ref(wd, "refs/heads/agent/topic") == wd["head"] and len(worktrees(wd)) == 1 and not left_over(wd), (r.returncode, r.stdout, r.stderr))
+
+# ---- 5b. the same for the other generated files: a split docs page and the example config (their generators are stubs here, as tool_text.py is above). The mend is declined with the
+# generator's or the check's own words and nothing is pushed; the same world with no knob set is mended, so a decline below is the knob's doing and not the setup's.
+STUB_PARTS = r'''#!/usr/bin/env python3
+"""a stand-in for a generator of parts: PAGE is the text of PARTS/GLOB joined. `--check` (first argument) says whether PAGE is that. Knobs: REGEN_TEST_UPDATE_FAIL, REGEN_TEST_CHECK_FAIL."""
+import os, sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent
+PAGE, PARTS, GLOB = ROOT / "@PAGE@", ROOT / "@PARTS@", "@GLOB@"
+def live(): return "".join(p.read_text() for p in sorted(PARTS.glob(GLOB), key=lambda p: p.name))
+if sys.argv[1:2] == ["--check"]:
+    if os.environ.get("REGEN_TEST_CHECK_FAIL") or PAGE.read_text() != live(): print("parts: the page is not what its parts make", file=sys.stderr); sys.exit(1)
+else:
+    if os.environ.get("REGEN_TEST_UPDATE_FAIL"): print("parts: no header part", file=sys.stderr); sys.exit(1)
+    PAGE.write_text(live())
+'''
+PARTS_KINDS = {   # kind -> (generated page, folder of its parts, glob of a part, the generator script, its argument for the one page, first part)
+    "docs": ("docs/item-model.md", "docs/item-model", "*.md", "tools/docs_parts.py", " item-model", "00-header.md"),
+    "toml": ("stackshot.example.toml", "stackshot.example.toml.d", "*.toml", "tools/example_toml_parts.py", "", "000-header.toml"),
+}
+
+def parts_world(name, kind):
+    """origin (bare) and the author's clone: the PR changes part a, main changes part b and each regenerates the page, so the two conflict on the page alone (the parts merge cleanly)."""
+    page, folder, glob_, script, _, first = PARTS_KINDS[kind]
+    w = ROOT / name; w.mkdir()
+    origin, wc, tmp = w / "origin.git", w / "work", w / "tmp"; tmp.mkdir()
+    g(w, "init", "--bare", "--quiet", "-b", "main", str(origin))
+    g(w, "clone", "--quiet", str(origin), str(wc))
+    g(wc, "checkout", "--quiet", "-b", "main")
+    ext = glob_[1:]
+    (wc / "tools").mkdir(); (wc / script).write_text(STUB_PARTS.replace("@PAGE@", page).replace("@PARTS@", folder).replace("@GLOB@", glob_)); (wc / "tests").mkdir(); (wc / folder).mkdir(parents=True)
+    (wc / folder / first).write_text("head\n"); (wc / folder / f"010-a{ext}").write_text("a0\n"); (wc / folder / f"020-b{ext}").write_text("b0\n")
+    def regenerate(): subprocess.run([sys.executable, script], cwd=wc, check=True, env=ENV, capture_output=True)
+    regenerate(); g(wc, "add", "-A"); g(wc, "commit", "--quiet", "-m", "base"); g(wc, "push", "--quiet", "origin", "main")
+    g(wc, "checkout", "--quiet", "-b", "agent/topic")
+    (wc / folder / f"010-a{ext}").write_text("a1\n"); regenerate(); g(wc, "add", "-A"); g(wc, "commit", "--quiet", "-m", "the PR's change"); g(wc, "push", "--quiet", "origin", "agent/topic")
+    head = g(wc, "rev-parse", "HEAD")
+    g(wc, "checkout", "--quiet", "main")
+    (wc / folder / f"020-b{ext}").write_text("b1\n"); regenerate(); g(wc, "add", "-A"); g(wc, "commit", "--quiet", "-m", "main moves"); g(wc, "push", "--quiet", "origin", "main")
+    return {"name": name, "dir": w, "origin": origin, "work": wc, "tmp": tmp, "head": head, "main": g(wc, "rev-parse", "HEAD")}
+
+for kind, (page, _, _, script, arg, _) in PARTS_KINDS.items():
+    wd = parts_world(f"{kind}-ok", kind)
+    r = regen(wd)
+    new = origin_ref(wd, "refs/heads/agent/topic")
+    check(f"{kind}: a conflict on the generated page alone is mended and pushed (the same world with no knob set)",
+          r.returncode == 0 and r.stdout.strip() == f"pushed {new}" and new != wd["head"] and g(wd["origin"], "show", f"{new}:{page}") == "head\na1\nb1" and not left_over(wd), (r.returncode, r.stdout, r.stderr))
+    for nm, knob, expect in (("generator-fails", "REGEN_TEST_UPDATE_FAIL", f"`python3 {script}{arg}` failed: parts: no header part"),
+                             ("check-fails", "REGEN_TEST_CHECK_FAIL", f"`python3 {script} --check{arg}` fails on the regenerated {page}: parts: the page is not what its parts make")):
+        wd = parts_world(f"{kind}-{nm}", kind)
+        r = regen(wd, extra={knob: "1"})
+        check(f"{kind}: {nm} inside the mend: declined with the generator's own words (exit 1, one stdout line), nothing pushed, no worktree or temp folder left",
+              r.returncode == 1 and one_line(r) and r.stdout.strip() == f"declined: {expect}" and origin_ref(wd, "refs/heads/agent/topic") == wd["head"] and len(worktrees(wd)) == 1 and not left_over(wd), (r.returncode, r.stdout, r.stderr))
 
 # ---- 6. inputs it will not act on
 wd = world("inputs")
