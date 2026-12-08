@@ -78,6 +78,41 @@ def _checker():
     return check, fails, ran
 
 
+def raw(url, headers=None, method="POST", body=INIT):
+    """(status, text) of one plain request; 0 and the error's name when nothing answers."""
+    h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **(headers or {})}
+    req = urllib.request.Request(url, data=body if method == "POST" else None, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, r.read(4000).decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read(4000).decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError) as e:
+        return 0, type(e).__name__
+
+
+def reset_checks(check):
+    """raw() on an answer whose connection resets while the body is read: the status the server sent, an empty body."""
+    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
+    def serve():
+        c, _ = srv.accept()
+        try:
+            c.recv(65536)
+            c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: 500\r\n\r\npart")
+            time.sleep(0.5)         # the client has read the head and waits in the body
+            c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")      # close sends a reset, not a FIN
+        finally:
+            c.close()
+    t = threading.Thread(target=serve, daemon=True); t.start()
+    try:
+        got = raw(f"http://127.0.0.1:{srv.getsockname()[1]}/mcp")
+    except Exception as e:      # noqa: BLE001  (the failure this check is for)
+        got = f"raised {type(e).__name__}"
+    finally:
+        t.join(5); srv.close()
+    check("raw: a reset while an error body is read gives the status and an empty body", got == (403, ""), got)
+
+
 def write_secret(path, value):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -136,19 +171,6 @@ def part_frontdoor_run():
 
 
     # ------------------------------------------------------------------------------------------------ files and processes
-    def raw(url, headers=None, method="POST", body=b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}'):
-        """(status, text) of one plain request; 0 and the error's name when nothing answers."""
-        h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **(headers or {})}
-        req = urllib.request.Request(url, data=body if method == "POST" else None, headers=h, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=15) as r:
-                return r.status, r.read(4000).decode("utf-8", "replace")
-        except urllib.error.HTTPError as e:
-            return e.code, e.read(4000).decode("utf-8", "replace")
-        except (urllib.error.URLError, OSError) as e:
-            return 0, type(e).__name__
-
-
     class Proc:
         """One server process: start it, wait until it answers, stop it by its PID."""
         def __init__(self, name, argv, env, cwd, port, up_status):
@@ -526,6 +548,7 @@ def part_frontdoor_run():
 
     def main():
         nonlocal DOOR_PORT
+        reset_checks(check)
         door_port, main_port, side_port, plain_port = free_ports(4)
         DOOR_PORT = door_port
         check("setup: four distinct free loopback ports, none a well-known one of an instance", len({door_port, main_port, side_port, plain_port}) == 4 and all(p > 1024 and p not in (8010, 8020) for p in (door_port, main_port, side_port, plain_port)))
