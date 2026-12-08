@@ -31,6 +31,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
 from stackshot.core.store import _item_files
@@ -328,7 +329,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     body: unit, host, time (ISO UTC, the failing run's), project (a page key, a `scope/project` label, or `-` for none): all text, nothing else is taken.
     One open item per (unit, host), filed through create_item (the create tool's own code: the subject, description and next gates, the project page, the GitHub mirror; a refusal is the tool's text, 400), marked
     metadata.job_alert = "<unit> on <host>". The mover is the project's builder (agents._builder_agent), named in needs and told once, at the create; the creator is the project's front agent (its -main
-    first); a project with no builder is moved by that -main agent and says so. A `-` or a project this server has no page for goes to the general project ([job_alert] fallback_project: the page that holds it; none by default) and
+    first; a project that lists none has its lead instead, `anchors.background_lead`: the page's keeper, else its builder); a project with no builder is moved by that -main agent and says so. A `-` or a project this server has no page for goes to the general project ([job_alert] fallback_project: the page that holds it; none by default) and
     says so; with none set or no such page, 409. The item says which job, which machine, the time of the failed run, how many failed runs since it opened and what to do. While an item with the mark is open the call adds the
     run's time and counts it (a time already on the item counts once, so a call sent twice is one failure) and files nothing; with none open, a time no later than the latest success that closed an item of the mark is that item's (`seen`), so a
     retry or a call that came late opens nothing. The time is kept as one spelling (UTC, the fraction only when not zero) and may not be later than now plus 5 minutes (400). The row owes no page. The creator reads `job alert (a script on <machine>)`.
@@ -336,7 +337,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     `action: pending` with no item; the item opens at the first failure that comes once the unit has stayed failed for its grace, counted from the first failure, or at the next call of any other unit's failure or success once
     that time has passed (`_jobalert_sweep`), with every failed run the record holds. A good run (`job-ok`) clears the record. A unit with a grace of zero (a one-shot, or one that runs less often than every 30 minutes) opens at once.
     The mover is the project's lead with a pane (`_jobalert_lead`), else its stand-in (marked keeper, else -main agent), never a member.
-    -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen | pending, failures, fallback}); 400 a check, 409 no front agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
+    -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen | pending, failures, fallback}); 400 a check, 409 no front agent and no background agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
     got, bad = _jobalert_check(body, ("unit", "host", "time", "project"))
     if bad:
         return bad
@@ -394,16 +395,17 @@ def _jobalert_add(gid: str, unit: str, host: str, when: str, machine: str) -> tu
 
 
 def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, tuple[int, dict[str, Any]] | None]:
-    """Where the item would be filed -> (the project's record, why it is the general project's instead or "", the keeper of record (its front agent, the -main one first), None), or (None, "", "", the refusal).
+    """Where the item would be filed -> (the project's record, why it is the general project's instead or "", the keeper of record (its front agent, the -main one first; a project with none lists its lead, `anchors.background_lead`), None), or (None, "", "", the refusal).
     Asked at the first failure too, so a refusal (no project to file under, no front agent) is the call's answer even while the failure is only pending."""
     rec, why, bad = _jobalert_project(project)
     if bad:
         return None, "", "", bad
     assert rec is not None
     front = _item_read._front_keepers(rec["key"])
-    if not front:
-        return None, "", "", (409, {"error": f"{rec['key']} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; a front agent lists itself first (client.py post project-agent)"})
-    return rec, why, front[0], None
+    keeper = front[0] if front else _anc.background_lead(rec["key"])      # a project that lists no front agent: its lead keeps the item (its page's keeper, else its background agent, the builder first), as the audit's chores of such a project go
+    if not keeper:
+        return None, "", "", (409, {"error": f"{rec['key']} lists no front agent and no background agent (a user-facing or a background agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; list an agent first (client.py post project-agent)"})
+    return rec, why, keeper, None
 
 
 def _jobalert_lead(key: str, builder: str) -> str:
@@ -429,7 +431,7 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
     mover = builder or _telling.stand_in_keeper(key) or owner
     notes = [why] if why else ([str(rec["via"])] if rec.get("via") else [])
     if not builder:
-        notes.append(f"{key} lists no builder, so this is with {mover}, its " + ("front agent" if mover == owner else "stand-in"))
+        notes.append(f"{key} lists no builder, so this is with {mover}, its " + (("front agent" if _item_read._front_keepers(key) else "lead") if mover == owner else "stand-in"))
     meta: dict[str, Any] = {"job_alert_runs": runs[-_JOBALERT_KEEP:], "job_alert_count": max(count, len(runs)), "job_alert_note": "; ".join(notes)}
     desc = _jobalert_text(unit, host, meta, machine)
     head_, tail_ = "Fix ", f" on {host}"      # a task, as every title is: the failure is in the description
