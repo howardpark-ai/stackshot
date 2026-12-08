@@ -274,6 +274,19 @@ check("...its one more line leaves one fewer for the caller: seven lines are ref
 st, e = io_(marker="test_trim:solo-mover", project="projects/solo", mover="home-sparrow-builder", step="home-sparrow-builder: deep-scan")
 check("...the mover must still be a background agent the page lists", st == 400 and "not a background agent" in e["error"] and len(items()) == n6 + 1, (st, e))
 close(so_["item"])
+# a sub-page with no map of its own, under a hub that lists a background agent with no build mandate and no front agent: front-only (no builder), no background agent on its own page, but the hub's agent leads it.
+# The lead branch takes the item (the lead keeps it, the line says "its lead"), never the front-only fallback ("its front agent", item_open_fallback).
+page("projects/hubx.md", "type: project\ntitle: Hubx\ndisplay-name: home-hubx\nagents:\n  background:\n    home-hubx-notes: keeps the notes\nstatus: active")
+page("projects/hubx/sub.md", "type: project\ntitle: Hubx sub\ndisplay-name: home-hubx-sub\nstatus: active")
+for pg_ in ("projects/hubx.md", "projects/hubx/sub.md"): os.utime(T / "brain" / pg_, (time.time() - 8 * 3600, time.time() - 8 * 3600))
+p.cmd_registry(quiet=True)
+nh = len(items())
+st, hl = io_(marker="test_trim:hublead", project="projects/hubx/sub", mover="x", step="x: deep-scan")
+hit_ = item(hl["item"]) if st == 200 else {"metadata": {}, "description": ""}; hm_ = hit_["metadata"]
+check("a lead found on the hub, none on the page itself: 200, the lead keeps the item, fallback false, not marked as a front-only fallback", st == 200 and hl["fallback"] is False and hl["owner"] == "home-hubx-notes"
+      and "item_open_fallback" not in hm_ and len(items()) == nh + 1, (st, hl, hm_))
+check("...the description says it is kept by its lead, never that it is with a front agent", hit_["description"].splitlines()[-2:] == ["- projects/hubx/sub lists no front agent, so this is kept by home-hubx-notes, its lead", "- Opened by test-trim-job (a script on a client machine)"], hit_["description"])
+if st == 200: close(hl["item"])
 check("a project with a front agent says nothing of a lead: its item has no such line", all("its lead" not in l for l in item(gid1)["description"].splitlines()), item(gid1)["description"])
 st, o = io_(project="alpha", marker="test_trim:slug")
 check("a bare slug names the project", st == 200 and o["project"] == "projects/alpha", (st, o)); close(o["item"]) if st == 200 else None
