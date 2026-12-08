@@ -125,10 +125,11 @@ def opened(n):
 def mk(**kw):
     return _wt_create.stackshot_create(**{"subject": "[home] a golf item", "description": "- Goal: A thing\n- It lives here\n- Done when done", "project": "projects/golf",
                                           "sender": SOLOB, "mover": SOLOB, "next": f"{SOLOB}: build it", **kw})
-def failed(): return job_alert._jobalert_failed_post("a", {"unit": "golf-mow.service", "host": "testbox", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "project": "projects/golf"})
-cfg.CFG.setdefault("job_alert", {})["intervals"] = {"golf-mow.service": "once"}      # a one-shot unit's item opens at once (the grace period has its own suite: script_post_kinds)
+def failed(unit="golf-mow.service"): return job_alert._jobalert_failed_post("a", {"unit": unit, "host": "testbox", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "project": "projects/golf"})
+cfg.CFG.setdefault("job_alert", {})["intervals"] = {"golf-mow.service": "once", "golf-water.service": "once"}      # a one-shot unit's item opens at once (the grace period has its own suite: script_post_kinds)
 q0, o0, j0 = ask(0), opened("zero"), failed()
-check("with no configured front such a project refuses a question, item-open and a job alert, and names no stand-in", q0[0] == 409 and o0[0] == 409 and j0[0] == 409 and anchors.sole_front() == "" and anchors.fallback_main("projects/golf") == "", (q0, o0))
+check("with no configured front such a project refuses a question and item-open, and names no stand-in", q0[0] == 409 and o0[0] == 409 and anchors.sole_front() == "" and anchors.fallback_main("projects/golf") == "", (q0, o0))
+check("…but a job alert is filed under the project's lead (its keeper mark's agent), moved by the builder", j0[0] == 200 and who(j0[1]["item"], "owner") == SOLO and who(j0[1]["item"], "mover") == SOLOB, j0)
 cfg.CFG.setdefault("front", {})["agent"] = "home-golf-nobody"
 check("a configured name no page lists as front counts for nothing", anchors.sole_front() == "" and ask(1)[0] == 409)
 cfg.CFG["front"]["agent"] = CHIEF
@@ -136,7 +137,7 @@ s, d = ask(2)
 check("a question to the project is filed, taken after the answer by the configured front, who is its contact", s == 200 and who(d["item"], "then") == CHIEF and who(d["item"]) == CHIEF, (s, d, rd(d["item"])["metadata"] if s == 200 else ""))
 s, d = opened("one")
 check("item-open files an item on the project, kept by the configured front and moved by the background agent", s == 200 and who(d["item"], "owner") == CHIEF and who(d["item"], "mover") == SOLOB and who(d["item"]) == CHIEF, (s, d))
-s, d = failed()
+s, d = failed("golf-water.service")
 check("a job alert on the project is filed there, kept by the configured front", s == 200 and d["project"] == "projects/golf" and who(d["item"], "owner") == CHIEF, (s, d))
 r = mk(); g = r.split()[1] if r.startswith("created") else ""
 check("a new item by the background agent has the configured front as contact", g and who(g) == CHIEF, r)
