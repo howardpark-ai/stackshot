@@ -107,7 +107,7 @@ put(11, start(11, "2026-06-03T09:40:00Z", s7("hX"), "A refused change") + "2026-
 put(12, start(12, "2026-06-03T08:30:00Z", s7("hc")) + "2026-06-03T08:50:00Z FAILED at checks: still pending after 50 min\n"
         + start(12, "2026-06-03T12:50:00Z", s7("hc")) + "2026-06-03T12:51:00Z checks pass\n2026-06-03T12:55:00Z update-branch round 1 of 3: main's tip " + s7("B2") + " is not in the PR head; merging main into the branch (a merge, no force push)\n"
         "2026-06-03T12:55:01Z update-branch: the PR conflicts with main; looking for a conflict in generated files alone (regeneration 1 of 2): merging main into " + s7("hq") + " in a temporary worktree\n"
-        "2026-06-03T12:55:02Z update-branch: the generated files are not regenerated: declined: the conflict is not only the snapshot: a.txt\n"
+        "2026-06-03T12:55:02Z update-branch: the generated files are not regenerated: declined: the conflict is not only generated files: a.txt\n"
         "2026-06-03T13:00:00Z FAILED at update-branch: X Cannot update PR branch due to conflicts; the branch could not be brought up to date, nothing was merged (a conflict with main is for the PR's author to resolve)\n")
 retest = lambda pr, ts, h, tip: f"{ts} retest needed for the PR head {h} on main's tip {s7(tip)}: main's side changes tests/tool_text.snapshot.json\n"
 put(20, start(20, "2026-06-03T13:20:00Z", s7("hg20")) + retest(20, "2026-06-03T13:26:30Z", s7("hg20"), "B2") + merged_fast(20, "2026-06-03T13:20:00Z", H["M20"], H["B2"], "g20", 9000017, H["M21"]))

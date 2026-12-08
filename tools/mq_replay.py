@@ -237,7 +237,7 @@ FLAKY_RE = re.compile(r"^main's run: (.+?) failed only when measured, then passe
 FAILED_RE = re.compile(r"^FAILED at ([^:]+): (.*)$")
 DELETED_RE = re.compile(r"^deleted the head branch (\S+)")
 TIP_RE = re.compile(r"main's tip ([0-9a-f]{7,40})")
-CONFLICT_FILES_RE = re.compile(r"declined: the conflict is not only the snapshot: (.+)$")
+CONFLICT_FILES_RE = re.compile(r"declined: the conflict is not only (?:generated files|the snapshot): (.+)$")
 
 
 
