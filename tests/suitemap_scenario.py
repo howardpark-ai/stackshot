@@ -1775,7 +1775,7 @@ def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=Fal
     e = re.sub(r"needs\.proof\.outputs\.proven (==|!=) 'true'", lambda m: repr(bool(proven) == (m.group(1) == "==")), e)
     e = re.sub(r"needs\.shards\.result == 'success'", repr(bool(shards_ok)), e)
     e = re.sub(r"needs\.shards\.outputs\.large (==|!=) 'true'", lambda m: repr(bool(large) == (m.group(1) == "==")), e)
-    e = re.sub(r"runner\.environment == 'github-hosted'", "True", e)
+    e = re.sub(r"runner\.environment (==|!=) 'github-hosted'", lambda m: repr(m.group(1) == "=="), e)   # the runner the file's jobs are judged on is a hosted one
     e = re.sub(r"steps\.\w+\.outcome == 'success'", "True", e)
     e = re.sub(r"steps\.\w+\.outputs\.\w+ != ''", "True", e)
     e = e.replace("&&", " and ").replace("||", " or ")
@@ -1837,12 +1837,13 @@ for kind in EVENTS:
 check("…the two settings of `suites` expect different runs for a queue branch (so the check above fails when the file and the workflow disagree), and a queue branch with select runs no shard and no step of the full run's verdict, only the selection in the `suites` job",
       expected("a push to a queue branch", "select") != expected("a push to a queue branch", "all")
       and (mq["suites"] != "select" or (not got["a push to a queue branch"]["shards"] and got["a push to a queue branch"]["measured steps"] == [] and got["a push to a queue branch"]["selection"])), got["a push to a queue branch"])
-def pool(expr, event, ref, hosted_var, hosted_input, heavy_var=None, light_var=None, fork=False):
+def pool(expr, event, ref, hosted_var, hosted_input, heavy_var=None, light_var=None, fork=False, queue_var=None):
     """the labels a `runs-on:` expression gives: GitHub's && and || return an operand like Python's and/or, so the file's `A && 'x' || B && C && 'y' || 'z'` shape is evaluated as it stands, then fromJSON"""
     e = " ".join(str(expr).replace("${{", " ").replace("}}", " ").split())
     e = re.sub(r"vars\.CI_HOSTED == 'true'", repr(hosted_var), e)
     e = re.sub(r"vars\.HEAVY_RUNNER", repr(heavy_var), e)   # the repository variable: None (unset) or its JSON text
     e = re.sub(r"vars\.LIGHT_RUNNER", repr(light_var), e)   # likewise
+    e = re.sub(r"vars\.QUEUE_RUNNER", repr(queue_var), e)   # likewise (a merge-queue entry's runner)
     e = re.sub(r"github\.event\.pull_request\.head\.repo\.fork", repr(fork), e)   # a pull request from a fork (false on any other event)
     e = re.sub(r"github\.event_name == '([^']*)'", lambda m: repr(event == m.group(1)), e)
     e = re.sub(r"github\.ref == '([^']*)'", lambda m: repr(ref == m.group(1)), e)
@@ -1866,19 +1867,25 @@ for kind, (ev, ref, *_) in EVENTS.items():
             have_pool = pool(job["runs-on"], ev, ref, hv, hi)
             if have_pool != want: bad.append((jname, kind, hv, hi, have_pool, want))
         # the shards (`measure`) follow the repository variable HEAVY_RUNNER: hosted while it is unset or empty, the labels it holds otherwise, for every kind of event
-        # ...except a merge-queue entry (merge_group): always hosted, so the queue never waits behind pull_request runs on the local pool
+        # ...except a merge-queue entry (merge_group): it follows QUEUE_RUNNER instead (checked below), whatever HEAVY_RUNNER and LIGHT_RUNNER say
         for var, want in ((None, [UBU]), ("", [UBU]), ('["self-hosted","heavy"]', [UBU] if ev == "merge_group" else HEAVY_SELF), ('["ubuntu-latest"]', [UBU])):
             have_pool = pool(mj["runs-on"], ev, ref, hv, hi, var)
             if have_pool != want: bad.append(("measure", kind, var, have_pool, want))
             # the light jobs (the shard plan here, tool-text and single-writer in the other check) follow LIGHT_RUNNER the same way
             have_pool = pool(pj["runs-on"], ev, ref, hv, hi, light_var=var)
             if have_pool != want: bad.append(("shards", kind, var, have_pool, want))
+            # a merge-queue entry: the labels QUEUE_RUNNER holds, hosted while it is unset or empty, whatever the other two variables hold
+            if ev == "merge_group":
+                for qv, qwant in ((None, [UBU]), ("", [UBU]), ('["self-hosted","queue"]', ["self-hosted", "queue"]), ('["ubuntu-latest"]', [UBU])):
+                    for jn, jj, kw in (("measure", mj, {"heavy_var": var}), ("shards", pj, {"light_var": var})):
+                        qp = pool(jj["runs-on"], ev, ref, hv, hi, queue_var=qv, **kw)
+                        if qp != qwant: bad.append((jn + " (queue)", kind, qv, var, qp, qwant))
             # a fork's pull request is hosted whatever the variables say: its code never reaches a self-hosted runner
             if ev == "pull_request":
                 for jn, jj, kw in (("measure", mj, {"heavy_var": var}), ("shards", pj, {"light_var": var})):
-                    fp = pool(jj["runs-on"], ev, ref, hv, hi, fork=True, **kw)
+                    fp = pool(jj["runs-on"], ev, ref, hv, hi, fork=True, queue_var='["self-hosted","queue"]', **kw)
                     if fp != [UBU]: bad.append((jn + " (fork)", kind, var, fp, [UBU]))
-check("tests.yml: the proof job and the `suites` job run on ubuntu-latest for every kind of event; the shards (`measure`) follow HEAVY_RUNNER and the shard plan LIGHT_RUNNER (ubuntu-latest while unset or empty, the runner named otherwise, and ubuntu-latest for a fork's pull request whatever it says; the whole `runs-on` expression evaluated)",
+check("tests.yml: the proof job and the `suites` job run on ubuntu-latest for every kind of event; the shards (`measure`) follow HEAVY_RUNNER and the shard plan LIGHT_RUNNER (ubuntu-latest while unset or empty, the runner named otherwise, and ubuntu-latest for a fork's pull request whatever it says), and a merge-queue entry follows QUEUE_RUNNER in both (the whole `runs-on` expression evaluated)",
       not bad and len(EVENTS) == 9, bad[:3])
 # GitHub's native merge queue (merge_group): THE GATE. Its run is the full run, PLAIN, in shards, and its `suites` job (the check main requires) is never skipped; no map is made, saved or published in it
 MG, MAINPUSH, PROVEN = "a merge-queue entry", "a push to main", "a proven push to main"
