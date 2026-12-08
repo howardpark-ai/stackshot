@@ -95,7 +95,7 @@ def regen(repo: str, branch: str, head: str, base_ref: str, remote: str) -> str:
         ident = [] if git(wt, "config", "user.email").stdout.strip() else IDENT
         m = git(wt, *ident, "merge", "--no-commit", "--no-ff", "--quiet", base)   # a merge needs an identity even when it stops before the commit
         if m.returncode == 0:
-            raise Declined(f"merging {base_ref} {base[:7]} into {head[:7]} locally has no conflict: not a snapshot conflict")
+            raise Declined(f"merging {base_ref} {base[:7]} into {head[:7]} locally has no conflict: there is nothing to mend")
         paths = conflicted_paths(wt)
         if not paths or any(p not in MENDABLE for p in paths):
             raise Declined("the conflict is not only generated files: " + (", ".join(paths[:6]) + (f" and {len(paths) - 6} more" if len(paths) > 6 else "") if paths else f"git could not merge ({tail(m)})"))
