@@ -3480,11 +3480,32 @@ check("lock: a ceiling for a file the checkout lacks fails (a rename leaves no s
 for what, table in (("zero", {"pkg/hot.py": 0}), ("a string", {"pkg/hot.py": "3"}), ("a bool", {"pkg/hot.py": True}), ("an empty table", {}), ("a list", ["pkg/hot.py"]), ("not JSON", "{")):
     r = lk(table)
     check(f"lock: a ceiling file with {what} fails", r.returncode == 1 and "::error::" in r.stdout, (r.returncode, r.stdout, r.stderr))
+# the ceilings grow with the suite count: each is the table's number plus the map's suites beyond the "suites" baseline the table was set at (less when the map has fewer, never below 1); no baseline key is no scaling
+r = lk({"suites": 2, "pkg/hot.py": 2})
+check("lock: a map of 2 suites more than the baseline's lets a file's pick grow by 2 (ceiling 2 at 2 suites is 4 at 4: the pick of 3 passes), and says the ceiling it measured against",
+      r.returncode == 0 and "pkg/hot.py: 3 (ceiling 4 = 2 at 2 suites, lower it)" in r.stdout, (r.returncode, r.stdout, r.stderr))
+r = lk({"suites": 3, "pkg/hot.py": 1})
+check("lock: a pick above the grown ceiling fails, naming the file and both numbers (1 at 3 suites is 2 at 4: a pick of 3 is more than the one added suite explains)",
+      r.returncode == 1 and "::error::pkg/hot.py picks 3 suite(s)" in r.stdout and "ceiling 2" in r.stdout, (r.returncode, r.stdout, r.stderr))
+r = lk({"suites": 6, "pkg/hot.py": 5})
+check("lock: a map of fewer suites than the baseline lowers the ceiling by the difference (5 at 6 suites is 3 at 4), and a pick at it passes", r.returncode == 0 and "pkg/hot.py: 3 (ceiling 3 = 5 at 6 suites)" in r.stdout, (r.returncode, r.stdout, r.stderr))
+r = lk({"suites": 6, "pkg/hot.py": 4})
+check("lock: and a pick above that lowered ceiling fails (4 at 6 suites is 2 at 4)", r.returncode == 1 and "::error::pkg/hot.py picks 3 suite(s)" in r.stdout and "ceiling 2" in r.stdout, (r.returncode, r.stdout, r.stderr))
+r = lk({"suites": 40, "pkg/hot.py": 5})
+check("lock: a ceiling never scales below 1 (5 at 40 suites on a map of 4: pick 3 fails against 1, not against 0 or less)", r.returncode == 1 and "ceiling 1 " in r.stdout, (r.returncode, r.stdout, r.stderr))
+r = lk({"suites": 4, "pkg/hot.py": 3, "pkg/cold.py": 1})
+check("lock: at the baseline's own suite count the table's numbers hold as they are, and the baseline key is no file of the table", r.returncode == 0 and "pkg/hot.py: 3 (ceiling 3)" in r.stdout and "no file of this checkout" not in r.stdout, (r.returncode, r.stdout, r.stderr))
+r = lk({"pkg/hot.py": 3})
+check("lock: a table with no baseline key is not scaled (the ceilings are the numbers as written)", r.returncode == 0 and "pkg/hot.py: 3 (ceiling 3)" in r.stdout, (r.returncode, r.stdout, r.stderr))
+for what, v in (("zero", 0), ("a string", "432"), ("a bool", True)):
+    r = lk({"suites": v, "pkg/hot.py": 3})
+    check(f"lock: a baseline of {what} fails", r.returncode == 1 and "::error::" in r.stdout and "baseline" in r.stdout, (r.returncode, r.stdout, r.stderr))
 r = tool("lock", "--map", str(T / "nomap.json"), env={"SUITEMAP_ROOT": str(LK)})
 check("lock: no map is a failure naming it, never a pass", r.returncode == 1 and "no map to measure" in r.stderr, (r.returncode, r.stdout, r.stderr))
 REAL_CEIL = json.loads((pathlib.Path(SCR) / "suitemap_ceilings.json").read_text(encoding="utf-8"))
-check("lock: the repo's own table holds the 15 hottest files with whole-number ceilings, each a file of the checkout",
-      len(REAL_CEIL) == 15 and all(type(v) is int and v > 0 for v in REAL_CEIL.values()) and all((pathlib.Path(SCR).parent / k).exists() for k in REAL_CEIL), REAL_CEIL)
+REAL_FILES = {k: v for k, v in REAL_CEIL.items() if k != "suites"}
+check("lock: the repo's own table holds the 15 hottest files with whole-number ceilings, each a file of the checkout, and the suite count they were set at",
+      len(REAL_FILES) == 15 and all(type(v) is int and v > 0 for v in REAL_CEIL.values()) and all((pathlib.Path(SCR).parent / k).exists() for k in REAL_FILES), REAL_CEIL)
 REAL_MAP = pathlib.Path(SCR).parent / ".suitemap-ci" / "map.json"   # a copy of the tree that fetched CI's map checks the real table against it; CI's refresh does it on every new map
 if REAL_MAP.exists():
     r = tool("lock", "--map", str(REAL_MAP), env={"SUITEMAP_ROOT": str(pathlib.Path(SCR).parent)})
