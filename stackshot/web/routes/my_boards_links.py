@@ -222,8 +222,8 @@ def own_home() -> str:
 
 def item_redirect(request: Request, key: str) -> Response | None:
     """The answer of an item's page on a server that offers the shell: a 302 to `item_open` (its `?sent=<code>`, an answer's notice, kept), one hop, to a page that carries no mark and so never comes back, and sets no board chip.
-    `/<board>/items/<key>` and the root's `/items/<key>` alike: a bare number at the root is this server's own board's, as `own_name` is for every bare id here. None where the page is drawn: no shell, or `/items/<key>?board=<name>`
-    (the item's own page, for the board it names; any other name is the one 404). Only a GET gets here; the item's `/brief`, `/answer-frame` and every POST are other routes and are never moved."""
+    `/<board>/items/<key>` and the root's `/items/<key>` alike: a bare number at the root is this server's own board's, as `own_name` is for every bare id here. None where the page is drawn: no shell, or a root request with no board address (a server with no prefix), `/items/<key>?board=<name>`
+    (the item's own page, for the board it names; any other name is the one 404). On a board with its own address the same path moves to `/<board>/items/<key>` and then to the side panel `/?item=<board>/<key>`. Only a GET gets here; the item's `/brief`, `/answer-frame` and every POST are other routes and are never moved."""
     if not enabled():
         return None
     if not request.scope.get("board_own_address") and named_boards(request):
