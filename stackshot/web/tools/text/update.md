@@ -204,7 +204,7 @@ bash, shell, powershell, pwsh or console, and each command line of a tagged fenc
 pasted output), or when the step points elsewhere ("see the description", "see below", or a phrase of
 [keywords.step_commands] pointer_patterns); a step that names his Next line passes. Only writes that set the state,
 step, mover, description or draft are judged, and [model] guards = false skips these checks.
-A step for him that opens with a date and a clock time still ahead ("Thu Dec 10th 17:00 …"), on his move with no wait, is refused: he cannot act before then. Park it instead: mover = the session itself, until=<that day> with wait_reason (a bare until within the {{CAP_DAYS}}-day cap; a later day takes wait_kind="time" with wait_basis naming YYYY-MM-DD), a next line of yours to raise his step shortly before it, and step= at the wake; or write the step without the time.
+A step for him that opens with a date and a clock time still ahead ("Thu Dec 10th 17:00 …"), on his move with no wait, is refused: he cannot act before then. Park it instead: mover = the session itself, until=<that day> with wait_reason (a bare until within the {{CAP_DAYS}}-day cap; a later day takes wait_kind="time" with wait_basis naming YYYY-MM-DD), a next line of yours to raise his step shortly before it, and step= at the wake; or write the step without the time. The same holds for a write that only hands him the item (mover = him), ends the item's park (clear_wait, until none) or asks a decision whose Decide part opens with the time: the step the item then holds on his move is read.
 
 ## param WAIT_BASIS
 The reason an until (on a relay or event wait, its day) carries when it lies past the cap or parks the item: one line of 12 to 300 characters that names the
