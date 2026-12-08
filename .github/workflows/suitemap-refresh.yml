@@ -78,7 +78,7 @@ jobs:
         if: steps.fresh.outputs.fresh != 'true'
         run: |
           set -o pipefail   # a failing plan must fail the step, not hide behind tee's exit status
-          uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --map .suitemap/map.json | tee -a "$GITHUB_OUTPUT"
+          uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --traced --map .suitemap/map.json | tee -a "$GITHUB_OUTPUT"
   measure:
     needs: shards
     if: needs.shards.outputs.fresh != 'true'
