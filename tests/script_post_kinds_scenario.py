@@ -71,10 +71,10 @@ def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
 # sala ids (S) and claude transcript ids (Tr) of every fixture session of the three parts: one row per session, the builder and the -main agent of projects/alpha shared by all of them.
 # The builder of alpha carries two transcript ids (eng_old, eng_new), one per run, and the old name home-sparrow-eng (the terminal-prompt part reaches the session by each).
 S = {"build": uid(101), "main": uid(102), "docs": uid(103), "nbmain": uid(104), "gbuild": uid(105), "gmain": uid(106), "tmain": uid(107), "wmain": uid(108), "wbuild": uid(109), "bmain": uid(110),
-     "loner": uid(111), "nofront": uid(112), "other": uid(113), "slug": uid(114), "longname": uid(115), "dana": uid(116), "lold": uid(117), "lnew": uid(118), "lmain": uid(119)}
+     "loner": uid(111), "nofront": uid(112), "other": uid(113), "slug": uid(114), "longname": uid(115), "dana": uid(116), "lold": uid(117), "lnew": uid(118), "lmain": uid(119), "bgbuild": uid(121), "bgnotes": uid(122)}
 S["eng"] = S["build"]
 Tr = {"eng_old": uid(201), "eng_new": uid(202), "main": uid(203), "docs": uid(204), "nbmain": uid(205), "gbuild": uid(206), "gmain": uid(207), "tmain": uid(208), "wmain": uid(209), "wbuild": uid(210),
-      "bmain": uid(211), "loner": uid(212), "nofront": uid(213), "other": uid(214), "slug": uid(215), "longname": uid(216), "dana": uid(217), "lold": uid(218), "lnew": uid(219), "lmain": uid(220)}
+      "bmain": uid(211), "loner": uid(212), "nofront": uid(213), "other": uid(214), "slug": uid(215), "longname": uid(216), "dana": uid(217), "lold": uid(218), "lnew": uid(219), "lmain": uid(220), "bgbuild": uid(221), "bgnotes": uid(222)}
 def row(key, name, project_key=None, aliases=(), transcripts=None, cwd="/home/user", **kw):
     transcripts = [key] if transcripts is None else transcripts
     return {"id": S[key], "name": name, "aliases": list(aliases), "project": None, "project_key": project_key, "role": None, "lane": "max", "model": "opus", "effort": "medium", "pane": name,
@@ -92,6 +92,7 @@ ROWS = [row("build", "home-sparrow-builder", "projects/alpha", aliases=["home-sp
         row("dana", "home-dana-pane", "projects/alpha"),          # a session a second member's `agents` lists
         row("slug", "home-slug", None, project="alpha"),          # the project by its bare name only
         row("longname", LONGNAME, "projects/alpha"),
+        row("bgbuild", "bgonly-builder", "projects/bgonly"), row("bgnotes", "bgonly-notes", "projects/bgonly"),
         row("lold", "lead-old", "projects/leadpair"), row("lnew", "lead-new", "projects/leadpair"), row("lmain", "leadpair-main", "projects/leadpair")]      # the lead pair (job-alert part: the builder's pane is gone, the second lead's is not)
 (T / "sala/a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {r["id"]: r for r in ROWS}}), encoding="utf-8")
 def page(rel, front):
@@ -99,6 +100,7 @@ def page(rel, front):
 page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: home-sparrow\nagents:\n  home-sparrow-docs: keeps the docs\n  home-sparrow-main: talks to Oliver\n  background:\n    home-sparrow-notes: keeps the notes\n    home-sparrow-builder: builds\nstatus: active")
 page("projects/nobuild.md", "type: project\ntitle: Nobuild\ndisplay-name: home-nobuild\nagents:\n  home-nobuild-main: talks to Oliver\nstatus: active")
 page("projects/leadpair.md", "type: project\ntitle: Lead pair\ndisplay-name: leadpair\nagents:\n  leadpair-main: talks to Oliver\n  background:\n    lead-old: builds\n    lead-new: maintains\nstatus: active")
+page("projects/bgonly.md", "type: project\ntitle: Bgonly\ndisplay-name: bgonly\nagents:\n  background:\n    bgonly-notes: keeps the notes\n    bgonly-builder: builds\nstatus: active")      # background agents and no front agent
 page("projects/gamma.md", "type: project\ntitle: Gamma\ndisplay-name: home-gamma\nstatus: active")
 page("projects/example-two.md", "type: project\ntitle: Example Two\ndisplay-name: example-two\nagents:\n  example-two-main: talks to Oliver\nstatus: active")
 page("projects/twin.md", "type: project\ntitle: Twin\ndisplay-name: home-twin\nagents:\n  home-twin-main: talks to Oliver\nstatus: active")
@@ -1296,6 +1298,32 @@ def part_job_alert_grace():
         else: _cfg.CFG["job_alert"] = saved
     settle()
 
+def part_job_alert_lead():
+    """A failed job on a project whose page lists no front agent: the item is filed under the project's lead (anchors.background_lead); with no agent at all it is refused in plain words."""
+    import stackshot.service.job_alert as ja
+    ja = importlib.reload(ja); _rt_client._job_alert = ja
+    t0 = datetime.datetime.fromisoformat("2027-01-01T00:00:00+00:00"); ja._jobalert_now = lambda: t0; ja._jobalert_grace = lambda unit: 0
+    def failed(unit, time_, project):
+        return _rt_client._client_post(me, "job-failed", {"unit": unit, "host": "host-l", "time": time_, "project": project})
+    def ok(unit, time_): return _rt_client._client_post(me, "job-ok", {"unit": unit, "host": "host-l", "time": time_})
+    n0 = len(items())
+    st, a = failed("lead.service", "2026-12-07T01:00:00Z", "projects/bgonly")
+    check("a project with background agents and no front agent: 200, ONE item opened, the lead (its builder) keeps it and moves it", st == 200 and a["action"] == "opened" and a["owner"] == "bgonly-builder"
+          and a["mover"] == "bgonly-builder" and len(items()) == n0 + 1, (st, a))
+    m = item(a["item"])["metadata"] if st == 200 else {}
+    check("…the item is open under that project, marked with the unit and the host, the lead is named in needs", m.get("project") == "projects/bgonly" and m.get("job_alert") == "lead.service on host-l"
+          and [sr._session_label(x) for x in m.get("needs") or []] == ["bgonly-builder"] and sr._session_label(m.get("owner")) == "bgonly-builder", m)
+    st, b = failed("lead.service", "2026-12-07T01:30:00Z", "projects/bgonly")
+    check("a second failed run adds to the same item", st == 200 and b["action"] == "added" and b["item"] == a["item"] and b["failures"] == 2 and len(items()) == n0 + 1, (st, b))
+    st, c = ok("lead.service", "2026-12-07T02:00:00Z")
+    check("job-ok closes that item", st == 200 and c["closed"] == [a["item"]] and item(a["item"])["status"] == "completed", (st, c))
+    st, d = failed("front.service", "2026-12-07T01:00:00Z", "projects/alpha")
+    check("a project with a front agent is unchanged: its -main agent keeps the item", st == 200 and d["owner"] == "home-sparrow-main" and d["mover"] == "home-sparrow-builder", (st, d)); ok("front.service", "2026-12-07T02:00:00Z")
+    n1 = len(items())
+    st, e = failed("none.service", "2026-12-07T01:00:00Z", "projects/gamma")
+    check("a project with no agent at all is refused, in words that say it lists no front agent and no background agent; nothing is filed", st == 409 and "no front agent and no background agent" in e["error"] and len(items()) == n1
+          and ja._jobalert_open_items("none.service on host-l") == [], (st, e))
+
 fresh(); part_job_gap()
 fresh(); _sv = _cfg.CFG["client"].get("session_view")
 _cfg.CFG["client"]["session_view"] = "https://sala.example.org/#s={name}"       # the example-owner instance links a pane to sala's web view (its live config); the other parts run without it
@@ -1303,6 +1331,7 @@ try: part_terminal_prompt()
 finally: _cfg.CFG["client"]["session_view"] = _sv
 fresh(); part_job_alert()
 fresh(); part_job_alert_grace()
+fresh(); part_job_alert_lead()
 
 if fails:
     print(f"\n{len(fails)} of {len(ran)} checks FAILED"); sys.exit(1)
