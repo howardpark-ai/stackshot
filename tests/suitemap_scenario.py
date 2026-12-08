@@ -1655,9 +1655,9 @@ STEP = "exec uv run --locked --only-group tests python tests/suitemap.py"
 wf = open(os.path.join(SCR, "..", ".github", "workflows", "tests.yml"), encoding="utf-8").read().split("\n")
 at = [i for i, l in enumerate(wf) if re.search(r"\bsuitemap\.py (run|measure) ", l)]
 last = [next((len(l) - len(l.lstrip()) < len(wf[i]) - len(wf[i].lstrip()) for l in wf[i + 1:] if l.strip()), True) for i in at]
-# three steps run a suite: a small PR's selection (run), a manual run of named suites (run) and a shard's list (run --report, in the measure job: every event that shards runs plainly); the map's own measuring is suitemap-refresh.yml's
+# four steps run a suite: a small PR's selection (run), a manual run of named suites (run), a shard's list (run --report, in the measure job: every event that shards runs plainly) and the fast lane's few (run, in fast-check); the map's own measuring is suitemap-refresh.yml's
 check("tests.yml: every suite step ends with `exec uv run … suitemap.py run|measure`: without exec, a cancel's signal stops at the step's shell",
-      len(at) == 3 and all(re.match(r"\s*(run:\s*)?" + re.escape(STEP) + r" (run|measure) ", wf[i]) for i in at) and all(last), [wf[i] for i in at])
+      len(at) == 4 and all(re.match(r"\s*(run:\s*)?" + re.escape(STEP) + r" (run|measure) ", wf[i]) for i in at) and all(last), [wf[i] for i in at])
 
 # ---- main's measured run in shards (Mon Nov 2nd 2026): every suite of this checkout in exactly one shard, with and without a map; the workflow's matrix agrees
 import yaml
@@ -1706,7 +1706,7 @@ measure_step = next(st for st in mj["steps"] if st.get("name") == "run this shar
 suites_steps = [st.get("name") for st in uj["steps"]]
 prj = y["jobs"]["proof"]
 check(f"tests.yml: the shards need the proof job and the measure job the proof and the plan, as a matrix the plan hands on (0..{sm.SHARDS - 1} for a whole run) with fail-fast off; both carry `!cancelled()` (the proof job is skipped on every event but main's push, and a skipped need skips what needs it)",
-      pj["needs"] == "proof" and mj["needs"] == ["proof", "shards"] and "!cancelled()" in pj["if"] and "!cancelled()" in mj["if"] and "needs.shards.result == 'success'" in mj["if"]
+      pj["needs"] == ["proof", "changes"] and mj["needs"] == ["proof", "shards"] and "!cancelled()" in pj["if"] and "!cancelled()" in mj["if"] and "needs.shards.result == 'success'" in mj["if"]
       and mj["strategy"]["matrix"] == "${{ fromJSON(needs.shards.outputs.matrix) }}" and json.loads(next(l for l in real("plan", "--of", str(sm.SHARDS)).stdout.splitlines() if l.startswith("matrix=")).split("=", 1)[1]) == {"shard": list(range(sm.SHARDS))} and mj["strategy"]["fail-fast"] is False, (mj.get("strategy"), mj.get("needs"), pj.get("needs")))
 # one plan: made once, in the shards job, from the map, handed on as six outputs; every shard of the matrix runs the list it is given and plans nothing
 check(f"tests.yml: the plan is made once, by the shards job: `suitemap.py plan --of {sm.SHARDS}` with the cached map, and its {sm.SHARDS} lists are the job's outputs",
@@ -1730,7 +1730,7 @@ check("tests.yml: a shard hands its report on as the artifact suiterun-shard-<n>
       and report_step["with"]["include-hidden-files"] is True and report_step["with"]["overwrite"] is True and report_step["with"]["retention-days"] == 1
       and report_step["if"].startswith("always()") and "github.event_name != 'pull_request'" in report_step["if"], report_step)
 check("tests.yml: the suites job waits for the proof, the plan and the shards and keeps the step release.sh reads, after the shards' reports and the check that every suite ran; it is never skipped (`!cancelled()`, and no job name)",
-      sorted(uj["needs"]) == ["measure", "proof", "shards"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
+      sorted(uj["needs"]) == ["changes", "fast-check", "measure", "proof", "shards"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
       and suites_steps.index("the shards' reports") < suites_steps.index("check that every suite ran") < suites_steps.index("run every suite, measured"), (uj.get("needs"), suites_steps))
 reports_step = next(st for st in uj["steps"] if st.get("name") == "the shards' reports")
 check_step = next(st for st in uj["steps"] if st.get("name") == "check that every suite ran")
@@ -1741,7 +1741,7 @@ check("tests.yml: the shards' reports are downloaded (every artifact suiterun-sh
 verdict = next(st for st in uj["steps"] if st.get("name") == "run every suite, measured")
 check("tests.yml: the verdict step reads the proof, the plan, the shards and the check that every suite ran, and nothing else",
       all(verdict["env"].get(v, "") == "${{ " + k + " }}" for k, v in (("needs.proof.outputs.proven", "PROVEN"), ("needs.proof.outputs.run_id", "RUN_ID"),
-                                                                    ("needs.shards.result", "PLAN"), ("needs.measure.result", "SHARDS"), ("steps.check.outcome", "CHECKED"))) and len(verdict["env"]) == 5, verdict.get("env"))
+                                                                    ("needs.shards.result", "PLAN"), ("needs.measure.result", "SHARDS"), ("steps.check.outcome", "CHECKED"), ("needs.changes.outputs.fast", "FAST"))) and len(verdict["env"]) == 6, verdict.get("env"))
 # The verdict step is what keeps a skipped or failed shard from passing the required check: a skipped job counts as passing, so the step's shell is run here with each
 # combination of what it reads. Proven: passes at once, saying which run proved it. Otherwise: the plan, every shard and the check must each be `success`, and an all-skipped run (what an event that skipped its jobs would show) fails.
 def verdict_rc(**env):
@@ -1773,6 +1773,7 @@ def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=Fal
     e = re.sub(r"github\.event_name (==|!=) '([^']*)'", lambda m: repr((event == m.group(2)) == (m.group(1) == "==")), e)
     e = re.sub(r"github\.ref (==|!=) '([^']*)'", lambda m: repr((ref == m.group(2)) == (m.group(1) == "==")), e)
     e = re.sub(r"needs\.proof\.outputs\.proven (==|!=) 'true'", lambda m: repr(bool(proven) == (m.group(1) == "==")), e)
+    e = re.sub(r"needs\.changes\.outputs\.fast (==|!=) 'true'", lambda m: repr(m.group(1) == "!="), e)   # every event below is judged as the full path: `fast` is not true (the fast lane has its own suite, tests/fast_lane_scenario.py)
     e = re.sub(r"needs\.shards\.result == 'success'", repr(bool(shards_ok)), e)
     e = re.sub(r"needs\.shards\.outputs\.large (==|!=) 'true'", lambda m: repr(bool(large) == (m.group(1) == "==")), e)
     e = re.sub(r"runner\.environment (==|!=) 'github-hosted'", lambda m: repr(m.group(1) == "=="), e)   # the runner the file's jobs are judged on is a hosted one
@@ -1935,7 +1936,7 @@ conc = y["concurrency"]
 check("merge_group: the concurrency group holds the ref (each entry has its own branch, so entries never share a group) and cancel-in-progress is true for a pull_request only: an entry's run is never cancelled by another",
       "github.ref" in conc["group"] and "github.workflow" in conc["group"]
       and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is True for k in ("a pull request", "a large pull request", "a ready pull request")) and all(holds(conc["cancel-in-progress"], *EVENTS[k]) is False for k in EVENTS if not k.endswith("pull request")), conc)
-pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites")]   # the jobs that read the pull request (today tool-text)
+pr_jobs = [n for n in y["jobs"] if n not in ("proof", "shards", "measure", "suites", "changes", "fast-check")]   # the jobs that read the pull request (today tool-text); `changes` and `fast-check` are the fast lane's, judged in tests/fast_lane_scenario.py
 check("merge_group: every job that reads the pull request is skipped for a merge-queue entry (its `if:` evaluated for the event: skipped counts as passing), as for a queue/** push",
       pr_jobs and all(holds(y["jobs"][n].get("if", "True"), *EVENTS[MG]) is False for n in pr_jobs), {n: y["jobs"][n].get("if") for n in pr_jobs})
 # the whole of the run, not only the steps named above: every step of `suites` (by position and name: the unnamed ones too) and every other job, evaluated for the event
@@ -2314,7 +2315,7 @@ for what, new in VERD_MUT.items():
     check(f"mutation: with {what} in tests.yml, the verdict wiring check fails (and the text did contain it)", WF_TEXT.count(VERD_OLD) == 1 and mutated != WF_TEXT and not verdict_wired(yaml.safe_load(mutated)), what)
 MUT_STRUCT = {
     "the check step's `complete` call": (WF_TEXT.replace("suitemap.py complete \"$@\"", "suitemap.py list"), "check step"),
-    "the check step's own condition": (WF_TEXT.replace("        id: check\n        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (github.event.pull_request.draft == false && github.event.action != 'synchronize'))\n", "        id: check\n        if: github.event_name == 'pull_request'\n"), "check step"),
+    "the check step's own condition": (WF_TEXT.replace("        id: check\n        if: needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (github.event.pull_request.draft == false && github.event.action != 'synchronize')))\n", "        id: check\n        if: github.event_name == 'pull_request'\n"), "check step"),
 }
 for what, (mutated, _) in MUT_STRUCT.items():
     yy = yaml.safe_load(mutated)
