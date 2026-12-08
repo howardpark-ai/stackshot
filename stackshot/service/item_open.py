@@ -134,15 +134,17 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     rec = recs[0]
     key = rec["key"]
     back = sorted(str(x) for x in ((_anc.registry().get(key) or {}).get("back_agents") or {}))
-    fallback = not back and _anc.front_only(key)      # a front-only project has no background agent to hold the item: it goes to its -main agent, as job_gap.py does, and the item says so
-    if mover not in back and not fallback:
+    loose = not back and _anc.front_only(key)      # a front-only project has no background agent on its own page to hold the item: the script's named mover is not checked, the item goes to the agent that keeps it
+    front = _item_read._front_keepers(key)
+    lead = "" if front else _anc.background_lead(key)      # a project that lists no front agent: its lead keeps the item, as job_alert files it
+    fallback = loose and not lead      # the front-only fallback (as job_gap.py does) is for a project with no lead: a lead found on a hub or sibling page takes the item in the lead branch
+    if mover not in back and not loose:
         return 400, {"error": f"mover {mover!r} is not a background agent listed on {key}'s page (its agents map): " + (", ".join(back) or "the page lists none")}
     if not step.startswith(mover + ": ") or not step[len(mover) + 2:].strip():
         return 400, {"error": f"step is one line that starts with the mover's name: '{mover}: <what it does>'"}
-    front = _item_read._front_keepers(key)
-    if not front:
-        return 409, {"error": f"{key} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; a front agent lists itself first (client.py post project-agent)"}
-    owner = front[0]
+    if not front and not lead:
+        return 409, {"error": f"{key} lists no front agent and no background agent to keep the item (a user-facing or a background agent under `agents:` on its page, or its hub's), so there is nobody to keep it; a front agent lists itself first (client.py post project-agent)"}
+    owner = front[0] if front else lead
     if fallback:
         max_lines, _line_max = _description_limits()
         if len(lines) > max_lines - 2:
@@ -150,6 +152,14 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
         step = f"{owner}: {step[len(mover) + 2:].strip()}"      # the script named the background agent it knew of: the step keeps its words under the front agent that holds the item
         mover = owner
         lines = [*lines, f"{key} lists no background agent, so this is with {owner}, its front agent"]
+    elif lead:
+        max_lines, _line_max = _description_limits()
+        if len(lines) > max_lines - 2:
+            return 400, {"error": f"description has {len(lines)} lines and {key} lists no front agent, so the item says it is kept by {owner} in one more line, which leaves {max_lines - 2} lines here; shorten it"}
+        if loose:      # no background agent on its own page: the lead of the hub or a sibling page is the mover
+            step = f"{owner}: {step[len(mover) + 2:].strip()}"
+            mover = owner
+        lines = [*lines, f"{key} lists no front agent, so this is kept by {owner}, its lead"]
     by = f"{sender} (a script on a client machine)"
     prefixes = _title_label.prefixes()
     subject = _svcstore._shown_ids(subject)
