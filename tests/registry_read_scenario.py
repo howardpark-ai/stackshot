@@ -314,6 +314,41 @@ async def go(board):
         rreader.reset()
         rclock[0] += 100
 
+        # ------------------------------------------------ a box with no password file is quiet unless it is the server host
+        def missing_file_lines(release, password_file):
+            """Read three times past the failure window with `password_file` as the setup's, and `[release]` as the config's; the not-readable lines it logged, and the states."""
+            cfgmod.CFG.pop("release", None)
+            if release is not None: cfgmod.CFG["release"] = release
+            rreader.reset(); switch(table(cache_seconds=0, password_file=password_file)); start_at = len(LOGS.lines); states = []
+            for _ in range(3):
+                rclock[0] += 31; states.append(rreader.read().state)
+            return [l for l in LOGS.lines[start_at:] if "registry database" in l], states
+        gone = str(T / "no-such.password"); other_host = {"deploy_ssh": "another-box.example.invalid"}
+        try:
+            lines, states = missing_file_lines(other_host, gone)
+            check("not the server host, no password file: no warning, the read is down", lines == [] and states == ["down"] * 3, (lines, states))
+            lines, states = missing_file_lines(None, gone)
+            check("a config that names no server host counts as the server host: the missing file is warned once", len(lines) == 1 and "cannot be opened" in lines[0] and states == ["down"] * 3, (lines, states))
+            lines, states = missing_file_lines({"deploy_ssh": "localhost"}, gone)
+            check("the server host, no password file: the warning is logged once, as before", len(lines) == 1 and "not readable (password file" in lines[0] and "cannot be opened" in lines[0] and states == ["down"] * 3, (lines, states))
+            lines, states = missing_file_lines(other_host, str(LOOSE))
+            check("not the server host, a password file a group can read: still warned once", len(lines) == 1 and "lets a group or others read it" in lines[0] and states == ["down"] * 3, (lines, states))
+            real = rconn.connect
+            rconn.connect = failing_with(ConnectionRefusedError("refused"))
+            try:
+                lines, states = missing_file_lines(other_host, str(PWFILE))
+            finally:
+                rconn.connect = real
+            check("not the server host, a refused connection: still warned once", len(lines) == 1 and "not readable (ConnectionRefusedError)" in lines[0] and states == ["down"] * 3, (lines, states))
+            # the bookkeeping stays: a quiet failure is still a failure, so the recovery line still comes
+            lines, _ = missing_file_lines(other_host, gone)
+            start_at = len(LOGS.lines); cfgmod.CFG["registry_database"] = table(cache_seconds=0); rclock[0] += 31; rreader.read()      # no reset: the reader's state is what is tested
+            check("not the server host: the file comes back, the database is readable again, logged", any("readable again" in l for l in LOGS.lines[start_at:]), LOGS.lines[start_at:])
+        finally:
+            cfgmod.CFG.pop("release", None)
+        rreader.reset()
+        rclock[0] += 100
+
         # ------------------------------------------------ an unreadable setup falls back, with no crash
         cases = [("no host", table(host=None)), ("no password_file", table(password_file=None)), ("a password file that is missing", table(password_file=str(T / "nope.password"))),
                  ("a password file a group can read", table(password_file=str(LOOSE))), ("a wrong password", table(password_file=str(BADFILE))),

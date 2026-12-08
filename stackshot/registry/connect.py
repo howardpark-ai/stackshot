@@ -12,6 +12,7 @@ raises what the driver or `read_password` raises: a caller that logs it logs the
 """
 from __future__ import annotations
 
+import errno
 import math
 import os
 import stat
@@ -31,12 +32,16 @@ class PasswordError(Exception):
     pass
 
 
+class PasswordFileMissing(PasswordError):
+    """The password file does not exist (a box of a shared config that has no copy of it)."""
+
+
 def read_password(path: str) -> str:
     """The password of a private regular file (one opened descriptor, so what is checked is what is read). PasswordError, naming the path and the reason, never the content."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as e:
-        raise PasswordError(f"password file {path}: cannot be opened ({e.strerror})") from None
+        raise (PasswordFileMissing if e.errno == errno.ENOENT else PasswordError)(f"password file {path}: cannot be opened ({e.strerror})") from None
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
