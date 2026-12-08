@@ -108,7 +108,7 @@ jobs:
   # The fast lane's qualifier (see THE FAST LANE above). It reads the diff and the newest suite map (for the docs pages no suite reads) and says `fast`; a failure here is no output, which is the full path. It has no condition: every event gets an answer.
   changes:
     name: fast lane qualifier
-    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # a light job (git and python3 only), placed as `shards` is
+    runs-on: ubuntu-latest   # hosted, as `suites` is: it must decide at once, with no self-hosted runner online
     timeout-minutes: 10
     permissions:
       contents: read   # the checkout

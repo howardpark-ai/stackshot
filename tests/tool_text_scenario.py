@@ -269,7 +269,7 @@ def _other(a):
         sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items()]
     check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER) and its light jobs (LIGHT_RUNNER), each else ubuntu-latest (a merge-queue entry follows QUEUE_RUNNER instead, a fork's pull request is always ubuntu-latest)",
           all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
-          and sum(len(rs) for rs in sw.values()) == 11, sw)   # tests.yml: proof (main's read of the queue's run), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
+          and sum(len(rs) for rs in sw.values()) == 13, sw)   # tests.yml: proof (main's read of the queue's run), changes (the fast-lane qualifier), fast-check (the fast lane's narrow checks), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
 
     # ================================================================= 5. the generated what-changed line
     S = lambda tools, **kw: {"format": 1, "instructions": kw.get("ins", "i"), "resources": kw.get("res", {}), "tools": tools}

@@ -381,10 +381,10 @@ When a change is fast, `shards` (and so the six `measure` shards) is skipped, an
 
 ## Where CI runs: hosted runners, and our own
 
-CI runs on GitHub's hosted runners (`ubuntu-latest`) unless a maintainer routes it elsewhere. The `measure` shards (the full run's six shards, the longest jobs) run on the runner the repository variable `HEAVY_RUNNER` names, and the light jobs (`changes`, `shards`, `tool-text`, `single-writer`) on the one `LIGHT_RUNNER` names; a pull request from a fork always gets `ubuntu-latest`.
+CI runs on GitHub's hosted runners (`ubuntu-latest`) unless a maintainer routes it elsewhere. The `measure` shards (the full run's six shards, the longest jobs) run on the runner the repository variable `HEAVY_RUNNER` names, and the light jobs (`shards`, `tool-text`, `single-writer`) on the one `LIGHT_RUNNER` names; a pull request from a fork always gets `ubuntu-latest`.
 A merge-queue entry (event `merge_group`) runs `shards` and `measure` on the variable `QUEUE_RUNNER`: our reserved queue runners while 2 or more of them are free, else hosted. (`tool-text` and `single-writer` run on pull requests only.)
 Each variable holds a JSON list of labels, for example `["self-hosted","heavy"]` (`HEAVY_RUNNER`) while a self-hosted runner labelled `heavy` is online, `["ubuntu-latest"]` otherwise. A timer outside this repository keeps it so; unset or empty it means hosted, so a repository without it (a fork, a mirror) needs no variable.
-The `suites` job (the merge queue's required check), `proof` and every other job stay on `ubuntu-latest`, so the gate reports even when no self-hosted runner is online. `browser.yml`, `clean-text.yml` and `quarantine-expiry.yml` run hosted as before.
+The `suites` job (the merge queue's required check), `proof`, `changes`, `fast-check` and every other job stay on `ubuntu-latest`, so the gate reports even when no self-hosted runner is online. `browser.yml`, `clean-text.yml` and `quarantine-expiry.yml` run hosted as before.
 
 - **A trial from a branch**: `gh workflow run tests.yml --ref <branch>`. `tests.yml` also takes `-f suites="pilot release"` (names, space-separated) for a manual run of those suites, plainly; with no names it runs every suite, plainly, without the suite map. The suite map itself is `gh workflow run suitemap-refresh.yml --ref main`, a measured run of every suite that saves and publishes the map.
   `clean-text.yml` on a manual run checks the branch's commits against `main`.
