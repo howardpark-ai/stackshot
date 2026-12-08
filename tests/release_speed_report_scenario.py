@@ -77,7 +77,17 @@ if os.environ.get("GH_JUNK"):
     print("<html>not json</html>"); sys.exit(0)
 data = json.load(open(os.environ["GH_DATA"]))
 if a[:2] == ["pr", "list"]:
-    print(json.dumps(data["prs"]))
+    limit = int(a[a.index("--limit") + 1])
+    if limit * 100 * 100 > 500000:      # GitHub's node limit: the page size times the 100 commits and 100 authors nested in each
+        print("GraphQL: By the time this query traverses to the authors connection, it is requesting up to %d possible nodes which exceeds the maximum limit of 500,000." % (limit * 100 * 100), file=sys.stderr); sys.exit(1)
+    spec = a[a.index("--search") + 1].split(":", 1)[1]
+    rows = data["prs"]
+    if spec.startswith(">="):
+        rows = [r for r in rows if r["mergedAt"] and r["mergedAt"][:10] >= spec[2:]]
+    else:
+        lo, hi = spec.split("..")
+        rows = [r for r in rows if r["mergedAt"] and lo <= r["mergedAt"] <= hi]
+    print(json.dumps(sorted(rows, key=lambda r: r["mergedAt"], reverse=True)[:limit]))
 elif a[0] == "api":
     u = urllib.parse.urlsplit(a[1]); q = urllib.parse.parse_qs(u.query)
     lo, hi = q["created"][0].split("..")
@@ -463,9 +473,28 @@ for i in range(230):                                              # 230 runs on 
 w10.save()
 r = run(w10, "--dry-run")
 calls = [l for l in GH_LOG.read_text().splitlines()]
-check("calls: one pr list, then the pull-request runs only, per_page 100, pages counted up", r.returncode == 0 and calls[0].startswith("pr list --repo acme/widgets --state merged --search merged:>=") and "--limit 1000" in calls[0]
-      and all(c.startswith("api repos/acme/widgets/actions/runs?event=pull_request&per_page=100&page=") for c in calls[1:]), calls[:3])
-check("calls: a day with 230 runs takes three pages and the week at most 8 day slices: under 20 calls in all", 0 < len(calls) < 20 and sum(1 for c in calls if "&page=3&" in c) == 1, (len(calls), calls))
+pr_calls = [c for c in calls if c.startswith("pr list")]
+check("calls: the pull request list in day slices of 40, then the pull-request runs only, per_page 100, pages counted up", r.returncode == 0 and 8 <= len(pr_calls) <= 9 and all(c.startswith("pr list --repo acme/widgets --state merged --search merged:2026-") and "--limit 40" in c for c in pr_calls)
+      and all(c.startswith("api repos/acme/widgets/actions/runs?event=pull_request&per_page=100&page=") for c in calls[len(pr_calls):]), calls[:3])
+check("calls: a day with 230 runs takes three pages and the week at most 8 day slices: under 30 calls in all", 0 < len(calls) < 30 and sum(1 for c in calls if "&page=3&" in c) == 1, (len(calls), calls))
+
+# a busy day: 100 pull requests merged inside one day, a page of 40 at most: the slice is halved, every pull request is counted once, GitHub's node limit is never passed
+GH_LOG.write_text("")
+w10b = World("busyday")
+for i in range(100):
+    mt = NOW - dt.timedelta(days=2, hours=3) + mins(i)
+    w10b.release(500 + i, mt - mins(60), f"{500 + i:040x}", 10, 2, 3, 1, 1, runs=False)
+w10b.save()
+r, j = jrun(w10b)
+check("a day with 100 merged pull requests: exit 0, open -> live counts all 100, no GitHub error", r.returncode == 0 and j["stages"]["open_to_live"]["n"] == 100, (r.returncode, r.stderr[-300:], j.get("stages", {}).get("open_to_live")))
+check("a busy day is read in smaller slices: no pr list call asks for more than 40, and more calls than days were made", all("--limit 40" in c for c in GH_LOG.read_text().splitlines() if c.startswith("pr list")) and sum(1 for c in GH_LOG.read_text().splitlines() if c.startswith("pr list")) > 9, GH_LOG.read_text()[:400])
+GH_LOG.write_text("")
+w10c = World("sameinstant")
+for i in range(45):                                                # 45 merged in the same second: the slice cannot be split further than a second, it is taken as it is
+    w10c.release(700 + i, NOW - dt.timedelta(days=2, hours=3), f"{700 + i:040x}", 10, 2, 3, 1, 1, runs=False)
+w10c.save()
+r, j = jrun(w10c)
+check("45 pull requests merged in one second: the report is made, not a loop", r.returncode == 0 and j["stages"]["open_to_live"]["n"] > 0, (r.returncode, r.stderr[-300:]))
 check("calls: the report counts the 230 runs (every head has one success: no flake, the 5 PRs' heads green)", r.returncode == 0 and "PR runs 0" in r.stdout, r.stdout)
 
 seen = []
