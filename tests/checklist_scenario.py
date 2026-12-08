@@ -3,8 +3,7 @@
 Covers: an item with next lines and no stored steps has the checklist its lines give, all open (the list starts from now); `update(done=[…])` checks a step by position,
 by its exact text and by a JSON string, `dropped=[…]` drops one, and a marked step keeps its place, with who marked it and when; `next` stays the text of the open
 lines exactly (what every reader of next reads: get, the home row, the guards, the hand-off record); a next write that no longer lists an open step the call does not
-mark keeps that step open as written and says so (a step-kept fix; tests/fix_and_tell_scenario.py has the full set), and a line rewritten with words added is refused; one that only adds or reorders open steps works, the open steps taking the new order in the places open steps
-held; a mark with a next, a mark alone (next becomes the open steps left), a mark of a step that is not open, of a position that is not there, of text that matches none or
+mark keeps that step open as written and says so (a step-kept fix; tests/fix_and_tell_scenario.py has the full set), and a line rewritten with words added is refused; one that only adds or reorders open steps works, the open steps keeping their stored places (the new order is where their lines stand) and the new ones going at the end; a mark with a next, a mark alone (next becomes the open steps left), a mark of a step that is not open, of a position that is not there, of text that matches none or
 two, a step in both lists and a step still listed in next are refused; `[metadata.next] require_marks = false` reads an unmarked removal as dropped, nobody and no time;
 a line that left next by a write that knows nothing of steps reads as dropped; a close marks the open steps (done when the outcome is done, dropped otherwise) and keeps the checklist as the record (get and the page show it), marks on
 a closed item are refused and a reopening drops the steps an old close left open; get lists the done and dropped steps with their positions, who and when; History says `step done: …` and
@@ -194,18 +193,18 @@ refused("a step that is already done", lambda: upd(1, done=[1]), "step 1 is alre
 refused("a step still listed in next while the same call marks it", lambda: upd(4, next=L4, done=[1]), "still lists", "home-agent: build the thing", i=4)
 refused("text that matches two open steps: the position is asked for", lambda: upd(16, done=["home-agent: same"]), "matches steps 1, 2", i=16)
 
-# ---- 5. adding and reordering work as before; the open steps take the new order in the places open steps held
+# ---- 5. adding and reordering work as before; the open steps keep their stored places and the new order is where their lines stand (next, the page)
 r = upd(5, done=[2], next="home-agent: tell the keeper\nhome-agent: build the thing\nOliver: In PowerShell run `ssh -t box-a 'ls'`\nhome-agent: a new step")
-check("a next that reorders the open steps and adds one, with a mark: stored as written; the checklist keeps the marked step in place, the open ones in the new order, the new one last",
+check("a next that reorders the open steps and adds one, with a mark: next stored as written; the checklist keeps every step in its slot (the marked one too, the open ones with their old numbers), the new one last",
       mt(5)["next"] == "home-agent: tell the keeper\nhome-agent: build the thing\nOliver: In PowerShell run `ssh -t box-a 'ls'`\nhome-agent: a new step"
-      and st(5) == [OPEN("home-agent: tell the keeper"), ("done", "home-agent: test it"), OPEN("home-agent: build the thing"), OPEN("Oliver: In PowerShell run `ssh -t box-a 'ls'`"), OPEN("home-agent: a new step")], st(5))
+      and st(5) == [OPEN("home-agent: build the thing"), ("done", "home-agent: test it"), OPEN("Oliver: In PowerShell run `ssh -t box-a 'ls'`"), OPEN("home-agent: tell the keeper"), OPEN("home-agent: a new step")], st(5))
 r = upd(6, next=L4 + "\nhome-agent: and one more")
 check("a next that only adds a step works as today", mt(6)["next"] == L4 + "\nhome-agent: and one more" and len(st(6)) == 5 and st(6)[4] == OPEN("home-agent: and one more"), st(6))
 r = upd(6, next="home-agent: and one more\n" + L4)
-check("…and one that only reorders", mt(6)["next"] == "home-agent: and one more\n" + L4 and [t for _s, t in st(6)][0] == "home-agent: and one more", st(6))
+check("…and one that only reorders: next is as written, the stored numbers do not move (the page draws the steps by their lines)", mt(6)["next"] == "home-agent: and one more\n" + L4 and [t for _s, t in st(6)] == L4.split("\n") + ["home-agent: and one more"], st(6))
 r = upd(6, next="home-agent: and one more\nhome-agent: build the thing\nhome-agent: test it\nOliver: In PowerShell run `ssh -t box-a 'ls'`", dropped=["home-agent: tell the keeper"])
-check("a step taken out of next with dropped naming it: accepted, the step struck in its place, the open ones in their order",
-      ("dropped", "home-agent: tell the keeper") in st(6) and [t for s, t in st(6) if s == "open"] == ["home-agent: and one more", "home-agent: build the thing", "home-agent: test it", "Oliver: In PowerShell run `ssh -t box-a 'ls'`"], st(6))
+check("a step taken out of next with dropped naming it: accepted, the step struck in its place, the open ones in their stored places",
+      ("dropped", "home-agent: tell the keeper") in st(6) and [t for s, t in st(6) if s == "open"] == ["home-agent: build the thing", "home-agent: test it", "Oliver: In PowerShell run `ssh -t box-a 'ls'`", "home-agent: and one more"], st(6))
 r = upd(6, dropped=["home-agent: and one more", "home-agent: build the thing", "home-agent: test it", "Oliver: In PowerShell run `ssh -t box-a 'ls'`"], next="home-agent: tell the keeper")
 check("a step written again after an earlier call marked it is a new step, open at the end",
       st(6)[-1] == OPEN("home-agent: tell the keeper") and sum(1 for s, t in st(6) if t == "home-agent: tell the keeper") == 2, st(6))
@@ -410,10 +409,10 @@ def dup_item(i):
     item(i, next="\n".join(e for e, _ in DUP), next_by=pairs(*DUP), steps=[{"text": e, "status": "open"} for e, _ in DUP]); snap()
 dup_item(37); dup_item(38); dup_item(39)
 r = upa(37, next=f"home-agent: new step\n{SH}", dropped=[4])
-check("with two open steps of the same text, dropping one by position while next keeps the other is not refused: one copy leaves next, the step is struck",
-      st(37) == [OPEN("home-agent: new step"), OPEN("Oliver: other step"), OPEN(SH), ("dropped", SH)] and mt(37)["next"].count(SH) == 1 and mt(37)["steps"][3]["by"] == "home-agent" and "step 4 dropped" in r, (st(37), mt(37)["next"], r))
+check("with two open steps of the same text, dropping one by position while next keeps the other is not refused: one copy leaves next, the step is struck, the others keep their slots",
+      st(37) == [OPEN("home-agent: new step"), OPEN(SH), OPEN("Oliver: other step"), ("dropped", SH)] and mt(37)["next"].count(SH) == 1 and mt(37)["steps"][3]["by"] == "home-agent" and "step 4 dropped" in r, (st(37), mt(37)["next"], r))
 r = upa(38, dropped=[4])
-check("…and a drop with no next does the same", st(38) == [OPEN("home-agent: new step"), OPEN("Oliver: other step"), OPEN(SH), ("dropped", SH)] and mt(38)["next"].count(SH) == 1, (st(38), mt(38)["next"]))
+check("…and a drop with no next does the same", st(38) == [OPEN("home-agent: new step"), OPEN(SH), OPEN("Oliver: other step"), ("dropped", SH)] and mt(38)["next"].count(SH) == 1, (st(38), mt(38)["next"]))
 refused("a step marked while next still lists the only copy of its text is still refused", lambda: upa(39, next=f"home-agent: new step\n{SH}\nOliver: other step", dropped=[3, 2, 4]), "still lists", i=39)
 r = upa(39, next=f"home-agent: new step\n{SH}\nOliver: other step\n{SH}")
 check("an update that leaves duplicates as they are does not collapse them (the agent has its own copy)", mt(39)["next"].count(SH) == 2 and len(st(39)) == 4, (mt(39)["next"], st(39)))
@@ -645,6 +644,30 @@ item(94, steps=[op(B_), op(C_), op(A_)], next="\n".join([A_, B_, C_]), next_by=[
 g94 = _get_tool._fmt({**rd(94), "gid": "a94"})
 check("get's 'step proof:' list follows the same order with the stored numbers (3 before 1)",
       f"step proof: 3. {A_} ← pr_merged other/repo#8; 1. {B_} ← pr_merged other/repo#9" in g94, g94[g94.find("step proof"):][:300])
+
+# ---- 14f. a step keeps its stored number when a writer sends the same next again (two writers' open steps interleaved in the stored list)
+X1_, Y1_, X2_ = "home-here: x1", "home-agent: y1", "home-here: x2"
+item(96, next="", steps=[])
+upd(96, next=X1_); upa(96, next=Y1_); upd(96, next=X1_ + "\n" + X2_)
+check("two writers: H's x1, G's y1, then H adds x2: stored 1 x1, 2 y1, 3 x2", st(96) == [OPEN(X1_), OPEN(Y1_), OPEN(X2_)], st(96))
+upd(96, next=X1_ + "\n" + X2_)
+check("H sends the same next again: the stored order stays 1 x1, 2 y1, 3 x2 (no two steps swap)", st(96) == [OPEN(X1_), OPEN(Y1_), OPEN(X2_)], st(96))
+upd(96, done=[3])
+check("a done=[3] aimed at the number the session saw marks x2, not y1", st(96) == [OPEN(X1_), OPEN(Y1_), ("done", X2_)], st(96))
+item(97, next="", steps=[])
+upd(97, next=X1_); upa(97, next=Y1_); upd(97, next=X1_ + "\n" + X2_)
+upd(97, next=X2_ + "\n" + X1_)
+check("H reorders its own two lines: the stored numbers stay (x1 is 1, y1 is 2, x2 is 3) and the page draws the open steps by their lines",
+      st(97) == [OPEN(X1_), OPEN(Y1_), OPEN(X2_)] and opens(97) == [X2_, X1_, Y1_], (st(97), opens(97)))
+item(98, next="", steps=[])
+upd(98, next=X1_); upa(98, next=Y1_); upd(98, next=X1_ + "\n" + X2_)
+upd(98, next="- " + X1_ + "\n**" + X2_ + "**")
+check("a line rewritten with only its marker or bold marks changed keeps its own stored step: the new text is on the same number",
+      [S.key(x["text"]) for x in S.view(mt(98))] == [S.key(X1_), S.key(Y1_), S.key(X2_)]
+      and mt(98)["steps"][0]["text"].startswith("- ") and mt(98)["steps"][2]["text"].startswith("**") and mt(98)["steps"][1]["text"] == Y1_, mt(98)["steps"])
+before98 = mt(98)
+upd(98, done=[3])
+check("History pairs the same step before and after (steps.changes by list index): x2 is the one marked", S.changes(before98, mt(98)) == [("done", S.first_line(mt(98)["steps"][2]["text"]))], S.changes(before98, mt(98)))
 
 # ---- 15. the tools' text
 sig = __import__("inspect").signature(_wt_update.stackshot_update.fn if hasattr(_wt_update.stackshot_update, "fn") else _wt_update.stackshot_update)

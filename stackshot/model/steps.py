@@ -363,7 +363,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
       * refused (StepError) with the parameters to pass when it is the sender's own (`own(writer)`; nextlines replaces only the sender's lines, so another session's line never leaves this way)
         (`strict` False: [metadata.next] require_marks = false, the way back: it reads as dropped, with nobody and no time, as view() reads a line that left next);
       * dropped with nobody for any other line (a write that knows nothing of steps took it out).
-    The open steps already on the list take the order of next's lines, in the places they held. A new step (a line no open step reads like, a dropped step written again included) goes at the end of the stored list, so it has a new number and no step's number changes for it; where it stands is its line's place in next, which is where the page draws it (`drawn_order` with the lines `view_rows` gives) and the order every reader of next reads (nextlines.write puts the writer's lines where its first old line stood and keeps other senders' lines in their places). A step this call marks that its own `written` text lists again is refused: next holds the open steps only.
+    Every open step already on the list stays in its own slot, so its number never changes: it only takes the words of the line of next it was lined up with (a reordered line changes where the page draws the step, `drawn_order`, never its stored number). A new step (a line no open step reads like, a dropped step written again included) goes at the end of the stored list, so it has a new number and no step's number changes for it; where it stands is its line's place in next, which is where the page draws it (`drawn_order` with the lines `view_rows` gives) and the order every reader of next reads (nextlines.write puts the writer's lines where its first old line stood and keeps other senders' lines in their places). A step this call marks that its own `written` text lists again is refused: next holds the open steps only.
     Without a next, what is open stays. `reworded` is the steps this call rewords (`old` already holds their new text): one of them that next does not list is refused with its own text, since next lists the lines as they read after the reword."""
     both = set(done) & set(dropped)
     if both:
@@ -410,12 +410,9 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
                             "clear_next=true wipes every line and marks them dropped. If this tool shows no done/dropped/reword parameter, call stackshot_update through the MCP Portal's Code Mode (portal_codemode_execute with codemode.stackshot_update({…, done:[…]}))")
         for i in gone:
             steps[i] = _with_of(_with_tag(_step(steps[i]["text"], DROPPED), tag_of(steps[i])), steps[i])
-    open_idx = [i for i in open_idx if i in used]
-    order = sorted(used.values())
     tags = {key(s["text"]): tag_of(s) for s in old if s["status"] == OPEN and tag_of(s)}      # a status line follows its step's words through a reorder
-    was = {j: steps[i] for i, j in used.items()}      # a settled member goes with the step to the line it was lined up with
-    for slot, j in zip(open_idx, order):
-        steps[slot] = _with_of(_with_tag(_step(chunks[j]), tags.get(keys[j])), was[j])
+    for slot, j in used.items():      # each open step keeps its slot and its settled member; only its words come from the line it was lined up with
+        steps[slot] = _with_of(_with_tag(_step(chunks[j]), tags.get(keys[j])), steps[slot])
     taken = set(used.values())
     steps += [_step(c) for j, c in enumerate(chunks) if j not in taken]      # a new step (a dropped one written again too) is stored last, its number new; the page draws it where its line stands in next (drawn_order)
     return steps
