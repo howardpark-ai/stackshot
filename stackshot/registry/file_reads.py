@@ -1,6 +1,7 @@
 """file_reads.py: the counter of the reads that end on the registry files as their source (stage 5 of the registry on Postgres: when it stays at zero, the file branches can go).
+A read is counted when the file exists (a missing file is not counted: nothing depended on it).
 
-    note(reader)        one read of `members.json` or `board-addresses.json` as a source, by the reader named `reader`; never raises
+    note(reader)        one read of `members.json` or `board-addresses.json` as a source, by the reader named `reader`; never raises (the callers call it only when the file exists)
     counts(since=0.0)   {reader: reads} from the counter file, for the lines at or after `since` (epoch seconds)
 
 Every read is counted in the process. A reader's first read, and then one read in each minute, writes one log line `registry: file read as source (<reader>)` and appends one line to the counter

@@ -217,6 +217,12 @@ def _database_members(path: str) -> tuple[list[tuple[str, object]], str, float |
         return None
 
 
+def _note_file_read(path: str, reader: str) -> None:
+    """Count one read of the members file as source (`registry/file_reads.py`), only when the file is there: a missing file is not relied on, so it is not counted."""
+    if os.path.exists(os.path.expanduser(path)):
+        _file_reads.note(reader)
+
+
 def _members_loaded(path: str) -> tuple[list[tuple[str, object]], float | None, str]:
     """(the (key, value) pairs of the members, the age of the copy that stands in or None, the source: "database", "last-good" or "file"). With the database switch on, the database first, then its
     last-good copy (`_database_members`); otherwise, and when those give nothing, the members file, read as it always was: a good read is kept as the last-good snapshot
@@ -225,7 +231,7 @@ def _members_loaded(path: str) -> tuple[list[tuple[str, object]], float | None, 
     db = _database_members(path)
     if db is not None:
         return db[0], db[2], db[1]
-    _file_reads.note("members")
+    _note_file_read(path, "members")
     try:
         raw = _read_text(path, "members_file")
         pairs = _members_pairs(raw, path)

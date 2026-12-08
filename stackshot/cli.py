@@ -1465,7 +1465,7 @@ def setup_main(argv: list[str]) -> int:
     ri.set_defaults(fn=cmd_registry_import)
     rf = rgs.add_parser("file-reads", help="how often a reader used the members file or board-addresses.json as its source (the counter)",
                         description="Prints one line per reader that read a registry file as its source, with the number of reads, from the counter file under the state directory "
-                                    "(registry-file-reads.jsonl) of the config this command runs under (STACKSHOT_CONFIG, else the default). The last line is the total; `0 file reads` means no reader needed a file in the period.")
+                                    "(registry-file-reads.jsonl) of the config this command runs under (STACKSHOT_CONFIG, else the default). The last line is the total; `0 file reads` means no reader needed a file in the period. A read is counted when the registry file exists (a missing file is not counted: nothing depended on it).")
     rf.add_argument("--hours", type=float, default=72.0, help="the period, counted back from now (default 72, three days)")
     rf.set_defaults(fn=cmd_registry_file_reads)
 

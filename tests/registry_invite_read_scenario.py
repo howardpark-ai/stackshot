@@ -150,8 +150,12 @@ try:
     except inv._files.FileError as e:
         got = str(e)
     check("with the switch off the same read needs the file: it fails with the file absent", got is not None, got)
-    check("... and counts one file read under the reader's name, in the log and in the counter file", logged("invites_invited") == 1
-          and [(l["reader"], l["reads"]) for l in counter_lines()] == [("invites_invited", 1)], (LOGS.lines, counter_lines()))
+    check("... and counts no file read, in the log or in the counter file: a missing file is not a file relied on", logged("invites_invited") == 0 and not counter_lines() and file_reads.counts() == {}, (LOGS.lines, counter_lines()))
+    try:
+        inv.remove("inv@example.invalid", inv.Settings(members_file=M, board="side"), by="Ada"); got = None
+    except inv.InviteError as e:
+        got = str(e)
+    check("a change with the switch off and the file absent fails and counts no file read either", got is not None and logged("invites_change") == 0 and not counter_lines(), (got, LOGS.lines, counter_lines()))
     write_files(); fresh_counter()
     for _ in range(3): inv.invited(M, "inv@example.invalid")
     inv.session_holds("ada@example.invalid", ""); inv.has_former("inv@example.invalid", inv.Settings(members_file=M)); inv.admit("nobody@example.invalid", "1", True)
@@ -178,6 +182,22 @@ try:
     fresh_counter(); switch(True, True)
     ffiles.read_member_records(M); ba.stored(M)
     check("a database that answers makes those reads count nothing", file_reads.counts() == {}, file_reads.counts())
+
+    # ---------------------------------------------------------------- a read counts only when the file is there
+    fresh_counter(); switch(False, False); files_away()
+    try:
+        ffiles.read_member_records(M); outcome = "answered"
+    except ffiles.FileError:
+        outcome = "raised"
+    check("members: with the switch off and no members file the read raises or the last-good copy answers, and adds no members count", outcome in ("raised", "answered") and "members" not in file_reads.counts() and not counter_lines(), (outcome, file_reads.counts(), counter_lines()))
+    ba.stored(M)
+    check("addresses: with the switch off and no addresses file stored() counts no addresses read", "addresses" not in file_reads.counts() and not counter_lines(), (file_reads.counts(), counter_lines()))
+    write_files(); fresh_counter()
+    ffiles.read_member_records(M)
+    check("members: the same read with the file present adds one members count", file_reads.counts() == {"members": 1}, file_reads.counts())
+    ba.stored(M)
+    check("addresses: stored() with the file present adds one addresses count", file_reads.counts() == {"addresses": 1, "members": 1}, file_reads.counts())
+    fresh_counter()
 
     # ---------------------------------------------------------------- the command
     fresh_counter(); switch(False, False); inv.invited(M, "inv@example.invalid")
