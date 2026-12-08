@@ -78,6 +78,75 @@ def _checker():
     return check, fails, ran
 
 
+def raw(url, headers=None, method="POST", body=INIT):
+    """(status, text) of one plain request; 0 and the error's name when nothing answers."""
+    h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **(headers or {})}
+    req = urllib.request.Request(url, data=body if method == "POST" else None, headers=h, method=method)
+    def once():
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.status, r.read(4000).decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, error_body(e)
+        except (urllib.error.URLError, OSError) as e:
+            return 0, type(e).__name__
+    return ask_again(once)
+
+
+def error_body(e):
+    """The text of an HTTPError's body; None when a reset cuts it (the status is already the answer, the body is a race)."""
+    try:
+        return e.read(4000).decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def ask_again(once, tries=3, pause=0.2):
+    """once() gives a tuple that ends with the body text, or None when a reset cut the body. Ask up to `tries` times in all, `pause` seconds apart; the last try's tuple, with an empty body where it was cut, is the answer."""
+    for n in range(tries):
+        got = once()
+        if got[-1] is not None:
+            return got
+        if n + 1 < tries:
+            time.sleep(pause)
+    return got[:-1] + ("",)
+
+
+def reset_checks(check):
+    """raw() when a reset cuts an error body: it asks again (3 tries in all); a whole answer gives the full body, tries that are all cut give the status and an empty body."""
+    def run(script):
+        srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(3)
+        asked = []
+        def serve():
+            for how in script:
+                c, _ = srv.accept()
+                asked.append(how)
+                try:
+                    c.recv(65536)
+                    if how == "whole":
+                        c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: 8\r\nConnection: close\r\n\r\nrefused.")
+                    else:
+                        c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: 500\r\n\r\npart")
+                        time.sleep(0.3)         # the client has read the head and waits in the body
+                        c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")      # close sends a reset, not a FIN
+                finally:
+                    c.close()
+        t = threading.Thread(target=serve, daemon=True); t.start()
+        try:
+            got = raw(f"http://127.0.0.1:{srv.getsockname()[1]}/mcp")
+        except Exception as e:      # noqa: BLE001  (the failure this check is for)
+            got = f"raised {type(e).__name__}"
+        finally:
+            t.join(5); srv.close()
+        return got, asked
+    got, asked = run(["cut", "whole"])
+    check("raw: a body cut by a reset on the first try and whole on the second gives the full body", got == (403, "refused."), got)
+    check("raw: that took two tries", asked == ["cut", "whole"], asked)
+    got, asked = run(["cut", "cut", "cut"])
+    check("raw: a body cut on every try gives the status and an empty body", got == (403, ""), got)
+    check("raw: that took three tries", asked == ["cut", "cut", "cut"], asked)
+
+
 def write_secret(path, value):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -136,19 +205,6 @@ def part_frontdoor_run():
 
 
     # ------------------------------------------------------------------------------------------------ files and processes
-    def raw(url, headers=None, method="POST", body=b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}'):
-        """(status, text) of one plain request; 0 and the error's name when nothing answers."""
-        h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **(headers or {})}
-        req = urllib.request.Request(url, data=body if method == "POST" else None, headers=h, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=15) as r:
-                return r.status, r.read(4000).decode("utf-8", "replace")
-        except urllib.error.HTTPError as e:
-            return e.code, e.read(4000).decode("utf-8", "replace")
-        except (urllib.error.URLError, OSError) as e:
-            return 0, type(e).__name__
-
-
     class Proc:
         """One server process: start it, wait until it answers, stop it by its PID."""
         def __init__(self, name, argv, env, cwd, port, up_status):
@@ -526,6 +582,7 @@ def part_frontdoor_run():
 
     def main():
         nonlocal DOOR_PORT
+        reset_checks(check)
         door_port, main_port, side_port, plain_port = free_ports(4)
         DOOR_PORT = door_port
         check("setup: four distinct free loopback ports, none a well-known one of an instance", len({door_port, main_port, side_port, plain_port}) == 4 and all(p > 1024 and p not in (8010, 8020) for p in (door_port, main_port, side_port, plain_port)))
@@ -626,13 +683,15 @@ def part_frontdoor_signin_run():
         h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **(headers or {})}
         req = urllib.request.Request(url, data=(body or INIT) if method == "POST" else None, headers=h, method=method)
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        try:
-            with opener.open(req, timeout=20) as r:
-                return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(4000).decode("utf-8", "replace")
-        except urllib.error.HTTPError as e:
-            return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read(4000).decode("utf-8", "replace")
-        except (urllib.error.URLError, OSError) as e:
-            return 0, {}, type(e).__name__
+        def once():
+            try:
+                with opener.open(req, timeout=20) as r:
+                    return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(4000).decode("utf-8", "replace")
+            except urllib.error.HTTPError as e:
+                return e.code, {k.lower(): v for k, v in e.headers.items()}, error_body(e)
+            except (urllib.error.URLError, OSError) as e:
+                return 0, {}, type(e).__name__
+        return ask_again(once)
 
 
     class Proc:
