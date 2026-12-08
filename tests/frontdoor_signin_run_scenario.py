@@ -100,25 +100,38 @@ def error_body(e):
 
 
 def reset_checks(check):
-    """raw() on an answer whose connection resets while the body is read: the status the server sent, an empty body."""
-    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
-    def serve():
-        c, _ = srv.accept()
+    """raw() when a reset cuts an error body: it asks again (3 tries in all); a whole answer gives the full body, tries that are all cut give the status and an empty body."""
+    def run(script):
+        srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(3)
+        asked = []
+        def serve():
+            for how in script:
+                c, _ = srv.accept()
+                asked.append(how)
+                try:
+                    c.recv(65536)
+                    if how == "whole":
+                        c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: 8\r\nConnection: close\r\n\r\nrefused.")
+                    else:
+                        c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: 500\r\n\r\npart")
+                        time.sleep(0.3)         # the client has read the head and waits in the body
+                        c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")      # close sends a reset, not a FIN
+                finally:
+                    c.close()
+        t = threading.Thread(target=serve, daemon=True); t.start()
         try:
-            c.recv(65536)
-            c.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\nContent-Length: 500\r\n\r\npart")
-            time.sleep(0.5)         # the client has read the head and waits in the body
-            c.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, b"\x01\x00\x00\x00\x00\x00\x00\x00")      # close sends a reset, not a FIN
+            got = raw(f"http://127.0.0.1:{srv.getsockname()[1]}/mcp")
+        except Exception as e:      # noqa: BLE001  (the failure this check is for)
+            got = f"raised {type(e).__name__}"
         finally:
-            c.close()
-    t = threading.Thread(target=serve, daemon=True); t.start()
-    try:
-        got = raw(f"http://127.0.0.1:{srv.getsockname()[1]}/mcp")
-    except Exception as e:      # noqa: BLE001  (the failure this check is for)
-        got = f"raised {type(e).__name__}"
-    finally:
-        t.join(5); srv.close()
-    check("raw: a reset while an error body is read gives the status and an empty body", got == (403, ""), got)
+            t.join(5); srv.close()
+        return got, asked
+    got, asked = run(["cut", "whole"])
+    check("raw: a body cut by a reset on the first try and whole on the second gives the full body", got == (403, "refused."), got)
+    check("raw: that took two tries", asked == ["cut", "whole"], asked)
+    got, asked = run(["cut", "cut", "cut"])
+    check("raw: a body cut on every try gives the status and an empty body", got == (403, ""), got)
+    check("raw: that took three tries", asked == ["cut", "cut", "cut"], asked)
 
 
 def write_secret(path, value):
