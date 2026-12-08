@@ -86,9 +86,17 @@ def raw(url, headers=None, method="POST", body=INIT):
         with urllib.request.urlopen(req, timeout=15) as r:
             return r.status, r.read(4000).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
-        return e.code, e.read(4000).decode("utf-8", "replace")
+        return e.code, error_body(e)
     except (urllib.error.URLError, OSError) as e:
         return 0, type(e).__name__
+
+
+def error_body(e):
+    """The text of an HTTPError's body; empty when the connection resets while it is read (the status is already the answer)."""
+    try:
+        return e.read(4000).decode("utf-8", "replace")
+    except OSError:
+        return ""
 
 
 def reset_checks(check):
@@ -653,7 +661,7 @@ def part_frontdoor_signin_run():
             with opener.open(req, timeout=20) as r:
                 return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(4000).decode("utf-8", "replace")
         except urllib.error.HTTPError as e:
-            return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read(4000).decode("utf-8", "replace")
+            return e.code, {k.lower(): v for k, v in e.headers.items()}, error_body(e)
         except (urllib.error.URLError, OSError) as e:
             return 0, {}, type(e).__name__
 
