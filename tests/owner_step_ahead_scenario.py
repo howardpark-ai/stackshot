@@ -9,6 +9,10 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
   4  an unrelated write (the description) to an item already holding such a step is not refused
   5  create: the same step on his move is refused, the park form is accepted
   6  mutant: with the new check removed the replayed call is accepted (the refusal of 1 is the check's)
+  7  update that changes only the mover to him, over a stored dated step: refused; the same with no future moment, a session as mover or a kept wait is accepted
+  8  update that removes the park (clear_wait, until none) over a stored dated step: refused; with no future moment, a session as mover or the park left standing it is accepted
+  9  update that asks a decision whose Decide part opens with a future time: refused; without the time or on a kept wait it is accepted
+ 10  mutant: with the check removed the writes of 7 to 9 are accepted
 
     tests/run-suite owner_step_ahead        -> exit 0 / 1"""
 import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
@@ -143,6 +147,68 @@ if real:
     finally:
         _G.gate_step_ahead = real
     check("6 mutant: with the new check removed the replayed call is accepted (so 1's refusal is the check's)", r == "", r)
+
+# ---- 7. a write that changes only the mover: the stored dated step reaches his move
+def dated(i, **meta): put(i, mover=BUILD, needs=[BUILD], state="your-step", step=STEP, next=f"{BUILD}: work on it\n{OWNER}: {STEP}", **meta)
+def plain(i, **meta): put(i, mover=BUILD, needs=[BUILD], state="your-step", step=TAIL, next=f"{BUILD}: work on it\n{OWNER}: {TAIL}", **meta)
+def mover_write(i, **kw): return refusal(lambda: _wt_update.stackshot_update(item_id=f"a{i}", sender=BUILD, **kw))
+dated(10); was = raw(10)
+msg = mover_write(10, mover=OWNER, then=BUILD)
+check("7 update: mover = him only, on an item whose stored step opens with a future time: refused with the park form", is_ahead_refusal(msg) and "until=" in msg, msg)
+check("7 …and nothing is stored", raw(10) == was)
+plain(11)
+r = mover_write(11, mover=OWNER, then=BUILD)
+check("7 update: the same mover write when the step has no future moment is accepted", r == "", r)
+put(12, mover=BUILD, needs=[BUILD], step=STEP, next=f"{BUILD}: work on it\n{OWNER}: {STEP}")
+r = mover_write(12, mover=BUILD, description=DESC + "\n- one more line")
+check("7 update: the mover kept as a session (the step is not on his move) is accepted", r == "" and "one more line" in rd(12)["description"], r)
+dated(13, until=AHEAD_DAY.isoformat(), wait_kind="time")
+r = mover_write(13, mover=OWNER, then=BUILD)
+check("7 update: mover = him while the item keeps its wait is accepted", r == "", r)
+
+# ---- 8. a write that removes the park: the item lands on his move with the stored dated step
+def parked(i, step=STEP, **meta): put(i, mover=OWNER, needs=[OWNER], then=BUILD, state="your-step", step=step, next=f"{BUILD}: raise it\n{OWNER}: {step}", until=AHEAD_DAY.isoformat(), wait_kind="time", **meta)
+for n, (label, kw) in enumerate((("clear_wait", {"clear_wait": True}), ("until = none", {"until": "none"})), 20):
+    parked(n); was = raw(n)
+    msg = mover_write(n, **kw)
+    check(f"8 update: {label} on a parked item whose stored step opens with a future time: refused with the park form", is_ahead_refusal(msg) and "until=" in msg, msg)
+    check(f"8 …{label}: nothing is stored", raw(n) == was)
+parked(22, step=TAIL)
+r = mover_write(22, clear_wait=True)
+check("8 update: clear_wait when the step has no future moment is accepted", r == "", r)
+parked(23)
+r = mover_write(23, description=DESC + "\n- one more line")
+check("8 update: a write that leaves the park standing is accepted", r == "" and "one more line" in rd(23)["description"], r)
+put(24, mover=BUILD, needs=[BUILD], step=STEP, next=f"{BUILD}: work on it\n{OWNER}: {STEP}", until=AHEAD_DAY.isoformat(), wait_kind="time")
+r = mover_write(24, clear_wait=True)
+check("8 update: clear_wait when the mover is a session (not his move) is accepted", r == "", r)
+
+# ---- 9. a decision ask whose Decide part opens with the time: the server copies it into his step
+ASK_AHEAD = f"Decide: {AHEAD} {TAIL} · Recommend: yes · Stakes: none · By: no date"
+ASK_PLAIN = f"Decide: {TAIL} · Recommend: yes · Stakes: none · By: no date"
+fresh(30); was = raw(30)
+msg = mover_write(30, needs=["decision"], ask=ASK_AHEAD)
+check("9 update: a decision ask whose Decide part opens with a future time, no wait: refused with the park form", is_ahead_refusal(msg) and "until=" in msg, msg)
+check("9 …and nothing is stored", raw(30) == was)
+fresh(31)
+r = mover_write(31, needs=["decision"], ask=ASK_PLAIN)
+check("9 update: the same ask without the time is accepted", r == "", r)
+fresh(32, until=AHEAD_DAY.isoformat(), wait_kind="time")
+r = mover_write(32, needs=["decision"], ask=ASK_AHEAD)
+check("9 update: the dated ask on an item that keeps its wait is accepted (or refused for the wait, never for the time)", AHEAD not in r or "Refused: his step opens" not in r, r)
+
+# ---- 10. mutant: with gate_step_ahead removed the new writes pass
+if real:
+    _G.gate_step_ahead = lambda *a, **k: None
+    try:
+        dated(40); r1 = mover_write(40, mover=OWNER, then=BUILD)
+        parked(41); r2 = mover_write(41, clear_wait=True)
+        fresh(42); r3 = mover_write(42, needs=["decision"], ask=ASK_AHEAD)
+    finally:
+        _G.gate_step_ahead = real
+    check("10 mutant: with the check removed the mover write is accepted", r1 == "", r1)
+    check("10 mutant: with the check removed the park removal is accepted", r2 == "", r2)
+    check("10 mutant: with the check removed the dated ask is accepted", r3 == "", r3)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()
