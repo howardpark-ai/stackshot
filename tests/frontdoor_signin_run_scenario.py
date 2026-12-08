@@ -82,21 +82,34 @@ def raw(url, headers=None, method="POST", body=INIT):
     """(status, text) of one plain request; 0 and the error's name when nothing answers."""
     h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **(headers or {})}
     req = urllib.request.Request(url, data=body if method == "POST" else None, headers=h, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            return r.status, r.read(4000).decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        return e.code, error_body(e)
-    except (urllib.error.URLError, OSError) as e:
-        return 0, type(e).__name__
+    def once():
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.status, r.read(4000).decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            return e.code, error_body(e)
+        except (urllib.error.URLError, OSError) as e:
+            return 0, type(e).__name__
+    return ask_again(once)
 
 
 def error_body(e):
-    """The text of an HTTPError's body; empty when the connection resets while it is read (the status is already the answer)."""
+    """The text of an HTTPError's body; None when a reset cuts it (the status is already the answer, the body is a race)."""
     try:
         return e.read(4000).decode("utf-8", "replace")
     except OSError:
-        return ""
+        return None
+
+
+def ask_again(once, tries=3, pause=0.2):
+    """once() gives a tuple that ends with the body text, or None when a reset cut the body. Ask up to `tries` times in all, `pause` seconds apart; the last try's tuple, with an empty body where it was cut, is the answer."""
+    for n in range(tries):
+        got = once()
+        if got[-1] is not None:
+            return got
+        if n + 1 < tries:
+            time.sleep(pause)
+    return got[:-1] + ("",)
 
 
 def reset_checks(check):
@@ -670,13 +683,15 @@ def part_frontdoor_signin_run():
         h = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", **(headers or {})}
         req = urllib.request.Request(url, data=(body or INIT) if method == "POST" else None, headers=h, method=method)
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        try:
-            with opener.open(req, timeout=20) as r:
-                return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(4000).decode("utf-8", "replace")
-        except urllib.error.HTTPError as e:
-            return e.code, {k.lower(): v for k, v in e.headers.items()}, error_body(e)
-        except (urllib.error.URLError, OSError) as e:
-            return 0, {}, type(e).__name__
+        def once():
+            try:
+                with opener.open(req, timeout=20) as r:
+                    return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read(4000).decode("utf-8", "replace")
+            except urllib.error.HTTPError as e:
+                return e.code, {k.lower(): v for k, v in e.headers.items()}, error_body(e)
+            except (urllib.error.URLError, OSError) as e:
+                return 0, {}, type(e).__name__
+        return ask_again(once)
 
 
     class Proc:
