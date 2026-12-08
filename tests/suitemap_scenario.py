@@ -1575,6 +1575,8 @@ if use_strace:
           and e3["carry"].get("files") == prevm["suites"]["m"]["files"] and e3["carry"].get("py") == prevm["suites"]["m"]["py"] and e3["carry"].get("traced") == prevm["suites"]["m"]["traced"]
           and e3.get("measured_seconds", 0) >= 2 and e3.get("seconds", 9) < e3["measured_seconds"],
           (r.returncode, r.stdout[-600:], r.stderr[-600:], e3))
+    check("measure: every suite that passes plainly records its plain time (`plain_seconds`), one that passed measured too (a), and for m it is the rerun's `seconds`",
+          e3.get("plain_seconds") == e3.get("seconds") and json.loads(MAP.read_text())["suites"]["a"].get("plain_seconds", -1) >= 0, (e3, json.loads(MAP.read_text())["suites"]["a"]))
     r = tool("measure", "--prev", str(MAP3), "--map", str(MAP4), "-T", "120", "m")
     e4 = json.loads(MAP4.read_text())["suites"].get("m", {}) if MAP4.exists() else {}
     check("measure: failing measured again keeps the same carry (the commit of the clean measurement, not of the unclean map)", e4.get("ok") is False and e4.get("carry") == e3.get("carry"), (r.stderr[-400:], e4))
@@ -1619,6 +1621,22 @@ pv = {"commit": "c" * 40, "suites": {"clean": cl, "bad": {**cl, "ok": False, "ca
 pm = {"suites": {"x": {"seconds": 280, "measured_seconds": 2400}, "y": {"seconds": 1000}, "z": {"seconds": 1000}}}
 check("shard plan: a suite that timed out measured is planned by its measured time, not the plain one it was rerun in (it fills a shard alone)",
       sorted(map(sorted, sm.shard_plan(["x", "y", "z"], 2, pm))) == [["x"], ["y", "z"]], sm.shard_plan(["x", "y", "z"], 2, pm))
+# The gate's shards run plain, so their plan balances by `plain_seconds` (a traced run takes two to four times as long, by suite): `install` traced 830 s, plain 140 s.
+tr = {"install": 830, "client_items": 269, "item_open": 188, "frontdoor_units": 157, "b1": 120, "b2": 110, "b3": 100, "b4": 90}
+pl_s = {"install": 140, "client_items": 51, "item_open": 35, "frontdoor_units": 41, "b1": 60, "b2": 55, "b3": 50, "b4": 45}
+old_map = {"suites": {k: {"seconds": v} for k, v in tr.items()}}
+new_map = {"suites": {k: {"seconds": v, "plain_seconds": pl_s[k]} for k, v in tr.items()}}
+def shard_load(pl, t): return max(sum(t[k] for k in p) for p in pl)
+p_new, p_old, p_traced = sm.shard_plan(list(tr), 3, new_map, plain=True), sm.shard_plan(list(tr), 3, old_map, plain=True), sm.shard_plan(list(tr), 3, new_map)
+check("shard plan: a map with plain times plans by them: it differs from the plan by the traced times, and its slowest shard is shorter in plain seconds",
+      p_new != p_traced and shard_load(p_new, pl_s) < shard_load(p_traced, pl_s), (p_new, p_traced, shard_load(p_new, pl_s), shard_load(p_traced, pl_s)))
+check("shard plan: an old map (no plain_seconds) plans as before, plain or not: by its seconds",
+      p_old == sm.shard_plan(list(tr), 3, old_map) and p_traced == sm.shard_plan(list(tr), 3, {"suites": {k: {"seconds": v} for k, v in tr.items()}}), (p_old, p_traced))
+mixed = {"suites": {**new_map["suites"], "b4": {"seconds": 90}}}
+check("shard plan: a suite with no plain time (and one the map lacks) is still planned beside the others that have one",
+      sorted(x for p in sm.shard_plan([*tr, "fresh"], 3, mixed, plain=True) for x in p) == sorted([*tr, "fresh"]), sm.shard_plan([*tr, "fresh"], 3, mixed, plain=True))
+check("shard plan: every suite is in exactly one shard, by plain times, by traced times and with no map",
+      all(sorted(x for p in pl for x in p) == sorted(tr) for pl in (p_new, p_old, p_traced, sm.shard_plan(list(tr), 3, None, plain=True))), (p_new, p_old))
 check("carried: a clean entry is kept with the commit of its map; an unclean one gives up the carry it has; none for one that failed plainly, lacks a file half, has no carry or is unknown",
       sm.carried(pv, "clean") == {**{k: cl[k] for k in sm.CARRY_KEYS}, "at": "c" * 40} and sm.carried(pv, "bad") == {**cl, "at": "d" * 40}
       and all(sm.carried(pv, n) is None for n in ("bad0", "gone", "nofiles", "nosuch")) and sm.carried(None, "clean") is None, [sm.carried(pv, n) for n in pv["suites"]])
@@ -2337,7 +2355,7 @@ check("suitemap-refresh.yml: the jobs are the plan, the shards, the merge and th
       sorted(rj) == ["measure", "refresh", "report", "shards"] and rf["permissions"] == {"contents": "read"} and rj["report"]["permissions"] == {"issues": "write"}
       and not any("permissions" in rj[n] for n in ("shards", "measure", "refresh")), (rf.get("permissions"), sorted(rj)))
 check(f"suitemap-refresh.yml: the plan makes {sm.SHARDS} lists from the newest map and the shards are a matrix of 0..{sm.SHARDS - 1} (fail-fast off) that run their own list MEASURED, with the earlier map as --prev, and write a map of their own",
-      f"suitemap.py plan --of {sm.SHARDS} --map .suitemap/map.json" in next(st for st in rj["shards"]["steps"] if st.get("id") == "plan")["run"]
+      f"suitemap.py plan --of {sm.SHARDS} --traced --map .suitemap/map.json" in next(st for st in rj["shards"]["steps"] if st.get("id") == "plan")["run"]
       and [k for k in rj["shards"]["outputs"] if k != "fresh"] == [f"shard{i}" for i in range(sm.SHARDS)]
       and rj["measure"]["strategy"]["matrix"]["shard"] == list(range(sm.SHARDS)) and rj["measure"]["strategy"]["fail-fast"] is False and rj["measure"]["needs"] == "shards"
       and re.search(r"exec uv run --locked --only-group tests python tests/suitemap\.py measure -T \"\$MEASURE_T\" --prev \.suitemap/map\.json --map \"\.suitemap/shard-\$SHARD\.json\" \$SELECTED",

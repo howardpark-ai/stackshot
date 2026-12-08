@@ -65,13 +65,13 @@ Usage (run from the checkout; `measure` in the test environment, which has cover
                                                           not expired is run the same way, but its failure leaves the exit code 0 and is named with owner and
                                                           expiry (report: `ok: false, quarantined: true, failed: true`); an expired entry is no quarantine. A
                                                           quarantine file that does not validate stops the run (exit 2) before any suite runs
-  tests/suitemap.py plan --of N [--map MAP] [--only [suite…]]
+  tests/suitemap.py plan --of N [--map MAP] [--traced] [--only [suite…]]   (--traced: balance by the measured run's time, for `measure`'s shards; else by the plain time)
                                                           the whole plan of a full run, made once: `shard0=a b c`, `shard1=…`
                                                           lines (the format of $GITHUB_OUTPUT) for the N shards (see *Shards*). With
                                                           --only it plans just the suites named (a pull request's selection; none is a
                                                           plan of nothing, never of every suite) and adds the line `large=true|false`:
                                                           true when they number SHARD_MIN or more (see *Shards*)
-  tests/suitemap.py shard --of N --index I [--map MAP]   one line of that plan: the suites of shard I (0 to N-1), one per line
+  tests/suitemap.py shard --of N --index I [--map MAP] [--traced]   one line of that plan: the suites of shard I (0 to N-1), one per line
   tests/suitemap.py merge --map OUT SHARD…                one map out of the shards' maps (one commit); exit 1 when a suite is
                                                           in two of them or a suite of the checkout is in none (the map is
                                                           still written: a suite it lacks has no clean measurement, so it runs)
@@ -391,7 +391,7 @@ Shards (Mon Nov 2nd 2026). The full run was one job on one runner (60 to 80 min)
 and every release waits for it. Now a full run is a matrix of SHARDS jobs, each over its list of the plan, and the closing job
 merges their results and passes only when every shard passed and every suite is in exactly one of them: the merge queue's and main's
 tests.yml run is plain (`run --report`, then `complete`), the scheduled refresh's is measured (`measure`, then `merge`, which also writes the map). `shard_plan` puts every suite in exactly one shard: with a map, the longest suites
-first, each into the shard with the least measured time so far (a suite the map does not know counts as the median; ties go by
+first, each into the shard with the least time so far (the plain time `plain_seconds` that `measure` records for the gate, the measured one with `--traced` for the refresh or when the map holds no plain time) (a suite the map does not know counts as the median; ties go by
 name and then the lower shard), so the shards end at about the same time; without a map (or one with no times), a stable hash
 of the name. The plan is made ONCE per run, by the `shards` job (`plan`, with the map from the cache, or none: a cache miss gives the hash
 plan, for all six lists alike), and handed to the `measure` matrix as job outputs; each shard runs the list it is given and
@@ -2619,8 +2619,10 @@ def measure(args):
         wrap = ("strace", "-f", "-y", "-qq", "--seccomp-bpf", "-e", f"trace={TRACE}", "-o", os.path.join(d, "strace")) if name in trace else ()
         rc, secs = run_suite(name, args.timeout, env, wrap)
         entry = {"ok": rc == 0, "seconds": round(secs, 1)}
+        prc, psecs = run_suite(name, args.timeout)   # the plain run: a measured one takes two to four times as long, and the gate's shards run plain, so its plan balances by this (`plain_seconds`)
+        if prc == 0:
+            entry["plain_seconds"] = round(psecs, 1)
         if rc != 0:
-            prc, psecs = run_suite(name, args.timeout)
             if prc != 0:
                 print(f"== {name}: FAILED", flush=True)
                 fail = 1
@@ -2883,15 +2885,17 @@ def shard_count(n):
     return min(SHARDS, max(1, -(-n // SHARD_BUDGET)))
 
 
-def shard_plan(names, n, m=None):
-    """names split into n lists, every name in exactly one; balanced by the map's measured seconds when it has any, else by a stable hash"""
+def shard_plan(names, n, m=None, plain=False):
+    """names split into n lists, every name in exactly one; balanced by the map's measured seconds when it has any, else by a stable hash.
+    With `plain`, a suite is balanced by its `plain_seconds` (the time of a run without strace and coverage, which the gate's shards are) when the map holds one; one that holds none (an older map) by its measured seconds, as without `plain`"""
     if n < 1:
         raise ValueError("a shard plan needs at least one shard")
     names = sorted(set(names))
     secs = {}
     for k, e in ((m or {}).get("suites") or {}).items():
         try:
-            v = max(float(e.get("seconds") or 0), float(e.get("measured_seconds") or 0))   # a suite that failed only when measured: the plain time is far under what its shard spends on it
+            v = float(e.get("plain_seconds") or 0) if plain else 0
+            v = v or max(float(e.get("seconds") or 0), float(e.get("measured_seconds") or 0))   # a suite that failed only when measured: the plain time is far under what its shard spends on it
         except (AttributeError, TypeError, ValueError):
             continue
         if v > 0:
@@ -2915,7 +2919,7 @@ def shard(args):
     if not 0 <= args.index < args.of:
         print(f"suitemap: --index {args.index} is not a shard of {args.of}", file=sys.stderr)
         return 2
-    plan = shard_plan(suites(), args.of, load_map(args.map) if args.map else None)
+    plan = shard_plan(suites(), args.of, load_map(args.map) if args.map else None, plain=not args.traced)
     if plan[args.index]:
         print("\n".join(plan[args.index]))
     return 0
@@ -2935,7 +2939,7 @@ def plan(args):
             return 2
     names = every if only is None else only
     k = args.of if only is None else min(args.of, shard_count(len(names)))   # a selection takes the shards it needs; the others are planned empty and never started
-    lists = shard_plan(names, k, load_map(args.map) if args.map else None) + [[] for _ in range(args.of - k)]
+    lists = shard_plan(names, k, load_map(args.map) if args.map else None, plain=not args.traced) + [[] for _ in range(args.of - k)]
     for i, one in enumerate(lists):
         print(f"shard{i}={' '.join(one)}")
     print("matrix=" + json.dumps({"shard": list(range(k))}, separators=(",", ":")))   # the `measure` job's matrix (fromJSON): the shards that have a list
@@ -4245,8 +4249,8 @@ def main():
     p = sub.add_parser("measure"); p.add_argument("--map", required=True); p.add_argument("--prev"); p.add_argument("-T", "--timeout", type=int, default=900); p.add_argument("suites", nargs="*")
     p = sub.add_parser("run", description="run the named suites plainly; a failed suite is run once more (not a timeout), and a suite that passes the second run is reported flaky and passes; exit 1 when one still fails and is not quarantined (tests/quarantine.toml). With no suite named it runs nothing and exits 2 with one line on stderr (pass names, or use `select` to list them): an empty list is never a green run. --report FILE writes which suites ran and whether each passed (`complete` reads it).")
     p.add_argument("-T", "--timeout", type=int, default=600); p.add_argument("--report"); p.add_argument("suites", nargs="*")
-    p = sub.add_parser("plan"); p.add_argument("--of", type=int, required=True); p.add_argument("--map"); p.add_argument("--only", nargs="*")
-    p = sub.add_parser("shard"); p.add_argument("--of", type=int, required=True); p.add_argument("--index", type=int, required=True); p.add_argument("--map")
+    p = sub.add_parser("plan"); p.add_argument("--of", type=int, required=True); p.add_argument("--map"); p.add_argument("--only", nargs="*"); p.add_argument("--traced", action="store_true")
+    p = sub.add_parser("shard"); p.add_argument("--of", type=int, required=True); p.add_argument("--index", type=int, required=True); p.add_argument("--map"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("merge"); p.add_argument("--map", required=True); p.add_argument("shards", nargs="+")
     p = sub.add_parser("complete"); p.add_argument("reports", nargs="*")
     sub.add_parser("quarantine-check", description="exit 1 when tests/quarantine.toml is malformed or an entry has expired; read-only (the nightly workflow runs it)")
