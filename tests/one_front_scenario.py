@@ -36,6 +36,7 @@ page("projects/delta", f"  {MAIN}: talks to the owner\n  {SIDE}: answers at the 
 page("projects/golf/club", f"  {CLUB}: talks to the owner about the club")          # a sub-page of golf (no front agent) that lists its own
 page("projects/golf/range", hub="projects/delta")                                   # a sub-page whose hub lists fronts
 page("projects/golf/shop")                                                          # a sub-page with neither
+page("projects/void")                                                               # a page with neither a front agent nor a background agent
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -119,8 +120,8 @@ def who(g, key="contact"): return sr._session_label(str(rd(g)["metadata"].get(ke
 def ask(n):
     return question._question("a", {"project": "projects/golf", "ask": "Decide: which tee time · Recommend: the early one · Stakes: a lost slot · By: Friday", "subject": "[home] Pick the tee time",
                                     "text": "Two slots are open.", "request_id": f"q{n}", "options": [{"label": "Early", "line": "book the early slot", "recommended": True}, {"label": "Late", "line": "book the late slot"}]})
-def opened(n):
-    return item_open._itemopen_post("a", {"marker": f"chore:{n}", "project": "projects/golf", "subject": "[home] Mow the green", "step": f"{SOLOB}: mow it", "mover": SOLOB,
+def opened(n, project="projects/golf"):
+    return item_open._itemopen_post("a", {"marker": f"chore:{n}", "project": project, "subject": "[home] Mow the green", "step": f"{SOLOB}: mow it", "mover": SOLOB,
                                           "description": "- Goal: a mown green\n- It lives here\n- Done when mown"})
 def mk(**kw):
     return _wt_create.stackshot_create(**{"subject": "[home] a golf item", "description": "- Goal: A thing\n- It lives here\n- Done when done", "project": "projects/golf",
@@ -128,7 +129,11 @@ def mk(**kw):
 def failed(unit="golf-mow.service"): return job_alert._jobalert_failed_post("a", {"unit": unit, "host": "testbox", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "project": "projects/golf"})
 cfg.CFG.setdefault("job_alert", {})["intervals"] = {"golf-mow.service": "once", "golf-water.service": "once"}      # a one-shot unit's item opens at once (the grace period has its own suite: script_post_kinds)
 q0, o0, j0 = ask(0), opened("zero"), failed()
-check("with no configured front such a project refuses a question and item-open, and names no stand-in", q0[0] == 409 and o0[0] == 409 and anchors.sole_front() == "" and anchors.fallback_main("projects/golf") == "", (q0, o0))
+check("with no configured front such a project refuses a question and names no stand-in", q0[0] == 409 and anchors.sole_front() == "" and anchors.fallback_main("projects/golf") == "", q0)
+check("…but its item-open opens the item under the project's lead (never a stand-in front agent), moved by the builder, and says so", o0[0] == 200 and who(o0[1]["item"], "owner") == SOLO and who(o0[1]["item"], "mover") == SOLOB
+      and f"- projects/golf lists no front agent, so this is kept by {SOLO}, its lead" in rd(o0[1]["item"])["description"].splitlines(), o0)
+ov = opened("void", "projects/void")
+check("with no configured front a page with neither a front nor a background agent still refuses item-open, and names no stand-in", ov[0] == 409 and anchors.fallback_main("projects/void") == "", ov)
 check("…but a job alert is filed under the project's lead (its keeper mark's agent), moved by the builder", j0[0] == 200 and who(j0[1]["item"], "owner") == SOLO and who(j0[1]["item"], "mover") == SOLOB, j0)
 cfg.CFG.setdefault("front", {})["agent"] = "home-golf-nobody"
 check("a configured name no page lists as front counts for nothing", anchors.sole_front() == "" and ask(1)[0] == 409)
