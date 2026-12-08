@@ -2547,6 +2547,7 @@ DOCUSE_ALLOW = {
     ("tests/frontdoor_scenario.py", "@.tool"): (12, "the twelve tools of the throwaway FastMCP stand-ins (five of a board, five of a brain, two of a board with a clashing argument name) the front door is tested against; no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/frontdoor_skills_scenario.py", "@.tool"): (8, "the eight tools of the throwaway FastMCP stand-in brain the shared skills front door scenario runs against (one is deliberately in no classification table); no docstring is read, a client lists their descriptions from the stand-in"),
     ("tests/create_mockup_number_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
+    ("tests/elsewhere_address_note_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
     ("tests/create_by_no_date_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
     ("tests/create_one_pass_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
     ("tests/create_other_board_scenario.py", "import *"): (1, "the create-check scenarios' own fixture (tests/_create_env.py); no function of the checkout is read through it by a docstring"),
