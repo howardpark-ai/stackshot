@@ -252,7 +252,7 @@ def _other(a):
     check("the command: exit 0 with the reason read from --body-file, exit 1 with no body (a missing file is an empty body)", r.returncode == 0 and "from a file" in r.stdout and r2.returncode == 1 and "stackshot/web/tools/get.py:_fmt" in r2.stdout, (r.returncode, r.stdout, r2.returncode, r2.stdout))
     wf = (pathlib.Path(STACK) / ".github/workflows/tests.yml").read_text(encoding="utf-8")
     body_refs = [l for l in wf.splitlines() if "github.event.pull_request.body" in l and not l.lstrip().startswith("#")]
-    MERGE = "github.event_name == 'merge_group' && '[\"ubuntu-latest\"]' || "   # a merge-queue entry is always hosted
+    MERGE = "github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '[\"ubuntu-latest\"]') || "   # a merge-queue entry runs where QUEUE_RUNNER says, else hosted
     FORK = "github.event.pull_request.head.repo.fork && '[\"ubuntu-latest\"]' || "   # a fork's pull request is always hosted
     HEAVY_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.HEAVY_RUNNER || '[\"ubuntu-latest\"]') }}"   # the heavy job (`measure`) runs where the repository variable says, else hosted
     LIGHT_RUNS_ON = "${{ fromJSON(" + MERGE + FORK + "vars.LIGHT_RUNNER || '[\"ubuntu-latest\"]') }}"   # the light jobs likewise
@@ -267,7 +267,7 @@ def _other(a):
     for f in ("tests.yml", "clean-text.yml", "suitemap-refresh.yml"):
         text = (pathlib.Path(STACK) / ".github/workflows" / f).read_text(encoding="utf-8"); y = yaml.safe_load(text)
         sw[f] = [(n, j["runs-on"]) for n, j in y["jobs"].items()]
-    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER) and its light jobs (LIGHT_RUNNER), each else ubuntu-latest and always ubuntu-latest for a merge-queue entry and for a fork's pull request",
+    check("every job of tests.yml, clean-text.yml and suitemap-refresh.yml runs on ubuntu-latest, except tests.yml's `measure` (the repository variable HEAVY_RUNNER) and its light jobs (LIGHT_RUNNER), each else ubuntu-latest (a merge-queue entry follows QUEUE_RUNNER instead, a fork's pull request is always ubuntu-latest)",
           all(r == (HEAVY_RUNS_ON if (f, n) == ("tests.yml", "measure") else LIGHT_RUNS_ON if f == "tests.yml" and n in LIGHT_JOBS else "ubuntu-latest") for f, rs in sw.items() for n, r in rs)
           and sum(len(rs) for rs in sw.values()) == 11, sw)   # tests.yml: proof (main's read of the queue's run), shards (the full run's shard plan), measure (the full run, a matrix), suites, tool-text, single-writer; one in clean-text.yml; suitemap-refresh.yml: shards, measure, refresh, report
 
