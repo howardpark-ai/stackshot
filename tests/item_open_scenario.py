@@ -7,7 +7,7 @@ host name anywhere in the item, the mover told once, nothing owed to the page); 
 item was closed files a new item (the open state is read from the store); a mover that is not a background agent the page lists (a front agent, the owner, another project's agent, a made-up name)
 is refused with the listed ones named (a front-only project, whose page lists none, files the item under its -main agent as its mover and says so, as the job-gap route does); bad bullets (none, too many, too long, a control character, a wrong type) are refused and never cut; a missing or malformed marker, a missing field, a step that
 does not start with the mover, a key the route does not take (needs, owner, priority) and a sender with markup or the owner's name are refused with nothing filed; an @name is broken so the mirror pings
-no one; an unknown project a 404, a project with no front agent a 409; a cap of 10 open items per project (the eleventh marker is refused, a repeat at the cap is still answered, a closed item frees a place, the cap is per project); a long sender and a doubled caller prefix; the unknown-write 404 lists the route; eight threads calling at once file one item; over HTTP (401 without a token) and through client.py (the id alone on stdout,
+no one; an unknown project a 404, a project with neither a front nor a background agent a 409 (one with a background agent and no front agent files under its lead, who keeps the item, and the item says so); a cap of 10 open items per project (the eleventh marker is refused, a repeat at the cap is still answered, a closed item frees a place, the cap is per project); a long sender and a doubled caller prefix; the unknown-write 404 lists the route; eight threads calling at once file one item; over HTTP (401 without a token) and through client.py (the id alone on stdout,
 usage on misuse, the server's refusal on stderr, a server that is not reached).
 
 Also covers `client.py post item-sync <marker> open|refresh|close` (POST /client/item-sync), the route that keeps one item for the person in step with a condition a script checks: open files an item whose mover is the person,
@@ -260,8 +260,21 @@ st, e = io_(project="projects/gamma", mover="x", step="x: y")
 check("a project page with no agents is front-only, and has no front agent to hold the item either: 409, nothing filed", st == 409 and "front agent" in e["error"] and len(items()) == n6, (st, e))
 page("projects/solo.md", "type: project\ntitle: Solo\ndisplay-name: home-solo\nagents:\n  background:\n    home-solo-builder: builds\nstatus: active")
 os.utime(T / "brain/projects/solo.md", (time.time() - 8 * 3600, time.time() - 8 * 3600)); p.cmd_registry(quiet=True)
-st, e = io_(project="projects/solo", mover="home-solo-builder", step="home-solo-builder: deep-scan")
-check("a project with a background agent and no front agent: 409, nothing filed", st == 409 and "front agent" in e["error"] and len(items()) == n6 and open_for("test_trim:alpha") == [], (st, e))
+solo = dict(project="projects/solo", mover="home-solo-builder", step="home-solo-builder: deep-scan")
+st, so_ = io_(marker="test_trim:solo", **solo)
+sit_ = item(so_["item"]) if st == 200 else {"metadata": {}, "description": ""}; sm_ = sit_["metadata"]
+check("a project with a background agent and no front agent: 200, the item is kept by its lead (the creator), moved by the script's named agent, which is in needs; fallback false", st == 200 and so_["owner"] == "home-solo-builder" and so_["mover"] == "home-solo-builder"
+      and so_["fallback"] is False and so_["repeat"] is False and len(items()) == n6 + 1 and sr._session_label(sm_.get("owner")) == "home-solo-builder" and [sr._session_label(x) for x in sm_.get("needs") or []] == ["home-solo-builder"]
+      and "item_open_fallback" not in sm_, (st, so_, sm_))
+check("...the description says who keeps it in one more line before the attribution", sit_["description"].splitlines()[-2:] == ["- projects/solo lists no front agent, so this is kept by home-solo-builder, its lead", "- Opened by test-trim-job (a script on a client machine)"], sit_["description"])
+st, so2_ = io_(marker="test_trim:solo", **solo)
+check("...a repeat call answers it and files nothing", st == 200 and so2_["item"] == so_["item"] and so2_["repeat"] is True and len(items()) == n6 + 1, (st, so2_))
+st, e = io_(marker="test_trim:solo-long", description=[f"- line {i}" for i in range(7)], **solo)
+check("...its one more line leaves one fewer for the caller: seven lines are refused, never cut", st == 400 and "lists no front agent" in e["error"] and len(items()) == n6 + 1, (st, e))
+st, e = io_(marker="test_trim:solo-mover", project="projects/solo", mover="home-sparrow-builder", step="home-sparrow-builder: deep-scan")
+check("...the mover must still be a background agent the page lists", st == 400 and "not a background agent" in e["error"] and len(items()) == n6 + 1, (st, e))
+close(so_["item"])
+check("a project with a front agent says nothing of a lead: its item has no such line", all("its lead" not in l for l in item(gid1)["description"].splitlines()), item(gid1)["description"])
 st, o = io_(project="alpha", marker="test_trim:slug")
 check("a bare slug names the project", st == 200 and o["project"] == "projects/alpha", (st, o)); close(o["item"]) if st == 200 else None
 

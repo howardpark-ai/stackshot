@@ -140,9 +140,10 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     if not step.startswith(mover + ": ") or not step[len(mover) + 2:].strip():
         return 400, {"error": f"step is one line that starts with the mover's name: '{mover}: <what it does>'"}
     front = _item_read._front_keepers(key)
-    if not front:
-        return 409, {"error": f"{key} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; a front agent lists itself first (client.py post project-agent)"}
-    owner = front[0]
+    lead = "" if front else _anc.background_lead(key)      # a project that lists no front agent: its lead keeps the item, as job_alert files it
+    if not front and not lead:
+        return 409, {"error": f"{key} lists no front agent and no background agent to keep the item (a user-facing or a background agent under `agents:` on its page, or its hub's), so there is nobody to keep it; a front agent lists itself first (client.py post project-agent)"}
+    owner = front[0] if front else lead
     if fallback:
         max_lines, _line_max = _description_limits()
         if len(lines) > max_lines - 2:
@@ -150,6 +151,11 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
         step = f"{owner}: {step[len(mover) + 2:].strip()}"      # the script named the background agent it knew of: the step keeps its words under the front agent that holds the item
         mover = owner
         lines = [*lines, f"{key} lists no background agent, so this is with {owner}, its front agent"]
+    elif lead:
+        max_lines, _line_max = _description_limits()
+        if len(lines) > max_lines - 2:
+            return 400, {"error": f"description has {len(lines)} lines and {key} lists no front agent, so the item says it is kept by {owner} in one more line, which leaves {max_lines - 2} lines here; shorten it"}
+        lines = [*lines, f"{key} lists no front agent, so this is kept by {owner}, its lead"]
     by = f"{sender} (a script on a client machine)"
     prefixes = _title_label.prefixes()
     subject = _svcstore._shown_ids(subject)
