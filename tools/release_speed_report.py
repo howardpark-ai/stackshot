@@ -54,7 +54,8 @@ over from with a one-line note. A window with no release in it leaves the previo
 such a run is removed from it (`open_pending`). --dry-run prints the report and writes nothing; --json prints the record instead of the text.
 `--now ISO` sets the clock, for tests.
 
-GitHub is asked for: one `gh pr list` (the merged pull requests of the window) and the pull-request runs of the window in day-long slices of 100 a
+GitHub is asked for: the merged pull requests of the window, in day-long slices of 40 a call (GitHub refuses a bigger page with the commits nested in it; a slice
+that fills its page is halved) and the pull-request runs of the window in day-long slices of 100 a
 page (about 10 to 40 calls for a week; a slice GitHub cuts at 1000 is halved). With no `gh`, no login or an answer that cannot be read, the stages
 that need GitHub are left out with a note, the flake count is the log's alone, and the status is 4. A run's stages are only what that run measured.
 When the pull request list itself cannot be read, the last measured open -> live median is kept apart in the record, `open_to_live_kept`
@@ -103,7 +104,9 @@ ENQ_HEAD = re.compile(r"enqueued: the merge queue accepted the head ([0-9a-f]+)"
 MAIN_FLAKY = re.compile(r"main's run: .*failed only when measured, then passed plainly")
 RUNS_PAGE = 100
 RUNS_CAP = 1000            # GitHub returns at most this many results of one query
-RUNS_PAGES_MAX = 60        # calls one run of the report may make for the runs, whatever GitHub answers
+PRS_PAGE = 40              # pull requests per `gh pr list` call: with the 100 commits and 100 authors nested in each it stays under GitHub's 500,000-node limit
+PRS_CALLS_MAX = 120        # calls one run of the report may make for the pull request list
+RUNS_PAGES_MAX = 60       # calls one run of the report may make for the runs, whatever GitHub answers
 
 
 # ---------------------------------------------------------------- the release logs
@@ -223,22 +226,41 @@ def iso(t: dt.datetime) -> str:
     return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def fetch_prs(slug: str, since: dt.datetime) -> dict[int, dict]:
-    """{number: {"created", "merged", "head"}} of the pull requests merged since `since` (one call; a day of slack, the window is cut in code)"""
-    rows = gh_json("pr", "list", "--repo", slug, "--state", "merged", "--search", f"merged:>={(since - dt.timedelta(days=1)).strftime('%Y-%m-%d')}",
-                   "--limit", "1000", "--json", "number,createdAt,mergedAt,headRefOid,commits")
-    if not isinstance(rows, list):
-        raise ValueError("gh pr list did not print a list")
-    out = {}
-    for r in rows:
-        try:
-            head = str(r.get("headRefOid") or "")
-            commits = [c for c in (r.get("commits") or []) if isinstance(c, dict)]
-            tip = next((c for c in reversed(commits) if c.get("oid") == head), commits[-1] if commits else {})      # the final head's own commit
-            out[int(r["number"])] = {"created": dt.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")), "head": head, "pushed": when(tip.get("committedDate")),
-                                     "merged": dt.datetime.fromisoformat(r["mergedAt"].replace("Z", "+00:00")) if r.get("mergedAt") else None}
-        except (KeyError, TypeError, ValueError, AttributeError):
-            continue
+def fetch_prs(slug: str, since: dt.datetime, until: dt.datetime) -> dict[int, dict]:
+    """{number: {"created", "merged", "head"}} of the pull requests merged from a day before `since` (slack, the window is cut in code) to `until`.
+    GitHub refuses a list whose page size times the commits and authors nested in it passes 500,000 nodes, so the span is read in slices of a day, PRS_PAGE
+    results at most each; a slice that fills its page is halved and read again, and a pull request seen in two slices counts once."""
+    out: dict[int, dict] = {}
+    budget = [PRS_CALLS_MAX]
+
+    def slice_(a: dt.datetime, b: dt.datetime) -> None:
+        if budget[0] <= 0:
+            raise ValueError(f"more than {PRS_CALLS_MAX} calls for the pull request list: the window is too busy to read")
+        budget[0] -= 1
+        rows = gh_json("pr", "list", "--repo", slug, "--state", "merged", "--search", f"merged:{iso(a)}..{iso(b)}",
+                       "--limit", str(PRS_PAGE), "--json", "number,createdAt,mergedAt,headRefOid,commits")
+        if not isinstance(rows, list):
+            raise ValueError("gh pr list did not print a list")
+        if len(rows) >= PRS_PAGE and (b - a) >= dt.timedelta(seconds=2):
+            mid = (a + (b - a) / 2).replace(microsecond=0)
+            slice_(a, mid)
+            slice_(mid + dt.timedelta(seconds=1), b)
+            return
+        for r in rows:
+            try:
+                head = str(r.get("headRefOid") or "")
+                commits = [c for c in (r.get("commits") or []) if isinstance(c, dict)]
+                tip = next((c for c in reversed(commits) if c.get("oid") == head), commits[-1] if commits else {})      # the final head's own commit
+                out[int(r["number"])] = {"created": dt.datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00")), "head": head, "pushed": when(tip.get("committedDate")),
+                                         "merged": dt.datetime.fromisoformat(r["mergedAt"].replace("Z", "+00:00")) if r.get("mergedAt") else None}
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+
+    a = (since - dt.timedelta(days=1)).astimezone(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    while a <= until:
+        b = a + dt.timedelta(days=1) - dt.timedelta(seconds=1)
+        slice_(a, b)
+        a = b + dt.timedelta(seconds=1)
     return out
 
 
@@ -571,7 +593,7 @@ def build(args, now: dt.datetime) -> tuple[str, dict, str]:
     else:
         listed = False
         try:
-            prs = fetch_prs(slug, lo)
+            prs = fetch_prs(slug, lo, hi)
             listed = True
             runs = fetch_runs(slug, lo - dt.timedelta(days=1), hi, [RUNS_PAGES_MAX])
             greens = green_times(runs)
