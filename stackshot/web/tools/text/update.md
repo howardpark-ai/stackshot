@@ -150,7 +150,7 @@ wait_basis, and a park (wait_kind="time") within the cap needs his recorded word
 backstop and the item stays active in the new mover's lane (unless the item is parked or carries wait_kind, wait_basis
 or an after link, in this call or stored by an earlier one: then the date stays a wait)); wait_kind goes only beside
 it (none: it waits on the date alone). until="none" drops it. Moving it later with nothing else changed is refused, as
-a clock renewal (see the wait text in the description). Beside waits it is the list's backstop day.
+a clock renewal (see the wait text in the description). Beside waits it is the list's backstop day. A wait on your own item is also how a step for him that opens with a future time is parked: until=<that day> with wait_reason, mover = the session.
 
 ## param NEXT
 Your lines of the checklist, one step per line, each opening with who takes it, then a space (a label such as
@@ -158,7 +158,7 @@ Your lines of the checklist, one step per line, each opening with who takes it, 
 others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next="my-x:
 test it\nmy-x: open the PR" (one string, one step per line separated by \n; a list of strings is joined with newlines and the reply says so). An item that stays open keeps one open step, a parked one the step its date leads to. Never
 reword an open step to add progress. The order of your lines is the order of the steps: a new line stands where you write it among your open lines. next="none" removes your open lines; an empty next is next not passed. A full pull URL (https://github.com/<owner>/<repo>/pull/<n>) in an open step or work line is added as an anchor scoped to this item, on its project page, unless one is listed; the reply says `anchor added: <url> (scope: this item)`, or `no anchor added for <url>: <reason>` (the write stands). `PR 83` with no URL adds nothing; the reply says to write the full URL. A value he pastes (URL, URI, id, command) stands alone in
-backticks (a copy box); a name he clicks goes without backticks or in bold.
+backticks (a copy box); a name he clicks goes without backticks or in bold. A step for him that opens with a date and a clock time still ahead is refused on his move with no wait: park it (mover = the session, until=<that day> with wait_reason, a next line of yours to raise his step shortly before it, step= at the wake) or write it without the time.
 
 ## param ASK
 The one line a needs=decision item carries, all four parts in this order, each opening with its label and a colon,
@@ -204,6 +204,7 @@ bash, shell, powershell, pwsh or console, and each command line of a tagged fenc
 pasted output), or when the step points elsewhere ("see the description", "see below", or a phrase of
 [keywords.step_commands] pointer_patterns); a step that names his Next line passes. Only writes that set the state,
 step, mover, description or draft are judged, and [model] guards = false skips these checks.
+A step for him that opens with a date and a clock time still ahead ("Thu Dec 10th 17:00 …"), on his move with no wait, is refused: he cannot act before then. Park it instead: mover = the session itself, until=<that day> with wait_reason (a bare until within the {{CAP_DAYS}}-day cap; a later day takes wait_kind="time" with wait_basis naming YYYY-MM-DD), a next line of yours to raise his step shortly before it, and step= at the wake; or write the step without the time.
 
 ## param WAIT_BASIS
 The reason an until (on a relay or event wait, its day) carries when it lies past the cap or parks the item: one line of 12 to 300 characters that names the

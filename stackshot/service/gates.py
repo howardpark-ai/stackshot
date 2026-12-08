@@ -63,6 +63,7 @@ from stackshot.model import states as _states
 from stackshot.model import step_commands as _sc
 from stackshot.model import step_proof as _sp
 from stackshot.model import steps as _steps
+from stackshot.model import step_moment as _stepmoment
 from stackshot.model import work as _work
 from stackshot.core import members as _members
 from stackshot.projects import brains as _brains
@@ -1100,6 +1101,32 @@ class HisStepRefusal(ToolError):
     said: tuple[Any, ...] = ()
 
 
+_WAIT_KEYS = ("wait_kind", "wait_basis", "wait_event", "wait_anchor", "wait_reason")
+
+
+def gate_step_ahead(item: dict[str, Any], gid: str = "") -> None:
+    """A step for the owner that opens with a date and a clock time still ahead, on his move with no wait, is refused: he cannot act before then, so it would sit on his move now. Reads the resulting
+    item: open, his move (model.stood_his), no wake or until and none of the wait fields, and his step (metadata.step, else his first line of next) opens with a moment more than [waiting] dated_wait_min_hours ahead
+    (model/step_moment.py: only a date with a clock at the very start; a deadline inside the text or a bare date or clock is not read). The refusal names the form that parks it without his words. Writes nothing."""
+    h = _hooks()
+    if item.get("status") != "open":
+        return
+    m = item.get("metadata") or {}
+    if _wt.wake_value(m) or m.get("until") or any(m.get(k) for k in _WAIT_KEYS) or not _model.stood_his(item, h.after_open):
+        return
+    name = _model.item_name(m)
+    chunk = str(m.get("step") or "") or next((c for c in _steps.split(str(m.get("next") or "")) if not _steps.is_bare(c) and (_states.next_names_owner(c, name) or _steps.is_his(c, False))), "")      # his step: the one step= sets (metadata.step), else his first line of next
+    first = _steps.strip_opener(next((ln for ln in chunk.splitlines() if ln.strip()), ""))
+    words = _stepmoment.opens_ahead(first, dt.datetime.now(_cfg.tz()), _wt.dated_wait_min_hours())
+    if not words:
+        return
+    cap = int(_wt.cap_days())
+    raise ToolError(f"Refused: his step opens with {words!r}, a time he cannot act on before then, so it would sit on his move now" + (f" ({_gh.shown(gid)})" if gid else "") + ". Park it without his words: "
+                    f"give the item to the session itself (mover=<this session>) with until=<the day> and wait_reason (at least 15 characters; a bare until with no wait_kind for a day within the wait cap of {cap} days; "
+                    "for a later day wait_kind=\"time\" with wait_basis naming the date YYYY-MM-DD), a next line of the session's own to raise his step shortly before it, and raise it at the wake with step=. "
+                    f"Or, if he can act now, write the step without the time. Nothing was written. The item model: {h.model_page}.")
+
+
 def gate_owner_step(item: dict[str, Any], gid: str = "", create: bool = False, sender: str = "", keeper: str = "") -> None:
     """The owner's step hidden under an agent's state: refuse a create or update whose resulting item (open) has a first line of `next` that opens with a who-takes-it
     opener for him (states.next_names_owner: `<owner>:`, `<alias>:`, `you:`, "the owner to …") while its state, stored or derived, is doing, queued, blocked or verifying. The caller runs it only for a
@@ -1107,6 +1134,7 @@ def gate_owner_step(item: dict[str, Any], gid: str = "", create: bool = False, s
     h = _hooks()
     if item.get("status") != "open":
         return
+    gate_step_ahead(item, gid)
     m = item.get("metadata") or {}
     who = _states.next_names_owner(m.get("next"), _model.item_name(m))
     if not who:
