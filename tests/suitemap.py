@@ -117,11 +117,11 @@ Usage (run from the checkout; `measure` in the test environment, which has cover
                                                           a commit does not resolve (nothing was checked). A suite the
                                                           new map has no clean measurement for (`ok: false`) is not counted:
                                                           the selection runs it always, so it says nothing about reach
-  tests/suitemap.py lock [--map MAP]                     the ceiling lock: each file of tests/suitemap_ceilings.json has a fan-out (the suites the map picks when
+  tests/suitemap.py lock [--map MAP]                     the ceiling lock: each file of tests/suitemap_ceilings.json has a ceiling that grows with the map's suite count (its "suites" key is the count the numbers were set at) and a fan-out (the suites the map picks when
                                                           only that file changes: the most that run one of its functions, plus those that read it whole; a data
                                                           file with a fixture link counts the suites that read the link too), and exit 1 when one is above its ceiling
                                                           or names a file this checkout lacks. Reads only the map and the data file, no git. A ceiling is lowered by
-                                                          editing its number; raising one is a change of that file, and its pull request says why. CI's refresh runs it
+                                                          editing its number; raising one is a change of that file, and its pull request says why. To re-baseline, set the numbers and "suites" together. CI's refresh runs it
                                                           on the map it has just made
 
 The rules, per changed file F (git diff --name-status -M), the first that applies:
@@ -4141,7 +4141,8 @@ def audit(args):
     return 0
 
 
-CEILINGS = "tests/suitemap_ceilings.json"   # file -> the most suites the map may pick when only that file changes (see `lock`)
+CEILINGS = "tests/suitemap_ceilings.json"   # file -> the most suites the map may pick when only that file changes, at the suite count the key "suites" holds; the ceilings scale with the map's suite count (see `lock`)
+CEILING_BASE = "suites"   # the table's one key that is no file: the suite count its numbers were set at
 
 
 def fan_out(m, path):
@@ -4162,6 +4163,11 @@ def fan_out(m, path):
 
 
 def lock(args):
+    """the ceiling lock. Each file of CEILINGS may pull at most its number of suites when only it changes, and the number grows with the suite set: the ceiling is the number plus the map's suites beyond the table's
+    "suites" baseline (the suite count the numbers were set at; fewer suites lower it by the difference, never below 1), so suites added, even all of them reading a hot file, do not trip it, but a file read
+    by more suites than were added does. A table with
+    no "suites" key is not scaled (its numbers are the ceilings as written); a baseline that is not a whole number above 0 is an error. To re-baseline, take the fan-outs of a fresh map from this
+    command's output, set each number to its pick plus a few, and set "suites" to that map's suite count, together. Lowering a number is editing it; raising one is a change of that file and says why"""
     path = args.map or ci_map_path()
     m, why = read_map(path)
     if m is None:
@@ -4173,22 +4179,26 @@ def lock(args):
     except (OSError, ValueError) as e:
         print(f"::error::suitemap: lock: {CEILINGS} is not readable ({type(e).__name__}: {e})")
         return 1
+    base = ceilings.pop(CEILING_BASE, None) if isinstance(ceilings, dict) else None
     if not isinstance(ceilings, dict) or not ceilings:
         bad = [f"{CEILINGS}: not a table of file: ceiling"]
+    elif base is not None and (type(base) is not int or base < 1):
+        bad = [f"{CEILINGS}: the baseline {CEILING_BASE!r} (the suite count the ceilings were set at) is no whole number above 0"]
     else:
         bad = [f"{CEILINGS}: {k!r} has no whole number above 0 as its ceiling" for k, v in ceilings.items() if type(v) is not int or v < 1]
         bad += [f"{CEILINGS}: {k} is no file of this checkout (renamed or deleted: change the line)" for k in ceilings if not os.path.exists(os.path.join(ROOT, k))]
     rows = []
     for k in sorted(ceilings) if not bad else ():
         n = fan_out(m, k)
-        rows.append((k, n, ceilings[k]))
-        if n > ceilings[k]:
-            bad.append(f"{k} picks {n} suite(s) when only it changes, above its ceiling {ceilings[k]} ({CEILINGS}); a change that raises a ceiling says why in its pull request")
-    for k, n, c in rows:
-        print(f"{k}: {n} (ceiling {c}{', lower it' if n < c else ''})")
+        c = max(1, ceilings[k] + len(m["suites"]) - base) if base else ceilings[k]   # grown by the suites added since the baseline
+        rows.append((k, n, c, ceilings[k]))
+        if n > c:
+            bad.append(f"{k} picks {n} suite(s) when only it changes, above its ceiling {c} ({CEILINGS}); a change that raises a ceiling says why in its pull request")
+    for k, n, c, raw in rows:
+        print(f"{k}: {n} (ceiling {c}{f' = {raw} at {base} suites' if c != raw or (base and len(m['suites']) != base) else ''}{', lower it' if n < c else ''})")
     for b in bad:
         print(f"::error::{b}")
-    summary(["### Fan-out ceilings", *(f"**{b}**" for b in bad), "", "| file | picks | ceiling |", "|---|---|---|", *(f"| `{k}` | {n} | {c} |" for k, n, c in rows)])
+    summary(["### Fan-out ceilings", *(f"**{b}**" for b in bad), "", "| file | picks | ceiling |", "|---|---|---|", *(f"| `{k}` | {n} | {c} |" for k, n, c, _ in rows)])
     return 1 if bad else 0
 
 

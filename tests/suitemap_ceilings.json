@@ -1,4 +1,5 @@
 {
+ "suites": 432,
  "stackshot.example.toml": 403,
  "stackshot/core/behind_door.py": 37,
  "stackshot/core/config.py": 410,

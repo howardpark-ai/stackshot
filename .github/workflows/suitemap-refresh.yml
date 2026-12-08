@@ -197,7 +197,7 @@ jobs:
       - name: audit the selection
         if: always() && hashFiles('.suitemap/new.json') != '' && hashFiles('.suitemap/old.json') != ''
         run: uv run --locked --only-group tests python tests/suitemap.py audit --old .suitemap/old.json --new .suitemap/new.json --to ${{ github.sha }}
-      # The ceiling lock: the files that pull the most suites on their own may not pull more than tests/suitemap_ceilings.json says, by the map just made.
+      # The ceiling lock: the files that pull the most suites on their own may not pull more than tests/suitemap_ceilings.json says, by the map just made. The numbers grow with the map's suite count (the table's "suites" key is the count they were set at: a ceiling is its number plus the suites added since), so growth of the suite set alone never trips it. To re-baseline, set the numbers and "suites" together from a fresh map.
       - name: the fan-out ceilings
         if: always() && hashFiles('.suitemap/new.json') != ''
         run: uv run --locked --only-group tests python tests/suitemap.py lock --map .suitemap/new.json
