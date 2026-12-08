@@ -37,6 +37,11 @@
 #       and a pick only needs a map that is hours old: `select` diffs each file a pull request changes from the map's commit, and a suite it misses because main changed what it reads since then is run by the queue (D1).
 #   D4  release.sh will deploy from a merge-queue run it reads, instead of waiting for a push run (usual: a deploy workflow triggered by the push). Deploy is a script on the server box, not a workflow.
 #   D5  The step "run every suite, measured" keeps its name though nothing is measured in this file any more (on an entry and on an unproven main it is the completeness check; on a proven main it says which merge-queue run proved the commit). release.sh and the suites read the name.
+# THE FAST LANE (CONTRIBUTING.md, "The fast lane"). A change of small copy, colors or docs is ready in minutes, not after the six measure shards. The `changes` job runs tools/fastlane.py, which says fast=true only when EVERY changed file is the copy
+#   catalog, the theme stylesheet or a docs page no suite reads, added plus deleted lines are at most 40, and nothing is renamed, deleted, binary, a symlink or a mode change. It fails closed: any error is fast=false and the full path below, unchanged. The diff is a pull request's head against its
+#   merge base; a merge-queue entry's (or a `queue/**` push's) against the current tip of main, so every entry ahead counts; a push to main and a manual run are never fast. With fast=true `shards` is skipped (so are the six `measure` jobs, which need it), the job `fast-check` runs the narrow checks
+#   that cover those files (the catalog's key suites, the stylesheet's brace balance and colour suites, the docs suites), and `suites`, still the required check and still always reported, judges the lane in its step "the fast lane was kept" (fast-check must have passed and no shard may have run; with
+#   fast not exactly `true`, fast-check must have been skipped and every other step is judged as before). On a fast entry the step "run every suite, measured" says so and passes, so the `proof` job of main's push finds the entry's run and main runs no suite again.
 # Dependencies are pinned: the package has one pyproject.toml and one uv.lock, and the suites run with --locked against it (the `tests` dependency group); the first step fails when uv.lock is stale.
 # No script carries a PEP 723 header or a lock of its own any more (the root forwarders that had them are gone); the second step stays as the guard: a tracked script that grows a header must carry a <script>.lock,
 # and it fails when that lock no longer matches. The units run the package: `uv run --locked --extra ... stackshot <program>`.
@@ -100,6 +105,88 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  # The fast lane's qualifier (see THE FAST LANE above). It reads the diff and the newest suite map (for the docs pages no suite reads) and says `fast`; a failure here is no output, which is the full path. It has no condition: every event gets an answer.
+  changes:
+    name: fast lane qualifier
+    runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # a light job (git and python3 only), placed as `shards` is
+    timeout-minutes: 10
+    permissions:
+      contents: read   # the checkout
+      actions: read    # the map artifact of main's newest refresh run
+    outputs:
+      fast: ${{ steps.fast.outputs.fast }}          # `true` only when tools/fastlane.py says so; anything else, empty included, is the full path
+      catalog: ${{ steps.fast.outputs.catalog }}    # fast lane only: the copy catalog is touched
+      css: ${{ steps.fast.outputs.css }}            # fast lane only: the theme stylesheet is touched
+      suites: ${{ steps.fast.outputs.suites }}      # fast lane only: the suites fast-check runs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # the fork point of the change and its base branch (origin/main for an entry) is the start of the diff
+      # the newest map, as the `shards` job reads it: the docs rule asks which suites opened a page. No map: a docs page is not fast (a catalog or stylesheet change does not need it).
+      - name: the suite map
+        uses: actions/cache/restore@v4
+        with:
+          path: .suitemap/map.json
+          key: suitemap-newest
+          restore-keys: suitemap-
+      - name: the suite map, from main's newest refresh
+        if: ${{ hashFiles('.suitemap/map.json') == '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          run_id=$(gh api "repos/$REPO/actions/artifacts?name=suitemap&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
+          [ -n "$run_id" ] || { echo "::warning::no map artifact on main: a docs page is not fast"; exit 0; }
+          dl="$RUNNER_TEMP/suitemap-dl"
+          rm -rf "$dl"
+          gh run download "$run_id" --repo "$REPO" -n suitemap -D "$dl"
+          mkdir -p .suitemap
+          cp "$dl/map.json" .suitemap/map.json
+          rm -rf "$dl"
+      - id: fast
+        name: is it a fast-lane change (tools/fastlane.py fails closed, so any error is fast=false)
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          out=$(python3 tools/fastlane.py decide) || out='fast=false'
+          printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
+  # The fast lane's own check: runs only when `changes` says fast=true, in place of the shards. Only what covers the touched files: the catalog's validator and key suites, the stylesheet's brace balance and colour suites, the docs suites (the names are SUITES in tools/fastlane.py).
+  # No browser. clean-text.yml is its own workflow and runs as before. `suites` needs this job and fails when it did not pass.
+  fast-check:
+    needs: changes
+    if: ${{ needs.changes.outputs.fast == 'true' }}
+    name: fast-lane checks
+    runs-on: ubuntu-latest   # hosted, as `suites` is (it runs a few suites): it must start at once, behind no pull-request work, and a fork's change never runs on our machines
+    timeout-minutes: 20
+    env:
+      SUITE_T: 900
+      CAIO_IMPL: linux
+    steps:
+      - name: scratch goes to the runner's temp folder
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+      - name: the one test environment
+        run: echo "UV_PROJECT_ENVIRONMENT=${XDG_CACHE_HOME:-$HOME/.cache}/stackshot/test-venv" >> "$GITHUB_ENV"
+      - name: the stylesheet's braces balance
+        if: ${{ needs.changes.outputs.css == 'true' }}
+        run: python3 tools/fastlane.py css stackshot/core/theme.css
+      - name: the catalog is well formed and keeps the fields its call sites pass
+        if: ${{ needs.changes.outputs.catalog == 'true' }}
+        run: python3 tools/i18n_catalog_check.py .
+      - name: the suites that read these files
+        env:
+          SUITES: ${{ needs.changes.outputs.suites }}   # data, never shell text; checked below
+        run: |
+          case $SUITES in *[!a-z0-9_\ ]*) echo "the suites hold only names of suites, separated by spaces"; exit 2 ;; esac
+          [ -n "$SUITES" ] || { echo "::error::a fast change names no suite"; exit 1; }
+          exec uv run --locked --only-group tests python tests/suitemap.py run -T "$SUITE_T" $SUITES
   # The proof of a push to main (see THE GATE above): did the merge queue already run every suite on this very commit? It finds that run (event merge_group, this head_sha, this workflow's file, completed and successful, the newest)
   # and reads the jobs of that run: its `suites` job must show the step "run every suite, measured" with the conclusion success, which on an entry is the check that every suite of the commit ran once and none failed (tests/suitemap.py complete).
   # The answer is the job's output `proven`: when it is `true` the shards and the measure jobs are skipped and the `suites` job runs no suite. The job never fails the run: `continue-on-error` at the job and on every step that can fail,
@@ -163,8 +250,8 @@ jobs:
   # it is given and nothing else, so a cache miss in one of them cannot make it plan differently from the others (a suite run twice, or by none). The shard count is in two places,
   # the matrix (the plan's `matrix` output: all six for a full run, fewer for a smaller pull request selection) and --of below; tests/suitemap_scenario.py checks that they agree with tests/suitemap.py's SHARDS, that every suite is in exactly one list, and that every shard reads the plan.
   shards:
-    needs: proof
-    if: ${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || github.event_name == 'pull_request') }}   # an entry, a push to main the queue did not prove, or a pull request (it makes the selection and decides whether the shards run); `!cancelled()` because `proof` is skipped on an entry and a skipped need would skip this job
+    needs: [proof, changes]
+    if: ${{ !cancelled() && needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || github.event_name == 'pull_request') }}   # an entry, a push to main the queue did not prove, or a pull request (it makes the selection and decides whether the shards run); never a fast-lane change (`changes`: no plan, and the `measure` jobs need the plan); `!cancelled()` because `proof` is skipped on an entry and a skipped need would skip this job
     name: main shard plan
     runs-on: ${{ fromJSON(github.event_name == 'merge_group' && (vars.QUEUE_RUNNER || '["ubuntu-latest"]') || github.event.pull_request.head.repo.fork && '["ubuntu-latest"]' || vars.LIGHT_RUNNER || '["ubuntu-latest"]') }}   # it only reads a map and lists suites; the light runner while LIGHT_RUNNER names one, hosted otherwise and for a fork's pull request; a merge-queue entry runs on QUEUE_RUNNER
     timeout-minutes: 15
@@ -306,7 +393,7 @@ jobs:
     # The gate (see THE GATE above). On a merge-queue entry and on a push to main that is not proven, this job runs after the plan and the shards (needs; `!cancelled()` so that a failing shard still gets its verdict here) and checks their reports.
     # On a push to main that the proof job proved it runs no suite: it says so. On a queue branch the proof, the plan and the shards are skipped (skipped needs do not stop it) and it runs the selection itself. On a pull request the plan job has made the selection: a small one runs here (the selection the plan job handed on), a large one ran in the shards and is only judged here.
     # It is never skipped on a merge_group event: GitHub counts a skipped job as passing, and this is the merge queue's required check (tests/suitemap_scenario.py evaluates this `if` for it).
-    needs: [proof, shards, measure]
+    needs: [proof, changes, shards, measure, fast-check]
     if: ${{ !cancelled() }}
     # Runs on GitHub's hosted runners (ubuntu-latest, 2 cores).
     runs-on: ubuntu-latest   # on an entry and on main it only checks the shards' reports (or says the commit is proven)
@@ -327,6 +414,15 @@ jobs:
           python-version: "3.14"
       - name: the one test environment
         run: echo "UV_PROJECT_ENVIRONMENT=${XDG_CACHE_HOME:-$HOME/.cache}/stackshot/test-venv" >> "$GITHUB_ENV"
+      # THE FAST LANE's judge (see THE FAST LANE above). `fast` is true only when `changes` said exactly `true`: then fast-check must have passed and no plan or shard may have run (a contradiction fails); otherwise fast-check must have been skipped.
+      # A failed, cancelled or skipped fast-check fails this job, which is the required check. Everything else below is judged as before.
+      - name: the fast lane was kept
+        env:
+          GATE_FAST: ${{ needs.changes.outputs.fast }}
+          GATE_FAST_CHECK: ${{ needs.fast-check.result }}
+          GATE_SHARDS: ${{ needs.shards.result }}
+          GATE_MEASURE: ${{ needs.measure.result }}
+        run: python3 tools/fastlane.py judge
       - name: uv.lock is current
         run: uv lock --check
       - name: every script's lock is present and current
@@ -352,7 +448,7 @@ jobs:
       # counts its change alone; a queue push passes no base, so `select` compares the map's commit with HEAD (a queue head holds main plus the group, and all of it counts). The map's commit is fetched when the checkout, two commits deep, lacks it. On a queue push the restore finds no key of its own, so it takes the newest `suitemap-` entry.
       # A merge-queue entry does not select: it runs every suite, plainly, in the shards.
       - name: run the suites the change reaches
-        if: (github.event_name == 'pull_request' && needs.shards.outputs.large != 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/queue/'))   # not a manual run on a queue ref: that runs the step below; not a large pull request selection: the shards ran it
+        if: needs.changes.outputs.fast != 'true' && ((github.event_name == 'pull_request' && needs.shards.outputs.large != 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/queue/')))   # not a fast-lane change (fast-check ran its suites); not a manual run on a queue ref: that runs the step below; not a large pull request selection: the shards ran it
         env:
           EVENT: ${{ github.event_name }}
           PLAN: ${{ needs.shards.result }}
@@ -393,7 +489,7 @@ jobs:
       # A merge-queue entry, and a push to main (the steps down to the verdict skip on a pull request and on a queue branch). On an entry, and on a push to main the proof job did not prove, the shards ran every suite plainly (the measure job);
       # their reports come here and `suitemap.py complete` checks them: this commit's suites each in exactly one report, none failed. On a push to main the proof job proved there are no shards and no reports.
       - name: the shards' reports
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (github.event.pull_request.draft == false && github.event.action != 'synchronize'))
+        if: needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (github.event.pull_request.draft == false && github.event.action != 'synchronize')))
         uses: actions/download-artifact@v4
         with:
           pattern: suiterun-shard-*
@@ -401,7 +497,7 @@ jobs:
           merge-multiple: true
       - name: check that every suite ran
         id: check
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (github.event.pull_request.draft == false && github.event.action != 'synchronize'))
+        if: needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (github.event.pull_request.draft == false && github.event.action != 'synchronize')))
         continue-on-error: true   # judged by the next step, which names what is wrong
         run: |
           set -- .suitemap/ran/run-*.json
@@ -416,7 +512,12 @@ jobs:
           PLAN: ${{ needs.shards.result }}
           SHARDS: ${{ needs.measure.result }}
           CHECKED: ${{ steps.check.outcome }}
+          FAST: ${{ needs.changes.outputs.fast }}
         run: |
+          if [ "$FAST" = true ]; then   # a fast-lane change: no suite ran here; the step above judged that fast-check passed and no shard ran (the entry's run is then the proof main's push reads)
+            echo "a fast-lane change: fast-check passed and no shard ran (judged in the step \"the fast lane was kept\")"
+            exit 0
+          fi
           if [ "$PROVEN" = true ]; then
             echo "every suite ran green in merge-queue run $RUN_ID on this commit (read by the proof job): nothing was run here"
             exit 0
