@@ -51,6 +51,7 @@ from stackshot.model import field_gates as _fg
 from stackshot.model import item_project as _iproj
 from stackshot.model.ids import _norm_id
 from stackshot.model import holders as _holders
+from stackshot.model import owner_steps as _hs
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import migration as _mig
@@ -1106,7 +1107,7 @@ _WAIT_KEYS = ("wait_kind", "wait_basis", "wait_event", "wait_anchor", "wait_reas
 
 def gate_step_ahead(item: dict[str, Any], gid: str = "") -> None:
     """A step for the owner that opens with a date and a clock time still ahead, on his move with no wait, is refused: he cannot act before then, so it would sit on his move now. Reads the resulting
-    item: open, his move (model.stood_his), no wake or until and none of the wait fields, and his step (metadata.step, else his first line of next) opens with a moment more than [waiting] dated_wait_min_hours ahead
+    item: open, his move (model.stood_his), no wake or until and none of the wait fields, and his step (metadata.step, else his first line of next, else the Decide part of the ask) opens with a moment more than [waiting] dated_wait_min_hours ahead
     (model/step_moment.py: only a date with a clock at the very start; a deadline inside the text or a bare date or clock is not read). The refusal names the form that parks it without his words. Writes nothing."""
     h = _hooks()
     if item.get("status") != "open":
@@ -1115,7 +1116,7 @@ def gate_step_ahead(item: dict[str, Any], gid: str = "") -> None:
     if _wt.wake_value(m) or m.get("until") or any(m.get(k) for k in _WAIT_KEYS) or not _model.stood_his(item, h.after_open):
         return
     name = _model.item_name(m)
-    chunk = str(m.get("step") or "") or next((c for c in _steps.split(str(m.get("next") or "")) if not _steps.is_bare(c) and (_states.next_names_owner(c, name) or _steps.is_his(c, False))), "")      # his step: the one step= sets (metadata.step), else his first line of next
+    chunk = str(m.get("step") or "") or next((c for c in _steps.split(str(m.get("next") or "")) if not _steps.is_bare(c) and (_states.next_names_owner(c, name) or _steps.is_his(c, False))), "") or _hs.decide_of(m.get("ask"))      # his step: the one step= sets (metadata.step), else his first line of next, else the Decide part of the ask (the server adds it to next as his step on the save)
     first = _steps.strip_opener(next((ln for ln in chunk.splitlines() if ln.strip()), ""))
     words = _stepmoment.opens_ahead(first, dt.datetime.now(_cfg.tz()), _wt.dated_wait_min_hours())
     if not words:

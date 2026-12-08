@@ -1222,6 +1222,9 @@ def update_unlocked(
                     if not fc.found:
                         raise                        # alone it is the write's own settling (step_settle.py), which makes the write whole
                     fc.add(e_step)                   # beside other faults the write is refused whole: the writer sends it again with all of them fixed
+        elif "mover" in model_set or "mover" in model_drop or ask or clear_wake or clear_hold or clear_wait or set(model_drop) & set(_model.WAIT_GROUP):      # a write that hands the item to him, ends its park or asks a decision: the stored dated step may land on his move. Only the dated check (it reads the item as the write leaves it), not the owner step under an agent's state
+            if not _writes.terminal_row():
+                fc.call(_gates.gate_step_ahead, item_now, gid)
         if next_touch or state_st or state_given.get("step") or needs_set or clear_needs or ask or "mover" in model_set or "mover" in model_drop:      # several members: a decision, a step or a `you:` line names which member (no check with one)
             fc.call(_mgates.gate_members, meta)
         fc.call(_gates.gate_brief_owed, item_now, item_was, sender)      # a decision this write sets (the need is new, or its ask changes) carries its brief
