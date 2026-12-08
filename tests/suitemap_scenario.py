@@ -3490,6 +3490,80 @@ if REAL_MAP.exists():
     r = tool("lock", "--map", str(REAL_MAP), env={"SUITEMAP_ROOT": str(pathlib.Path(SCR).parent)})
     check("lock: the repo's own ceilings hold against the fetched CI map", r.returncode == 0, (r.returncode, r.stdout[-800:], r.stderr))
 
+# [main]
+# ---- rule B2: a data file of DATA_READERS (the theme sheet, the icons, keys added to the English catalog) picks the suites that open it AND say its words, not every suite that merely loads it
+# (a synthetic repo: `loader` opens every data file, as any suite that starts the server does, and says nothing about them)
+R = T / "repodr"; R.mkdir()
+git("init", "-q", "-b", "main")
+DR = {"theme": "stackshot/core/theme.css", "icon": "icons/icon-192.png", "cat": "stackshot/web/i18n_catalog.json", "tool": "stackshot/web/tools/text/shared.md", "other": "stackshot/web/extra.json"}
+write(DR["theme"], ":root { --orange: #ad4608; }\n"); write(DR["icon"], "png one\n"); write("icons/icon-512.png", "png two\n")
+write(DR["cat"], '{\n  "a.one": "One",\n  "a.two": "Two {x}"\n}\n'); write(DR["tool"], "## text A\nwords\n"); write(DR["other"], '{"k": 1}\n')
+write("docs/words.md", "a docs line that says lighthouse and a.one\n")
+write("tests/_helper.py", "# a helper the suite `helped` runs: it checks the theme\n")
+for s_, body in (("loader", "print('x')"), ("css_says", "x = '<style'"), ("sheet_says", "x = 'core/theme.css'"), ("icon_says", "x = 'favicon.svg'"), ("version_says", "x = '?v='"),
+                 ("cat_says", "x = 'i18n_catalog'"), ("locale_says", "x = 'locale'"), ("helped", "print('x')"), ("bystander", "print('x')")):
+    write(f"tests/{s_}_scenario.py", body + "\n")
+harness_stub(R)
+base_dr = commit("base of the B2 cases")
+ALL = sorted(["loader", "css_says", "sheet_says", "icon_says", "version_says", "cat_says", "locale_says", "helped"])
+def dent(py=None, files=(), dirs=("", "tests")): return {"ok": True, "failed": False, "files": list(files), "dirs": list(dirs), "whole": [], "py": py or {}, "seconds": 1}
+MAPDR = T / "mapdr.json"
+OPEN = [DR["theme"], DR["icon"], "icons/icon-512.png", DR["cat"], DR["tool"], DR["other"]]
+MAPDR.write_text(json.dumps({"format": 1, "commit": base_dr, "strace": True, "suites": {s: dent(files=OPEN, dirs=("", "tests", "icons", "stackshot/web")) for s in ALL if s != "helped"}
+                             | {"helped": dent({"tests/_helper.py": [""]}, files=OPEN, dirs=("", "tests", "icons")), "bystander": dent()}}))
+def dr_sel(edit, msg, env=None):
+    git("checkout", "-q", "-B", f"d{len(ran)}", base_dr)
+    edit()
+    head = commit(msg)
+    r = tool("select", "--map", str(MAPDR), "--to", head, env={"SUITEMAP_ROOT": str(R), **(env or {})})
+    return r.stdout.split(), r.stderr
+THEME = ["css_says", "helped", "sheet_says"]
+out, err = dr_sel(lambda: sub(DR["theme"], "#ad4608", "#bb5500"), "a color of the sheet")
+check("B2: a color edited in the theme sheet picks the suites that open it and say its words (a pattern word in their file, or in a tests/ file they ran), not `loader`", out == THEME and "rule B2" in err, (out, err))
+out, err = dr_sel(lambda: sub(DR["theme"], "#ad4608", "#bb5500"), "a color of the sheet", env={"SUITEMAP_DATA_RULE": "B1"})
+check("B2 (switch B1): the same edit picks every suite that opened the sheet (the rule before)", out == ALL, (out, err))
+out, err = dr_sel(lambda: sub(DR["theme"], "#ad4608", "#bb5500"), "a color of the sheet", env={"SUITEMAP_DATA_RULE": " b2 "})
+check("B2: the switch value b2 (any case, blanks around) is the default", out == THEME, (out, err))
+for bad in ("B3", "A2", ""):
+    r = tool("select", "--map", str(MAPDR), "--to", "HEAD", env={"SUITEMAP_ROOT": str(R), "SUITEMAP_DATA_RULE": bad})
+    check(f"B2: SUITEMAP_DATA_RULE={bad!r} is an error that names B1 and B2, not a silent default", r.returncode != 0 and "B1" in r.stderr and "B2" in r.stderr and r.stdout.strip() == "", (r.returncode, r.stdout, r.stderr[-300:]))
+ICON = ["icon_says", "version_says"]
+out, err = dr_sel(lambda: write(DR["icon"], "png one, changed\n"), "an icon's bytes")
+check("B2: an icon changed in place picks the suites that say the icon's names or the `?v=` of its URL, not `loader`", out == ICON, (out, err))
+out, err = dr_sel(lambda: write("icons/icon-512.png", "png two, changed\n"), "another icon")
+check("B2: the folder entry covers every file of icons/", out == ICON, (out, err))
+out, err = dr_sel(lambda: write("icons/icon-new.png", "png three\n"), "an icon added")
+check("B2: an icon ADDED is read the old way: the suites that list the folder (loader included)", "loader" in out and "helped" in out and "icon_says" in out, (out, err))
+out, err = dr_sel(lambda: git("rm", "-q", DR["icon"]), "an icon deleted")
+check("B2: an icon DELETED is read the old way: every suite that opened it", out == ALL, (out, err))
+out, err = dr_sel(lambda: git("mv", DR["icon"], "icons/icon-moved.png"), "an icon renamed")
+check("B2: an icon RENAMED is read the old way: every suite that opened it, `loader` included", "loader" in out, (out, err))
+CAT = ["cat_says", "locale_says"]
+out, err = dr_sel(lambda: write(DR["cat"], '{\n  "a.one": "One",\n  "a.two": "Two {x}",\n  "b.fresh": "Fresh"\n}\n'), "a key added")
+check("B2: a key ADDED to the catalog (its name used nowhere in the tree) picks the suites that say i18n, catalog or locale, not `loader`", out == CAT, (out, err))
+out, err = dr_sel(lambda: write(DR["cat"], '{\n  "a.one": "One",\n  "a.two": "Two {x}",\n  "b.fresh": "Fresh",\n  "b.more": "More"\n}\n'), "two keys added")
+check("B2: two keys added: the same readers", out == CAT, (out, err))
+out, err = dr_sel(lambda: write(DR["cat"], '{\n  "a.one": "One!",\n  "a.two": "Two {x}"\n}\n'), "a text edited")
+check("B2: a catalog text EDITED is read the old way (about 70 suites assert on copy without naming the catalog): every suite that opened it", out == ALL, (out, err))
+out, err = dr_sel(lambda: write(DR["cat"], '{\n  "a.one": "One!",\n  "a.two": "Two {x}",\n  "b.fresh": "Fresh"\n}\n'), "a key added and a text edited at once")
+check("B2: a key added together with a text edited is read the old way", out == ALL, (out, err))
+out, err = dr_sel(lambda: write(DR["cat"], '{\n  "a.one": "One",\n  "b.fresh": "Fresh"\n}\n'), "a key replaced")
+check("B2: a key removed (and another added): the old way", out == ALL, (out, err))
+out, err = dr_sel(lambda: write(DR["cat"], '{\n  "a.one": "One",\n  "a.two": "Two {x}",\n  "lighthouse": "Fresh"\n}\n'), "a key named in the tree")
+check("B2: a key added whose name is a word of a file of the tree (docs/words.md) is read the old way: someone may name it already", out == ALL, (out, err))
+out, err = dr_sel(lambda: write(DR["cat"], '{\n  "a.one": "One",\n  "a.two": "Two {x}",\n  "b.fresh": 5\n}\n'), "a key with a number")
+check("B2: a key whose text is no string is read the old way", out == ALL, (out, err))
+out, err = dr_sel(lambda: write(DR["cat"], '{\n  "a.one": "One",\n  "a.two": "Two {x}",\n  "b.fresh": "Fresh"\n'), "broken JSON")
+check("B2: a catalog that does not parse as JSON is read the old way", out == ALL, (out, err))
+out, err = dr_sel(lambda: write(DR["tool"], "## text A\nwords, changed\n"), "a tool text")
+check("B2: a data file the table does not list (the tool texts) picks every suite that opened it, `loader` included (tool text is output the suites assert on without naming it)", out == ALL, (out, err))
+out, err = dr_sel(lambda: write(DR["other"], '{"k": 2}\n'), "an unlisted file")
+check("B2: an unlisted data file is read the old way", out == ALL, (out, err))
+out, err = dr_sel(lambda: write("stackshot/core/other.css", "x\n"), "a new sheet")
+check("B2: a new file next to a listed one is no entry of the table: the old way (no suite lists its folder: every suite)", out == ["all"] or out == ALL, (out, err))
+out, err = dr_sel(lambda: git("rm", "-q", DR["theme"]), "the sheet deleted")
+check("B2: the theme sheet DELETED is read the old way: every suite that opened it", out == ALL, (out, err))
+
 # [final]
 shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": suitemap scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
