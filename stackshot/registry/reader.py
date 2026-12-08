@@ -7,7 +7,7 @@
 Only when `[registry_database] read_from_database` is true. One read takes one short connection (`connect.py`) and one read-only transaction, so members and addresses are of one moment. The result,
 a success is cached for `cache_seconds` (default 5), so a busy sign-in makes at most one connection per window. A failure is cached for at least 30 s (`FAILURE_WINDOW`), so a dead or
 stalled database costs its bounded wait once per 30 s, not once per request. Every statement and lock wait is ended by the server after the connect timeout (default 2 s), and the whole read runs in a
-worker thread the reader gives twice the connect seconds (default 4 s): a read that has not returned by then (a dead socket) counts as "down" and the thread is left to end on its own. A failure is logged once when it starts (the class of the error, never a password or a connection string) and once when it ends.
+worker thread the reader gives twice the connect seconds (default 4 s): a read that has not returned by then (a dead socket) counts as "down" and the thread is left to end on its own. A failure is logged once when it starts (the class of the error, never a password or a connection string) and once when it ends; a password file that does not exist, on a box that is not the server host, is no failure worth a line (the read is "down" all the same).
 """
 from __future__ import annotations
 
@@ -89,6 +89,16 @@ def _bounded(s: _connect.Settings) -> Read:
     return box["got"]
 
 
+def _quiet(e: Exception) -> bool:
+    """A password file that is not there on a box that is not the server host: a shared config names a file only the server host keeps, so the failure is expected and the read falls back without a line."""
+    if not isinstance(e, _connect.PasswordFileMissing):
+        return False
+    try:
+        return bool(_connect._cfg.server_host_refusal())
+    except Exception:       # noqa: BLE001  (a check that cannot run keeps the warning)
+        return False
+
+
 def _fetch() -> Read:
     global _failing
     try:
@@ -97,7 +107,7 @@ def _fetch() -> Read:
             raise _connect.PasswordError("[registry_database] needs host and password_file")
         got = _bounded(s)
     except Exception as e:      # noqa: BLE001  (a refusal, a timeout, a missing driver, a bad password file, a missing table: all "down")
-        if not _failing:
+        if not _failing and not _quiet(e):
             if isinstance(e, ImportError):       # the interpreter has no database driver (the system python, not the `server` extra's environment)
                 why = ("the database driver is not installed for this python" + (f" (module {e.name})" if e.name else "")
                        ) + '; run the tool through "uv run --project <checkout> --extra server python <tool>"'
