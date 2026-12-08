@@ -228,6 +228,20 @@ is found to break a fixture suite: no code change, set it in tests.yml's selecti
 fixture suites, the map lists the real path for every suite that opened it, so the old behaviour (every suite that read the file) holds by
 itself. `audit` applies the same rule on both maps.
 
+Data files read by what they say (rule B2, Tue Dec 8th 2026). Nearly every suite starts the server, and the server loads the theme sheet (stackshot/core/theme.css, inlined in every page),
+the icons (their bytes are the `?v=` of their URLs) and the English catalog (web/i18n_catalog.json) at import, so strace lists each of them for 320 to 340 of about 430 suites and a colour or
+a copy edit picked all of those, though a suite that never mentions what a file holds cannot assert on it. DATA_READERS names the files whose change picks, of the suites that opened the file,
+only those whose own text says its words: the scenario, the tests/ files the suite ran (the map's `py`) and the tests/ text files it opened (the example link and run-suite excepted) match
+the file's pattern (the theme: theme, colortool, css, stylesheet, `<style`, contrast; the icons: their paths and names, the ICON_V and `?v=` of their URLs; the catalog: i18n, catalog, locale).
+  * theme sheet, icons: any change in place. Measured (every colour of the sheet changed, every icon's bytes changed, each run through every suite that opened the file): the suites that fail
+    all say the pattern (7 of 322; 1 of 337).
+  * catalog: only keys ADDED (every old key and text as it was, every text a string, no new key's name a word of any file of the tree at the base: `tree_has`); a new key is read by the code that
+    uses it, and that code is a change of its own that the Python rules pick. A text edited or a key removed or renamed is not narrowed: about 70 suites assert on copy without naming the
+    catalog (measured: every text changed, 71 suites fail), so no pattern can find them.
+  * the tool texts (stackshot/web/tools/text/*.md) are not listed: they are output (refusals, replies) that 28 suites assert on without naming a file or a loader (measured the same way).
+A file added, deleted or renamed, any file the table does not list, and an edit its entry does not allow pick every suite that opened it, as before. A suite with no readable text is read as
+saying the words. SUITEMAP_DATA_RULE=B2 (the default; B1 and B2 are the only values, checked when a command starts) and B1 is the rule before: every suite that opened the file.
+
 Docstrings (Wed Nov 11th 2026). A docstring is a line of the function's body, so editing only the docstring of a function every suite calls
 selected every suite that ran it (136 of 207 for one edit of waiting.mover_of), though the text can be seen only by code that reads it. Now,
 for a MODULE-LEVEL function with no decorator, or only PURE_DECORATORS, whose docstring is alone on its lines (nothing of the def or of
@@ -456,6 +470,29 @@ DATA = {"stackshot.example.toml": "tests/example_base.toml"}
 # a data file written in fragments (tools/example_toml_parts.py): file -> the folder of its fragments. The suites read the file, not the fragments (only the suite that
 # checks the file is what its fragments make opens them), so a fragment is judged by the file's own change in the same diff (see *The example config*).
 DATA_PARTS = {"stackshot.example.toml": "stackshot.example.toml.d/"}
+# data files whose change picks only the suites that READ their content (see *Data files read by what they say*): path (or folder, ending in "/") -> (the change that is
+# narrowed: "edit" any change in place, "added" keys added to a flat JSON object and nothing else, a pattern) over the text of a suite's own files (its scenario, the tests/ files it ran, the tests/ files it opened): a suite that never says any of it cannot assert on, compare or
+# render-check what the file holds. Only a file modified in place that exists on both sides is narrowed; a file added, deleted or renamed, and any file not listed, pick every suite
+# that opened it (the map's file half), as before.
+DATA_READERS = {
+    # a suite that never says these words cannot assert on the colors: the page carries the sheet (render_brief.py), a test reads it as `css`, `<style`, the theme module or the contrast it makes
+    "stackshot/core/theme.css": ("edit", r"theme\.css|core\.theme|core/theme|\btheme\b|colortool|<style|\bcss\b|stylesheet|contrast"),
+    # the icons' bytes reach a page only as the `?v=` version of their URL (web/render.py ICON_V, asset_version) and as the files the server sends at their paths
+    "icons/": ("edit", r"icons/|favicon|apple-touch|icon-\d|icon-maskable|icon_href|_APP_ICON|ICON_DIR|ICON_V|asset_version|make_icons|\?v="),
+    # keys ADDED to the English catalog: a new key's text is read by the code that uses it (its own change); what reads the catalog whole (the language and catalog checks) says these words.
+    # An edited or removed text is not listed: about 70 suites assert on copy without naming the catalog (measured), so an edit reaches every suite that opened the file
+    "stackshot/web/i18n_catalog.json": ("added", r"i18n|catalog|locale"),
+}
+
+
+def data_rule():
+    """B2 (default): a data file of DATA_READERS modified in place picks the suites that open it AND say its words in their own files; B1: every suite that opens it (the rule before)"""
+    v = os.environ.get("SUITEMAP_DATA_RULE", "B2").strip().upper()
+    if v not in ("B1", "B2"):
+        raise SystemExit(f"suitemap: SUITEMAP_DATA_RULE={os.environ.get('SUITEMAP_DATA_RULE')!r} is not a rule: the allowed values are B1 and B2")
+    return v
+
+
 INSTANCE = "tests/_instance.py"   # where the names the fixture suites' config building touches are declared (see *The example config*)
 
 
@@ -3624,6 +3661,57 @@ class KeyAdds:
         return self.seen == self.plan
 
 
+def keys_only_added(a, b, path):
+    """True when the file at b is the file at a (a flat JSON object) with keys ADDED and nothing else changed, and no added key's name is a word of any file of the tree at a (so no code or
+    test could read it before): the text of a new key is read by the code that uses it, and that code is a change of its own, picked by the Python rules"""
+    ot, nt = show(a, path), show(b, path)
+    try:
+        od, nd = json.loads(ot), json.loads(nt)
+    except (TypeError, ValueError):
+        return False
+    if not (isinstance(od, dict) and isinstance(nd, dict)) or not all(isinstance(v, str) for v in nd.values()) or not set(od) < set(nd):
+        return False
+    return all(nd.get(k) == v for k, v in od.items()) and not any(tree_has(a, k) for k in set(nd) - set(od))
+
+
+def reader_pattern(a, b, st, old, new):
+    """the compiled pattern of a data file of DATA_READERS changed in the way its entry allows (rule B2), else None: a file added, deleted or renamed, an edit its mode does not allow, and a
+    file the table does not list are read the old way (every suite that opened the file)"""
+    if data_rule() != "B2" or st[0] != "M" or old != new:
+        return None
+    key = next((k for k in DATA_READERS if old == k or (k.endswith("/") and old.startswith(k))), None)
+    if key is None:
+        return None
+    mode, rx = DATA_READERS[key]
+    if mode == "added" and not keys_only_added(a, b, old):
+        return None
+    return re.compile(rx, re.I)
+
+
+_SAYS = {}
+TEXT_SUFFIXES = (".py", ".json", ".md", ".txt", ".toml", ".sh", ".js", ".css", ".html")
+
+
+def says(rev, name, entry, rx):
+    """True when a suite's own files at rev say what rx names: its scenario, and the text files of tests/ it ran or opened (the data link and run-suite excepted: the link is the
+    example config, which names everything). A file that cannot be read as text is skipped; a suite with no usable text at all is read as saying it (the safe side)"""
+    paths = {f"tests/{name}_scenario.py"} | {p for p in list(entry.get("py", {})) + list(entry.get("files", ()))
+                                              if p.startswith("tests/") and p.endswith(TEXT_SUFFIXES) and p not in DATA.values()}
+    seen = 0
+    for p in sorted(paths):
+        if (rev, p) not in _SAYS:
+            try:
+                _SAYS[rev, p] = show(rev, p)
+            except UnicodeDecodeError:
+                _SAYS[rev, p] = None
+        if _SAYS[rev, p] is None:
+            continue
+        seen += 1
+        if rx.search(_SAYS[rev, p]):
+            return True
+    return not seen
+
+
 def data_change(a, b, old, new):
     """how the data file changed between a and b: 'same' (blank lines and plain comments only: see layout_only), 'added' (rule A3: that, and keys
     added to a table no fixture suite patches: see key_plan), 'changed' (anything else, the file added, deleted or renamed included), or None (a
@@ -3784,8 +3872,11 @@ def selection(m, a, b, pathspec=(), skip_b=False):
                 note = ((("blank lines and plain comments only" if kind == "same" else "keys added to a table no fixture suite patches (rule A3)") + ": its direct readers"
                          + (" and the fixture readers (rule A1)" if example_rule() == "A1" else "")) if kind in ("same", "added") else
                         "a code line, a setting, a name or a comment that names one changed: its direct readers and the fixture readers") + "; "
+            rx = reader_pattern(a, b, st, old, new)
+            if rx:
+                note += "a data file read by what its readers say (rule B2): "
             for s, e in S.items():
-                if any(p in e.get("files", ()) for p in probe):
+                if any(p in e.get("files", ()) for p in probe) and (rx is None or says(b, s, e, rx)):
                     hit.add(s)
                 if st[0] in "ADR":
                     if any(os.path.dirname(p) in e.get("dirs", ()) for p in (old, new) if p):
@@ -4161,6 +4252,7 @@ def main():
     fetch_before_launch(args)
     relaunch(args)
     example_rule()   # a typo in SUITEMAP_EXAMPLE_RULE is an error at once, not a silent default
+    data_rule()
     docstring_rule()
     import_rule()
     annotation_rule()
