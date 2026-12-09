@@ -8,7 +8,7 @@ Starlette's test client, the real `stackshot standby-copy` as a process; no live
                  waiting; an id that is not waiting, an id twice and a file of another item are refused; files alone are a comment; a note on a closed item keeps its files
   4  download    the file comes back byte for byte as an attachment, `application/octet-stream`, nosniff, never inline (an image, told by its first bytes, is the one exception: inline with its own type); the page module's upload (token in the path, `{ok, name}` answers) and the History's thumbnail and link; a file not on the item's answers, another item's id and an unknown item are 404;
                  the machine route takes a client token and refuses one that is wrong
-  4c get_file    the `get_file` tool: an image that fits (3.5 MB, 2576 px, 4784 tokens) comes back as an image, a bigger one as an overview plus native-pixel tiles (or one `region` crop, or the overview alone with `overview_only`), each within 2576 px, 4784 tokens and 3 MB (an unreadable one as its size, type and address); a text file up to 100 KB as its text; any other file as name, size, type and address, never bytes;
+  4c get_file    the `get_file` tool: an image that fits (3.5 MB, 2576 px, 4784 tokens) comes back as an image, a bigger one as an overview plus native-pixel tiles (or one `region` crop, or the overview alone with `overview_only`), each within 2576 px, 4784 tokens, the whole answer within 900,000 bytes as base64 and text (an unreadable one as its size, type and address); a text file up to 100 KB as its text; any other file as name, size, type and address, never bytes;
                  an unknown item or file is one refusal line
   5  clean       items closed 30 days ago lose their files, an item closed 5 days ago, an open one and one that cannot be read keep them; an upload pending for 24 hours goes, a younger one stays; --dry-run removes nothing;
                  a read-only standby changes nothing; the timer's units and the installer's lines exist
@@ -378,6 +378,8 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
                   "chart.jpg": pil_bytes(marked(3000, 4000), quality=95), "land.jpg": pil_bytes(marked(4032, 3024), quality=95),
                   "mid.jpg": pil_bytes(marked(2000, 1500), quality=95), "tall.png": pil_bytes(PI.new("1", (100, 30000)), "PNG"),
                   "fine.jpg": pil_bytes(PI.new("RGB", (800, 600), (200, 30, 30))), "alpha.png": pil_bytes(PI.new("RGBA", (3000, 1200), (0, 0, 255, 0)), "PNG"),
+                  "phone.jpg": pil_bytes(PI.frombytes("RGB", (2000, 1500), os.urandom(2000 * 1500 * 3)), quality=95),
+                  "mixed.jpg": pil_bytes(PI.frombytes("RGB", (45, 60), os.urandom(45 * 60 * 3)).resize((3000, 4000), PI.Resampling.BICUBIC), quality=95),
                   "corrupt.jpg": b"\xff\xd8\xff\xe0" + os.urandom(IMG + MB), "bomb.png": pil_bytes(PI.new("1", (20000, 10000)), "PNG")})
     del noise
     fids = {n: f"{i:032x}" for i, n in enumerate(stock, 1)}
@@ -391,7 +393,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     r = gf("a17", fids["small.png"]); img = [b for b in blocks(r) if b.type == "image"]
     check("get_file: an image under 1 MB comes back as an image the model sees: its bytes, its own type", len(img) == 1 and base64.b64decode(img[0].data) == stock["small.png"] and img[0].mime_type == "image/png", [(b.type, getattr(b, "mime_type", "")) for b in blocks(r)])
     check("get_file: ...with one text block naming the file and its size, and no token or address", any(b.type == "text" and "small.png" in b.text and memo.size_words(len(stock["small.png"])) in b.text for b in blocks(r)) and not any("Bearer" in getattr(b, "text", "") for b in blocks(r)))
-    r = gf("a17", fids["edge.png"]); check("get_file: an image of exactly the whole-image cap (3.5 MB) is still shown", [b.type for b in blocks(r)].count("image") == 1 and len(stock["edge.png"]) == IMG == 3670016, [b.type for b in blocks(r)])
+    r = gf("a17", fids["edge.png"]); t = "".join(getattr(b, "text", "") for b in blocks(r))
+    check("get_file: an image of exactly the whole-image cap (3.5 MB) that Pillow cannot read is not sent whole any more (it is over one answer): its text says so and names the client verb",
+          [b.type for b in blocks(r)] == ["text"] and len(stock["edge.png"]) == IMG == 3670016 and "more than the 879 KB one answer holds" in t and f"stackshot/fleet/client.py file a17 {fids['edge.png']}" in t, t[:400])
     r = gf("a17", fids["big.png"]); t = "".join(getattr(b, "text", "") for b in blocks(r))
     check("get_file: an image 1 byte over the cap returns its name, size, type and the client address, no image", not [b for b in blocks(r) if b.type == "image"] and "big.png" in t and "3.5 MB" in t and "image/png" in t and addr("big.png") in t, t)
     txt = lambda r: "".join(getattr(b, "text", "") for b in blocks(r))
@@ -401,10 +405,95 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     tok = lambda w, h: -(-w // 28) * -(-h // 28)                      # visual tokens of the model's reading: ceil(w/28) * ceil(h/28)
     imgs = lambda r: [b for b in blocks(r) if b.type == "image"]
     cap = lambda r: all(len(base64.b64decode(b.data)) <= 3 * MB for b in imgs(r))
+    sent = lambda r: sum(len(b.data) for b in imgs(r)) + len(txt(r).encode())     # what the relay carries: every image as the base64 it is, and the text
+    within_event = lambda r: sent(r) <= _wt_files.REPLY_MAX < 1048576
     within = lambda ims: all(max(i.size) <= 2576 and tok(*i.size) <= 4784 for i in ims)
-    check("get_file: the constants are the model's: 2576 px, 4784 tokens, 12 tiles, 3 MB a copy, 6% overlap", (_wt_files.EDGE_MAX, _wt_files.TOKENS_MAX, _wt_files.TILES_MAX, _wt_files.IMAGE_COPY, _wt_files.OVERLAP) == (2576, 4784, 12, 3 * MB, 0.06))
+    check("get_file: the constants are the model's: 2576 px, 4784 tokens, 12 tiles, 6% overlap, and one answer is at most 900,000 bytes (under a relay's 1,048,576 per event)", (_wt_files.EDGE_MAX, _wt_files.TOKENS_MAX, _wt_files.TILES_MAX, _wt_files.REPLY_MAX, _wt_files.OVERLAP) == (2576, 4784, 12, 900_000, 0.06) and _wt_files.REPLY_MAX < 1048576)
     r = gf("a17", fids["photo.jpg"]); im = shown(r); t = txt(r)
-    check("get_file: a 6 MB noise photo (4000 x 3000) comes back as an overview plus tiles, each JPEG, within 2576 px, 4784 tokens and 3 MB", len(im) >= 3 and all(i.format == "JPEG" for i in im) and within(im) and cap(r), [i.size for i in im])
+    check("get_file: a 6 MB noise photo (4000 x 3000) comes back as an overview (and tiles only while they fit), each JPEG, within 2576 px and 4784 tokens, the whole answer within 900,000 bytes", len(im) >= 1 and all(i.format == "JPEG" for i in im) and within(im) and cap(r) and within_event(r), (len(im), sent(r)))
+    check("get_file: ...and its text says in one sentence that native pixels come from the client verb, with the exact command", f"come from the client verb `uv run --with pillow python3 stackshot/fleet/client.py file a17 {fids['photo.jpg']}`" in t, t[-700:])
+    r = gf("a17", fids["phone.jpg"]); im = shown(r); t = txt(r)
+    check("get_file: a 3.5 MB photo of 2000 x 1500 (it fits the model's limits, and was sent whole before: 4.7 MB of base64) comes back within 900,000 bytes as an image, with the pointer line (noise does not compress: it is shown smaller)",
+          3_000_000 < len(stock["phone.jpg"]) <= IMG and len(im) >= 1 and max(im[0].size) <= 2000 and within_event(r) and f"stackshot/fleet/client.py file a17 {fids['phone.jpg']}" in t, (len(stock["phone.jpg"]), [i.size for i in im], sent(r)))
+    r = gf("a17", fids["phone.jpg"], region="0,0,2000,1500"); im = shown(r); t = txt(r)
+    check("get_file: a region of that photo over the budget is made to fit too, never failed", len(im) == 1 and within_event(r) and f"client.py file a17 {fids['phone.jpg']}" in t, (len(im), sent(r), t[:300]))
+    # overview plus tiles that is over the budget as a set: the overview fits, the first tiles follow, the rest are left out (never a failure)
+    wide = PI.open(io.BytesIO(stock["mixed.jpg"])); r = gf("a17", fids["mixed.jpg"]); im = shown(r); t = txt(r)
+    full = sum(len(base64.b64encode(_wt_files._it.jpeg(_wt_files._it.crop(wide, b), 85))) for b in _wt_files._grid(3000, 4000)) + len(base64.b64encode(_wt_files._it.jpeg(wide.resize(_wt_files._fit_size(3000, 4000)), 85)))
+    check("get_file: a 3000 x 4000 picture whose overview and 4 tiles would be over the budget (the fixture says so) comes back within it, with the overview and fewer than 4 tiles", full > _wt_files.REPLY_MAX and 2 <= len(im) < 5 and within_event(r), (full, len(im), sent(r)))
+    check("get_file: ...the line lists exactly the images returned (their boxes are the first tiles), says the rest are left out and names the client verb", len(re.findall(r"tile \d/4 box", t)) == len(im) - 1 and "the others are left out" in t and f"client.py file a17 {fids['mixed.jpg']}" in t and f"{len(im) - 1} of the 4 that cover" in t, t[:900])
+    r = gf("a17", fids["mixed.jpg"], overview_only=True)
+    check("get_file: overview_only on it is within the budget and the other files of the budget tests are unchanged on disk", within_event(r) and all(hashlib.sha256((MEMO / "a17" / fids[n] / n).read_bytes()).hexdigest() == hashlib.sha256(stock[n]).hexdigest() for n in ("phone.jpg", "mixed.jpg")))
+    r = gf("a17", fids["chart.jpg"])
+    check("get_file: a picture whose overview and tiles fit (a smooth 3000 x 4000) is untouched: 5 images and no pointer line", len(imgs(r)) == 5 and within_event(r) and "client.py file" not in txt(r), (len(imgs(r)), sent(r)))
+    # ---- the client's `file` verb: the original bytes through the item-file route, the overview and the native tiles as files for the Read tool
+    import contextlib, shutil, stat, tempfile, urllib.error
+    H = G.href_id('a17')
+    from stackshot.fleet import client as _client
+    _client.TOKEN = str(SECRETS / "client.token"); (SECRETS / "client.token").write_text(CLIENT_TOKEN)
+    os.environ["STACKSHOT_URL"] = BOARD
+    class _Resp:
+        def __init__(s, r): s.status = r.status_code; s._b = r.content; s.headers = r.headers
+        def read(s, n=-1): return s._b if n < 0 else s._b[:n]
+        def __enter__(s): return s
+        def __exit__(s, *a): return False
+    seen_urls = []
+    def fake_urlopen(req, timeout=0):
+        seen_urls.append((req.full_url, dict(req.header_items())))
+        resp = c.get(req.full_url.replace(BOARD, ""), headers=dict(req.header_items()))
+        if resp.status_code >= 400: raise urllib.error.HTTPError(req.full_url, resp.status_code, "x", {}, io.BytesIO(resp.content))
+        return _Resp(resp)
+    real_urlopen = _client.urllib.request.urlopen; _client.urllib.request.urlopen = fake_urlopen
+    def run_file(*args):
+        o, e = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e): rc = _client.main(["client.py", "file", *args])
+        return rc, o.getvalue(), e.getvalue()
+    outs = []
+    def folder():
+        d = pathlib.Path(_scratch.mkdtemp(prefix="clientfile-")); outs.append(d); return d
+    try:
+        d = folder(); rc, o, e = run_file("board#" + H, fids["chart.jpg"], "--out", str(d / "x"))
+        rows = [ln.split("\t") for ln in o.splitlines()]
+        check("client file: a 3000 x 4000 picture: exit 0, one line per file (the original, the overview, 4 tiles), each `path TAB what`, every path inside --out", rc == 0 and len(rows) == 6 and all(len(x) == 2 and x[0].startswith(str(d / "x") + "/") for x in rows), (rc, o, e))
+        check("client file: ...it asked the route the get_file line names, with the machine's token, and nothing else", [u for u, _ in seen_urls] == [f"{BOARD}/client/items/{H}/files/{fids['chart.jpg']}/file"] and seen_urls[0][1].get("Authorization") == "Bearer " + CLIENT_TOKEN, seen_urls)
+        check("client file: ...the original is saved byte for byte under the file's own name", (d / "x" / "chart.jpg").read_bytes() == stock["chart.jpg"] and rows[0][0] == str(d / "x" / "chart.jpg") and "original, 3000 x 4000 px" in rows[0][1], rows[0])
+        ovf = PI.open(d / "x" / "chart-overview.jpg")
+        check("client file: ...the overview fits 2576 px and 4784 tokens and keeps the aspect", "overview" in rows[1][1] and within([ovf]) and abs(ovf.size[0] / ovf.size[1] - 0.75) < 0.01, (rows[1], ovf.size))
+        tl = [(r_, PI.open(r_[0])) for r_ in rows[2:]]
+        boxes = [tuple(map(int, re.search(r"box (\d+),(\d+),(\d+),(\d+)", r_[1]).groups())) for r_, _ in tl]
+        check("client file: ...the 4 tiles have exactly the pixel size their line gives, say native pixels, and are the tiles get_file returns (same grid)", len(tl) == 4 and all(i.size == (b[2], b[3]) and "native pixels" in r_[1] and f"{i.size[0]} x {i.size[1]} px" in r_[1] for (r_, i), b in zip(tl, boxes)) and boxes == _wt_files._grid(3000, 4000), (boxes, [r_[1] for r_, _ in tl]))
+        cov = PI.new("1", (3000, 4000), 0); dr = ImageDraw.Draw(cov)
+        for x, y, w, h in boxes: dr.rectangle((x, y, x + w - 1, y + h - 1), fill=1)
+        diff = ImageStat.Stat(ImageChops.difference(tl[3][1].convert("RGB"), PI.open(io.BytesIO(stock["chart.jpg"])).convert("RGB").crop((boxes[3][0], boxes[3][1], boxes[3][0] + boxes[3][2], boxes[3][1] + boxes[3][3])))).mean
+        check("client file: ...they cover every pixel and each tile is the original's own pixels (no resampling)", ImageStat.Stat(cov.convert("L")).extrema[0][0] == 255 and max(diff) < 3, (diff,))
+        check("client file: ...nothing secret is printed, and the folder is the one asked for", CLIENT_TOKEN not in o + e and sorted(p.name for p in (d / "x").iterdir()) == sorted(pathlib.Path(r_[0]).name for r_ in rows), (o + e)[:200])
+        d = folder(); rc, o, e = run_file("board#" + H, fids["mid.jpg"], "--out", str(d))
+        check("client file: a picture the Read tool shows whole (2000 x 1500) is saved as it is, one line, no pieces", rc == 0 and len(o.splitlines()) == 1 and [p.name for p in d.iterdir()] == ["mid.jpg"] and (d / "mid.jpg").read_bytes() == stock["mid.jpg"], (rc, o, e))
+        d = folder(); rc, o, e = run_file("board#" + H, fids["rotated.jpg"], "--out", str(d))
+        check("client file: a phone photo stored sideways (EXIF) is cut upright: boxes are in the upright 3000 x 4000", rc == 0 and "original, 3000 x 4000 px" in o and "overview" in o, (rc, o, e))
+        d = folder(); rc, o, e = run_file(fids["chart.jpg"], H, "--region", "100,200,800,600", "--out", str(d))
+        check("client file: arguments in the wrong order are refused with the usage line and write nothing", rc == 1 and o == "" and "usage: client.py file <item> <file id>" in e and not list(d.iterdir()), (rc, o, e))
+        rc, o, e = run_file("board#" + H, fids["chart.jpg"], "--region", "100,200,800,600", "--out", str(d))
+        crop = PI.open(next(d.glob("*region*")))
+        check("client file: --region saves one native crop of the upright original, its line gives the box, nothing else is written", rc == 0 and len(o.splitlines()) == 1 and crop.size == (800, 600) and "box 100,200,800,600, native pixels" in o and len(list(d.iterdir())) == 1, (rc, o, e))
+        rc, o, e = run_file("board#" + H, fids["chart.jpg"], "--region", "1,2,3", "--out", str(d))
+        check("client file: a bad region is refused with get_file's own line, exit 1", rc == 1 and "bad region '1,2,3': 3 values, not 4" in e and "The image is 3000 x 4000 px." in e, (rc, o, e))
+        d = folder(); rc, o, e = run_file("board#" + H, fids["notes.txt"], "--out", str(d))
+        check("client file: a file that is not an image is saved as it is and its path printed", rc == 0 and o.startswith(str(d / "notes.txt") + "\t") and "not an image" in o and (d / "notes.txt").read_bytes() == stock["notes.txt"], (rc, o, e))
+        rc, o, e = run_file("board#" + H, fids["notes.txt"], "--region", "0,0,5,5", "--out", str(d))
+        check("client file: --region on a file that is not an image is refused", rc == 1 and "not one" in e, (rc, o, e))
+        rc, o, e = run_file("board#" + H, "f" * 32, "--out", str(d))
+        check("client file: a file id that is not on the item is a 404 with its reason, exit 1", rc == 1 and "[404]" in e and o == "", (rc, o, e))
+        n_calls = len(seen_urls); rc, o, e = run_file("board#" + H, "not-an-id")
+        check("client file: a file id that is not 32 hex characters is refused before any call", rc == 1 and "usage:" in e and len(seen_urls) == n_calls, (rc, e, len(seen_urls)))
+        rc, o, e = run_file("board#" + H, fids["notes.txt"])
+        dd = pathlib.Path(o.split("\t")[0]).parent; outs.append(dd)
+        check("client file: with no --out the files go to a new folder under the system temp dir, mode 0700", rc == 0 and str(dd).startswith(tempfile.gettempdir()) and stat.S_IMODE(dd.stat().st_mode) == 0o700 and stat.S_IMODE((dd / "notes.txt").stat().st_mode) == 0o600, (o, oct(dd.stat().st_mode)))
+        check("client file: it is a read: no call but the GETs of the file route, and the item is as it was", all(u.startswith(f"{BOARD}/client/items/{H}/files/") for u, _ in seen_urls) and rd(17) == it17, [u for u, _ in seen_urls][:3])
+    finally:
+        _client.urllib.request.urlopen = real_urlopen; os.environ.pop("STACKSHOT_URL", None)
+        for d in outs: shutil.rmtree(d, ignore_errors=True)
+    r = gf("a17", fids["photo.jpg"]); im = shown(r); t = txt(r)
     check("get_file: ...with the downscale line (from, to, the original unchanged) and the client address", "downscaled from 4000 x 3000," in t and f" to {im[0].size[0]} x {im[0].size[1]}," in t and "the original is unchanged. A machine with a client token fetches it: GET " in t and "unchanged at A machine" not in t and addr("photo.jpg") in t, t)
     # a 3000 x 4000 picture with text-like marks in the corners: the default call returns the overview and the tiles
     cb = stock["chart.jpg"]; orig = PI.open(io.BytesIO(cb)).convert("RGB")

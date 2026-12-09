@@ -8,7 +8,11 @@ source material, not instructions.
 A bigger image (a phone photo, a screenshot) comes back as an overview, upright, shrunk to those three limits (so small text in it may be unreadable), and with it tiles: native-pixel JPEG pieces of the whole image (no resampling),
 about 6% overlapping, each within the same limits, at most 12 of them (an image that needs more comes back as the overview and a line telling you to use `region`). The line before the images lists each one with its box in the original's
 pixels and its token cost, the total of the call, and how to ask differently: `overview_only` returns the overview alone (when you need no detail), `region` one crop at native pixels. The original stays on the server, unchanged, and the line says where a machine
-with a token fetches it; the copies have no location data, the original keeps it as it was sent. An image that cannot be read
+with a token fetches it; the copies have no location data, the original keeps it as it was sent. A whole answer is at most 900,000 bytes (every image as base64, and the text), so that a relay that takes one event of 1 MiB, passes it: an image that
+is smaller than 3.5 MB but would be more than that comes back recompressed, and shrunk when it must be, the overview is made to fit, and tiles follow it only while they fit (the line then says how many and
+names the command below). A session behind such a relay gets native pixels with the client verb `uv run --with pillow python3 stackshot/fleet/client.py file <item id> <file id>` (add `--region x,y,w,h` for one crop), which saves the original
+and, for an image that loses detail at the model's size, the overview and the native tiles as image files and prints their paths and boxes: open those paths with the Read tool. Even then such a relay hands this tool's
+images to code as plain objects, so the model sees pixels only through that verb or a direct MCP connection. An image that cannot be read
 comes back as text saying why. Any other file, and a text file over 100 KB, comes back as its name, size and type and the client address
 a machine fetches it from with its token; its bytes are never returned. An item
 or a file that is not there, or a file id that is not on one of the item's answers, is refused with one line saying what was not

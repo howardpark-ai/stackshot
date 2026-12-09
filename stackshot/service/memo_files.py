@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from stackshot.core import config as _cfg
+from stackshot.core import imagetiles as _imagetiles
 from stackshot.github import ghsync as _gh
 
 MAX_FILE = 10 * 1024 * 1024          # bytes of one file
@@ -112,15 +113,7 @@ def _cut(s: str, chars: int, nbytes: int) -> str:
 
 def sniff(head: bytes) -> str:
     """The image type of a file's first bytes: image/png, image/jpeg, image/gif or image/webp; "" for anything else (SVG included: it can carry a script, so it is a download like any other file)."""
-    if head.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if head.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if head[:6] in (b"GIF87a", b"GIF89a"):
-        return "image/gif"
-    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        return "image/webp"
-    return ""
+    return _imagetiles.sniff(head)
 
 
 def _inside(path: Path) -> bool:
