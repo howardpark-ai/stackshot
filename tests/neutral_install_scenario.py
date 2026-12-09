@@ -50,12 +50,19 @@ def _checker():
 _held: list = []      # the claims below, kept until this process ends (the kernel drops an abstract socket with its process)
 
 
+def _below_ephemeral() -> int:
+    """The first port of the OS's ephemeral range (32768 where the range cannot be read): the ports this test picks lie below it."""
+    try: return int(pathlib.Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split()[0])
+    except (OSError, ValueError, IndexError): return 32768
+
+
 def free_port() -> int:
     """A port for a server this test starts in a process of its own, which binds it some time after the test chose it. A port the OS hands out for a bind to port 0 comes from the
     ephemeral range, which any other run's outgoing connection or free-port pick can take in that time ("Address already in use"). So the port comes from below that range
     (never 8010), is free now, and is claimed in a name only the kernel keeps (an abstract unix socket, held until the process ends), so a second run of this suite on the box cannot pick it."""
-    while True:
-        p = random.randrange(20000, 32000)
+    top = _below_ephemeral()
+    for _ in range(200):
+        p = random.randrange(max(1025, top - 12000), top)
         if p == 8010: continue
         claim = socket.socket(socket.AF_UNIX)
         try: claim.bind(f"\0stackshot-test-port-{p}")
@@ -64,6 +71,7 @@ def free_port() -> int:
             if s.connect_ex(("127.0.0.1", p)) == 0: claim.close(); continue
         _held.append(claim)
         return p
+    raise RuntimeError(f"free_port: no free port below {top} found in 200 tries")
 
 def values(o):
     if isinstance(o, dict):
