@@ -369,7 +369,9 @@ try:
         check("an item that is none is not turned into a shell address", not str(r.headers.get("location", "")).startswith("/?"), (r.status_code, r.headers.get("location")))
         # the links the pages of the shell draw to an item are the shell's address, not the board's page
         item_links = {a.replace("&amp;", "&") for page in seen.values() for a in addresses(page) if re.search(r"items/a?\d+(?:[?#]|$)|[?&;]item=", a)}
-        check("every link to an item a page of the shell draws is `/?board=main&item=<key>`, never /main/items/<key>", all(a.startswith("/?board=main&item=") for a in item_links), sorted(item_links)[:8])
+        check("every link to an item a page of the shell draws is `/?item=<key>` (no `board=`), never /main/items/<key>", all(a.startswith("/?item=") for a in item_links), sorted(item_links)[:8])
+        check("opening any of those links leaves the chip row as `/` draws it: following an item link never sets a board chip", all(chips_of(a) == plain for a in sorted(item_links)), [a for a in sorted(item_links) if chips_of(a) != plain][:4])
+        check("a request with `item=` alone leaves the chips as they are, and `board=` alone still sets one", chips_of("/?item=a1") == plain and chips_of("/?board=main") != plain, (chips_of("/?item=a1") == plain, chips_of("/?board=main") != plain))
         check("... and the pages do draw some (a link rewritten to nothing would pass the check above)", len(item_links) >= 1, sorted({a for page in seen.values() for a in addresses(page) if "item" in a})[:12])
         # the links a page writes to an item are the canonical address (`/?item=<board>/<key>`) where the shell is offered: the audits page's findings, and the answer frame's link to the board
         (T / "state/audit").mkdir(parents=True, exist_ok=True)
