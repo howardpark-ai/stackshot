@@ -396,7 +396,7 @@ def _jobalert_add(gid: str, unit: str, host: str, when: str, machine: str) -> tu
 
 
 def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, bool, tuple[int, dict[str, Any]] | None]:
-    """Where the item would be filed -> (the project's record, why it is the general project's instead or "", the keeper of record (its front agent, the -main one first; a project with none lists its lead, `anchors.background_lead`), None), or (None, "", "", the refusal).
+    """Where the item would be filed -> (the project's record, why it is the general project's instead or "", the keeper of record (its front agent, the -main one first; a project with none lists its lead, `anchors.background_lead`), whether that keeper is a front agent (False: the lead), None), or (None, "", "", False, the refusal).
     Asked at the first failure too, so a refusal (no project to file under, no front agent) is the call's answer even while the failure is only pending."""
     rec, why, bad = _jobalert_project(project)
     if bad:

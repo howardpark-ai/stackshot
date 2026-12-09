@@ -276,7 +276,7 @@ runs on every box.
                                 records "<label> via a script on <machine>". The row owes no page and tells no session (it is a notification, and it opens and
                                 closes with the pane). The server runs the create tool's own checks (subject length, description and next gates, project page,
                                 GitHub mirror), except the guard on alarming words, which does not judge a pane's own question. Exit 0 · 1 and the reason on
-                                stderr when refused (400 a check, 409 no project with a front agent to file under), not reached ([0]) or misused (usage).
+                                stderr when refused (400 a check, 409 no front agent is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
   client.py post job-gap open <timer> <code> --repo <owner/name> [--detail "<text>"] [--sender <label>]
   client.py post job-gap clear <timer> <code> [--sender <label>]
                                 for sala's job-gap watcher: a timer or service of a machine has a gap (<code> = no-description | no-lane | bad-lane | not-git |
@@ -292,7 +292,7 @@ runs on every box.
                                 (default client.py; sala-unit-gaps): at most 80 characters on one line, never the owner's name (the terminal prompt's gate); the item records
                                 "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
                                 project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent
-                                to file under), not reached ([0]) or misused (usage).
+                                is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
   client.py post catch (- | --hook <name> --id <id> --t <ISO time with offset> --pane <session> --kind <kind> [--sender <raw sender>] [--outcome <text>] [--first <text>])
                                 for a front agent's hook: a turn that signed off with a no-ask phrase after a turn a trigger started is one "catch" in the server's catch log. `-` reads the fields
                                 as one JSON object on stdin ({"hook","id","t","pane","kind","sender","outcome","first"}, all text; a flag given as well wins). hook = the hook's name, id = the catch's own id

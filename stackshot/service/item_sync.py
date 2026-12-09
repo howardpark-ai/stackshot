@@ -92,7 +92,7 @@ def _itemsync_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     description is (the board's way with script rows): the checks are item-open's (the line count and the length of a line), so the first bullet need not state a goal.
     close: the update tool's close of the marker's open item, outcome done, a reason within [close] reason_max, the end state in outcome_text, the description unchanged; his open steps are ticked by it and the history says the script saw the condition gone. While another writer's step is
     open on the item (an agent's follow-up) nothing is closed or ticked: the item is left open and the answer says so (action left-open). No open item is a 200 that does nothing.
-    404 no such project, 409 no front agent to file under, 503 the project record cannot be read. -> (status, {item, marker, action: opened | refreshed | closed | left-open | none, project, mover, then, owner, repeat}); a `none` answer carries no item, and a left-open one a `note`."""
+    404 no such project, 409 no front agent is listed (the board's roster, else the page) to file under, 503 the project record cannot be read. -> (status, {item, marker, action: opened | refreshed | closed | left-open | none, project, mover, then, owner, repeat}); a `none` answer carries no item, and a left-open one a `note`."""
     extra_keys = sorted(k for k in body if k not in _ITEMSYNC_KEYS)
     if extra_keys:
         return 400, {"error": f"not taken: {', '.join(str(k) for k in extra_keys)}; item-sync takes {', '.join(_ITEMSYNC_KEYS)} and nothing else"}
