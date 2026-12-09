@@ -703,6 +703,17 @@ check("steps.open_in_line_order: the open steps as their lines stand in next, ea
 upa(120, done=[2])
 check("a done=[2] written after the reorder marks D (slot 2), the step at the last place of next: the numbers did not move for the order", ("done", OD_) in st(120) and opens(120) == [OA_, OB_, OC_, OX_], st(120))
 
+# ---- 14h. step= beside plain lines of his in next adds its summary step too (by design); dropped=[n] removes it and it is not made again
+P1_, P2_ = "Oliver: p1 gather the papers", "Oliver: p2 visit the office"
+SUM_ = "Do the two steps in order"
+item(130, next="home-agent: prepare", steps=[op("home-agent: prepare")], next_by=[[AGENT, kk("home-agent: prepare")]])
+upa(130, step=SUM_, next="\n".join([P1_, P2_]), dropped=["home-agent: prepare"])
+his130 = [t for s_, t in st(130) if s_ == "open" and t.startswith("Oliver:")]
+check("step= with two plain lines of his in next: the server's summary step is added beside them, last", his130 == [P1_, P2_, f"Oliver: {SUM_}"], st(130))
+upa(130, dropped=[f"Oliver: {SUM_}"])
+upa(130, step=SUM_)
+check("…and dropped=[n] on it removes it for good: the same step= again does not make it again", [t for s_, t in st(130) if s_ == "open" and t.startswith("Oliver:")] == [P1_, P2_], st(130))
+
 # ---- 15. the tools' text
 sig = __import__("inspect").signature(_wt_update.stackshot_update.fn if hasattr(_wt_update.stackshot_update, "fn") else _wt_update.stackshot_update)
 check("update takes done and dropped; its description teaches the checklist", {"done", "dropped"} <= set(sig.parameters) and "next is a checklist" in _wt_text._lead(_wt_update._UPDATE_DESC + _wt_update._CHECKLIST_FORM)
