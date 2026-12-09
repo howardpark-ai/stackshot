@@ -707,10 +707,12 @@ _ROSTER_LOCK = threading.Lock()
 
 
 def own_board_name() -> str:
-    """The name this board goes by (`[behind_frontdoor] board_name`, else its address prefix, else "main")."""
+    """The name this board goes by in the roster: its address (core/board_addresses.py, the name in its web address, which `boards.roster_name_of` also gives it when another board's roster lists it), else
+    `[behind_frontdoor] board_name`, else its address prefix, else "main"."""
     v = _cfg.get("behind_frontdoor", "board_name")
-    if isinstance(v, str) and v.strip():
-        return v.strip()
+    v = v.strip() if isinstance(v, str) else ""
+    if v:
+        return _boards.address_of(v) or v
     return _cfg.path_prefix().strip("/") or _boards.MAIN
 
 
@@ -749,8 +751,12 @@ def _roster_sync(now: float | None = None) -> bool:
         gen = dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         ROSTER.parent.mkdir(parents=True, exist_ok=True)
         tmp = ROSTER.with_name(".roster.json.tmp")
-        tmp.write_text(json.dumps({"generated": gen, **body}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, ROSTER)
+        try:
+            tmp.write_text(json.dumps({"generated": gen, **body}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+            os.replace(tmp, ROSTER)
+        except BaseException:
+            tmp.unlink(missing_ok=True)      # a failed write leaves the old file whole and no temp file beside it
+            raise
     return True
 
 

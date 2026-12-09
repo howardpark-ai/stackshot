@@ -13,6 +13,9 @@ lab-hub-slack are surface agents.
   7  report     `registry_report --roster-drift` lists every line and exits 0; the audit's read() is not touched by it
   8  silent     no reader of membership (anchors, router, audit, sala, contact) names the roster
   9  create     board-create's apply writes an empty roster to the new board's state folder, and a board's own existing file is left as it is
+  10 atomic     roster.json is written through a temp file beside it and os.replace; a failed write leaves the old file whole and no temp file
+  11 one name   two boards, the home board reached by the other through [board_create] main_state: both rosters carry the same name for the home board's agents (its address), no drift line
+                names the folder-derived `state`; with no address stored the name is as it was; the readers that name that board (other_roles, other_projects, live_holder) give the same bytes
 
     tests/run-suite roster        → exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, sys, logging, time
@@ -206,6 +209,94 @@ check("9: an empty roster is a valid document of the new board with no agent and
 target = home / "state" / "roster.json"; BC._write_new(target, txt, 0o644)
 before = target.read_bytes(); BC._write_new(target, BC._empty_roster_text("other"), 0o644)
 check("9: written once; a file that is there is left as it is", target.read_bytes() == before and json.loads(before)["board"] == "new")
+
+# ---- 10. the write is atomic
+STATE_FILES = lambda: sorted(p.name for p in STATE.iterdir())
+write_record({**live, COS: {**live[COS], "agents": {**live[COS]["agents"], "lab-cos-new": ag(False, "new")}}})
+had_bytes, files_before = ROJ.read_bytes(), STATE_FILES()
+calls = []; real_replace = os.replace
+def spy_replace(a, b): calls.append((str(a), str(b))); return real_replace(a, b)
+os.replace = spy_replace
+try: wrote = PR._roster_sync(t + 9000)
+finally: os.replace = real_replace
+check("10: the roster is written through a temp file in the same folder and os.replace", wrote and len(calls) == 1 and calls[0][1] == str(ROJ) and os.path.dirname(calls[0][0]) == str(STATE) and calls[0][0] != str(ROJ), calls)
+check("10: the file is whole after the write and no temp file is left", "lab-cos-new" in json.loads(ROJ.read_text())["agents"] and STATE_FILES() == files_before, STATE_FILES())
+write_record({**live, COS: {**live[COS], "agents": {**live[COS]["agents"], "lab-cos-newer": ag(False, "newer")}}})
+had_bytes, files_before = ROJ.read_bytes(), STATE_FILES()
+def fail_replace(a, b): raise OSError("disk gone")
+os.replace = fail_replace
+try:
+    try: PR._roster_sync(t + 9100); raised = False
+    except OSError: raised = True
+finally: os.replace = real_replace
+check("10: a write whose os.replace fails raises, leaves the old roster.json byte for byte, and no temp file", raised and ROJ.read_bytes() == had_bytes and STATE_FILES() == files_before, STATE_FILES())
+real_write = pathlib.Path.write_text
+def torn_write(self, data, *a, **k): real_write(self, data[: len(data) // 2], *a, **k); raise OSError("disk full")
+pathlib.Path.write_text = torn_write
+try:
+    try: PR._roster_sync(t + 9200); raised = False
+    except OSError: raised = True
+finally: pathlib.Path.write_text = real_write
+check("10: a write that stops half way leaves the old roster.json whole and no temp file", raised and ROJ.read_bytes() == had_bytes and STATE_FILES() == files_before, STATE_FILES())
+write_record(live)
+
+# ---- 11. one name for the home board in every roster
+HB = T / "hb"; (HB / "state").mkdir(parents=True)                      # the home board's folders, as the other board reaches them (never listed in its boards_dir)
+(T / "noboards").mkdir()
+FD = T / "fd"; FD.mkdir()
+HOME_ROLES = {"lab-core-main": {"role": "front", "project": "projects/alpha"}, "lab-core-engineer": {"role": "back", "project": "projects/alpha"}}
+(HB / "state/roles-own.json").write_text(json.dumps({"generated": "2026-12-09T00:00:00Z", "sessions": HOME_ROLES}))
+(HB / "state/projects-own.json").write_text(json.dumps({"projects": {"x": {"id": "lab_proj_a1", "key": "projects/alpha", "name": "lab-core"}}}))
+CF = B._cfg.CFG
+def cfg_set(**tables):
+    was = {k: CF.get(k) for k in tables}
+    for k, v in tables.items(): CF[k] = v
+    return was
+def cfg_back(was):
+    for k, v in was.items():
+        if v is None: CF.pop(k, None)
+        else: CF[k] = v
+def readers():
+    """what the readers that existed before the roster name (other_roles, other_projects, live_holder, other_board_of, the board of main_state) give, as text"""
+    ms = B.main_state_board()
+    return json.dumps({"roles": B.other_roles(), "projects": B.other_projects(), "holder": B.live_holder(["projects/alpha"]), "of": B.other_board_of("lab-core-main"),
+                       "ms": [ms.name, str(ms.state)] if ms else None, "by": B.agent_boards(B.listing()[0])}, sort_keys=True, default=str)
+DEV_REC = {"lab_proj_d1": {"name": "lab-dev", "page": "projects/gamma", "agents": {"lab-dev-main": ag(True, "main")}}}
+DEV_PAGES = {"projects/gamma": {"agents": {"lab-dev-main": "main", "lab-core-engineer": "also builds"}, "back_agents": {"lab-core-engineer": "also builds"}}}   # the dev board's page lists an agent the home board holds
+HOME_REC = {"lab_proj_h1": {"name": "lab-core", "page": "projects/alpha", "agents": {"lab-core-main": ag(True, "main"), "lab-core-engineer": ag(False, "builds")}}}
+HOME_PAGES = {"projects/alpha": {"agents": {"lab-core-main": "main", "lab-core-engineer": "builds"}, "back_agents": {"lab-core-engineer": "builds"}}}
+def both_rosters():
+    """(the home board's roster, built as the home board; the dev board's roster, built as the dev board reading the home board through main_state)"""
+    cfg_back(was_door); was2 = cfg_set(behind_frontdoor={"board_name": "main"})
+    try: home_ros = PR.roster_build(ents=HOME_REC, pages=HOME_PAGES, others={}, renames={})
+    finally: cfg_back(was2)
+    CF["behind_frontdoor"] = {"board_name": "dev"}
+    try: dev_ros = PR.roster_build(ents=DEV_REC, pages=DEV_PAGES, renames={})        # the other boards' roles are read from disk
+    finally: CF.pop("behind_frontdoor", None)
+    return home_ros, dev_ros
+was_door = {"behind_frontdoor": CF.get("behind_frontdoor")}
+bc = dict(CF.get("board_create") or {}); was = cfg_set(board_create={**bc, "boards_dir": str(T / "noboards"), "main_state": str(HB / "state"), "members_file": str(FD / "members.json")})
+try:
+    # nothing stored: the main_state board is named as it always was (its folder's parent)
+    h0, d0 = both_rosters()
+    check("11: with no address stored the home board keeps today's names (main on its own roster, its folder's name on the other)", h0.board == "main" and d0.entries["lab-core-main"].board == "hb", (h0.board, d0.entries["lab-core-main"].board))
+    base_out = readers()
+    (FD / "board-addresses.json").write_text(json.dumps({"main": "home", "dev": "dev-lab"}))
+    h1, d1 = both_rosters()
+    names = {"home": {e.board for n, e in h1.entries.items() if n == "lab-core-main"}, "dev": {e.board for n, e in d1.entries.items() if n == "lab-core-main"}}
+    check("11: the home board's agent (the one only it holds) carries the same name on both rosters (the address stored for the board), and it is the name of the home board's roster", names == {"home": {"home"}, "dev": {"home"}} and h1.board == "home" and d1.board == "dev-lab", (names, h1.board, d1.board))
+    lines = [f"{d.kind} {d.agent} {d.board} {d.detail}" for d in d1.drift]
+    check("11: the dev roster's drift names the home board by its name, one line at least, and none names `state`", any(d.kind == "board-conflict" and "also on board home:" in d.detail for d in d1.drift) and not any("state" in l.split() or "state" in l.lower() for l in lines), lines)
+    check("11: no published text of either roster carries the folder-derived name", "hb" not in {e.board for e in d1.entries.values()} and "state" not in json.dumps(d1.to_json()) and "state" not in json.dumps(h1.to_json()), json.dumps(d1.to_json())[:400])
+    check("11: the other board's own name is its address too, and both files name the same boards", {e.board for e in d1.entries.values()} == {"home", "dev-lab"} and {e.board for e in h1.entries.values()} == {"home"})
+    check("11: the existing readers (other_roles, other_projects, live_holder, other_board_of, agent_boards, main_state_board) give the same bytes with the address stored and without", readers() == base_out, (readers()[:300], base_out[:300]))
+    check("11: main_state_board is still named by its folder's parent (live_holder says so)", B.main_state_board().name == "hb" and B.live_holder(["projects/alpha"])[0] == "hb", B.live_holder(["projects/alpha"]))
+    (FD / "board-addresses.json").write_text("{ not json")
+    h2, d2 = both_rosters()
+    check("11: an addresses file that cannot be read falls back to today's names", h2.board == "main" and d2.entries["lab-core-main"].board == "hb", d2.entries["lab-core-main"].board)
+finally:
+    cfg_back(was)
+    CF.pop("behind_frontdoor", None)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
