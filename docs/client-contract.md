@@ -104,8 +104,11 @@ Underneath it is one authenticated write:
 - `POST /client/question`, `Authorization: Bearer <machine token>`, body `{"project", "ask", "text", "subject", "request_id", "sender"?, "options"?, "test"?}`
   (`options`: `[{"label", "line", "recommended"}]`). `project` is an id, a page key or a bare slug of a page in the registry (404
   unknown, 400 ambiguous). The item is open, `needs` = `decision`, with the ask and the options, filed under the project's page,
-  and owned by the project's front agent (a name ending `-main` first, else the first front agent by name) (409 when the page and its hub
-  list none).
+  and owned by the project's front agent (a name ending `-main` first, else the first front agent by name). A project that lists no front
+  agent is filed under the configured one front while a page lists it as front (`[front] agent`), else under its lead
+  (`anchors.background_lead`, as `post item-open` does), who is the owner and the next mover; the description then gets one more line before
+  the attribution (`<key> lists no front agent, so this is kept by <agent>, its lead`; one fewer line is left for the text). 409 when the
+  project, its hub and its sibling pages list neither a front agent nor a background agent.
 - `text` becomes the description, one `- ` bullet per line (a marker it already carries is not doubled), each clipped to
   `[description] line_max` characters as it reads (at a word outside any link and any naked URL, with an ellipsis; a line that is empty after
   its marker is skipped: the create gate judges it like any create). More non-blank lines
@@ -137,7 +140,7 @@ Underneath it is one authenticated write:
   given (usage; the server's own answer to an empty key is 400), an id that names no item or is not an item id (404), no token on the
   machine (401), or a server not reached (`[0]`). It never reads the project record, so it has no 503. `stackshot/fleet/client.py post question` exits 1
   on a refusal (400 the tool's checks, the missing subject or request id, a text over the limits; 404 no such project; 409 no front
-  agent), on no token or a server not reached, and on 503 when the project record cannot be read right now (nothing was filed).
+  agent and no lead), on no token or a server not reached, and on 503 when the project record cannot be read right now (nothing was filed).
 - `stackshot/fleet/client.py post question-close --request-id <token> [--reason "<why>"] [--sender <label>]` (`POST /client/question-close`, body
   `{"request_id", "reason"?, "sender"?}`) retires the question a script filed. The item is found by the same `(machine, sender, request_id)` triple the
   filing is remembered by, so the call touches only the item that triple filed. The first call completes it through the update's own close: outcome

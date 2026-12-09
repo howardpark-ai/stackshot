@@ -221,7 +221,7 @@ runs on every box.
                                 the GitHub issue show Oliver. More lines than the description takes
                                 ([description] max_lines, less that one) or more than 8000 characters is refused (exit 1) and the
                                 script shortens it. The item
-                                is owned by the project's front agent (its -main agent first; refused when the project lists none), filed
+                                is owned by the project's front agent (its -main agent first; a project that lists none: its lead, and the description says so; refused when it has neither), filed
                                 under the project's page, with needs = decision, the ask (`Decide: ... · Recommend: ... · Stakes: ... ·
                                 By: ...`, one line) and the options (--option "label=line", 2 to 6 of them, repeated; --recommended
                                 names the label of the one recommended, which is then required). --subject is required: the item's subject,
@@ -231,7 +231,7 @@ runs on every box.
                                 runs the create tool's own checks (subject length, ask form, options, one decision per ask, project
                                 page, page debt, GitHub mirror), so it refuses what the tool would, with the tool's text. Prints exactly
                                 the new item's id (<board name>#N) on stdout, exit 0; the reason on stderr, exit 1, when refused (400 a check of the
-                                tool, 404 no such project, 409 no front agent), not reached ([0]) or when the project record cannot be read
+                                tool, 404 no such project, 409 no front agent and no lead), not reached ([0]) or when the project record cannot be read
                                 right now (503, nothing filed).
                                 --request-id is required, and makes the call safe to
                                 repeat: the server remembers (machine, sender, request id) -> item, and the same triple again prints the
