@@ -83,6 +83,15 @@ now = time.time(); H = 3600; D = 86400
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 
 
+def same_page(a, b):
+    """Two renders of one page are the same page. A render says when it was made in two places: "just now" with the second (data-ts) and the minute (data-tip), and the title of the rendered line
+    ("this page was drawn at ... 01:48"), so two renders either side of a second's or a minute's edge differ in those and nothing else: they are left out of the comparison."""
+    def strip(t):
+        t = re.sub(r'(<span class="tip") data-ts="\d+" data-tip="[^"]*"', r"\1", t)
+        return re.sub(r'(<span id="rendered"[^>]*?) title="[^"]*"', r"\1", t)
+    return strip(a) == strip(b)
+
+
 def item(i, subject, age, **meta):
     meta = {"owner": BUILD_S, "project": "projects/alpha", **meta}
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "- A fixture item.", "status": "open", "updated": now - age, "state_updated": now - age,
@@ -291,12 +300,17 @@ try:
         check(f"{PG} is the page itself: 200 html, no redirect, the project's name", pp.status_code == 200 and "location" not in pp.headers and pp.headers["content-type"].startswith("text/html") and re.search(r"<h1>[^<]*lpha[^<]*</h1>", pp.text) is not None, (pp.status_code, pp.headers.get("location")))
         home_links = {a for a in addresses(seen["/closed?board=main"]) if "projects/alpha" in a}
         check("a row's project link on the Closed page of the shell is the project page in the shell", home_links == {PG} or home_links == {PG.replace("&", "&amp;")}, home_links)
+        # same_page on a real render, read again as the clock moved on: the stamps a minute later are the only difference it forgives
+        late = re.sub(r'(<span class="tip") data-ts="(\d+)" data-tip="[^"]*"', lambda m: f'{m.group(1)} data-ts="{int(m.group(2)) + 61}" data-tip="a minute later"', pp.text)
+        late = re.sub(r'(<span id="rendered"[^>]*? title=")[^"]*"', r'\1drawn a minute later"', late)
+        check("same_page: a render with its second, minute and drawn-at title a minute later is the same page", late != pp.text and same_page(pp.text, late) and '<span id="rendered"' in pp.text, (late == pp.text, '<span id="rendered"' in pp.text))
+        check("same_page: ... and a render with another word on the page is not", not same_page(pp.text, late.replace("</main>", "<p>other</p></main>", 1)) and not same_page(pp.text, pp.text.replace("Alpha", "Alphb", 1)))
         for old in ("/main/projects/alpha", "/main/projects/alpha?board=main"):
             r = req(old)
             check(f"{old} is a 302 to {PG}", r.status_code == 302 and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
         hop = req(req("/main/projects/alpha").headers.get("location", ""))      # the old address followed, not PG asked a second time
-        check("... which opens the same page as the old address (the old link followed ends on the same bytes) and moves no further", hop.status_code == 200 and "location" not in hop.headers and hop.text == pp.text)
-        check("an old link written whole, as a gbrain page holds it (the board's address and the project's page key), opens that page", (lambda r: r.status_code == 302 and req(r.headers["location"]).text == pp.text)(req(BOARD + "/main/projects/alpha")))
+        check("... which opens the same page as the old address (the old link followed ends on the same bytes) and moves no further", hop.status_code == 200 and "location" not in hop.headers and same_page(hop.text, pp.text))
+        check("an old link written whole, as a gbrain page holds it (the board's address and the project's page key), opens that page", (lambda r: r.status_code == 302 and same_page(req(r.headers["location"]).text, pp.text))(req(BOARD + "/main/projects/alpha")))
         for old in ("/main/projects/alpha.html", "/main/projects/alpha/", "/main/routing/projects/alpha.html"):
             r = req(old)
             check(f"{old} is one hop to {PG}", r.status_code == 301 and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
