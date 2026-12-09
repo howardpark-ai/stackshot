@@ -84,8 +84,11 @@ now = time.time(); H = 3600; D = 86400
 
 
 def same_page(a, b):
-    """Two renders of one page are the same page. A render draws "just now" with the second (data-ts) and the minute (data-tip) it was made in, so two renders either side of a second's edge differ in those two attributes and nothing else: they are left out of the comparison."""
-    strip = lambda t: re.sub(r'(<span class="tip") data-ts="\d+" data-tip="[^"]*"', r"\1", t)
+    """Two renders of one page are the same page. A render says when it was made in two places: "just now" with the second (data-ts) and the minute (data-tip), and the title of the rendered line
+    ("this page was drawn at ... 01:48"), so two renders either side of a second's or a minute's edge differ in those and nothing else: they are left out of the comparison."""
+    def strip(t):
+        t = re.sub(r'(<span class="tip") data-ts="\d+" data-tip="[^"]*"', r"\1", t)
+        return re.sub(r'(<span id="rendered"[^>]*?) title="[^"]*"', r"\1", t)
     return strip(a) == strip(b)
 
 
@@ -297,6 +300,11 @@ try:
         check(f"{PG} is the page itself: 200 html, no redirect, the project's name", pp.status_code == 200 and "location" not in pp.headers and pp.headers["content-type"].startswith("text/html") and re.search(r"<h1>[^<]*lpha[^<]*</h1>", pp.text) is not None, (pp.status_code, pp.headers.get("location")))
         home_links = {a for a in addresses(seen["/closed?board=main"]) if "projects/alpha" in a}
         check("a row's project link on the Closed page of the shell is the project page in the shell", home_links == {PG} or home_links == {PG.replace("&", "&amp;")}, home_links)
+        # same_page on a real render, read again as the clock moved on: the stamps a minute later are the only difference it forgives
+        late = re.sub(r'(<span class="tip") data-ts="(\d+)" data-tip="[^"]*"', lambda m: f'{m.group(1)} data-ts="{int(m.group(2)) + 61}" data-tip="a minute later"', pp.text)
+        late = re.sub(r'(<span id="rendered"[^>]*? title=")[^"]*"', r'\1drawn a minute later"', late)
+        check("same_page: a render with its second, minute and drawn-at title a minute later is the same page", late != pp.text and same_page(pp.text, late) and '<span id="rendered"' in pp.text, (late == pp.text, '<span id="rendered"' in pp.text))
+        check("same_page: ... and a render with another word on the page is not", not same_page(pp.text, late.replace("</main>", "<p>other</p></main>", 1)) and not same_page(pp.text, pp.text.replace("Alpha", "Alphb", 1)))
         for old in ("/main/projects/alpha", "/main/projects/alpha?board=main"):
             r = req(old)
             check(f"{old} is a 302 to {PG}", r.status_code == 302 and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
