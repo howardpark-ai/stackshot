@@ -678,7 +678,7 @@ def _roles_sync_safe(now: float | None = None, rows_of: Any = None) -> None:
     except Exception as e:
         print(f"roles.json: {e}", file=sys.stderr, flush=True)
     _projects_sync_safe(now)                # phase A: projects.json beside it, on the same calls (start, publish, the create gate's rebuild, the 20-s pass)
-    _roster_sync_safe(now)                  # S1 of the board roster: roster.json beside them, on the same calls; nothing reads it yet
+    _roster_sync_safe(now)                  # S1 of the board roster: roster.json beside them, on the same calls; read by `get roster` and projects/roster_read, the stage-by-stage readers come later
 
 
 # phase A: the project record's published file, <state>/projects.json ({schema, generated, projects: {<id>: {id, key, keeper,
@@ -701,7 +701,7 @@ def _projects_sync_safe(now: float | None = None, force: bool = False) -> None:
 
 
 # S1 of the board-roster migration: <state>/roster.json, the roster of core/roster.py built from the project record, the pages' own agent lines and the other boards' roles-own.json,
-# kept as projects.json is (rewritten when it changed and at least every ROLES_EVERY seconds, on the same calls). Nothing in the server reads it: it is for the drift report and for the stages to come.
+# kept as projects.json is (rewritten when it changed and at least every ROLES_EVERY seconds, on the same calls). The `get roster` verb (service/client_reads.py) and projects/roster_read.py read it, and the drift report; the readers of front, lead and builder move onto it stage by stage.
 ROSTER = _cfg.state("roster.json")
 _ROSTER_LOCK = threading.Lock()
 
@@ -761,6 +761,8 @@ def _roster_sync(now: float | None = None) -> bool:
 
 
 def _roster_sync_safe(now: float | None = None) -> None:
+    if _ro.is_read_only():                  # roster.json is a file the standby does not write, as roles.json and projects.json are not
+        return
     try:
         _roster_sync(now)
     except Exception as e:  # noqa: BLE001 — a roster that cannot be built never stops roles.json or projects.json
