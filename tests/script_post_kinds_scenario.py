@@ -288,7 +288,7 @@ def part_job_gap():
     check("…and a repeat answers the same item with the fallback still true", st == 200 and o7["item"] == o["item"] and o7["repeat"] is True and o7["fallback"] is True, (st, o7))
     jg("clear", timer="sala-nb.timer", repo=None)
     st, e = jg("open", timer="sala-g.timer", repo="acme/gamma")
-    check("a project that lists no front agent: 409, nothing filed", st == 409 and "the board's roster lists no front agent for projects/gamma" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and open_for("sala-g.timer", "no-lane") == [], (st, e))
+    check("a project that lists no front agent: 409, nothing filed", st == 409 and "no front agent is listed for projects/gamma in the board's roster" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and open_for("sala-g.timer", "no-lane") == [], (st, e))
     st, e = jg("open", timer="sala-g.timer", repo="acme/ghost")
     check("a repo mapped to a page that is not in the registry: 409 that says to fix the map", st == 409 and "projects/ghost" in e["error"] and "no project page" in e["error"], (st, e))
     # the defaults: no [job_gap] section at all -> the fleet's three repos
@@ -590,8 +590,17 @@ def part_terminal_prompt():
     real_fb = terminal_prompt_svc._terminal_fallback; terminal_prompt_svc._terminal_fallback = lambda: ""      # no [terminal] fallback_project: a session no registry row places on a project has nothing to file under
     try: st, o = tp("open", session="home-nowhere-pane")
     finally: terminal_prompt_svc._terminal_fallback = real_fb
-    check("a session with no project to file under: 409 that says the roster lists no front agent and how to fix it, nothing filed", st == 409 and "no project to file under" in o.get("error", "") and "has no front agent in the board's roster" in o["error"]
+    check("a session with no project to file under: 409 that says the roster lists no front agent and how to fix it, nothing filed", st == 409 and "no project to file under" in o.get("error", "") and "has no front agent listed in the board's roster" in o["error"]
           and "post project-agent <project> <name> --role <role> --front" in o["error"] and "under `agents:`" not in o["error"] and terminal_prompt_svc._terminal_open_items("home-nowhere-pane") == [], (st, o))
+
+    # ---- 6b. a project the session's key, its project and the fallback all name is asked once, front agent or none
+    from stackshot.projects import roster_read as _rd
+    reads, real_fwf, real_row, real_fb = [], _rd.front_with_fallback, terminal_prompt_svc._sr.row, terminal_prompt_svc._terminal_fallback
+    def _counted(key, fallback, reader, **kw): reads.append((reader, key)); return real_fwf(key, fallback, reader, **kw)
+    _rd.front_with_fallback = _counted; terminal_prompt_svc._sr.row = lambda s: {"project_key": "projects/gamma", "project": "projects/gamma"}; terminal_prompt_svc._terminal_fallback = lambda: "projects/gamma"
+    try: cands = terminal_prompt_svc._terminal_projects("home-twice-pane")
+    finally: _rd.front_with_fallback, terminal_prompt_svc._sr.row, terminal_prompt_svc._terminal_fallback = real_fwf, real_row, real_fb
+    check("a project reached by the session's key, its project and the fallback, with no front agent, is asked once", cands == [] and reads == [("terminal_prompt", "projects/gamma")], (cands, reads))
 
     # ---- 7. what a pane writes: alarming words, a long line, characters
     ALARM = "Shall I kill the stuck run and rotate the credentials, or leave the quota alone?"
@@ -1252,6 +1261,21 @@ def part_job_alert_grace():
         check("…past 10 minutes from the FIRST failure the next failure opens the item, with the five failed runs on it", st == 200 and o.get("action") == "opened" and o["failures"] == 5 and item(o["item"])["metadata"]["job_alert_count"] == 5
               and item(o["item"])["metadata"]["job_alert_runs"][0] == "2026-12-02T00:00:00Z" and len(open_for("slow.service")) == 1 and not pending_of("slow.service"), (st, o))
         ok("slow.service", "2026-12-02T00:15:00Z")
+        # ---- 2b. the roster is asked once for a call's project, on the pending path (past its grace) and with a grace of zero
+        from stackshot.projects import roster_read as _rd
+        reads, real_fwf = [], _rd.front_with_fallback
+        def _counted(key, fallback, reader, **kw): reads.append((reader, key)); return real_fwf(key, fallback, reader, **kw)
+        _rd.front_with_fallback = _counted
+        try:
+            failed("flaky.service", "2026-12-05T00:00:00Z", host="host-c"); first = list(reads); del reads[:]
+            st, o = failed("flaky.service", "2026-12-05T00:12:00Z", host="host-c"); past = list(reads); del reads[:]
+            ok("flaky.service", "2026-12-05T01:00:00Z", host="host-c"); del reads[:]
+            st0, o0 = failed("oneshot.service", "2026-12-05T00:00:00Z", host="host-c"); zero = list(reads); del reads[:]
+            ok("oneshot.service", "2026-12-05T01:00:00Z", host="host-c")
+        finally: _rd.front_with_fallback = real_fwf
+        check("the first failure of a unit with a grace only notes it: the project is asked once", first == [("job_alert", "projects/alpha")], first)
+        check("…the failure past its grace opens the item and asks the roster for the project ONCE (not again in the open)", st == 200 and o.get("action") == "opened" and past == [("job_alert", "projects/alpha")], (st, o, past))
+        check("…a unit with a grace of zero opens at once and asks once", st0 == 200 and o0.get("action") == "opened" and zero == [("job_alert", "projects/alpha")], (st0, o0, zero))
         # ---- 3. a unit that cannot heal inside the window, and a one-shot, open at once
         st, o = failed("hourly.service", "2026-12-03T00:00:00Z")
         check("a unit that runs every hour opens its item at once (its next run is later than any window)", st == 200 and o.get("action") == "opened" and len(open_for("hourly.service")) == 1, (st, o))
@@ -1326,7 +1350,7 @@ def part_job_alert_lead():
     check("a project with a front agent is unchanged: its -main agent keeps the item", st == 200 and d["owner"] == "home-sparrow-main" and d["mover"] == "home-sparrow-builder", (st, d)); ok("front.service", "2026-12-07T02:00:00Z")
     n1 = len(items())
     st, e = failed("none.service", "2026-12-07T01:00:00Z", "projects/gamma")
-    check("a project with no agent at all is refused, in words that say the roster lists no front agent and the page no background agent, and how to fix it; nothing is filed", st == 409 and "the board's roster lists no front agent for projects/gamma and its page lists no background agent" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and len(items()) == n1
+    check("a project with no agent at all is refused, in words that say the roster lists no front agent and the page no background agent, and how to fix it; nothing is filed", st == 409 and "no front agent is listed for projects/gamma in the board's roster" in e["error"] and ", and its page lists no background agent" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and len(items()) == n1
           and ja._jobalert_open_items("none.service on host-l") == [], (st, e))
 
 fresh(); part_job_gap()

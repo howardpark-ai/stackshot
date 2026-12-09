@@ -94,6 +94,7 @@ def _hub_sessions(project: str) -> tuple[str, str, list[str], list[str], str]:
     return hub, stew, back, [x for x in front if x not in back], keeper
 
 
+FRONT_SRC = "the board's roster, or the project's page where the roster does not answer (a hub or sub page, a project of another board)"      # where a 409 "no front agent" looked: _front_agents asks the roster, and the page only in those cases
 FRONT_FIX = 'an agent joins the roster as a front agent when it is listed with `client.py post project-agent <project> <name> --role <role> --front --mandate "<one line>"`'      # the fix every 409 "no front agent" names
 
 
