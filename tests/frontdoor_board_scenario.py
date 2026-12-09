@@ -148,6 +148,28 @@ def exchange(url, headers=None, body=INITIALIZE, method="POST"):
         return e.code, e.read(2000).decode("utf-8", "replace"), e.headers.get_all("www-authenticate") or []
 
 
+def refusals_whole(port, headers, n=60, body_size=200, gap=0):
+    """The (status, first line of the body) of n raw POSTs that send their headers, pause `gap` seconds and then the body, as http.client does (two sends): a board that answers and closes
+    before the body arrived resets the client, which then loses the answer it was sent. [] when every answer arrived whole as a set of one pair, else the pairs seen (an error as text)."""
+    import socket, time
+    seen = set()
+    for _ in range(n):
+        body = b"x" * body_size
+        head = "POST /mcp HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: %d\r\n" % len(body)
+        head += "".join(f"{k}: {v}\r\n" for k, v in headers.items()) + "\r\n"
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+                s.sendall(head.encode("latin-1")); time.sleep(gap)
+                try: s.sendall(body)
+                except OSError: pass
+                got = b""
+                while chunk := s.recv(4096): got += chunk
+            seen.add((int(got.split(b" ", 2)[1]), got.split(b"\r\n\r\n", 1)[1].decode("utf-8", "replace")))
+        except (OSError, IndexError, ValueError) as e:
+            seen.add((type(e).__name__, str(e)[:60]))
+    return seen
+
+
 # ================================================================ part on: the board behind a front door
 def part_on():
     import asyncio, json, pathlib, stat, time, tomllib
@@ -400,6 +422,9 @@ def part_on():
         check("board: an identity signed 400 s ago is refused 403 (replay window 120 s)", (st, body) == (403, door.BAD_IDENTITY), (st, body))
         st, body = post(URL, {ident.HEADER: sig(ALICE, now=time.time() + 300)})
         check("board: an identity dated 300 s ahead is refused 403", (st, body) == (403, door.BAD_IDENTITY), (st, body))
+        seen = refusals_whole(port, {ident.HEADER: sig(ALICE, OTHER)})
+        check("board: a refusal reaches a client whose body arrives after the answer, 60 times and with a body of 40 KB too", seen == {(403, door.BAD_IDENTITY)}
+              and refusals_whole(port, {ident.HEADER: sig(ALICE, OTHER)}, n=5, body_size=40_000) == {(403, door.BAD_IDENTITY)}, seen)
         st, body = post(URL, {ident.HEADER: sig(ALICE, now=time.time() - 100)})
         check("board: an identity signed 100 s ago is inside the window and is let through to the MCP endpoint", st == 200 and "serverInfo" in body, (st, body[:200]))
         st, body = post(BASE + "/healthz", method="GET")
@@ -616,6 +641,9 @@ def part_verify():
         check("verify: ...on an unsigned one 403, never 500", got == (403, door.NO_VERIFY), got)
         st, body = mcp(odd)
         check("verify: ...and on /mcp 401, never 500", st == 401, (st, body[:200]))
+
+        seen = refusals_whole(port, {ident.HEADER: ident.sign(ISECRET.encode(), "owner@example.test"), "Authorization": "Bearer unknown"})
+        check("verify: a 401 of /mcp reaches a client whose body arrives after the answer, 60 times", len(seen) == 1 and next(iter(seen))[0] == 401, seen)
 
         # a 401 of the check carries the WWW-Authenticate value /mcp sends for the same Authorization header
         def challenges(value):
