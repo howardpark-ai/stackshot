@@ -340,7 +340,7 @@ def fo_boom(*a, **k): raise RuntimeError("registry unreadable")
 _anc.front_only = fo_boom
 try:
     kinds = (proofs_svc.handover_kind("home-two", "projects/alpha"), proofs_svc.handover_kind("home-bpeer", "projects/beta"))
-    item(76, "home-one: merge PR #11\nhome-two: verify it", mover="home-one", steps=[{"text": "home-one: merge PR #11", "status": "done", "by": "home-one", "at": now - 60}, {"text": "home-two: verify it", "status": "open", "by": "", "at": 0}])
+    item(76, "home-two: verify it", mover="home-one", steps=[{"text": "home-one: merge PR #11", "status": "done", "by": "home-one", "at": now - 60}, {"text": "home-two: verify it", "status": "open", "by": "", "at": 0}])
     r76 = proofs_svc.handover("a76", time.time(), ["home-one: merge PR #11"])
 finally:
     _anc.front_only = real_fo
@@ -403,7 +403,7 @@ item(34, "home-one: merge PR #28 and restart\nhome-nobody: verify")
 fs, _x = AC.filing_findings({f"a{i}": {**rd(i), "gid": f"a{i}"} for i in (31, 32, 33, 34)}, {}, time.time(), _Env())
 check("audit: …not found for a pure step, one with a stored proof, one followed by the owner's step or by a name no role map knows", [x for x in fs if x["category"] == "step-handover"] == [], [(x["id"], x["detail"]) for x in fs])
 # a done step whose next session was never reached: ticked by the server long ago, mover unchanged, no record
-item(35, "home-one: the first part\nhome-two: the second part", steps=[{"text": "home-one: the first part", "status": "done", "by": _core_instance.NAME, "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
+item(35, "home-two: the second part", steps=[{"text": "home-one: the first part", "status": "done", "by": _core_instance.NAME, "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
 sh = [x for x in AC.filing_findings({"a35": {**rd(35), "gid": "a35"}}, {}, now, _Env())[0] if x["category"] == "step-handover"]
 check("audit: a next session never reached after a done step is found half an hour on, with no hand-over on record", len(sh) == 1 and "home-two" in sh[0]["detail"] and "no hand-over to home-two is on record" in sh[0]["detail"] and sh[0]["mover"] == "home-one", sh)
 mm = rd(35); mm["metadata"]["handover"] = {"step": HO.step_hash("home-two: the second part"), "kind": HO.MOVED, "to": "home-two", "at": now}
@@ -433,8 +433,8 @@ def env(**kw):
     return AR.Env(roles=ROLES, fallback=lambda p: "alpha-main", builder=lambda p: "alpha-builder", page_of=lambda p: ("", None), deliver=deliver, sessions=lambda: None, **kw)
 for p in (T / "state/audit").glob("*.json"): p.unlink()
 fixtures()
-item(40, "home-one: the first part\nhome-two: the second part", steps=[{"text": "home-one: the first part", "status": "done", "by": _core_instance.NAME, "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
-item(41, "home-one: the first part\nhome-two: the second part", mover="home-builder", steps=[{"text": "home-one: the first part", "status": "done", "by": "home-builder", "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
+item(40, "home-two: the second part", steps=[{"text": "home-one: the first part", "status": "done", "by": _core_instance.NAME, "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
+item(41, "home-two: the second part", mover="home-builder", steps=[{"text": "home-one: the first part", "status": "done", "by": "home-builder", "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
 items = {f"a{i}": {**rd(i), "gid": f"a{i}"} for i in (40, 41)}
 r1 = AR.filing_pass(now=now, items=items, anchors={}, env=env())
 to40 = [t for to, t, _f in sent if "board#40" in t and "step-handover" in t]
