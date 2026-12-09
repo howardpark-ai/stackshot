@@ -678,6 +678,7 @@ def _roles_sync_safe(now: float | None = None, rows_of: Any = None) -> None:
     except Exception as e:
         print(f"roles.json: {e}", file=sys.stderr, flush=True)
     _projects_sync_safe(now)                # phase A: projects.json beside it, on the same calls (start, publish, the create gate's rebuild, the 20-s pass)
+    _roster_sync_safe(now)                  # S1 of the board roster: roster.json beside them, on the same calls; nothing reads it yet
 
 
 # phase A: the project record's published file, <state>/projects.json ({schema, generated, projects: {<id>: {id, key, keeper,
@@ -697,3 +698,64 @@ def _projects_sync_safe(now: float | None = None, force: bool = False) -> None:
         _projects_sync(now, force)
     except Exception as e:
         print(f"projects.json: {e}", file=sys.stderr, flush=True)
+
+
+# S1 of the board-roster migration: <state>/roster.json, the roster of core/roster.py built from the project record, the pages' own agent lines and the other boards' roles-own.json,
+# kept as projects.json is (rewritten when it changed and at least every ROLES_EVERY seconds, on the same calls). Nothing in the server reads it: it is for the drift report and for the stages to come.
+ROSTER = _cfg.state("roster.json")
+_ROSTER_LOCK = threading.Lock()
+
+
+def own_board_name() -> str:
+    """The name this board goes by (`[behind_frontdoor] board_name`, else its address prefix, else "main")."""
+    v = _cfg.get("behind_frontdoor", "board_name")
+    if isinstance(v, str) and v.strip():
+        return v.strip()
+    return _cfg.path_prefix().strip("/") or _boards.MAIN
+
+
+def _own_renames() -> dict[str, str]:
+    """{old name: new name} from the `renamed_to` fields of this board's own roles file; {} when it cannot be read."""
+    try:
+        sess = json.loads(ROLES_OWN.read_text(encoding="utf-8"))["sessions"]
+        return {n: e["renamed_to"] for n, e in sess.items() if isinstance(e, dict) and isinstance(e.get("renamed_to"), str)}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def roster_build(ents: dict | None = None, pages: dict | None = None, others: dict | None = None, renames: dict | None = None, board: str | None = None) -> Any:
+    """The roster (core/roster.py Roster) of this board from what is on disk, or from the arguments given (the record's entries, the page registry as the pages alone give it, the other boards' roles by board)."""
+    from stackshot.core import roster as _roster
+    from stackshot.projects import projects as _prj      # projects.py imports this module
+    return _roster.build_roster(board or own_board_name(), entries() if ents is None else ents, _prj.registry_raw() if pages is None else pages,
+                                _boards.other_roles_by_board() if others is None else others, _own_renames() if renames is None else renames, retired=_retired_words() | {"archived"})
+
+
+def _roster_sync(now: float | None = None) -> bool:
+    """Rewrite roster.json atomically when the roster changed or the file is ROLES_EVERY old. A record with no entry and no page writes nothing (a stale file is the reader's cue). → True when written."""
+    now = time.time() if now is None else now
+    ros = roster_build()
+    if not ros.entries and not ros.projects:
+        return False
+    body = ros.to_json()
+    with _ROSTER_LOCK:
+        try:
+            old = json.loads(ROSTER.read_text(encoding="utf-8"))
+            age = now - dt.datetime.fromisoformat(str(old["generated"]).replace("Z", "+00:00")).timestamp()
+        except Exception:
+            old, age = {}, float("inf")
+        if {k: v for k, v in old.items() if k != "generated"} == body and 0 <= age < ROLES_EVERY:
+            return False
+        gen = dt.datetime.fromtimestamp(now, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        ROSTER.parent.mkdir(parents=True, exist_ok=True)
+        tmp = ROSTER.with_name(".roster.json.tmp")
+        tmp.write_text(json.dumps({"generated": gen, **body}, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, ROSTER)
+    return True
+
+
+def _roster_sync_safe(now: float | None = None) -> None:
+    try:
+        _roster_sync(now)
+    except Exception as e:  # noqa: BLE001 — a roster that cannot be built never stops roles.json or projects.json
+        print(f"roster.json: {e}", file=sys.stderr, flush=True)

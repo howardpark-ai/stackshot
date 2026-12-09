@@ -1,0 +1,264 @@
+"""roster.py: the roster of a board's agents, one place that says which agents a board has, which of them are front, and what each does on which project.
+
+Today agent membership sits in two stores that disagree: the project record (`projects.<prj_id>.agents` of `<store>/project-record.json`) and each page's `agents:` / `background:` lines. There is no
+per-board list. This module reads both, and the other boards' `roles-own.json` (core/boards.py other_roles), and merges them BY UNION: an agent either store lists is on the roster, and where the
+stores differ the roster says so (a `Drift` line) instead of choosing one silently. It is S1 of the board-roster migration: the read side only. No lookup in the server reads it
+yet; it is published as `<state>/roster.json` (projects/project_registry.py `_roster_sync`) and reported (tools/registry_report.py `--roster-drift`).
+
+The data shape:
+
+    Entry       name, board (the one board the agent is on), kind, front, projects (one Membership each), aliases (old names of the agent)
+    Membership  project (the page key, else the permanent id of a pageless project), id, front (the agent is a front agent of that project), roles (any of lead, builder, keeper)
+    kind        "surface"  the agent is not a sala session (the record names a surface other than sala: a Slack agent); never a "user" agent, whatever its front flag
+                "user"     a front agent on some project: the one a person talks to
+                "project"  every other agent: background on every project it is listed on
+    front       the agent is front on at least one project, whichever store says so (front over back, as anchors.session_roles keeps one role per name)
+    roles       `keeper` is the record's keeper flag or the page's keeper mark. `lead` and `builder` are read ONLY from a stored `lead` / `builder` flag on the record's agent entry (none is stored
+                today, so every lead_of and builder_of answers None until a later stage stores them); they are never derived from mandate wording or from the order of the map
+
+Drift kinds (each line names the agent, the board and what differs):
+
+    page-only         the page lists the agent, the record's entry for that project does not (or the project has no record entry)
+    record-only       the record lists the agent on a project whose page exists and does not list it
+    front-differs     both list the agent and disagree on front or background; the entry takes front
+    keeper-differs    the record flags one agent as the keeper and the page marks another
+    board-conflict    the agent is on this board and on another board (each other board's `roles-own.json`); this board's entry stands, the first other board's otherwise
+
+A project with a record entry and no page (the page is "no page file") is not drift: there is nothing to differ from. A record entry whose status is archived, and the page of one, is left out.
+Pure: the functions here read no file, no clock and no config; the caller hands the data over. Stdlib only."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Mapping
+
+SCHEMA = 1
+SALA = "sala"
+LEAD, BUILDER, KEEPER = "lead", "builder", "keeper"
+USER, PROJECT, SURFACE = "user", "project", "surface"
+
+PAGE_ONLY, RECORD_ONLY, FRONT_DIFFERS, KEEPER_DIFFERS, BOARD_CONFLICT = "page-only", "record-only", "front-differs", "keeper-differs", "board-conflict"
+
+
+@dataclass(frozen=True)
+class Membership:
+    project: str                 # the page key; the permanent id of a project with no page
+    id: str                      # the permanent id, "" for a page the record has no entry for
+    front: bool
+    roles: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Entry:
+    name: str
+    board: str
+    kind: str
+    front: bool
+    projects: tuple[Membership, ...] = ()
+    aliases: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Drift:
+    kind: str
+    agent: str
+    board: str
+    detail: str
+
+    def line(self) -> str:
+        return f"{self.kind} · {self.agent} · {self.board} · {self.detail}"
+
+
+@dataclass(frozen=True)
+class Roster:
+    board: str                                  # the board this roster was built on (its own entries carry it)
+    entries: Mapping[str, Entry] = field(default_factory=dict)
+    projects: Mapping[str, tuple[str, str]] = field(default_factory=dict)      # project key or id → (board, permanent id or "")
+    drift: tuple[Drift, ...] = ()
+
+    # ---- the readers: every one answers from what is stored, None or () when nothing is
+    def front_of(self, board: str) -> tuple[str, ...]:
+        """The front agents of `board`, sorted (a surface agent is one: it is front for the gates that guard a front agent)."""
+        return tuple(sorted(n for n, e in self.entries.items() if e.board == board and e.front))
+
+    def agents_of(self, board: str) -> tuple[str, ...]:
+        return tuple(sorted(n for n, e in self.entries.items() if e.board == board))
+
+    def board_of(self, agent: str) -> str | None:
+        e = self._entry(agent)
+        return e.board if e else None
+
+    def board_of_project(self, key: str) -> str | None:
+        """The board of the project with page key or permanent id `key`."""
+        got = self.projects.get(str(key or ""))
+        return got[0] if got else None
+
+    def lead_of(self, project: str) -> str | None:
+        return self._holder(project, LEAD)
+
+    def builder_of(self, project: str) -> str | None:
+        return self._holder(project, BUILDER)
+
+    def _entry(self, agent: str) -> Entry | None:
+        e = self.entries.get(agent)
+        if e is not None:
+            return e
+        return next((x for x in self.entries.values() if agent in x.aliases), None)
+
+    def _holder(self, project: str, role: str) -> str | None:
+        got = self.projects.get(str(project or ""))
+        if got is None:
+            return None
+        for n in sorted(self.entries):
+            for m in self.entries[n].projects:
+                if role in m.roles and (m.project == project or (m.id and m.id == project) or (got[1] and m.id == got[1])):
+                    return n
+        return None
+
+    def to_json(self) -> dict[str, Any]:
+        """The published document without its stamp: {schema, board, agents: {name: {board, kind, front, projects, aliases}}, projects: {key or id: {board, id}}, drift: [lines]}."""
+        return {
+            "schema": SCHEMA,
+            "board": self.board,
+            "agents": {n: {"board": e.board, "kind": e.kind, "front": e.front, "aliases": list(e.aliases),
+                           "projects": [{"project": m.project, "id": m.id, "front": m.front, "roles": list(m.roles)} for m in e.projects]}
+                       for n, e in sorted(self.entries.items())},
+            "projects": {k: {"board": b, "id": i} for k, (b, i) in sorted(self.projects.items())},
+            "drift": [{"kind": d.kind, "agent": d.agent, "board": d.board, "detail": d.detail} for d in self.drift],
+        }
+
+
+def empty(board: str) -> Roster:
+    """The roster of a board with no agent: what a board made by `board-create` starts with."""
+    return Roster(board)
+
+
+def _page_key(x: Any) -> str:
+    v = str(x or "").strip().strip("/")
+    if v.endswith(".md"):
+        v = v[:-3]
+    return "" if (not v or "://" in v or re.search(r"\s", v)) else v
+
+
+def _surface(a: Any) -> str:
+    s = str(a.get("surface") or SALA) if isinstance(a, Mapping) else SALA
+    return s if s != SALA else ""
+
+
+def _page_agents(row: Mapping[str, Any]) -> dict[str, bool]:
+    """{agent name: front} of a page's registry row: `agents` holds every agent, `back_agents` the background subset."""
+    flat = row.get("agents") if isinstance(row.get("agents"), Mapping) else {}
+    back = {str(k) for k in (row.get("back_agents") or {})}
+    return {str(n): str(n) not in back for n in flat}
+
+
+def _page_keeper(row: Mapping[str, Any], agents: Iterable[str]) -> str:
+    s = str(row.get("session") or "")
+    return s if row.get("role") == "mark" and s in set(agents) else ""
+
+
+class _Acc:
+    """What the stores say of one agent, before it is an Entry."""
+    def __init__(self) -> None:
+        self.members: list[Membership] = []
+        self.surface = ""
+
+
+def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Mapping[str, Mapping[str, Any]],
+                 others: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
+                 renames: Mapping[str, str] | None = None, retired: Iterable[str] = ("archived",)) -> Roster:
+    """The roster of `board` from its project record (`record`: permanent id → entry, as project_registry.entries() holds it), the page registry as the pages alone give it (`pages`: page key → row, with
+    `agents`, `back_agents`, and the keeper mark's `role` and `session`; projects.registry_raw()) and the other boards' own roles (`others`: board name → {agent name: roles entry}, boards.py
+    other_roles_by_board). Union of all three: no agent is dropped, no disagreement settled in silence (see Drift in the module text). `renames` = {old agent name: its name now}: the old name is an
+    alias of the new one's entry. `retired` = the status words that leave a project out. Nothing is read from a file, a session list or a clock."""
+    gone = {str(s).casefold() for s in retired}
+    drift: list[Drift] = []
+    acc: dict[str, _Acc] = {}
+    projects: dict[str, tuple[str, str]] = {}
+    keys_seen: set[str] = set()
+
+    def member(name: str, m: Membership, surface: str) -> None:
+        a = acc.setdefault(name, _Acc())
+        a.members.append(m)
+        a.surface = a.surface or surface
+
+    for pid, e in sorted(record.items()):
+        if not isinstance(e, Mapping):
+            continue
+        key = _page_key(e.get("page"))
+        if str(e.get("status") or "active").casefold() in gone:
+            keys_seen.add(key)                  # the record's status wins over the page's: the page of a retired project is left out too
+            continue
+        proj = key or pid
+        keys_seen.add(key)
+        projects[pid] = (board, pid)
+        if key:
+            projects[key] = (board, pid)
+        row = pages.get(key) if key else None
+        row = row if isinstance(row, Mapping) else None
+        rec = {str(n): a for n, a in (e.get("agents") or {}).items()} if isinstance(e.get("agents"), Mapping) else {}
+        pg = _page_agents(row) if row else {}
+        rec_keeper = next((n for n, a in rec.items() if isinstance(a, Mapping) and a.get("keeper") is True), "")
+        pg_keeper = _page_keeper(row, pg) if row else ""
+        if row and rec_keeper and pg_keeper and rec_keeper != pg_keeper:
+            drift.append(Drift(KEEPER_DIFFERS, pg_keeper, board, f"{proj}: the record flags {rec_keeper} as keeper, the page marks {pg_keeper}"))
+        for n in [*rec, *(n for n in pg if n not in rec)]:
+            a = rec.get(n)
+            in_rec, in_pg = n in rec, n in pg
+            if row and in_rec and not in_pg:
+                drift.append(Drift(RECORD_ONLY, n, board, f"{proj}: the record lists it, the page does not"))
+            if in_pg and not in_rec:
+                drift.append(Drift(PAGE_ONLY, n, board, f"{proj}: the page lists it, the record's entry {pid} does not"))
+            front_r = bool(a.get("front", True)) if isinstance(a, Mapping) else None
+            front_p = pg.get(n)
+            if front_r is not None and front_p is not None and front_r != front_p:
+                drift.append(Drift(FRONT_DIFFERS, n, board, f"{proj}: the record says {'front' if front_r else 'background'}, the page says {'front' if front_p else 'background'}"))
+            front = bool(front_r) or bool(front_p)
+            roles = tuple(r for r, on in ((LEAD, isinstance(a, Mapping) and a.get("lead") is True), (BUILDER, isinstance(a, Mapping) and a.get("builder") is True),
+                                          (KEEPER, n in (rec_keeper, pg_keeper) and n != "")) if on)
+            member(n, Membership(proj, pid, front, roles), _surface(a))
+
+    for key, row in sorted(pages.items()):
+        if key in keys_seen or not isinstance(row, Mapping) or str(row.get("status") or "").casefold() in gone:
+            continue
+        pg = _page_agents(row)
+        if not pg:
+            continue
+        projects.setdefault(key, (board, ""))
+        keeper = _page_keeper(row, pg)
+        for n, front in pg.items():
+            drift.append(Drift(PAGE_ONLY, n, board, f"{key}: the page lists it, the project has no record entry"))
+            member(n, Membership(key, "", front, (KEEPER,) if n == keeper else ()), "")
+
+    entries: dict[str, Entry] = {}
+    for n, a in sorted(acc.items()):
+        front = any(m.front for m in a.members)
+        kind = SURFACE if a.surface else (USER if front else PROJECT)
+        entries[n] = Entry(n, board, kind, front, tuple(a.members))
+
+    taken: dict[str, str] = {}
+    for b in sorted(others or {}):
+        sess = (others or {})[b]
+        if not isinstance(sess, Mapping):
+            continue
+        for n, r in sorted(sess.items()):
+            if not isinstance(r, Mapping):
+                continue
+            if n in entries or n in taken:
+                drift.append(Drift(BOARD_CONFLICT, n, entries[n].board if n in entries else taken[n], f"also on board {b}: its roles-own.json lists it"))
+                continue
+            taken[n] = b
+            proj = str(r.get("project") or "")
+            front = r.get("role") == "front"
+            surf = _surface(r)
+            entries[n] = Entry(n, b, SURFACE if surf else (USER if front else PROJECT), front,
+                               (Membership(proj, "", front, (KEEPER,) if r.get("keeper") is True else ()),) if proj else ())
+            if proj:
+                projects.setdefault(proj, (b, ""))
+
+    for old, new in sorted((renames or {}).items()):
+        e = entries.get(new)
+        if e is not None and old != new and old not in e.aliases:
+            entries[new] = Entry(e.name, e.board, e.kind, e.front, e.projects, tuple(sorted({*e.aliases, old})))
+
+    return Roster(board, entries, projects, tuple(drift))

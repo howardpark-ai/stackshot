@@ -294,6 +294,8 @@ def part_run():
           (home / "brain-spend.log").read_text() == "" and stat.S_IMODE((home / "brain-spend.log").stat().st_mode) == 0o600
           and f"--log {home / 'brain-spend.log'} --config {home / 'stackshot.toml'}" in su and f"--gbrain-home {home / 'gbrain'}" in su and pw not in su and tok not in su, su)
     check("run: the config records the brain's port", cfg["brain_db"]["serve_port"] == 8052, cfg["brain_db"])
+    ro = json.loads((home / "state" / "roster.json").read_text())
+    check("run: the new board starts with an empty roster in its state folder (core/roster.py)", ro["board"] == "lab" and ro["agents"] == {} and ro["projects"] == {} and ro["drift"] == [] and ro["schema"] == 1, ro)
     if True:
         t = _scratch.mkdtemp("brain-unit-")
         real = pathlib.Path(t) / "real dir"; real.mkdir(); link = pathlib.Path(t) / "links"; link.mkdir()

@@ -15,6 +15,7 @@ A board lives in one folder, `<boards_dir>/<name>`:
     stackshot-brain-<name>.service    the unit text of the board's own `gbrain serve --http` on loopback, pointed at its brain database: the same
     stackshot-spend-<name>.service    the unit text of the spend watcher (core/brain_spend.py): pauses the brain's autopilot at the daily cap, resumes it next day (KST); never installed
     brain-spend.log                   the board's spend log, empty (core/brain_spend.py appends one line per spend event; a missing log stops the brain's model steps)
+    state/roster.json                 the board's roster, empty (core/roster.py): its server rewrites it once the board has agents
     brain-ai-calls.jsonl              not made here: the brain's unit points GBRAIN_AI_CALL_LOG at it, gbrain appends its model calls, and the spend watcher turns the embedding ones into Voyage spend
     secrets/brain.env                 the line `GBRAIN_DATABASE_URL=...` (with the login's password) that unit reads, and on a socket server PGHOST, PGPORT, PGUSER and PGPASSWORD, and an empty `VOYAGE_API_KEY=` for the owner to fill (0600)
     secrets/brain.token               a bearer token of read and write scope only (no admin), made by `gbrain auth create`, for the front door's `token_file` (0600)
@@ -33,6 +34,8 @@ row-level-security backfills, an event trigger), so the cluster admin login does
 """
 from __future__ import annotations
 
+import datetime
+import json
 import os
 import re
 import shutil
@@ -445,7 +448,7 @@ def paths_of(home: Path, name: str) -> dict[str, Path]:
             "unit": home / f"stackshot-board-{name}.service", "secrets": home / "secrets",
             "brain_unit": home / f"stackshot-brain-{name}.service", "spend_unit": home / f"stackshot-spend-{name}.service", "spend_log": home / "brain-spend.log", "brain_env": home / "secrets" / "brain.env", "token": home / "secrets" / "brain.token",
             "oauth_env": home / "secrets" / "oauth.env", "door_token": home / "secrets" / "frontdoor.token", "gbrain_home": home / "gbrain",
-            "verify": home / "secrets" / VERIFY_KEY}
+            "verify": home / "secrets" / VERIFY_KEY, "roster": home / "state" / "roster.json"}
 
 
 def brain_backend_name(name: str) -> str:
@@ -645,6 +648,11 @@ def render_plan(plan: Plan) -> str:
 def _private_dir(path: Path) -> None:
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(path, 0o700)
+
+
+def _empty_roster_text(name: str) -> str:
+    from stackshot.core import roster as _roster
+    return json.dumps({"generated": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **_roster.empty(name).to_json()}, ensure_ascii=False, indent=1, sort_keys=True)
 
 
 def _write_new(path: Path, text: str, mode: int = 0o600) -> None:
@@ -854,6 +862,7 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         _write_new(p["brain_env"], _env_file(plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1), server.env(login, password)), 0o600)
         _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain, p["spend_log"].with_name("brain-ai-calls.jsonl")), 0o644)
         _write_new(p["spend_log"], "", 0o600)
+        _write_new(p["roster"], _empty_roster_text(plan.name), 0o644)       # the board's roster starts empty (core/roster.py): its server rewrites it once it has agents
         _write_new(p["spend_unit"], spend_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["config"], p["spend_log"], p["gbrain_home"], checkout), 0o644)
         if not p["token"].exists():
             assert minter is not None

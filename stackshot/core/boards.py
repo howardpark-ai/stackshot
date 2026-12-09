@@ -210,6 +210,35 @@ def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, st
     return sessions, ids
 
 
+def other_roles_by_board(now: float | None = None) -> dict[str, dict[str, dict]]:
+    """{board name: {session name: roles entry}} read from the same `roles-own.json` files, under the same rules, as `other_roles`, but kept apart per board (the roster needs the board of each name; `other_roles`
+    merges them and forgets it). Boards in the order of `other_roles` (the `[board_create] main_state` one named by its state folder's parent, last); a board whose file adds nothing has no key. Nothing reads this in S1
+    but the roster's publisher and report; `other_roles` itself is untouched. Never raises."""
+    out: dict[str, dict[str, dict]] = {}
+    try:
+        boards = listing()[0]
+    except OSError:
+        return out
+    now = time.time() if now is None else now
+    extra = main_state_board()
+    for b in [x for x in boards if not x.main] + ([extra] if extra else []):
+        if b.state is None:
+            continue
+        try:
+            f = b.state / ROLES_FILE
+            if now - f.stat().st_mtime > ROLES_MAX_AGE:
+                continue
+            got = json.loads(f.read_text(encoding="utf-8"))["sessions"]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if not isinstance(got, dict):
+            continue
+        mine = {n: e for n, e in got.items() if isinstance(n, str) and isinstance(e, dict) and isinstance(e.get("role"), str)}
+        if mine:
+            out.setdefault(board_name_of(b), {}).update(mine)
+    return out
+
+
 PROJECTS_FILE = "projects-own.json"   # projects/projects.py sync(): this board's own published entries, none merged in (the same reason as ROLES_FILE)
 
 
