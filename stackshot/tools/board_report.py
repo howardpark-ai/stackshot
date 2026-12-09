@@ -134,7 +134,7 @@ def _texts(item: dict[str, Any]) -> list[str]:
     """The words a hold may give its reason in: the wait basis, the expected reason, next and the open steps (first lines, the item's own words only)."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     out = [_wt.basis_of(meta), str(meta.get("expected_reason") or ""), str(meta.get("watch_reason") or "")]
-    out += [_steps.first_line(s["text"]) for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN]
+    out += [_steps.first_line(s["text"]) for s in _steps.open_in_line_order(_steps.view(meta, keeper=str(meta.get("owner") or "")))]
     out.append(_steps.first_line(meta.get("next")))
     return [" ".join(t.split()) for t in out if t and t.strip()]
 

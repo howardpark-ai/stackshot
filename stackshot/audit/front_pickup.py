@@ -169,7 +169,7 @@ def unmark(gid: str, stamp: float) -> bool:
 # ---------------------------------------------------------------------------------------------------------------- the decision
 def open_steps(meta: dict[str, Any]) -> list[str]:
     """The texts of the item's open steps in order, a bare sub-step left out (it is part of the line above, as `audit_checks.first_open_step` reads it)."""
-    return [s["text"] for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN and not _steps.is_bare(s["text"])]
+    return [s["text"] for s in _steps.open_in_line_order(_steps.view(meta, keeper=str(meta.get("owner") or ""))) if not _steps.is_bare(s["text"])]
 
 
 def own_run(meta: dict[str, Any], mover: str, same: Callable[[Any, Any], bool]) -> list[str]:

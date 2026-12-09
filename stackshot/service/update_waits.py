@@ -143,9 +143,9 @@ def _stale_wait_notes(item_was: dict[str, Any], item: dict[str, Any], keeper: st
     if not gone:
         return ""
     lines: list[str] = []
-    for i, st in enumerate(_steps.view(new, keeper=keeper), 1):
-        if st["status"] != _steps.OPEN:
-            continue
+    cl = _steps.view(new, keeper=keeper)
+    for i in _steps.open_order(cl):
+        st = cl[i]
         hit: list[str] = []
         for _ln, refs in _mg.deferral_refs(st["text"]):
             for r in refs:
@@ -156,7 +156,7 @@ def _stale_wait_notes(item_was: dict[str, Any], item: dict[str, Any], keeper: st
                 if g in gone and r not in hit:
                     hit.append(r)
         if hit:
-            lines.append(f"(note: next line {i} still waits on {', '.join(hit)}, whose wait was just cleared: reword it)")
+            lines.append(f"(note: next line {i + 1} still waits on {', '.join(hit)}, whose wait was just cleared: reword it)")
     if len(lines) > _STALE_WAIT_NOTE_MAX:
         lines = lines[:_STALE_WAIT_NOTE_MAX] + [f"(note: {len(lines) - _STALE_WAIT_NOTE_MAX} more next lines still wait on an item whose wait was just cleared)"]
     return "".join("\n" + ln for ln in lines)

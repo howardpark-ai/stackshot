@@ -84,8 +84,9 @@ def _leading(steps: list[dict[str, Any]], pos: int, skip: "set[int]" = frozenset
     """The positions (0-based, on the checklist) of the open steps of his that lead `next` from the open step at `pos`: that one, and each open step after it as long as it is his too. A position in `skip`
     is a step the write itself drops or marks done: it is no longer in the way."""
     out = [pos]
-    for i in range(pos + 1, len(steps)):
-        if steps[i]["status"] != _steps.OPEN or i in skip:
+    order = _steps.open_order(steps)      # "after" is the order of their lines in next, not of the slots
+    for i in order[order.index(pos) + 1:] if pos in order else []:
+        if i in skip:
             continue
         if not _steps.is_his(steps[i]["text"], unnamed_is_his=False):
             break

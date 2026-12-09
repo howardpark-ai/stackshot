@@ -340,7 +340,7 @@ def fo_boom(*a, **k): raise RuntimeError("registry unreadable")
 _anc.front_only = fo_boom
 try:
     kinds = (proofs_svc.handover_kind("home-two", "projects/alpha"), proofs_svc.handover_kind("home-bpeer", "projects/beta"))
-    item(76, "home-one: merge PR #11\nhome-two: verify it", mover="home-one", steps=[{"text": "home-one: merge PR #11", "status": "done", "by": "home-one", "at": now - 60}, {"text": "home-two: verify it", "status": "open", "by": "", "at": 0}])
+    item(76, "home-two: verify it", mover="home-one", steps=[{"text": "home-one: merge PR #11", "status": "done", "by": "home-one", "at": now - 60}, {"text": "home-two: verify it", "status": "open", "by": "", "at": 0}])
     r76 = proofs_svc.handover("a76", time.time(), ["home-one: merge PR #11"])
 finally:
     _anc.front_only = real_fo
@@ -403,7 +403,7 @@ item(34, "home-one: merge PR #28 and restart\nhome-nobody: verify")
 fs, _x = AC.filing_findings({f"a{i}": {**rd(i), "gid": f"a{i}"} for i in (31, 32, 33, 34)}, {}, time.time(), _Env())
 check("audit: …not found for a pure step, one with a stored proof, one followed by the owner's step or by a name no role map knows", [x for x in fs if x["category"] == "step-handover"] == [], [(x["id"], x["detail"]) for x in fs])
 # a done step whose next session was never reached: ticked by the server long ago, mover unchanged, no record
-item(35, "home-one: the first part\nhome-two: the second part", steps=[{"text": "home-one: the first part", "status": "done", "by": _core_instance.NAME, "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
+item(35, "home-two: the second part", steps=[{"text": "home-one: the first part", "status": "done", "by": _core_instance.NAME, "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
 sh = [x for x in AC.filing_findings({"a35": {**rd(35), "gid": "a35"}}, {}, now, _Env())[0] if x["category"] == "step-handover"]
 check("audit: a next session never reached after a done step is found half an hour on, with no hand-over on record", len(sh) == 1 and "home-two" in sh[0]["detail"] and "no hand-over to home-two is on record" in sh[0]["detail"] and sh[0]["mover"] == "home-one", sh)
 mm = rd(35); mm["metadata"]["handover"] = {"step": HO.step_hash("home-two: the second part"), "kind": HO.MOVED, "to": "home-two", "at": now}
@@ -433,8 +433,8 @@ def env(**kw):
     return AR.Env(roles=ROLES, fallback=lambda p: "alpha-main", builder=lambda p: "alpha-builder", page_of=lambda p: ("", None), deliver=deliver, sessions=lambda: None, **kw)
 for p in (T / "state/audit").glob("*.json"): p.unlink()
 fixtures()
-item(40, "home-one: the first part\nhome-two: the second part", steps=[{"text": "home-one: the first part", "status": "done", "by": _core_instance.NAME, "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
-item(41, "home-one: the first part\nhome-two: the second part", mover="home-builder", steps=[{"text": "home-one: the first part", "status": "done", "by": "home-builder", "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
+item(40, "home-two: the second part", steps=[{"text": "home-one: the first part", "status": "done", "by": _core_instance.NAME, "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
+item(41, "home-two: the second part", mover="home-builder", steps=[{"text": "home-one: the first part", "status": "done", "by": "home-builder", "at": now - 7200}, {"text": "home-two: the second part", "status": "open", "by": "", "at": 0}])
 items = {f"a{i}": {**rd(i), "gid": f"a{i}"} for i in (40, 41)}
 r1 = AR.filing_pass(now=now, items=items, anchors={}, env=env())
 to40 = [t for to, t, _f in sent if "board#40" in t and "step-handover" in t]
@@ -447,6 +447,50 @@ check("…a second pass ten minutes on sends nothing", not sent and r2["fresh"] 
 fresher = dict(items); fresher["a40"] = {**items["a40"], "written_at": time.time() + 60, "written_by": "home-one"}
 r3 = AR.filing_pass(now=now + 1200, items=fresher, anchors={}, env=env())
 check("…and after a write to the item it is sent again (its two findings), and the other item's is not", r3["fresh"] == 2 and sent and all("board#40" in t and "board#41" not in t for _to, t, _f in sent), (r3, sent))
+
+# the open steps in line order: a step an update lists again keeps its early slot, so the stored position of a step is not where its line stands in next
+from stackshot.waits import wait_end as _wait_end
+def stp(text, status="open"): return {"text": text, "status": status, "by": "", "at": 0}
+RA, RB, RC, RD = "home-builder: A pack the papers", "home-other: B visit the office", "home-builder: C ask for the letter", "home-other: D drive through the toll lane"
+replay = _steps.view({"steps": [stp("home-one: old", "dropped"), stp(RD), stp("home-one: older", "dropped")], "next": "\n".join([RA, RB, RC, RD])})
+slot = {s["text"]: i for i, s in enumerate(replay)}
+check("replay: D keeps slot 2, A B C hold 4 5 6, next lists A B C D", [s["text"] for s in replay] == ["home-one: old", RD, "home-one: older", RA, RB, RC] and slot[RD] == 1 and slot[RA] == 3, replay)
+check("open_before reads line order: A is first in next, so no open step is before it (the slot of D is lower)", HO.open_before(replay, slot[RA]) is False)
+check("open_before reads line order: A B C are before D, so an open step is before it (D's slot has none in front)", HO.open_before(replay, slot[RD]) is True)
+check("open_before: B has A before it in line order", HO.open_before(replay, slot[RB]) is True)
+bare_view = _steps.view({"steps": [stp("home-one: old", "dropped"), stp(RD)], "next": "\n".join(["- a sub-step", RD])})
+check("open_before: a bare sub-step before it does not count", HO.open_before(bare_view, [i for i, s in enumerate(bare_view) if s["text"] == RD][0]) is False, bare_view)
+same_ = lambda a, b: a.lower() == b.lower()
+check("other_after: another session's D, lined after the mover's step A, is after it although its slot is lower", _wait_end.other_after(replay, slot[RA] + 1, "home-builder", same_) is True)
+check("other_after: nothing of another session is lined after the mover's step D (A B C come first in next), though its slot is lower than theirs", _wait_end.other_after(replay, slot[RD] + 1, "home-builder", same_) is False)
+check("other_after: the other session's B is lined after A", _wait_end.other_after(replay, slot[RA] + 1, "home-builder", same_) is True and _wait_end.other_after(replay, slot[RC] + 1, "home-builder", same_) is True)
+
+# the readers that ask "after it" / "who leads" among the open steps: proof_gaps, the write check of a delivery step, step_settle's leading steps, the close's list of other sessions' steps
+from stackshot.service import step_settle as _step_settle
+from stackshot.web.tools import update as _wt_update
+def gaps_of(texts, nxt):
+    v = _steps.view({"steps": [stp(t) for t in texts], "next": "\n".join(nxt)})
+    return _SP.proof_gaps(v, {}, _steps.opener, lambda a, b: a == b, _steps.key, own="o/r")
+REL, VERIFY = "home-one: release PR #12 and restart the unit", "home-two: verify the pages"
+check("proof_gaps: another session's step lined after the delivery step counts although its slot is lower (stored Y, X; next X, Y); the number is the stored slot",
+      gaps_of([VERIFY, REL], [REL, VERIFY]) == [(2, "#12", "pr_released #12")], gaps_of([VERIFY, REL], [REL, VERIFY]))
+check("proof_gaps: another session's step lined before it does not (stored X, Y; next Y, X)", gaps_of([REL, VERIFY], [VERIFY, REL]) == [], gaps_of([REL, VERIFY], [VERIFY, REL]))
+item(60, VERIFY, mover="home-one", next_by=[[U["home-one"], __import__("hashlib").sha1(VERIFY.strip().encode()).hexdigest()[:10]]], steps=[stp("home-one: old", "dropped"), stp(VERIFY)])
+refused("write check: a new delivery step lined before another session's older step is refused (the older step holds the lower slot)",
+        lambda: _wt_update.stackshot_update(item_id="a60", sender="home-one", next=f"{REL}\n{VERIFY}", check="item_closed a1"), "step 3", "delivers #12", "another session's step follows")
+item(61, REL, mover="home-one", next_by=[[U["home-one"], __import__("hashlib").sha1(REL.strip().encode()).hexdigest()[:10]]], steps=[stp("home-one: old", "dropped"), stp(REL)])
+accepts("…and a new step of the other session lined before an older delivery step is no step after it", lambda: _wt_update.stackshot_update(item_id="a61", sender="home-one", next=f"{VERIFY}\n{REL}\nhome-one: look at the unit", check="item_closed a1"))
+sv = _steps.view({"steps": [stp("home-one: old", "dropped"), stp(RD)], "next": "\n".join([RA, RB, RC, RD])})
+check("with_lines: the checklist an update leaves has no lines; it gets them from the item, and one that has them is returned as it is",
+      _steps.LINE not in _steps.apply([stp("home-one: old", "dropped"), stp(RD)], "\n".join([RA, RB, RC, RD]), [], [], "home-one", now)[1]
+      and [s.get(_steps.LINE) for s in _steps.with_lines(_steps.apply([stp("home-one: old", "dropped"), stp(RD)], "\n".join([RA, RB, RC, RD]), [], [], "home-one", now), {"steps": [stp("home-one: old", "dropped"), stp(RD)], "next": "\n".join([RA, RB, RC, RD])})] == [None, 3, 0, 1, 2]
+      and _steps.with_lines(sv, None) is sv, [s.get(_steps.LINE) for s in sv])
+sl = _steps.view({"steps": [stp("home-one: old", "dropped"), stp(f"{OWNER}: D last"), stp("home-two: other")], "next": f"{OWNER}: A first\n{OWNER}: B second\nhome-two: other\n{OWNER}: D last"})
+at_a = [i for i, s in enumerate(sl) if s["text"] == f"{OWNER}: A first"][0]
+check("step_settle._leading: the steps that lead from A are the steps after it in next (A, B) and stop at another session's step, not D (slot 2) that follows by slot",
+      [sl[i]["text"] for i in _step_settle._leading(sl, at_a)] == [f"{OWNER}: A first", f"{OWNER}: B second"], [sl[i]["text"] for i in _step_settle._leading(sl, at_a)])
+others = _steps.others_open(replay, lambda w: False)
+check("others_open: another session's open steps in the order of their lines (A B C D), not of their slots (D first)", [replay[i]["text"] for i in others] == [RA, RB, RC, RD], [replay[i]["text"] for i in others])
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed" + (f" — FAILED: {', '.join(fails)}" if fails else ""))
 sys.exit(1 if fails else 0)

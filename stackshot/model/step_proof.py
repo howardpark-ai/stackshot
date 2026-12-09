@@ -172,13 +172,14 @@ def proof_gaps(steps: list[dict[str, Any]], proofs: dict[str, Any], opener: Call
     after it: when its event happens nothing ticks it, so the session named on the step after it is never handed the item. `steps` is the checklist (steps.view), `proofs` metadata.step_proof, `opener(text)` the name
     that opens a step, `skip(name)` true for a name that is no session to hand to (the owner, nobody). A step with no opener, and a sub-step that names no one, is left out. `own` = this repository ("owner/repo"):
     a release of a URL that names another repository is given a pr_merged proof, since only this repository's pull requests are released, unless that repository is one of `released` (lower-case names: [released.repos])."""
-    named = [(i, opener(s["text"])) for i, s in enumerate(steps) if s["status"] == "open" and opener(s["text"])]
+    from stackshot.model import steps as _steps      # here, not above: steps reads this module's names
+    named = [(i, opener(steps[i]["text"])) for i in _steps.open_order(steps) if opener(steps[i]["text"])]      # in the order of their lines in next: "after" is the line order, the number printed stays the slot
     out = []
-    for i, nm in named:
+    for r, (i, nm) in enumerate(named):
         kind, ref = delivers(steps[i]["text"])
         if not kind or has_proof(steps[i]["text"], proofs, keyf) or skip(nm):
             continue
-        if any(j > i and not skip(nm2) and not same(nm, nm2) for j, nm2 in named):
+        if any(not skip(nm2) and not same(nm, nm2) for _j, nm2 in named[r + 1:]):
             m = re.search(r"github\.com/([^/\s]+/[^/\s]+)/pull/\d+", ref)
             if kind == PR_RELEASED and own and m and m.group(1).lower() != own.lower() and m.group(1).lower() not in released:
                 kind = PR_MERGED

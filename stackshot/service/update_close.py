@@ -55,7 +55,7 @@ def _close_default(gid: str, item_was: dict[str, Any], keeper: str, done: Any, d
         return outcome, reason, outcome_text, "", "", []      # the marks cannot be read: they are refused on their own, and no default is guessed past them
     wrote = [n for n, v in (("outcome", outcome), ("reason", reason), ("outcome_text", outcome_text)) if not v]
     them = "them" if len(wrote) > 1 else "it"
-    open_ix = [i + 1 for i, st in enumerate(steps) if st["status"] == _steps.OPEN and i not in marked]
+    open_ix = [i + 1 for i in _steps.open_order(steps) if i not in marked]
     many = len(open_ix) > 1
     open_words = f"step{'s' if many else ''} {', '.join(str(i) for i in open_ix[:8])}{' and more' if len(open_ix) > 8 else ''} {'are' if many else 'is'} still open"
     chk = " ".join(str(m.get("check") or "").split())

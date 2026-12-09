@@ -212,6 +212,17 @@ check("7 update: a reword that makes the peer's step the first open step is refu
 before_n = len(os.listdir(T / "store/a"))
 msg = refusal(lambda: _wt_create.stackshot_create(subject="[home] a peer first", description=DESC, project="projects/echo", sender=ECHO, mover=ECHO, next=f"{PEER}: check first\n{ECHO}: then publish"))
 check("7 create: the peer's step as the first open step is refused (nothing would move the item to it) and nothing is stored", refused(msg) and "Put an open step before it" in msg and len(os.listdir(T / "store/a")) == before_n, msg)
+# "in front" is the order of the lines of next, not the stored slot: an old open step listed again keeps its early slot while the lines written after it take later ones
+def stp(text, status="open"): return {"text": text, "status": status, "by": "", "at": 0}
+OLDD = f"{ECHO}: D draft it"
+put(70, project="projects/echo", owner=ECHO, mover=ECHO, needs=[], next=OLDD, steps=[stp(f"{ECHO}: old", "dropped"), stp(OLDD)])
+was = raw(70)
+msg = refusal(lambda: _wt_update.stackshot_update(item_id="a70", sender=ECHO, next=f"{PEER}: A check it first\n{ECHO}: B publish\n{OLDD}"))
+check("7 replay: the peer's new step is first in next although an old open step holds a lower slot: refused, the item untouched", refused(msg) and "Put an open step before it" in msg and raw(70) == was, msg)
+r = refusal(lambda: _wt_update.stackshot_update(item_id="a70", sender=ECHO, next=f"{ECHO}: A check it first\n{ECHO}: B publish\n{OLDD}"))
+check("7 replay: the same lines with the owner's agent first are accepted (A B stored after D)", r == "" and stored_next(70).split("\n")[0] == f"{ECHO}: A check it first", (r, stored_next(70)))
+r = refusal(lambda: _wt_update.stackshot_update(item_id="a70", sender=ECHO, reword={"2": f"{PEER}: D draft it"}))
+check("7 replay: a reword of D (slot 2, lined after A and B) to the peer is accepted, since open steps are before it in next", r == "" and stored_next(70).endswith(f"{PEER}: D draft it"), (r, stored_next(70)))
 # front_only is read only for a live front agent of the item's own project: a failing read touches that case alone
 real_fo = _anc.front_only
 def fo_boom(*a, **k): raise RuntimeError("registry unreadable")
