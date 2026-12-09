@@ -78,11 +78,11 @@ def _terminal_open_items(session: str) -> list[str]:
     return out
 
 
-def _terminal_projects(session: str) -> list[dict[str, Any]]:
+def _terminal_projects(session: str) -> list[tuple[dict[str, Any], list[str]]]:
     """The projects a terminal-prompt item may be filed under, best first: the session's own (the registry row's project_key, else its project), then [terminal] fallback_project (none by default);
     each a project record that lists a front agent (the item's `then` is its -main agent first, as _question files)."""
     row = _sr.row(session) or {}
-    out: list[dict[str, Any]] = []
+    out: list[tuple[dict[str, Any], list[str]]] = []      # each project's record with its front agents: the one roster read of this call
     for ref in (row.get("project_key"), row.get("project"), _terminal_fallback()):
         ref = str(ref or "").strip()
         if not ref:
@@ -91,8 +91,9 @@ def _terminal_projects(session: str) -> list[dict[str, Any]]:
             recs = _prj.refs(ref, _registry("projects"))
         except ValueError as e:
             raise ToolError(f"the project record cannot be read right now, nothing was filed: {e}")
-        if len(recs) == 1 and recs[0]["key"] not in [r["key"] for r in out] and _item_read._front_keepers(recs[0]["key"], "terminal_prompt"):
-            out.append(recs[0])
+        if len(recs) == 1 and recs[0]["key"] not in [r["key"] for r, _f in out]:
+            if (front := _item_read._front_keepers(recs[0]["key"], "terminal_prompt")):
+                out.append((recs[0], front))
     return out
 
 
@@ -207,9 +208,9 @@ def _terminal_open(found: list[str], session: str, name: str, question: str, sen
     if not cands:
         fb = _terminal_fallback()
         return 409, {"error": "no project to file under: the session's project" + (f" and {fb}" if fb else "") + " has no front agent in the board's roster; " + _item_read.FRONT_FIX}
-    rec = cands[0]
+    rec, front = cands[0]
     key = rec["key"]
-    owner = _item_read._front_keepers(key, "terminal_prompt")[0]
+    owner = front[0]
     desc = _terminal_bullets(f"{name} is waiting in its terminal for {_asked(name)}'s answer", f"Opened by {sender} (a script on {machine}); it closes when the pane stops waiting")
     head_, tail_ = "Answer ", " in its terminal"      # a task, as every title is
     name_ = _svcstore._shown_ids(name)

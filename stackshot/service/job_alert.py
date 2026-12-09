@@ -358,7 +358,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
                     return 200, _jobalert_answer(last_gid, unit, host, "seen")
                 if _jobalert_grace(unit) <= 0:      # a one-shot unit, or one that cannot heal inside any window: its item opens at once
                     return _jobalert_open(project, unit, host, [when], 1, machine, by, mark)
-                if (refused := _jobalert_place(project)[3]):      # nowhere to file it: the call says so now, not at the later call that would open it
+                if (refused := _jobalert_place(project)[4]):      # nowhere to file it: the call says so now, not at the later call that would open it
                     return refused
                 rec = _jobalert_pending_note(mark, unit, host, when, project, machine)
                 if (_jobalert_instant(when) - _jobalert_instant(rec["first"])).total_seconds() >= _jobalert_grace(unit):      # it has stayed failed past its grace period, counted from the first failure
@@ -394,18 +394,18 @@ def _jobalert_add(gid: str, unit: str, host: str, when: str, machine: str) -> tu
     return 200, _jobalert_answer(gid, unit, host, "added")
 
 
-def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, tuple[int, dict[str, Any]] | None]:
+def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, bool, tuple[int, dict[str, Any]] | None]:
     """Where the item would be filed -> (the project's record, why it is the general project's instead or "", the keeper of record (its front agent, the -main one first; a project with none lists its lead, `anchors.background_lead`), None), or (None, "", "", the refusal).
     Asked at the first failure too, so a refusal (no project to file under, no front agent) is the call's answer even while the failure is only pending."""
     rec, why, bad = _jobalert_project(project)
     if bad:
-        return None, "", "", bad
+        return None, "", "", False, bad
     assert rec is not None
-    front = _item_read._front_keepers(rec["key"], "job_alert")
+    front = _item_read._front_keepers(rec["key"], "job_alert")      # the one roster read of this call: _jobalert_open takes `fronted` from here
     keeper = front[0] if front else _anc.background_lead(rec["key"])      # a project that lists no front agent: its lead keeps the item (its page's keeper, else its background agent, the builder first), as the audit's chores of such a project go
     if not keeper:
-        return None, "", "", (409, {"error": f"the board's roster lists no front agent for {rec['key']} and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX})
-    return rec, why, keeper, None
+        return None, "", "", False, (409, {"error": f"the board's roster lists no front agent for {rec['key']} and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX})
+    return rec, why, keeper, bool(front), None
 
 
 def _jobalert_lead(key: str, builder: str) -> str:
@@ -422,7 +422,7 @@ def _jobalert_lead(key: str, builder: str) -> str:
 def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: int, machine: str, by: str, mark: str) -> tuple[int, dict[str, Any]]:
     """File the item of a unit that stays failed: `runs` are its failed runs' times (the newest kept), `count` how many there were. Its mover is the project's lead (`_jobalert_lead`), never a member and never the
     front agent while the project has a stand-in: with no builder, the project's stand-in (its marked keeper, else its -main agent, as the router's passes go); only the keeper of record is the front agent."""
-    rec, why, owner, bad = _jobalert_place(project)
+    rec, why, owner, fronted, bad = _jobalert_place(project)
     if bad:
         return bad
     assert rec is not None
@@ -431,7 +431,7 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
     mover = builder or _telling.stand_in_keeper(key) or owner
     notes = [why] if why else ([str(rec["via"])] if rec.get("via") else [])
     if not builder:
-        notes.append(f"{key} lists no builder, so this is with {mover}, its " + (("front agent" if _item_read._front_keepers(key, "job_alert") else "lead") if mover == owner else "stand-in"))
+        notes.append(f"{key} lists no builder, so this is with {mover}, its " + (("front agent" if fronted else "lead") if mover == owner else "stand-in"))
     meta: dict[str, Any] = {"job_alert_runs": runs[-_JOBALERT_KEEP:], "job_alert_count": max(count, len(runs)), "job_alert_note": "; ".join(notes)}
     desc = _jobalert_text(unit, host, meta, machine)
     head_, tail_ = "Fix ", f" on {host}"      # a task, as every title is: the failure is in the description
