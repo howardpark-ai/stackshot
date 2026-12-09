@@ -14,7 +14,7 @@ The data shape:
                 "project"  every other agent: background on every project it is listed on
     front       the agent is front on at least one project, whichever store says so (front over back, as anchors.session_roles keeps one role per name)
     roles       `keeper` is the record's keeper flag or the page's keeper mark. `lead` and `builder` are read ONLY from the stored `role` of the record's agent entry (`front`, `lead` or `builder`, written by the record's own verbs and the
-                one-time migration, tools/roles_migrate.py); an agent with no stored role has none and lead_of and builder_of pass over it. They are never derived from mandate wording or from the order of the map
+                one-time migration, tools/roles_migrate.py); an agent with no stored role has none and lead_of and builder_of pass over it. `lead_of` answers the stored `lead`, else the stored `builder` (a project's lead is its builder: the old lookups named one agent for both); the entry's roles stay as stored. They are never derived from mandate wording or from the order of the map
 
 Drift kinds (each line names the agent, the board and what differs):
 
@@ -109,7 +109,8 @@ class Roster:
         return got[0] if got else None
 
     def lead_of(self, project: str) -> str | None:
-        return self._holder(project, LEAD)
+        """The stored `lead`, else the stored `builder`: a project's lead is its builder (the old lookups named one agent for both)."""
+        return self._holder(project, LEAD) or self._holder(project, BUILDER)
 
     def builder_of(self, project: str) -> str | None:
         return self._holder(project, BUILDER)

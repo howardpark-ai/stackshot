@@ -193,5 +193,38 @@ rows, unsettled = RM.plan(pr.entries(), anchors.registry(), anchors.builder_of)
 check("6: a stored role is never changed or taken: with a builder stored the other lookups are not asked, and the stored one is shown as it is", {u["project"] for u in unsettled} == {"projects/none"}
       and next(r for r in rows if r["agent"] == AZ)["stored"] == "builder" and next(r for r in rows if r["agent"] == AZ)["role"] == "" and next(r for r in rows if r["agent"] == AA)["role"] == "", (unsettled, rows))
 
+# ---- 7. the lead of a project is its builder (the old lookups named one agent for both)
+ros = roster()
+settled = sorted({r["project"] for r in RM.plan(pr.entries(), anchors.registry(), anchors.builder_of)[0] if r["stored"] == "builder"} - {"projects/golf"})
+check("7: for every migrated project with a builder and no stored lead, lead_of equals builder_of", bool(settled) and all(ros.lead_of(k) == ros.builder_of(k) is not None for k in settled), [(k, ros.lead_of(k), ros.builder_of(k)) for k in settled])
+check("7: lead_of and builder_of agree with the old lookup (one agent) on every project the migration settled", ros.lead_of("projects/delta") == anchors.builder_of("projects/delta", anchors.registry())[0] == ros.builder_of("projects/delta"), anchors.builder_of("projects/delta", anchors.registry()))
+pv.agent_role("projects/golf", GX, "lead", io=IO, by="cli")
+ros = roster()
+check("7: a stored lead wins over a builder on the same project", ros.lead_of("projects/golf") == GX and ros.builder_of("projects/golf") == GB, (ros.lead_of("projects/golf"), ros.builder_of("projects/golf")))
+check("7: the entry's roles stay as stored: the builder carries builder, not lead", "lead" not in ros.entries[DB].projects[0].roles and "builder" in ros.entries[DB].projects[0].roles, ros.entries[DB])
+check("7: a project with neither a lead nor a builder stored answers None for both", ros.lead_of("projects/none") is None and ros.builder_of("projects/none") is None)
+
+# ---- 8. the writers again: the folds, and a second agent-add on an entry that stores no role
+f = {"agents": {}}
+pv.fold_pending(f, {"home-fold-front": {"front": True, "mandate_line": "talks", "at": "2026-01-01T00:00:00Z"}, "home-fold-back": {"front": False, "mandate_line": "builds", "at": "2026-01-02T00:00:00Z"}})
+check("8: a pending front agent folded into an entry is stored with `front`, a background one with no role", f["agents"]["home-fold-front"].get("role") == "front" and "role" not in f["agents"]["home-fold-back"], f)
+doc = json.loads(REC.read_text(encoding="utf-8"))
+doc["projects"][pid("projects/golf")]["agents"][GM].pop("role", None)
+REC.write_text(json.dumps(doc), encoding="utf-8")
+r = pv.agent_add("projects/golf", GM, True, agents("projects/golf")[GM]["mandate_line"], io=IO, by="cli")
+check("8: agent-add of the same front agent on an entry that stores no role is the same listing (nothing changes, no 409)", r.get("changed") is False and "role" not in agents("projects/golf")[GM], r)
+e = refused(lambda: pv.agent_add("projects/golf", GM, True, agents("projects/golf")[GM]["mandate_line"], role="lead", io=IO, by="cli"))
+check("8: a role the entry does not store, asked for by name, is still not the same listing", e is not None and e.status in (400, 409), e)
+pv.agent_role("projects/golf", GM, "front", io=IO, by="cli")
+
+# ---- 9. a role outside front, lead, builder makes the record unreadable, as a bad surface does (parse raises)
+bad = json.loads(REC.read_text(encoding="utf-8"))
+bad["projects"][pid("projects/golf")]["agents"][GB]["role"] = "boss"
+try:
+    pr.parse({pr.SECTION: bad["projects"]}); parsed = True
+except ValueError as e:
+    parsed = False; why = str(e)
+check("9: parse raises on a stored role that is none of front, lead, builder, naming the agent", not parsed and GB in why and "role" in why, locals().get("why"))
+
 print(f"roster_roles: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)

@@ -1044,7 +1044,8 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
     bad = surface_refusal(name, front, surface)
     if bad:
         raise VerbError(400, bad)
-    role = str(role or "").strip() or (pr.FRONT if front else "")
+    given = str(role or "").strip()
+    role = given or (pr.FRONT if front else "")
     bad = role_refusal(bool(front), role) if role else ""
     if bad:
         raise VerbError(400, bad)
@@ -1059,7 +1060,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
         have = _find(ag, name)
         if have is not None:
             cur = ag[have]
-            if bool(cur.get("front")) == bool(front) and _norm_m(cur.get("mandate_line", "")) == _norm_m(mandate) and pr.surface_of(cur) == surface and (not role or cur.get("role") == role):
+            if bool(cur.get("front")) == bool(front) and _norm_m(cur.get("mandate_line", "")) == _norm_m(mandate) and pr.surface_of(cur) == surface and (not role or cur.get("role") == role or (not given and not cur.get("role"))):          # an entry that stores no role is the same listing when the role is only the default
                 e["agents"] = ag
                 return {"pid": pid, "name": have, "marked": ""}
             raise VerbError(409, f"{have} is already listed on the project as {'front' if cur.get('front') else 'background'}{' on ' + pr.surface_of(cur) if pr.off_sala(cur) else ''}: {str(cur.get('mandate_line', ''))[:120]!r}; "

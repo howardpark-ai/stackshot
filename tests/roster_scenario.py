@@ -105,7 +105,7 @@ check("2: build_roster does not change what it is given", RECORD[STK]["agents"].
 check("3: front_of lists the board's front agents, surface ones too, sorted", ros.front_of("home") == ("lab-core-main", "lab-core-slack", "lab-cos-front", "lab-hub-main", "lab-hub-slack"), ros.front_of("home"))
 check("3: agents_of lists every agent of the board; another board has none", len(ros.agents_of("home")) == 6 and ros.agents_of("elsewhere") == () and ros.front_of("elsewhere") == ())
 check("3: board_of and board_of_project answer None for what is not there", ros.board_of("lab-cos-front") == "home" and ros.board_of("nobody") is None and ros.board_of_project("projects/nothing") is None)
-check("3: lead_of and builder_of answer from the stored role only (None where none is stored), whatever the mandate says and whatever the order", ros.lead_of(COS) is None and ros.builder_of(COS) == "lab-cos-front-builder"
+check("3: lead_of and builder_of answer from the stored role only (None where none is stored), whatever the mandate says and whatever the order", ros.lead_of(COS) == "lab-cos-front-builder" == ros.builder_of(COS)
       and ros.builder_of("projects/alpha") is None and ros.lead_of("projects/alpha") is None and ros.builder_of("nope") is None)
 rec6 = {**RECORD, COS: {**RECORD[COS], "agents": {"lab-cos-front": ag(True, "front", keeper=True), "lab-cos-front-builder": ag(False, "builds the front", role="builder"),
                                                   "lab-cos-lead": ag(False, "leads", role="lead")}}}
