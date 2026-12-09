@@ -92,7 +92,7 @@ def _itemsync_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     description is (the board's way with script rows): the checks are item-open's (the line count and the length of a line), so the first bullet need not state a goal.
     close: the update tool's close of the marker's open item, outcome done, a reason within [close] reason_max, the end state in outcome_text, the description unchanged; his open steps are ticked by it and the history says the script saw the condition gone. While another writer's step is
     open on the item (an agent's follow-up) nothing is closed or ticked: the item is left open and the answer says so (action left-open). No open item is a 200 that does nothing.
-    404 no such project, 409 no front agent to file under, 503 the project record cannot be read. -> (status, {item, marker, action: opened | refreshed | closed | left-open | none, project, mover, then, owner, repeat}); a `none` answer carries no item, and a left-open one a `note`."""
+    404 no such project, 409 no front agent is listed (the board's roster, else the page) to file under, 503 the project record cannot be read. -> (status, {item, marker, action: opened | refreshed | closed | left-open | none, project, mover, then, owner, repeat}); a `none` answer carries no item, and a left-open one a `note`."""
     extra_keys = sorted(k for k in body if k not in _ITEMSYNC_KEYS)
     if extra_keys:
         return 400, {"error": f"not taken: {', '.join(str(k) for k in extra_keys)}; item-sync takes {', '.join(_ITEMSYNC_KEYS)} and nothing else"}
@@ -180,11 +180,12 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
         return {}, (400, {"error": f"{project!r} is ambiguous: it names {' and '.join(r['key'] for r in recs)}; write the full key or the id"})
     rec = recs[0]
     key = rec["key"]
-    _hub, _nm, back, front, _keeper = _item_read._hub_sessions(key)
+    _hub, _nm, back, _front, _keeper = _item_read._hub_sessions(key)
+    front = _item_read._front_agents(key, "item_sync")
     if not front:
-        return {}, (409, {"error": f"{key} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; a front agent lists itself first (client.py post project-agent)"})
+        return {}, (409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC}, so there is nobody to keep the item; " + _item_read.FRONT_FIX})
     if then not in front and then not in back:
-        return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page (its agents map): " + ", ".join(sorted([*front, *back]))})
+        return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page (its agents map): " + ", ".join(sorted({*front, *back}))})
     prefixes = [p.strip() for p in _title_label.prefixes() if p.strip()]
     subject = _svcstore._shown_ids(subject)
     while (hit := next((b for b in prefixes if subject.startswith(b) and (len(subject) == len(b) or subject[len(b)].isspace() or any(subject[len(b):].startswith(o) for o in prefixes))), "")):

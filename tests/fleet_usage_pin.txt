@@ -240,7 +240,7 @@ runs on every box.
                                 runs the create tool's own checks (subject length, ask form, options, one decision per ask, project
                                 page, page debt, GitHub mirror), so it refuses what the tool would, with the tool's text. Prints exactly
                                 the new item's id (<board name>#N) on stdout, exit 0; the reason on stderr, exit 1, when refused (400 a check of the
-                                tool, 404 no such project, 409 no front agent and no lead), not reached ([0]) or when the project record cannot be read
+                                tool, 404 no such project, 409 no front agent is listed (the board's roster, else the page) and the project has no lead), not reached ([0]) or when the project record cannot be read
                                 right now (503, nothing filed).
                                 --request-id is required, and makes the call safe to
                                 repeat: the server remembers (machine, sender, request id) -> item, and the same triple again prints the
@@ -276,7 +276,7 @@ runs on every box.
                                 records "<label> via a script on <machine>". The row owes no page and tells no session (it is a notification, and it opens and
                                 closes with the pane). The server runs the create tool's own checks (subject length, description and next gates, project page,
                                 GitHub mirror), except the guard on alarming words, which does not judge a pane's own question. Exit 0 · 1 and the reason on
-                                stderr when refused (400 a check, 409 no project with a front agent to file under), not reached ([0]) or misused (usage).
+                                stderr when refused (400 a check, 409 no front agent is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
   client.py post job-gap open <timer> <code> --repo <owner/name> [--detail "<text>"] [--sender <label>]
   client.py post job-gap clear <timer> <code> [--sender <label>]
                                 for sala's job-gap watcher: a timer or service of a machine has a gap (<code> = no-description | no-lane | bad-lane | not-git |
@@ -292,7 +292,7 @@ runs on every box.
                                 (default client.py; sala-unit-gaps): at most 80 characters on one line, never the owner's name (the terminal prompt's gate); the item records
                                 "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
                                 project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent
-                                to file under), not reached ([0]) or misused (usage).
+                                is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
   client.py post catch (- | --hook <name> --id <id> --t <ISO time with offset> --pane <session> --kind <kind> [--sender <raw sender>] [--outcome <text>] [--first <text>])
                                 for a front agent's hook: a turn that signed off with a no-ask phrase after a turn a trigger started is one "catch" in the server's catch log. `-` reads the fields
                                 as one JSON object on stdin ({"hook","id","t","pane","kind","sender","outcome","first"}, all text; a flag given as well wins). hook = the hook's name, id = the catch's own id
@@ -326,8 +326,8 @@ runs on every box.
                                 with the mover's name and a colon. --subject is the action and its object with no tag in front: the server adds none. Each --line is one fact, a "- " bullet of the
                                 description (repeat it; at most [description] max_lines less one, each at most [description] line_max characters as a bullet; too many or too long is refused, never cut); the last bullet is
                                 "- Opened by <label> (a script on a client machine)", so no host name reaches the item or its GitHub issue. --sender is the script's own label (default client.py): one word of at most 60 characters, never the owner's
-                                name. The project's -main agent is the item's creator (a project that lists no front agent: its lead, so the item says who keeps it). The server runs the create tool's own checks (subject, description and next gates, project page, GitHub mirror) except the ones that judge a session's write: a description needs no Goal bullet, and the
-                                row owes no page. Exit 0 · 1 and the reason on stderr when refused (400 a check, 404 no such project, 409 no front agent and no background agent to keep the item), not reached ([0]), misused (usage) or when the project record cannot be
+                                name. The project's -main agent is the item's creator (a project with no front agent listed, in the board's roster or else its page: its lead, so the item says who keeps it). The server runs the create tool's own checks (subject, description and next gates, project page, GitHub mirror) except the ones that judge a session's write: a description needs no Goal bullet, and the
+                                row owes no page. Exit 0 · 1 and the reason on stderr when refused (400 a check, 404 no such project, 409 no front agent is listed (the board's roster, else the page) and the project has no background agent to keep the item), not reached ([0]), misused (usage) or when the project record cannot be
                                 read right now (503, nothing filed).
   client.py post item-sync <marker> open --project <key|id|slug> --subject "<action and object>" --mover <the person> --then <agent> --step "<what the person does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
   client.py post item-sync <marker> refresh --line "<fact>" [--line "<fact>" ...] [--sender <label>]
@@ -349,7 +349,7 @@ runs on every box.
                                 a new item. A project holds at most 10 open items of this route. refresh rewrites the description of the marker's open item and nothing else. close completes the open item as done through the update tool's own close
                                 (--reason is one line, cut to [close] reason_max; the default says the script saw the condition gone), ticks his open steps and says so in the history, and leaves the item open (ticking nothing) while another writer's step is open on it (a script may refresh with a line saying the condition cleared; the close completes once the others are done, or the agent that holds the item completes it). --sender is the script's own label (default client.py): one word of at most 60
                                 characters, never the person's name. The server files it through the create tool's own code (its subject and next gates, project page, GitHub mirror; the description's line count and length are the route's own pre-checks), and the row owes no page and tells no session. Exit 0 · 1 and the reason on stderr when
-                                refused (400 a check, 404 no such project, 409 no front agent to file under), not reached ([0]), misused (usage) or when the project record cannot be read right now (503, nothing filed).
+                                refused (400 a check, 404 no such project, 409 no front agent is listed (the board's roster, else the page) to file under), not reached ([0]), misused (usage) or when the project record cannot be read right now (503, nothing filed).
   client.py message <to> <text> --sender <label> [--fyi | --question] [--reply-to <m-id>] [--board <name>]
                                 for a script: send a message the way a session's `message` tool does. <to> = a session's
                                 name or id, or a page key (projects/<slug>), which reaches that project (its router rules

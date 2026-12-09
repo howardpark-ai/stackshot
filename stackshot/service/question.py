@@ -70,7 +70,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     -main agent first, as the create tool's owner refusals name them) or, when it lists none, its lead, written by a script on `machine` named `sender`. It goes
     through create_item (service/create.py), the create tool's own code: the subject's length, the ask's form, the options (2 to 6, exactly one recommended),
     the one-decision gate, the project page, the page-debt rules (charged to the page's keeper only) and the GitHub mirror all apply, and a refusal is
-    the tool's text (400). A project that lists no front agent is filed under the configured one front (anchors.sole_front) while a page lists it as front, else under the project's lead (anchors.background_lead, as item-open does), who is the owner and the next mover, and the description says in one more line before the attribution that the lead keeps it; it is refused (409) when the project has neither a front agent nor a lead. The subject and the request_id are required: there is no
+    the tool's text (400). A project with no front agent listed (in the board's roster, else on its page) is filed under the configured one front (anchors.sole_front) while a page lists it as front, else under the project's lead (anchors.background_lead, as item-open does), who is the owner and the next mover, and the description says in one more line before the attribution that the lead keeps it; it is refused (409) when the project has neither a front agent nor a lead. The subject and the request_id are required: there is no
     default prefix, and every filing is safe to repeat. The call is idempotent per (machine, sender, request_id): the same triple again
     answers the same item and files nothing, kept in the server's request map (REQUESTS in service/create.py, <state>/requests.json) like a tool create's
     request_id; an entry whose item is gone files anew. The text is written as `- ` bullets, each clipped to the line limit; too many lines or characters is a 400. The description ends
@@ -104,11 +104,11 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     if len(recs) > 1:
         return 400, {"error": f"{project!r} is ambiguous: it names {' and '.join(r['key'] for r in recs)}; write the full key or the id"}
     key = recs[0]["key"]
-    front = _item_read._front_keepers(key)
+    front = _item_read._front_keepers(key, "question")
     lead = "" if front else _anc.background_lead(key)      # a project that lists no front agent: its lead keeps the question, as item-open files it
     if not front and not lead:
-        return 409, {"error": f"{key} lists no front agent and no lead (a user-facing agent, or a background agent, under `agents:` on its page, or its hub's), so there is nobody to take the question after {_model.member_word()} answers; "
-                              "a front agent lists itself first (client.py post project-agent), and a lead also serves"}
+        return 409, {"error": f"no front agent is listed and no lead is known for {key} ({_item_read.FRONT_SRC}; a lead is a background agent on its page, or its hub's), so there is nobody to take the question after {_model.member_word()} answers; "
+                              + _item_read.FRONT_FIX + ", and a lead also serves"}
     keeper = front[0] if front else lead
     desc, why = _question_text(text, machine, sender, f"{key} lists no front agent, so this is kept by {keeper}, its lead" if lead else "")
     if why:

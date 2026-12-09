@@ -203,7 +203,7 @@ def _front_and_rec(project: str) -> tuple[dict[str, Any], list[str]] | None:
         return None
     if len(recs) != 1:
         return None
-    front = _item_read._front_keepers(recs[0]["key"])
+    front = _item_read._front_keepers(recs[0]["key"], "caller_pass")
     return (recs[0], front) if front else None
 
 
@@ -243,7 +243,7 @@ def _ask_line(short: str, sender: str) -> str:
 
 
 def _raise_item(fp: str, entry: dict[str, Any]) -> str:
-    """The one board item that asks the owner about a pending key -> its id as shown, "" when none is filed (no project set, none that lists a front agent, or the board refused it: the key stays pending
+    """The one board item that asks the owner about a pending key -> its id as shown, "" when none is filed (no project set, none with a front agent listed, or the board refused it: the key stays pending
     and `keys approve` still works). Filed as a script's decision item, as the question route files one (create_item, the create tool's own code)."""
     project = str(_cfg.get("caller_keys", "item_project") or "").strip()
     if not project:
@@ -261,7 +261,7 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
             else:
                 got = _front_and_rec(project)
                 if not got:
-                    print(f"caller keys: no item for {short}: {project!r} is no project that lists a front agent", file=sys.stderr, flush=True)
+                    print(f"caller keys: no item for {short}: {project!r} is no project with a front agent listed in {_item_read.FRONT_SRC}", file=sys.stderr, flush=True)
                     return ""
                 rec, front = got
                 max_lines, line_max = _description_limits()

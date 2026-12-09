@@ -298,9 +298,9 @@ def _jobalert_pending_note(mark: str, unit: str, host: str, when: str, project: 
     return rec
 
 
-def _jobalert_open_pending(mark: str, rec: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """The unit stayed failed past its grace period: its item opens with every failed run the record holds, and the record goes (kept when the item could not be filed, so the next call tries again)."""
-    got = _jobalert_open(rec["project"], rec["unit"], rec["host"], [str(t) for t in rec["runs"]], int(rec.get("count") or len(rec["runs"])), rec["machine"], f"{_JOBALERT_LABEL} (a script on {rec['machine']})", mark)
+def _jobalert_open_pending(mark: str, rec: dict[str, Any], placed: tuple | None = None) -> tuple[int, dict[str, Any]]:
+    """The unit stayed failed past its grace period: its item opens with every failed run the record holds, and the record goes (kept when the item could not be filed, so the next call tries again). `placed` is _jobalert_place's answer for the record's project when the caller has it already: the roster is then not asked again."""
+    got = _jobalert_open(rec["project"], rec["unit"], rec["host"], [str(t) for t in rec["runs"]], int(rec.get("count") or len(rec["runs"])), rec["machine"], f"{_JOBALERT_LABEL} (a script on {rec['machine']})", mark, placed)
     if got[0] == 200:
         _jobalert_pending_clear(mark)
     return got
@@ -337,7 +337,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     `action: pending` with no item; the item opens at the first failure that comes once the unit has stayed failed for its grace, counted from the first failure, or at the next call of any other unit's failure or success once
     that time has passed (`_jobalert_sweep`), with every failed run the record holds. A good run (`job-ok`) clears the record. A unit with a grace of zero (a one-shot, or one that runs less often than every 30 minutes) opens at once.
     The mover is the project's lead with a pane (`_jobalert_lead`), else its stand-in (marked keeper, else -main agent), never a member.
-    -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen | pending, failures, fallback}); 400 a check, 409 no front agent and no background agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
+    -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen | pending, failures, fallback}); 400 a check, 409 no front agent is listed (the board's roster, else the page) and the page no background agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
     got, bad = _jobalert_check(body, ("unit", "host", "time", "project"))
     if bad:
         return bad
@@ -358,11 +358,12 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
                     return 200, _jobalert_answer(last_gid, unit, host, "seen")
                 if _jobalert_grace(unit) <= 0:      # a one-shot unit, or one that cannot heal inside any window: its item opens at once
                     return _jobalert_open(project, unit, host, [when], 1, machine, by, mark)
-                if (refused := _jobalert_place(project)[3]):      # nowhere to file it: the call says so now, not at the later call that would open it
+                placed = _jobalert_place(project)      # the one roster read for this call's own project
+                if (refused := placed[4]):      # nowhere to file it: the call says so now, not at the later call that would open it
                     return refused
                 rec = _jobalert_pending_note(mark, unit, host, when, project, machine)
                 if (_jobalert_instant(when) - _jobalert_instant(rec["first"])).total_seconds() >= _jobalert_grace(unit):      # it has stayed failed past its grace period, counted from the first failure
-                    return _jobalert_open_pending(mark, rec)
+                    return _jobalert_open_pending(mark, rec, placed if rec["project"] == project else None)      # a record whose first failure named another project is placed afresh
                 return 200, {"item": "", "unit": unit, "host": host, "project": project, "mover": "", "owner": "", "action": "pending", "failures": int(rec["count"]), "fallback": False}
             finally:
                 _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
@@ -394,18 +395,18 @@ def _jobalert_add(gid: str, unit: str, host: str, when: str, machine: str) -> tu
     return 200, _jobalert_answer(gid, unit, host, "added")
 
 
-def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, tuple[int, dict[str, Any]] | None]:
-    """Where the item would be filed -> (the project's record, why it is the general project's instead or "", the keeper of record (its front agent, the -main one first; a project with none lists its lead, `anchors.background_lead`), None), or (None, "", "", the refusal).
+def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, bool, tuple[int, dict[str, Any]] | None]:
+    """Where the item would be filed -> (the project's record, why it is the general project's instead or "", the keeper of record (its front agent, the -main one first; a project with none lists its lead, `anchors.background_lead`), whether that keeper is a front agent (False: the lead), None), or (None, "", "", False, the refusal).
     Asked at the first failure too, so a refusal (no project to file under, no front agent) is the call's answer even while the failure is only pending."""
     rec, why, bad = _jobalert_project(project)
     if bad:
-        return None, "", "", bad
+        return None, "", "", False, bad
     assert rec is not None
-    front = _item_read._front_keepers(rec["key"])
+    front = _item_read._front_keepers(rec["key"], "job_alert")      # the one roster read of this call: _jobalert_open takes `fronted` from here
     keeper = front[0] if front else _anc.background_lead(rec["key"])      # a project that lists no front agent: its lead keeps the item (its page's keeper, else its background agent, the builder first), as the audit's chores of such a project go
     if not keeper:
-        return None, "", "", (409, {"error": f"{rec['key']} lists no front agent and no background agent (a user-facing or a background agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; list an agent first (client.py post project-agent)"})
-    return rec, why, keeper, None
+        return None, "", "", False, (409, {"error": f"no front agent is listed for {rec['key']} in {_item_read.FRONT_SRC}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX})
+    return rec, why, keeper, bool(front), None
 
 
 def _jobalert_lead(key: str, builder: str) -> str:
@@ -419,10 +420,10 @@ def _jobalert_lead(key: str, builder: str) -> str:
     return builder
 
 
-def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: int, machine: str, by: str, mark: str) -> tuple[int, dict[str, Any]]:
+def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: int, machine: str, by: str, mark: str, placed: tuple | None = None) -> tuple[int, dict[str, Any]]:
     """File the item of a unit that stays failed: `runs` are its failed runs' times (the newest kept), `count` how many there were. Its mover is the project's lead (`_jobalert_lead`), never a member and never the
     front agent while the project has a stand-in: with no builder, the project's stand-in (its marked keeper, else its -main agent, as the router's passes go); only the keeper of record is the front agent."""
-    rec, why, owner, bad = _jobalert_place(project)
+    rec, why, owner, fronted, bad = placed or _jobalert_place(project)      # `placed`: the caller read it already, so the roster is asked once for this filing
     if bad:
         return bad
     assert rec is not None
@@ -431,7 +432,7 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
     mover = builder or _telling.stand_in_keeper(key) or owner
     notes = [why] if why else ([str(rec["via"])] if rec.get("via") else [])
     if not builder:
-        notes.append(f"{key} lists no builder, so this is with {mover}, its " + (("front agent" if _item_read._front_keepers(key) else "lead") if mover == owner else "stand-in"))
+        notes.append(f"{key} lists no builder, so this is with {mover}, its " + (("front agent" if fronted else "lead") if mover == owner else "stand-in"))
     meta: dict[str, Any] = {"job_alert_runs": runs[-_JOBALERT_KEEP:], "job_alert_count": max(count, len(runs)), "job_alert_note": "; ".join(notes)}
     desc = _jobalert_text(unit, host, meta, machine)
     head_, tail_ = "Fix ", f" on {host}"      # a task, as every title is: the failure is in the description

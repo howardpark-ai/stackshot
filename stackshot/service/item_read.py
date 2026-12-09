@@ -18,6 +18,7 @@ from stackshot.model import model as _model
 from stackshot.core import members as _members
 from stackshot.model.ids import _GID, _norm_id
 from stackshot.model.needs import _after_of
+from stackshot.projects import roster_read as _roster_read
 from stackshot.service import store as _svcstore
 from stackshot.service.store import _path
 from stackshot.waits import until_write as _uw
@@ -93,9 +94,24 @@ def _hub_sessions(project: str) -> tuple[str, str, list[str], list[str], str]:
     return hub, stew, back, [x for x in front if x not in back], keeper
 
 
-def _front_keepers(project: str) -> list[str]:
-    """Who keeps an item the server files on `project`: its front agents (_hub_sessions), a -main one first, else the configured one front (anchors.sole_front); [] with neither."""
-    return sorted(_hub_sessions(project)[3], key=lambda n: (not n.endswith("-main"), n)) or [n for n in (_anc.sole_front(),) if n]
+FRONT_SRC = "the board's roster, or the project's page where the roster does not answer (a hub or sub page, a project of another board)"      # where a 409 "no front agent" looked: _front_agents asks the roster, and the page only in those cases
+FRONT_FIX = 'an agent joins the roster as a front agent when it is listed with `client.py post project-agent <project> <name> --role <role> --front --mandate "<one line>"`'      # the fix every 409 "no front agent" names
+
+
+def _front_agents(project: str, reader: str) -> list[str]:
+    """The front agents that keep an item the server files on `project`, as the board roster of the project's own board lists them (projects/roster_read.py: a surface agent is not one). The page lists
+    (`_hub_sessions`) answer only where the roster does not: a project it lists no front agent for, a project it places on another board, a project whose page chain has a hub or a top-level page
+    other than its own (the roster records a page's own membership, not what a hub's front agents serve), or a roster that cannot be read. Each of those writes one `roster fallback: <reader> <key>` line."""
+    key = str(project or "").strip("/")
+    if _anc.front_pages(key, _anc.registry()) != [key]:
+        _roster_read.emit(f"roster fallback: {reader} {key}: hub")
+        return _hub_sessions(project)[3]
+    return _roster_read.front_with_fallback(key, lambda: _hub_sessions(project)[3], reader, sessions_only=True)
+
+
+def _front_keepers(project: str, reader: str = "front_keepers") -> list[str]:
+    """Who keeps an item the server files on `project`: its front agents (_front_agents: the roster's), a -main one first, else the configured one front (anchors.sole_front); [] with neither. `reader` names the caller in the fallback line."""
+    return sorted(_front_agents(project, reader), key=lambda n: (not n.endswith("-main"), n)) or [n for n in (_anc.sole_front(),) if n]
 
 
 def _open_item_named(ref: str) -> str:

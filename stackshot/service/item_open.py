@@ -96,7 +96,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     the caller picks no field the tool does not take for a script (no needs, owner, priority, ask or date). The project's front agent (its -main first) is the item's creator and the mover is named in needs, so it is
     told once at the create. The description ends with "- Opened by <sender> (a script on a client machine)": no host name reaches the item or its GitHub issue. Marked metadata.item_open = <marker>; while an item with
     the marker is open on this project (read from the store; the marker is per project) a repeat call answers it and files nothing, and once it is closed a call files a new one. A project holds at most 10 open items filed by this route: past it a new marker is a 400 until one closes (a repeat never counts). The row owes no page, as every script route's. The item is then with the -main agent (`metadata.item_open_fallback`, no needs, one more description line says so) and the answer's `fallback` is true. 404 no such project, 409 no front agent and no configured one front (anchors.sole_front)
-    to file under, 503 the project record cannot be read. -> (status, {item, marker, project, mover, owner, repeat, fallback})."""
+    to file under (the 409 text names the roster and the page, `item_read.FRONT_SRC`), 503 the project record cannot be read. -> (status, {item, marker, project, mover, owner, repeat, fallback})."""
     extra_keys = sorted(k for k in body if k not in _ITEMOPEN_KEYS)
     if extra_keys:
         return 400, {"error": f"not taken: {', '.join(str(k) for k in extra_keys)}; item-open takes {', '.join(_ITEMOPEN_KEYS)} and nothing else"}
@@ -135,7 +135,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     key = rec["key"]
     back = sorted(str(x) for x in ((_anc.registry().get(key) or {}).get("back_agents") or {}))
     loose = not back and _anc.front_only(key)      # a front-only project has no background agent on its own page to hold the item: the script's named mover is not checked, the item goes to the agent that keeps it
-    front = _item_read._front_keepers(key)
+    front = _item_read._front_keepers(key, "item_open")
     lead = "" if front else _anc.background_lead(key)      # a project that lists no front agent: its lead keeps the item, as job_alert files it
     fallback = loose and not lead      # the front-only fallback (as job_gap.py does) is for a project with no lead: a lead found on a hub or sibling page takes the item in the lead branch
     if mover not in back and not loose:
@@ -143,7 +143,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     if not step.startswith(mover + ": ") or not step[len(mover) + 2:].strip():
         return 400, {"error": f"step is one line that starts with the mover's name: '{mover}: <what it does>'"}
     if not front and not lead:
-        return 409, {"error": f"{key} lists no front agent and no background agent to keep the item (a user-facing or a background agent under `agents:` on its page, or its hub's), so there is nobody to keep it; a front agent lists itself first (client.py post project-agent)"}
+        return 409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX}
     owner = front[0] if front else lead
     if fallback:
         max_lines, _line_max = _description_limits()

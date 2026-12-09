@@ -158,8 +158,9 @@ check("…and filed with its options it is stored as given", st == 200 and item(
 refused("a description with a forbidden token: refused", 400, "contains", text="resolved: the retry")
 refused("an unknown project: 404", 404, "no project", project="projects/nowhere")
 refused("an ambiguous bare slug: 400, naming both pages", 400, "ambiguous", project="beta")
-e = refused("a project whose page lists neither a front agent nor a lead: refused, naming the page, and saying a lead also serves", 409, "projects/gamma lists no front agent", project="gamma")
+e = refused("a project with no front agent listed and no lead: refused, naming where it looked, and saying a lead also serves", 409, "no front agent is listed and no lead is known for projects/gamma", project="gamma")
 check("...the text says that a lead also serves", "lead" in e, e)
+check("...and names the fix that exists, post project-agent --front", "client.py post project-agent <project> <name> --role <role> --front" in str(e) and "under `agents:`" not in str(e), e)
 LEAD = "home-solo-builder"
 LEAD_LINE = f"- projects/solo lists no front agent, so this is kept by {LEAD}, its lead"
 n_solo = len(items()); st, so = q(project="solo", request_id="solo-1"); sit = item(so["item"]) if st == 200 else {"metadata": {}, "description": "", "status": ""}; sm = sit["metadata"]
@@ -375,7 +376,7 @@ with TestClient(app) as c:
     rc, o, e = run("post", "question", "--project", "alpha", "--ask", ASK, "--option", "Cut=go", "--option", "Keep=stay", "--subject", SUBJ, stdin=BODY)
     check("client.py post question, options and no --recommended: the tool's refusal, exit 1", rc == 1 and o == "" and "exactly one option is recommended" in e and len(items()) == before, (rc, o, e))
     rc, o, e = run("post", "question", "--project", "gamma", "--ask", ASK, "--subject", SUBJ, stdin=BODY)
-    check("client.py post question, a project with no front agent: exit 1 and the reason on stderr", rc == 1 and o == "" and "[409]" in e and "lists no front agent" in e, (rc, o, e))
+    check("client.py post question, a project with no front agent: exit 1 and the reason on stderr", rc == 1 and o == "" and "[409]" in e and "no front agent is listed and no lead is known" in e, (rc, o, e))
     before = len(items())
     rc, o, e = run("post", "question", "--project", "alpha", "--ask", ASK, "--subject", SUBJ, stdin=long)
     check("client.py post question, a text over the line limit: refused (exit 1), the reason on stderr, nothing on stdout, nothing filed, never cut", rc == 1 and o == "" and "[400]" in e and "at most 7" in e and len(items()) == before, (rc, o, e))

@@ -46,7 +46,7 @@ _TERMINAL_REASON = "the pane stopped waiting"
 
 
 def _terminal_fallback() -> str:
-    """[terminal] fallback_project ("" = none): the project a terminal-prompt item is filed under when the session's own project lists no front agent and no one front is configured. Read where used, so a reload applies."""
+    """[terminal] fallback_project ("" = none): the project a terminal-prompt item is filed under when the session's own project has no front agent listed (in the board's roster, else on its page) and no one front is configured. Read where used, so a reload applies."""
     return str(_cfg.get("terminal", "fallback_project") or "").strip()
 
 
@@ -78,11 +78,12 @@ def _terminal_open_items(session: str) -> list[str]:
     return out
 
 
-def _terminal_projects(session: str) -> list[dict[str, Any]]:
+def _terminal_projects(session: str) -> list[tuple[dict[str, Any], list[str]]]:
     """The projects a terminal-prompt item may be filed under, best first: the session's own (the registry row's project_key, else its project), then [terminal] fallback_project (none by default);
-    each a project record that lists a front agent (the item's `then` is its -main agent first, as _question files)."""
+    each a (project record, its front agents) pair for a project that has a front agent (the item's `then` is its -main agent first, as _question files). A project the three names reach more than once is asked once (the roster is read once for each project, and its fallback line written once)."""
     row = _sr.row(session) or {}
-    out: list[dict[str, Any]] = []
+    out: list[tuple[dict[str, Any], list[str]]] = []
+    asked: set[str] = set()      # the keys already asked, front agent or none
     for ref in (row.get("project_key"), row.get("project"), _terminal_fallback()):
         ref = str(ref or "").strip()
         if not ref:
@@ -91,8 +92,10 @@ def _terminal_projects(session: str) -> list[dict[str, Any]]:
             recs = _prj.refs(ref, _registry("projects"))
         except ValueError as e:
             raise ToolError(f"the project record cannot be read right now, nothing was filed: {e}")
-        if len(recs) == 1 and recs[0]["key"] not in [r["key"] for r in out] and _item_read._front_keepers(recs[0]["key"]):
-            out.append(recs[0])
+        if len(recs) == 1 and recs[0]["key"] not in asked:
+            asked.add(recs[0]["key"])
+            if (front := _item_read._front_keepers(recs[0]["key"], "terminal_prompt")):
+                out.append((recs[0], front))
     return out
 
 
@@ -206,10 +209,10 @@ def _terminal_open(found: list[str], session: str, name: str, question: str, sen
     cands = _terminal_projects(session)
     if not cands:
         fb = _terminal_fallback()
-        return 409, {"error": "no project to file under: the session's project" + (f" and {fb}" if fb else "") + " list no front agent (a user-facing agent under `agents:` on the page)"}
-    rec = cands[0]
+        return 409, {"error": "no project to file under: the session's project" + (f" and {fb}" if fb else "") + " has no front agent listed in " + _item_read.FRONT_SRC + "; " + _item_read.FRONT_FIX}
+    rec, front = cands[0]
     key = rec["key"]
-    owner = _item_read._front_keepers(key)[0]
+    owner = front[0]
     desc = _terminal_bullets(f"{name} is waiting in its terminal for {_asked(name)}'s answer", f"Opened by {sender} (a script on {machine}); it closes when the pane stops waiting")
     head_, tail_ = "Answer ", " in its terminal"      # a task, as every title is
     name_ = _svcstore._shown_ids(name)
