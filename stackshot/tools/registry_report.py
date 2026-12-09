@@ -35,6 +35,7 @@ came back clean (not found), not when it failed, and not when the published page
   tools/registry_report.py                 the problems, one line each (page · problem · name · fix · who is told), then the counts
   tools/registry_report.py --line          the one line the audit carries
   tools/registry_report.py --json          {"checked", "note", "projects", "pages", "findings": [{page, line, name, fix, project, to}]}
+  tools/registry_report.py --roster-drift   every record-versus-page disagreement about an agent (board roster S1: core/roster.py; with --json a list of {kind, agent, board, detail}; not part of the audit)
   tools/registry_report.py --sessions FILE read the sessions from FILE (a copy of `sala sessions --json`) instead of calling sala
 
 The audit calls it through `audit.py registry` and sends the findings in its daily run (audit_run.py). Exit 0."""
@@ -422,12 +423,30 @@ def summary_line(res: dict[str, Any]) -> str:
     return f"Project registry: {len(fs)} problem(s) on {len({f['page'] for f in fs})} page(s)" + (f" ({res['note']})" if res["note"] else "")
 
 
+def roster_drift(ents: dict | None = None, reg: dict | None = None, others: dict | None = None, board: str | None = None) -> list[dict[str, str]]:
+    """Every place the project record and the pages' agent lines (and the other boards' roles) disagree about an agent, as the roster of core/roster.py finds them: [{kind, agent, board, detail}], by agent.
+    S1 of the board-roster migration: report only. The audit does not call it (read() and scan() are not touched), it fails nothing and opens no item; `--roster-drift` prints it. Never raises on a
+    store it cannot read: that store is then empty."""
+    return [{"kind": d.kind, "agent": d.agent, "board": d.board, "detail": d.detail}
+            for d in sorted(_pr.roster_build(ents=ents, pages=reg, others=others, board=board).drift, key=lambda d: (d.agent, d.kind, d.detail))]
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="audit.py registry", description="List what is wrong with the project record and the pages it points at, each with its fix (read only: nothing is sent or written).")
     ap.add_argument("--line", action="store_true", help="print the one line the audit carries")
     ap.add_argument("--json", action="store_true", help="print the whole report as JSON")
     ap.add_argument("--sessions", help="read the sessions from this file (a copy of `sala sessions --json`) instead of calling sala")
+    ap.add_argument("--roster-drift", action="store_true", help="print every place the project record and the pages' agent lines disagree about an agent (board roster, S1; read only, not part of the audit)")
     a = ap.parse_args(argv)
+    if a.roster_drift:
+        rows = roster_drift()
+        if a.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=1))
+        else:
+            for r in rows:
+                print(f"{r['kind']} · {r['agent']} · {r['board']} · {r['detail']}")
+            print(f"Roster drift: {len(rows)} line(s) on {len({r['agent'] for r in rows})} agent(s)")
+        return 0
     res = read(sessions=(lambda: _par.sessions_from_file(a.sessions)) if a.sessions else None)
     if a.json:
         print(json.dumps(res, ensure_ascii=False, indent=1))

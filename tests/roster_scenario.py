@@ -1,0 +1,211 @@
+"""Scenario test: the per-board roster of agents (S1 of the board-roster migration, — read side only, fixture data, no sala, no network.
+
+The roster (core/roster.py) is the union of the project record's agents, the pages' own agent lines and the other boards' roles-own.json. Seeded with the facts of Dec 4th: lab-core-engineer is on a
+page and not in the record; lab-cos-front is front and keeper of lab/cos (a project with a record entry and no page file); lab-cos-front-builder is on that project; lab-core-slack and
+lab-hub-slack are surface agents.
+
+  1  model      build_roster on the seed: every agent on the one board, kind and front as the stores say, the surface agents as surface, keeper as a role, nothing dropped
+  2  drift      each disagreement is a drift line (page-only, record-only, front-differs, keeper-differs, board-conflict), none of them settles in silence, and a project with no page is no drift
+  3  readers    front_of, agents_of, board_of, board_of_project, lead_of and builder_of; lead and builder are None where none is stored, never derived from mandate words or order
+  4  other      an agent only another board's roles-own.json holds is on that board; one both hold stays on this board with a board-conflict line; an old name is an alias of the new one
+  5  published  roster.json is written beside roles.json and projects.json by the same sync, with a board on every entry, not rewritten while unchanged, rewritten when a page or the record changes
+  6  identical  roles.json and projects.json are byte for byte the same with the roster sync and without it
+  7  report     `registry_report --roster-drift` lists every line and exits 0; the audit's read() is not touched by it
+  8  silent     no reader of membership (anchors, router, audit, sala, contact) names the roster
+  9  create     board-create's apply writes an empty roster to the new board's state folder, and a board's own existing file is left as it is
+
+    tests/run-suite roster        → exit 0 / 1"""
+import contextlib, io, json, os, pathlib, re, sys, logging, time
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="roster-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
+os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
+base = _instance.apply(_instance.base_toml(), owner=True)
+base = base.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in base
+toml = base
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+toml += f'\n[board_create]\nboards_dir = "{T / "boards"}"\n'
+for d in ("store", "state", "brain/projects", "secrets", "touch", "boards"): (T / d).mkdir(parents=True)
+(T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+(T / "fleet/a").mkdir(parents=True); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
+os.environ.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), STACKSHOT_SALA=str(T / "no-such-sala")); os.environ.pop("STACKSHOT_URL", None)
+
+sys.path.insert(0, STACK); logging.disable(logging.INFO)
+fails = []; ran = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
+
+from stackshot.core import roster as R
+from stackshot.core import boards as B
+from stackshot.projects import pages as P
+from stackshot.projects import project_registry as PR
+from stackshot.tools import registry_report as RR
+
+# ---- the seed (Dec 4th)
+COS, STK, SALA = ("prj_%08x" % n for n in (0x1ab00001, 0x1ab00002, 0x1ab00003))   # fixture ids of the real shape, made up
+def ag(front, mandate="x", **kw): return {"front": front, "mandate_line": mandate, **kw}
+RECORD = {
+    COS: {"name": "lab-cos", "agents": {"lab-cos-front": ag(True, "front", keeper=True), "lab-cos-front-builder": ag(False, "builds the front")}},      # no page file
+    STK: {"name": "lab-core", "page": "projects/alpha", "agents": {"lab-core-main": ag(True, "main"), "lab-core-slack": ag(True, "slack", surface="slack")}},
+    SALA: {"name": "lab-hub", "page": "projects/beta", "agents": {"lab-hub-main": ag(True, "main"), "lab-hub-slack": ag(True, "slack", surface="slack")}},
+}
+PAGES = {
+    "projects/alpha": {"agents": {"lab-core-main": "main", "lab-core-slack": "slack", "lab-core-engineer": "builds"}, "back_agents": {"lab-core-engineer": "builds"}},
+    "projects/beta": {"agents": {"lab-hub-main": "main", "lab-hub-slack": "slack"}, "back_agents": {}},
+}
+ros = R.build_roster("home", RECORD, PAGES)
+E = ros.entries
+def by(kind, agent): return [d for d in ros.drift if d.kind == kind and d.agent == agent]
+
+# ---- 1. model
+check("1: every agent either store lists is on the roster, on the one board", set(E) == {"lab-cos-front", "lab-cos-front-builder", "lab-core-main", "lab-core-slack", "lab-core-engineer",
+      "lab-hub-main", "lab-hub-slack"} and {e.board for e in E.values()} == {"home"}, sorted(E))
+check("1: lab-cos-front is front, a user agent, and keeper of the project that has no page", E["lab-cos-front"].front and E["lab-cos-front"].kind == "user"
+      and E["lab-cos-front"].projects == (R.Membership(COS, COS, True, ("keeper",)),), E["lab-cos-front"])
+check("1: lab-cos-front-builder is a project agent of it, not front", E["lab-cos-front-builder"].kind == "project" and not E["lab-cos-front-builder"].front
+      and E["lab-cos-front-builder"].projects[0].project == COS, E["lab-cos-front-builder"])
+check("1: the two Slack agents are surface (and stay front for the gates that guard one)", E["lab-core-slack"].kind == "surface" and E["lab-hub-slack"].kind == "surface"
+      and E["lab-core-slack"].front and E["lab-hub-slack"].front)
+check("1: lab-core-engineer is on the roster although only the page lists it, as a background project agent", E["lab-core-engineer"].kind == "project" and not E["lab-core-engineer"].front
+      and E["lab-core-engineer"].projects == (R.Membership("projects/alpha", STK, False, ()),), E["lab-core-engineer"])
+check("1: a project is keyed by its page, else by its id; both resolve", ros.board_of_project("projects/alpha") == "home" and ros.board_of_project(STK) == "home" and ros.board_of_project(COS) == "home")
+
+# ---- 2. drift
+check("2: the page-versus-record gap of lab-core-engineer is a drift line", len(by("page-only", "lab-core-engineer")) == 1
+      and "projects/alpha" in by("page-only", "lab-core-engineer")[0].detail and by("page-only", "lab-core-engineer")[0].board == "home", ros.drift)
+check("2: the seed has that one line and no other (a project with no page is not drift, a Slack agent both list is not drift)", [d.kind for d in ros.drift] == ["page-only"], [d.line() for d in ros.drift])
+rec2 = {**RECORD, STK: {**RECORD[STK], "agents": {**RECORD[STK]["agents"], "lab-core-ghost": ag(False), "lab-core-main": ag(False, "main")}}}
+r2 = R.build_roster("home", rec2, {**PAGES, "projects/alpha": {**PAGES["projects/alpha"], "role": "mark", "session": "lab-core-engineer"}})
+check("2: a record-only agent is a drift line, and the project's page being there is what makes it one", len([d for d in r2.drift if d.kind == "record-only" and d.agent == "lab-core-ghost"]) == 1, [d.line() for d in r2.drift])
+check("2: front-differs is a line, and the entry takes front (front over back), never silently one side", len(by_ := [d for d in r2.drift if d.kind == "front-differs"]) == 1 and by_[0].agent == "lab-core-main"
+      and r2.entries["lab-core-main"].front, [d.line() for d in r2.drift])
+rec3 = {**RECORD, STK: {**RECORD[STK], "agents": {**RECORD[STK]["agents"], "lab-core-main": ag(True, "main", keeper=True)}}}
+r3 = R.build_roster("home", rec3, {**PAGES, "projects/alpha": {**PAGES["projects/alpha"], "role": "mark", "session": "lab-core-engineer"}})
+check("2: keeper-differs when the record flags one agent and the page marks another; both keep the keeper role", [d.agent for d in r3.drift if d.kind == "keeper-differs"] == ["lab-core-engineer"]
+      and "keeper" in r3.entries["lab-core-main"].projects[0].roles and "keeper" in r3.entries["lab-core-engineer"].projects[0].roles, [d.line() for d in r3.drift])
+r4 = R.build_roster("home", {**RECORD, STK: {**RECORD[STK], "status": "archived"}}, PAGES)
+check("2: an archived project, and its page, is left out", "lab-core-main" not in r4.entries and "projects/alpha" not in r4.projects and "lab-core-engineer" not in r4.entries, sorted(r4.entries))
+r5 = R.build_roster("home", {}, PAGES)
+check("2: a page with agents and no record entry lists every agent as page-only, with no project id", {d.agent for d in r5.drift} == set(PAGES["projects/alpha"]["agents"]) | set(PAGES["projects/beta"]["agents"])
+      and all(d.kind == "page-only" and "no record entry" in d.detail for d in r5.drift) and r5.entries["lab-hub-main"].projects[0].id == "", [d.line() for d in r5.drift])
+check("2: build_roster does not change what it is given", RECORD[STK]["agents"].keys() == {"lab-core-main", "lab-core-slack"} and "lab-core-engineer" not in RECORD[STK]["agents"])
+
+# ---- 3. readers
+check("3: front_of lists the board's front agents, surface ones too, sorted", ros.front_of("home") == ("lab-core-main", "lab-core-slack", "lab-cos-front", "lab-hub-main", "lab-hub-slack"), ros.front_of("home"))
+check("3: agents_of lists every agent of the board; another board has none", len(ros.agents_of("home")) == 7 and ros.agents_of("elsewhere") == () and ros.front_of("elsewhere") == ())
+check("3: board_of and board_of_project answer None for what is not there", ros.board_of("lab-cos-front") == "home" and ros.board_of("nobody") is None and ros.board_of_project("projects/nothing") is None)
+check("3: lead_of and builder_of are None where none is stored, whatever the mandate says and whatever the order", ros.lead_of(COS) is None and ros.builder_of(COS) is None
+      and ros.builder_of("projects/alpha") is None and ros.lead_of("projects/alpha") is None and ros.builder_of("nope") is None)
+rec6 = {**RECORD, COS: {**RECORD[COS], "agents": {"lab-cos-front": ag(True, "front", keeper=True), "lab-cos-front-builder": ag(False, "builds the front", builder=True, lead=False),
+                                                  "lab-cos-lead": ag(False, "leads", lead=True)}}}
+r6 = R.build_roster("home", rec6, PAGES)
+check("3: a stored builder or lead flag is read, by id and by key", r6.builder_of(COS) == "lab-cos-front-builder" and r6.lead_of(COS) == "lab-cos-lead" and r6.builder_of("projects/alpha") is None
+      and r6.builder_of("projects/beta") is None, (r6.builder_of(COS), r6.lead_of(COS)))
+
+# ---- 4. other boards, aliases
+others = {"dev": {"dev-eng": {"role": "front", "project": "projects/dev"}, "dev-bg": {"role": "back", "project": "projects/dev", "keeper": True}, "lab-cos-front": {"role": "front", "project": "projects/dev"},
+                  "dev-slack": {"role": "front", "project": "projects/dev", "surface": "slack"}},
+          "lab": {"dev-eng": {"role": "back", "project": "projects/lab"}}}
+r7 = R.build_roster("home", RECORD, PAGES, others, {"lab-cos-old": "lab-cos-front", "lab-cos-ancient": "nobody-now"})
+check("4: an agent only another board holds is on that board, with its project, front and keeper as that board wrote them", r7.board_of("dev-eng") == "dev" and r7.entries["dev-eng"].front
+      and r7.entries["dev-bg"].projects == (R.Membership("projects/dev", "", False, ("keeper",)),) and r7.entries["dev-slack"].kind == "surface" and r7.board_of_project("projects/dev") == "dev", r7.entries.get("dev-eng"))
+check("4: the board's own list is as before, and front_of of the other board is its own", r7.agents_of("home") == ros.agents_of("home") and r7.front_of("dev") == ("dev-eng", "dev-slack"), (r7.agents_of("dev"), r7.front_of("dev")))
+check("4: an agent both boards hold stays on this board and the clash is a board-conflict line", r7.board_of("lab-cos-front") == "home"
+      and [d.agent for d in r7.drift if d.kind == "board-conflict"] == ["lab-cos-front", "dev-eng"], [d.line() for d in r7.drift])
+check("4: an old name is an alias of the new name's entry and finds it; an alias of an agent that is not there is dropped", r7.entries["lab-cos-front"].aliases == ("lab-cos-old",)
+      and r7.board_of("lab-cos-old") == "home" and "lab-cos-ancient" not in {a for e in r7.entries.values() for a in e.aliases} and r7.board_of("lab-cos-ancient") is None)
+check("4: the empty roster has nothing and answers None", R.empty("lab").agents_of("lab") == () and R.empty("lab").board_of("x") is None and R.empty("lab").to_json()["agents"] == {})
+js = ros.to_json()
+check("4: the document carries a board on every entry and the drift", all(a["board"] == "home" for a in js["agents"].values()) and js["board"] == "home" and js["schema"] == 1
+      and js["drift"] == [{"kind": "page-only", "agent": "lab-core-engineer", "board": "home", "detail": ros.drift[0].detail}] and json.loads(json.dumps(js)) == js, js["drift"])
+
+# ---- 5. published beside roles.json and projects.json
+STORE = T / "store"; STATE = T / "state"
+(T / "brain/projects/alpha.md").write_text("---\ntype: project\ntitle: Stackshot\ndisplay-name: lab-core\nagents:\n  lab-core-main: main\n  lab-core-slack: slack\n  background:\n    lab-core-engineer: builds\nstatus: active\n---\n\n# x\n", encoding="utf-8")
+(T / "brain/projects/beta.md").write_text("---\ntype: project\ntitle: Sala\ndisplay-name: lab-hub\nagents:\n  lab-hub-main: main\n  lab-hub-slack: slack\nstatus: active\n---\n\n# x\n", encoding="utf-8")
+P.cmd_registry(quiet=True)
+def write_record(rec): (STORE / "project-record.json").write_text(json.dumps({"projects_schema": 1, "projects": rec}, indent=1), encoding="utf-8")
+live = {**RECORD, STK: {**RECORD[STK], "page": "projects/alpha"}, SALA: {**RECORD[SALA], "page": "projects/beta"}}
+write_record(live)
+t = time.time()
+RJ, PJ, ROJ = STATE / "roles.json", STATE / "projects.json", STATE / "roster.json"
+def sync(now):
+    PR._roles_sync_safe(now); PR._projects_sync(now)
+sync(t)
+check("5: roster.json is written by the same sync, beside roles.json and projects.json", ROJ.exists() and RJ.exists() and PJ.exists(), sorted(p.name for p in STATE.iterdir()))
+doc = json.loads(ROJ.read_text())
+check("5: it holds the roster of the disk's stores: board on every entry, the Dec 4th facts, the drift line", doc["board"] == "main" and all(a["board"] == "main" for a in doc["agents"].values())
+      and doc["agents"]["lab-cos-front"]["kind"] == "user" and doc["agents"]["lab-cos-front"]["projects"][0]["roles"] == ["keeper"] and doc["agents"]["lab-hub-slack"]["kind"] == "surface"
+      and doc["agents"]["lab-core-engineer"]["board"] == "main" and [d["agent"] for d in doc["drift"]] == ["lab-core-engineer"], doc.get("drift"))
+check("5: every agent of the roster is on one board only, and every agent roles.json holds is on the roster except none", set(json.loads(RJ.read_text())["sessions"]) <= set(doc["agents"]), set(json.loads(RJ.read_text())["sessions"]) - set(doc["agents"]))
+m1 = ROJ.stat().st_mtime_ns; time.sleep(0.01)
+sync(t + 60)
+check("5: unchanged → not rewritten", ROJ.stat().st_mtime_ns == m1)
+(T / "brain/projects/alpha.md").write_text((T / "brain/projects/alpha.md").read_text().replace("    lab-core-engineer: builds\n", "    lab-core-engineer: builds\n    lab-core-new: also builds\n"))
+P.cmd_registry(quiet=True); sync(t + 120)
+doc2 = json.loads(ROJ.read_text())
+check("5: a page that changes rewrites it, and the new agent is a page-only line", "lab-core-new" in doc2["agents"] and any(d["agent"] == "lab-core-new" and d["kind"] == "page-only" for d in doc2["drift"]), doc2["drift"])
+sync(t + 120 + PR.ROLES_EVERY + 1)
+check("5: a file ROLES_EVERY old is rewritten with the same body", json.loads(ROJ.read_text())["generated"] != doc2["generated"] and {k: v for k, v in json.loads(ROJ.read_text()).items() if k != "generated"} == {k: v for k, v in doc2.items() if k != "generated"})
+dev = T / "boards/dev"; (dev / "state").mkdir(parents=True); (dev / "store").mkdir()
+(dev / "stackshot.toml").write_text(toml.replace(f'"{tmp}/store"', f'"{dev}/store"').replace(f'"{tmp}/state"', f'"{dev}/state"'), encoding="utf-8")
+(dev / "state/roles-own.json").write_text(json.dumps({"generated": "2026-12-09T00:00:00Z", "sessions": {"dev-eng": {"role": "front", "project": "projects/dev"}, "lab-hub-main": {"role": "back", "project": "projects/dev"}}}))
+sync(t + 4000)
+doc3 = json.loads(ROJ.read_text())
+check("5: another board's roles-own.json puts its agent on the roster under that board; a name both hold stays here and is a line", doc3["agents"]["dev-eng"]["board"] == "dev"
+      and doc3["agents"]["lab-hub-main"]["board"] == "main" and any(d["kind"] == "board-conflict" and d["agent"] == "lab-hub-main" for d in doc3["drift"]), doc3["agents"].get("dev-eng"))
+check("5: B.other_roles_by_board keeps the board of each name and other_roles is as it was", B.other_roles_by_board().get("dev", {}).keys() == {"dev-eng", "lab-hub-main"} and set(B.other_roles()[0]) == {"dev-eng", "lab-hub-main"})
+(dev / "state/roles-own.json").write_text("{ not json"); check("5: a file that is not JSON adds nothing", B.other_roles_by_board() == {})
+
+# ---- 6. roles.json and projects.json are the same bytes with and without the roster sync
+def outputs(with_roster, now):
+    for f in (RJ, PJ, ROJ, STATE / "roles-own.json", STATE / "projects-own.json"): f.unlink(missing_ok=True)
+    keep = PR._roster_sync_safe
+    if not with_roster: PR._roster_sync_safe = lambda *a, **k: None
+    try: sync(now)
+    finally: PR._roster_sync_safe = keep
+    return {n: (STATE / n).read_bytes() for n in ("roles.json", "projects.json", "roles-own.json", "projects-own.json")}, ROJ.exists()
+(dev / "state/roles-own.json").unlink()
+without, had = outputs(False, t + 5000)
+with_, has = outputs(True, t + 5000)
+check("6: roles.json, projects.json and their -own files are byte for byte the same with and without the roster", without == with_ and not had and has, {k: (len(without[k]), len(with_[k])) for k in without})
+
+# ---- 7. the report
+rows = RR.roster_drift()
+check("7: the drift report lists every line", [r["agent"] for r in rows] == ["lab-core-engineer", "lab-core-new"] and all(set(r) == {"kind", "agent", "board", "detail"} for r in rows), rows)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc = RR.main(["--roster-drift"])
+out = buf.getvalue().splitlines()
+check("7: --roster-drift prints one line each and a count, and exits 0", rc == 0 and len(out) == 3 and out[0].startswith("page-only · lab-core-engineer · main · ") and out[-1] == "Roster drift: 2 line(s) on 2 agent(s)", out)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): rc = RR.main(["--roster-drift", "--json"])
+check("7: --json prints the list", rc == 0 and json.loads(buf.getvalue()) == rows)
+res = RR.read(sessions=lambda: None, items=[], pending={}, live_pages=False)
+check("7: the audit's read() carries no roster finding (the drift is not an audit finding and opens no item)", all("roster" not in json.dumps(f) and f["line"] not in {d["kind"] for d in rows} for f in res["findings"]) and "roster" not in json.dumps({k: v for k, v in res.items() if k != "findings"}), res["findings"])
+
+# ---- 8. no reader of membership uses it
+allowed = {"stackshot/core/roster.py", "stackshot/core/board_create.py", "stackshot/core/boards.py", "stackshot/projects/project_registry.py", "stackshot/tools/registry_report.py"}
+use = re.compile(r"import[^\n]*\broster\b|\broster\.(?:build_roster|empty|Roster|Entry)|\broster_build\b|\bROSTER\b|other_roles_by_board")
+users = sorted(str(p.relative_to(STACK)) for p in pathlib.Path(STACK, "stackshot").rglob("*.py") if use.search(p.read_text(encoding="utf-8")))
+check("8: no other module of the server reads the roster or builds it (only the model, its publisher, the report, board-create and the boards reader)", set(users) <= allowed and "stackshot/projects/project_registry.py" in users, users)
+for f in ("anchors/anchors.py", "router/router_live.py", "service/audit_ticks.py"):
+    check(f"8: {f} (the readers of membership) does not name roster.json or core.roster", not re.search(r"roster\.json|core import[^\n]*\broster\b|core\.roster", pathlib.Path(STACK, "stackshot", f).read_text(encoding="utf-8")), f)
+
+# ---- 9. board-create
+from stackshot.core import board_create as BC
+home = T / "boards/new"
+check("9: the plan's paths name the roster in the new board's state folder", BC.paths_of(home, "new")["roster"] == home / "state" / "roster.json")
+txt = BC._empty_roster_text("new"); d = json.loads(txt)
+check("9: an empty roster is a valid document of the new board with no agent and no project", d["board"] == "new" and d["agents"] == {} and d["projects"] == {} and d["drift"] == [] and d["schema"] == 1 and re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$", d["generated"]), d)
+target = home / "state" / "roster.json"; BC._write_new(target, txt, 0o644)
+before = target.read_bytes(); BC._write_new(target, BC._empty_roster_text("other"), 0o644)
+check("9: written once; a file that is there is left as it is", target.read_bytes() == before and json.loads(before)["board"] == "new")
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
