@@ -93,8 +93,9 @@ def moves(old_steps: list[dict[str, Any]], done_ix: list[int], drop_ix: list[int
     chunks = _nl.split(new_text)
     pool = [_steps.key(c) for c in chunks]
     leaving: list[tuple[int, str]] = []
-    for i, st in enumerate(old_steps):
-        if st["status"] != _steps.OPEN or i in done_ix:
+    for i in _steps.open_order(old_steps):      # in the order of the lines in next: `leaving` is read first-to-last by the refusal and the notice, and the first of two steps that read alike is the one that stays
+        st = old_steps[i]
+        if i in done_ix:
             continue
         k = _steps.key(st["text"])
         if i not in drop_ix and k in pool:

@@ -1064,7 +1064,8 @@ def update_unlocked(
             leaving = [(i, t) for i, t in leaving if i not in drop_ix]      # a step marked dropped stays on the list as dropped: the extended line that replaces it is a new action, not a rewrite (reviewer note d)
             if grown := _nr.growths([t for _, t in leaving], arriving):
                 grown_bad = True
-                old_s, new_s = grown[0]
+                first = min(range(len(grown)), key=lambda n: [t for _, t in leaving].index(grown[n][0]))      # `leaving` is in the order of the lines in next: the refusal names the earliest line, not the first new line written
+                old_s, new_s = grown[first]
                 pos = [i + 1 for i, t in leaving if t == old_s][0]
                 fc.add(f"Refused: the step \"{_clip_line(_steps.first_line(new_s), 90)}\" is the open step \"{_clip_line(_steps.first_line(old_s), 90)}\" with words added: a step is never rewritten to add progress, "
                                 f"so nothing leaves the list that way: the old step is left without a mark. Keep the step as it is, or mark it (done=[{pos}] when the work is finished, dropped=[{pos}] when it is no longer wanted) and write the next step as a new action; "

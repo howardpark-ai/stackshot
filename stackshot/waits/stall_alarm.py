@@ -61,9 +61,9 @@ def eta_in(text: Any, written: float, tz: Any) -> float | None:
 def work_line(meta: dict[str, Any] | None) -> tuple[str, float] | None:
     """The newest work line of the item: (text, written at) of the open step whose status line was written last; None when no open step has one or the state is `done`."""
     best: tuple[str, float] | None = None
-    for s in _steps._valid((meta or {}).get("steps")):
-        t = _steps.tag_of(s) if s["status"] == _steps.OPEN else None
-        if t and t["state"] != "done" and (best is None or t["ts"] >= best[1]):
+    for s in _steps.open_in_line_order(_steps.with_lines(_steps._valid((meta or {}).get("steps")), meta)):      # two lines written at the same time: the earlier line of next wins
+        t = _steps.tag_of(s)
+        if t and t["state"] != "done" and (best is None or t["ts"] > best[1]):
             best = (t["text"], t["ts"])
     return best
 

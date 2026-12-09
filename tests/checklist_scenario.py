@@ -703,6 +703,40 @@ check("steps.open_in_line_order: the open steps as their lines stand in next, ea
 upa(120, done=[2])
 check("a done=[2] written after the reorder marks D (slot 2), the step at the last place of next: the numbers did not move for the order", ("done", OD_) in st(120) and opens(120) == [OA_, OB_, OC_, OX_], st(120))
 
+# ---- 14i. the A B C D shape (D open in the lowest slot, last in next) in the readers that walked the stored list: the N3 refusal, the step-kept notice and its carry-over, open_members, the work line, the wait-loop reads
+from stackshot.waits import stall_alarm as _stall_alarm, wait_loop as _wait_loop
+PA_, PB_, PC_, PD_ = "home-agent: step a", "home-agent: step b", "home-agent: step c", "home-agent: step d"
+def shape(i, **extra):
+    """An item whose open steps are stored D A B C (slots 1 2 3 4) and whose next lists A B C D."""
+    item(i, steps=[op(PD_), op(PA_), op(PB_), op(PC_)], next="\n".join([PA_, PB_, PC_, PD_]), next_by=[[AGENT, kk(t)] for t in (PA_, PB_, PC_, PD_)], **extra)
+shape(140)
+refused("N3: two steps leave with words added, the new line of D written first: the refusal names A, the earliest line (number 2), not D (number 1)",
+        lambda: upa(140, next="\n".join([PD_ + " (in progress)", PA_ + " (in progress)", PB_, PC_])), 'is the open step "home-agent: step a"', "done=[2]", "dropped=[2]", i=140)
+shape(141)
+kept("step-kept: A and D left out of next with no word: the notice lists them in line order (2. A; 1. D) and the carry puts them back as A B C D", lambda: upa(141, next="\n".join([PB_, PC_])), 141,
+     lambda n: n.split("\n") == [PA_, PB_, PC_, PD_], "2. home-agent: step a; 1. home-agent: step d")
+check("steps.carry: two lost steps go back after the nearest open step before them in line order", S.carry("\n".join([PB_, PC_]), S.view(mt(141)), [0, 1]).split("\n") == [PA_, PB_, PC_, PD_],
+      S.carry("\n".join([PB_, PC_]), S.view(mt(141)), [0, 1]))
+shape(142)
+_m142 = S.view(mt(142))
+_real_rows = S.member_rows
+S.member_rows = lambda meta: (_m142, [None] * len(_m142), ["Pat" if x["text"] == PD_ else "Oliver" for x in _m142])      # a board of two members: D is Pat's, A B C are Oliver's
+try:
+    members142 = S.open_members(mt(142))
+finally:
+    S.member_rows = _real_rows
+check("open_members: the members who hold an open step in the order of their lines (Oliver's A first, Pat's D last), not of the slots (D first)", members142 == ["Oliver", "Pat"], members142)
+_tag = lambda t, ts: {"text": t, "state": "in progress", "ts": ts}
+_w142 = mt(142) | {"steps": [{**op(PD_), "tag": _tag("work d", 50)}, op(PA_), {**op(PB_), "tag": _tag("work b", 90)}, {**op(PC_), "tag": _tag("work c", 90)}]}
+check("work_line: two work lines written at the same time: the earlier line of next (B) wins, not the later slot (C)", _stall_alarm.work_line(_w142) == ("work b", 90.0), _stall_alarm.work_line(_w142))
+check("work_line: the newest line still wins over line order, and a step list with no next reads as stored", _stall_alarm.work_line(_w142 | {"steps": [{**op(PD_), "tag": _tag("work d", 99)}, *_w142["steps"][1:]]}) == ("work d", 99.0)
+      and _stall_alarm.work_line({"steps": _w142["steps"]}) == ("work b", 90.0), _stall_alarm.work_line({"steps": _w142["steps"]}))
+_BD = "board" + "#"      # built here so the line holds no id of a board
+_W7, _W9 = f"home-agent: wait for {_BD}7 to close", f"home-agent: wait for {_BD}9 to close"
+_ra, _rd = _wait_loop.waits_on(_W7), _wait_loop.waits_on(_W9)
+_r142 = _wait_loop.reads({"status": "open", "metadata": mt(142) | {"steps": [op(_W9), op(_W7), op(PB_), op(PC_)], "next": "\n".join([_W7, PB_, PC_, _W9])}})
+check("wait_loop.reads: the ids the open steps wait on come in the order of their lines (7 first), not of the slots (9 first)", len(_ra) == 1 and len(_rd) == 1 and _r142[1] == (*_ra, *_rd), (_r142, _ra, _rd))
+
 # ---- 14h. step= beside plain lines of his in next adds its summary step too (by design); dropped=[n] removes it and it is not made again
 P1_, P2_ = "Oliver: p1 gather the papers", "Oliver: p2 visit the office"
 SUM_ = "Do the two steps in order"

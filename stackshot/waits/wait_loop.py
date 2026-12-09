@@ -111,9 +111,7 @@ def reads(item: dict[str, Any]) -> tuple[tuple[str, ...], tuple[str, ...]]:
             after.append(g)
     words: list[str] = []
     try:
-        for s in _steps.view(meta):
-            if s.get("status") != _steps.OPEN:
-                continue
+        for s in _steps.open_in_line_order(_steps.view(meta)):
             for r in waits_on(s.get("text")):
                 if r not in words:
                     words.append(r)
