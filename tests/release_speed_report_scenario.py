@@ -463,6 +463,21 @@ r = run(w9, "--no-open", "--client", str(CLIENT), no_open=False)
 check("--no-open prints the item that would be sent and calls nothing, the debt is recorded", client_calls() == [] and "item: not sent" in r.stdout and "marker:  release_speed:widgets/median" in r.stdout and "open_pending" in rec(w9), (client_calls(), r.stdout[-300:]))
 r = run(w9, "--client", str(CLIENT), no_open=False, args=None) if False else run(w9, "--dry-run", "--client", str(CLIENT), no_open=False)
 check("--dry-run sends nothing either", client_calls() == [] and "item: not sent" in r.stdout, client_calls())
+# item_board: the board the item is filed on (the client's --board), this machine's own board without it
+CONF.write_text("max_open_to_live_median_minutes = 10\nitem_project = \"widgets-page\"\nitem_mover = \"widgets-builder\"\n[widgets]\nitem_board = \"widgets-dev\"\n")
+client_reset()
+r = run(w9, "--client", str(CLIENT), no_open=False)
+calls = client_calls()
+check("item_board in the repository's table files the item with --board <name>, and no key warns", r.returncode == 0 and len(calls) == 1 and "--board" in calls[0]
+      and calls[0][calls[0].index("--board") + 1] == "widgets-dev" and "unknown key" not in r.stderr, (r.returncode, calls, r.stderr))
+CONF.write_text("max_open_to_live_median_minutes = 10\nitem_project = \"widgets-page\"\nitem_mover = \"widgets-builder\"\n[other]\nitem_board = \"widgets-dev\"\n")
+client_reset()
+r = run(w9, "--client", str(CLIENT), no_open=False)
+check("another repository's item_board is not this repository's: no --board in the call", r.returncode == 0 and len(client_calls()) == 1 and "--board" not in client_calls()[0], client_calls())
+CONF.write_text("max_open_to_live_median_minutes = 10\nitem_board = \"bad board\"\nitem_project = \"widgets-page\"\nitem_mover = \"widgets-builder\"\n")
+client_reset()
+r = run(w9, "--client", str(CLIENT), no_open=False)
+check("a bad item_board is a config problem, exit 2, nothing sent", r.returncode == 2 and "item_board" in r.stderr and client_calls() == [], (r.returncode, r.stderr, client_calls()))
 CONF.write_text("")
 
 # ------------------------------------------------------------------ 10 the calls to GitHub
