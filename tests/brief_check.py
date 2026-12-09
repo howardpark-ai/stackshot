@@ -1023,6 +1023,39 @@ def sc_row_redrawn(pg, say):
     say("…and the row then has no box to send it twice", ok and not r.get("form"), r)
 
 
+def sc_files(pg, say):
+    """a note written in the panel with a file attached is sent WITH the file (`files=<ids>`), a refused send keeps the chip so it can be retried, and after the send the panel's box has no chip left"""
+    n = fresh(); home(pg); open_(pg, n); box = "#brief form.ianswer"; posts = []
+    pg.on("request", lambda q: posts.append(q.post_data or "") if q.method == "POST" and q.url.endswith(f"/items/a{n}/answer") else None)
+    pg.wait_for_selector(f"{box}[data-attach] .attach-btn", state="attached")
+    pg.set_input_files(f"{box} #file-input", {"name": "proof-note.txt", "mimeType": "text/plain", "buffer": b"a file of the note"})
+    soon(pg, "() => { const f = document.querySelector('#brief form.ianswer'); return !!f && !!f._ids && f._ids() !== '' }")
+    pg.fill(f"{box} textarea", "a note with a file")
+    pg.route(f"**/items/a{n}/answer", lambda r: r.fulfill(status=400, content_type="text/plain", body="not today"))
+    pg.click(f"{box} button[name=act]"); pg.wait_for_selector(f"{box} .aerr:not([hidden])")
+    say("a refused send keeps the file's chip, so the note can be sent again", pg.locator(f"{box} .attach-chips .chip").count() == 1 and pg.evaluate("() => document.querySelector('#brief form.ianswer')._ids() !== ''"), pg.inner_text("#brief"))
+    pg.unroute(f"**/items/a{n}/answer")
+    pg.click(f"{box} button[name=act]"); pg.wait_for_selector("#brief .bsent")
+    sent = [b for b in posts if "text=a+note+with+a+file" in b]
+    say("the note's send names the file (`files=` with its id)", len(sent) == 2 and all(re.search(r"(?:^|&)files=[^&]+", b) for b in sent), posts)
+    got = [a for a in (rd(n).get("metadata") or {}).get("answers") or [] if a.get("files")]
+    say("the item records the note with the file, not a plain comment", len(got) == 1 and [f.get("name") for f in got[0]["files"]] == ["proof-note.txt"], rd(n).get("metadata"))
+    say("after the send the panel's box shows no chip", pg.locator(f"{box} .attach-chips .chip").count() == 0, pg.inner_text("#brief"))
+
+
+def sc_files_row(pg, say):
+    """a home row's note with a file is sent with it, and the row that stays on the page (marked sent where it stands) keeps no chip, so a second send could not name a file the server already took"""
+    n = fresh(); home(pg); tokened(pg, n); form = f"{row(n)} form.hanswer"; posts = []
+    pg.on("request", lambda q: posts.append(q.post_data or "") if q.method == "POST" and q.url.endswith(f"/items/a{n}/answer") else None)
+    pg.wait_for_selector(f"{form}[data-attach] .attach-btn", state="attached")
+    pg.set_input_files(f"{form} #file-input", {"name": "row-note.txt", "mimeType": "text/plain", "buffer": b"a file of the row note"})
+    soon(pg, "(s) => { const f = document.querySelector(s); return !!f && !!f._ids && f._ids() !== '' }", form)
+    TRIGGERS["comment"](pg, n, "a row note with a file"); pg.wait_for_selector(row(n) + ".sent")
+    say("a row's note names its file", len(posts) == 1 and re.search(r"(?:^|&)files=[^&]+", posts[0]) is not None, posts)
+    say("…the item records it with the file", [f.get("name") for a in (rd(n).get("metadata") or {}).get("answers") or [] for f in a.get("files") or []] == ["row-note.txt"], rd(n).get("metadata"))
+    say("…and the row that stays marked sent has no chip left", pg.evaluate("(s) => { const f = document.querySelector(s); return !f || !f._ids || f._ids() === '' }", form), pg.inner_text(row(n)))
+
+
 def sc_redrawn_tip(pg, say):
     n = fresh(); home(pg); open_(pg, n); tid, button = f"#xp-brief-help-a{n}", f"#xpb-brief-help-a{n}"
     pg.click(button)
@@ -1108,7 +1141,7 @@ def sc_resize_phone(pg, say):
     pg.set_viewport_size({"width": 800, "height": 800}); say("at 800 px it is there", pg.evaluate("() => getComputedStyle(document.getElementById('brief-resize')).display") != "none")
 
 
-SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_again, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_latest_fails, sc_latest_fails_stray, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip)
+SCENARIOS = (sc_resize, sc_resize_phone, sc_inplace_pick, sc_inplace_comment, sc_inplace_done, sc_inplace_note, sc_inplace_again, sc_inplace_chip, sc_inplace_phone, sc_double, sc_replied, sc_left, sc_apart, sc_timeout, sc_failed_load, sc_drafts, sc_no_storage, sc_lost_pick, sc_held, sc_latest_fails, sc_latest_fails_stray, sc_older_read, sc_standalone, sc_leftover, sc_next_folded, sc_row_redrawn, sc_redrawn_tip, sc_files, sc_files_row)
 # (what is taken out, the text as the page serves it, what it becomes, the scenario, the check of it that must then fail)
 MUTANTS = (
     ("the server's reply does not end a row's in-flight marker", "if(D[k])delete D[k].s;save();if(!(e.detail", "save();if(!(e.detail", sc_replied, "a row's send the server refused leaves no in-flight marker"),

@@ -257,7 +257,7 @@ x=String(x||'').replace(/\s+/g,' ').trim();end(fail,SST('js.answer.nothing_sent'
 .catch(function(){end(fail,SST('js.brief.unsure'))})}
 function failure(k,why){if(window.ssDecided)ssDecided(idOf(k),false);var d=entry(k);d.e=why;delete d.s;save();notes();rowNote(k);if(P&&!(cur&&cur.k===k))tell(k,why)}
 function send(f,b){var k=cur.k,art=f.closest('article.bitem');if(SENDING[k])return;
-var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.value);
+var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.value);if(f._ids){var fi=f._ids();if(fi)data.append('files',fi)}      // the files of the note (the attach glue, ui/attach.py); the panel is drawn anew from the server's page after a recorded send, so its chips go with it, and a refused send keeps them
 var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
 var d=entry(k);if(d.f&&d.f!==family(f))stash(d);d.t=snap.t;d.c=snap.c;d.l=p?label(p):'';d.r=refOf(f);d.f=d.c||d.t?family(f):'';d.s=Date.now();delete d.e;
 SENDING[k]={v:b?b.value:''};cur.n++;save();lockAll();notes();rowNote(k);
