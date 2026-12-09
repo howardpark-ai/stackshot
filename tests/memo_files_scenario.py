@@ -389,7 +389,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("get_file: a 6 MB phone-size photo comes back as one image of at most 900 KB, long edge at most 1568, JPEG", len(im) == 1 and len(base64.b64decode([b for b in blocks(r) if b.type == "image"][0].data)) <= 900 * 1024
           and max(im[0].size) <= 1568 and im[0].format == "JPEG" and [b for b in blocks(r) if b.type == "image"][0].mime_type == "image/jpeg", [im[0].size if im else None, len(base64.b64decode([b for b in blocks(r) if b.type == "image"][0].data)) if im else None])
     t = txt(r)
-    check("get_file: ...with the downscale line (from, to, the original unchanged) and the client address", "downscaled from 4000 x 3000," in t and f" to {im[0].size[0]} x {im[0].size[1]}," in t and "the original is unchanged at" in t and addr("photo.jpg") in t, t)
+    check("get_file: ...with the downscale line (from, to, the original unchanged) and the client address", "downscaled from 4000 x 3000," in t and f" to {im[0].size[0]} x {im[0].size[1]}," in t and "the original is unchanged. A machine with a client token fetches it: GET " in t and "unchanged at A machine" not in t and addr("photo.jpg") in t, t)
     r = gf("a17", fids["rotated.jpg"]); im = shown(r)
     check("get_file: an EXIF-rotated photo (stored 2000 x 1000, orientation 6) comes out upright: taller than wide, long edge 1568, no EXIF left", len(im) == 1 and im[0].size == (784, 1568) and not im[0].getexif(), im[0].size if im else txt(r))
     r = gf("a17", fids["fine.jpg"]); img = [b for b in blocks(r) if b.type == "image"]

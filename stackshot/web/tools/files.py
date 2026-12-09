@@ -141,7 +141,7 @@ def read_file(item_id: str, file_id: str):
             if cut is not None:
                 (w, h), (w2, h2), jpg = cut
                 line = (f"{name} ({_memo.size_words(size)}, {image}): downscaled from {w} x {h}, {_memo.size_words(size)} to {w2} x {h2}, {_memo.size_words(len(jpg))}; "
-                        f"the original is unchanged at {_fetch(addr)}")
+                        f"the original is unchanged. {_fetch(addr)}")
                 return [line, Image(data=jpg, format="jpeg")]
         except _Unreadable as e:
             why, bomb = str(e), e.bomb
