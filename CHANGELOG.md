@@ -6,6 +6,38 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.5 - 2026-12-09
+
+### Features
+
+- feat(suitemap): a theme, icon or new catalog key change picks the suites that say its words (#1073)
+
+### Fixes
+
+- fix(steps): keep every stored step in its slot when a writer repeats next (#1063)
+- fix(service): a failed job on a project with no front agent opens its item under the project's lead (#1065)
+- fix(registry): a box without the database password file stops warning on every run (#1067)
+- fix(gates): refuse a step for the board's owner that opens with a future time on his move (#1069)
+- fix(mq-replay): read the conflict files from the helper's current decline text (#1072)
+- fix(gates): check a stored dated owner step on a mover write, a park removal and a decision ask (#1074)
+- fix(suitemap): reset the fan-out ceilings and let fetch take a red run's map (#1075)
+- fix(tests): front door run asks again when a reset cuts the body of a refusal (#1076)
+- fix(release-speed): read the merged pull requests in slices GitHub accepts (#1077)
+- fix(canvas): a canvas stays on its board, and a write that names another board's says so (#1078)
+- fix(item-open): a project with no front agent files the item under its lead (#1079)
+
+### Other
+
+- test(browser): show a confirm newer than the last progress in the home shots (#1061)
+- docs(changelog): v0.1.4 (#1062)
+- docs(web): the item_redirect docstring names where the item page is drawn (#1064)
+- Count a registry file read only when the file exists (#1066)
+- ci(tests): a merge-queue entry runs shards and measure on QUEUE_RUNNER (#1068)
+- chore(release): tidy the conflict mend's tests and log wording (#1070)
+- ci(fast-lane): a copy, color or docs change of 40 lines or fewer skips the measure shards (#1071)
+- test(canvas): an own-board canvas link adds no notice line (#1080)
+- perf(tests): balance the gate's shards by plain suite times (#1081)
+
 ## v0.1.4 - 2026-12-08
 
 ### Features
