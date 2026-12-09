@@ -45,7 +45,7 @@ The defaults are placeholders that never trigger: set the real values from the m
 report ends with `TRIGGER: <which>` lines (one per threshold, in the order above) and the same lines are kept in the state file. This
 tool cleans nothing up; a trigger is the cue for a cleanup pass (a deep scan for duplicate or obsolete suites), which is not part of this
 report, and the report asks for it by opening ONE builder item for the repository, through the client's `post item-open` route (the mover and
-project are the config keys `item_project` and `item_mover`, strings at the top of the config file or in the repository's table; the description names the repository, each threshold passed with its value and limit, and the
+project are the config keys `item_project` and `item_mover` (and `item_board`, optional: the board the item is filed on, as the client's `--board`), strings at the top of the config file or in the repository's table; the description names the repository, each threshold passed with its value and limit, and the
 state file). No trigger, no call. The item's marker is `test_trim:<repo>/<short name of each trigger, in the order above, joined by />`
 (`test_trim:stackshot/suites/growth`): the same triggers give the same marker, so a weekly run that finds the item still open files nothing new
 (the route answers the open item), and a trigger that was not in the set before gives another marker, so another item. `--no-open` (and
@@ -93,7 +93,7 @@ THRESHOLD_MAX = COUNT_MAX    # a limit above this is no limit anyone set; it kee
 # Placeholders that never trigger. They are replaced by the measured medians in the config file, not by editing this table.
 DEFAULTS = {"max_suites": 1_000_000, "max_serial_minutes": 1_000_000.0, "max_suite_minutes": 1_000_000.0, "max_test_line_growth": 1_000_000}
 FOLLOW_UP = "Follow-up: a deep scan for duplicate or obsolete suites (not part of this report)."
-ITEM_KEYS = ("item_project", "item_mover")   # where a trigger's item is filed and who moves it: set in the config file, never in this public code
+ITEM_KEYS = ("item_project", "item_mover", "item_board")   # where a trigger's item is filed (the project, and the board when it is not this machine's own) and who moves it: set in the config file, never in this public code
 ITEM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}")
 OPEN_KIND = "test_trim"
 OPEN_SENDER = "test-trim-report"
@@ -239,7 +239,7 @@ def read_config(path: str) -> dict:
 
 def load_thresholds(path: str, repo: str, explicit: bool, dest: dict | None = None) -> dict[str, float]:
     """DEFAULTS, then the file's top-level keys, then its [<repo>] table. A missing default file is no error; a bad value is. The two item keys
-    (ITEM_KEYS: strings) are not thresholds: they are put into `dest` when it is given."""
+    (ITEM_KEYS: strings; item_board is optional) are not thresholds: they are put into `dest` when it is given."""
     t: dict = dict(DEFAULTS)
     try:
         data = read_config(path)
@@ -564,7 +564,7 @@ def item_request(repo: str, triggers: list[dict], state_file: str, dest: dict) -
     lines += [fit(t["line"][len("TRIGGER: "):]) for t in triggers]
     label = "Full numbers: the report's state file "
     lines.append(label + fit(shown, keep_end=True, width=OPEN_LINE_MAX - len(label)))
-    return {"marker": item_marker(repo, triggers), "project": dest.get("item_project", ""), "mover": dest.get("item_mover", ""), "sender": OPEN_SENDER,
+    return {"marker": item_marker(repo, triggers), "project": dest.get("item_project", ""), "mover": dest.get("item_mover", ""), "sender": OPEN_SENDER, "board": dest.get("item_board", ""),
             "subject": fit(f"Deep-scan the {repo[:30]} test suites"),
             "step": f"{dest.get('item_mover', '')}: run the deep scan for duplicate or obsolete suites in {repo[:30]}, trim what it finds, report",
             "lines": lines}
@@ -579,6 +579,8 @@ def client_command(client: str | None) -> list[str]:
 def request_argv(req: dict) -> list[str]:
     argv = ["post", "item-open", req["marker"], "--project", req["project"], "--subject", req["subject"], "--mover", req["mover"],
             "--step", req["step"], "--sender", req["sender"]]
+    if req.get("board"):
+        argv += ["--board", req["board"]]
     for line in req["lines"]:
         argv += ["--line", line]
     return argv

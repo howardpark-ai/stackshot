@@ -40,7 +40,8 @@ apply to every repository, a table named after the repository (`[stackshot]`) ov
     max_open_to_live_median_minutes   default 60: flagged when the open -> live median is above it
     max_same_commit_flakes            default 4: flagged when the count is above it (5 or more)
 
-plus `item_project` and `item_mover`, strings, where a flag's item goes and who moves it. A mistyped key warns on stderr (`warning: unknown key`);
+plus `item_project` and `item_mover`, strings, where a flag's item goes and who moves it, and `item_board` (optional: the board the item is filed on, passed to the client as
+`--board`; without it, this machine's own board, which refuses a project that lives on another). A mistyped key warns on stderr (`warning: unknown key`);
 a limit that is not a number from 0 to 10**12 (a boolean, a string, nan, inf, a negative), a file that is not UTF-8 text, a pipe or a device in place of
 a file and one nested too deep are config problems, exit 2. A flag is a `FLAG: <which>` line at the end of the report and in the state file, and it
 opens ONE item for the repository through the client's `post item-open` route (the same call, the same debt and the same rules as the test-trim
@@ -666,7 +667,7 @@ def item_request(repo: str, flags: list[dict], rec: dict, state_file: str, dest:
     label = "Full numbers: the report's state file "
     lines.append(label + TR.fit(shown, keep_end=True, width=TR.OPEN_LINE_MAX - len(label)))
     mover = dest.get("item_mover", "")
-    return {"marker": marker, "project": dest.get("item_project", ""), "mover": mover, "sender": OPEN_SENDER,
+    return {"marker": marker, "project": dest.get("item_project", ""), "mover": mover, "sender": OPEN_SENDER, "board": dest.get("item_board", ""),
             "subject": TR.fit(f"Speed up the {repo[:30]} release path"),
             "step": f"{mover}: find what makes the slowest stage of the release path slow in {repo[:30]}, fix it or report why not",
             "lines": lines}
