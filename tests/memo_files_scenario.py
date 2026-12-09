@@ -450,7 +450,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         return rc, o.getvalue(), e.getvalue()
     outs = []
     def folder():
-        d = pathlib.Path(tempfile.mkdtemp(prefix="clientfile-")); outs.append(d); return d
+        d = pathlib.Path(_scratch.mkdtemp(prefix="clientfile-")); outs.append(d); return d
     try:
         d = folder(); rc, o, e = run_file("board#" + H, fids["chart.jpg"], "--out", str(d / "x"))
         rows = [ln.split("\t") for ln in o.splitlines()]
