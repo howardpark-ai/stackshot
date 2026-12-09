@@ -20,12 +20,12 @@ Drift kinds (each line names the agent, the board and what differs):
 
     page-only         the page lists the agent, the record's entry for that project does not (or the project has no record entry)
     record-only       the record lists the agent on a project whose page exists and does not list it
-    front-differs     both list the agent and disagree on front or background; the entry takes front
+    front-differs     both list the agent and disagree on front or background; where the record's entry lists agents the record's flag stands, elsewhere the entry takes front
     keeper-differs    the record flags one agent as the keeper and the page marks another
     board-conflict    the agent is on this board and on another board (each other board's `roles-own.json`); this board's entry stands, the first other board's otherwise
 
 Membership rule (the one project_registry._overlay lays on the page rows, so the old lookup of a project's agents and the roster agree): a record entry that has an `agents` map (an empty one too, as when every
-agent was retired and sits under `former_agents`) gives the project's members alone, and the page's `agents:` line adds nobody, whoever it names; it is still reported as `page-only` drift. An entry with no `agents` map,
+agent was retired and sits under `former_agents`) gives the project's members alone and each one's front or background flag, and the page's `agents:` line adds nobody and makes nobody front, whoever it names; it is still reported as `page-only` or `front-differs` drift. An entry with no `agents` map,
 and a project with no entry, take the page's agents.
 
 A project with a record entry and no page (the page is "no page file") is not drift: there is nothing to differ from. A record entry whose status is archived, and the page of one, is left out.
@@ -182,7 +182,7 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
                  renames: Mapping[str, str] | None = None, retired: Iterable[str] = ("archived",)) -> Roster:
     """The roster of `board` from its project record (`record`: permanent id → entry, as project_registry.entries() holds it), the page registry as the pages alone give it (`pages`: page key → row, with
     `agents`, `back_agents`, and the keeper mark's `role` and `session`; projects.registry_raw()) and the other boards' own roles (`others`: board name → {agent name: roles entry}, boards.py
-    other_roles_by_board). Union of all three: no agent is dropped, no disagreement settled in silence (see Drift in the module text). `renames` = {old agent name: its name now}: the old name is an
+    other_roles_by_board). The page and the record are merged, the other boards' sessions added: where the record's entry lists agents it alone gives the members and each one's front flag, and the page's differences are reported as drift (see Drift and the membership rule in the module text); elsewhere the page and the record are unioned, and every disagreement is a drift line. `renames` = {old agent name: its name now}: the old name is an
     alias of the new one's entry. `retired` = the status words that leave a project out. Nothing is read from a file, a session list or a clock."""
     gone = {str(s).casefold() for s in retired}
     drift: list[Drift] = []
@@ -231,7 +231,7 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
             front_p = pg.get(n)
             if front_r is not None and front_p is not None and front_r != front_p:
                 drift.append(Drift(FRONT_DIFFERS, n, board, f"{proj}: the record says {'front' if front_r else 'background'}, the page says {'front' if front_p else 'background'}"))
-            front = bool(front_r) or bool(front_p)
+            front = front_r if (listed and front_r is not None) else (bool(front_r) or bool(front_p))      # the record rules where the entry lists agents: its front flag alone says front; the page's mark still shows as front-differs drift
             roles = tuple(r for r, on in ((LEAD, isinstance(a, Mapping) and a.get("lead") is True), (BUILDER, isinstance(a, Mapping) and a.get("builder") is True),
                                           (KEEPER, n in (rec_keeper, pg_keeper) and n != "")) if on)
             member(n, Membership(proj, pid, front, roles), _surface(a))

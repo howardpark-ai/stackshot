@@ -87,8 +87,8 @@ check("2: the seed has that one line and no other (a project with no page is not
 rec2 = {**RECORD, STK: {**RECORD[STK], "agents": {**RECORD[STK]["agents"], "lab-core-ghost": ag(False), "lab-core-main": ag(False, "main")}}}
 r2 = R.build_roster("home", rec2, {**PAGES, "projects/alpha": {**PAGES["projects/alpha"], "role": "mark", "session": "lab-core-engineer"}})
 check("2: a record-only agent is a drift line, and the project's page being there is what makes it one", len([d for d in r2.drift if d.kind == "record-only" and d.agent == "lab-core-ghost"]) == 1, [d.line() for d in r2.drift])
-check("2: front-differs is a line, and the entry takes front (front over back), never silently one side", len(by_ := [d for d in r2.drift if d.kind == "front-differs"]) == 1 and by_[0].agent == "lab-core-main"
-      and r2.entries["lab-core-main"].front, [d.line() for d in r2.drift])
+check("2: front-differs is a line, and the record's flag stands where its entry lists agents (background here, though the page says front), never silently one side", len(by_ := [d for d in r2.drift if d.kind == "front-differs"]) == 1 and by_[0].agent == "lab-core-main"
+      and not r2.entries["lab-core-main"].front, [d.line() for d in r2.drift])
 rec3 = {**RECORD, STK: {**RECORD[STK], "agents": {**RECORD[STK]["agents"], "lab-core-main": ag(True, "main", keeper=True)}}}
 r3 = R.build_roster("home", rec3, {**PAGES, "projects/alpha": {**PAGES["projects/alpha"], "role": "mark", "session": "lab-core-engineer"}})
 check("2: keeper-differs when the record flags one agent and the page marks another; both keep the keeper role", [d.agent for d in r3.drift if d.kind == "keeper-differs"] == ["lab-core-engineer"]
@@ -163,8 +163,12 @@ check("2b: an entry that never listed agents takes the page's agents", set(rc_.e
 rd = R.build_roster("home", {}, PG)
 check("2b: a project with no entry takes the page's agents, each a page-only line", set(rd.entries) == {GONE, "lab-core-page"} and len(rd.drift) == 2, [d.line() for d in rd.drift])
 re_ = R.build_roster("home", {STK: entry(agents={"lab-core-main": ag(True, "main"), "lab-core-page": ag(False, "b")}, former_agents=[GONE])}, {"projects/alpha": {**PG["projects/alpha"], "role": "mark", "session": GONE}})
-check("2b: a page mark on a non-member gives nobody a keeper role and makes a keeper-differs only against a record flag; the listed agents keep their own front (front over back, as ever)", GONE not in re_.entries
-      and all("keeper" not in m.roles for e in re_.entries.values() for m in e.projects) and re_.front_of_project("projects/alpha") == ("lab-core-main", "lab-core-page"), [d.line() for d in re_.drift])
+check("2b: a page mark on a non-member gives nobody a keeper role and makes a keeper-differs only against a record flag; the listed agents keep the record's own front flag", GONE not in re_.entries
+      and all("keeper" not in m.roles for e in re_.entries.values() for m in e.projects) and re_.front_of_project("projects/alpha") == ("lab-core-main",), [d.line() for d in re_.drift])
+check("2b: a listed agent the record marks background stays background though the page marks it front (the record's flag alone says front); the gap is front-differs drift", "lab-core-page" in re_.entries and not re_.entries["lab-core-page"].front
+      and re_.entries["lab-core-page"].kind == "project" and any(d.kind == "front-differs" and d.agent == "lab-core-page" for d in re_.drift), [d.line() for d in re_.drift])
+rf = R.build_roster("home", {STK: entry(agents={"lab-core-page": ag(True, "f")})}, {"projects/alpha": {"agents": {"lab-core-page": "page front"}, "back_agents": {}}})
+check("2b: where the record and the page both say front, it is front; an entry that lists no agents map still takes the page's front", rf.front_of_project("projects/alpha") == ("lab-core-page",) and rc_.front_of_project("projects/alpha") == ("lab-core-page", GONE))
 
 t = time.time()
 RJ, PJ, ROJ = STATE / "roles.json", STATE / "projects.json", STATE / "roster.json"
