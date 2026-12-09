@@ -607,6 +607,22 @@ def part_page_agent_report():
     check("a page naming a session the registry no longer knows: one stale-name finding for it", [(f["line"], f["name"]) for f in st] == [("agents line", "stale-ghost")], st)
     sb = [f for f in PAR.read(LREG, LLIVE, LITEMS, NOW)["findings"] if f["page"] == "projects/stale-both" and f["name"] == "stale-ghost"]
     check("…once, though the page names it on the map and on its agent: line", len(sb) == 1, sb)
+    # ---- 12. the configured front ([front] agent) listed on no active page: one finding, so a page move cannot strand the projects that have no front of their own unseen
+    from stackshot.core import config as _cfgf
+    FREG = {"projects/alpha": one("alpha", agents={"alpha-main": "keeps it"}), "projects/old": one("old", agents={"old-front": "was the front"}, status="retired")}
+    FLIVE = ({"alpha-main", "old-front"}, set())
+    def front_findings(value, reg=FREG):
+        saved = dict(_cfgf.CFG.get("front") or {})
+        try:
+            _cfgf.CFG["front"] = {**saved, "agent": value}
+            return [f for f in PAR.scan(reg, FLIVE)["findings"] if f["line"] == "configured front"]
+        finally:
+            _cfgf.CFG["front"] = saved
+    ff = front_findings("gone-front")
+    check("the configured front listed on no page: exactly one finding, naming it and what fixes it", len(ff) == 1 and ff[0]["page"] == "[front] agent" and ff[0]["name"] == "gone-front" and "no page lists it as a front agent" in ff[0]["fix"] and "[front] agent" in ff[0]["fix"], ff)
+    check("…a page that lists it only while retired does not count", len(front_findings("old-front")) == 1)
+    check("the configured front that an active page lists as a front agent: no finding", not front_findings("alpha-main"), front_findings("alpha-main"))
+    check("no [front] agent set: no finding", not front_findings(""), front_findings(""))
     return ran, fails
 
 
