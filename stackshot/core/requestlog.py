@@ -85,9 +85,12 @@ class RequestLog:
     """The writer: `write(record)` appends one line to today's file under one lock and never raises."""
 
     def __init__(self, directory: Path | str, *, clock: Callable[[], float] = time.time, mono: Callable[[], float] = time.monotonic,
-                 keep_days: int = KEEP_DAYS, threaded: bool = True) -> None:
+                 keep_days: int = KEEP_DAYS, threaded: bool = True, max_bytes: int | None = None) -> None:
         self.dir = Path(directory)
         self.clock, self.mono, self.keep_days, self.threaded = clock, mono, keep_days, threaded
+        self.max_bytes = max_bytes                            # a ceiling for one day's file: a line that would pass it is dropped (None: no ceiling)
+        self._size = 0                                        # bytes in today's file
+        self._full_day = ""                                   # the day whose ceiling was reached and said so on stderr
         self._lock = threading.Lock()
         self._day = ""
         self._fh: Any = None
@@ -104,11 +107,13 @@ class RequestLog:
         self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         p = self.dir / f"requests-{day}.jsonl"
         fh = open(p, "a", buffering=1, encoding="utf-8", opener=lambda path, flags: os.open(path, flags, 0o600))
-        if os.path.getsize(p) > 0:                                       # a last line a crash left half written: the next line starts on its own
+        self._size = os.path.getsize(p)
+        if self._size > 0:                                               # a last line a crash left half written: the next line starts on its own
             with open(p, "rb") as r:
                 r.seek(-1, os.SEEK_END)
                 if r.read(1) != b"\n":
                     fh.write("\n")
+                    self._size += 1
         self._fh, self._day = fh, day
         today = dt.date.fromisoformat(day)
         if self.threaded:
@@ -126,7 +131,13 @@ class RequestLog:
                 day = _day(now)
                 if self._fh is None or day != self._day:
                     self._open(day)
+                if self.max_bytes is not None and self._size + len(line) > self.max_bytes:      # the line is ASCII (ensure_ascii), so its length is its bytes
+                    if self._full_day != day:
+                        self._full_day = day
+                        print(f"request log: {self.dir.name} {day} reached its {self.max_bytes} byte ceiling; later lines of the day are dropped", file=sys.stderr, flush=True)
+                    return
                 self._fh.write(line)
+                self._size += len(line)
         except Exception as e:  # noqa: BLE001  — a log line is never worth a failed request
             try:
                 with self._lock:

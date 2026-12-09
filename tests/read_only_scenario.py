@@ -245,6 +245,23 @@ with TestClient(app, base_url=BOARD) as c:
     # the data age
     check("data age is None for a store that cannot be read", readonly.data_age(T / "no-such-store") is None and "unknown" in readonly.healthz_line(T / "no-such-store"))
 
+    # the arrival record: the served app is not wrapped on the standby, and a wrapper built over it anyway still writes no arrival line (the switch is read at each write)
+    from stackshot.web import requestlog as _wr
+    class _Sink:
+        def __init__(self): self.lines = []
+        def write(self, rec): self.lines.append(rec)
+    seen_req, seen_arr = _Sink(), _Sink()
+    check("the standby's served app is not the request-log wrapper", not isinstance(app, _wr.RequestLogMiddleware), type(app))
+    wrapper = _wr.RequestLogMiddleware(server.mcp.http_app(), requests=seen_req, arrivals=seen_arr)
+    with TestClient(wrapper, base_url=BOARD) as wc:
+        got = wc.get("/items/a1", headers={"User-Agent": "Mozilla/5.0", "Referer": BOARD + "/"}).status_code
+        for _ in range(100):                                    # the arrival line, if any, is written on a thread: wait until none is pending
+            if wrapper._pending == 0: break
+            time.sleep(0.05)
+        time.sleep(0.2)
+    check("a page request through the wrapper is served on the standby and wrote no arrival line", got == 200 and not seen_arr.lines and len([x for x in seen_req.lines if "route" in x]) == 1, (got, seen_arr.lines, seen_req.lines))      # the lifespan's start and stop records have no route
+    check("…and the process's own arrival log made no <state>/arrivals", not (T / "state" / "arrivals").exists() and not (T / "state").exists())
+
     # nothing of the above wrote anything
     after = tree(*ROOTS)
     check("after the whole web sweep every directory is as the fixture left it, and the state directory was never made",

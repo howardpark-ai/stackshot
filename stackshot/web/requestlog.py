@@ -6,7 +6,7 @@ It keeps a status, a byte count and a clock, and writes one line when the reques
 
 A second, shorter record, the arrival log (`<state>/arrivals/`, kept ARRIVAL_KEEP_DAYS = 14 days, same writer and pruning), is written for each page request (GET or HEAD, not an MCP or client-API call): the route and status, how it
 arrived (`ref`, the Referer, and `to`, the Location of a redirect, each through `clean_url`), the device class, the signed-in member's short name and the client address (see `_client`). Its line never holds a cookie, a
-header other than those two, a token or a query value other than `board` and `item`. A failure writing it never reaches the request.
+header other than those two, a token or a query value other than `board` and `item`. A failure writing it never reaches the request. It is formed and written on a worker thread (the member lookup reads files), so it never holds a response up, and a day file stops at ARRIVAL_DAY_MAX_BYTES.
 
 What a line of the request log never holds: the query string (the route is the path, with each path parameter's value replaced by its name), a header, a cookie, a token, a body, an address, a user agent, the text of an exception.
 No free text of a visitor's reaches the file: a path that matched no route is `(unmatched)`, a path parameter is its name, a file the board does not have is `/{name}`, a client verb is kept only when the
@@ -20,6 +20,7 @@ client API's routes put the machine's name, and the verb they handled, there the
 `install(mcp)` makes `mcp.http_app` return the wrapped app. A warm standby copy (STACKSHOT_READ_ONLY) writes nothing under its state directory, so it keeps no log."""
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import os
 import re
@@ -44,6 +45,8 @@ _RENAMED = {"what": "other"}          # the path parameter /client/{what} when n
 _LOG: Any = None                      # the process's RequestLog, made on first use
 _ARRIVALS: Any = None                 # the process's arrival log (how a page request arrived), made on first use
 ARRIVAL_KEEP_DAYS = 14                # the arrival log's retention; the request log's own stays `core.requestlog.KEEP_DAYS` (90)
+ARRIVAL_DAY_MAX_BYTES = 5 * 1024 * 1024   # one arrival day file's ceiling: a line that would pass it is dropped (14 days at most 70 MiB)
+ARRIVAL_PENDING_MAX = 256             # arrival lines waiting for their thread (the member lookup and the write); one more is dropped, never the page
 
 
 def log() -> Any:
@@ -58,7 +61,7 @@ def arrivals() -> Any:
     """The process's arrival log under `<state>/arrivals`: the same writer, day files, gzip and pruning as the request log, kept ARRIVAL_KEEP_DAYS days."""
     global _ARRIVALS
     if _ARRIVALS is None:
-        _ARRIVALS = _log.RequestLog(_cfg.state("arrivals"), keep_days=ARRIVAL_KEEP_DAYS)
+        _ARRIVALS = _log.RequestLog(_cfg.state("arrivals"), keep_days=ARRIVAL_KEEP_DAYS, max_bytes=ARRIVAL_DAY_MAX_BYTES)
     return _ARRIVALS
 
 
@@ -143,7 +146,7 @@ def clean_url(raw: Any, n: int = 200) -> str:
     path = "/".join("{token}" if (i and segs[i - 1] in _SECRET_AFTER) else _segment(seg) for i, seg in enumerate(segs))
     keep = [f"{k}=" + ("{token}" if _tokenish(v) or not _URL_VALUE.fullmatch(v) else v)
             for k, v in parse_qsl(u.query, keep_blank_values=False, max_num_fields=50) if k in _URL_QUERY_KEPT]
-    out = (f"{u.scheme}://{host}" if host else "") + path + ("?" + "&".join(keep) if keep else "")
+    out = (f"{u.scheme}:" if u.scheme else "") + (f"//{host}" if host else "") + path + ("?" + "&".join(keep) if keep else "")      # a scheme-relative `//user:pw@h/p` keeps its two slashes and no scheme
     return out[:n]
 
 
@@ -223,6 +226,7 @@ class RequestLogMiddleware:
         self.requests = requests
         self.clock = clock
         self.arrivals = arrivals            # a test's arrival log; with `requests` given and no `arrivals`, no arrival line is written
+        self._pending = 0                   # arrival lines handed to a thread and not yet done
 
     def __getattr__(self, name: str) -> Any:      # only what the wrapper does not have itself: app.state.path and the like
         return getattr(self.__dict__["app"], name)
@@ -288,13 +292,30 @@ class RequestLogMiddleware:
         if err:
             rec["err"] = err
         self._sink().write(rec)
-        try:                                                           # the arrival line is its own write: a failure here never touches the request line or the request
-            sink = None if _ro.is_read_only() else (self.arrivals if self.arrivals is not None else (arrivals() if self.requests is None else None))      # a standby copy writes nothing, checked at each write (the switch can change after the wrapper is built)
-            a = arrival(scope, route, status, seen["location"]) if sink is not None else None
+        try:                                                           # the arrival line is its own write, on a thread: a failure or a slow member lookup never touches the request line or the response
+            if self._arrival_sink() is not None and self._pending < ARRIVAL_PENDING_MAX:
+                fut = asyncio.get_running_loop().run_in_executor(None, self._write_arrival, scope, route, status, seen["location"])
+                self._pending += 1                                     # only the loop's thread changes the count; the callback runs there too
+                fut.add_done_callback(self._arrival_done)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _arrival_sink(self) -> Any:
+        """Where an arrival line goes, None for none: a standby copy writes nothing, checked at each write (the switch can change after the wrapper is built)."""
+        return None if _ro.is_read_only() else (self.arrivals if self.arrivals is not None else (arrivals() if self.requests is None else None))
+
+    def _write_arrival(self, scope: Any, route: str, status: int, location: str) -> None:
+        """On a worker thread: form the line (the member lookup is in it) and write it. Raises nothing."""
+        try:
+            sink = self._arrival_sink()
+            a = arrival(scope, route, status, location) if sink is not None else None
             if a is not None:
                 sink.write(a)
         except Exception:  # noqa: BLE001
             pass
+
+    def _arrival_done(self, fut: Any) -> None:
+        self._pending = max(0, self._pending - 1)
 
     async def _lifespan(self, scope: Any, receive: Any, send: Any) -> None:
         async def send_logged(message: Any) -> None:

@@ -6,10 +6,13 @@ Covers:
   * the device class (phone, desktop, bot), the member's short name, and the client address as the server's `scope["client"] gives it (a forwarded header is never read here);
   * only a page request (GET or HEAD, not a tool or client-API call) has an arrival line; the request log's own line is unchanged (same keys);
   * retention: a day's arrival file more than 14 days old is deleted at the first write of a day, a 60 day old request-log file stays (90 days);
-  * a failure writing or forming an arrival line never fails the request nor the request log's line; the files are the owner's only (0600 in a 0700 folder).
+  * a failure writing or forming an arrival line never fails the request nor the request log's line; the files are the owner's only (0600 in a 0700 folder);
+  * the member-name lookup runs off the response path (a slow lookup does not hold the page up, and the line is the same);
+  * a day file has a size ceiling (ARRIVAL_DAY_MAX_BYTES): a line that would pass it is dropped, the page is served, and the next day writes again;
+  * clean_url keeps scheme, host and path and drops user, password and port for `//user:pw@h` and its neighbours.
 
     tests/run-suite arrivals        → exit 0 / 1"""
-import asyncio, datetime as dt, gzip, json, logging, os, pathlib, re, sys
+import asyncio, datetime as dt, gzip, json, logging, os, pathlib, re, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="arrivals-"); T = pathlib.Path(tmp)
@@ -114,6 +117,9 @@ check("clean_url: ordinary short route words stay readable", cu("https://h.examp
 check("clean_url: a 19 character slug stays", cu("/a/abcdefghijklmnopqrs/b") == "/a/abcdefghijklmnopqrs/b")
 check("clean_url: a javascript or mailto target is empty", cu("javascript:alert(1)") == "" and cu("mailto:a@b.c") == "")
 check("clean_url: the upload token path segment is masked", "{token}" in cu("/items/k/files-up/Abcdef0123456789Abcdef0123456789"), cu("/items/k/files-up/Abcdef0123456789Abcdef0123456789"))
+CU_CASES = {"//user:pw@h": "//h", "//h/p": "//h/p", "http://u:p@h:80/p": "http://h/p", "//u:p@h:8080/p/q?board=b1&x=1": "//h/p/q?board=b1", "https://u@h/p": "https://h/p", "//h": "//h", "///p": "/p", "http://h": "http://h"}
+for raw, want in CU_CASES.items():
+    check(f"clean_url: {raw} is stored as {want}", cu(raw) == want, cu(raw))
 check("clean_url: empty stays empty", cu("") == "" and cu(None) == "")
 check("device: no user agent is a bot", WR.device("") == "bot")
 
@@ -144,6 +150,44 @@ check("a member that cannot be read leaves a line without one", r.status_code ==
 
 r = run(one(build(Boom(), RL.RequestLog(T / "arr6", clock=ck2, threaded=False))))
 check("the request-line sink cannot write: the page answers 200 and no exception escapes", r.status_code == 200 and r.text == "a page", r.status_code)
+
+# ------------------------------------------------------------------ the member lookup is off the response path
+gate = threading.Event()
+def slow_member(scope):
+    gate.wait(5); return "ann"
+a8 = RL.RequestLog(T / "arr8", clock=ck2, threaded=False)
+async def timed(app):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        t0 = time.perf_counter(); r = await c.get("/page", headers={"User-Agent": DESK, "Cookie": COOKIE}); took = time.perf_counter() - t0
+        still_waiting = not gate.is_set(); gate.set()                # the response came back while the lookup still waited
+        return r, took, still_waiting
+WR._member = slow_member
+r, took, still_waiting = run(timed(build(RL.RequestLog(T / "req8", clock=ck2, threaded=False), a8)))
+WR._member = orig_member; a8.close()
+l8 = lines(T / "arr8" / "requests-2026-11-22.jsonl")
+check("a slow member lookup does not hold the page up", r.status_code == 200 and took < 2.0 and still_waiting, (r.status_code, round(took, 2), still_waiting))
+check("and the line is written with the member, in the same key order as before", len(l8) == 1 and l8[0].get("who") == "ann" and l8[0].get("route") == "/page"
+      and list(l8[0])[:6] == ["ts", "method", "route", "status", "dev", "who"], l8)
+
+# ------------------------------------------------------------------ a day file has a ceiling
+check("the ceiling is 5 MiB a day file, and the process's arrival log has it", WR.ARRIVAL_DAY_MAX_BYTES == 5 * 1024 * 1024 and getattr(WR.arrivals(), "max_bytes", None) == WR.ARRIVAL_DAY_MAX_BYTES,
+      (getattr(WR, "ARRIVAL_DAY_MAX_BYTES", None), getattr(WR.arrivals(), "max_bytes", None)))
+CAP = 600
+ck9 = Clock(epoch("2026-11-22T09:36:53")); d9 = T / "arr9"; f9 = d9 / "requests-2026-11-22.jsonl"
+a9 = RL.RequestLog(d9, clock=ck9, threaded=False, max_bytes=CAP)
+for i in range(30): a9.write({"route": "/page", "n": i})
+a9.close(); n9 = len(lines(f9))
+check("a day file never passes its ceiling: later lines are dropped", 0 < n9 < 30 and f9.stat().st_size <= CAP, (n9, f9.stat().st_size))
+check("the lines kept are the first ones, whole", [x["n"] for x in lines(f9)] == list(range(n9)))
+a9 = RL.RequestLog(d9, clock=ck9, threaded=False, max_bytes=CAP); a9.write({"route": "/page", "n": 99}); a9.close()
+check("a restart counts what the file already holds", len(lines(f9)) == n9 and f9.stat().st_size <= CAP, (len(lines(f9)), f9.stat().st_size))
+ck9.t = epoch("2026-11-23T00:00:30"); a9 = RL.RequestLog(d9, clock=ck9, threaded=False, max_bytes=CAP); a9.write({"route": "/page", "n": 100}); a9.close()
+check("the next day writes again", len(lines(d9 / "requests-2026-11-23.jsonl")) == 1)
+a10 = RL.RequestLog(T / "arr10", clock=ck2, threaded=False, max_bytes=1); rq10 = RL.RequestLog(T / "req10", clock=ck2, threaded=False)
+r = run(one(build(rq10, a10))); a10.close(); rq10.close()
+check("a full arrival file: the page answers 200, the request line is written, no arrival line", r.status_code == 200 and r.text == "a page" and len(lines(T / "req10" / "requests-2026-11-22.jsonl")) == 1
+      and all(x.stat().st_size == 0 for x in (T / "arr10").glob("*.jsonl")), r.status_code)
+check("a log made without a ceiling (the request log) has none", getattr(RL.RequestLog(T / "x", clock=ck2, threaded=False), "max_bytes", 0) is None)
 
 # ------------------------------------------------------------------ a standby copy writes nothing
 sb = T / "arr7"; sb_req = T / "req7"

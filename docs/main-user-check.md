@@ -12,7 +12,7 @@ What this page covers: the browser check that acts as the board's owner on a see
 - For each action: the form is shown, the server answers the send with a 200, no error line shows afterward, no script error, and the item's record in the store is different afterward. The result is read from the store, not only from the page.
 - The Closed card: one link to the review page, with the Closed word in Korean, that opens a 200 page with a `main` and no script error.
 
-A failure prints `FAIL <width> px, <scheme>: <what>`. Four renderings run, each in a process of its own on a fresh board (1280 and 390 px, light and dark). `MAIN_USER_SHOTS=<folder>` saves a screenshot of each home and of each failing step; CI keeps them as the run's artifact `main-user-screenshots` for 7 days.
+A failure prints `FAIL <width> px, <scheme>: <what>`. Four renderings run, each in a process of its own on a fresh board (1280 and 390 px, light and dark). `MAIN_USER_SHOTS=<folder>` saves a screenshot of each home and of each failing step; CI keeps them as the run's artifact `browser-screenshots` for 7 days.
 
 **The job.** `.github/workflows/browser.yml` (a step of its `light-checks` job, run after the others whether or not they pass) runs it on a pull request that changes `stackshot/web/`, `stackshot/core/`, `stackshot/service/`, the check or what it stands on. It needs a browser download, so it is not one of the suites `tests.yml` runs (the suite map ignores `*_check.py`): the same deviation as the other browser checks of `browser.yml`. By hand: `tests/run-suite main_user_check` (once per machine: `uvx playwright@1.63.0 install chromium`), or `tests/run-suite main_user_check --width 390 --scheme dark` for one rendering.
 
