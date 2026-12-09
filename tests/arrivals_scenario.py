@@ -102,6 +102,29 @@ check("a bot has its class and its short user agent, no member, no referer", bot
 check("a person's user agent string is not kept", all("Mozilla" not in json.dumps(r) for r in arr))
 check("the line names the route and status", first.get("route") == "/page" and first.get("status") == 200 and arr[3].get("method") == "HEAD", first)
 
+# ------------------------------------------------------------------ the file's order is not the requests' order
+# Two requests, the first (a signed-in phone) with a member lookup that is held until the second (a bot) has been written: the worker threads then write the lines in the reverse order, on purpose.
+ck11 = Clock(epoch("2026-11-22T09:36:53"))
+a11 = RL.RequestLog(T / "arr11", clock=ck11, threaded=False); f11 = T / "arr11" / "requests-2026-11-22.jsonl"
+hold = threading.Event()
+def held_member(scope):
+    if WR._header(scope, b"cookie"): hold.wait(10); return "ann"
+    return ""
+async def reversed_pair(app):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        await c.get("/page", headers={"User-Agent": PHONE, "Cookie": COOKIE})
+        await c.get("/page", headers={"User-Agent": BOT})
+        for _ in range(500):                                             # the second line is on disk while the first still waits for its lookup
+            if f11.exists() and f11.stat().st_size > 0: break
+            await asyncio.sleep(0.01)
+        hold.set()
+WR._member = held_member
+try: run(reversed_pair(build(RL.RequestLog(T / "req11", clock=ck11, threaded=False), a11)))
+finally: hold.set(); WR._member = orig_member; a11.close()
+arr11 = lines(f11)
+check("a line written by a worker thread can land after a later request's line (so the file's order is not the requests' order)", [r.get("dev") for r in arr11] == ["bot", "phone"], arr11)
+check("read by what a line says, not by its place, the reversed pair is the phone's line, then the bot's", arr11[0].get("dev") == "phone" and arr11[1].get("dev") == "bot", arr11)
+
 # ------------------------------------------------------------------ cleaning, by itself
 cu = WR.clean_url
 check("clean_url: query values of any other name are dropped, board and item kept", cu("/x?board=b1&item=3&token=ABC&a=1") == "/x?board=b1&item=3")
