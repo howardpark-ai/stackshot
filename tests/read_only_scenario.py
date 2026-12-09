@@ -259,7 +259,7 @@ with TestClient(app, base_url=BOARD) as c:
             if wrapper._pending == 0: break
             time.sleep(0.05)
         time.sleep(0.2)
-    check("a page request through the wrapper is served on the standby and wrote no arrival line", got == 200 and not seen_arr.lines and len(seen_req.lines) == 1, (got, seen_arr.lines))
+    check("a page request through the wrapper is served on the standby and wrote no arrival line", got == 200 and not seen_arr.lines and len([x for x in seen_req.lines if "route" in x]) == 1, (got, seen_arr.lines, seen_req.lines))      # the lifespan's start and stop records have no route
     check("…and the process's own arrival log made no <state>/arrivals", not (T / "state" / "arrivals").exists() and not (T / "state").exists())
 
     # nothing of the above wrote anything
