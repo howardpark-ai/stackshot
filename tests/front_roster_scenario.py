@@ -148,6 +148,20 @@ plan, err = ISY._itemsync_plan({**texts, "project": "projects/gamma"})
 check("8: no front agent in the roster or on the page: 409 naming the roster and the fix", err is not None and err[0] == 409 and "the board's roster lists no front agent for projects/gamma" in err[1]["error"]
       and "post project-agent <project> <name> --role <role> --front" in err[1]["error"] and "under `agents:`" not in err[1]["error"], err)
 check("8: …the line names the reader item_sync", take() == ["roster fallback: item_sync projects/gamma"])
+# an agent that is both a roster front agent and a background agent on the page is named once in the `then` refusal
+with_roster(roster(REC_DELTA)); take()
+_real_hub = IR._hub_sessions
+def _both(project):
+    h = list(_real_hub(project)); h[2] = ["lab-delta-main", "lab-delta-bg"]
+    return tuple(h)
+IR._hub_sessions = _both
+try:
+    plan, err = ISY._itemsync_plan({**texts, "then": "lab-nobody"})
+finally:
+    IR._hub_sessions = _real_hub
+names = (err[1]["error"].split("(its agents map): ", 1)[1].split(", ")) if err and err[0] == 400 else []
+check("8: an agent both a front and a background agent is named once in the `then` refusal", names == sorted(set(names)) and names.count("lab-delta-main") == 1 and "lab-delta-bg" in names, (names, err))
+take()
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

@@ -337,7 +337,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     `action: pending` with no item; the item opens at the first failure that comes once the unit has stayed failed for its grace, counted from the first failure, or at the next call of any other unit's failure or success once
     that time has passed (`_jobalert_sweep`), with every failed run the record holds. A good run (`job-ok`) clears the record. A unit with a grace of zero (a one-shot, or one that runs less often than every 30 minutes) opens at once.
     The mover is the project's lead with a pane (`_jobalert_lead`), else its stand-in (marked keeper, else -main agent), never a member.
-    -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen | pending, failures, fallback}); 400 a check, 409 no front agent and no background agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
+    -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen | pending, failures, fallback}); 400 a check, 409 the board's roster lists no front agent and the page no background agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
     got, bad = _jobalert_check(body, ("unit", "host", "time", "project"))
     if bad:
         return bad
