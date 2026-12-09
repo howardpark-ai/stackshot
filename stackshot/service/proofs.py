@@ -341,7 +341,7 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
     if why:
         proof_log_once(gid, key, why)
         return {**row, "action": "left", "why": why}
-    first = next(i for i in opened if i in hits)      # the first proof step in the order of the lines in next (the number printed stays its slot)
+    first = next((i for i in opened if i in hits), min(hits))      # the first proof step in the order of the lines in next (the number printed stays its slot)
     step = _steps.first_line(cl[first]["text"])[:120]
     told_before = [str(x) for x in (meta.get(RELEASED_TOLD) or [])]
     if dead:      # the proof can never arrive (its pull request was closed unmerged): nothing is ticked; the mover is told once, to fix the step
