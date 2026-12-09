@@ -12,7 +12,7 @@ folder, as a Board whose `store` and `state` are None; only the release lookup (
 
 `client_config` is the file a call made AS A CLIENT of that board reads its address and token from: the board's `puller/stackshot.toml` when it has one (a box that only
 pulls the board's notices, its [client] url and secrets), else its own `stackshot.toml`. The main board's is "" (the process's own config).
-Stdlib and core/config.py only."""
+Stdlib and core/config.py only, except `address_of` (the roster's name for a board), which reads core/board_addresses.py and core/frontdoor_config.py at its call."""
 from __future__ import annotations
 
 import json
@@ -176,6 +176,38 @@ def main_state_board() -> Board | None:
     return Board(Path(os.path.realpath(folder)).parent.name or "state", "", None, folder, "")
 
 
+def address_of(board_id: str) -> str:
+    """The name a board goes by in its web address and in a call's `board` argument (core/board_addresses.py: the entry of the addresses file beside the members file, else the `address` of its
+    `[[frontdoor.backends]]` table), "" when none is stored or the config names no members file. The members file is `[behind_frontdoor] members_file`, else `[board_create] members_file`: the
+    one file every board of the machine reads. Never raises."""
+    try:
+        from stackshot.core import board_addresses as _addr
+        from stackshot.core import board_names as _names
+        mf = ""
+        for table in ("behind_frontdoor", "board_create"):
+            v = _cfg.get(table, "members_file")
+            if isinstance(v, str) and v.strip():
+                mf = v.strip()
+                break
+        got = _addr.stored(mf).get(board_id, "") if mf else ""
+        if not got:
+            from stackshot.core import frontdoor_config as _fc
+            got = next((b.address for b in _fc.parse()[0].backends if b.name == board_id and b.kind == "board" and b.address), "")
+        return got if got and not _names.valid(got) else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def roster_name_of(b: Board, home: Board | None = None) -> str:
+    """The one name the roster (core/roster.py) gives a board: its address (`address_of`), else the name `board_name_of` gives (its `[behind_frontdoor] board_name`, else its folder). `home` is the
+    `main_state_board()` of the caller: it is the main board (MAIN), so it takes the address of MAIN, and with none stored the name `board_name_of` gives it (as before). Only the roster reads this;
+    `board_name_of` and `main_state_board` themselves are not changed, so what live_holder and the other readers see stays as it was."""
+    if home is not None and b is home:
+        return address_of(MAIN) or board_name_of(b)
+    own = board_name_of(b)
+    return address_of(own) or own
+
+
 def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, str]]:
     """({session name: roles entry}, {session name: permanent id}) read from the `roles-own.json` of each other board of `listing()`, then the one `[board_create] main_state` names (the files their servers keep in their own state folders), the earlier board
     of the listing first where two hold a name. Only the `sessions` and `ids` maps are read, never an item or a record. A board with no state folder, no file, one last modified over `ROLES_MAX_AGE` before `now`, or one that is not JSON with an object
@@ -213,7 +245,7 @@ def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, st
 def other_roles_by_board(now: float | None = None) -> dict[str, dict[str, dict]]:
     """{board name: {session name: roles entry}} read from the same `roles-own.json` files, under the same rules, as `other_roles`, but kept apart per board (the roster needs the board of each name; `other_roles`
     merges them and forgets it). Boards in the order of `other_roles` (the `[board_create] main_state` one named by its state folder's parent, last); a board whose file adds nothing has no key. Nothing reads this in S1
-    but the roster's publisher and report; `other_roles` itself is untouched. Never raises."""
+    but the roster's publisher and report; `other_roles` itself is untouched. A board is named as the roster names it (`roster_name_of`: its address, the main board's for the `main_state` one). Never raises."""
     out: dict[str, dict[str, dict]] = {}
     try:
         boards = listing()[0]
@@ -235,7 +267,7 @@ def other_roles_by_board(now: float | None = None) -> dict[str, dict[str, dict]]
             continue
         mine = {n: e for n, e in got.items() if isinstance(n, str) and isinstance(e, dict) and isinstance(e.get("role"), str)}
         if mine:
-            out.setdefault(board_name_of(b), {}).update(mine)
+            out.setdefault(roster_name_of(b, extra), {}).update(mine)
     return out
 
 

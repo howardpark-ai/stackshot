@@ -425,8 +425,8 @@ def summary_line(res: dict[str, Any]) -> str:
 
 def roster_drift(ents: dict | None = None, reg: dict | None = None, others: dict | None = None, board: str | None = None) -> list[dict[str, str]]:
     """Every place the project record and the pages' agent lines (and the other boards' roles) disagree about an agent, as the roster of core/roster.py finds them: [{kind, agent, board, detail}], by agent.
-    S1 of the board-roster migration: report only. The audit does not call it (read() and scan() are not touched), it fails nothing and opens no item; `--roster-drift` prints it. Never raises on a
-    store it cannot read: that store is then empty."""
+    S1 of the board-roster migration: report only. The audit does not call it (read() and scan() are not touched), it fails nothing and opens no item; `--roster-drift` prints it. A store it cannot read
+    reads as empty (each reader of the roster's inputs catches that itself); a fault in building the roster is raised, not hidden."""
     return [{"kind": d.kind, "agent": d.agent, "board": d.board, "detail": d.detail}
             for d in sorted(_pr.roster_build(ents=ents, pages=reg, others=others, board=board).drift, key=lambda d: (d.agent, d.kind, d.detail))]
 
