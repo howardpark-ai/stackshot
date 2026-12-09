@@ -567,10 +567,10 @@ check("…ids are expanded before the cut: the subject is at most 80 characters 
 (T / "store/g").rmdir()
 
 # ---- 9. a board of several members: the decision is a member's, so the filing names one (the first, or the one the ask's Decide part names)
-from stackshot.core import members as _members
-_toml_path = T / "stackshot.toml"; _toml_one = _toml_path.read_text(encoding="utf-8")
+from stackshot.core import members as _members, config as _config
+_cfg_one = _config.CFG["members"]      # members are restart-only, so the running config is patched, not the file
 try:
-    _toml_path.write_text(_toml_one + '\n[[members]]\nname = "Pat"\nemails = ["pat@example.com"]\n', encoding="utf-8")
+    _config.CFG["members"] = [*_cfg_one, {"name": "Pat", "emails": ["pat@example.com"]}]
     _first = _members.first().name
     check("the board now has several members", len(_members.members()) > 1, [m.name for m in _members.members()])
     st, mo = q(request_id="many-front"); mm = item(mo["item"])["metadata"] if st == 200 else {}
@@ -580,7 +580,7 @@ try:
     st, mo = q(request_id="many-named", ask=ASK.replace("Decide: ", "Decide: Pat to pick whether to ", 1).replace("whether to cut", "cut")); mm = item(mo["item"])["metadata"] if st == 200 else {}
     check("several members, the ask's Decide part names Pat: the decision is Pat's", st == 200 and mm.get("mover") == "Pat", (st, mo, mm))
 finally:
-    _toml_path.write_text(_toml_one, encoding="utf-8")
+    _config.CFG["members"] = _cfg_one
 check("back on one member", len(_members.members()) == 1, [m.name for m in _members.members()])
 st, mo = q(request_id="one-front"); mm = item(mo["item"])["metadata"] if st == 200 else {}
 check("one member: the question files as it did, the mover is not set by the filing", st == 200 and not mm.get("mover") and mm.get("then") == "home-sparrow-main", (st, mo, mm))
