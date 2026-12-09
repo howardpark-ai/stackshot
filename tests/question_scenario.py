@@ -575,6 +575,8 @@ try:
     check("the board now has several members", len(_members.members()) > 1, [m.name for m in _members.members()])
     st, mo = q(request_id="many-front"); mm = item(mo["item"])["metadata"] if st == 200 else {}
     check("several members, a front agent: the question files (200), the decision is the first member's, and it goes on to the front agent", st == 200 and mm.get("mover") == _first and mm.get("then") == "home-sparrow-main" and "decision" in (mm.get("needs") or []), (st, mo, mm))
+    st, mo = q(request_id="many-dry", test=True)
+    check("several members, a dry run (test=True): files nothing real but is not refused for naming no member", st == 200, (st, mo))
     st, mo = q(project="solo", request_id="many-lead"); mm = item(mo["item"])["metadata"] if st == 200 else {}
     check("several members, a lead only: files (200), mover is the first member, then the lead", st == 200 and mm.get("mover") == _first and mm.get("then") == LEAD, (st, mo, mm))
     st, mo = q(request_id="many-named", ask=ASK.replace("Decide: ", "Decide: Pat to pick whether to ", 1).replace("whether to cut", "cut")); mm = item(mo["item"])["metadata"] if st == 200 else {}
