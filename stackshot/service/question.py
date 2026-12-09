@@ -18,7 +18,10 @@ from stackshot.model import model as _model
 from stackshot.anchors import anchors as _anc
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
+from stackshot.core import members as _members
 from stackshot.model import bullet_text as _bt
+from stackshot.model import member_gates as _mg
+from stackshot.model import owner_steps as _os
 from stackshot.model.field_gates import _bullets_on, _close_reason_max, _description_limits, fit_subject
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
@@ -71,7 +74,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     default prefix, and every filing is safe to repeat. The call is idempotent per (machine, sender, request_id): the same triple again
     answers the same item and files nothing, kept in the server's request map (REQUESTS in service/create.py, <state>/requests.json) like a tool create's
     request_id; an entry whose item is gone files anew. The text is written as `- ` bullets, each clipped to the line limit; too many lines or characters is a 400. The description ends
-    with the bullet "- Filed by <sender> (a script on <machine>)". -> (status, {item, project, owner, repeat})."""
+    with the bullet "- Filed by <sender> (a script on <machine>)". -> (status, {item, project, owner, repeat}). The decision is the member's: mover is the member the ask's Decide part names, else the first member (a board of several refuses a decision that names none)."""
     project, ask, sender, subject, rid = (str(body.get(k) or "").strip() for k in ("project", "ask", "sender", "subject", "request_id"))
     text = body.get("text") if isinstance(body.get("text"), str) else ""
     options = body.get("options")
@@ -115,7 +118,8 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             _writes.QUESTION.on = True
             try:
                 subject = fit_subject(_svcstore._shown_ids(subject))      # a script's subject is said short within the limit (ids expanded first, no cut mark), never refused: a script's item must not be lost on a 400
-                gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=keeper, then=keeper, needs=["decision"], ask=ask, options=options,      # the project's -main agent takes it after the owner
+                member = (_mg.named_in(_os.decide_of(ask)) or _members.first()).name if _mg.many() else ""      # on a board of one nothing is named. The decision is a member's: the one the ask's Decide part names, else the first (a board of several refuses a decision that names none)
+                gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=keeper, then=keeper, needs=["decision"], ask=ask, options=options, mover=member,      # the project's -main agent takes it after the member
                                            by=f"{sender} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}", test=body.get("test") is True)
             finally:
                 _writes.QUESTION.on = False
