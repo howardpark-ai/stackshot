@@ -83,6 +83,12 @@ now = time.time(); H = 3600; D = 86400
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
 
 
+def same_page(a, b):
+    """Two renders of one page are the same page. A render draws "just now" with the second (data-ts) and the minute (data-tip) it was made in, so two renders either side of a second's edge differ in those two attributes and nothing else: they are left out of the comparison."""
+    strip = lambda t: re.sub(r'(<span class="tip") data-ts="\d+" data-tip="[^"]*"', r"\1", t)
+    return strip(a) == strip(b)
+
+
 def item(i, subject, age, **meta):
     meta = {"owner": BUILD_S, "project": "projects/alpha", **meta}
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": "- A fixture item.", "status": "open", "updated": now - age, "state_updated": now - age,
@@ -295,8 +301,8 @@ try:
             r = req(old)
             check(f"{old} is a 302 to {PG}", r.status_code == 302 and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
         hop = req(req("/main/projects/alpha").headers.get("location", ""))      # the old address followed, not PG asked a second time
-        check("... which opens the same page as the old address (the old link followed ends on the same bytes) and moves no further", hop.status_code == 200 and "location" not in hop.headers and hop.text == pp.text)
-        check("an old link written whole, as a gbrain page holds it (the board's address and the project's page key), opens that page", (lambda r: r.status_code == 302 and req(r.headers["location"]).text == pp.text)(req(BOARD + "/main/projects/alpha")))
+        check("... which opens the same page as the old address (the old link followed ends on the same bytes) and moves no further", hop.status_code == 200 and "location" not in hop.headers and same_page(hop.text, pp.text))
+        check("an old link written whole, as a gbrain page holds it (the board's address and the project's page key), opens that page", (lambda r: r.status_code == 302 and same_page(req(r.headers["location"]).text, pp.text))(req(BOARD + "/main/projects/alpha")))
         for old in ("/main/projects/alpha.html", "/main/projects/alpha/", "/main/routing/projects/alpha.html"):
             r = req(old)
             check(f"{old} is one hop to {PG}", r.status_code == 301 and r.headers.get("location") == PG, (r.status_code, r.headers.get("location")))
