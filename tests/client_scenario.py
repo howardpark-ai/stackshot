@@ -836,6 +836,13 @@ def part_client():
     try: ROF_.unlink(); st, ct, b = cr._client_get("roster", {})
     finally: cr._roster_sync_safe = _real_sync
     check("roster: no file asks for one sync, and 503 when that writes none", st == 503 and _syncs == [1], (st, _syncs, b))
+    from stackshot.core import readonly as _ro_roster
+    from stackshot.projects import project_registry as _pr_roster
+    _real_ro = _ro_roster.is_read_only; _real_rs = _pr_roster._roster_sync; _ro_roster.is_read_only = lambda: True
+    _pr_roster._roster_sync = lambda *a: (ROF_.write_text(json.dumps(ROS_)), True)[1]       # a sync that would write the file, so a sync made on the standby shows
+    try: ROF_.unlink(missing_ok=True); st, ct, b = cr._client_get("roster", {}); wrote_ro = ROF_.exists()
+    finally: _ro_roster.is_read_only = _real_ro; _pr_roster._roster_sync = _real_rs
+    check("roster: on a read-only standby an absent file is 503 and nothing is written (a read never writes there, as roles does not)", st == 503 and not wrote_ro, (st, wrote_ro, b[:200]))
     ROF_.unlink(missing_ok=True)
     check("roster: the 404 text of an unknown read lists it", "roster" in cr._client_get("no-such-read", {})[2].split("answer?key")[0], cr._client_get("no-such-read", {})[2][:300])
     import stackshot.fleet.client as _fc_roster
