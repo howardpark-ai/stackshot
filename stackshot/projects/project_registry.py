@@ -10,11 +10,14 @@ An entry (every field optional unless said):
     title, type    what the registry shows ("project")
     scope          one of [project_scopes] order
     status         "active" | "archived" (default active)
-    agents         {agent name: {"front": bool, "mandate_line": str, "keeper": true, "surface": str}} in the order the project lists them (the first builder listed is the builder). `keeper: true` marks the
+    agents         {agent name: {"front": bool, "role": "front" | "lead" | "builder", "mandate_line": str, "keeper": true, "surface": str}} in the order the project lists them (the first builder listed is the builder). `keeper: true` marks the
                    project's keeper: at most one agent of the entry carries it (a second flag is ignored and reported, never an error); with none the keeper is derived (keeper.py).
                    `surface` is where a front agent talks with him: absent means "sala" (the session list), and "slack" is an agent that answers his Slack app messages. Only a value other than
                    "sala" is stored. A non-sala agent is a front agent for the gates that guard front agents, but it is never the keeper, never a background agent and never named -main, and no
-                   picker of "the project's front agent" (the -main agent, the keeper, a successor, a recipient of a router or audit notice) chooses it
+                   picker of "the project's front agent" (the -main agent, the keeper, a successor, a recipient of a router or audit notice) chooses it.
+                   `role` is the agent's stored role on the project, the one source the board roster (core/roster.py) reads: a front agent is `front`, a background agent is `lead` or `builder` (at most one
+                   agent of the entry holds each); absent = not stored yet, and the roster reports it as `role-missing` drift and never guesses it. Only the record's own verbs and the one-time
+                   migration (tools/roles_migrate.py) write it. Not the name-derived `role` the views show (`<name>-<role>`): that one is never stored
     page_keepers   {sub-page key: agent name}: the sub-pages under this project's page that carry a keeper mark of their own (keeper.py). The agent need not be on this project's map, only listed by some
                    project; a name nobody lists, or a key that is no page under the project, is ignored and reported on this project's row (`keeper_problems`), never an error. An empty name hands the
                    page back to the page above it (its keeper follows that page's)
@@ -71,6 +74,8 @@ STATUSES = ("active", "archived")
 HOWS = ("made", "adopted", "migrated")
 _STR_FIELDS = ("name", "title", "type", "scope", "hub", "page", "language")
 LANGUAGES = ("en", "ko")              # the codes an entry's `language` may hold (web/i18n.LANGS: the codes a person can pick); absent = no language set, the items read as they are written
+FRONT = "front"
+AGENT_ROLES = (FRONT, "lead", "builder")  # the stored role of an agent entry; a front agent holds `front`, a background agent `lead` or `builder`
 SURFACES = ("sala", "slack")          # where a front agent talks with him; the first is the default, and an entry never stores it
 DEFAULT_SURFACE = _kp.SALA
 SURFACE_REFUSAL = f"a surface is {' or '.join(SURFACES)}"
@@ -138,6 +143,8 @@ def parse(doc: Any) -> dict:
                 why = surface_problem(n, a)
                 if why:
                     raise bad(why)
+                if "role" in a and a["role"] not in AGENT_ROLES:
+                    raise bad(f"agent {n} role {a['role']!r} (one of {', '.join(AGENT_ROLES)})")
         for f in ("former_keys", "former_names", "former_agents"):
             if f in e and not (isinstance(e[f], list) and all(isinstance(x, str) and x for x in e[f])):
                 raise bad(f"{f} is not a list of strings")

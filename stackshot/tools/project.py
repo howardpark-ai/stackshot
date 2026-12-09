@@ -8,8 +8,9 @@
     tools/project.py language PROJECT LANG                                                the language the project's items are written in (en | ko; "" takes it off); its sub-pages follow it unless one sets its own
     tools/project.py archive PROJECT [--why W]                                            status archived (by, at, how); the page's status: line follows
     tools/project.py reopen PROJECT                                                       status active again
-    tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] --mandate "one line"        the agent on the project's agents map, then the page's agents: block; refused (409) when another board lists the name: retire it there first
+    tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] [--role lead|builder] --mandate "one line"        the agent on the project's agents map, then the page's agents: block; refused (409) when another board lists the name: retire it there first
     tools/project.py agent-mandate PROJECT NAME --mandate "one line"                      the mandate line of an agent already on the map changed (record first, then the page's agents: block)
+    tools/project.py agent-role PROJECT NAME (front|lead|builder)                         the stored role of an agent already on the map (a front agent holds front, a background agent lead or builder; one lead and one builder a project); the record only
     tools/project.py agent-background PROJECT NAME                                        a listed front agent turned background in place: its keeper mark and the project's status stay
     tools/project.py agent-retire PROJECT NAME                                            the agent off the map; the archive rule is applied (no agent and no open item archives)
     tools/project.py agent-rename PROJECT OLD NEW                                         the entry renamed in place
@@ -88,9 +89,10 @@ def _parser() -> argparse.ArgumentParser:
     a = sub.add_parser("archive"); a.add_argument("project"); a.add_argument("--why", default="")
     o = sub.add_parser("reopen"); o.add_argument("project")
     aa = sub.add_parser("agent-add"); aa.add_argument("project"); aa.add_argument("name"); g = aa.add_mutually_exclusive_group(required=True)
-    g.add_argument("--front", action="store_true"); g.add_argument("--back", action="store_true"); aa.add_argument("--mandate", required=True); aa.add_argument("--surface", default="", help="where a front agent talks with him: sala (default) or slack")
+    g.add_argument("--front", action="store_true"); g.add_argument("--back", action="store_true"); aa.add_argument("--mandate", required=True); aa.add_argument("--surface", default="", help="where a front agent talks with him: sala (default) or slack"); aa.add_argument("--role", default="", choices=["", "lead", "builder"], help="the stored role of a background agent (a front agent is always front)")
     am = sub.add_parser("agent-mandate"); am.add_argument("project"); am.add_argument("name"); am.add_argument("--mandate", required=True)
     ar = sub.add_parser("agent-retire"); ar.add_argument("project"); ar.add_argument("name")
+    ao = sub.add_parser("agent-role"); ao.add_argument("project"); ao.add_argument("name"); ao.add_argument("role", choices=["front", "lead", "builder"])
     ab = sub.add_parser("agent-background"); ab.add_argument("project"); ab.add_argument("name")
     an = sub.add_parser("agent-rename"); an.add_argument("project"); an.add_argument("old"); an.add_argument("new")
     kp = sub.add_parser("keeper", description="move the project's keeper mark to another listed agent (a dry run unless --apply)"); kp.add_argument("project"); kp.add_argument("agent")
@@ -147,7 +149,7 @@ def run(a: argparse.Namespace) -> dict:
     from stackshot.projects import project_verbs as pv
     from stackshot.router import page_debt
     io = None
-    if a.cmd in ("create", "adopt", "rename", "language", "archive", "reopen", "agent-add", "agent-mandate", "agent-background", "agent-retire", "agent-rename", "keeper", "page-keeper", "mirror", "move-page"):
+    if a.cmd in ("create", "adopt", "rename", "language", "archive", "reopen", "agent-add", "agent-mandate", "agent-role", "agent-background", "agent-retire", "agent-rename", "keeper", "page-keeper", "mirror", "move-page"):
         io = page_debt.page_io()
     kw = {"by": a.by, "io": io}
     dry = {"dry": a.dry_run}
@@ -169,9 +171,11 @@ def run(a: argparse.Namespace) -> dict:
     if a.cmd == "reopen":
         return pv.reopen(a.project, **kw, **dry)
     if a.cmd == "agent-add":
-        return pv.agent_add(a.project, a.name, a.front, a.mandate, surface=a.surface, **kw, **dry)
+        return pv.agent_add(a.project, a.name, a.front, a.mandate, surface=a.surface, role=a.role, **kw, **dry)
     if a.cmd == "agent-mandate":
         return pv.agent_mandate(a.project, a.name, a.mandate, **kw, **dry)
+    if a.cmd == "agent-role":
+        return pv.agent_role(a.project, a.name, a.role, **kw, **dry)
     if a.cmd == "agent-background":
         return pv.agent_background(a.project, a.name, **kw, **dry)
     if a.cmd == "agent-retire":

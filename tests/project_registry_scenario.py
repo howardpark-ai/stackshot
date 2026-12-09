@@ -176,7 +176,7 @@ rc, out, err = tool("--apply", "--run-dir", str(RUNS))
 runs = sorted(RUNS.iterdir()); R2 = recfile(); E2 = R2["projects"]
 check("apply (the default): the entries are back; no pending agent is left in the record, the live one folded into its project's agents and the retired project's cleared", rc == 0 and len(E2) == 3 and not R2.get("pending_agents")
       and list(E2[A]["agents"]) == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer", LIVE] and len(runs) == 2 and "folded 1" in out and "cleared 2" in out, (rc, err, out[-400:], R2.get("pending_agents"), list(E2[A]["agents"])))
-check("apply (the default): the folded agent keeps its flag, mandate, who registered it and when; an archived project folds nothing", E2[A]["agents"][LIVE] == {"front": True, "mandate_line": "a pending one", "by": "home-sparrow-main", "at": "2026-11-01T00:00:00Z"}
+check("apply (the default): the folded agent keeps its flag, mandate, who registered it and when; an archived project folds nothing", E2[A]["agents"][LIVE] == {"front": True, "role": "front", "mandate_line": "a pending one", "by": "home-sparrow-main", "at": "2026-11-01T00:00:00Z"}
       and "agents" not in E2[Z] and E2[Z]["status"] == "archived", (E2[A]["agents"].get(LIVE), E2[Z]))
 undo2 = runs[-1] / "undo.json"; meta2 = json.loads(undo2.read_text())
 check("apply: the undo file lists the entries written and every pending agent cleared, and the previous file is kept before the write", sorted(meta2["entries"]) == sorted(E) and sorted(c["name"] for c in meta2["pending_cleared"]) == ["home-sparrow-x", "home-zeta-old"]

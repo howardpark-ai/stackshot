@@ -53,9 +53,9 @@ from stackshot.tools import registry_report as RR
 
 # ---- the seed (Dec 4th)
 COS, STK, SALA = ("prj_%08x" % n for n in (0x1ab00001, 0x1ab00002, 0x1ab00003))   # fixture ids of the real shape, made up
-def ag(front, mandate="x", **kw): return {"front": front, "mandate_line": mandate, **kw}
+def ag(front, mandate="x", **kw): return {"front": front, **({"role": "front"} if front else {}), "mandate_line": mandate, **kw}
 RECORD = {
-    COS: {"name": "lab-cos", "agents": {"lab-cos-front": ag(True, "front", keeper=True), "lab-cos-front-builder": ag(False, "builds the front")}},      # no page file
+    COS: {"name": "lab-cos", "agents": {"lab-cos-front": ag(True, "front", keeper=True), "lab-cos-front-builder": ag(False, "builds the front", role="builder")}},      # no page file
     STK: {"name": "lab-core", "page": "projects/alpha", "agents": {"lab-core-main": ag(True, "main"), "lab-core-slack": ag(True, "slack", surface="slack")}},
     SALA: {"name": "lab-hub", "page": "projects/beta", "agents": {"lab-hub-main": ag(True, "main"), "lab-hub-slack": ag(True, "slack", surface="slack")}},
 }
@@ -83,7 +83,8 @@ check("1: a project is keyed by its page, else by its id; both resolve", ros.boa
 # ---- 2. drift
 check("2: the page-versus-record gap of lab-core-engineer is still a page-only drift line, though it is no member", len(by("page-only", "lab-core-engineer")) == 1
       and "projects/alpha" in by("page-only", "lab-core-engineer")[0].detail and by("page-only", "lab-core-engineer")[0].board == "home", ros.drift)
-check("2: the seed has that one line and no other (a project with no page is not drift, a Slack agent both list is not drift)", [d.kind for d in ros.drift] == ["page-only"], [d.line() for d in ros.drift])
+check("2: the seed has that one page-only line and no role-missing line (every agent of the record stores a role; a project with no page is not drift, a Slack agent both list is not drift)",
+      sorted((d.kind, d.agent) for d in ros.drift) == [("page-only", "lab-core-engineer")], [d.line() for d in ros.drift])
 rec2 = {**RECORD, STK: {**RECORD[STK], "agents": {**RECORD[STK]["agents"], "lab-core-ghost": ag(False), "lab-core-main": ag(False, "main")}}}
 r2 = R.build_roster("home", rec2, {**PAGES, "projects/alpha": {**PAGES["projects/alpha"], "role": "mark", "session": "lab-core-engineer"}})
 check("2: a record-only agent is a drift line, and the project's page being there is what makes it one", len([d for d in r2.drift if d.kind == "record-only" and d.agent == "lab-core-ghost"]) == 1, [d.line() for d in r2.drift])
@@ -104,12 +105,12 @@ check("2: build_roster does not change what it is given", RECORD[STK]["agents"].
 check("3: front_of lists the board's front agents, surface ones too, sorted", ros.front_of("home") == ("lab-core-main", "lab-core-slack", "lab-cos-front", "lab-hub-main", "lab-hub-slack"), ros.front_of("home"))
 check("3: agents_of lists every agent of the board; another board has none", len(ros.agents_of("home")) == 6 and ros.agents_of("elsewhere") == () and ros.front_of("elsewhere") == ())
 check("3: board_of and board_of_project answer None for what is not there", ros.board_of("lab-cos-front") == "home" and ros.board_of("nobody") is None and ros.board_of_project("projects/nothing") is None)
-check("3: lead_of and builder_of are None where none is stored, whatever the mandate says and whatever the order", ros.lead_of(COS) is None and ros.builder_of(COS) is None
+check("3: lead_of and builder_of answer from the stored role only (None where none is stored), whatever the mandate says and whatever the order", ros.lead_of(COS) is None and ros.builder_of(COS) == "lab-cos-front-builder"
       and ros.builder_of("projects/alpha") is None and ros.lead_of("projects/alpha") is None and ros.builder_of("nope") is None)
-rec6 = {**RECORD, COS: {**RECORD[COS], "agents": {"lab-cos-front": ag(True, "front", keeper=True), "lab-cos-front-builder": ag(False, "builds the front", builder=True, lead=False),
-                                                  "lab-cos-lead": ag(False, "leads", lead=True)}}}
+rec6 = {**RECORD, COS: {**RECORD[COS], "agents": {"lab-cos-front": ag(True, "front", keeper=True), "lab-cos-front-builder": ag(False, "builds the front", role="builder"),
+                                                  "lab-cos-lead": ag(False, "leads", role="lead")}}}
 r6 = R.build_roster("home", rec6, PAGES)
-check("3: a stored builder or lead flag is read, by id and by key", r6.builder_of(COS) == "lab-cos-front-builder" and r6.lead_of(COS) == "lab-cos-lead" and r6.builder_of("projects/alpha") is None
+check("3: a stored builder or lead role is read, by id and by key", r6.builder_of(COS) == "lab-cos-front-builder" and r6.lead_of(COS) == "lab-cos-lead" and r6.builder_of("projects/alpha") is None
       and r6.builder_of("projects/beta") is None, (r6.builder_of(COS), r6.lead_of(COS)))
 
 # front_of_project: per project, by page key or by id

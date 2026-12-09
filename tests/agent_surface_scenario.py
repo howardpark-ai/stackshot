@@ -92,7 +92,7 @@ check("record: surface_of reads absent as sala, and off_sala is true for slack o
 check("verb: the first listing creates the project's entry from its page, with no surface on any agent", pv.agent_add(D, "demo-plain", True, "a sala agent", io=IO)["changed"] and all("surface" not in a for a in entry(D)["agents"].values()), entry(D)["agents"])
 r_sala = pv.agent_add(D, "demo-explicit", True, "says sala", surface="sala", io=IO, by="demo-main")
 r_none = pv.agent_add(D, "demo-implicit", True, "says nothing", io=IO, by="demo-main")
-check("verb: surface sala is written as absent: the entry has the keys an agent listed with no surface has", set(entry(D)["agents"]["demo-explicit"]) == set(entry(D)["agents"]["demo-implicit"]) == {"front", "mandate_line", "by", "at"}, entry(D)["agents"])
+check("verb: surface sala is written as absent: the entry has the keys an agent listed with no surface has", set(entry(D)["agents"]["demo-explicit"]) == set(entry(D)["agents"]["demo-implicit"]) == {"front", "mandate_line", "by", "at", "role"}, entry(D)["agents"])
 check("verb: …and the answer does not say a surface", "surface" not in r_sala and "surface" not in r_none)
 before = REC.read_bytes()
 r = pv.agent_add(D, "demo-slack", True, "answers his Slack messages", surface="slack", io=IO, by="demo-main")
@@ -200,7 +200,7 @@ check("page-less project: pageless_rec keeps the surface of a slack agent and no
 check("before: a project that lists no slack agent has no surface field anywhere (row, roles.json, projects.json)", "surface_agents" not in row("projects/mixed") and all("surface" not in v for k, v in FR.items() if v["project"] == "projects/mixed")
       and all("surface" not in a for a in prec("projects/mixed")["agents"].values()))
 pv.agent_add(M, "demo-mixed-extra", True, "one more", io=IO)
-check("before: a record with sala agents only has entries of the old shape and the old rows", all(set(a) <= {"front", "mandate_line", "by", "at", "keeper"} for a in entry(M)["agents"].values()) and "surface_agents" not in row("projects/mixed")
+check("before: a record with sala agents only has entries of the old shape and the old rows", all(set(a) <= {"front", "mandate_line", "by", "at", "keeper", "role"} for a in entry(M)["agents"].values()) and "surface_agents" not in row("projects/mixed")
       and anchors.front_agents(row("projects/mixed")) == ["demo-mixed-docs", "demo-mixed-extra"] and anchors.main_of(row("projects/mixed")) == "demo-mixed-docs")
 # a hand-written old record: no surface anywhere, written by an earlier version
 old = {"agents": {"demo-main": {"front": True, "mandate_line": "m", "keeper": True}, "demo-docs": {"front": False, "mandate_line": "d"}}}

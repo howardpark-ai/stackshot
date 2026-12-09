@@ -107,7 +107,7 @@ def seed_agents(row: dict | None) -> dict:
     if not isinstance(row, dict) or not row.get("agents"):
         return {}
     back = set(row.get("back_agents") or {})
-    return {str(n): {"front": str(n) not in back, "mandate_line": str(m)} for n, m in row["agents"].items()}
+    return {str(n): {"front": str(n) not in back, **({"role": pr.FRONT} if str(n) not in back else {}), "mandate_line": str(m)} for n, m in row["agents"].items()}
 
 
 def fold_pending(ent: dict, pend: dict) -> list[str]:
@@ -117,7 +117,7 @@ def fold_pending(ent: dict, pend: dict) -> list[str]:
         ag = ent.setdefault("agents", {})
         if any(x.casefold() == n.casefold() for x in ag):
             continue
-        ag[n] = {"front": bool(a.get("front")), "mandate_line": str(a.get("mandate_line") or ""),
+        ag[n] = {"front": bool(a.get("front")), **({"role": pr.FRONT} if a.get("front") else {}), "mandate_line": str(a.get("mandate_line") or ""),
                  **({"by": str(a["by"])} if a.get("by") else {}), **({"at": str(a["at"])} if a.get("at") else {})}
         added.append(n)
     return added
@@ -1016,15 +1016,36 @@ def surface_refusal(name: str, front: bool, surface: str) -> str:
     return pr.surface_problem(name, {"front": front, "surface": surface})
 
 
-def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None) -> dict:
+def role_refusal(front: bool, role: str) -> str:
+    """Why an agent on the `front` side cannot hold the stored `role`, in words; "" when it can: a front agent holds `front`, a background agent `lead` or `builder`."""
+    if role not in pr.AGENT_ROLES:
+        return f"role {role!r} is not known (one of {', '.join(pr.AGENT_ROLES)})"
+    if front and role != pr.FRONT:
+        return f"a front agent holds the role front, not {role}: turn it into a background agent first (agent_background)"
+    if not front and role == pr.FRONT:
+        return "a background agent holds the role lead or builder, not front"
+    return ""
+
+
+def _role_taken(ag: dict, name: str, role: str) -> str:
+    """The agent of the map `ag`, other than `name`, that already holds `role` (`lead` or `builder`: a project has one of each); "" when none does."""
+    return next((n for n, a in ag.items() if n != name and role != pr.FRONT and isinstance(a, dict) and a.get("role") == role), "")
+
+
+def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", role: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None) -> dict:
     """List an agent on the project's agents map with its mandate line (`front` False = a background agent), at the end of the map. `surface` is where a front agent talks with him: "" or "sala" (the default, never stored) or "slack"
     (an agent that answers his Slack app messages, stored as `surface` on its entry); another value, a slack agent that is a background agent, the project's first agent (its keeper), or one named -main is refused (400). The record first, then the page's `agents:` block (mirror): there
     is no state in which the page owes a line. A name already listed with the same front flag and mandate changes nothing; with another, it is a 409; so is a name another board's project lists (409, naming the board: retire it there first or pick another name). A pending entry of the same name is dropped.
-    → {project, key, changed, entry, mirror, name, front, mandate}."""
+    `role` is the agent's stored role: a front agent always gets `front` (a `role` given for it must be front); a background agent gets `lead` or `builder` when given one, else none (the roster then reports `role-missing` until `agent_role` sets
+    it); a second holder of `lead` or of `builder` is a 409. → {project, key, changed, entry, mirror, name, front, mandate}."""
     name = str(name or "").strip()
     mandate = " ".join(str(mandate or "").split())
     surface = str(surface or "").strip() or pr.DEFAULT_SURFACE
     bad = surface_refusal(name, front, surface)
+    if bad:
+        raise VerbError(400, bad)
+    role = str(role or "").strip() or (pr.FRONT if front else "")
+    bad = role_refusal(bool(front), role) if role else ""
     if bad:
         raise VerbError(400, bad)
     off = surface != pr.DEFAULT_SURFACE                                         # only a surface other than sala is stored: an entry of a sala agent is what it always was
@@ -1038,7 +1059,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
         have = _find(ag, name)
         if have is not None:
             cur = ag[have]
-            if bool(cur.get("front")) == bool(front) and _norm_m(cur.get("mandate_line", "")) == _norm_m(mandate) and pr.surface_of(cur) == surface:
+            if bool(cur.get("front")) == bool(front) and _norm_m(cur.get("mandate_line", "")) == _norm_m(mandate) and pr.surface_of(cur) == surface and (not role or cur.get("role") == role):
                 e["agents"] = ag
                 return {"pid": pid, "name": have, "marked": ""}
             raise VerbError(409, f"{have} is already listed on the project as {'front' if cur.get('front') else 'background'}{' on ' + pr.surface_of(cur) if pr.off_sala(cur) else ''}: {str(cur.get('mandate_line', ''))[:120]!r}; "
@@ -1046,6 +1067,9 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
         clash = _boards.one_board_refusal(name)                                 # an agent belongs to exactly one board: another board's record that lists it refuses here, at write time
         if clash:
             raise VerbError(409, clash)
+        held = _role_taken(ag, name, role)
+        if held:
+            raise VerbError(409, f"{held} is the {role} of the project already: a project has one {role}; give that agent another role first (agent_role)")
         first = not ag and not _kp.effective_mark(ag, _page_row(ctx, e))        # the project's first agent, and nobody marked: it is the keeper (a later agent never is, and a project with a mark never gets a second)
         if off and first:
             raise VerbError(400, f"{name} would be the first agent of the project, and the first agent is its keeper: the keeper is a sala session, never a {surface} agent; list the project's own agent first")
@@ -1053,7 +1077,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
         mark = first and not retired
         before = copy.deepcopy(ctx.ents) if mark else {}
         f0 = _keeper_fields(ctx, e, before) if mark else {}
-        ag[name] = {"front": bool(front), "mandate_line": mandate, **({"surface": surface} if off else {}), **({"by": by} if by else {}), "at": ctx.now, **({_kp.KEY: True} if mark else {})}
+        ag[name] = {"front": bool(front), **({"role": role} if role else {}), "mandate_line": mandate, **({"surface": surface} if off else {}), **({"by": by} if by else {}), "at": ctx.now, **({_kp.KEY: True} if mark else {})}
         e["agents"] = ag
         _former_agent(e, name, False)
         pend = ctx.d["pending_agents"].get(pid) or {}
@@ -1129,7 +1153,7 @@ def agent_background(project: str, name: str, *, by: str = "", io: Any = None, n
         if pr.off_sala(ag[have]):
             raise VerbError(400, f"{have} is a {pr.surface_of(ag[have])} agent: only a sala session can be a background agent")
         before = copy.deepcopy(ctx.ents)
-        ag[have] = {**ag[have], "front": False}
+        ag[have] = {**{k: v for k, v in ag[have].items() if k != "role"}, "front": False}      # a stored `front` role is no longer true; the new role is not guessed (`agent_role` sets it)
         e["agents"] = ag
         where = pr.page_key(e) or pid
         roles = _roles_moved(ctx.raw, before, ctx.ents)
@@ -1147,6 +1171,40 @@ def agent_background(project: str, name: str, *, by: str = "", io: Any = None, n
     out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages)
     return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={"result": out["result"], "name": out["name"], "front": False, "lines": out["lines"]}, by=by,
                    timeline=f"{out['name']} is a background agent now (it was a front agent)" if out["result"] == "background" else "", tag=f"background-{out['name']}")
+
+
+def agent_role(project: str, name: str, role: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
+    """Set the stored role of an agent already on the project's agents map (`front`, `lead` or `builder`): its side, place in the map, mandate line and keeper mark stay. A front agent holds `front` only, a background agent `lead` or `builder`,
+    and a project has one `lead` and one `builder`. The record only: the page's block carries no role, so no mirror is written. The same role again changes nothing. Refused: an unknown role or one the agent's side cannot hold (400), a name that is
+    not listed (404), a `lead` or `builder` another agent holds (409). → {project, key, changed, entry, mirror, name, front, role, previous}."""
+    name = str(name or "").strip()
+    role = str(role or "").strip()
+    if role not in pr.AGENT_ROLES:
+        raise VerbError(400, f"role {role!r} is not known (one of {', '.join(pr.AGENT_ROLES)})")
+
+    def work(ctx: Ctx) -> dict:
+        pid = ctx.pid_of(project)
+        if not pid:
+            raise VerbError(404, f"no project {project!r}: an id (prj_<8 hex>), a page key or a name")
+        e = ctx.entry(pid)
+        ag = copy.deepcopy(ctx.agents(pid))
+        have = _find(ag, name)
+        if have is None:
+            raise VerbError(404, f"{name} is not listed on {pr.page_key(e) or pid}: list it first with agent_add")
+        why = role_refusal(bool(ag[have].get("front")), role)
+        if why:
+            raise VerbError(400, f"{have}: {why}")
+        held = _role_taken(ag, have, role)
+        if held:
+            raise VerbError(409, f"{held} is the {role} of {pr.page_key(e) or pid} already: a project has one {role}; give that agent another role first")
+        previous = str(ag[have].get("role") or "")
+        ag[have] = {**ag[have], "role": role}
+        e["agents"] = ag
+        return {"pid": pid, "name": have, "front": bool(ag[have].get("front")), "previous": previous}
+
+    pages = pages if pages is not None else preread(project, io)
+    out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages)
+    return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={"name": out["name"], "front": out["front"], "role": role, "previous": out["previous"]}, by=by, mirror_now=False)
 
 
 def _role_words(r: Any) -> str:
