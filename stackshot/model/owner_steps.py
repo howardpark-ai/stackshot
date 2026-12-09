@@ -113,10 +113,12 @@ def _mark(cl: list[dict[str, Any]], idx: list[int], status: str, by: str, at: fl
     return out
 
 
-def ensure(meta: dict[str, Any], text: Any, keeper: str, by: str, at: float, writer: str) -> str:
+def ensure(meta: dict[str, Any], text: Any, keeper: str, by: str, at: float, writer: str, summary: bool = False) -> str:
     """The item waits on him for `text`: make sure its checklist holds the open step for it. → "" when nothing changed (a step of the server's already says it, or a `<owner>:` line a session
     wrote is adopted), "added" when the step was added at the end (where it was asked), "reworded" when the server's step said something else (the ask changed): the old one is dropped by `by` and the
-    new one added, N3. `writer` is the name the line is written under (the server's, not a session's)."""
+    new one added, N3. `writer` is the name the line is written under (the server's, not a session's).
+    `summary`: `text` is the step= summary, not an ask. A session that dropped the server's line for it has said the summary is no step of his (his steps are the other lines of next), so it is not made again
+    while the item holds the same words; an ask's step is put back (N5)."""
     cl = _steps.view(meta, keeper=keeper)
     want = line_of(text, meta)
     rec = _steps.clean(meta.get(KEY))
@@ -129,6 +131,8 @@ def ensure(meta: dict[str, Any], text: Any, keeper: str, by: str, at: float, wri
         _mark(cl, [mine[0]], _steps.DROPPED, by, at)
         _nl.prune(meta, gone, keeper)
         out = "reworded"
+    elif summary and rec and same_line(rec, want) and any(s["status"] == _steps.DROPPED and same_line(s["text"], rec) for s in cl):
+        return ""                                                                           # a session dropped the server's line for the summary and the step has the same words: not made again (new words are a new line, a withdrawn step clears KEY)
     elif _same(cl, want):
         meta[KEY] = _steps.first_line(cl[_same(cl, want)[0]]["text"])                       # a line a session wrote that says the same stands: adopted as the server's step, none is added beside it
         return ""

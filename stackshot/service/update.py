@@ -932,6 +932,8 @@ def update_unlocked(
             meta.pop("contact", None)
     if next_touch:                # the sender's lines are replaced (or removed), everyone else's stay; a line stored with no writer is the creator's as it stood before this write
         merged = h.next_put(meta, next, next_writer, keeper_was, wipe=clear_next, drop_own=next_drop)
+        if clear_next:
+            meta.pop(_hs.KEY, None)      # the wipe resets what was dropped: the server's line for the summary is made again by the save (owner_steps.ensure)
         merged_note = "".join(f"\n(next: \"{_steps.first_line(e)[:120]}\" is already an open step of {_session_label(w) or w or 'another session'}: it stays as it is, not added a second time)" for e, w in merged)
     if state_change:              # an update, a park or a completion ends the idle record an earlier version stored
         meta.pop("idle", None)
