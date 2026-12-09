@@ -8,7 +8,7 @@ Starlette's test client, the real `stackshot standby-copy` as a process; no live
                  waiting; an id that is not waiting, an id twice and a file of another item are refused; files alone are a comment; a note on a closed item keeps its files
   4  download    the file comes back byte for byte as an attachment, `application/octet-stream`, nosniff, never inline (an image, told by its first bytes, is the one exception: inline with its own type); the page module's upload (token in the path, `{ok, name}` answers) and the History's thumbnail and link; a file not on the item's answers, another item's id and an unknown item are 404;
                  the machine route takes a client token and refuses one that is wrong
-  4c get_file    the `get_file` tool: an image up to 1 MB and 1568 px comes back as an image, a bigger one as a downscaled JPEG copy (an unreadable one as its size, type and address); a text file up to 100 KB as its text; any other file as name, size, type and address, never bytes;
+  4c get_file    the `get_file` tool: an image that fits (3.5 MB, 2576 px, 4784 tokens) comes back as an image, a bigger one as an overview plus native-pixel tiles (or one `region` crop, or the overview alone with `overview_only`), each within 2576 px, 4784 tokens and 3 MB (an unreadable one as its size, type and address); a text file up to 100 KB as its text; any other file as name, size, type and address, never bytes;
                  an unknown item or file is one refusal line
   5  clean       items closed 30 days ago lose their files, an item closed 5 days ago, an open one and one that cannot be read keep them; an upload pending for 24 hours goes, a younger one stays; --dry-run removes nothing;
                  a read-only standby changes nothing; the timer's units and the installer's lines exist
@@ -349,8 +349,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     from stackshot.web.tools import files as _wt_files
     item(17)
     kib = 1 << 10; E9, RC = chr(0xe9), chr(0xfffd)
+    IMG = _wt_files.IMAGE_MAX                                                # bytes of an image that is returned whole (3.5 MB)
     stock = {  # name -> bytes; each is stored where a sent file lives and listed on one answer
-        "small.png": PNG + b"small", "edge.png": (PNG + b"e" * MB)[:MB], "big.png": PNG + b"b" * MB,
+        "small.png": PNG + b"small", "edge.png": (PNG + b"e" * IMG)[:IMG], "big.png": PNG + b"b" * IMG,
         "notes.txt": ("caf" + E9 + " notes\nline two\n").encode(), "edge.txt": b"t" * (100 * kib), "long.txt": b"t" * (100 * kib + 1),
         "bad.txt": b"ok \xff\xfe " + b"still text " * 20, "doc.pdf": b"%PDF-1.4\n\0\1\2 binary \xff\xd8", "fake.png": b"<html>not an image</html>"}
     import io
@@ -363,41 +364,111 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         photo = pil_bytes(noise, quality=q)
         if 5 * MB < len(photo) <= memo.MAX_FILE: break
     exif = PI.Exif(); exif[0x0112] = 6                                       # orientation 6: the camera was turned, the pixels are stored sideways
-    stock.update({"photo.jpg": photo, "rotated.jpg": pil_bytes(PI.frombytes("RGB", (2000, 1000), os.urandom(2000 * 1000 * 3)), quality=95, exif=exif),
-                  "fine.jpg": pil_bytes(PI.new("RGB", (800, 600), (200, 30, 30))), "alpha.png": pil_bytes(PI.new("RGBA", (2400, 1200), (0, 0, 255, 0)), "PNG"),
-                  "corrupt.jpg": b"\xff\xd8\xff\xe0" + os.urandom(2 * MB), "bomb.png": pil_bytes(PI.new("1", (20000, 10000)), "PNG")})
+    from PIL import ImageDraw, ImageChops, ImageStat, ImageOps
+    def marked(w, h):
+        """A smooth picture (it compresses well) with text-like stripes (a dark block with white lines) in the four corners and the middle: what a screenshot's small text is."""
+        g = PI.linear_gradient("L")
+        im = PI.merge("RGB", (g.resize((w, h)), g.rotate(90).resize((w, h)), PI.new("L", (w, h), 128)))
+        d = ImageDraw.Draw(im)
+        for cx, cy in ((10, 10), (w - 70, 10), (10, h - 70), (w - 70, h - 70), (w // 2, h // 2)):
+            d.rectangle((cx, cy, cx + 59, cy + 59), fill=(0, 0, 0))
+            for k in range(6, 56, 6): d.line((cx + 4, cy + k, cx + 55, cy + k), fill=(255, 255, 255), width=1)
+        return im
+    stock.update({"photo.jpg": photo, "rotated.jpg": pil_bytes(marked(4000, 3000), quality=95, exif=exif),
+                  "chart.jpg": pil_bytes(marked(3000, 4000), quality=95), "land.jpg": pil_bytes(marked(4032, 3024), quality=95),
+                  "mid.jpg": pil_bytes(marked(2000, 1500), quality=95), "tall.png": pil_bytes(PI.new("1", (100, 30000)), "PNG"),
+                  "fine.jpg": pil_bytes(PI.new("RGB", (800, 600), (200, 30, 30))), "alpha.png": pil_bytes(PI.new("RGBA", (3000, 1200), (0, 0, 255, 0)), "PNG"),
+                  "corrupt.jpg": b"\xff\xd8\xff\xe0" + os.urandom(IMG + MB), "bomb.png": pil_bytes(PI.new("1", (20000, 10000)), "PNG")})
     del noise
     fids = {n: f"{i:032x}" for i, n in enumerate(stock, 1)}
     for n, data in stock.items():
         (MEMO / "a17" / fids[n]).mkdir(parents=True); (MEMO / "a17" / fids[n] / n).write_bytes(data)
     it17 = rd(17); it17["metadata"]["answers"] = [{"ts": now, "kind": "comment", "text": "files", "files": [{"id": fids[n], "name": n, "size": len(d), "type": "file"} for n, d in stock.items()]}]
     (STORE / "a/17.json").write_text(json.dumps(it17))
-    gf = lambda i, f: asyncio.run(server.mcp.call_tool("get_file", {"item_id": i, "file_id": f}))
+    gf = lambda i, f, **kw: asyncio.run(server.mcp.call_tool("get_file", {"item_id": i, "file_id": f, **kw}))
     blocks = lambda r: r.content
     addr = lambda n: f"{BOARD}/client/items/{G.href_id('a17')}/files/{fids[n]}/{n}"
     r = gf("a17", fids["small.png"]); img = [b for b in blocks(r) if b.type == "image"]
     check("get_file: an image under 1 MB comes back as an image the model sees: its bytes, its own type", len(img) == 1 and base64.b64decode(img[0].data) == stock["small.png"] and img[0].mime_type == "image/png", [(b.type, getattr(b, "mime_type", "")) for b in blocks(r)])
     check("get_file: ...with one text block naming the file and its size, and no token or address", any(b.type == "text" and "small.png" in b.text and memo.size_words(len(stock["small.png"])) in b.text for b in blocks(r)) and not any("Bearer" in getattr(b, "text", "") for b in blocks(r)))
-    r = gf("a17", fids["edge.png"]); check("get_file: an image of exactly 1 MB is still shown", [b.type for b in blocks(r)].count("image") == 1 and len(stock["edge.png"]) == MB, [b.type for b in blocks(r)])
+    r = gf("a17", fids["edge.png"]); check("get_file: an image of exactly the whole-image cap (3.5 MB) is still shown", [b.type for b in blocks(r)].count("image") == 1 and len(stock["edge.png"]) == IMG == 3670016, [b.type for b in blocks(r)])
     r = gf("a17", fids["big.png"]); t = "".join(getattr(b, "text", "") for b in blocks(r))
-    check("get_file: an image 1 byte over 1 MB returns its name, size, type and the client address, no image", not [b for b in blocks(r) if b.type == "image"] and "big.png" in t and "1.0 MB" in t and "image/png" in t and addr("big.png") in t, t)
+    check("get_file: an image 1 byte over the cap returns its name, size, type and the client address, no image", not [b for b in blocks(r) if b.type == "image"] and "big.png" in t and "3.5 MB" in t and "image/png" in t and addr("big.png") in t, t)
     txt = lambda r: "".join(getattr(b, "text", "") for b in blocks(r))
     shown = lambda r: [PI.open(io.BytesIO(base64.b64decode(b.data))) for b in blocks(r) if b.type == "image"]
     before = {n: hashlib.sha256((MEMO / "a17" / fids[n] / n).read_bytes()).hexdigest() for n in ("photo.jpg", "rotated.jpg", "fine.jpg")}
     check("get_file: the photo fixture is a 4000 x 3000 JPEG over 5 MB (what the page admits)", len(stock["photo.jpg"]) > 5 * MB and PI.open(io.BytesIO(stock["photo.jpg"])).size == (4000, 3000), len(stock["photo.jpg"]))
-    r = gf("a17", fids["photo.jpg"]); im = shown(r)
-    check("get_file: a 6 MB phone-size photo comes back as one image of at most 900 KB, long edge at most 1568, JPEG", len(im) == 1 and len(base64.b64decode([b for b in blocks(r) if b.type == "image"][0].data)) <= 900 * 1024
-          and max(im[0].size) <= 1568 and im[0].format == "JPEG" and [b for b in blocks(r) if b.type == "image"][0].mime_type == "image/jpeg", [im[0].size if im else None, len(base64.b64decode([b for b in blocks(r) if b.type == "image"][0].data)) if im else None])
-    t = txt(r)
+    tok = lambda w, h: -(-w // 28) * -(-h // 28)                      # visual tokens of the model's reading: ceil(w/28) * ceil(h/28)
+    imgs = lambda r: [b for b in blocks(r) if b.type == "image"]
+    cap = lambda r: all(len(base64.b64decode(b.data)) <= 3 * MB for b in imgs(r))
+    within = lambda ims: all(max(i.size) <= 2576 and tok(*i.size) <= 4784 for i in ims)
+    check("get_file: the constants are the model's: 2576 px, 4784 tokens, 12 tiles, 3 MB a copy, 6% overlap", (_wt_files.EDGE_MAX, _wt_files.TOKENS_MAX, _wt_files.TILES_MAX, _wt_files.IMAGE_COPY, _wt_files.OVERLAP) == (2576, 4784, 12, 3 * MB, 0.06))
+    r = gf("a17", fids["photo.jpg"]); im = shown(r); t = txt(r)
+    check("get_file: a 6 MB noise photo (4000 x 3000) comes back as an overview plus tiles, each JPEG, within 2576 px, 4784 tokens and 3 MB", len(im) >= 3 and all(i.format == "JPEG" for i in im) and within(im) and cap(r), [i.size for i in im])
     check("get_file: ...with the downscale line (from, to, the original unchanged) and the client address", "downscaled from 4000 x 3000," in t and f" to {im[0].size[0]} x {im[0].size[1]}," in t and "the original is unchanged. A machine with a client token fetches it: GET " in t and "unchanged at A machine" not in t and addr("photo.jpg") in t, t)
+    # a 3000 x 4000 picture with text-like marks in the corners: the default call returns the overview and the tiles
+    cb = stock["chart.jpg"]; orig = PI.open(io.BytesIO(cb)).convert("RGB")
+    r = gf("a17", fids["chart.jpg"]); im = shown(r); t = txt(r)
+    ow, oh = im[0].size
+    check("get_file: a 3000 x 4000 JPEG: the overview keeps the aspect, fits 2576 px and 4784 tokens and uses nearly all of them", max(ow, oh) <= 2576 and tok(ow, oh) <= 4784 and oh > ow and abs(ow / oh - 0.75) < 0.01 and tok(ow, oh) > 4000, (ow, oh, tok(ow, oh)))
+    check("get_file: ...then 4 native tiles (2 x 2), every image within the caps, 5 images in all", len(im) == 5 and within(im) and cap(r) and all(i.format == "JPEG" for i in im), [i.size for i in im])
+    m = re.findall(r"tile (\d+)/(\d+) box (\d+),(\d+),(\d+),(\d+)", t); boxes = [tuple(map(int, x[2:])) for x in m]
+    check("get_file: the text lists each tile's box in original pixels and the tile images have exactly those sizes", len(boxes) == 4 and [(b[2], b[3]) for b in boxes] == [i.size for i in im[1:]], (boxes, t))
+    cov = PI.new("1", (3000, 4000), 0); d = ImageDraw.Draw(cov)
+    for x, y, w, h in boxes: d.rectangle((x, y, x + w - 1, y + h - 1), fill=1)
+    check("get_file: the tiles' boxes cover every pixel of the original", cov.getbbox() == (0, 0, 3000, 4000) and ImageStat.Stat(cov.convert("L")).extrema[0][0] == 255, boxes)
+    ov = [min(boxes[a][0] + boxes[a][2], boxes[b][0] + boxes[b][2]) - max(boxes[a][0], boxes[b][0]) for a, b in ((0, 1), (2, 3))]
+    check("get_file: neighbouring tiles overlap by at least 5% of a tile", all(o >= 0.05 * boxes[0][2] for o in ov), ov)
+    err = lambda a, b: sum(ImageStat.Stat(ImageChops.difference(a.convert("RGB"), b.convert("RGB"))).mean) / 3
+    check("get_file: each tile equals the original's pixels in its box (native, no resampling; JPEG tolerance)", all(err(i, orig.crop((x, y, x + w, y + h))) < 3 for i, (x, y, w, h) in zip(im[1:], boxes)), [err(i, orig.crop((x, y, x + w, y + h))) for i, (x, y, w, h) in zip(im[1:], boxes)])
+    check("get_file: the corner mark of the original is readable in the first tile (dark block with white lines)", im[1].getpixel((12, 12))[0] < 40 and max(im[1].getpixel((20, 10 + k))[0] for k in range(6, 56, 6)) > 200, im[1].getpixel((12, 12)))
+    otok = tok(ow, oh); ttoks = [tok(*i.size) for i in im[1:]]
+    check("get_file: the line says original size, scale, that small text may be unreadable, how to ask (overview_only, region example), each image's tokens and the total", "3000 x 4000" in t and "small text may be unreadable" in t and "overview_only=true" in t and 'region="' in t and f"~{otok:,} tokens" in t and all(f"~{k:,} tokens" in t for k in ttoks) and f"total ~{otok + sum(ttoks):,} tokens" in t and "scale 0." in t, t)
+    ex = re.search(r'region="(\d+,\d+,\d+,\d+)"', t); r2 = gf("a17", fids["chart.jpg"], region=ex.group(1))
+    check("get_file: the region example in the line is a valid call for that image", len(imgs(r2)) == 1, txt(r2))
+    print(f"  token cost 3000 x 4000: overview {ow} x {oh} = {otok}; tiles {[i.size for i in im[1:]]} = {ttoks}; total {otok + sum(ttoks)}")
+    # overview_only: the overview alone
+    r = gf("a17", fids["chart.jpg"], overview_only=True); im = shown(r); t = txt(r)
+    check("get_file: overview_only=true returns the overview alone and says how to get the detail", len(im) == 1 and im[0].size == (ow, oh) and "region" in t and "overview_only" in t, t)
+    # region: the exact native crop
+    r = gf("a17", fids["chart.jpg"], region="2930,3930,70,70"); im = shown(r); t = txt(r)
+    check("get_file: a region returns that crop at native pixels: the size is the request and the pixels are the original's", len(im) == 1 and im[0].size == (70, 70) and err(im[0], orig.crop((2930, 3930, 3000, 4000))) < 3, [i.size for i in im])
+    check("get_file: ...and the text says box, native, tokens", "region 2930,3930,70,70" in t and "native" in t and f"~{tok(70, 70):,} tokens" in t, t)
+    r = gf("a17", fids["chart.jpg"], region=" 100 , 200 ,1500,2000 "); im = shown(r)
+    check("get_file: a larger region (spaces allowed) is still exact and one image", len(im) == 1 and im[0].size == (1500, 2000) and err(im[0], orig.crop((100, 200, 1600, 2200))) < 3, [i.size for i in im])
+    r = gf("a17", fids["chart.jpg"], region="2000,3000,5000,5000"); im = shown(r); t = txt(r)
+    check("get_file: a region running over the edge is clamped to the image and the text says so", len(im) == 1 and im[0].size == (1000, 1000) and "clamped" in t and "2000,3000,1000,1000" in t, (t, [i.size for i in im]))
+    r = gf("a17", fids["chart.jpg"], region="0,0,3000,4000"); im = shown(r); t = txt(r)
+    check("get_file: a region bigger than the caps is downscaled to fit and the text says it is not native", len(im) == 1 and within(im) and im[0].size != (3000, 4000) and "downscaled" in t and "not native" in t, (t, [i.size for i in im]))
+    def badregion(v):
+        try: gf("a17", fids["chart.jpg"], region=v)
+        except ToolError as e: return str(e)
+        return None
+    for v, words in (("abc", "x,y,w,h"), ("1,2,3", "x,y,w,h"), ("1,2,3,4,5", "x,y,w,h"), ("1.5,2,3,4", "whole numbers"), ("-1,0,10,10", "negative"), ("0,0,0,10", "positive"), ("0,0,10,-5", "positive"), ("3000,0,10,10", "outside"), ("0,4000,10,10", "outside")):
+        e = badregion(v); check(f"get_file: a bad region {v!r} is a ToolError that names the form and the image size ({words})", bool(e) and words in e and "3000 x 4000" in e and "Traceback" not in e, e)
+    # the image fits: whole, as before, and a region still crops it
+    r = gf("a17", fids["mid.jpg"]); check("get_file: a 2000 x 1500 JPEG that fits comes back byte for byte, one image, no downscale line", len(imgs(r)) == 1 and base64.b64decode(imgs(r)[0].data) == stock["mid.jpg"] and "downscaled" not in txt(r), txt(r))
+    r = gf("a17", fids["mid.jpg"], region="0,0,100,100"); check("get_file: a region on an image that fits crops it", [i.size for i in shown(r)] == [(100, 100)], txt(r))
+    r = gf("a17", fids["mid.jpg"], overview_only=True); check("get_file: overview_only on an image that fits changes nothing", len(imgs(r)) == 1 and base64.b64decode(imgs(r)[0].data) == stock["mid.jpg"], txt(r))
+    # a 4032 x 3024 phone photo
+    r = gf("a17", fids["land.jpg"]); im = shown(r); t = txt(r)
+    check("get_file: a 4032 x 3024 photo: overview plus 4 tiles, all within the caps", len(im) == 5 and within(im) and cap(r) and im[0].size[0] > im[0].size[1], [i.size for i in im])
+    print(f"  token cost 4032 x 3024: overview {im[0].size[0]} x {im[0].size[1]} = {tok(*im[0].size)}; tiles {[i.size for i in im[1:]]} = {[tok(*i.size) for i in im[1:]]}; total {sum(tok(*i.size) for i in im)}")
+    # too many tiles
+    r = gf("a17", fids["tall.png"]); im = shown(r); t = txt(r)
+    check("get_file: a 100 x 30000 image needs more than 12 tiles: the overview alone, the text names the cap and tells to use region", len(im) == 1 and "12" in t and "region" in t and within(im), t)
+    # EXIF: upright coordinates
+    up = ImageOps.exif_transpose(PI.open(io.BytesIO(stock["rotated.jpg"]))).convert("RGB")
     r = gf("a17", fids["rotated.jpg"]); im = shown(r)
-    check("get_file: an EXIF-rotated photo (stored 2000 x 1000, orientation 6) comes out upright: taller than wide, long edge 1568, no EXIF left", len(im) == 1 and im[0].size == (784, 1568) and not im[0].getexif(), im[0].size if im else txt(r))
+    check("get_file: an EXIF-rotated photo (stored 4000 x 3000, orientation 6) comes out upright: overview taller than wide, no EXIF left, tiles follow", im[0].size[1] > im[0].size[0] and not im[0].getexif() and len(im) > 1 and "3000 x 4000" in txt(r), [i.size for i in im])
+    r = gf("a17", fids["rotated.jpg"], region="0,3900,100,100"); im = shown(r)
+    check("get_file: a region on the rotated photo is in upright coordinates: the crop is the upright image's pixels", len(im) == 1 and im[0].size == (100, 100) and err(im[0], up.crop((0, 3900, 100, 4000))) < 3, [i.size for i in im])
     r = gf("a17", fids["fine.jpg"]); img = [b for b in blocks(r) if b.type == "image"]
-    check("get_file: a small real JPEG (800 x 600, under 1 MB) comes back byte for byte, with no downscale line", len(img) == 1 and base64.b64decode(img[0].data) == stock["fine.jpg"] and "downscaled" not in txt(r), txt(r))
+    check("get_file: a small real JPEG (800 x 600, under the cap) comes back byte for byte, with no downscale line", len(img) == 1 and base64.b64decode(img[0].data) == stock["fine.jpg"] and "downscaled" not in txt(r), txt(r))
     r = gf("a17", fids["alpha.png"]); im = shown(r)
-    check("get_file: a transparent PNG wider than 1568 px comes back as a JPEG on white", len(im) == 1 and im[0].format == "JPEG" and im[0].size == (1568, 784) and im[0].getpixel((10, 10))[0] > 240 and im[0].getpixel((10, 10))[2] > 240 and im[0].getpixel((10, 10))[1] > 240, im[0].size if im else txt(r))
+    check("get_file: a transparent PNG wider than 2576 px comes back as a JPEG on white, within the caps", len(im) >= 1 and im[0].format == "JPEG" and within(im) and im[0].getpixel((10, 10))[0] > 240 and im[0].getpixel((10, 10))[2] > 240 and im[0].getpixel((10, 10))[1] > 240, im[0].size if im else txt(r))
     r = gf("a17", fids["corrupt.jpg"]); t = txt(r)
-    check("get_file: a corrupt image over 1 MB falls back to the text answer with a reason, no image, no exception", not shown(r) and "corrupt.jpg" in t and "could not be read as an image" in t and addr("corrupt.jpg") in t, t)
+    check("get_file: a corrupt image over the whole-image cap falls back to the text answer with a reason, no image, no exception", not shown(r) and "corrupt.jpg" in t and "could not be read as an image" in t and addr("corrupt.jpg") in t, t)
     r = gf("a17", fids["bomb.png"]); t = txt(r)
     check("get_file: an image of 200 million pixels (a small file) falls back to the text answer, no image", not shown(r) and "bomb.png" in t and "pixels" in t and addr("bomb.png") in t, t)
     check("get_file: the stored files are unchanged after all of these calls", all(hashlib.sha256((MEMO / "a17" / fids[n] / n).read_bytes()).hexdigest() == h for n, h in before.items()))
