@@ -31,7 +31,7 @@ that records any call (it must record none). The server is stopped in the test's
 TMPDIR is a folder of the run's own, so what a stopped server leaves (a router call's folder) goes with the test's, never to the system's /tmp.
 
     tests/run-suite neutral_install       -> exit 0 / 1"""
-import json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, time, tomllib, urllib.error, urllib.request
+import json, os, pathlib, random, re, shutil, socket, subprocess, sys, tempfile, time, tomllib, urllib.error, urllib.request
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -47,11 +47,23 @@ def _checker():
     return check, fails, ran
 
 
+_held: list = []      # the claims below, kept until this process ends (the kernel drops an abstract socket with its process)
+
+
 def free_port() -> int:
+    """A port for a server this test starts in a process of its own, which binds it some time after the test chose it. A port the OS hands out for a bind to port 0 comes from the
+    ephemeral range, which any other run's outgoing connection or free-port pick can take in that time ("Address already in use"). So the port comes from below that range
+    (never 8010), is free now, and is claimed in a name only the kernel keeps (an abstract unix socket, held until the process ends), so a second run of this suite on the box cannot pick it."""
     while True:
+        p = random.randrange(20000, 32000)
+        if p == 8010: continue
+        claim = socket.socket(socket.AF_UNIX)
+        try: claim.bind(f"\0stackshot-test-port-{p}")
+        except OSError: claim.close(); continue
         with socket.socket() as s:
-            s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]
-        if p != 8010: return p
+            if s.connect_ex(("127.0.0.1", p)) == 0: claim.close(); continue
+        _held.append(claim)
+        return p
 
 def values(o):
     if isinstance(o, dict):
