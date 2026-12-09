@@ -104,11 +104,11 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     if len(recs) > 1:
         return 400, {"error": f"{project!r} is ambiguous: it names {' and '.join(r['key'] for r in recs)}; write the full key or the id"}
     key = recs[0]["key"]
-    front = _item_read._front_keepers(key)
+    front = _item_read._front_keepers(key, "question")
     lead = "" if front else _anc.background_lead(key)      # a project that lists no front agent: its lead keeps the question, as item-open files it
     if not front and not lead:
-        return 409, {"error": f"{key} lists no front agent and no lead (a user-facing agent, or a background agent, under `agents:` on its page, or its hub's), so there is nobody to take the question after {_model.member_word()} answers; "
-                              "a front agent lists itself first (client.py post project-agent), and a lead also serves"}
+        return 409, {"error": f"the board's roster lists no front agent and no lead for {key} (a lead is a background agent on its page, or its hub's), so there is nobody to take the question after {_model.member_word()} answers; "
+                              + _item_read.FRONT_FIX + ", and a lead also serves"}
     keeper = front[0] if front else lead
     desc, why = _question_text(text, machine, sender, f"{key} lists no front agent, so this is kept by {keeper}, its lead" if lead else "")
     if why:

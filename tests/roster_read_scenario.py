@@ -4,7 +4,7 @@
   2  answers    the roster has a front: its names are returned, the fallback is not called, no line is written
   3  raises     the roster path raises (the loader, or the roster's own call): fallback answer, one line, the exception class name after the key; the fallback's own error is not swallowed
   4  sink       the line goes to stderr by default (print to sys.stderr); a sink that fails costs the caller nothing
-  5  loader     load_roster() is the board's roster from project_registry.roster_build, and answers per project on a two-board fixture (a project of the other board is answered from its own board)
+  5  loader     load_roster() is the board's roster from project_registry.roster_build, and answers per project on a two-board fixture (a project of the other board is the fallback with a line naming it, never the roster at hand's answer)
 
     tests/run-suite roster_read   → exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, sys, logging
@@ -71,6 +71,8 @@ got = RD.front_with_fallback("projects/alpha", fb(["page-front"], calls), "lead-
 check("3: a loader that raises: the fallback answer, no exception", got == ["page-front"] and calls == [1], (got, calls))
 check("3: one line, with the exception class name after the key", lines == ["roster fallback: lead-test projects/alpha: Boom"], lines)
 class BadRoster:
+    board = "home"
+    def board_of_project(self, key): return "home"
     def front_of_project(self, key): raise KeyError(key)
 del lines[:]
 got = RD.front_with_fallback("projects/alpha", fb(["page-front"], []), "r3", load=lambda: BadRoster(), emit=sink)
@@ -104,7 +106,7 @@ try:
 finally: PR.roster_build = real_build
 check("5: load_roster is the roster project_registry builds, of this board, with the other board's agents on theirs", isinstance(loaded, R.Roster) and loaded.board == "home"
       and loaded.board_of("other-front-1") == "other-board" and loaded.board_of("lab-front-1") == "home", loaded.board)
-check("5: a project of this board and a project of the other board are each answered from the roster, no line", home == ["lab-front-1"] and other == ["other-front-1"] and lines == ["roster fallback: r8 projects/gamma"] and none == ["page-front"], (home, other, none, lines))
+check("5: a project of this board is answered from the roster; a project of the other board is never answered from the roster at hand (the fallback, the line ends `: other-board`); a silent one is the fallback", home == ["lab-front-1"] and other == ["page-front"] and lines == ["roster fallback: r8 projects/other: other-board", "roster fallback: r8 projects/gamma"] and none == ["page-front"], (home, other, none, lines))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

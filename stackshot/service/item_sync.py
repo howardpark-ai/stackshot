@@ -180,9 +180,10 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
         return {}, (400, {"error": f"{project!r} is ambiguous: it names {' and '.join(r['key'] for r in recs)}; write the full key or the id"})
     rec = recs[0]
     key = rec["key"]
-    _hub, _nm, back, front, _keeper = _item_read._hub_sessions(key)
+    _hub, _nm, back, _front, _keeper = _item_read._hub_sessions(key)
+    front = _item_read._front_agents(key, "item_sync")
     if not front:
-        return {}, (409, {"error": f"{key} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; a front agent lists itself first (client.py post project-agent)"})
+        return {}, (409, {"error": f"the board's roster lists no front agent for {key}, so there is nobody to keep the item; " + _item_read.FRONT_FIX})
     if then not in front and then not in back:
         return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page (its agents map): " + ", ".join(sorted([*front, *back]))})
     prefixes = [p.strip() for p in _title_label.prefixes() if p.strip()]

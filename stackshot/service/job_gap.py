@@ -169,9 +169,9 @@ def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, c
         return 200, {"item": _gh.shown(found[0]), "timer": timer, "code": code, "project": str(meta.get("project") or ""), "mover": _sr._session_label(str(meta.get("mover") or "")),
                      "owner": _sr._session_label(str(meta.get("owner") or "")), "repeat": True, "fallback": bool(meta.get("job_gap_fallback"))}
     key = rec["key"]
-    front = _item_read._front_keepers(key)
+    front = _item_read._front_keepers(key, "job_gap")
     if not front:
-        return 409, {"error": f"{key} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; a front agent lists itself first (client.py post project-agent)"}
+        return 409, {"error": f"the board's roster lists no front agent for {key}, so there is nobody to keep the item; " + _item_read.FRONT_FIX}
     owner = front[0]
     builder = _admission.pick_for(key)      # the least-loaded builder of the project (service/admission.py)
     mover = builder or owner

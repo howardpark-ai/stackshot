@@ -91,7 +91,7 @@ def _terminal_projects(session: str) -> list[dict[str, Any]]:
             recs = _prj.refs(ref, _registry("projects"))
         except ValueError as e:
             raise ToolError(f"the project record cannot be read right now, nothing was filed: {e}")
-        if len(recs) == 1 and recs[0]["key"] not in [r["key"] for r in out] and _item_read._front_keepers(recs[0]["key"]):
+        if len(recs) == 1 and recs[0]["key"] not in [r["key"] for r in out] and _item_read._front_keepers(recs[0]["key"], "terminal_prompt"):
             out.append(recs[0])
     return out
 
@@ -206,10 +206,10 @@ def _terminal_open(found: list[str], session: str, name: str, question: str, sen
     cands = _terminal_projects(session)
     if not cands:
         fb = _terminal_fallback()
-        return 409, {"error": "no project to file under: the session's project" + (f" and {fb}" if fb else "") + " list no front agent (a user-facing agent under `agents:` on the page)"}
+        return 409, {"error": "no project to file under: the session's project" + (f" and {fb}" if fb else "") + " has no front agent in the board's roster; " + _item_read.FRONT_FIX}
     rec = cands[0]
     key = rec["key"]
-    owner = _item_read._front_keepers(key)[0]
+    owner = _item_read._front_keepers(key, "terminal_prompt")[0]
     desc = _terminal_bullets(f"{name} is waiting in its terminal for {_asked(name)}'s answer", f"Opened by {sender} (a script on {machine}); it closes when the pane stops waiting")
     head_, tail_ = "Answer ", " in its terminal"      # a task, as every title is
     name_ = _svcstore._shown_ids(name)

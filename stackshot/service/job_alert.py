@@ -401,10 +401,10 @@ def _jobalert_place(project: str) -> tuple[dict[str, Any] | None, str, str, tupl
     if bad:
         return None, "", "", bad
     assert rec is not None
-    front = _item_read._front_keepers(rec["key"])
+    front = _item_read._front_keepers(rec["key"], "job_alert")
     keeper = front[0] if front else _anc.background_lead(rec["key"])      # a project that lists no front agent: its lead keeps the item (its page's keeper, else its background agent, the builder first), as the audit's chores of such a project go
     if not keeper:
-        return None, "", "", (409, {"error": f"{rec['key']} lists no front agent and no background agent (a user-facing or a background agent under `agents:` on its page, or its hub's), so there is nobody to keep the item; list an agent first (client.py post project-agent)"})
+        return None, "", "", (409, {"error": f"the board's roster lists no front agent for {rec['key']} and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX})
     return rec, why, keeper, None
 
 
@@ -431,7 +431,7 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
     mover = builder or _telling.stand_in_keeper(key) or owner
     notes = [why] if why else ([str(rec["via"])] if rec.get("via") else [])
     if not builder:
-        notes.append(f"{key} lists no builder, so this is with {mover}, its " + (("front agent" if _item_read._front_keepers(key) else "lead") if mover == owner else "stand-in"))
+        notes.append(f"{key} lists no builder, so this is with {mover}, its " + (("front agent" if _item_read._front_keepers(key, "job_alert") else "lead") if mover == owner else "stand-in"))
     meta: dict[str, Any] = {"job_alert_runs": runs[-_JOBALERT_KEEP:], "job_alert_count": max(count, len(runs)), "job_alert_note": "; ".join(notes)}
     desc = _jobalert_text(unit, host, meta, machine)
     head_, tail_ = "Fix ", f" on {host}"      # a task, as every title is: the failure is in the description

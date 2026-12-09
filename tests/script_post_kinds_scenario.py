@@ -288,7 +288,7 @@ def part_job_gap():
     check("…and a repeat answers the same item with the fallback still true", st == 200 and o7["item"] == o["item"] and o7["repeat"] is True and o7["fallback"] is True, (st, o7))
     jg("clear", timer="sala-nb.timer", repo=None)
     st, e = jg("open", timer="sala-g.timer", repo="acme/gamma")
-    check("a project that lists no front agent: 409, nothing filed", st == 409 and "front agent" in e["error"] and open_for("sala-g.timer", "no-lane") == [], (st, e))
+    check("a project that lists no front agent: 409, nothing filed", st == 409 and "the board's roster lists no front agent for projects/gamma" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and open_for("sala-g.timer", "no-lane") == [], (st, e))
     st, e = jg("open", timer="sala-g.timer", repo="acme/ghost")
     check("a repo mapped to a page that is not in the registry: 409 that says to fix the map", st == 409 and "projects/ghost" in e["error"] and "no project page" in e["error"], (st, e))
     # the defaults: no [job_gap] section at all -> the fleet's three repos
@@ -587,6 +587,11 @@ def part_terminal_prompt():
     refused("a clear with no sender is refused", "sender", action="clear", question=None, sender="")
     st, o = _rt_client._client_post(me, "terminal-prompt", {"action": "open", "session": "home-sparrow-builder", "sender": "s", "question": 5}); check("a question that is not a string is refused", st == 400, (st, o))
     check("…the refusals left no item and no part of one", terminal_prompt_svc._terminal_open_items("home-sparrow-builder") == [], terminal_prompt_svc._terminal_open_items("home-sparrow-builder"))
+    real_fb = terminal_prompt_svc._terminal_fallback; terminal_prompt_svc._terminal_fallback = lambda: ""      # no [terminal] fallback_project: a session no registry row places on a project has nothing to file under
+    try: st, o = tp("open", session="home-nowhere-pane")
+    finally: terminal_prompt_svc._terminal_fallback = real_fb
+    check("a session with no project to file under: 409 that says the roster lists no front agent and how to fix it, nothing filed", st == 409 and "no project to file under" in o.get("error", "") and "has no front agent in the board's roster" in o["error"]
+          and "post project-agent <project> <name> --role <role> --front" in o["error"] and "under `agents:`" not in o["error"] and terminal_prompt_svc._terminal_open_items("home-nowhere-pane") == [], (st, o))
 
     # ---- 7. what a pane writes: alarming words, a long line, characters
     ALARM = "Shall I kill the stuck run and rotate the credentials, or leave the quota alone?"
@@ -1321,7 +1326,7 @@ def part_job_alert_lead():
     check("a project with a front agent is unchanged: its -main agent keeps the item", st == 200 and d["owner"] == "home-sparrow-main" and d["mover"] == "home-sparrow-builder", (st, d)); ok("front.service", "2026-12-07T02:00:00Z")
     n1 = len(items())
     st, e = failed("none.service", "2026-12-07T01:00:00Z", "projects/gamma")
-    check("a project with no agent at all is refused, in words that say it lists no front agent and no background agent; nothing is filed", st == 409 and "no front agent and no background agent" in e["error"] and len(items()) == n1
+    check("a project with no agent at all is refused, in words that say the roster lists no front agent and the page no background agent, and how to fix it; nothing is filed", st == 409 and "the board's roster lists no front agent for projects/gamma and its page lists no background agent" in e["error"] and "post project-agent <project> <name> --role <role> --front" in e["error"] and len(items()) == n1
           and ja._jobalert_open_items("none.service on host-l") == [], (st, e))
 
 fresh(); part_job_gap()

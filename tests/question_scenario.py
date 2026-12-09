@@ -158,8 +158,9 @@ check("…and filed with its options it is stored as given", st == 200 and item(
 refused("a description with a forbidden token: refused", 400, "contains", text="resolved: the retry")
 refused("an unknown project: 404", 404, "no project", project="projects/nowhere")
 refused("an ambiguous bare slug: 400, naming both pages", 400, "ambiguous", project="beta")
-e = refused("a project whose page lists neither a front agent nor a lead: refused, naming the page, and saying a lead also serves", 409, "projects/gamma lists no front agent", project="gamma")
+e = refused("a project whose page lists neither a front agent nor a lead: refused, naming the page, and saying a lead also serves", 409, "the board's roster lists no front agent and no lead for projects/gamma", project="gamma")
 check("...the text says that a lead also serves", "lead" in e, e)
+check("...and names the fix that exists, post project-agent --front", "client.py post project-agent <project> <name> --role <role> --front" in str(e) and "under `agents:`" not in str(e), e)
 LEAD = "home-solo-builder"
 LEAD_LINE = f"- projects/solo lists no front agent, so this is kept by {LEAD}, its lead"
 n_solo = len(items()); st, so = q(project="solo", request_id="solo-1"); sit = item(so["item"]) if st == 200 else {"metadata": {}, "description": "", "status": ""}; sm = sit["metadata"]
