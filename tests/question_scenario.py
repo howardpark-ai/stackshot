@@ -376,7 +376,7 @@ with TestClient(app) as c:
     rc, o, e = run("post", "question", "--project", "alpha", "--ask", ASK, "--option", "Cut=go", "--option", "Keep=stay", "--subject", SUBJ, stdin=BODY)
     check("client.py post question, options and no --recommended: the tool's refusal, exit 1", rc == 1 and o == "" and "exactly one option is recommended" in e and len(items()) == before, (rc, o, e))
     rc, o, e = run("post", "question", "--project", "gamma", "--ask", ASK, "--subject", SUBJ, stdin=BODY)
-    check("client.py post question, a project with no front agent: exit 1 and the reason on stderr", rc == 1 and o == "" and "[409]" in e and "lists no front agent" in e, (rc, o, e))
+    check("client.py post question, a project with no front agent: exit 1 and the reason on stderr", rc == 1 and o == "" and "[409]" in e and "no front agent is listed and no lead is known" in e, (rc, o, e))
     before = len(items())
     rc, o, e = run("post", "question", "--project", "alpha", "--ask", ASK, "--subject", SUBJ, stdin=long)
     check("client.py post question, a text over the line limit: refused (exit 1), the reason on stderr, nothing on stdout, nothing filed, never cut", rc == 1 and o == "" and "[400]" in e and "at most 7" in e and len(items()) == before, (rc, o, e))
