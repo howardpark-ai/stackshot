@@ -353,6 +353,20 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         "small.png": PNG + b"small", "edge.png": (PNG + b"e" * MB)[:MB], "big.png": PNG + b"b" * MB,
         "notes.txt": ("caf" + E9 + " notes\nline two\n").encode(), "edge.txt": b"t" * (100 * kib), "long.txt": b"t" * (100 * kib + 1),
         "bad.txt": b"ok \xff\xfe " + b"still text " * 20, "doc.pdf": b"%PDF-1.4\n\0\1\2 binary \xff\xd8", "fake.png": b"<html>not an image</html>"}
+    import io
+    from PIL import Image as PI
+    def pil_bytes(im, fmt="JPEG", **kw):
+        b = io.BytesIO(); im.save(b, fmt, **kw); return b.getvalue()
+    noise = PI.frombytes("RGB", (4000, 3000), os.urandom(4000 * 3000 * 3))   # random pixels: a phone photo's size without a photo
+    photo = b""
+    for q in (60, 45, 30, 20, 10):
+        photo = pil_bytes(noise, quality=q)
+        if 5 * MB < len(photo) <= memo.MAX_FILE: break
+    exif = PI.Exif(); exif[0x0112] = 6                                       # orientation 6: the camera was turned, the pixels are stored sideways
+    stock.update({"photo.jpg": photo, "rotated.jpg": pil_bytes(PI.frombytes("RGB", (2000, 1000), os.urandom(2000 * 1000 * 3)), quality=95, exif=exif),
+                  "fine.jpg": pil_bytes(PI.new("RGB", (800, 600), (200, 30, 30))), "alpha.png": pil_bytes(PI.new("RGBA", (2400, 1200), (0, 0, 255, 0)), "PNG"),
+                  "corrupt.jpg": b"\xff\xd8\xff\xe0" + os.urandom(2 * MB), "bomb.png": pil_bytes(PI.new("1", (20000, 10000)), "PNG")})
+    del noise
     fids = {n: f"{i:032x}" for i, n in enumerate(stock, 1)}
     for n, data in stock.items():
         (MEMO / "a17" / fids[n]).mkdir(parents=True); (MEMO / "a17" / fids[n] / n).write_bytes(data)
@@ -367,6 +381,26 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     r = gf("a17", fids["edge.png"]); check("get_file: an image of exactly 1 MB is still shown", [b.type for b in blocks(r)].count("image") == 1 and len(stock["edge.png"]) == MB, [b.type for b in blocks(r)])
     r = gf("a17", fids["big.png"]); t = "".join(getattr(b, "text", "") for b in blocks(r))
     check("get_file: an image 1 byte over 1 MB returns its name, size, type and the client address, no image", not [b for b in blocks(r) if b.type == "image"] and "big.png" in t and "1.0 MB" in t and "image/png" in t and addr("big.png") in t, t)
+    txt = lambda r: "".join(getattr(b, "text", "") for b in blocks(r))
+    shown = lambda r: [PI.open(io.BytesIO(base64.b64decode(b.data))) for b in blocks(r) if b.type == "image"]
+    before = {n: hashlib.sha256((MEMO / "a17" / fids[n] / n).read_bytes()).hexdigest() for n in ("photo.jpg", "rotated.jpg", "fine.jpg")}
+    check("get_file: the photo fixture is a 4000 x 3000 JPEG over 5 MB (what the page admits)", len(stock["photo.jpg"]) > 5 * MB and PI.open(io.BytesIO(stock["photo.jpg"])).size == (4000, 3000), len(stock["photo.jpg"]))
+    r = gf("a17", fids["photo.jpg"]); im = shown(r)
+    check("get_file: a 6 MB phone-size photo comes back as one image of at most 900 KB, long edge at most 1568, JPEG", len(im) == 1 and len(base64.b64decode([b for b in blocks(r) if b.type == "image"][0].data)) <= 900 * 1024
+          and max(im[0].size) <= 1568 and im[0].format == "JPEG" and [b for b in blocks(r) if b.type == "image"][0].mime_type == "image/jpeg", [im[0].size if im else None, len(base64.b64decode([b for b in blocks(r) if b.type == "image"][0].data)) if im else None])
+    t = txt(r)
+    check("get_file: ...with the downscale line (from, to, the original unchanged) and the client address", "downscaled from 4000 x 3000," in t and f" to {im[0].size[0]} x {im[0].size[1]}," in t and "the original is unchanged at" in t and addr("photo.jpg") in t, t)
+    r = gf("a17", fids["rotated.jpg"]); im = shown(r)
+    check("get_file: an EXIF-rotated photo (stored 2000 x 1000, orientation 6) comes out upright: taller than wide, long edge 1568, no EXIF left", len(im) == 1 and im[0].size == (784, 1568) and not im[0].getexif(), im[0].size if im else txt(r))
+    r = gf("a17", fids["fine.jpg"]); img = [b for b in blocks(r) if b.type == "image"]
+    check("get_file: a small real JPEG (800 x 600, under 1 MB) comes back byte for byte, with no downscale line", len(img) == 1 and base64.b64decode(img[0].data) == stock["fine.jpg"] and "downscaled" not in txt(r), txt(r))
+    r = gf("a17", fids["alpha.png"]); im = shown(r)
+    check("get_file: a transparent PNG wider than 1568 px comes back as a JPEG on white", len(im) == 1 and im[0].format == "JPEG" and im[0].size == (1568, 784) and im[0].getpixel((10, 10))[0] > 240 and im[0].getpixel((10, 10))[2] > 240 and im[0].getpixel((10, 10))[1] > 240, im[0].size if im else txt(r))
+    r = gf("a17", fids["corrupt.jpg"]); t = txt(r)
+    check("get_file: a corrupt image over 1 MB falls back to the text answer with a reason, no image, no exception", not shown(r) and "corrupt.jpg" in t and "could not be read as an image" in t and addr("corrupt.jpg") in t, t)
+    r = gf("a17", fids["bomb.png"]); t = txt(r)
+    check("get_file: an image of 200 million pixels (a small file) falls back to the text answer, no image", not shown(r) and "bomb.png" in t and "pixels" in t and addr("bomb.png") in t, t)
+    check("get_file: the stored files are unchanged after all of these calls", all(hashlib.sha256((MEMO / "a17" / fids[n] / n).read_bytes()).hexdigest() == h for n, h in before.items()))
     r = gf("a17", fids["notes.txt"]); t = "".join(getattr(b, "text", "") for b in blocks(r))
     check("get_file: a text file comes back as its text, decoded as utf-8", "caf" + E9 + " notes\nline two\n" in t and "notes.txt" in t and [b.type for b in blocks(r)] == ["text"], t)
     t = _wt_files.stackshot_get_file("a17", fids["edge.txt"]); check("get_file: a text file of exactly 100 KB comes back whole", isinstance(t, str) and "t" * (100 * kib) in t)
