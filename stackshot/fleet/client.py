@@ -42,6 +42,15 @@ runs on every box.
                                 project with no mark. With a mark, `keeper` is the marked agent too, except on a page a split made (source split): there
                                 `keeper` stays what the page's old fields name, so `keeper_agent` is the answer and wins. A page with a
                                 `split_from:` or `parent:` line also carries it as `split_from` (optional). Every API entry that takes a project takes the id or the key.
+  client.py file <item> <file id> [--out DIR] [--region x,y,w,h] [--board <name>]
+                                the original bytes of a file sent with a comment on an item (GET /client/items/<item>/files/<file id>/<name>: the item as
+                                `get item-record` takes it, the file id the 32 hex characters in the address `get` lists under files:), written into DIR (default: a
+                                new folder under the system temp dir, mode 0700), and one line per file written: path TAB what it is, pixel size, box in original pixels,
+                                native pixels or the scale. An image that loses detail at the size the Read tool shows (over 2576 px on the long edge or 4784 visual
+                                tokens, ceil(w/28) * ceil(h/28), the limits of the get_file tool) also gets its overview and native-pixel JPEG tiles of the whole image (at most 12; more:
+                                the overview and a line telling to use --region); a session opens those paths with the Read tool and sees real pixels. --region cuts one native crop
+                                of the upright original instead. Any other file is saved as it is. An image is cut with Pillow: `uv run --with pillow python3 stackshot/fleet/client.py file ...`.
+                                Reads one file; writes nothing to the board. Exit 0 · 1 not found, not reached or misused.
   client.py get answer <<board name>#N> [--board <name>]
                                 @MEMBER@'s answer on a board item, as one line: <kind> TAB <chosen option's label> TAB <his text> TAB <when>.
                                 It is his newest decision on the item (kind decision: he answered it), even if he commented after it;
@@ -695,13 +704,14 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
         return a, None
     if len(flags) > 1: print(f"stackshot: {BOARD_FLAG} is given more than once", file=sys.stderr); return a, 1
     flag = flags[0] if flags else ""
-    key = a[3] if cmd == "get" and len(a) > 3 and a[2] in ID_READS else ""
+    pos = 2 if cmd == "file" else 3            # where the item id stands: `get item-record <id>`, `file <id> <file id>`
+    key = a[3] if cmd == "get" and len(a) > 3 and a[2] in ID_READS else a[2] if cmd == "file" and len(a) > 2 else ""
     parts = _split_item(key) if key else None
     word = parts[0] if parts and parts[0] and parts[0] != "board" and not parts[0].startswith("board-tmp-") else ""
     letter_form = bool(parts and not parts[0] and parts[1])
     if not (flag or word or letter_form):          # nothing names a board: this machine's own, as ever (a bare number is read as its `board#N`)
         _CALL.clear(); _CALL.update(cli=True, board="")
-        if parts and not parts[0] and not parts[1]: a[3] = f"board#{parts[2]}"      # only a bare number: `board#N` and `board-tmp-<x>#N` pass as typed
+        if parts and not parts[0] and not parts[1]: a[pos] = f"board#{parts[2]}"      # only a bare number: `board#N` and `board-tmp-<x>#N` pass as typed
         return a, None
     main, alias, others = _boards()
     def lookup(n: str):
@@ -727,7 +737,7 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
         hit = claimed[0] if claimed else (main, None)
     why = _activate(*hit)
     if why: print(f"stackshot: {why}", file=sys.stderr); return a, 1
-    if parts and not parts[1] and (word or not parts[0]): a[3] = f"board#{parts[2]}"      # a bare number, or the name of a board just resolved; `board#N` and `board-tmp-<x>#N` pass as typed
+    if parts and not parts[1] and (word or not parts[0]): a[pos] = f"board#{parts[2]}"      # a bare number, or the name of a board just resolved; `board#N` and `board-tmp-<x>#N` pass as typed
     return a, None
 
 
@@ -1706,6 +1716,109 @@ def hook(verb: str, timeout: float = 4.0) -> int:
     return 0
 
 
+FILE_USAGE = ("usage: client.py file <item> <file id> [--out DIR] [--region x,y,w,h]   (<item> as `get item-record` takes it: <board name>#N, #N or N; <file id> the 32 hex characters between /files/ and the name in the address `get` lists under files:)")
+FILE_MAX = 64 << 20          # bytes of a file this verb reads (the board keeps a file to 10 MB; this is a stop for a server that sends more)
+FILE_COPY = 3 << 20          # bytes of one image file written as a copy (overview, tile or crop)
+_FILE_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def _item_key(text: str) -> str:
+    """The item's key in the file route (`/client/items/<key>/files/...`), as the address `get` lists it: the number of `board#N` / `#N` / `N`, `s795` for a letter form, `board-tmp-<machine>-3` for a temporary id; "" for text that is no item id."""
+    parts = _split_item(text)
+    if not parts: return ""
+    name, letter, num = parts
+    return f"{name}-{num}" if name.startswith("board-tmp-") else f"{letter}{num}"
+
+
+def _file_name(headers, fid: str) -> str:
+    """The file's name from the Content-Disposition of the answer (`filename*=UTF-8''<percent-encoded>`), cut to a safe name for a path: letters, digits, dot, dash and underscore; the id's first 8 characters when nothing is left."""
+    m = re.search(r"filename\*=UTF-8''([^;]+)", headers.get("Content-Disposition", "") if headers else "")
+    raw = urllib.parse.unquote(m.group(1)) if m else ""
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(raw.replace("\\", "/")))[:80].lstrip(".")
+    return name or fid[:8]
+
+
+def fetch_file(key: str, fid: str, timeout: float = 120.0) -> tuple[int, bytes | str, str]:
+    """One file of an item from the server with this machine's token (or pass) -> (HTTP status, the file's bytes on 200 else the answer's text, the file's name). 0 = the server could not be reached."""
+    pas, tok, why = _auth()
+    if why: return 401, why, ""
+    url = f"{server_url()}/client/items/{urllib.parse.quote(key, safe='')}/files/{fid}/file"      # the route finds the file by its id; the last segment is only the name
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok, "User-Agent": "stackshot-client"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = r.read(FILE_MAX + 1)
+            if len(data) > FILE_MAX: return 413, f"the file is over {FILE_MAX >> 20} MB", ""
+            return r.status, data, _file_name(r.headers, fid)
+    except urllib.error.HTTPError as e: return e.code, _scrub(e.read(2000).decode("utf-8", "replace"), pas) + _wrong_board(e.code), ""
+    except Exception as e: return 0, _fail(e, pas), ""
+
+
+def _write_file(folder: str, name: str, data: bytes) -> str:
+    """`data` as <folder>/<name> (0600, replacing a file of that name) -> its path."""
+    path = os.path.join(folder, name)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f: f.write(data)
+    return path
+
+
+def _piece(it, folder: str, name: str, label: str, im, box: tuple[int, int, int, int]) -> str:
+    """One image copy written as a JPEG -> its line: path TAB label, pixel size, box in original pixels, native pixels or the scale."""
+    jpg, shown, _q = it.encode(im, FILE_COPY)
+    x, y, w, h = box
+    how = "native pixels" if shown.size == (w, h) else f"shown at scale {shown.size[0] / w:.2f}"
+    return f"{_write_file(folder, name, jpg)}\t{label}, {shown.size[0]} x {shown.size[1]} px, box {x},{y},{w},{h}, {how}"
+
+
+def file_cmd(argv: list[str], timeout: float = 120.0) -> int:
+    """`file <item> <file id> [--out DIR] [--region x,y,w,h]`: the file's original bytes from the item-file route, written into DIR (default: a new folder under the system temp dir, 0700), and one line per file written -> exit 0, 1 when the call
+    is misused, the file is not found or not reached. An image that loses detail at the size the Read tool shows (the limits of web/tools/files.py, from core/imagetiles.py) also gets its overview and native-pixel tiles as JPEG files, or with
+    --region one native crop; any other file is saved as it is. Needs Pillow only to cut an image. Reads one file; writes nothing to the board."""
+    a, opt, pos, i = list(argv), {}, [], 0
+    while i < len(a):
+        if a[i] in ("--out", "--region"):
+            if i + 1 >= len(a): print(f"{a[i]} needs a value\n{FILE_USAGE}", file=sys.stderr); return 1
+            opt[a[i][2:]] = a[i + 1]; i += 2
+        else: pos.append(a[i]); i += 1
+    key = _item_key(pos[0]) if len(pos) == 2 else ""
+    fid = pos[1].strip().lower() if len(pos) == 2 else ""
+    if not key or not _FILE_ID.fullmatch(fid): print(FILE_USAGE, file=sys.stderr); return 1
+    status, data, name = fetch_file(key, fid, timeout)
+    if status != 200 or not isinstance(data, bytes): print(f"stackshot: file not fetched [{status}] {data if isinstance(data, str) else ''}"[:600], file=sys.stderr); return 1
+    try:
+        if opt.get("out"): os.makedirs(opt["out"], mode=0o700, exist_ok=True); folder = opt["out"]
+        else:
+            import tempfile
+            folder = tempfile.mkdtemp(prefix="stackshot-file-")          # 0700
+    except OSError as e: print(f"stackshot: cannot make the folder ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    stem = name.rsplit(".", 1)[0] if "." in name.lstrip(".") else name
+    if not data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")) and not (data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+        if opt.get("region"): print("stackshot: --region is for an image; this file is not one", file=sys.stderr); return 1
+        print(f"{_write_file(folder, name, data)}\t{len(data)} bytes, not an image, saved as it is"); return 0
+    try: from stackshot.core import imagetiles as it; import PIL    # noqa: F401  Pillow only cuts an image: without it the original is saved and the way to get it is said
+    except ImportError:
+        print(f"{_write_file(folder, name, data)}\t{len(data)} bytes, image, saved as it is")
+        print("stackshot: Pillow is not installed, so the image is not cut: run `uv run --with pillow python3 stackshot/fleet/client.py file ...` (the same command)", file=sys.stderr); return 1
+    try:
+        im = it.open_upright(data)
+        w, h = im.size
+        rgb = it.to_rgb(im)
+        if opt.get("region"):
+            box, note = it.clamp(opt["region"], w, h)
+            crop = it.crop(rgb, box)
+            print(_piece(it, folder, f"{stem}-region-{box[0]}_{box[1]}_{box[2]}_{box[3]}.jpg", f"region of the original {w} x {h} px{note}", it.shrink(crop, it.fit_size(*crop.size)), box)); return 0
+        print(f"{_write_file(folder, name, data)}\toriginal, {w} x {h} px, box 0,0,{w},{h}, {len(data)} bytes" + ("" if it.fits(w, h) else ", the Read tool shows it smaller: open the pieces below"))
+        if it.fits(w, h): return 0
+        print(_piece(it, folder, f"{stem}-overview.jpg", "overview", it.shrink(rgb, it.fit_size(w, h)), (0, 0, w, h)))
+        tiles = it.grid(w, h)
+        if tiles is None:
+            print(f"stackshot: the image would need more than {it.TILES_MAX} tiles: ask for the part you need with --region x,y,w,h (pixels of the original, {w} x {h})", file=sys.stderr); return 0
+        for k, b in enumerate(tiles, 1):
+            print(_piece(it, folder, f"{stem}-tile-{k:02d}of{len(tiles):02d}.jpg", f"tile {k}/{len(tiles)}", it.crop(rgb, b), b))
+        return 0
+    except it.RegionError as e: print(f"stackshot: {e}", file=sys.stderr); return 1
+    except it.ImageError as e: print(f"stackshot: not cut, {e}; the file is saved as it is: {_write_file(folder, name, data)}", file=sys.stderr); return 1
+
+
 def _usage() -> str:
     """The module's usage text with the member the sentence is about named (@MEMBER@: the name on a board of one member, "the item's member" on a board of several; @FIRST@: ", <name>" on a board of one, nothing on several) and, when the owner runs steps in PowerShell or in sala's Shell ([steps] owner_shell), where a command runs (@WHERE@)."""
     alone = len(_members.members()) == 1
@@ -1837,6 +1950,9 @@ def main(argv: list[str]) -> int:
     if cmd == "get" and len(argv) > 2 and argv[2] == "answer":
         try: return answer(argv[3] if len(argv) > 3 else "")
         except Exception as e: print(f"stackshot: no answer read ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "file":
+        try: return file_cmd(argv[2:])
+        except Exception as e: print(f"stackshot: file not read ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
     if cmd == "setup-result":
         try: return setup_result(argv[2:])
         except Exception as e: print(f"stackshot: setup result not recorded ({type(e).__name__}: {str(e)[:160]})"); return 1

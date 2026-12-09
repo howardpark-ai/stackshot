@@ -42,6 +42,15 @@ runs on every box.
                                 project with no mark. With a mark, `keeper` is the marked agent too, except on a page a split made (source split): there
                                 `keeper` stays what the page's old fields name, so `keeper_agent` is the answer and wins. A page with a
                                 `split_from:` or `parent:` line also carries it as `split_from` (optional). Every API entry that takes a project takes the id or the key.
+  client.py file <item> <file id> [--out DIR] [--region x,y,w,h] [--board <name>]
+                                the original bytes of a file sent with a comment on an item (GET /client/items/<item>/files/<file id>/<name>: the item as
+                                `get item-record` takes it, the file id the 32 hex characters in the address `get` lists under files:), written into DIR (default: a
+                                new folder under the system temp dir, mode 0700), and one line per file written: path TAB what it is, pixel size, box in original pixels,
+                                native pixels or the scale. An image that loses detail at the size the Read tool shows (over 2576 px on the long edge or 4784 visual
+                                tokens, ceil(w/28) * ceil(h/28), the limits of the get_file tool) also gets its overview and native-pixel JPEG tiles of the whole image (at most 12; more:
+                                the overview and a line telling to use --region); a session opens those paths with the Read tool and sees real pixels. --region cuts one native crop
+                                of the upright original instead. Any other file is saved as it is. An image is cut with Pillow: `uv run --with pillow python3 stackshot/fleet/client.py file ...`.
+                                Reads one file; writes nothing to the board. Exit 0 · 1 not found, not reached or misused.
   client.py get answer <<board name>#N> [--board <name>]
                                 Oliver's answer on a board item, as one line: <kind> TAB <chosen option's label> TAB <his text> TAB <when>.
                                 It is his newest decision on the item (kind decision: he answered it), even if he commented after it;
