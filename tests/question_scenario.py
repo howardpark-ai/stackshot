@@ -566,6 +566,25 @@ check("…ids are expanded before the cut: the subject is at most 80 characters 
 (T / "store/g/9172.json").unlink()
 (T / "store/g").rmdir()
 
+# ---- 9. a board of several members: the decision is a member's, so the filing names one (the first, or the one the ask's Decide part names)
+from stackshot.core import members as _members
+_toml_path = T / "stackshot.toml"; _toml_one = _toml_path.read_text(encoding="utf-8")
+try:
+    _toml_path.write_text(_toml_one + '\n[[members]]\nname = "Pat"\nemails = ["pat@example.com"]\n', encoding="utf-8")
+    _first = _members.first().name
+    check("the board now has several members", len(_members.members()) > 1, [m.name for m in _members.members()])
+    st, mo = q(request_id="many-front"); mm = item(mo["item"])["metadata"] if st == 200 else {}
+    check("several members, a front agent: the question files (200), the decision is the first member's, and it goes on to the front agent", st == 200 and mm.get("mover") == _first and mm.get("then") == "home-sparrow-main" and "decision" in (mm.get("needs") or []), (st, mo, mm))
+    st, mo = q(project="solo", request_id="many-lead"); mm = item(mo["item"])["metadata"] if st == 200 else {}
+    check("several members, a lead only: files (200), mover is the first member, then the lead", st == 200 and mm.get("mover") == _first and mm.get("then") == LEAD, (st, mo, mm))
+    st, mo = q(request_id="many-named", ask=ASK.replace("Decide: ", "Decide: Pat to pick whether to ", 1).replace("whether to cut", "cut")); mm = item(mo["item"])["metadata"] if st == 200 else {}
+    check("several members, the ask's Decide part names Pat: the decision is Pat's", st == 200 and mm.get("mover") == "Pat", (st, mo, mm))
+finally:
+    _toml_path.write_text(_toml_one, encoding="utf-8")
+check("back on one member", len(_members.members()) == 1, [m.name for m in _members.members()])
+st, mo = q(request_id="one-front"); mm = item(mo["item"])["metadata"] if st == 200 else {}
+check("one member: the question files as it did, the mover is not set by the filing", st == 200 and not mm.get("mover") and mm.get("then") == "home-sparrow-main", (st, mo, mm))
+
 if fails:
     print(f"\n{len(fails)} of {len(ran)} checks FAILED"); sys.exit(1)
 print(f"ok: {len(ran)} checks"); sys.exit(0)
