@@ -143,7 +143,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     if not step.startswith(mover + ": ") or not step[len(mover) + 2:].strip():
         return 400, {"error": f"step is one line that starts with the mover's name: '{mover}: <what it does>'"}
     if not front and not lead:
-        return 409, {"error": f"the board's roster lists no front agent for {key} and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX}
+        return 409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX}
     owner = front[0] if front else lead
     if fallback:
         max_lines, _line_max = _description_limits()

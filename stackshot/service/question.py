@@ -107,7 +107,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     front = _item_read._front_keepers(key, "question")
     lead = "" if front else _anc.background_lead(key)      # a project that lists no front agent: its lead keeps the question, as item-open files it
     if not front and not lead:
-        return 409, {"error": f"the board's roster lists no front agent and no lead for {key} (a lead is a background agent on its page, or its hub's), so there is nobody to take the question after {_model.member_word()} answers; "
+        return 409, {"error": f"no front agent is listed and no lead is known for {key} ({_item_read.FRONT_SRC}; a lead is a background agent on its page, or its hub's), so there is nobody to take the question after {_model.member_word()} answers; "
                               + _item_read.FRONT_FIX + ", and a lead also serves"}
     keeper = front[0] if front else lead
     desc, why = _question_text(text, machine, sender, f"{key} lists no front agent, so this is kept by {keeper}, its lead" if lead else "")

@@ -183,7 +183,7 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
     _hub, _nm, back, _front, _keeper = _item_read._hub_sessions(key)
     front = _item_read._front_agents(key, "item_sync")
     if not front:
-        return {}, (409, {"error": f"the board's roster lists no front agent for {key}, so there is nobody to keep the item; " + _item_read.FRONT_FIX})
+        return {}, (409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC}, so there is nobody to keep the item; " + _item_read.FRONT_FIX})
     if then not in front and then not in back:
         return {}, (400, {"error": f"then {then!r} is not an agent listed on {key}'s page (its agents map): " + ", ".join(sorted({*front, *back}))})
     prefixes = [p.strip() for p in _title_label.prefixes() if p.strip()]

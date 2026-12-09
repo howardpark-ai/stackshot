@@ -125,7 +125,7 @@ with_roster(roster({})); take()
 st, e = q("gamma")
 txt = str(e.get("error"))
 check("7: no front agent in the roster, none on the page, no lead: 409", st == 409, (st, e))
-check("7: …the text names the roster and the project, and the fix that exists (post project-agent --front)", "the board's roster lists no front agent and no lead for projects/gamma" in txt and 'client.py post project-agent <project> <name> --role <role> --front --mandate "<one line>"' in txt, txt)
+check("7: …the text names the roster and the project, and the fix that exists (post project-agent --front)", "no front agent is listed and no lead is known for projects/gamma" in txt and "the board's roster, or the project's page where the roster does not answer" in txt and 'client.py post project-agent <project> <name> --role <role> --front --mandate "<one line>"' in txt, txt)
 check("7: …the old wording is gone", "under `agents:`" not in txt and "lists itself first" not in txt, txt)
 check("7: …the fallback line was written for the reader `question`", "roster fallback: question projects/gamma" in take())
 with_roster(roster(REC_DELTA)); take()
@@ -145,7 +145,7 @@ plan, err = ISY._itemsync_plan({**texts, "then": "lab-delta-docs"})
 check("8: …and the page's own front agent is no longer a valid `then` once the roster lists another", err is not None and err[0] == 400, (plan, err))
 with_roster(roster({})); take()
 plan, err = ISY._itemsync_plan({**texts, "project": "projects/gamma"})
-check("8: no front agent in the roster or on the page: 409 naming the roster and the fix", err is not None and err[0] == 409 and "the board's roster lists no front agent for projects/gamma" in err[1]["error"]
+check("8: no front agent in the roster or on the page: 409 naming the roster and the fix", err is not None and err[0] == 409 and "no front agent is listed for projects/gamma in the board's roster, or the project's page where the roster does not answer" in err[1]["error"]
       and "post project-agent <project> <name> --role <role> --front" in err[1]["error"] and "under `agents:`" not in err[1]["error"], err)
 check("8: …the line names the reader item_sync", take() == ["roster fallback: item_sync projects/gamma"])
 # an agent that is both a roster front agent and a background agent on the page is named once in the `then` refusal
@@ -162,6 +162,17 @@ finally:
 names = (err[1]["error"].split("(its agents map): ", 1)[1].split(", ")) if err and err[0] == 400 else []
 check("8: an agent both a front and a background agent is named once in the `then` refusal", names == sorted(set(names)) and names.count("lab-delta-main") == 1 and "lab-delta-bg" in names, (names, err))
 take()
+
+# ---- 9. caller_pass: the item that asks the owner about a pending key goes to the roster's front agent, and its fallback line names it
+from stackshot.service import caller_pass as CP
+with_roster(roster(REC_DELTA)); take()
+got = CP._front_and_rec("projects/delta")
+check("9: caller_pass takes the roster's front agent (the page lists name lab-delta-docs), with no line", got is not None and got[1] == ["lab-delta-main"] and take() == [], got)
+with_roster(roster({})); take()
+got = CP._front_and_rec("projects/alpha")
+check("9: roster silent: the page lists answer, and the line names `caller_pass`, not `front_keepers`", got is not None and got[1] == ["lab-alpha-main", "lab-alpha-docs"] and take() == ["roster fallback: caller_pass projects/alpha"], got)
+got = CP._front_and_rec("projects/gamma")
+check("9: no front agent in the roster or on the page: nothing to file under (None), the line names `caller_pass`", got is None and take() == ["roster fallback: caller_pass projects/gamma"], got)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
