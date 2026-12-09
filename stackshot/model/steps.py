@@ -209,7 +209,7 @@ def drawn_order(steps: list[dict[str, Any]], extra: list[dict[str, Any]] | None 
 
 def open_text(steps: list[dict[str, Any]]) -> str:
     """The `next` text of a checklist: its open steps, in order."""
-    return join([s["text"] for s in steps if s["status"] == OPEN])
+    return join([s["text"] for s in open_in_line_order(steps)])
 
 
 def close_status(outcome: Any) -> str:
@@ -307,10 +307,10 @@ def resolve(steps: list[dict[str, Any]], refs: Any, param: str, verb: str = "mar
             k = key(ref)
             if not k:
                 raise StepError(f"{param} holds an empty entry; pass a step's position or its exact text")
-            hits = [j for j, s in enumerate(steps) if s["status"] == OPEN and (key(s["text"]) == k or first_line(s["text"]) == k)]
+            hits = [j for j in open_order(steps) if key(steps[j]["text"]) == k or first_line(steps[j]["text"]) == k]      # in line order: a refusal lists the steps it matches as next does
             if not hits:        # the owner's name left off, put on, or stored twice: the words are the same step (an owner-led step only; any other step is found by its whole text)
                 lk = loose_key(ref)
-                hits = [j for j, s in enumerate(steps) if s["status"] == OPEN and (loose_key(s["text"]) == lk or loose_key(first_line(s["text"])) == lk)]
+                hits = [j for j in open_order(steps) if loose_key(steps[j]["text"]) == lk or loose_key(first_line(steps[j]["text"])) == lk]
             if not hits:
                 raise StepError(f"{param}: no open step reads {clean(ref)[:90]!r}; the open steps are " + (numbered(steps, OPEN) or "none"))
             if len(hits) > 1:
@@ -368,8 +368,9 @@ def resolve_reword(steps: list[dict[str, Any]], spec: Any) -> dict[int, str]:
         for j, text_j in out.items():
             if j > i and key(text) == key(text_j):
                 raise StepError(f"reword: steps {i + 1} and {j + 1} would both read {first_line(text)[:90]!r}; two open steps never read the same, so mark one of them instead")
-        for j, s in enumerate(steps):          # against the text every open step holds now, a reworded one's old text included: a swap or a shift of texts ({1: B, 2: A}) is never one call
-            if j != i and s["status"] == OPEN and key(s["text"]) == key(text):
+        for j in open_order(steps):          # against the text every open step holds now, a reworded one's old text included: a swap or a shift of texts ({1: B, 2: A}) is never one call; the first in line order is the one named
+            s = steps[j]
+            if j != i and key(s["text"]) == key(text):
                 raise StepError(f"reword: step {i + 1} would read the same as open step {j + 1} ({first_line(s['text'])[:90]})" + (
                     ", whose own words change in this call too; a swap or a shift of texts between steps is not one reword, so reword them in separate calls with a different text between" if j in out else "; mark one of them instead"))
     return out
@@ -417,7 +418,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
         return steps
     chunks = split(new_next)
     keys = [key(c) for c in chunks]
-    open_idx = [i for i, s in enumerate(steps) if s["status"] == OPEN]
+    open_idx = open_order(steps)      # in line order: the steps a refusal lists, and which of two steps that read alike takes a line first, follow next
     used = {open_idx[n]: j for n, j in _line_up([steps[i] for i in open_idx], chunks).items()}
     gone = [i for i in open_idx if i not in used]
     if gone and wipe:
@@ -450,15 +451,15 @@ def carry(written: str, old: list[dict[str, Any]], lost_ix: list[int]) -> str:
     """`written` (the text of next a write sets) with the lines of the steps `lost_ix` put back as they stand, each after the line of the nearest open step before it that `written` still lists (at the start when none is),
     so the open steps keep their order. The lines come from `old` unchanged."""
     chunks = split(written)
-    for i in lost_ix:
+    line = open_order(old)      # the open steps in the order of their lines in next: "before it" is read there, not by slot
+    for i in sorted(lost_ix, key=line.index):
         at = 0
-        for j in range(i - 1, -1, -1):
-            if old[j]["status"] == OPEN:
-                kj = key(old[j]["text"])
-                pos = [n for n, c in enumerate(chunks) if key(c) == kj]
-                if pos:
-                    at = pos[-1] + 1
-                    break
+        for j in reversed(line[:line.index(i)]):
+            kj = key(old[j]["text"])
+            pos = [n for n, c in enumerate(chunks) if key(c) == kj]
+            if pos:
+                at = pos[-1] + 1
+                break
         chunks.insert(at, old[i]["text"])
     return join(chunks)
 
@@ -661,9 +662,9 @@ def settle_members(meta: dict[str, Any], before: dict[str, Any] | None, written:
 
 
 def open_members(meta: dict[str, Any] | None) -> list[str]:
-    """The members who have an open step on the checklist (member_rows), each once, in the checklist's order."""
+    """The members who have an open step on the checklist (member_rows), each once, in the order of their steps' lines in next."""
     cl, _at, whose = member_rows(meta)
-    return list(dict.fromkeys(who for s, who in zip(cl, whose) if who and s["status"] == OPEN))
+    return list(dict.fromkeys(whose[i] for i in open_order(cl) if whose[i]))
 
 
 def member_for(text: Any, meta: dict[str, Any] | None = None) -> str:
