@@ -15,6 +15,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.model import model as _model
+from stackshot.anchors import anchors as _anc
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import bullet_text as _bt
@@ -35,38 +36,38 @@ _CLOSE_REASON_DEFAULT = "the script no longer needs the answer"
 _QUESTION_MAX_CHARS = 8000       # a question's text, well under GitHub's 65,536-character issue body
 
 
-def _question_text(text: str, machine: str, sender: str) -> tuple[str, str]:
+def _question_text(text: str, machine: str, sender: str, kept_by: str = "") -> tuple[str, str]:
     """The question's text as an item's description -> (the description, "") or ("", why it is refused). A script's lines are written as `- `
     bullets (a bullet or star marker it already carries is not doubled; a line with no letter or digit is skipped), each clipped by how it reads to [description]
     line_max characters at a word outside any link, with an ellipsis (bullet_text.clip_bullet: the description gate judges the item like any create),
     and the last bullet says who filed it (clipped the same way, so a long sender is never a 400), so the owner sees it on the item page and in the GitHub issue
     body, which both show the description: "- Filed by <sender> (a script on <machine>)". A text over the description gate's line limit ([description] max_lines
-    non-blank lines, less the one bullet of provenance) or over _QUESTION_MAX_CHARS is refused, and the script shortens it. With [description] require_bullets =
+    non-blank lines, less the one bullet of provenance, and less one more when `kept_by` is given: the bullet that says who keeps the item) or over _QUESTION_MAX_CHARS is refused, and the script shortens it. With [description] require_bullets =
     false the text is kept as it was before an earlier change: its lines as written, then a blank line and the plain line "Filed by <sender> (a script on <machine>)"."""
     max_lines, line_max = _description_limits()
-    limit = max_lines - 1
+    limit = max_lines - 1 - bool(kept_by)
     body = text.strip()
     on = _bullets_on()
     lines = _bt.clean_lines(body) if on else [ln for ln in body.splitlines() if ln.strip()]       # a line that is empty once its marker is off (or has no letter or digit) is no line
     if not lines:
         return "", "the question's text has no line of words (only markers, digits or punctuation)"
     if len(lines) > limit:
-        return "", f"the question's text has {len(lines)} lines and an item's description takes at most {limit} (one more is the line that says who filed it); shorten it, and put long detail on the project's page"
+        return "", f"the question's text has {len(lines)} lines and an item's description takes at most {limit} (one more is the line that says who filed it{', and one the line that says who keeps it' if kept_by else ''}); shorten it, and put long detail on the project's page"
     if len(body) > _QUESTION_MAX_CHARS:
         return "", f"the question's text has {len(body)} characters and at most {_QUESTION_MAX_CHARS} are taken; shorten it, and put long detail on the project's page"
     if not on:
-        return "\n".join(ln.rstrip() for ln in body.splitlines()) + f"\n\nFiled by {sender} (a script on {machine})", ""
-    out = [_bt.clip_bullet("- " + t, line_max) for t in lines]
+        return "\n".join(ln.rstrip() for ln in body.splitlines()) + (f"\n{kept_by}" if kept_by else "") + f"\n\nFiled by {sender} (a script on {machine})", ""
+    out = [_bt.clip_bullet("- " + t, line_max) for t in lines] + ([_bt.clip_bullet("- " + kept_by, line_max)] if kept_by else [])
     return "\n".join(out + [_bt.clip_bullet(f"- Filed by {sender} (a script on {machine})", line_max)]), ""
 
 
 def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`client.py post question --project P --ask "…" --subject "…" --request-id T [--option "label=line" …] [--recommended label] [--sender label] [--test]`
     (the question text on stdin): file an open needs=decision item on project P for the owner, filed under the project's front agent (its
-    -main agent first, as the create tool's owner refusals name them), written by a script on `machine` named `sender`. It goes
+    -main agent first, as the create tool's owner refusals name them) or, when it lists none, its lead, written by a script on `machine` named `sender`. It goes
     through create_item (service/create.py), the create tool's own code: the subject's length, the ask's form, the options (2 to 6, exactly one recommended),
     the one-decision gate, the project page, the page-debt rules (charged to the page's keeper only) and the GitHub mirror all apply, and a refusal is
-    the tool's text (400). A project that lists no front agent is filed under the configured one front (anchors.sole_front), and refused (409) when none is configured. The subject and the request_id are required: there is no
+    the tool's text (400). A project that lists no front agent is filed under the configured one front (anchors.sole_front) while a page lists it as front, else under the project's lead (anchors.background_lead, as item-open does), who is the owner and the next mover, and the description says in one more line before the attribution that the lead keeps it; it is refused (409) when the project has neither a front agent nor a lead. The subject and the request_id are required: there is no
     default prefix, and every filing is safe to repeat. The call is idempotent per (machine, sender, request_id): the same triple again
     answers the same item and files nothing, kept in the server's request map (REQUESTS in service/create.py, <state>/requests.json) like a tool create's
     request_id; an entry whose item is gone files anew. The text is written as `- ` bullets, each clipped to the line limit; too many lines or characters is a 400. The description ends
@@ -101,10 +102,12 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return 400, {"error": f"{project!r} is ambiguous: it names {' and '.join(r['key'] for r in recs)}; write the full key or the id"}
     key = recs[0]["key"]
     front = _item_read._front_keepers(key)
-    if not front:
-        return 409, {"error": f"{key} lists no front agent (a user-facing agent under `agents:` on its page, or its hub's), so there is nobody to take the question after {_model.member_word()} answers; "
-                              "a front agent lists itself first (client.py post project-agent)"}
-    desc, why = _question_text(text, machine, sender)
+    lead = "" if front else _anc.background_lead(key)      # a project that lists no front agent: its lead keeps the question, as item-open files it
+    if not front and not lead:
+        return 409, {"error": f"{key} lists no front agent and no lead (a user-facing agent, or a background agent, under `agents:` on its page, or its hub's), so there is nobody to take the question after {_model.member_word()} answers; "
+                              "a front agent lists itself first (client.py post project-agent), and a lead also serves"}
+    keeper = front[0] if front else lead
+    desc, why = _question_text(text, machine, sender, f"{key} lists no front agent, so this is kept by {keeper}, its lead" if lead else "")
     if why:
         return 400, {"error": why}
     try:
@@ -112,14 +115,14 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             _writes.QUESTION.on = True
             try:
                 subject = fit_subject(_svcstore._shown_ids(subject))      # a script's subject is said short within the limit (ids expanded first, no cut mark), never refused: a script's item must not be lost on a 400
-                gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=front[0], then=front[0], needs=["decision"], ask=ask, options=options,      # the project's -main agent takes it after the owner
+                gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=keeper, then=keeper, needs=["decision"], ask=ask, options=options,      # the project's -main agent takes it after the owner
                                            by=f"{sender} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}", test=body.get("test") is True)
             finally:
                 _writes.QUESTION.on = False
         meta = _svcstore._load(gid).get("metadata") or {}
     except ToolError as e:
         return 400, {"error": str(e)}
-    return 200, {"item": _gh.shown(gid), "project": str(meta.get("project") or key), "owner": _sr._session_label(str(meta.get("owner") or "")) or front[0],
+    return 200, {"item": _gh.shown(gid), "project": str(meta.get("project") or key), "owner": _sr._session_label(str(meta.get("owner") or "")) or keeper,
                  "repeat": _reply.startswith("already created")}
 
 
