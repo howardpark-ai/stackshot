@@ -61,6 +61,7 @@ item(22, state="your-step", step=STEP, needs=["home-agent"], next="home-agent: p
 CMD = "run `for p in a b; do echo $p; done` in a build-box terminal"
 for i in (33, 34): item(i, state="your-step", step=CMD, next="home-agent: build it")      # a your-step whose step carries a command
 item(75, state="your-step", step=STEP, needs=["home-agent"], next="home-agent: build it\nOliver: call the office\nOliver: bring the papers")      # a your-step whose next already holds two steps of his
+item(76, state="your-step", step=STEP, needs=["home-agent"], next="home-agent: build it\nOliver: call the office")      # as 75, for the clear_next case
 item(74, step=STEP)                                                                                    # a step stored with no your-step state (an older write): step="none" still has something to withdraw
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
@@ -446,6 +447,11 @@ r = upd(75, priority="p1")
 check("…a later save leaves it dropped too", [s for s, _ in his(75)] == ["open", "open", "dropped"] and mt(75)["next"].count(f"Oliver: {STEP}") == 0, st(75))
 r = upd(75, step=f"{STEP}, then say so")
 check("…a new step text is a new step: its line is added", his(75)[-1] == OPEN(f"Oliver: {STEP}, then say so") and [s for s, _ in his(75)].count("dropped") == 1, st(75))
+
+upd(76, step=STEP)
+upd(76, dropped=[[t for _, t in st(76)].index(f"Oliver: {STEP}") + 1])
+r = upd(76, next="home-agent: build it", clear_next=True)
+check("a clear_next wipe resets what was dropped: the summary's line is made again while the step stands", his(76)[-1] == OPEN(f"Oliver: {STEP}") and mt(76)["next"].count(f"Oliver: {STEP}") == 1, st(76))
 
 # ---- 9. the pure helpers
 check("decide_of: the Decide part; a leading `Decide:` stripped; a watcher's ask cut at its first ` · `; plain words kept",
