@@ -8,7 +8,7 @@ Starlette's test client, the real `stackshot standby-copy` as a process; no live
                  waiting; an id that is not waiting, an id twice and a file of another item are refused; files alone are a comment; a note on a closed item keeps its files
   4  download    the file comes back byte for byte as an attachment, `application/octet-stream`, nosniff, never inline (an image, told by its first bytes, is the one exception: inline with its own type); the page module's upload (token in the path, `{ok, name}` answers) and the History's thumbnail and link; a file not on the item's answers, another item's id and an unknown item are 404;
                  the machine route takes a client token and refuses one that is wrong
-  4c get_file    the `get_file` tool: an image up to 1 MB comes back as an image, a bigger one as its size, type and address; a text file up to 100 KB as its text; any other file as name, size, type and address, never bytes;
+  4c get_file    the `get_file` tool: an image up to 1 MB and 1568 px comes back as an image, a bigger one as a downscaled JPEG copy (an unreadable one as its size, type and address); a text file up to 100 KB as its text; any other file as name, size, type and address, never bytes;
                  an unknown item or file is one refusal line
   5  clean       items closed 30 days ago lose their files, an item closed 5 days ago, an open one and one that cannot be read keep them; an upload pending for 24 hours goes, a younger one stays; --dry-run removes nothing;
                  a read-only standby changes nothing; the timer's units and the installer's lines exist
