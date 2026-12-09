@@ -99,9 +99,9 @@ def kind_of_token(tok: str) -> str:
 def own_steps(meta: dict[str, Any], mover: str, same: Callable[[str, str], bool]) -> list[tuple[int, str]]:
     """[(1-based position in the checklist, the step as written)] of the open steps the mover owns or that name nobody. Another session's step and the owner's are the openers' to word, never read here."""
     out: list[tuple[int, str]] = []
-    for i, s in enumerate(_steps.view(meta)):
-        if s["status"] != _steps.OPEN:
-            continue
+    cl = _steps.view(meta)
+    for i in _steps.open_order(cl):
+        s = cl[i]
         who = _steps.opener(s["text"])
         if who and not same(who, mover):
             continue

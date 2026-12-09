@@ -40,8 +40,8 @@ def front_siblings(sender: dict[str, Any] | None, target: dict[str, Any] | None,
 
 def next_named_step(meta: dict[str, Any], keeper: str = "") -> str:
     """The name that opens the item's first open step which names a session other than the owner (a bare sub-step and a step that names no one are passed over); "" when there is none."""
-    for s in _steps.view(meta, keeper=keeper or str((meta or {}).get("owner") or "")):
-        if s["status"] != _steps.OPEN or _steps.is_bare(s["text"]):
+    for s in _steps.open_in_line_order(_steps.view(meta, keeper=keeper or str((meta or {}).get("owner") or ""))):
+        if _steps.is_bare(s["text"]):
             continue
         nm = _steps.opener(s["text"])
         if nm and not _members.is_member(nm):

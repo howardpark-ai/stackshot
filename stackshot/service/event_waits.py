@@ -341,7 +341,7 @@ def machine_anchor_poll(now: float, skip: set[tuple[str, str]]) -> list[str]:
                 if _members.is_member(who) or not sid:
                     continue                  # the owner moves it now (alive) or takes it when its wait ends (waiting): an agent-facing notice never stands in for his queue
                 own = _watching.event_spec(meta.get("wait_event")) if _watch.stored_kind(meta) == "event" else None
-                steps = [_steps.first_line(s["text"])[:140] for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN]
+                steps = [_steps.first_line(s["text"])[:140] for s in _steps.open_in_line_order(_steps.view(meta, keeper=str(meta.get("owner") or "")))]
                 for k, scoped in hits:
                     fleet = news[k][0]
                     if own is not None and own.kind == _ew.BOX_ONLINE and machine_state(own.machine, boxes)[0].lower() == fleet.lower():

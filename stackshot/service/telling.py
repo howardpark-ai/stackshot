@@ -523,15 +523,17 @@ def carries_for_owner(gid: str, item: "dict[str, Any] | None" = None) -> bool:
 def own_step(meta: dict[str, Any], who: str, past_his: bool = False) -> bool:
     """Is the item's open step (the first one that names someone: a step with no `<name>:` opener is skipped) or its ask addressed to `who`, a session's name or id, in any letter case (anchors.same_session)?
     Then the step is only that session's to take. `past_his`: the owner's own open lines are not counted, so the first step is the first one a session holds (a Done still has his lines open while the item is handed on)."""
-    named = [s["text"] for s in _steps.view(meta) if s["status"] == _steps.OPEN and _steps.opener(s["text"]) and not (past_his and _steps.is_his(s["text"], unnamed_is_his=False))]
+    named = [s["text"] for s in _steps.open_in_line_order(_steps.view(meta)) if _steps.opener(s["text"]) and not (past_his and _steps.is_his(s["text"], unnamed_is_his=False))]
     return any((nm := _steps.opener(t)) and _anc.same_session(nm, who) for t in named[:1] + [meta.get("ask")])
 
 
 def step_holder_at(meta: dict[str, Any], past_his: bool = True) -> "tuple[str, int]":
     """(the name that opens the item's first open named step, that step's position on the checklist, 0-based as the step numbers of a write count it less one); ("", -1) when there is none. A step with no `<name>:` opener is
     skipped; `past_his`: the owner's own open lines are not counted, as in own_step. The ask is not read."""
-    for i, s in enumerate(_steps.view(meta)):
-        if s["status"] == _steps.OPEN and _steps.opener(s["text"]) and not (past_his and _steps.is_his(s["text"], unnamed_is_his=False)):
+    cl = _steps.view(meta)
+    for i in _steps.open_order(cl):
+        s = cl[i]
+        if _steps.opener(s["text"]) and not (past_his and _steps.is_his(s["text"], unnamed_is_his=False)):
             return str(_steps.opener(s["text"])), i
     return "", -1
 

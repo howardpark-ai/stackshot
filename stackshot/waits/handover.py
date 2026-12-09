@@ -43,8 +43,8 @@ def step_hash(text: Any) -> str:
 
 def next_open(meta: dict[str, Any], keeper: str = "") -> tuple[str, str]:
     """(text, opener) of the item's first open step that is not a bare sub-step; ("", "") when there is none."""
-    for s in _steps.view(meta, keeper=keeper or str((meta or {}).get("owner") or "")):
-        if s["status"] == _steps.OPEN and not _steps.is_bare(s["text"]):
+    for s in _steps.open_in_line_order(_steps.view(meta, keeper=keeper or str((meta or {}).get("owner") or ""))):
+        if not _steps.is_bare(s["text"]):
             return s["text"], _steps.opener(s["text"])
     return "", ""
 

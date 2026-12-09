@@ -159,7 +159,7 @@ def check_item(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any]
         return []
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     cl = _steps.view(meta, keeper=str(meta.get("owner") or ""))
-    opens = [s for s in cl if s["status"] == _steps.OPEN]
+    opens = _steps.open_in_line_order(cl)
     out: list[tuple[str, str]] = []
     for s in opens:                                                                       # N1
         if _steps.is_bare(s["text"]):

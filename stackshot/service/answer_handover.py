@@ -209,7 +209,7 @@ def _check_his_step(meta: dict[str, Any], step: str, now: float, by: str = "", m
     marks the lines it wrote when it judges the step finished. `step` (the item's one-line summary) is not looked for in the lines: his Done finishes all of his open lines. `by` is the person whose Done it is (the first person when none is named).
     `member` (a board of several members): the open steps that are that member's or no one's (steps.member_rows), never another member's."""
     cl, _at, whose = _steps.member_rows(meta)
-    mine = [i for i, x in enumerate(cl) if x["status"] == _steps.OPEN and (whose[i] in (member, "") if member else _steps.is_his(x["text"]))]      # the open lines render.his_open_steps starts from, before it leaves out the server's summary line and repeats
+    mine = [i for i in _steps.open_order(cl) if (whose[i] in (member, "") if member else _steps.is_his(cl[i]["text"]))]      # the open lines render.his_open_steps starts from, before it leaves out the server's summary line and repeats
     if not mine:
         return ""
     for i in mine:
@@ -229,7 +229,7 @@ def _share_step(meta: dict[str, Any], rec: dict[str, Any], member: str, done: bo
     if member != asked:      # the record names their own step, whatever the answer says about it, and whose the item's step was
         rec["asked"] = asked
         cl, _at, whose = _steps.member_rows(meta)
-        own = next(x for x, who in zip(cl, whose) if x["status"] == _steps.OPEN and who == member)
+        own = next(cl[i] for i in _steps.open_order(cl) if whose[i] == member)
         rec["step"] = _steps.strip_owner(_steps.first_line(own["text"]))
     if not done:
         return asked
@@ -239,7 +239,7 @@ def _share_step(meta: dict[str, Any], rec: dict[str, Any], member: str, done: bo
     if member != asked:
         return asked
     cl, _at, whose = _steps.member_rows(meta)
-    line, other = next((x["text"], who) for x, who in zip(cl, whose) if x["status"] == _steps.OPEN and who and who != member)
+    line, other = next((cl[i]["text"], whose[i]) for i in _steps.open_order(cl) if whose[i] and whose[i] != member)
     meta["mover"], meta["step"] = other, _steps.strip_owner(_steps.first_line(line))
     for k in ("step_lines", _hs.KEY, *(() if held else ("draft", "draft_head"))):
         meta.pop(k, None)

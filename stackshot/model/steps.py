@@ -112,6 +112,23 @@ def _step(text: str, status: str = OPEN, by: str = "", at: float = 0) -> dict[st
     return {"text": text, "status": status, "by": by, "at": at}
 
 
+LINE = "line"      # on an open step of view(): the position of its line among the lines of next (not stored); open_order reads it
+
+
+def open_order(steps: list[dict[str, Any]]) -> list[int]:
+    """The positions (0-based, in the list given) of the open steps, in the order of their lines in next: the order next itself, the page and `get` read them in. A step's number is its slot in the stored list
+    and never moves, so an open step an update lists again keeps its slot while a line written after it in next may hold a lower one; a reader that walks the list as stored (the first open step, the open steps one
+    by one) reads them in slot order, which is not the order they were written. Every reader of the open steps of `view` takes them from here (open_in_line_order, or these positions when it needs the number too).
+    A step with no line (a list not made by view) keeps its stored place after the ones that have one."""
+    ix = [i for i, s in enumerate(steps) if s["status"] == OPEN]
+    return sorted(ix, key=lambda i: (steps[i].get(LINE) is None, steps[i].get(LINE) or 0))
+
+
+def open_in_line_order(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The open steps of a checklist (view's rows), in the order of their lines in next (open_order)."""
+    return [steps[i] for i in open_order(steps)]
+
+
 def view(meta: dict[str, Any] | None, closed: bool = False, keeper: str = "") -> list[dict[str, Any]]:
     """The checklist of an item as its metadata gives it (`view_rows` says how, and where each open step's line stands in next)."""
     return view_rows(meta, closed, keeper)[0]
@@ -120,7 +137,7 @@ def view(meta: dict[str, Any] | None, closed: bool = False, keeper: str = "") ->
 def view_rows(meta: dict[str, Any] | None, closed: bool = False, keeper: str = "") -> tuple[list[dict[str, Any]], list[int | None]]:
     """(the checklist `view` gives, for each of its steps the position of its line among the lines of `next`, None for a step that has none: done, dropped, or an open one whose line is gone). The checklist of an item as its metadata gives it, in the order the steps were written: the stored steps with their open ones lined up with the lines of `next` (a stored open
     step whose line is no longer in next reads as dropped, with nobody and no time; a line of next that matches no stored step is a new open step at the end). A closed item's
-    steps are the record as stored (its next is gone; a close marks the open ones, so a closed item shows none open, except an old one the backfill has not reached). Each step is a new dict; an open one also carries `writer`, the session whose
+    steps are the record as stored (its next is gone; a close marks the open ones, so a closed item shows none open, except an old one the backfill has not reached). Each step is a new dict; an open one also carries `line` (the position of its line in next; open_order reads it) and `writer`, the session whose
     write put its line in next (nextlines; `keeper`, default the item's creator, for a line with none stored)."""
     m = meta or {}
     stored = _valid(m.get("steps"))
@@ -141,14 +158,14 @@ def view_rows(meta: dict[str, Any] | None, closed: bool = False, keeper: str = "
         j = lined.get(n)
         n += 1
         if j is not None:
-            out.append(_with_of(_with_tag({**_step(chunks[j]), "writer": writers[j]}, tag_of(s)), s))
+            out.append(_with_of(_with_tag({**_step(chunks[j]), "writer": writers[j], LINE: j}, tag_of(s)), s))
             at.append(j)
         else:
             out.append(_with_of(_with_tag(_step(s["text"], DROPPED), tag_of(s)), s))
             at.append(None)
     used = set(lined.values())
     rest = [j for j in range(len(chunks)) if j not in used]
-    out += [{**_step(chunks[j]), "writer": writers[j]} for j in rest]
+    out += [{**_step(chunks[j]), "writer": writers[j], LINE: j} for j in rest]
     return out, at + rest
 
 
@@ -247,7 +264,8 @@ class StepError(ValueError):
 
 def numbered(steps: list[dict[str, Any]], only: str = "") -> str:
     """The steps one per line with their positions (`2. text`), the first line of each; `only` limits them to one status."""
-    return "; ".join(f"{i}. {first_line(s['text'])[:90]}" for i, s in enumerate(steps, 1) if not only or s["status"] == only)
+    order = open_order(steps) if only == OPEN else [i for i, s in enumerate(steps) if not only or s["status"] == only]      # the open steps as their lines stand in next, each with its stored number
+    return "; ".join(f"{i + 1}. {first_line(steps[i]['text'])[:90]}" for i in order)
 
 
 def resolve(steps: list[dict[str, Any]], refs: Any, param: str, verb: str = "marked") -> list[int]:
