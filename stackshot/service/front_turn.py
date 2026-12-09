@@ -8,6 +8,7 @@ A message that carries the person's mark but names no open item of his (`his_ite
 The digest of lines queued for a pane (`messaging.digest_fyi`, from `inbox.take`) is asked the same: a turn only under these two cases, else its lines are filed as fyi lines and start none.
 One more case, off until an instance names the agent: `[front] result_turn_agents` lists front agents to which a session that was handed work by them (a message of theirs that reached it within `[front] result_turn_hours`, or an open item the session moves that the agent itself handed it: the item's hand-off record names the agent as the sender and the session as the new mover) may write the result and start a turn, whether or not he is there
 (`messaging.handed_to`, `messaging.router_result`; the reader of the three keys is here: `result_turn_agents`, `result_turn_hours`, `result_turn_cap_per_hour`). Such a line is stored with the kind `exempt`, so the digest never files it. It is no case of `warranted`: the message tool and the router decide it before they ask this module.
+One more case, off until an instance names the script, decided by the message tool alone: `[front] turn_senders` lists scripts (the bare name they send as) whose message to a front agent starts its turn, marked or not, never an fyi, at most `[front] turn_sender_cap_per_hour` an hour per script and agent (`messaging.script_turn`; the readers are here: `turn_senders`, `turn_sender_cap_per_hour`). Its line is stored with the kind `exempt`.
 The reader of one more key is here, off by default and decided by the message tool and the router: `[front] to_background_senders` (`to_background_senders`: front agents whose messages to a front agent go to the project's background agent).
 
 The record of case 2 is the item's own `tell_him` list (the update tool's `tell_him`): a front agent he asked to tell him about an item lists itself there. It is written only by a write that carries his own words (`said`,
@@ -59,6 +60,18 @@ def result_turn_hours() -> float:
 def result_turn_cap_per_hour() -> int:
     """`[front] result_turn_cap_per_hour` (6 by default): the most turns one sender may start in one listed front agent in an hour; past it a message is held as it is without the key (the loop stop). 0 turns the case off. A value that is no whole number from 0 reads as 6."""
     raw = _cfg.get("front", "result_turn_cap_per_hour", default=RESULT_TURN_CAP_PER_HOUR)
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else RESULT_TURN_CAP_PER_HOUR
+
+
+def turn_senders() -> list[str]:
+    """`[front] turn_senders`: the names of scripts whose message to a front agent starts its turn (bare names, case-folded: the name the script sends as, without the label `(a script on <machine>)`). [] when the key is missing, is no list, or holds no name: no script starts a turn and nothing changes for the instance."""
+    raw = _cfg.get("front", "turn_senders", default=[])
+    return [str(x).strip().casefold() for x in raw if isinstance(x, str) and str(x).strip()] if isinstance(raw, list) else []
+
+
+def turn_sender_cap_per_hour() -> int:
+    """`[front] turn_sender_cap_per_hour` (6 by default): the most turns one listed script may start in one front agent in an hour; past it the message is handled as without the key. 0 turns the case off. A value that is no whole number from 0 reads as 6."""
+    raw = _cfg.get("front", "turn_sender_cap_per_hour", default=RESULT_TURN_CAP_PER_HOUR)
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else RESULT_TURN_CAP_PER_HOUR
 
 

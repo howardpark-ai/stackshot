@@ -207,6 +207,15 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     elif isinstance(ft, list) and any(not isinstance(x, str) or not x.strip() for x in ft):
         bad_ = [x for x in ft if not isinstance(x, str) or not x.strip()]
         out.append(f"[front] to_background_senders has {len(bad_)} entr{'y' if len(bad_) == 1 else 'ies'} that {'is' if len(bad_) == 1 else 'are'} no front agent name ({', '.join(repr(x)[:40] for x in bad_[:5])}), ignored: the names that are valid stay listed")
+    ts = _c.get("front", "turn_senders", cfg=cfg)
+    if ts is not None and not isinstance(ts, list):
+        out.append(f"[front] turn_senders = {repr(ts)[:60]} is not a list of script names, so no script is listed and nothing changes: write turn_senders = [\"my-script\"]")
+    elif isinstance(ts, list) and any(not isinstance(x, str) or not x.strip() for x in ts):
+        bad_ = [x for x in ts if not isinstance(x, str) or not x.strip()]
+        out.append(f"[front] turn_senders has {len(bad_)} entr{'y' if len(bad_) == 1 else 'ies'} that {'is' if len(bad_) == 1 else 'are'} no script name ({', '.join(repr(x)[:40] for x in bad_[:5])}), ignored: the names that are valid stay listed")
+    tc = _c.get("front", "turn_sender_cap_per_hour", cfg=cfg)
+    if tc is not None and (not isinstance(tc, int) or isinstance(tc, bool) or tc < 0):
+        out.append(f"[front] turn_sender_cap_per_hour = {repr(tc)[:60]} is not a whole number from 0, so 6 is used: set a whole number (0 turns the case off)")
     fc = _c.get("front", "result_turn_cap_per_hour", cfg=cfg)
     if fc is not None and (not isinstance(fc, int) or isinstance(fc, bool) or fc < 0):
         out.append(f"[front] result_turn_cap_per_hour = {repr(fc)[:60]} is not a whole number from 0, so 6 is used: set a whole number (0 turns the case off)")
