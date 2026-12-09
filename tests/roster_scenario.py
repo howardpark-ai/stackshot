@@ -11,7 +11,7 @@ lab-hub-slack are surface agents.
   5  published  roster.json is written beside roles.json and projects.json by the same sync, with a board on every entry, not rewritten while unchanged, rewritten when a page or the record changes
   6  identical  roles.json and projects.json are byte for byte the same with the roster sync and without it
   7  report     `registry_report --roster-drift` lists every line and exits 0; the audit's read() is not touched by it
-  8  silent     no reader of membership (anchors, router, audit, sala, contact) names the roster
+  8  pinned     exactly these modules name the roster: the model, its publisher, the report, board-create, the boards reader, roster_read and the client verb's reader
   9  create     board-create's apply writes an empty roster to the new board's state folder, and a board's own existing file is left as it is
   10 atomic     roster.json is written through a temp file beside it and os.replace; a failed write leaves the old file whole and no temp file
   11 one name   two boards, the home board reached by the other through [board_create] main_state: both rosters carry the same name for the home board's agents (its address), no drift line
@@ -111,6 +111,15 @@ r6 = R.build_roster("home", rec6, PAGES)
 check("3: a stored builder or lead flag is read, by id and by key", r6.builder_of(COS) == "lab-cos-front-builder" and r6.lead_of(COS) == "lab-cos-lead" and r6.builder_of("projects/alpha") is None
       and r6.builder_of("projects/beta") is None, (r6.builder_of(COS), r6.lead_of(COS)))
 
+# front_of_project: per project, by page key or by id
+check("3: front_of_project with two fronts lists both, sorted (a surface agent is one)", ros.front_of_project("projects/alpha") == ("lab-core-main", "lab-core-slack") and ros.front_of_project(STK) == ("lab-core-main", "lab-core-slack"), ros.front_of_project("projects/alpha"))
+check("3: front_of_project with one front lists it, by id (a project with no page)", ros.front_of_project(COS) == ("lab-cos-front",), ros.front_of_project(COS))
+rec_none = {**RECORD, STK: {**RECORD[STK], "agents": {"lab-core-main": ag(False, "main")}}}
+r_none = R.build_roster("home", rec_none, {"projects/alpha": {"agents": {"lab-core-main": "main"}, "back_agents": {"lab-core-main": "main"}}})
+check("3: front_of_project of a project that lists no front is empty, and its agent is still on the roster", r_none.front_of_project("projects/alpha") == () and "lab-core-main" in r_none.entries, r_none.front_of_project("projects/alpha"))
+check("3: front_of_project of a key no project has is empty", ros.front_of_project("projects/nothing") == () and ros.front_of_project("") == ())
+check("3: front_of_project does not count a front agent of another project", ros.front_of_project("projects/beta") == ("lab-hub-main", "lab-hub-slack") and "lab-core-main" not in ros.front_of_project("projects/beta"))
+
 # ---- 4. other boards, aliases
 others = {"dev": {"dev-eng": {"role": "front", "project": "projects/dev"}, "dev-bg": {"role": "back", "project": "projects/dev", "keeper": True}, "lab-cos-front": {"role": "front", "project": "projects/dev"},
                   "dev-slack": {"role": "front", "project": "projects/dev", "surface": "slack"}},
@@ -119,6 +128,8 @@ r7 = R.build_roster("home", RECORD, PAGES, others, {"lab-cos-old": "lab-cos-fron
 check("4: an agent only another board holds is on that board, with its project, front and keeper as that board wrote them", r7.board_of("dev-eng") == "dev" and r7.entries["dev-eng"].front
       and r7.entries["dev-bg"].projects == (R.Membership("projects/dev", "", False, ("keeper",)),) and r7.entries["dev-slack"].kind == "surface" and r7.board_of_project("projects/dev") == "dev", r7.entries.get("dev-eng"))
 check("4: the board's own list is as before, and front_of of the other board is its own", r7.agents_of("home") == ros.agents_of("home") and r7.front_of("dev") == ("dev-eng", "dev-slack"), (r7.agents_of("dev"), r7.front_of("dev")))
+check("4: front_of_project of a project on the other board only is that board's front agents, and the home board's front agent is not among them", r7.front_of_project("projects/dev") == ("dev-eng", "dev-slack")
+      and r7.front_of_project("projects/lab") == () and r7.front_of_project("projects/alpha") == ("lab-core-main", "lab-core-slack"), (r7.front_of_project("projects/dev"), r7.front_of_project("projects/lab")))
 check("4: an agent both boards hold stays on this board and the clash is a board-conflict line", r7.board_of("lab-cos-front") == "home"
       and [d.agent for d in r7.drift if d.kind == "board-conflict"] == ["lab-cos-front", "dev-eng"], [d.line() for d in r7.drift])
 check("4: an old name is an alias of the new name's entry and finds it; an alias of an agent that is not there is dropped", r7.entries["lab-cos-front"].aliases == ("lab-cos-old",)
@@ -193,10 +204,12 @@ res = RR.read(sessions=lambda: None, items=[], pending={}, live_pages=False)
 check("7: the audit's read() carries no roster finding (the drift is not an audit finding and opens no item)", all("roster" not in json.dumps(f) and f["line"] not in {d["kind"] for d in rows} for f in res["findings"]) and "roster" not in json.dumps({k: v for k, v in res.items() if k != "findings"}), res["findings"])
 
 # ---- 8. no reader of membership uses it
-allowed = {"stackshot/core/roster.py", "stackshot/core/board_create.py", "stackshot/core/boards.py", "stackshot/projects/project_registry.py", "stackshot/tools/registry_report.py"}
+model = {"stackshot/core/roster.py", "stackshot/core/board_create.py", "stackshot/core/boards.py", "stackshot/projects/project_registry.py", "stackshot/tools/registry_report.py"}
+readers = {"stackshot/projects/roster_read.py", "stackshot/service/client_reads.py"}      # S2a: the loader with the fallback call, and the `get roster` verb. A later stage that adds a reader adds it here, in the same change.
+allowed = model | readers
 use = re.compile(r"import[^\n]*\broster\b|\broster\.(?:build_roster|empty|Roster|Entry)|\broster_build\b|\bROSTER\b|other_roles_by_board")
 users = sorted(str(p.relative_to(STACK)) for p in pathlib.Path(STACK, "stackshot").rglob("*.py") if use.search(p.read_text(encoding="utf-8")))
-check("8: no other module of the server reads the roster or builds it (only the model, its publisher, the report, board-create and the boards reader)", set(users) <= allowed and "stackshot/projects/project_registry.py" in users, users)
+check("8: exactly these modules name the roster: the model, its publisher, the report, board-create, the boards reader, roster_read.py and the client verb's reader (no other reader without an update here)", set(users) == allowed, users)
 for f in ("anchors/anchors.py", "router/router_live.py", "service/audit_ticks.py"):
     check(f"8: {f} (the readers of membership) does not name roster.json or core.roster", not re.search(r"roster\.json|core import[^\n]*\broster\b|core\.roster", pathlib.Path(STACK, "stackshot", f).read_text(encoding="utf-8")), f)
 

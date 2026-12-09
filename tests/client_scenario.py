@@ -822,6 +822,25 @@ def part_client():
     PRF_.unlink(); st, ct, b = cr._client_get("projects-record", {}); check("projects-record: no file is 503, as state-files carries null for it", st == 503 and json.loads(cr._client_get("state-files", {})[2])["projects"] is None, (st, b))
     PRF_.write_text(json.dumps(PR_))
 
+    # roster: the board's roster as roster.json holds it (core/roster.py); written first by a sync when it is not there, 503 when it still is not or does not read
+    ROS_ = {"schema": 1, "generated": "2030-01-01T00:00:00Z", "board": "home", "agents": {"lab-front-1": {"board": "home", "kind": "user", "front": True, "aliases": [], "projects": [{"project": "projects/alpha", "id": "p-e1", "front": True, "roles": []}]}},
+            "projects": {"projects/alpha": {"board": "home", "id": "p-e1"}}, "drift": []}
+    ROF_ = cr.ROSTER; ROF_.parent.mkdir(parents=True, exist_ok=True); ROF_.write_text(json.dumps(ROS_))
+    st, ct, b = cr._client_get("roster", {})
+    check("roster: the file as published, as 200 JSON with every key of roster.json", st == 200 and ct == "application/json" and json.loads(b) == ROS_ and set(json.loads(b)) == {"schema", "generated", "board", "agents", "projects", "drift"}, (st, ct, b[:200]))
+    ROF_.write_text(json.dumps({**ROS_, "generated": "2031-02-02T00:00:00Z"})); st, ct, b = cr._client_get("roster", {})
+    check("roster: follows the file at each call", st == 200 and json.loads(b)["generated"] == "2031-02-02T00:00:00Z", (st, b[:200]))
+    ROF_.write_text("{not json"); st, ct, b = cr._client_get("roster", {}); check("roster: a file that does not read is 503, not an empty answer", st == 503 and ct.startswith("text/plain") and "Traceback" not in b and "roster" in b, (st, b))
+    ROF_.write_text("[1]"); st, ct, b = cr._client_get("roster", {}); check("roster: a file that is no object is 503", st == 503, (st, b))
+    _syncs = []; _real_sync = cr._roster_sync_safe; cr._roster_sync_safe = lambda *a: _syncs.append(1)
+    try: ROF_.unlink(); st, ct, b = cr._client_get("roster", {})
+    finally: cr._roster_sync_safe = _real_sync
+    check("roster: no file asks for one sync, and 503 when that writes none", st == 503 and _syncs == [1], (st, _syncs, b))
+    ROF_.unlink(missing_ok=True)
+    check("roster: the 404 text of an unknown read lists it", "roster" in cr._client_get("no-such-read", {})[2].split("answer?key")[0], cr._client_get("no-such-read", {})[2][:300])
+    import stackshot.fleet.client as _fc_roster
+    check("roster: the client's READS has the verb", "roster" in _fc_roster.READS and "get roster" in _fc_roster._usage(), _fc_roster.READS)
+
     # the anchors that name an item come with it (anchor_scope, the model's own reader): a project-wide anchor names no item
     (T / "store/anchors.json").write_text(json.dumps({**AN, "projects/beta": [{"url": "https://github.com/o/r/pull/7", "items": ["a2", "a1"], "added": 1700000005.0, "by": "x"}, {"url": "https://example.test/z", "items": ["a1"], "added": 1700000006.0, "by": "y"}]}))
     j = json.loads(cr._client_get("item-record", {"key": "a2"})[2]); a_ = j["anchors"]

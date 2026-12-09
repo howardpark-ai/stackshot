@@ -48,7 +48,7 @@ from stackshot.model.ids import _GID, _norm_id
 from stackshot.model.needs import _needs_of, _needs_sessions, _observers_of
 from stackshot.projects import page_upstream as _page_upstream
 from stackshot.projects import projects as _prj
-from stackshot.projects.project_registry import ROLES, _registry, _roles_sync_safe
+from stackshot.projects.project_registry import ROLES, ROSTER, _registry, _roles_sync_safe, _roster_sync_safe
 from stackshot.service import agents as _agents
 from stackshot.service import answer_handover as _handover
 from stackshot.service import ask_named as _ask_named
@@ -80,6 +80,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 200, "application/json", ROLES.read_text(encoding="utf-8")
         except Exception:
             return 503, "text/plain", "no roles yet"
+    if what == "roster":                # roster.json as the server keeps it (core/roster.py); written here first if it is not there yet
+        return _client_roster()
     if what == "projects-record":       # the project record alone, the value `state-files` carries as `projects` (client.py get projects-record)
         return _client_projects_record()
     if what == "state-files":           # the files a box that does not run the server reads from its own state folder; the puller of such a box keeps copies (puller 12, [client] mirror_server_state)
@@ -160,7 +162,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         return 200, "application/json", json.dumps(_inbox_holds.waiting(keys), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
         return 200, "application/json", json.dumps(_fy.payload(), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | project?key=<id | page key | slug> | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session> | involved?key=<session> | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | open-records?key=<session> | anchors-record | projects-record | answer?key=<item id> | notice?key=<notice id> | holds | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you | your-move | test-items | whoami | config | roles | state-files"
+    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | project?key=<id | page key | slug> | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session> | involved?key=<session> | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | open-records?key=<session> | anchors-record | projects-record | roster | answer?key=<item id> | notice?key=<notice id> | holds | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you | your-move | test-items | whoami | config | roles | state-files"
 
 
 def _json_file(path: Any) -> Any:
@@ -182,6 +184,16 @@ def _client_projects_record() -> tuple[int, str, str]:
     rec = _projects_record()
     if not isinstance(rec, dict):
         return 503, "text/plain", f"the project record {_UNREADABLE}"
+    return 200, "application/json", json.dumps(rec, ensure_ascii=False)
+
+
+def _client_roster() -> tuple[int, str, str]:
+    """`roster`: the roster of the board the client addresses, the published roster.json as the file holds it ({schema, generated, board, agents, projects, drift}). 503 when it is not there after one sync, does not read or is no object."""
+    if not ROSTER.exists():
+        _roster_sync_safe()
+    rec = _json_file(ROSTER)
+    if not isinstance(rec, dict):
+        return 503, "text/plain", f"the roster {_UNREADABLE}"
     return 200, "application/json", json.dumps(rec, ensure_ascii=False)
 
 

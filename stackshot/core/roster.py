@@ -2,8 +2,8 @@
 
 Today agent membership sits in two stores that disagree: the project record (`projects.<prj_id>.agents` of `<store>/project-record.json`) and each page's `agents:` / `background:` lines. There is no
 per-board list. This module reads both, and the other boards' `roles-own.json` (core/boards.py other_roles), and merges them BY UNION: an agent either store lists is on the roster, and where the
-stores differ the roster says so (a `Drift` line) instead of choosing one silently. It is S1 of the board-roster migration: the read side only. No lookup in the server reads it
-yet; it is published as `<state>/roster.json` (projects/project_registry.py `_roster_sync`) and reported (tools/registry_report.py `--roster-drift`).
+stores differ the roster says so (a `Drift` line) instead of choosing one silently. It is S1 of the board-roster migration: the read side only. The readers named in the migration plan will move onto it, stage by stage; so far `projects/roster_read.py` (the loader and the
+front-with-fallback call) and the `get roster` client verb read it, and no lookup of front, lead or builder does yet. It is published as `<state>/roster.json` (projects/project_registry.py `_roster_sync`) and reported (tools/registry_report.py `--roster-drift`).
 
 The data shape:
 
@@ -80,6 +80,15 @@ class Roster:
     def front_of(self, board: str) -> tuple[str, ...]:
         """The front agents of `board`, sorted (a surface agent is one: it is front for the gates that guard a front agent)."""
         return tuple(sorted(n for n, e in self.entries.items() if e.board == board and e.front))
+
+    def front_of_project(self, key: str) -> tuple[str, ...]:
+        """The front agents of the project with page key or permanent id `key`, sorted; () when the project lists none or is on no board. Only the agents of the project's own board count."""
+        got = self.projects.get(str(key or ""))
+        if got is None:
+            return ()
+        board, pid = got
+        return tuple(sorted(n for n, e in self.entries.items() if e.board == board
+                            and any(m.front and (m.project == key or (m.id and (m.id == key or m.id == pid))) for m in e.projects)))
 
     def agents_of(self, board: str) -> tuple[str, ...]:
         return tuple(sorted(n for n, e in self.entries.items() if e.board == board))
