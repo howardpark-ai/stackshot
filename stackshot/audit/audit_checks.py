@@ -210,7 +210,7 @@ def check_ask_missing(meta: dict[str, Any]) -> str:
 
 def first_open_step(meta: dict[str, Any]) -> str:
     """The text of the item's first open step that names someone (a bare sub-step is part of the line above), "" when there is none: the step the stuck-elsewhere rule reads."""
-    opens = [s for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN and not _steps.is_bare(s["text"])]
+    opens = [s for s in _steps.open_in_line_order(_steps.view(meta, keeper=str(meta.get("owner") or ""))) if not _steps.is_bare(s["text"])]
     return opens[0]["text"] if opens else ""
 
 

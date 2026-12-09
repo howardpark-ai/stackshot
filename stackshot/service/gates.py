@@ -401,7 +401,8 @@ def gate_front_step(gid: str, item: dict[str, Any], before: list[dict[str, Any]]
     if item.get("status") != "open":
         return
     old = {_steps.key(x["text"]) for x in before if x["status"] == _steps.OPEN}
-    new = [x["text"] for x in after if x["status"] == _steps.OPEN and _steps.key(x["text"]) not in old and _steps.opener(x["text"])]
+    after = _steps.with_lines(after, item.get("metadata"))      # an update's checklist (steps.apply) has no lines: "in front of" is the order of next
+    new = [x["text"] for x in _steps.open_in_line_order(after) if _steps.key(x["text"]) not in old and _steps.opener(x["text"])]      # the refusal names the first in the order of next
     if not new:
         return
     try:
@@ -2205,6 +2206,7 @@ def gate_step_gap(meta: dict[str, Any], steps_new: list[dict[str, Any]], steps_o
     if not _writes.session_next():
         return
     had = {_steps.key(x["text"]) for x in steps_old if x["status"] == _steps.OPEN}
+    steps_new = _steps.with_lines(steps_new, meta)      # "after it" is the order of next, not of the slots
     proofs = meta.get("step_proof") if isinstance(meta.get("step_proof"), dict) else {}
     gaps = [g for g in _sp.proof_gaps(steps_new, proofs, _steps.opener, _handoff.ho_same, _steps.key, skip=lambda nm: _members.is_member(nm) or h.handover_kind(nm) == _hv.OTHER, own=h.own_repo(),
                            released={a for r in _cfg.released_repos() for a in _cfg.repo_aliases(r)})

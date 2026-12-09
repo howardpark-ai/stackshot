@@ -66,9 +66,9 @@ def step_lines(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The status lines of an item's open steps, as {id, text, agent, state, ts, step}: the step's status line, the session the step names as `agent`, `step` the step's first line.
     Read through steps.view (the creator as keeper), so a step whose line left next without a mark reads as dropped there and shows on no row and holds no running-subagent check: a status line is of a step to do."""
     out: list[dict[str, Any]] = []
-    for s in _steps.view(meta):
+    for s in _steps.open_in_line_order(_steps.view(meta)):
         t = _steps.tag_of(s)
-        if s["status"] != _steps.OPEN or t is None:
+        if t is None:
             continue
         out.append({"id": _steps.key(s["text"]), "text": t["text"], "agent": _steps.opener(s["text"]), "state": t["state"], "ts": t["ts"], "step": _steps.first_line(s["text"])})
     return out
@@ -175,11 +175,10 @@ def _same(a: Any, b: Any) -> bool:
 def step_of(steps: list[dict[str, Any]], agent: str, same: Callable[[Any, Any], bool] | None = None) -> int:
     """The position (0-based, in the checklist) of the first open step that opens with `agent`'s name, -1 when it has none. `same(a, b)` says whether two names are one session."""
     same = same or _same
-    for i, s in enumerate(steps):
-        if s["status"] == _steps.OPEN:
-            nm = _steps.opener(s["text"])
-            if nm and same(nm, agent):
-                return i
+    for i in _steps.open_order(steps):
+        nm = _steps.opener(steps[i]["text"])
+        if nm and same(nm, agent):
+            return i
     return -1
 
 

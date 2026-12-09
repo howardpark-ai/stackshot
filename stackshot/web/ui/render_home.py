@@ -181,8 +181,8 @@ class HomeMixin:
         lk = lambda t: _steps.loose_key(t).casefold()
         cand = []
         cl, _at, who = _steps.member_rows(meta)
-        for x, whose in zip(cl, who):
-            if x["status"] != _steps.OPEN or not (whose in (member, "") if member else _steps.is_his(x["text"])): continue
+        for x, whose in ((cl[i], who[i]) for i in _steps.open_order(cl)):      # in the order of their lines in next, not by stored slot
+            if not (whose in (member, "") if member else _steps.is_his(x["text"])): continue
             ls = [ln for ln in str(x["text"]).split("\n") if ln.strip()]
             if ls: cand.append((x, ls))
         line = (lambda t: _steps.owner_key(t).casefold()) if member else lk      # several members: the name is part of the line, so another member's server step never hides the same words under yours

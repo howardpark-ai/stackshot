@@ -43,8 +43,8 @@ def step_hash(text: Any) -> str:
 
 def next_open(meta: dict[str, Any], keeper: str = "") -> tuple[str, str]:
     """(text, opener) of the item's first open step that is not a bare sub-step; ("", "") when there is none."""
-    for s in _steps.view(meta, keeper=keeper or str((meta or {}).get("owner") or "")):
-        if s["status"] == _steps.OPEN and not _steps.is_bare(s["text"]):
+    for s in _steps.open_in_line_order(_steps.view(meta, keeper=keeper or str((meta or {}).get("owner") or ""))):
+        if not _steps.is_bare(s["text"]):
             return s["text"], _steps.opener(s["text"])
     return "", ""
 
@@ -93,9 +93,13 @@ def peer_opener(row: dict[str, Any] | None, item_project: str, front_only: Calla
 
 
 def open_before(steps: list[dict[str, Any]], i: int) -> bool:
-    """Is a step of the checklist `steps` (the dicts of steps.view) open before position `i`, and not a bare sub-step? The hand-over follows a done step to the next open one, so a step the hand-over is to
-    carry the item to needs an open step in front of it: as the first open step it is handed nothing, because no step is done before it."""
-    return any(s["status"] == _steps.OPEN and not _steps.is_bare(s["text"]) for s in steps[:i])
+    """Is a step of the checklist `steps` (the dicts of steps.view; `i` is the step's stored position in that list) open before it in the order of the lines of next, and not a bare sub-step? The hand-over follows
+    a done step to the next open one, so a step the hand-over is to carry the item to needs an open step in front of it: as the first open step it is handed nothing, because no step is done before it. "Before"
+    is the line order (steps.open_order), not the stored slot: an old open step that an update lists again keeps its early slot, so a slot below `i` is not a line above it. A step that is not open has no line:
+    the open steps stored before it count."""
+    order = _steps.open_order(steps)
+    before = order[:order.index(i)] if i in order else [n for n in order if n < i]
+    return any(not _steps.is_bare(steps[n]["text"]) for n in before)
 
 
 def decide(meta: dict[str, Any], keeper: str, mover: str, kind_of: Callable[[str], str], down_of: Callable[[str], str], same: Callable[[str, str], bool]) -> dict[str, Any]:

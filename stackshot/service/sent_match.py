@@ -303,7 +303,7 @@ def _ask(v: dict[str, Any], now: float, c: dict[str, Any]) -> bool:
                 return False
             meta = it.setdefault("metadata", {})
             cl = _steps.view(meta, keeper=str(meta.get("owner") or ""))
-            idx = next((i for i, s in enumerate(cl) if s["status"] == _steps.OPEN and _hs.is_named(s["text"])), None)
+            idx = next((i for i in _steps.open_order(cl) if _hs.is_named(cl[i]["text"])), None)
             if idx is None:
                 return False
             if _steps.tag_of(cl[idx]):

@@ -31,9 +31,7 @@ _SHORT = re.compile(r"(?<![A-Za-z0-9])PR\s*#?([0-9]+)(?![0-9A-Za-z])")
 def open_texts(meta: dict[str, Any], keeper: str = "") -> list[tuple[str, bool]]:
     """The words of the item's open steps and of their work lines, in step order, as (text, is_work_line) pairs."""
     out: list[tuple[str, bool]] = []
-    for s in _steps.view(meta, keeper=keeper or str(meta.get("owner") or "")):
-        if s["status"] != _steps.OPEN:
-            continue
+    for s in _steps.open_in_line_order(_steps.view(meta, keeper=keeper or str(meta.get("owner") or ""))):
         out.append((str(s.get("text") or ""), False))
         tag = _steps.tag_of(s)
         if tag and tag.get("text"):

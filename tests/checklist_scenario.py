@@ -669,6 +669,51 @@ before98 = mt(98)
 upd(98, done=[3])
 check("History pairs the same step before and after (steps.changes by list index): x2 is the one marked", S.changes(before98, mt(98)) == [("done", S.first_line(mt(98)["steps"][2]["text"]))], S.changes(before98, mt(98)))
 
+# ---- 14g. the open steps read in the order of their lines in next in EVERY reader, not in stored-slot order (an old open step listed again keeps its slot, so a step below it in next has a lower slot than a step above it)
+# The shape of a real item: one write sent four lines A B C D, D being an open step already stored in slot 2, with other steps dropped around it and the new lines stored after them.
+from stackshot.audit import audit_checks as _audit_checks, front_pickup as _front_pickup
+from stackshot.model import work as _work_model
+OA_, OB_, OC_, OD_ = "Oliver: A pack the papers", "Oliver: B visit the office", "Oliver: C ask for the letter and visit again", "Oliver: D drive through the toll lane"
+OX_ = "Oliver: x"        # the line the server makes of the step field of a your-step item, last in next
+item(120, state="your-step", step="x", steps=[dr("Oliver: old one"), op(OD_), dr("Oliver: old two")], next=OD_, next_by=[[AGENT, kk(OD_)]])
+upa(120, next="\n".join([OA_, OB_, OC_, OD_]))
+want120 = [OA_, OB_, OC_, OD_]
+all120 = want120 + [OX_]
+check("the replay of the shape: D keeps its slot 2, A B C are new steps 4 5 6 (numbers never move), next lists A B C D",
+      [x["text"] for x in mt(120)["steps"] if x["status"] == "open"] == [OD_, OA_, OB_, OC_, OX_] and mt(120)["next"].split("\n") == all120, (st(120), mt(120)["next"]))
+check("page: the open steps are drawn in the order of their lines", opens(120) == all120, opens(120))
+check("get: its checklist block draws them in the order of their lines, each with its stored number",
+      [l for l in cl_of(120) if re.match(r"\d+ open ", l)] == [f"{n} open {t}" for n, t in ((4, OA_), (5, OB_), (6, OC_), (2, OD_), (7, OX_))], cl_of(120))
+check("home: his open steps (the Your step block) follow the lines of next", [f for f, _r in ui_render.Board(str(STORE)).his_open_steps(rd(120))] == [t[len("Oliver: "):] for t in want120],
+      ui_render.Board(str(STORE)).his_open_steps(rd(120)))
+check("audit: the first open step that names someone is A", _audit_checks.first_open_step(mt(120)) == OA_, _audit_checks.first_open_step(mt(120)))
+check("front pickup: the open steps in the order of their lines", _front_pickup.open_steps(mt(120)) == all120, _front_pickup.open_steps(mt(120)))
+check("telling: the first open named step is A, at its stored position 4 (index 3)", telling.step_holder_at(mt(120), past_his=False) == ("Oliver", 3), telling.step_holder_at(mt(120), past_his=False))
+check("work: the first open step that opens with a name is A (index 3)", _work_model.step_of(S.view(mt(120)), "Oliver") == 3, _work_model.step_of(S.view(mt(120)), "Oliver"))
+try:
+    S.resolve(S.view(mt(120)), ["Oliver: nothing like it"], "done")
+    refusal120 = ""
+except S.StepError as e:
+    refusal120 = str(e)
+check("a refusal that lists the open steps lists them in the order of their lines, with their stored numbers",
+      refusal120.endswith("4. Oliver: A pack the papers; 5. Oliver: B visit the office; 6. Oliver: C ask for the letter and visit again; 2. Oliver: D drive through the toll lane; 7. Oliver: x"), refusal120)
+check("steps.open_in_line_order: the open steps as their lines stand in next, each keeping its stored number; open_order gives their positions",
+      [x["text"] for x in S.open_in_line_order(S.view(mt(120)))] == all120 and S.open_order(S.view(mt(120))) == [3, 4, 5, 1, 6]
+      and [x["text"] for x in S.open_in_line_order([{"text": "a", "status": "open"}, {"text": "b", "status": "done"}, {"text": "c", "status": "open"}])] == ["a", "c"], S.open_order(S.view(mt(120))))
+upa(120, done=[2])
+check("a done=[2] written after the reorder marks D (slot 2), the step at the last place of next: the numbers did not move for the order", ("done", OD_) in st(120) and opens(120) == [OA_, OB_, OC_, OX_], st(120))
+
+# ---- 14h. step= beside plain lines of his in next adds its summary step too (by design); dropped=[n] removes it and it is not made again
+P1_, P2_ = "Oliver: p1 gather the papers", "Oliver: p2 visit the office"
+SUM_ = "Do the two steps in order"
+item(130, next="home-agent: prepare", steps=[op("home-agent: prepare")], next_by=[[AGENT, kk("home-agent: prepare")]])
+upa(130, step=SUM_, next="\n".join([P1_, P2_]), dropped=["home-agent: prepare"])
+his130 = [t for s_, t in st(130) if s_ == "open" and t.startswith("Oliver:")]
+check("step= with two plain lines of his in next: the server's summary step is added beside them, last", his130 == [P1_, P2_, f"Oliver: {SUM_}"], st(130))
+upa(130, dropped=[f"Oliver: {SUM_}"])
+upa(130, step=SUM_)
+check("…and dropped=[n] on it removes it for good: the same step= again does not make it again", [t for s_, t in st(130) if s_ == "open" and t.startswith("Oliver:")] == [P1_, P2_], st(130))
+
 # ---- 15. the tools' text
 sig = __import__("inspect").signature(_wt_update.stackshot_update.fn if hasattr(_wt_update.stackshot_update, "fn") else _wt_update.stackshot_update)
 check("update takes done and dropped; its description teaches the checklist", {"done", "dropped"} <= set(sig.parameters) and "next is a checklist" in _wt_text._lead(_wt_update._UPDATE_DESC + _wt_update._CHECKLIST_FORM)
