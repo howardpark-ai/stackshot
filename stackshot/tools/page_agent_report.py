@@ -19,6 +19,9 @@ What counts as a leftover (a page that is retired, done or moved is skipped; so 
                    or is named for this project (`anchors.off_map`, the rule the write note uses too). One line for each project page: the name lists the sessions with their item counts. A session listed on another
                    project's map is a visitor and is not flagged. The check reads the session list, so it is made only when the session check is
 
+  configured front  `[front] agent` is set and no active page lists it as a front agent (`anchors.sole_front` answers ""): the projects that have no front of their own then refuse questions and contacts (a page move or a retired page can
+                   cause it). One line, page `[front] agent`, the name is the configured value. Made with the other checks, so only when sala's session list is read
+
 When sala's session list cannot be read (no fleet store configured, no sala, a timeout, a failing call) or is empty, nothing is flagged and the report says it was not checked: every name would look stale.
 A list that is cut short but not empty has the same effect on most names, so it is refused the same way: when `UNKNOWN_MIN` or more of the distinct names read are unknown and they are more than `UNKNOWN_SHARE` of all the distinct
 names read, nothing is flagged and the note says the list looks partial (a real run flags a few names of a few hundred).
@@ -45,6 +48,7 @@ from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.anchors import anchors as _anc  # noqa: E402
+from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.projects import projects as _prj  # noqa: E402
 
@@ -58,8 +62,12 @@ FIX_DISPLAY = "write the project's name that its live sessions start with, or re
 LINE_NO_AGENTS = "no agents map"
 LINE_NO_FRONT = "no lead"
 LINE_OFFMAP = "session off the map"
+LINE_FRONT = "configured front"
+PAGE_FRONT = "[front] agent"
 OFFMAP_SHOWN = 4         # sessions named on a page's line; the rest are counted
 FIX_OFFMAP = "the page's agents map has no line for it, so no agent knows it works here: add its line or move its items to a session on the map"
+FIX_FRONT = ("the settings name {name} as the front for projects that have none, but no page lists it as a front agent, so questions and contacts for those projects go to nobody. A page move or a retired page can cause this. "
+             "Fix: list it on an active page (client.py post project-agent <page> {name} --front ...), or change [front] agent")
 FIX_NO_AGENTS = "its items have no lead to build them: list a live background agent that builds on its page, or move the items to a project that has one"
 
 UNKNOWN_SHARE = 0.25     # more than this share of the distinct names read being unknown means sala's list is cut short, not that the pages are stale
@@ -214,6 +222,9 @@ def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict
             found.append({"page": key, "line": LINE_AGENT, "name": line, "fix": FIX_AGENTS})
         if is_display_name(e) and not _ID_RX.match(s) and not display_ok(s, names, aliases):
             found.append({"page": key, "line": LINE_DISPLAY, "name": s, "fix": FIX_DISPLAY})
+    front = str(_cfg.get("front", "agent") or "").strip()
+    if front and not _anc.sole_front({k: v for k, v in reg.items() if isinstance(v, dict) and active(v)}):     # the configured front counts only while an active page lists it as a front agent
+        gaps.append({"page": PAGE_FRONT, "line": LINE_FRONT, "name": front, "fix": FIX_FRONT.format(name=front)})
     unknown = {f["name"] for f in found}
     if len(unknown) >= UNKNOWN_MIN and len(unknown) > UNKNOWN_SHARE * len(read_names):
         return {"checked": False, "note": f"sala's session list looks partial: {len(unknown)} of {len(read_names)} names unknown, over {round(UNKNOWN_SHARE * 100)}%", "sessions": len(names), "pages": seen_pages, "findings": []}
