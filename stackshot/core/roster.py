@@ -1,7 +1,7 @@
 """roster.py: the roster of a board's agents, one place that says which agents a board has, which of them are front, and what each does on which project.
 
 Today agent membership sits in two stores that disagree: the project record (`projects.<prj_id>.agents` of `<store>/project-record.json`) and each page's `agents:` / `background:` lines. There is no
-per-board list. This module reads both, and the other boards' `roles-own.json` (core/boards.py other_roles), and merges them BY UNION: an agent either store lists is on the roster, and where the
+per-board list. This module reads both, and the other boards' `roles-own.json` (core/boards.py other_roles), and merges them (the union of the page and the record, except where the record rules: see the membership rule below): where the
 stores differ the roster says so (a `Drift` line) instead of choosing one silently. It is S1 of the board-roster migration: the read side only. The readers named in the migration plan will move onto it, stage by stage; so far `projects/roster_read.py` (the loader and the
 front-with-fallback call) and the `get roster` client verb read it, and no lookup of front, lead or builder does yet. It is published as `<state>/roster.json` (projects/project_registry.py `_roster_sync`) and reported (tools/registry_report.py `--roster-drift`).
 
@@ -23,6 +23,10 @@ Drift kinds (each line names the agent, the board and what differs):
     front-differs     both list the agent and disagree on front or background; the entry takes front
     keeper-differs    the record flags one agent as the keeper and the page marks another
     board-conflict    the agent is on this board and on another board (each other board's `roles-own.json`); this board's entry stands, the first other board's otherwise
+
+Membership rule (the one project_registry._overlay lays on the page rows, so the old lookup of a project's agents and the roster agree): a record entry that has an `agents` map (an empty one too, as when every
+agent was retired and sits under `former_agents`) gives the project's members alone, and the page's `agents:` line adds nobody, whoever it names; it is still reported as `page-only` drift. An entry with no `agents` map,
+and a project with no entry, take the page's agents.
 
 A project with a record entry and no page (the page is "no page file") is not drift: there is nothing to differ from. A record entry whose status is archived, and the page of one, is left out.
 Pure: the functions here read no file, no clock and no config; the caller hands the data over. Stdlib only."""
@@ -207,6 +211,7 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
         row = row if isinstance(row, Mapping) else None
         rec = {str(n): a for n, a in (e.get("agents") or {}).items()} if isinstance(e.get("agents"), Mapping) else {}
         pg = _page_agents(row) if row else {}
+        listed = isinstance(e.get("agents"), Mapping)      # the entry has an `agents` map, even an empty one: project_registry._overlay replaces the page's agents with it, so the record alone gives the members
         rec_keeper = next((n for n, a in rec.items() if isinstance(a, Mapping) and a.get("keeper") is True), "")
         pg_keeper = _page_keeper(row, pg) if row else ""
         if row and rec_keeper and pg_keeper and rec_keeper != pg_keeper:
@@ -214,6 +219,10 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
         for n in [*rec, *(n for n in pg if n not in rec)]:
             a = rec.get(n)
             in_rec, in_pg = n in rec, n in pg
+            if in_pg and not in_rec and listed:        # the record lists the project's agents: it alone says who is a member; the page's extra line is drift only
+                if row:
+                    drift.append(Drift(PAGE_ONLY, n, board, f"{proj}: the page lists it, the record's entry {pid} does not (the record rules: not a member)"))
+                continue
             if row and in_rec and not in_pg:
                 drift.append(Drift(RECORD_ONLY, n, board, f"{proj}: the record lists it, the page does not"))
             if in_pg and not in_rec:
