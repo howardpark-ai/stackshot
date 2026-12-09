@@ -93,10 +93,11 @@ _ITEM_PAGE = re.compile(re.escape(_ITEMS) + _ITEM_KEY)      # an item's page add
 
 
 def item_href(name: str, key: str, foreign: bool) -> str:
-    """An item's address in the `/` shell, written for an attribute: `/?board=<name>&item=<key>`, the page of that board with the item's brief open on load (the panel reads `item`). This server's own board's key is
-    the bare id, another board's is `<name>/<id>`, as the panel keys them (ui/brief_assets.py). Never `/<name>/items/<key>`: that old address moves here."""
+    """An item's address in the `/` shell, written for an attribute: `/?item=<key>`, the page of every board with the item's brief open on load (the panel reads `item`). This server's own board's key is
+    the bare id, another board's is `<name>/<id>`, as the panel keys them (ui/brief_assets.py). No `board=`: that is the list's chip, set by a person's click or an address they write, and an item's link must
+    not set it. Never `/<name>/items/<key>`: that old address moves here."""
     n = quote(name, safe="")
-    return "/?board=" + n + "&amp;item=" + (n + "/" if foreign else "") + quote(key, safe="")
+    return "/?item=" + (n + "/" if foreign else "") + quote(key, safe="")
 
 
 def item_links(markup: str, name: str, prefix: str, foreign: bool = False) -> str:
