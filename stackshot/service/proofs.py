@@ -328,7 +328,7 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
     keeper = str(meta.get("owner") or "")
     cl = _steps.view(meta, keeper=keeper)
     named = key in proof_named(it, cl, anchored)     # not anchored to the PR: it counts only when the item names the PR's URL
-    opened = [i for i, s in enumerate(cl) if s["status"] == _steps.OPEN]
+    opened = _steps.open_order(cl)      # the open steps by position, in the order of their lines in next: the step a notice names is the first of them, not the lowest slot
     hits = proof_hits(cl, opened, meta, kind, n, key, anchored, named)
     if not hits:
         return None
@@ -341,7 +341,8 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
     if why:
         proof_log_once(gid, key, why)
         return {**row, "action": "left", "why": why}
-    step = _steps.first_line(cl[min(hits)]["text"])[:120]
+    first = next(i for i in opened if i in hits)      # the first proof step in the order of the lines in next (the number printed stays its slot)
+    step = _steps.first_line(cl[first]["text"])[:120]
     told_before = [str(x) for x in (meta.get(RELEASED_TOLD) or [])]
     if dead:      # the proof can never arrive (its pull request was closed unmerged): nothing is ticked; the mover is told once, to fix the step
         dstamp = f"dead {key}"

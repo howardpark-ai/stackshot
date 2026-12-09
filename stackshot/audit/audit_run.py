@@ -437,9 +437,7 @@ def suspects(items: dict[str, dict[str, Any]], now: float, env: Env, judged: dic
         ev: dict[str, str] = {}
         psig = ""
         view = _steps.view(meta, keeper=str(meta.get("owner") or ""))
-        for s in view:
-            if s["status"] != _steps.OPEN:
-                continue
+        for s in _steps.open_in_line_order(view):
             for n in _BOARD_RX.findall(_steps.first_line(s["text"])):
                 gs = by_num.get(n) or []
                 if len(gs) == 1 and gs[0] != gid and items[gs[0]].get("status") == "completed":
@@ -448,7 +446,7 @@ def suspects(items: dict[str, dict[str, Any]], now: float, env: Env, judged: dic
         ask = " ".join(str(meta.get("ask") or "").split())
         if not parked:
             if "decision" in kinds and ask:
-                his = [s for s in view if s["status"] == _steps.OPEN and _steps.is_his(s["text"], unnamed_is_his=False)]
+                his = [s for s in _steps.open_in_line_order(view) if _steps.is_his(s["text"], unnamed_is_his=False)]
                 if not his:
                     ev["wrong-needs"] = f"needs a decision, but no open step is {_cfg.owner()}'s"
             elif ask and "decision" not in kinds:
@@ -460,7 +458,7 @@ def suspects(items: dict[str, dict[str, Any]], now: float, env: Env, judged: dic
                     pages[proj] = env.page(proj)
                 text, pts = pages[proj]
                 if text and pts and float(pts) > last:
-                    lines = page_news(text, sid, [_steps.first_line(s["text"]) for s in view if s["status"] == _steps.OPEN])
+                    lines = page_news(text, sid, [_steps.first_line(s["text"]) for s in _steps.open_in_line_order(view)])
                     if lines:
                         psig = hashlib.sha1("|".join(lines).encode("utf-8")).hexdigest()[:12]
                         if page_seen.get(sid) != psig:

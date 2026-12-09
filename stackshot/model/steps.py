@@ -129,6 +129,15 @@ def open_in_line_order(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [steps[i] for i in open_order(steps)]
 
 
+def with_lines(checklist: list[dict[str, Any]], meta: dict[str, Any] | None, keeper: str = "") -> list[dict[str, Any]]:
+    """`checklist` with the position of each open step's line in next, for a write check that reads "in front of" or "after" among the open steps. What `apply` leaves carries none (open_order would then read the stored
+    slots), so the item as the write leaves it (`meta`) is read with `view`: when that gives the same steps (same words, same status) it is returned, else `checklist` as it came."""
+    if any(LINE in s for s in checklist):
+        return checklist
+    lined = view(meta, keeper=keeper)
+    return lined if [(s["text"], s["status"]) for s in lined] == [(s["text"], s["status"]) for s in checklist] else checklist
+
+
 def view(meta: dict[str, Any] | None, closed: bool = False, keeper: str = "") -> list[dict[str, Any]]:
     """The checklist of an item as its metadata gives it (`view_rows` says how, and where each open step's line stands in next)."""
     return view_rows(meta, closed, keeper)[0]
@@ -219,8 +228,9 @@ def others_open(steps: list[dict[str, Any]], own: Callable[[str], bool], marked:
     (`names(opener)` says the name is the sender's: that step is the sender's to take, whoever wrote the line), not the owner's own step (the server makes it and his answer ticks it, and a close settles it) and not written by the sender (`own(writer)`; a line
     with no writer is the creator's, which `own` takes as the sender's). A line that names nobody owes nothing to anyone, so it never holds a close up."""
     out = []
-    for i, s in enumerate(steps):
-        if s["status"] != OPEN or i in marked or own(str(s.get("writer") or "")):
+    for i in open_order(steps):      # in the order of their lines in next: the refusal names the first five
+        s = steps[i]
+        if i in marked or own(str(s.get("writer") or "")):
             continue
         nm = opener(s["text"])
         if not nm or _members.is_member(nm) or nm.casefold() in _members.names_cf() or _members.opener_rx().match(first_line(s["text"]).strip()) or (names is not None and names(nm)):

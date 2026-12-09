@@ -87,7 +87,7 @@ def with_answer(text: str, answer: str) -> str:
 
 
 def _open(cl: list[dict[str, Any]]) -> list[int]:
-    return [i for i, s in enumerate(cl) if s["status"] == _steps.OPEN and is_named(s["text"])]
+    return [i for i in _steps.open_order(cl) if is_named(cl[i]["text"])]      # in the order of their lines in next, so the first of lines that read alike is the one written first
 
 
 ALIKE: Any = None     # set by the server: a predicate for a line a script of the server's own writes as the step itself (the terminal prompt's `<owner>: open <pane> and answer: …`); such a line is his step, adopted like an equal one

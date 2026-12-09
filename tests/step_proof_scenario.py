@@ -310,6 +310,18 @@ check("last-good moves to #43's merge: the release steps settle (the item whose 
       rd(24)["status"] == "completed" and rd(26)["metadata"].get("next") == "home-builder: check the pages" and [s["status"] for s in rd(26)["metadata"]["steps"]] == ["done", "open"], (rd(24)["status"], rd(26)["metadata"]))
 LAST_GOOD.write_text(MS[45] + "\n")
 
+# ---- 5b. the notice names the steps in the order of their lines in next, not by stored slot (an old open step listed again keeps its early slot: stored D E P, then A appended; next lists A P D E)
+def stp(text, status="open"): return {"text": text, "status": status, "by": "", "at": 0}
+RP, RD, RE, RA = "home-builder: merge PR #39", "home-builder: merge PR #39 and release it", "home-builder: check the pages", "home-builder: pack the papers"
+item(28, "\n".join([RA, RP, RD, RE]), steps=[stp("home-builder: old", "dropped"), stp(RD), stp(RE), stp(RP)])
+anc28 = json.loads((T / "store/anchors.json").read_text())
+anc28["projects/alpha"][0]["items"].append("a28"); (T / "store/anchors.json").write_text(json.dumps(anc28))
+row28 = [x for x in proofs_svc.sweep_proofs(dry=True)["items"] if x["item"] == "a28"]
+check("5b the replay: the pure proof is ticked, the notice names the first step in line order after it (A, not E that holds a lower slot), and a follow-up step is named by its line",
+      len(row28) == 1 and row28[0]["action"] == "ticked" and row28[0]["next_step"] == RA and row28[0]["step"] == RP, row28)
+(T / "store/a/28.json").unlink()
+anc28["projects/alpha"][0]["items"].remove("a28"); (T / "store/anchors.json").write_text(json.dumps(anc28))
+
 # ---- 6. release.sh's call settles the same steps, explicit ones included
 fixtures(); p0 = len(pushes())
 r = released_svc.released(url(42), sha=MS[42])

@@ -111,6 +111,15 @@ def own_steps(meta: dict[str, Any], mover: str, same: Callable[[str, str], bool]
     return out
 
 
+def other_after(view: list[dict[str, Any]], pos: int, mover: str, same: Callable[[str, str], bool]) -> bool:
+    """Is an open step of another session (named, not the mover, not the owner's) lined after the step at stored number `pos` (its slot in `view`, the number printed)? After is the order of the lines of next
+    (steps.open_order): an old open step an update lists again keeps a low slot, so a lower slot is not a line above. A step that is not open has no line: the slots after it count."""
+    order = _steps.open_order(view)
+    at = order.index(pos - 1) if pos - 1 in order else -1
+    later = order[at + 1:] if at >= 0 else [n for n in order if n + 1 > pos]
+    return any(_steps.opener(view[n]["text"]) and not same(_steps.opener(view[n]["text"]), mover) and not _steps.is_his(view[n]["text"], unnamed_is_his=False) for n in later)
+
+
 def body_of(text: Any) -> str:
     """The step on one line without its opener: the words the patterns read."""
     lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
@@ -510,10 +519,7 @@ def item_gaps(gid: str, meta: dict[str, Any], mover: str, state: str, facts: Fac
         return memo[0]
     view = _steps.view(meta)
 
-    def other_after(pos: int) -> bool:
-        return any(i + 1 > pos and s["status"] == _steps.OPEN and _steps.opener(s["text"]) and not same(_steps.opener(s["text"]), mover) and not _steps.is_his(s["text"], unnamed_is_his=False)
-                   for i, s in enumerate(view))
-    ctx = Ctx(gid, facts, open_item, after, proofs, anchored, other_after)
+    ctx = Ctx(gid, facts, open_item, after, proofs, anchored, lambda pos: other_after(view, pos, mover, same))
     done = handled_hashes(meta)
     for pos, text in mine:
         if done and line_hash(text) in done:
