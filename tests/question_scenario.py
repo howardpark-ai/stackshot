@@ -30,7 +30,7 @@ toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
-NAMES = ("home-sparrow", "home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer", "home-delta", "home-delta-docs", "home-beta")
+NAMES = ("home-sparrow", "home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer", "home-delta", "home-delta-docs", "home-beta", "home-solo-builder")
 U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
@@ -44,6 +44,8 @@ page("projects/beta.md", "type: project\ntitle: Beta\ndisplay-name: home-beta\ns
 page("ops/beta.md", "type: note\ntitle: Beta ops\ndisplay-name: home-beta\nstatus: active")
 page("projects/delta.md", "type: project\ntitle: Delta\ndisplay-name: home-delta\nagents:\n  home-delta-docs: keeps the docs\nstatus: active")
 page("projects/gamma.md", "type: project\ntitle: Gamma\ndisplay-name: home-gamma\nstatus: active")
+page("projects/solo.md", "type: project\ntitle: Solo\ndisplay-name: home-solo\nagents:\n  background:\n    home-solo-builder: builds\nstatus: active")     # no front agent, one lead
+for pg_ in ("projects/solo.md",): os.utime(T / "brain" / pg_, (time.time() - 8 * 3600, time.time() - 8 * 3600))
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -156,7 +158,21 @@ check("…and filed with its options it is stored as given", st == 200 and item(
 refused("a description with a forbidden token: refused", 400, "contains", text="resolved: the retry")
 refused("an unknown project: 404", 404, "no project", project="projects/nowhere")
 refused("an ambiguous bare slug: 400, naming both pages", 400, "ambiguous", project="beta")
-refused("a project whose page lists no front agent: refused, naming the page", 409, "projects/gamma lists no front agent", project="gamma")
+e = refused("a project whose page lists neither a front agent nor a lead: refused, naming the page, and saying a lead also serves", 409, "projects/gamma lists no front agent", project="gamma")
+check("...the text says that a lead also serves", "lead" in e, e)
+LEAD = "home-solo-builder"
+LEAD_LINE = f"- projects/solo lists no front agent, so this is kept by {LEAD}, its lead"
+n_solo = len(items()); st, so = q(project="solo", request_id="solo-1"); sit = item(so["item"]) if st == 200 else {"metadata": {}, "description": "", "status": ""}; sm = sit["metadata"]
+check("a project with a lead and no front agent: filed under the lead, who is the owner and the next mover", st == 200 and so["owner"] == LEAD and so["project"] == "projects/solo" and len(items()) == n_solo + 1
+      and sit["status"] == "open" and sm["needs"] == ["decision"] and _fleet_sessions_registry._session_label(sm["owner"]) == LEAD and _fleet_sessions_registry._session_label(sm["then"]) == LEAD, (st, so, sm))
+check("...the description says in one more line before the attribution that the lead keeps it", sit["description"].splitlines()[-3:] == ["- " + BODY.splitlines()[-1], LEAD_LINE, f"- Filed by q-script (a script on {me})"], sit["description"])
+st, so2 = q(project="solo", request_id="solo-1")
+check("...a repeat answers the same item and files nothing", st == 200 and so2["item"] == so["item"] and so2["repeat"] is True and len(items()) == n_solo + 1, (st, so2))
+st, front_out = q(project="alpha", request_id="solo-2")
+check("a project with a front agent is as before: its -main agent, and no line about a lead", st == 200 and front_out["owner"] == "home-sparrow-main" and all("its lead" not in l for l in item(front_out["item"])["description"].splitlines()), (st, front_out))
+st, tso = q(project="solo", request_id="solo-3", test=True)
+check("--test with a lead: filed as a test item under the lead, nothing else changes", st == 200 and tso["owner"] == LEAD and item(tso["item"])["metadata"].get("test") is True and item(so["item"])["metadata"].get("test") is not True, (st, tso))
+e = refused("a text of seven lines: the lead's line takes one more, so it is refused, never cut", 400, "lines", project="solo", text="\n".join(f"line {i}" for i in range(1, 8)))
 refused("a sender that names the owner (the instance owner): refused", 400, "Only the board writes as", sender="the owner")
 refused("a sender with a line break: refused", 400, "one line", sender="a\nb")
 refused("a text over the line limit is refused, never cut", 400, "8 lines and an item's description takes at most 7", text=five + "\nline 8")

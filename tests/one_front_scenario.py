@@ -117,8 +117,8 @@ check("agent-background from the command line", run.returncode == 0 and f"{SIDE}
 pages.cmd_registry(quiet=True)
 def rd(g): return json.loads(next((T / "store").glob(f"?/{re.findall(r'[0-9]+', str(g))[-1]}.json")).read_text())   # a new item takes the instance's letter
 def who(g, key="contact"): return sr._session_label(str(rd(g)["metadata"].get(key) or ""))
-def ask(n):
-    return question._question("a", {"project": "projects/golf", "ask": "Decide: which tee time · Recommend: the early one · Stakes: a lost slot · By: Friday", "subject": "[home] Pick the tee time",
+def ask(n, project="projects/golf"):
+    return question._question("a", {"project": project, "ask": "Decide: which tee time · Recommend: the early one · Stakes: a lost slot · By: Friday", "subject": "[home] Pick the tee time",
                                     "text": "Two slots are open.", "request_id": f"q{n}", "options": [{"label": "Early", "line": "book the early slot", "recommended": True}, {"label": "Late", "line": "book the late slot"}]})
 def opened(n, project="projects/golf"):
     return item_open._itemopen_post("a", {"marker": f"chore:{n}", "project": project, "subject": "[home] Mow the green", "step": f"{SOLOB}: mow it", "mover": SOLOB,
@@ -129,14 +129,18 @@ def mk(**kw):
 def failed(unit="golf-mow.service"): return job_alert._jobalert_failed_post("a", {"unit": unit, "host": "testbox", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "project": "projects/golf"})
 cfg.CFG.setdefault("job_alert", {})["intervals"] = {"golf-mow.service": "once", "golf-water.service": "once"}      # a one-shot unit's item opens at once (the grace period has its own suite: script_post_kinds)
 q0, o0, j0 = ask(0), opened("zero"), failed()
-check("with no configured front such a project refuses a question and names no stand-in", q0[0] == 409 and anchors.sole_front() == "" and anchors.fallback_main("projects/golf") == "", q0)
+check("with no configured front such a project files a question under the project's lead (never a stand-in front agent), who is its owner and the next mover", q0[0] == 200 and anchors.sole_front() == "" and anchors.fallback_main("projects/golf") == ""
+      and who(q0[1]["item"], "owner") == SOLO and who(q0[1]["item"], "then") == SOLO, q0)
+qv = ask(7, "projects/void")
+check("…while a page with neither a front nor a background agent still refuses a question", qv[0] == 409 and "lead" in qv[1]["error"], qv)
 check("…but its item-open opens the item under the project's lead (never a stand-in front agent), moved by the builder, and says so", o0[0] == 200 and who(o0[1]["item"], "owner") == SOLO and who(o0[1]["item"], "mover") == SOLOB
       and f"- projects/golf lists no front agent, so this is kept by {SOLO}, its lead" in rd(o0[1]["item"])["description"].splitlines(), o0)
 ov = opened("void", "projects/void")
 check("with no configured front a page with neither a front nor a background agent still refuses item-open, and names no stand-in", ov[0] == 409 and anchors.fallback_main("projects/void") == "", ov)
 check("…but a job alert is filed under the project's lead (its keeper mark's agent), moved by the builder", j0[0] == 200 and who(j0[1]["item"], "owner") == SOLO and who(j0[1]["item"], "mover") == SOLOB, j0)
 cfg.CFG.setdefault("front", {})["agent"] = "home-golf-nobody"
-check("a configured name no page lists as front counts for nothing", anchors.sole_front() == "" and ask(1)[0] == 409)
+s1, d1 = ask(1)
+check("a configured name no page lists as front counts for nothing: the question goes to the lead", anchors.sole_front() == "" and s1 == 200 and who(d1["item"], "owner") == SOLO, (s1, d1))
 cfg.CFG["front"]["agent"] = CHIEF
 s, d = ask(2)
 check("a question to the project is filed, taken after the answer by the configured front, who is its contact", s == 200 and who(d["item"], "then") == CHIEF and who(d["item"]) == CHIEF, (s, d, rd(d["item"])["metadata"] if s == 200 else ""))
