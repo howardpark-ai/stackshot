@@ -269,7 +269,7 @@ check("…no English word left outside a marker (the runner, repo, box and branc
 reasons = re.findall(r'<span class="rwhy[^"]*">(.*?)</span>', ko_tab, re.S)
 check("the reasons the data module gives stay English, in either language (they are compared and cached by code)", reasons and re.sub(r"<[^>]*>", "", ko_tab).count("[x:did not") == 0 and any("did not disable" in x or "held for" in x for x in reasons), reasons[:3])
 NAMES = ["box-a-salamander-2", "nightly-fix"]
-check("the names stay as they are: runner names, the PR link, the branch link", not absent(ko_tab, NAMES) and "salamander #17" in re.sub(r"<[^>]*>", "", ko_tab) and MARK("box-a") not in ko_tab, absent(ko_tab, NAMES))
+check("the names stay as they are: runner names, the PR link, the branch link", not absent(ko_tab, NAMES) and "salamander · " + MARK("PR 17") in re.sub(r"<[^>]*>", "", ko_tab) and MARK("box-a") not in ko_tab, absent(ko_tab, NAMES))
 check("the time a job has run is the test locale's form (a number and the marked unit), the English form is not there", re.search(r"\[x:\d+m\]|\[x:\d+h \d\dm\]|\[x:\d+s\]", ko_tab) is not None and not re.search(r"\b\d+m\b(?!\])", re.sub(r"\[x:[^\]]*\]", "", ko_tab)), re.findall(r"\[x:[^\]]*\d[^\]]*\]", ko_tab)[:6])
 # an unreachable box, one never read, an unreadable GitHub list, the placeholder, a stale snapshot
 sn2 = {**snap, "switch": {"box-a": {"ok": False, "why": "unreachable"}, "box-b": {"ok": False, "why": "unread"}, "box-c": {"ok": True, "mode": "off", "since": T0 - 90}}, "errors": {"stackshot": "GitHub answered 502"},

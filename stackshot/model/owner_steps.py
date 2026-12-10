@@ -127,9 +127,9 @@ def ensure(meta: dict[str, Any], text: Any, keeper: str, by: str, at: float, wri
     if mine:
         if same_line(rec, want) or (ALIKE is not None and ALIKE(cl[mine[0]]["text"])):
             return ""
-        gone = [cl[mine[0]]["text"]]
+        gone = [cl[mine[0]]]
         _mark(cl, [mine[0]], _steps.DROPPED, by, at)
-        _nl.prune(meta, gone, keeper)
+        _steps.unline(meta, gone, keeper)
         out = "reworded"
     elif summary and rec and same_line(rec, want) and any(s["status"] == _steps.DROPPED and same_line(s["text"], rec) for s in cl):
         return ""                                                                           # a session dropped the server's line for the summary and the step has the same words: not made again (new words are a new line, a withdrawn step clears KEY)
@@ -154,7 +154,8 @@ def reword(meta: dict[str, Any], text: Any, keeper: str) -> bool:
     old = cl[mine[0]]["text"]
     nm = _steps.opener(old)
     want = line_of(f"{nm}: {text}" if nm else text, meta)
-    if not _nl.reword(meta, old, want, keeper):
+    at_ = cl[mine[0]].get(_steps.LINE)
+    if not (_nl.reword_at(meta, at_, want, keeper) if at_ is not None else _nl.reword(meta, old, want, keeper)):      # the step's own line, by its place
         return False
     cl[mine[0]] = {**cl[mine[0]], "text": want}
     meta[KEY] = want
@@ -171,9 +172,9 @@ def drop_open(meta: dict[str, Any], keeper: str, by: str, at: float, also: str =
         if meta.pop(KEY, None) is not None and "steps" in meta:
             _put_steps(meta, cl)
         return []
-    texts = [cl[i]["text"] for i in idx]
+    was = [cl[i] for i in idx]
     out = _mark(cl, idx, _steps.DROPPED, by, at)
-    _nl.prune(meta, texts, keeper)
+    _steps.unline(meta, was, keeper)
     meta.pop(KEY, None)
     _put_steps(meta, cl)
     return out
@@ -262,13 +263,13 @@ def tick(meta: dict[str, Any], keeper: str, by: str, at: float, answer: str, mak
     if not idx and make and add:
         want = line_of(make, meta)
         _nl.append(meta, want, writer, keeper)
-        cl.append({"text": want, "status": _steps.OPEN, "by": "", "at": 0})
+        cl.append({"text": want, "status": _steps.OPEN, "by": "", "at": 0, _steps.LINE: len(_nl.resolve(meta, keeper)) - 1})      # its line is the last one
         idx = [len(cl) - 1]
     if not idx:
         return []
-    texts = [cl[i]["text"] for i in idx]
+    was = [cl[i] for i in idx]
     out = _mark(cl, idx, _steps.DONE, by, at, answer)
-    _nl.prune(meta, texts, keeper)
+    _steps.unline(meta, was, keeper)
     if not apart:
         meta.pop(KEY, None)
     _put_steps(meta, cl)

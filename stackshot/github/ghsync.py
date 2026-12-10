@@ -433,22 +433,22 @@ def norm(text: str) -> str:
     return ""
 
 
-def shown(gid: str) -> str:
+def shown(gid: str, prefix: str | None = None) -> str:
     """How an id is written for a person: <board name>#N for an issue-numbered item (board#N while the board has no name), board-tmp-<machine>#3 for a temporary one
-    (created while GitHub was down), the id itself for the others."""
+    (created while GitHub was down), the id itself for the others. `prefix`: id_prefix() already read, for a caller that writes many ids."""
     g = str(gid or "")
     if is_local(g):
         return f"{local_prefix()}#{g[1:]}"
-    return f"{id_prefix()}#{g[1:]}" if len(g) > 1 and g[0] == letter() and g[1:].isdigit() else g
+    return f"{prefix or id_prefix()}#{g[1:]}" if len(g) > 1 and g[0] == letter() and g[1:].isdigit() else g
 
 
-def id_forms(shown_id: str) -> tuple[str, ...]:
+def id_forms(shown_id: str, names: tuple[str, ...] | None = None) -> tuple[str, ...]:
     """Every way this board writes the id `shown_id` (a shown() result, now or stored before the board had its name): the text itself first, then <w>#N for each
     word w of id_names(); any other text (a temporary id, a letter id, another board's name) alone. An index keyed by the id as shown registers all of them and a
-    matcher reads all of them, so board#N and <name>#N find the same item."""
+    matcher reads all of them, so board#N and <name>#N find the same item. `names`: id_names() already read."""
     t = str(shown_id or "")
     w, sep, n = t.partition("#")
-    names = id_names()
+    names = names or id_names()
     if not (sep and _NUM.fullmatch(n) and w.lower() in names):
         return (t,)
     return (t, *(f"{x}#{n}" for x in names if x != w.lower()))
