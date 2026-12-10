@@ -30,7 +30,9 @@ and only relay, event, time and list waits were let stand beside that reading. W
 
   1  stored state   an anchor wait beside a stored doing or your-step state: following the line ends the state, the line goes, the wait stays
   2  no state       an anchor or item wait that stores no state and names a session in needs lists nothing
-  3  decision       with decision in needs the line asks for needs=[<session>] with the hold, and following it works
+  3  decision       with decision in needs the line asks for needs without it, with the hold, and following it works
+  4  other needs    the needs the line asks for keeps every other entry, and the line says the update stops asking the owner and hides the ask
+  5  no end date    on a wait with no end date the line asks for until with the hold, and following it works
 
     tests/run-suite hold_relay        -> exit 0 / 1"""
 import datetime as dt, json, logging, os, pathlib, re, sys, time
@@ -276,9 +278,11 @@ def follow(i):
     advice = conflict_line(f"a{i}").partition("to keep it, ")[2]
     kw = {}
     if "hold=true" in advice: kw["hold"] = True
-    if "needs=[<session" in advice: kw["needs"] = [BACK]
+    named = re.search(r"needs=\[([^\]]*)\]", advice)
+    if named: kw["needs"] = [BACK if x.startswith("<session") else x for x in (p.strip().strip('"') for p in named.group(1).split(","))]
+    if "until=<" in advice: kw["until"] = w(5)
     if "wait_basis=<" in advice: kw["wait_basis"] = "the vendor answers after " + w(5)
-    try: return bupd(i, **kw)
+    try: return _wt_update.stackshot_update(f"a{i}", sender=BACK, **kw)      # not bupd: it adds a wait_reason the line does not name
     except Exception as e: return "ERR " + str(e)
 def kept(i, kind):
     m = mt(i)
@@ -311,6 +315,29 @@ for kind in KINDS:
         check(f"C3 {kind} wait with decision in needs, stored state {state or 'none'}: get prints the conflict line", conflict_line(f"a{n}"), _wt_get.stackshot_get(f"a{n}"))
         out = follow(n)
         check("C3 …following it clears the line and keeps the wait and the ask", not conflict_line(f"a{n}") and kept(n, kind) and mt(n).get("ask") == ASK, (mt(n), conflict_line(f"a{n}"), out[-500:]))
+
+# ================================================================ 4. needs=[...] replaces the whole list, so the line names every entry that stays
+from stackshot.core import members as _members
+OWNER = _members.first_name()
+for i, needs, stays in ((260, ["decision", BACK, "external"], [BACK, "external"]), (261, ["decision", "external"], [BACK, "external"]),
+                        (262, ["decision", BACK, "home-other"], [BACK, "home-other"]), (263, ["decision"], [BACK])):
+    item(i, needs=needs, ask=ASK, mover=BACK, until=w(5), state="your-call", **KINDS["anchor"])
+    line = conflict_line(f"a{i}")
+    check(f"C4 needs {needs}: the line says the update stops asking and hides the ask until decision is back", f"stops asking {OWNER}" in line and "hidden until needs holds decision again" in line, line)
+    out = follow(i)
+    check(f"C4 …following it clears the line, keeps the wait and leaves needs {stays}", not conflict_line(f"a{i}") and kept(i, "anchor") and mt(i).get("needs") == stays, (mt(i), conflict_line(f"a{i}"), out[-500:]))
+
+# ================================================================ 5. no end date, the owner the stored mover: a park needs a date, so the line asks for one
+UNDATED = {"anchor": KINDS["anchor"], "item": KINDS["item"], "time": dict(wait_kind="time"),
+           "relay": dict(wait_kind="relay", wait_event="the vendor's reply"), "event": dict(wait_kind="event", wait_event="box_online testbox")}
+n = 270
+for kind, fields in UNDATED.items():
+    for state, needs in (("doing", [BACK]), ("your-call", ["decision", BACK])):
+        n += 1
+        item(n, needs=needs, mover=OWNER, state=state, **({"ask": ASK} if "decision" in needs else {}), **fields)
+        check(f"C5 {kind} wait with no end date, stored state {state}, mover the owner: get prints the conflict line", conflict_line(f"a{n}"), _wt_get.stackshot_get(f"a{n}"))
+        out = follow(n)
+        check("C5 …following it clears the line, keeps the wait and stores the date given", not conflict_line(f"a{n}") and mt(n).get("wait_kind") == kind and W.stored_until(mt(n)) == w(5), (mt(n), conflict_line(f"a{n}"), out[-500:]))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
