@@ -25,7 +25,7 @@ and the answer's post, from a loopback server of its own, which records every ad
     ALL_BOARDS_SHOTS=<folder> also saves a screenshot of each page there, and the page itself (all.html, and shot.html with the tokens filled in, for a screenshot with no server)."""
 import json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _scratch, _look_assets
 tmp = _scratch.mkdtemp(prefix="allboardschk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("ALL_BOARDS_SHOTS", "")
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
@@ -146,6 +146,9 @@ class H1(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        icon = _look_assets.asset(self.path)      # the logo beside the title: the real icon file, as the board's route serves it
+        if icon is not None:
+            self.send_response(200); self.send_header("Content-Type", icon[0]); self.send_header("Content-Length", str(len(icon[1]))); self.end_headers(); self.wfile.write(icon[1]); return
         if path.endswith("/answer-tokens"):
             ASKED.append(("GET", self.path))
             ids = [x for x in (re.search(r"ids=([^&]*)", self.path) or [0, ""])[1].replace("%2C", ",").split(",") if x]
