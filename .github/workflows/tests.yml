@@ -123,6 +123,7 @@ jobs:
         with:
           fetch-depth: 0     # the fork point of the change and its base branch (origin/main for an entry) is the start of the diff
       # the newest map, as the `shards` job reads it: the docs rule asks which suites opened a page. No map: a docs page is not fast (a catalog or stylesheet change does not need it).
+      # The artifact fallback takes only a run of this repository's own main: a fork's branch may be named main too.
       - name: the suite map
         uses: actions/cache/restore@v4
         with:
@@ -136,7 +137,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          run_id=$(gh api "repos/$REPO/actions/artifacts?name=suitemap&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
+          run_id=$(gh api "repos/$REPO/actions/artifacts?name=suitemap&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.repository_id != null and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
           [ -n "$run_id" ] || { echo "::warning::no map artifact on main: a docs page is not fast"; exit 0; }
           dl="$RUNNER_TEMP/suitemap-dl"
           rm -rf "$dl"
@@ -174,6 +175,11 @@ jobs:
           python-version: "3.14"
       - name: the one test environment
         run: echo "UV_PROJECT_ENVIRONMENT=${XDG_CACHE_HOME:-$HOME/.cache}/stackshot/test-venv" >> "$GITHUB_ENV"
+      # As in `measure`: several suites skip their node and psql checks when the tool is missing, and a skip reads as a pass. With no condition, so a hosted image that drops one fails here too.
+      - name: the tools the suites use are on the runner
+        run: |
+          for t in git node psql; do command -v "$t" >/dev/null || { echo "missing on the runner: $t"; exit 1; }; done
+          git --version; node --version; psql --version
       - name: the stylesheet's braces balance
         if: ${{ needs.changes.outputs.css == 'true' }}
         run: python3 tools/fastlane.py css stackshot/core/theme.css
@@ -225,10 +231,10 @@ jobs:
           # the run is green as a whole; read from its jobs that the check of completeness itself was not skipped: exactly one step of that name, in the job named suites, concluded success
           n=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '[.jobs[] | select(.name == "suites") | .steps[] | select(.name == "run every suite, measured" and .conclusion == "success")] | length')
           [ "$n" = 1 ] || { echo "the merge-queue run $RUN_ID has no green step \"run every suite, measured\" in its suites job (found: ${n:-none})"; exit 1; }
-          echo "merge-queue run $RUN_ID checked that every suite ran"
+          echo "merge-queue run $RUN_ID passed its verdict step"
           {
             echo "### Merge-queue proof"
-            echo "**Proven:** the merge queue ran every suite on this commit in run $RUN_ID, and none failed."
+            echo "**Proven:** merge-queue run $RUN_ID of this commit passed: every suite, or, for a fast-lane change, only the checks of the files it changes."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: the proof
         id: final
@@ -239,7 +245,7 @@ jobs:
         run: |
           if [ "$RAN" = success ]; then
             echo "proven=true" >> "$GITHUB_OUTPUT"; echo "run_id=$FOUND" >> "$GITHUB_OUTPUT"
-            echo "proven: every suite ran green in merge-queue run $FOUND on this commit"
+            echo "proven: merge-queue run $FOUND of this commit passed (every suite, or a fast-lane change's own checks)"
           else
             echo "proven=false" >> "$GITHUB_OUTPUT"
             echo "not proven (find: ${FOUND:-none}, check: $RAN): the whole run follows"
@@ -297,7 +303,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          run_id=$(gh api "repos/$REPO/actions/artifacts?name=suitemap&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
+          run_id=$(gh api "repos/$REPO/actions/artifacts?name=suitemap&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.repository_id != null and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
           [ -n "$run_id" ] || { echo "::warning::no map artifact on main: the plan is the hash plan"; exit 0; }
           dl="$RUNNER_TEMP/suitemap-dl"
           rm -rf "$dl"
@@ -519,7 +525,7 @@ jobs:
             exit 0
           fi
           if [ "$PROVEN" = true ]; then
-            echo "every suite ran green in merge-queue run $RUN_ID on this commit (read by the proof job): nothing was run here"
+            echo "merge-queue run $RUN_ID of this commit passed, with every suite or a fast-lane change's own checks (read by the proof job): nothing was run here"
             exit 0
           fi
           [ "$PLAN" = success ] || { echo "::error::the plan of the full run was not made (plan: $PLAN): see the shard plan job"; exit 1; }
