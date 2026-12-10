@@ -289,6 +289,30 @@ snap2 = {i: bytes_of(f"a{i}") for i in range(20, 28)}
 out = _contacts._contact_backfill(dry=False)
 check("backfill: a second run writes nothing, a stored lead counts as filled in", out["written"] == 0 and all(bytes_of(f"a{i}") == snap2[i] for i in range(20, 28)) and out["counts"]["has_contact"] == 6, out["counts"])
 
+# ---- a lead is never somebody's front agent: golf-like projects whose keeper mark names the front agent of another project
+from stackshot.anchors import anchors as _anc
+from stackshot.service import answer as _answer_svc, stall_alarm as _stall
+HOTEL, INDIA = "home-hotel-builder", "home-india-builder"
+for p in (T / "store").glob("?/*.json"): p.unlink()
+REG["pages"]["projects/hotel"] = page(title="Hotel", name="Hotel", session=ECHO, role="mark", agents={HOTEL: "builds hotel"}, back_agents={HOTEL: "builds hotel"})
+REG["pages"]["projects/india"] = page(title="India", name="India", session=ECHO, role="mark", agents={INDIA: "builds india", ECHO: "keeps india"},
+                                      back_agents={INDIA: "builds india", ECHO: "keeps india"})      # the mark is on its own list too, as a background agent there
+(T / "store/projects.json").write_text(json.dumps(REG))
+for what, proj, builder in (("not on the page's list", "projects/hotel", HOTEL), ("listed there as background", "projects/india", INDIA)):
+    case = f"a keeper mark that is a front agent elsewhere ({what})"
+    check(f"{case}: the mark still keeps the project for every other reader of background_lead", _anc.background_lead(proj) == ECHO, _anc.background_lead(proj))
+    check(f"{case}: it is not the contact, the next background agent is", _anc.contact_main(proj) == builder, _anc.contact_main(proj))
+    i = made(mk(project=proj, sender=builder, mover=builder, next=f"{builder}: build it"))
+    check(f"{case}: create stores the background agent", ct(i) == builder, rd(i)["metadata"])
+    meta = rd(i)["metadata"]
+    check(f"{case}: it gets no copy of an answer", ECHO not in [n for n, is_contact in _answer_svc._also_reached(meta) if is_contact], _answer_svc._also_reached(meta))
+    check(f"{case}: it gets no stall alarm", _stall.contact_of(meta) != ECHO, _stall.contact_of(meta))
+    msg = refusal(lambda: _wt_update.stackshot_update(item_id=i, contact=ECHO, sender=builder))
+    check(f"{case}: contact= still refuses it", msg.startswith("Refused:") and "is not a front agent" in msg, msg or rd(i)["metadata"])
+put(40, owner=HOTEL, project="projects/hotel"); put(41, owner=INDIA, project="projects/india")
+_contacts._contact_backfill(dry=False)
+check("backfill: a keeper mark that is a front agent elsewhere is not stored as the contact", (ct(40), ct(41)) == (HOTEL, INDIA), (ct(40), ct(41)))
+
 # ---- the item page: the side column's second row, "Owner" (the Mover row is the first)
 from stackshot.web.ui import render as r2
 for p in (T / "store").glob("?/*.json"): p.unlink()
