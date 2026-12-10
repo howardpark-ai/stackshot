@@ -1266,7 +1266,7 @@ def mail(tid, labels=("INBOX",), subject="Re： Quarterly numbers", **hdr):
     return (tid, list(labels), {"From": "Pat <pat@example.test>", "Subject": subject, **{names[k]: v for k, v in hdr.items()}})
 class Split(Account):
     """A mailbox whose k-th history.list names the mails `polls[k-1]` (it asks for a further poll until the last). `mails` is {id: mail(...)}, `threads` {thread id: [Message-ID, ...]}; a thread it
-    does not hold answers 404. messages.get gives only the headers asked for, as Gmail does. `thread_errors` and `get_errors` ({id: how many times}) answer 429 instead."""
+    does not hold answers 404. messages.get and threads.get give only the headers asked for, as Gmail does. `thread_errors` and `get_errors` ({id: how many times}) answer 429 instead."""
     def __init__(self, email, polls, mails, threads, thread_errors=None, get_errors=None):
         super().__init__(email); self.polls, self.mails, self.threads = polls, mails, threads
         self.thread_errors, self.get_errors = dict(thread_errors or {}), dict(get_errors or {})
@@ -1289,7 +1289,8 @@ class Split(Account):
             tid = kw["id"]; self.thread_reads.append(tid)
             if self.thread_errors.get(tid, 0) > 0: self.thread_errors[tid] -= 1; raise HttpErr(429, "Rate Limit Exceeded")
             if tid not in self.threads: raise HttpErr(404, "Requested entity was not found.")
-            return {"messages": [{"payload": {"headers": [{"name": "Message-Id", "value": x}]}} for x in self.threads[tid]]}
+            asked = {h.lower() for h in kw["metadataHeaders"]}
+            return {"messages": [{"payload": {"headers": [{"name": "Message-Id", "value": x}] if "message-id" in asked else []}} for x in self.threads[tid]]}
         return super().handle(key, kw)
 class Lines:
     """The reader's log, kept as text."""
@@ -1357,6 +1358,38 @@ with block("split reply"):
     check("split: ... and one poll makes no more than 2", len(pg.gets) == 2 and len(sv["split"]) == 3, (pg.gets, sv))
     got, pg, sv, _l = split_run([["r1"]], {"r1": SPLIT}, bindings=(TA, UN))
     check("split: beside a query anchor the mail is got once and each anchor hears it once", sorted(got) == sorted([(TA, "r1"), (UN, "r1")]) and pg.gets == ["r1"], (got, pg.gets))
+with block("split reply: mail that is not announced"):
+    junk = {"j1": mail(NEW, labels=["SPAM"], subject="Secret words", reply_to=ROOT), "j2": mail(NEW, labels=["TRASH"], reply_to=ROOT)}
+    got, pg, sv, lines = split_run([["j1", "j2"]], junk)
+    check("split: a mail in spam or trash that names a mail of the anchored thread is not heard", got == [] and sv["split"] == [], (got, sv))
+    check("split: ... and the log says why, by id, with nothing of the mail",
+          all(any(m in x and why in x and "skipped" in x for x in lines) for m, why in (("j1", "SPAM"), ("j2", "TRASH"))) and not any("Secret words" in x or "pat@" in x or ROOT in x for x in lines), lines)
+    got, pg, sv, _l = split_run([["in"]], {"in": mail(A, labels=["SPAM"])})
+    check("split: a mail in the anchored thread itself is heard as before, whatever those labels say", got == [(TA, "in")], got)
+    class Unlabeled(Split):
+        """The history names its mails with no labels; only messages.get says what they are."""
+        def handle(self, key, kw):
+            r = super().handle(key, kw)
+            if key == "gmail.users.history.list":
+                for h in r["history"]:
+                    for m in h["messagesAdded"]: del m["message"]["labelIds"]
+            return r
+    own_mail = {"o1": mail(NEW, labels=["SENT"], reply_to=ROOT), "o2": mail(NEW, labels=["DRAFT"], reply_to=ROOT)}
+    got, pg, sv, _m = run_fake(lambda: Unlabeled(ADA, [["o1", "o2"]], own_mail, {A: [ROOT]}), [TA])
+    check("split: sent mail and a draft that only the get shows to be such are not heard", got == [] and sorted(pg.gets) == ["o1", "o2"], (got, pg.gets))
+with block("split reply: one get fails"):
+    three = {m: mail(NEW, reply_to=ROOT) for m in ("f1", "f2", "f3")}
+    got, pg, sv, more = run_fake(lambda: Split(ADA, [list(three)], three, {A: [ROOT]}, get_errors={"f1": 1}), [TA], RETRY_SPACING=60)
+    check("split: after a failed get the other waiting mails are looked at in the same poll", got == [(TA, "f2"), (TA, "f3")], (got, pg.gets))
+    check("split: ... the failed one waits for a later poll, with no further poll asked for at once", pg.gets == ["f1", "f2", "f3"] and [e[:3] for e in sv["split"]] == [["f1", NEW, 1]] and not more, (pg.gets, sv["split"], more))
+    got, pg, sv, more = run_fake(lambda: Split(ADA, [list(three)], three, {A: [ROOT]}, get_errors={"f1": 1}), [TA], RETRY_SPACING=60, SPLIT_GETS=2)
+    check("split: a failed get among those the cap allows still asks at once for the poll that takes the rest", got == [(TA, "f2")] and more, (got, pg.gets, more))
+    got, pg, sv, more = run_fake(lambda: Split(ADA, [list(three)], three, {A: [ROOT]}, get_errors={m: 9 for m in three}), [TA], RETRY_SPACING=60, SPLIT_GETS=2)
+    check("split: a poll whose every get failed asks for no further poll at once", got == [] and pg.gets == ["f1", "f2"] and len(sv["split"]) == 3 and not more, (pg.gets, sv["split"], more))
+with block("split reply: a damaged saved queue"):
+    damaged = {"hist": "0", "sent": [], "retry": [], "split": [["bad", NEW, 1], ["r1", NEW, 0, 0]], "q": {"known": [], "seen": {}, "back": None}}
+    got, pg, sv, lines = split_run([[]], {"r1": SPLIT}, saved=damaged)
+    check("split: a saved entry with a field missing is dropped, and the rest of the queue is looked at", got == [(TA, "r1")] and sv["split"] == [] and pg.gets == ["r1"], (got, pg.gets, sv["split"], lines))
 
 print(f"{len(ran)} checks, {len(fails)} failed")
 sys.exit(1 if fails else 0)
