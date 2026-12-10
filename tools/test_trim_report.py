@@ -16,8 +16,9 @@ What it measures, per run:
                  writes to .suitemap/map.json on main and CI keeps as the `suitemap` artifact): no second store of durations. A
                  suite the map has no time for is counted as untimed, and a time that is negative, not a finite number or above a year
                  (31,622,400 seconds) is ignored with a note naming the suite. Where the map comes from, first that applies:
-                   --fetch         the `suitemap` artifact of the newest successful run of suitemap-refresh.yml (the scheduled map refresh) on main, downloaded with
-                                   `gh` into a temporary folder that is removed again (two GitHub calls; --github names the
+                   --fetch         the `suitemap` artifact of the newest finished run of suitemap-refresh.yml (the scheduled map refresh) on main
+                                   that holds one, red or green, among the newest 20, downloaded with
+                                   `gh` into a temporary folder that is removed again (--github names the
                                    repository, default: the origin remote; with no GH_TOKEN or GITHUB_TOKEN set, the token in the
                                    file STACKSHOT_GH_TOKEN_FILE names, default ~/.cache/stackshot/gh-token, is passed to gh as GH_TOKEN). CI keeps that artifact for 14 days, so two weeks of
                                    failed refreshes leave nothing to fetch. It wins over --map;
@@ -26,6 +27,8 @@ What it measures, per run:
                  With no readable map, one that lists no suites, or one with no usable time for any suite of the checkout, the minutes
                  are reported as n/a (or 0.0 with every suite untimed), the report says why, and the status is 4 (one line on stderr; also
                  with --dry-run and --json), so a scheduled run that could not get its data fails instead of looking like a quiet week.
+                 The one exception: when --fetch finds that none of those runs holds the artifact, the report says so, the thresholds
+                 on times are not checked, everything else is reported and the status is not 4.
   * since the previous run   suites added and deleted by name, test lines added and deleted (per suite, the rise or fall of its
                  count; a new suite adds all its lines, a deleted one deletes all).
 
@@ -53,7 +56,8 @@ state file). No trigger, no call. The item's marker is `test_trim:<repo>/<short 
 that cannot be run prints its text on stderr and the status is 3, after the report was printed. The state file is written after the call; when
 the item was not opened it records the triggers as owed (`open_pending`) and the next run asks for them again together with its own, so a growth
 trigger does not vanish because its baseline moved on. A debt is cleared by the call that opens (or answers) the item; a `--no-open` run sends nothing, so it records its own triggers as owed together with any earlier debt.
-`--client PROGRAM` names the client program (default: stackshot/fleet/client.py of the checkout this tool is in, run with this Python).
+`--client PROGRAM` names the client program (default: stackshot/fleet/client.py of the checkout this tool is in, run with
+`uv run --locked --extra server`, or with this Python where there is no uv).
 
 State file: `${XDG_STATE_HOME:-~/.local/state}/stackshot/test-trim/<repo>.json` (--state-dir replaces the folder), written
 atomically (a temporary file in the same folder, then a rename). A previous record that cannot be used (not JSON, another format or
@@ -86,6 +90,8 @@ SUITE_GLOB = "tests/*_scenario.py"
 SUITE_NAME = re.compile(r"(\w+)_scenario\.py$")
 TEST_LINE = re.compile(r"^\s*(?:assert\b|(?:check|ck)\(|self\.assert\w*\()")
 SLOWEST = 8
+RUNS_TRIED = 20          # runs of the map refresh looked through for one that holds the artifact
+GH_NO_ARTIFACT = ("no valid artifacts found", "no artifact matches")      # what `gh run download` says of a run without it
 COUNT_MAX = 10 ** 12      # a count above this is not a test-line count; it would also overflow the float arithmetic
 LIST_MAX = 20            # names listed per added/deleted line of the report
 SECONDS_MAX = 366 * 86400    # a suite time above a year is no suite time; it would also run the minute sums towards infinity
@@ -178,8 +184,13 @@ def gh_env() -> dict[str, str] | None:
     return dict(os.environ, GH_TOKEN=token) if token else None
 
 
+class NoArtifact(ValueError):
+    """no recent run of the map refresh holds the artifact: the report goes out without suite times and the run still passes"""
+
+
 def fetch_map(slug: str, folder: str) -> str:
-    """download main's newest suite map artifact into folder; returns the file's path, ValueError says why not"""
+    """download main's newest suite map artifact into folder; returns the file's path. NoArtifact when no recent run holds one,
+    any other ValueError says why it could not be asked for"""
     def gh(*args: str) -> str:
         try:
             r = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=120, env=gh_env())
@@ -190,18 +201,25 @@ def fetch_map(slug: str, folder: str) -> str:
         if r.returncode != 0:
             raise ValueError(f"gh {args[0]} {args[1]} failed: {(r.stderr or r.stdout).strip()[:200]}")
         return r.stdout
+    # finished, not successful: a run that found the map fresh is green and publishes none, and a run that failed a later step has published one
     out = gh("run", "list", "--repo", slug, "--workflow", "suitemap-refresh.yml", "--branch", "main",
-             "--status", "success", "--limit", "1", "--json", "databaseId")
+             "--status", "completed", "--limit", str(RUNS_TRIED), "--json", "databaseId,conclusion")
     try:
-        runs = json.loads(out)
-        run_id = str(runs[0]["databaseId"])
-    except (ValueError, IndexError, KeyError, TypeError):
-        raise ValueError(f"no successful run of suitemap-refresh.yml on main for {slug}")
-    gh("run", "download", run_id, "--repo", slug, "--name", "suitemap", "--dir", folder)
-    for dirpath, _dirs, files in os.walk(folder):
-        if "map.json" in files:
-            return os.path.join(dirpath, "map.json")
-    raise ValueError("the suitemap artifact holds no map.json")
+        run_ids = [str(r["databaseId"]) for r in json.loads(out) if r.get("conclusion") != "skipped"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise ValueError(f"gh run list gave no list of runs of suitemap-refresh.yml for {slug}")
+    for run_id in run_ids:
+        try:
+            gh("run", "download", run_id, "--repo", slug, "--name", "suitemap", "--dir", folder)
+        except ValueError as e:
+            if not any(said in str(e) for said in GH_NO_ARTIFACT):
+                raise
+            continue
+        for dirpath, _dirs, files in os.walk(folder):
+            if "map.json" in files:
+                return os.path.join(dirpath, "map.json")
+        raise ValueError("the suitemap artifact holds no map.json")
+    raise NoArtifact(f"none of the newest {len(run_ids)} finished runs of suitemap-refresh.yml on main for {slug} holds a suitemap artifact")
 
 
 # ---------------------------------------------------------------- config
@@ -477,7 +495,8 @@ def build(args, now: dt.datetime, work: list[str]) -> tuple[str, dict, str]:
                          + (f", and {len(bad) - LIST_MAX} more" if len(bad) > LIST_MAX else ""))
     except ValueError as e:
         notes.append(f"no suite times: {e}")
-        args.no_times = str(e)
+        if not isinstance(e, NoArtifact):
+            args.no_times = str(e)
 
     timed = sorted(((n, round(secs[n] / 60, 2)) for n in suites if secs is not None and n in secs), key=lambda x: (-x[1], x[0]))
     if secs is not None and suites and not timed:       # a map was read, but none of its times belongs to a suite of this checkout (other names, or every time unusable)
@@ -573,7 +592,12 @@ def item_request(repo: str, triggers: list[dict], state_file: str, dest: dict) -
 def client_command(client: str | None) -> list[str]:
     if client:
         return [client]
-    return [sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "stackshot", "fleet", "client.py")]
+    checkout = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    script = os.path.join(checkout, "stackshot", "fleet", "client.py")
+    uv = shutil.which("uv") or shutil.which(os.path.expanduser("~/.local/bin/uv"))
+    if not uv:
+        return [sys.executable, script]
+    return [uv, "run", "--project", checkout, "--locked", "--extra", "server", "python", script]      # as release.sh runs it: the system python has no database driver for the registry
 
 
 def request_argv(req: dict) -> list[str]:
