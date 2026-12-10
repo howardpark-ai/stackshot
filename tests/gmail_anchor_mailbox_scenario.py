@@ -1266,9 +1266,9 @@ def mail(tid, labels=("INBOX",), subject="Re： Quarterly numbers", **hdr):
     return (tid, list(labels), {"From": "Pat <pat@example.test>", "Subject": subject, **{names[k]: v for k, v in hdr.items()}})
 class Split(Account):
     """A mailbox whose k-th history.list names the mails `polls[k-1]` (it asks for a further poll until the last). `mails` is {id: mail(...)}, `threads` {thread id: [Message-ID, ...]}; a thread it
-    does not hold answers 404. messages.get and threads.get give only the headers asked for, as Gmail does. `thread_errors` and `get_errors` ({id: how many times}) answer 429 instead."""
-    def __init__(self, email, polls, mails, threads, thread_errors=None, get_errors=None):
-        super().__init__(email); self.polls, self.mails, self.threads = polls, mails, threads
+    does not hold answers 404. messages.get and threads.get give only the headers asked for, as Gmail does. `thread_errors` and `get_errors` ({id: how many times}) answer `status` instead (429, a rate limit)."""
+    def __init__(self, email, polls, mails, threads, thread_errors=None, get_errors=None, status=429):
+        super().__init__(email); self.polls, self.mails, self.threads, self.status = polls, mails, threads, status
         self.thread_errors, self.get_errors = dict(thread_errors or {}), dict(get_errors or {})
         self.lists, self.gets, self.thread_reads = 0, [], []; self.poke = lambda: None
     def handle(self, key, kw):
@@ -1282,12 +1282,12 @@ class Split(Account):
             return {"history": [{"id": str(self.lists), "messagesAdded": added}] if added else [], "historyId": str(self.lists)}
         if key == "gmail.users.messages.get":
             mid = kw["id"]; self.gets.append(mid)
-            if self.get_errors.get(mid, 0) > 0: self.get_errors[mid] -= 1; raise HttpErr(429, "Rate Limit Exceeded")
+            if self.get_errors.get(mid, 0) > 0: self.get_errors[mid] -= 1; raise HttpErr(self.status, "Rate Limit Exceeded" if self.status == 429 else "Backend Error")
             tid, labels, hdr = self.mails[mid]; asked = {h.lower() for h in kw["metadataHeaders"]}
             return {"labelIds": labels, "snippet": mid, "internalDate": "1", "payload": {"headers": [{"name": k, "value": v} for k, v in hdr.items() if k.lower() in asked]}}
         if key == "gmail.users.threads.get":
             tid = kw["id"]; self.thread_reads.append(tid)
-            if self.thread_errors.get(tid, 0) > 0: self.thread_errors[tid] -= 1; raise HttpErr(429, "Rate Limit Exceeded")
+            if self.thread_errors.get(tid, 0) > 0: self.thread_errors[tid] -= 1; raise HttpErr(self.status, "Rate Limit Exceeded" if self.status == 429 else "Backend Error")
             if tid not in self.threads: raise HttpErr(404, "Requested entity was not found.")
             asked = {h.lower() for h in kw["metadataHeaders"]}
             return {"messages": [{"payload": {"headers": [{"name": "Message-Id", "value": x}] if "message-id" in asked else []}} for x in self.threads[tid]]}
@@ -1337,14 +1337,14 @@ with block("split reply"):
     both = {"in": mail(A, reply_to=ROOT), "r1": SPLIT}
     got, pg, sv, lines = split_run([["in", "r1"]], both, thread_errors={A: 9})
     check("split: with the thread read rate limited, a reply in the thread itself is heard as before and the position moves on", got == [(TA, "in")] and sv["hist"] == "1", (got, sv["hist"]))
-    check("split: ... and the failure is logged", any(x.startswith("warning") and "Rate Limit" in x for x in lines), lines)
+    check("split: ... and the log says the lookup stopped on a rate limit", any(x.startswith("warning") and "rate limit" in x for x in lines), lines)
     got, pg, sv, lines = split_run([["in", "r1"]], both, get_errors={"r1": 9})
     check("split: with the get of the other mail rate limited, a reply in the thread itself is heard as before", got == [(TA, "in")] and sv["hist"] == "1" and sv["retry"] == [], (got, sv))
     got, pg, sv, _l = split_run([["r1"], [], []], {"r1": SPLIT}, thread_errors={A: 1})
     check("split: after one failed thread read the reply is heard at a later poll, once", got == [(TA, "r1")], (got, pg.thread_reads))
     got, pg, sv, _l = split_run([["r1"], [], []], {"r1": SPLIT}, get_errors={"r1": 1})
     check("split: after one failed get the reply is heard at a later poll, once", got == [(TA, "r1")], (got, pg.gets))
-    got, pg, sv, lines = split_run([["r1"], [], [], [], []], {"r1": SPLIT}, get_errors={"r1": 99})
+    got, pg, sv, lines = split_run([["r1"], [], [], [], []], {"r1": SPLIT}, get_errors={"r1": 99}, status=500)
     check("split: a get that keeps failing is given up after GET_TRIES, with a log line", got == [] and len(pg.gets) == gw.GET_TRIES and sv["split"] == [] and any("gave up" in x and "r1" in x for x in lines), (pg.gets, sv, lines))
     got, pg, sv, _l = split_run([["r1"]], {"r1": SPLIT}, thread_errors={A: 1})
     got2, pg2, _s, _l = split_run([[]], {"r1": SPLIT}, saved=sv)
@@ -1379,13 +1379,58 @@ with block("split reply: mail that is not announced"):
     check("split: sent mail and a draft that only the get shows to be such are not heard", got == [] and sorted(pg.gets) == ["o1", "o2"], (got, pg.gets))
 with block("split reply: one get fails"):
     three = {m: mail(NEW, reply_to=ROOT) for m in ("f1", "f2", "f3")}
-    got, pg, sv, more = run_fake(lambda: Split(ADA, [list(three)], three, {A: [ROOT]}, get_errors={"f1": 1}), [TA], RETRY_SPACING=60)
+    got, pg, sv, more = run_fake(lambda: Split(ADA, [list(three)], three, {A: [ROOT]}, get_errors={"f1": 1}, status=500), [TA], RETRY_SPACING=60)
     check("split: after a failed get the other waiting mails are looked at in the same poll", got == [(TA, "f2"), (TA, "f3")], (got, pg.gets))
     check("split: ... the failed one waits for a later poll, with no further poll asked for at once", pg.gets == ["f1", "f2", "f3"] and [e[:3] for e in sv["split"]] == [["f1", NEW, 1]] and not more, (pg.gets, sv["split"], more))
-    got, pg, sv, more = run_fake(lambda: Split(ADA, [list(three)], three, {A: [ROOT]}, get_errors={"f1": 1}), [TA], RETRY_SPACING=60, SPLIT_GETS=2)
+    got, pg, sv, more = run_fake(lambda: Split(ADA, [list(three)], three, {A: [ROOT]}, get_errors={"f1": 1}, status=500), [TA], RETRY_SPACING=60, SPLIT_GETS=2)
     check("split: a failed get among those the cap allows still asks at once for the poll that takes the rest", got == [(TA, "f2")] and more, (got, pg.gets, more))
-    got, pg, sv, more = run_fake(lambda: Split(ADA, [list(three)], three, {A: [ROOT]}, get_errors={m: 9 for m in three}), [TA], RETRY_SPACING=60, SPLIT_GETS=2)
+    got, pg, sv, more = run_fake(lambda: Split(ADA, [list(three)], three, {A: [ROOT]}, get_errors={m: 9 for m in three}, status=500), [TA], RETRY_SPACING=60, SPLIT_GETS=2)
     check("split: a poll whose every get failed asks for no further poll at once", got == [] and pg.gets == ["f1", "f2"] and len(sv["split"]) == 3 and not more, (pg.gets, sv["split"], more))
+class Outage(Split):
+    """Each poll comes 61 s after the one before. For the first `down` polls every call named in `calls` is refused with `status` (a 403 gives `reason` in its body, as Google does)."""
+    def __init__(self, polls, mails, down, status, reason="", calls=("gmail.users.messages.get",)):
+        super().__init__(ADA, polls, mails, {A: [ROOT]}); self.down, self.status, self.reason, self.calls, self.at = down, status, reason, calls, 1_800_000_000.0
+    def handle(self, key, kw):
+        if key == "gmail.users.history.list": self.at += 61
+        if key in self.calls and self.lists <= self.down:
+            (self.gets if key == "gmail.users.messages.get" else self.thread_reads).append(kw["id"])
+            e = HttpErr(self.status, "refused"); e.content = json.dumps({"error": {"code": self.status, "errors": [{"reason": self.reason}]}}).encode(); raise e
+        return super().handle(key, kw)
+def outage(n, down, status, reason="", after=3, **kw):
+    """`n` replies arrive, Gmail refuses for `down` polls, then answers for `after` more. → (heard ids, the fake, the saved state, a further poll queued, the log)."""
+    mails = {f"w{i:03d}": mail(NEW, subject="Secret words", reply_to=ROOT) for i in range(n)}
+    lines = Lines(); made = []
+    def make(): made.append(Outage([list(mails)] + [[]] * (down + after - 1), mails, down, status, reason, **kw)); return made[0]
+    got, pg, sv, more = run_fake(make, [TA], log=lines, RETRY_SPACING=60, CLOCK=lambda: made[0].at)
+    return [t for _a, t in got], pg, sv, more, lines.lines
+with block("split reply: Gmail refuses for its rate limit"):
+    for n in (40, 120):
+        for status, reason in ((429, ""), (403, "rateLimitExceeded"), (403, "userRateLimitExceeded")):
+            what = f"split: {n} mails waiting, {status} {reason} on every get for three polls"
+            heard_ids, pg, sv, more, lines = outage(n, 3, status, reason)
+            check(f"{what}: each of those polls stops at its first get", pg.gets[:3] == ["w000"] * 3, pg.gets[:8])
+            check(f"{what}: then every mail is looked at and heard once, none given up",
+                  sorted(heard_ids) == [f"w{i:03d}" for i in range(n)] and sv["split"] == [] and not any("gave up" in x for x in lines), (len(heard_ids), len(sv["split"]), [x for x in lines if "gave up" in x][:3]))
+            stops = [x for x in lines if "rate limit" in x]
+            check(f"{what}: one log line per refused poll, with ids and nothing of the mail", len(stops) == 3 and not any("Secret words" in x or "pat@" in x or ROOT in x for x in lines), stops)
+    heard_ids, pg, sv, more, lines = outage(120, 1, 429, after=0)
+    check("split: a rate limit charges no try, not even to the mail that was refused, and asks for no further poll at once",
+          pg.gets == ["w000"] and len(sv["split"]) == 120 and all(e[2] == 0 for e in sv["split"]) and not more, (pg.gets, sv["split"][:2], more))
+    heard_ids, pg, sv, more, lines = outage(40, 3, 429, calls=("gmail.users.threads.get",))
+    check("split: the anchored thread's read rate limited for three polls: no mail is got meanwhile, then every one is heard once",
+          pg.thread_reads == [A] * 4 and len(pg.gets) == 40 and sorted(heard_ids) == [f"w{i:03d}" for i in range(40)] and sv["split"] == [], (pg.thread_reads, len(pg.gets), len(heard_ids)))
+    heard_ids, pg, sv, more, lines = outage(5, 1, 403, "forbidden", after=0)
+    check("split: a 403 that is no rate limit is charged to its mail like any other failure", sv["split"] and sv["split"][0][2] == 1, (pg.gets, sv["split"]))
+with block("split reply: Gmail answers every get with a server error"):
+    for n in (40, 120):
+        heard_ids, pg, sv, more, lines = outage(n, 3, 503)
+        check(f"split: {n} mails waiting, 503 on every get for three polls: each of those polls stops after {3} failures in a row, so 3 mails are given up and no more",
+              pg.gets[:9] == ["w000", "w001", "w002"] * 3 and sorted(heard_ids) == [f"w{i:03d}" for i in range(3, n)] and sv["split"] == [], (pg.gets[:12], len(heard_ids), len(sv["split"])))
+    heard_ids, pg, sv, more, lines = outage(40, 1, 503, after=0)
+    check("split: ... and the poll that stops says so and asks for no further poll at once", len(pg.gets) == 3 and not more and sum("in a row" in x for x in lines) == 1, (pg.gets, more, lines))
+    many = {f"g{i}": mail(NEW, reply_to=ROOT) for i in range(10)}
+    got, pg, sv, more = run_fake(lambda: Split(ADA, [list(many)], many, {A: [ROOT]}, get_errors={"g0": 1, "g1": 1, "g3": 1, "g4": 1, "g6": 1}, status=500), [TA], RETRY_SPACING=60)
+    check("split: failures that are not in a row do not stop the poll", sorted(t for _a, t in got) == ["g2", "g5", "g7", "g8", "g9"] and len(pg.gets) == 10, (got, pg.gets))
 with block("split reply: a damaged saved queue"):
     damaged = {"hist": "0", "sent": [], "retry": [], "split": [["bad", NEW, 1], ["r1", NEW, 0, 0]], "q": {"known": [], "seen": {}, "back": None}}
     got, pg, sv, lines = split_run([[]], {"r1": SPLIT}, saved=damaged)
