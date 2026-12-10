@@ -447,6 +447,14 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
     return steps
 
 
+def standing(steps: list[dict[str, Any]], own: Callable[[str], bool], marked: set[int], placed: dict[int, list[str]] | None = None) -> str:
+    """The text of next the server writes for a session that sent none: that session's (`own(writer)`) open steps of `steps` (view(), a reworded step holding its new words), in line order, without
+    the ones the call marks done or dropped (`marked`, their positions). `placed` ({position: lines}) puts those lines where that step's line stood. A step is taken by its position, never by its
+    words: two steps may read the same, and a mark or a reword names one of them."""
+    put = placed or {}
+    return join([line for i in open_order(steps) if own(str(steps[i].get("writer") or "")) for line in put.get(i, [] if i in marked else [steps[i]["text"]])])
+
+
 def carry(written: str, old: list[dict[str, Any]], lost_ix: list[int]) -> str:
     """`written` (the text of next a write sets) with the lines of the steps `lost_ix` put back as they stand, each after the line of the nearest open step before it that `written` still lists (at the start when none is),
     so the open steps keep their order. The lines come from `old` unchanged."""
