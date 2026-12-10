@@ -196,7 +196,7 @@ def _custom_route_ro(path, methods, **kw):
                 finally:
                     _i18n.reset_current(tok)
                 resp = _ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, resp))))
-                if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME):      # a write from a page of the board: the home is drawn again on its next read
+                if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp
             if request.method not in ("GET", "HEAD", "OPTIONS") or path in _RO_REFUSED_PATHS:

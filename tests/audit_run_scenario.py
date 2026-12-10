@@ -1185,8 +1185,13 @@ check("a session its project's agents map has no line for: one message to the au
       [to for to, t in offm] == ["falcon-engineer"] and "[for" not in offm[0][1] and "projects/alpha · session off the map · alpha-ghost (2 items) · " in offm[0][1] and "need a fix" in offm[0][1]
       and [(m["to"], m["lines"], m["kind"]) for m in rec["messages"] if m.get("kind") == "page-agents"] == [("falcon-engineer", 1, "page-agents")], (offm, rec["messages"]))
 check("…it is on the record's page_agents and in no item category", [(f["page"], f["line"]) for f in rec["page_agents"]["findings"]] == [("projects/alpha", "session off the map")] and "page agent lines" not in rec["by_category"], rec["page_agents"])
-rec_clear(); rec = go(f_off, env_=env(sessions=lambda: ({"alpha-main", "alpha-ghost"}, set()), registry=lambda: {"projects/alpha": {**OFFREG["projects/alpha"], "agents": {"alpha-main": "keeps it", "alpha-ghost": "builds it"}}}))
-check("…and once the map lists the session there is no such message", not [1 for to, t, fy in sent if "session off the map" in t], sent)
+LISTED = {"projects/alpha": {**OFFREG["projects/alpha"], "agents": {"alpha-main": "keeps it", "alpha-ghost": "builds it"}}}
+(T / "store/projects.json").write_text(json.dumps({"pages": LISTED}))      # the check reads the roster, which is built from the store, not from the registry handed to the run
+try:
+    rec_clear(); rec = go(f_off, env_=env(sessions=lambda: ({"alpha-main", "alpha-ghost"}, set()), registry=lambda: LISTED))
+finally:
+    (T / "store/projects.json").write_text(json.dumps({"pages": {}}))
+check("…and once the map lists the session there is no such message", rec["page_agents"]["checked"] and not [1 for to, t, fy in sent if "session off the map" in t], sent)
 rec_clear()
 # a page whose -main agent is gone and no fallback is live: the real fallback (anchors.fallback_main on the registry, not a stand-in) names the gone agent, the line goes to the audit's -main agent instead
 from stackshot.anchors import anchors as _anc
