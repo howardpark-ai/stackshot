@@ -453,11 +453,9 @@ runs on every box.
   client.py job-ok <unit> <host> <ISO-Z time>
                                 for a scheduled job's failure hook and its success hook (no --sender: the label is `job alert`). job-failed files ONE board item
                                 per (unit, host) for the project's builder (<project> = a project page key, a `scope/project` label, or a single `-` when the unit has none; a `-` or
-                                a project this server has no page for is filed under the builder of the general project [job_alert] fallback_project names, and the item says so; none set is refused; a project whose live page
-                                is another board's is sent to that board (this machine's puller config for it), once), or, when that item is open, adds the
+                                a project this server has no page for is filed under the builder of the general project [job_alert] fallback_project names, and the item says so; none set is refused), or, when that item is open, adds the
                                 run's time to it and counts it; prints the item's id, exit 0. job-ok closes the open item of (unit, host) with the run's time as the reason;
-                                with none open (or the success older than the item's latest failed run) it prints nothing and exits 0, and sending it twice closes once. With none closed on this machine's own
-                                board it asks each other board kept on this machine too (the item sits on the board of the job's project); `--board <name>` keeps it to that board.
+                                with none open (or the success older than the item's latest failed run) it prints nothing and exits 0, and sending it twice closes once.
                                 Exit 1 and the reason on stderr when refused, not reached or misused (usage): a caller that must not fail on it ignores the status,
                                 and re-sends a job-ok that did not arrive.
   client.py sweep-step-proof [--dry-run]
