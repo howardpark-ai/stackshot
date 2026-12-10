@@ -149,7 +149,10 @@ Underneath it is one authenticated write:
   `<item> already closed`; a triple that filed nothing (another sender, machine or token) prints `no question for that token; nothing closed`; all exit 0
   and change nothing. Exit 1 with the reason on stderr: no `--request-id` (400), a reason over `[close] reason_max` characters (400, not cut), a
   server not reached, or a close refused because another session still owes a step on the item (400, the refusal text on stderr, the item stays open; the
-  caller may retry after that step is done, or leave it).
+  caller may retry after that step is done, or leave it). On a machine that keeps more than one board, a token the own board answers `no question for that token`
+  to is sent to each other board kept on the machine too, in name order, and the first answer that names an item is printed (the question lives on the board that
+  filed it). A refusal, an unreached own board or an `already closed` answer is never tried elsewhere, an error of another board is said on stderr and skipped, and
+  `--board <name>` asks that board only.
 - `GET /client/requests?done_hours=24` returns the items filed from a hand-off message ([hand-offs](handoffs.md), `[front] request_item_senders`), newest request first: `{"items": [{board, number, shown, url, title, requested_by, asked_at, mover, state, done_at, outcome, progress, progress_at, message_id, from_request}]}`. Every open one is listed, and every one closed within `done_hours` (24 by default; more than 168 reads as 168; anything that is no whole number is a 400). `state` is `"open"` or `"done"`; `asked_at`, `done_at` and `progress_at` are epoch seconds, `done_at` null while open; `outcome` is the close's outcome text, `""` while open; `progress` is the newest step status line of an open item, `""` with `progress_at` null when there is none; `mover` is who moves it now, and for a done item who the request was handed to; `message_id` is the hand-off message's id; `from_request` is always true. Same sign-in as the other `/client` reads; test items are never listed.
 - `GET /client/items?key=<session>` returns `{"items": [{gid, shown, subject, needs, state and state_fields (only for an item that stores a state), next, state_updated, confirmed, updated, held, list, mover, expected_by, wait, overdue (these three are kept so that a reader written against them does not break and are always empty: `expected_by` null, `wait` "", `overdue` null; they go in a later release), scope, step, roles, …}]}`:
   the open items the session moves, takes after the owner's answer or is named in (the board check's read). `list` is the home page's list the item is in, one of
@@ -531,8 +534,10 @@ Each call prints one line and exits 0: `<item> opened`, `<item> refreshed`, `<it
 A plugin hook on a client machine that has just seen a session make a pull request or an issue adds its anchor, so the board watches it, the way a session's `anchors` tool call with `add` does. The route is the tool's add and nothing else
 
 ```
-stackshot/fleet/client.py post anchor-add - < anchors.json     # one JSON object on stdin; prints the server's text (the project's anchors, as the tool lists them), exit 0
+stackshot/fleet/client.py post anchor-add - [--board <name>] < anchors.json     # one JSON object on stdin; prints the server's text (the project's anchors, as the tool lists them), exit 0
 ```
+
+On a machine that keeps more than one board, the call goes to the board that holds the JSON's `project`, as the own board's roster (`get roster`) says (the client reads the project and still sends the body as it is); `--board` wins over it. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever.
 
 Exit 1 prints the reason on stderr (a usage line on misuse). Underneath it is one authenticated write, `POST /client/anchor-add`, `Authorization: Bearer <machine token>` (a missing or unknown token is a 401), body
 

@@ -13,6 +13,7 @@ Covers:
   * a value that reads like the flag stays a value; s#N, capitals in an id or a board name, the flag with an own-board id, and a board that is down while an sN is probed;
   * a project held by another board: a post that names its project (`--project`, job-failed's fourth word, project-agent's first) goes to that board when no `--board` says otherwise; `--board` wins; a roster that is not reached, does not list the project or names a board this machine does not have leaves the call on the own board, with one `roster fallback: client <project>` line;
   * `post job-gap open ... --repo R [--project P]`: the project, when given, picks the board as for any post (the body carries no project); with none the call stays on the own board; `post job-gap clear` that closes nothing on the own board is tried on each other board of this machine like `job-ok`, prints the ids closed there, and exits 0; `--board` makes either call go to that board only;
+  * `post anchor-add -`: the JSON's project picks the board as for any post (the body goes unchanged); `--board` wins; a project the roster does not list, or a roster that is down, keeps the own board; `post question-close --request-id T` that answers "no question for that token" on the own board is tried on each other board (the first that knows the token answers); a closed or an already-closed answer, an error and `--board` stop at the board asked, and an error of another board is said on stderr and never fails the call;
   * a 400 or 404 names the board the call went to and the flag, and a library call (no command line) gets the server's text as it was.
 
     tests/run-suite client_boards        -> exit 0 / 1"""
@@ -51,7 +52,8 @@ from stackshot.fleet import client
 HAS = {"main.invalid": {I("board", "2325"), "g2325", "s69"}, "dev.invalid": {I("board", "795"), "s795", I("board", "12"), "s69", I("beta", "s795")}, "override.invalid": {I("board", "2325")}}
 calls: list[dict] = []
 roster_calls: list[dict] = []     # the reads of `get roster` a call makes to find a project's board: kept apart, so `calls` stays the call the command is about
-CLEARED: dict[str, list] = {}     # the ids a job-gap clear closes, by the host it is sent to
+QCLOSE: dict[str, tuple] = {}     # what a question-close answers, by the host it is sent to: (status, document); a host not in it knows no such token
+CLEARED: dict[str, list] = {}   # the ids a job-gap clear closes, by the host it is sent to
 ROSTER = {"mode": "ok", "doc": {}}     # what the own board's roster read answers: ok (doc), down (not reached) or 503
 printed: list[str] = []      # everything the commands wrote, for the check that no token is among it
 
@@ -85,6 +87,11 @@ def fake_urlopen(req, timeout=0):
     if u.path == "/client/job-gap":
         if body and body.get("action") == "clear": return _Resp(200, json.dumps({"timer": body["timer"], "code": body["code"], "cleared": CLEARED.get(u.hostname, []), "note": ""}))
         return _Resp(200, json.dumps({"item": I("x", "3"), "timer": body["timer"], "code": body["code"]}))
+    if u.path == "/client/anchor-add": return _Resp(200, json.dumps({"result": f"anchors of {body['project']} on {u.hostname}"}))
+    if u.path == "/client/question-close":
+        st, doc = QCLOSE.get(u.hostname, (200, {"item": "", "closed": False, "note": "no question for that token; nothing closed"}))
+        if st != 200: raise urllib.error.HTTPError(req.full_url, st, "x", {}, io.BytesIO(json.dumps(doc).encode()))
+        return _Resp(200, json.dumps(doc))
     if u.path in ("/client/item-open", "/client/job-failed"): return _Resp(200, json.dumps({"item": I("x", "2")}))
     return _Resp(200, "{}")
 
@@ -309,6 +316,58 @@ check("job-gap clear with --board alpha is that board only", rc == 0 and not out
 rc, out, err, c = run(*CLR, "--board", "beta")
 check("job-gap clear with --board beta is that board only", rc == 0 and out.split() == [I("beta", "41")] and len(c) == 1 and went(c, "dev.invalid", DEV_TOK), (rc, out, c))
 CLEARED.clear(); ROSTER["doc"] = {}
+
+# ---- anchor-add follows the JSON's project; question-close that found no token on the own board is tried on the other boards; --board wins
+ROSTER["mode"] = "ok"; ROSTER["doc"] = {"schema": 1, "board": "alpha", "agents": {}, "projects": {"projects/dev": {"board": "beta", "id": "prj_dev"}, "projects/own": {"board": "alpha", "id": "prj_own"}}}
+def anchors(project, *flags):
+    return run("post", "anchor-add", "-", *flags, stdin=json.dumps({"project": project, "add": ["https://github.com/acme/jobs/pull/1"], "sender": "tester"}))
+rc, out, err, c = anchors("projects/dev")
+check("anchor-add of a project the roster puts on beta goes to beta, with its token, and the body is the JSON as sent", rc == 0 and went(c, "dev.invalid", DEV_TOK) and c[0]["path"] == "/client/anchor-add" and c[0]["body"]["project"] == "projects/dev" and out.strip() == "anchors of projects/dev on dev.invalid", (rc, out, c, err))
+rc, out, err, c = anchors("projects/own")
+check("anchor-add of an own-board project stays on the own board", rc == 0 and went(c, "main.invalid", MAIN_TOK), (rc, c, err))
+rc, out, err, c = anchors("projects/dev", "--board", "alpha")
+check("anchor-add: an explicit --board wins over the project's board and asks no roster", rc == 0 and went(c, "main.invalid", MAIN_TOK) and not roster_calls, (rc, c, roster_calls))
+rc, out, err, c = anchors("projects/own", "--board", "beta")
+check("anchor-add: --board beta wins over an own-board project", rc == 0 and went(c, "dev.invalid", DEV_TOK), (rc, c))
+rc, out, err, c = anchors("projects/unlisted-anchor")
+check("anchor-add of a project the roster does not list keeps the own board, with the fallback line", rc == 0 and went(c, "main.invalid", MAIN_TOK) and "roster fallback: client projects/unlisted" in err, (rc, c, err))
+ROSTER["mode"] = "down"
+rc, out, err, c = anchors("projects/dev-anchor")
+check("anchor-add with a roster that is down is no failure: it goes to the own board", rc == 0 and went(c, "main.invalid", MAIN_TOK) and "roster fallback: client projects/dev" in err, (rc, c, err))
+ROSTER["mode"] = "ok"
+rc, out, err, c = run("post", "anchor-add", "-", stdin=json.dumps({"add": ["u"], "sender": "tester"}))
+check("anchor-add with no project is refused as before, nothing sent and no roster read", rc == 1 and not c and not roster_calls, (rc, c, err))
+QC = ("post", "question-close", "--request-id", "tok-1")
+KNOWN = lambda b: (200, {"item": I(b, "55"), "closed": True, "note": f"{I(b, '55')} closed"})
+QCLOSE.clear(); QCLOSE["dev.invalid"] = KNOWN("beta")
+rc, out, err, c = run(*QC)
+check("question-close that finds no token on the own board is sent to beta too and prints what beta answered", rc == 0 and out.strip() == "beta#55 closed" and [x["host"] for x in c[:2]] == ["main.invalid", "dev.invalid"] and went(c[1:2], "dev.invalid", DEV_TOK) and c[1]["body"] == c[0]["body"], (rc, out, c, err))
+check("question-close: the first board that knows the token answers, the boards after it are not asked", [x["host"] for x in c] == ["main.invalid", "dev.invalid"], c)
+QCLOSE["main.invalid"] = KNOWN("alpha")
+rc, out, err, c = run(*QC)
+check("question-close that closes the item on the own board stops there", rc == 0 and out.strip() == "alpha#55 closed" and len(c) == 1 and c[0]["host"] == "main.invalid", (rc, out, c))
+QCLOSE["main.invalid"] = (200, {"item": "alpha#55", "closed": False, "note": "alpha#55 already closed"})
+rc, out, err, c = run(*QC)
+check("question-close that finds the item already closed on the own board stops there", rc == 0 and out.strip() == "alpha#55 already closed" and len(c) == 1, (rc, out, c))
+QCLOSE["main.invalid"] = (400, {"error": "reason = one line of text"})
+rc, out, err, c = run(*QC)
+check("question-close that the own board refuses (400) is not tried elsewhere and fails", rc == 1 and len(c) == 1 and "reason = one line of text" in err, (rc, c, err))
+QCLOSE["main.invalid"] = (503, {"error": "busy"})
+rc, out, err, c = run(*QC)
+check("question-close that the own board answers 503 to is not tried elsewhere and fails", rc == 1 and len(c) == 1, (rc, c, err))
+QCLOSE.pop("main.invalid"); QCLOSE["dev.invalid"] = (500, {"error": "boom"})
+rc, out, err, c = run(*QC)
+check("question-close: an error of another board is said on stderr and the own board's answer stands (exit 0)", rc == 0 and "no question for that token" in out and "board beta [500]" in err and [x["host"] for x in c][:2] == ["main.invalid", "dev.invalid"], (rc, out, c, err))
+QCLOSE.clear()
+rc, out, err, c = run(*QC)
+check("question-close that no board knows exits 0 with the server's note", rc == 0 and "no question for that token" in out and [x["host"] for x in c[:2]] == ["main.invalid", "dev.invalid"], (rc, out, c))
+check("question-close: a board with no token on this machine and a board that is down are skipped with a line each on stderr, and the call is no failure", "zeta-nocred" in err and "board zz-down" in err, err)
+QCLOSE["dev.invalid"] = KNOWN("beta")
+rc, out, err, c = run(*QC, "--board", "alpha")
+check("question-close with --board alpha is that board only", rc == 0 and "no question for that token" in out and len(c) == 1 and c[0]["host"] == "main.invalid", (rc, out, c))
+rc, out, err, c = run(*QC, "--board", "beta")
+check("question-close with --board beta is that board only", rc == 0 and out.strip() == "beta#55 closed" and went(c, "dev.invalid", DEV_TOK), (rc, out, c))
+QCLOSE.clear(); ROSTER["doc"] = {}
 
 # ---- no token is ever printed
 check("no token appears in anything a command printed", all(t not in "".join(printed) for t in (MAIN_TOK, DEV_TOK, PASS)), None)
