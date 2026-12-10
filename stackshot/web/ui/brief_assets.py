@@ -143,7 +143,7 @@ body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
 .bitem form.ianswer textarea{font-size:16px}
 .bitem .bfoot{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center}
 .bitem .bfoot>*{grid-column:1/-1}
-.bbody .tl>li.now{margin-right:-8px}      /* on a 360 px phone the step form in the box stays 300 px or wider, so Done stays left of the composer */
+.bbody .tl>li.now{margin-right:-8px}      /* on a 360 px phone the step form in the box stays 300 px or wider, so its chip stays left of the composer */
 .bbody .nbox .bfoot,.bbody .nbox>form.ianswer:not([data-cards]){padding-left:6px;padding-right:6px}
 html.sheet,html.sheet body{overflow:hidden}}
 main.briefpage{overflow-wrap:anywhere}
