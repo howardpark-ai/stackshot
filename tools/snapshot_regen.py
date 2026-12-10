@@ -18,6 +18,10 @@ SIGINT included), never in the checkout it is given:
     5. commit the merge ("Merge main into <branch>; regenerate the tool-text snapshot", or "... regenerate generated files" for any other) with no hooks, and push it to <remote> as refs/heads/<branch>: a plain push, never
        forced, so a branch that moved since --head (its author pushed) is refused and the caller fails as before. No GitHub API call is made: only git's own transport.
 
+With `--list PATH` (release.sh --repo, [snapshot_mend] list) the generated files are the ones PATH names in --base's copy of it, so a PR cannot widen its own list: one path a line,
+`#` and blank lines skipped, a folder naming every file under it. Step 3 then takes --base's copy of each conflicted file and runs nothing, and step 4 is not there; a copy that cannot
+be taken (--base deleted the file) is declined.
+
 stdout: one line, `pushed <sha>` (exit 0) or `declined: <why>` (exit 1); the details go to stderr. Exit 2: a bug (the traceback is on stderr). The caller treats anything but 0
 as "not mended". tool_text.py's `update` and `check` need fastmcp and re-execute themselves through the tests' uv environment, so uv must be on PATH (the release unit's is)."""
 from __future__ import annotations
@@ -68,7 +72,14 @@ def conflicted_paths(wt: Path) -> list[str]:
     return sorted(p for p in r.stdout.split("\0") if p)
 
 
-def regen(repo: str, branch: str, head: str, base_ref: str, remote: str) -> str:
+def listed(repo: str, base: str, list_path: str) -> list[str]:
+    r = git(repo, "show", f"{base}:{list_path}")
+    if r.returncode != 0:
+        raise Declined(f"cannot read the list {list_path} on {base[:7]}: {tail(r)}")
+    return [ln.strip().rstrip("/") for ln in r.stdout.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+
+
+def regen(repo: str, branch: str, head: str, base_ref: str, remote: str, list_path: str = "") -> str:
     """Returns the pushed merge commit's sha, or raises Declined(why)."""
     if not re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._/-]*", branch) or ".." in branch:
         raise Declined(f"the branch name {branch!r} is not one this tool pushes to")
@@ -81,6 +92,8 @@ def regen(repo: str, branch: str, head: str, base_ref: str, remote: str) -> str:
         raise Declined(f"cannot read {base_ref}")
     if git(repo, "merge-base", "--is-ancestor", base, head).returncode == 0:
         raise Declined(f"the PR head {head[:7]} contains {base_ref} {base[:7]} already: there is nothing to merge")
+    entries = listed(repo, base, list_path) if list_path else []
+    mendable = (lambda p: any(p == e or p.startswith(e + "/") for e in entries)) if list_path else (lambda p: p in MENDABLE)
     tmp = tempfile.mkdtemp(prefix="stackshot-regen-")
     lockfd = -1
     wt = Path(tmp) / "wt"
@@ -97,12 +110,15 @@ def regen(repo: str, branch: str, head: str, base_ref: str, remote: str) -> str:
         if m.returncode == 0:
             raise Declined(f"merging {base_ref} {base[:7]} into {head[:7]} locally has no conflict: there is nothing to mend")
         paths = conflicted_paths(wt)
-        if not paths or any(p not in MENDABLE for p in paths):
-            raise Declined("the conflict is not only generated files: " + (", ".join(paths[:6]) + (f" and {len(paths) - 6} more" if len(paths) > 6 else "") if paths else f"git could not merge ({tail(m)})"))
-        log(f"the only conflicted paths are generated files ({', '.join(paths)}): taking {base_ref} {base[:7]}'s copies and running their generators")
+        other = [p for p in paths if not mendable(p)]
+        if not paths or other:
+            shown = other if list_path else paths
+            raise Declined("the conflict is not only generated files: " + (", ".join(shown[:6]) + (f" and {len(shown) - 6} more" if len(shown) > 6 else "") if paths else f"git could not merge ({tail(m)})"))
+        log(f"the only conflicted paths are generated files ({', '.join(paths)}): taking {base_ref} {base[:7]}'s copies" + ("" if list_path else " and running their generators"))
         for p in paths:
             git(wt, "checkout", base, "--", p, check=True)
-        for p in paths:
+        generate = [] if list_path else paths
+        for p in generate:
             cmd = GENERATORS[p][1].split()
             if "docs_parts.py" in cmd[1]:
                 cmd.append(Path(p).stem)   # that page only; the bare command writes all four
@@ -113,14 +129,14 @@ def regen(repo: str, branch: str, head: str, base_ref: str, remote: str) -> str:
         if stray:
             raise Declined("the generators changed more than the conflicted files: " + ", ".join(stray[:6]))
         git(wt, "add", "--", *paths, check=True)
-        for p in paths:
+        for p in generate:
             r = subprocess.run(GENERATORS[p][0], cwd=wt, capture_output=True, text=True, timeout=STEP_TIMEOUT)
             if r.returncode != 0:
                 raise Declined(f"`{' '.join(GENERATORS[p][0])}` fails on the regenerated {p}: {tail(r)}")
         what = "the tool-text snapshot" if paths == [SNAPSHOT_REL] else "generated files"
-        c = git(wt, *ident, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--no-verify", "-m",
-                f"Merge main into {branch}; regenerate {what}",
-                "-m", f"release.sh: the only conflicted paths were generated files ({', '.join(paths)}); main's copies were taken and each file's generator (tools/single_writer.py GENERATORS) was run, then its check.")
+        subject, body = ((f"Merge main into {branch}: take main's generated files", f"release.sh: the only conflicted paths were generated files ({', '.join(paths)}); main's copies were taken.") if list_path else
+                         (f"Merge main into {branch}; regenerate {what}", f"release.sh: the only conflicted paths were generated files ({', '.join(paths)}); main's copies were taken and each file's generator (tools/single_writer.py GENERATORS) was run, then its check."))
+        c = git(wt, *ident, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--no-verify", "-m", subject, "-m", body)
         if c.returncode != 0:
             raise Declined(f"the merge commit failed: {tail(c)}")
         new = git(wt, "rev-parse", "HEAD", check=True).stdout.strip()
@@ -147,10 +163,11 @@ def main() -> int:
     ap.add_argument("--head", required=True, help="the PR head the caller knows (full sha); the merge is made on it, so a later push to the branch refuses ours")
     ap.add_argument("--base", default="origin/main", help="main as the checkout knows it (default origin/main; the caller fetched it)")
     ap.add_argument("--remote", default="origin")
+    ap.add_argument("--list", default="", help="the file of --base that lists the generated files: take --base's copies, run no generator")
     a = ap.parse_args()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))   # the finally above runs: the worktree and its folder go
     try:
-        new = regen(a.repo, a.branch, a.head, a.base, a.remote)
+        new = regen(a.repo, a.branch, a.head, a.base, a.remote, a.list)
     except Declined as e:
         print(f"declined: {e}")
         return 1

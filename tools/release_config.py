@@ -5,7 +5,7 @@
 
 The shell never parses TOML: it reads these lines. A string prints as it is, a boolean as true or false, an integer as digits, a list as its items joined by one space,
 a path with `~` expanded. A key outside the schema, a value of the wrong type, a missing or unreadable file and a string with a newline are an error: nothing on stdout,
-one line on stderr, exit 2. Standard library only. For another repository (`release.sh --repo`) release.sh takes every setting from this output; for its own it reads it for these decisions only: [session] enabled, [snapshot_mend] enabled, whether [warm] cmd and [deploy] ssh are empty, [deploy] last_good_copy and [deploy] running_notice (it also writes what it does to RELEASE_TRACE).
+one line on stderr, exit 2. Standard library only. For another repository (`release.sh --repo`) release.sh takes every setting from this output; for its own it reads it for these decisions only: [session] enabled, [snapshot_mend] enabled, whether [warm] cmd and [deploy] ssh are empty, [deploy] last_good_copy and [deploy] running_notice (it also writes what it does to RELEASE_TRACE). [report] quiet_unchanged, [wait] no_checks_grace_s, [merge] retry_failed_checks, [deploy] after_cmd and [snapshot_mend] list are read for another repository only.
 """
 from __future__ import annotations
 
@@ -25,21 +25,25 @@ SCHEMA = (
     ("repo", "main_step", STR, "run every suite, measured"),   # the step of main's tests.yml run that holds the tests; "" = the run's conclusion
     ("report", "to", STR, ""),
     ("report", "client", STR, ""),
+    ("report", "quiet_unchanged", BOOL, False),   # no report of a release whose deploy says `changed: nothing`
     ("wait", "checks_s", INT, 3000),
     ("wait", "poll_s", INT, 60),
     ("wait", "queue_s", INT, 10800),
     ("wait", "orphan_queued_s", INT, 1800),
     ("wait", "runner_wait_s", INT, 1200),
     ("wait", "lock_s", INT, 900),
+    ("wait", "no_checks_grace_s", INT, 0),   # a merge commit with no workflow run at all is deployed after this long; 0 = wait for main's tests as ever
     ("merge", "mode", STR, "auto"),
     ("merge", "start_max", INT, 4),
     ("merge", "host_mq", BOOL, False),
+    ("merge", "retry_failed_checks", BOOL, False),   # one second enqueue after the merge queue drops the PR for failed checks
     ("review", "codex", BOOL, True),
     ("deploy", "cmd", STR, "./deploy.sh"),
     ("deploy", "rollback_cmd", STR, ""),   # "" = deploy.cmd with DEPLOY_ROLLBACK=1
     ("deploy", "env", ENV, []),   # "NAME=value" words added to the deploy's and the rollback's environment
     ("deploy", "hold_until_resume", BOOL, False),   # a deploy pause holds every later release until `deploy --resume`; false = it clears on the next good deploy
     ("deploy", "check_cmd", STR, ""),
+    ("deploy", "after_cmd", STR, ""),   # started, never waited for, after a release's deploy ended well; told RELEASE_PR, RELEASE_COMMIT, RELEASE_CHANGED
     ("deploy", "per_batch", BOOL, True),
     ("deploy", "ssh", STR, "host:stackshot-host"),   # release.sh reads whether it is empty ("" = no server box); a file without the key keeps the server box deploy on, as before the switch existed
     ("deploy", "last_good_copy", BOOL, True),   # read by release.sh; a file without the key keeps the copy on
@@ -49,6 +53,7 @@ SCHEMA = (
     ("session", "notice_cmd", STR, ""),
     ("snapshot_mend", "enabled", BOOL, True),   # read by release.sh; a file without the key keeps the mend on, as before the switch existed
     ("snapshot_mend", "path", STR, "tests/tool_text.snapshot.json"),
+    ("snapshot_mend", "list", STR, ""),   # the file of main that lists the generated files: a conflict in those alone takes main's copies; "" = stackshot's own generators
     ("warm", "cmd", STR, "python3 tests/suitemap.py warm"),   # release.sh reads whether it is empty ("" = no warm run); a file without the key keeps the warm run on, as before the switch existed
 )
 MODES = ("auto", "direct", "queue")
