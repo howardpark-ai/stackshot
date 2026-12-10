@@ -488,6 +488,8 @@ _KINDS: tuple[tuple[str, str], ...] = (
     (r"\w+ takes no '[^']+'(?:, '[^']+')*; it takes only: ", "an argument the tool does not take"),          # web/middleware.py _ArgShape: one kind for every tool, whatever the argument
     (r"the page is empty: pass page=", "a canvas page that is empty"),
     (r"needs a brief, and this write leaves none", "a decision put to the user with no brief"),
+    (r"needs happened=, and this call passes none", "a decision put to the user with no timeline sentence"),
+    (r"happened is one sentence of at most", "a timeline sentence over its limit"),
     (r"^ValidationError$", "an argument of the wrong type"),          # a pydantic error that is no ToolError is logged under its class name (web/middleware.py)
 )
 _KIND_RX = tuple((re.compile(p, re.I), name) for p, name in _KINDS)
