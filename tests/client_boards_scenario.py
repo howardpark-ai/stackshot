@@ -12,6 +12,7 @@ Covers:
   * the call carries the board's own address and token (get, `get answer`, message, post question), never the other board's, and neither $STACKSHOT_URL nor $STACKSHOT_CLIENT_PASS to another board; no token is printed;
   * a value that reads like the flag stays a value; s#N, capitals in an id or a board name, the flag with an own-board id, and a board that is down while an sN is probed;
   * a project held by another board: a post that names its project (`--project`, job-failed's fourth word, project-agent's first) goes to that board when no `--board` says otherwise; `--board` wins; a roster that is not reached, does not list the project or names a board this machine does not have leaves the call on the own board, with one `roster fallback: client <project>` line;
+  * `post job-gap open ... --repo R [--project P]`: the project, when given, picks the board as for any post (the body carries no project); with none the call stays on the own board; `post job-gap clear` that closes nothing on the own board is tried on each other board of this machine like `job-ok`, prints the ids closed there, and exits 0; `--board` makes either call go to that board only;
   * a 400 or 404 names the board the call went to and the flag, and a library call (no command line) gets the server's text as it was.
 
     tests/run-suite client_boards        -> exit 0 / 1"""
@@ -50,6 +51,7 @@ from stackshot.fleet import client
 HAS = {"main.invalid": {I("board", "2325"), "g2325", "s69"}, "dev.invalid": {I("board", "795"), "s795", I("board", "12"), "s69", I("beta", "s795")}, "override.invalid": {I("board", "2325")}}
 calls: list[dict] = []
 roster_calls: list[dict] = []     # the reads of `get roster` a call makes to find a project's board: kept apart, so `calls` stays the call the command is about
+CLEARED: dict[str, list] = {}     # the ids a job-gap clear closes, by the host it is sent to
 ROSTER = {"mode": "ok", "doc": {}}     # what the own board's roster read answers: ok (doc), down (not reached) or 503
 printed: list[str] = []      # everything the commands wrote, for the check that no token is among it
 
@@ -80,6 +82,9 @@ def fake_urlopen(req, timeout=0):
         raise urllib.error.HTTPError(req.full_url, 404 if kn.startswith(("board#", "s", "g")) else 400, "x", {}, io.BytesIO((f"no item {key}" if key.startswith(("board#", "s", "g")) else "bad item id").encode()))
     if u.path == "/client/message": return _Resp(200, json.dumps({"result": "delivered"}))
     if u.path == "/client/question": return _Resp(200, json.dumps({"item": I("x", "1")}))
+    if u.path == "/client/job-gap":
+        if body and body.get("action") == "clear": return _Resp(200, json.dumps({"timer": body["timer"], "code": body["code"], "cleared": CLEARED.get(u.hostname, []), "note": ""}))
+        return _Resp(200, json.dumps({"item": I("x", "3"), "timer": body["timer"], "code": body["code"]}))
     if u.path in ("/client/item-open", "/client/job-failed"): return _Resp(200, json.dumps({"item": I("x", "2")}))
     return _Resp(200, "{}")
 
@@ -274,6 +279,36 @@ rc, out, err, c = run(*ITEM, "--project", "projects/dev3")
 check("a roster with no project table: the same", rc == 0 and went(c, "main.invalid", MAIN_TOK) and "roster fallback: client projects/dev3" in err, (rc, c, err))
 rc, out, err, c = run("get", "item-record", "2325")
 check("a read with no project asks no roster", rc == 0 and went(c, "main.invalid", MAIN_TOK) and not roster_calls, (rc, c, roster_calls))
+
+# ---- job-gap: `open` takes --project and follows it; `clear` that closed nothing on the own board is tried on the other boards; --board wins
+ROSTER["mode"] = "ok"; ROSTER["doc"] = {"schema": 1, "board": "alpha", "agents": {}, "projects": {"projects/dev": {"board": "beta", "id": "prj_dev"}, "projects/own": {"board": "alpha", "id": "prj_own"}}}
+GAP = ("post", "job-gap", "open", "unit.timer", "no-lane", "--repo", "acme/jobs")
+rc, out, err, c = run(*GAP, "--project", "projects/dev")
+check("job-gap open --project of a project the roster puts on beta goes to beta, with its token", rc == 0 and out.strip() == I("x", "3") and len(c) == 1 and c[0]["path"] == "/client/job-gap" and went(c, "dev.invalid", DEV_TOK), (rc, out, c, err))
+check("job-gap open: the body carries the repo and no project", c and c[0]["body"] == {"action": "open", "timer": "unit.timer", "code": "no-lane", "repo": "acme/jobs"}, c)
+rc, out, err, c = run(*GAP)
+check("job-gap open without --project goes to the own board and asks no roster", rc == 0 and len(c) == 1 and went(c, "main.invalid", MAIN_TOK) and not roster_calls, (rc, c, roster_calls))
+rc, out, err, c = run(*GAP, "--project", "projects/dev", "--board", "alpha")
+check("job-gap open: an explicit --board wins over the project's board", rc == 0 and len(c) == 1 and went(c, "main.invalid", MAIN_TOK) and not roster_calls, (rc, c, roster_calls))
+rc, out, err, c = run(*GAP, "--project", "projects/own", "--detail", "d", "--sender", "tester")
+check("job-gap open --project of an own-board project stays on the own board; detail and sender still go", rc == 0 and went(c, "main.invalid", MAIN_TOK) and c[0]["body"].get("detail") == "d" and c[0]["body"].get("sender") == "tester", (rc, c, err))
+CLR = ("post", "job-gap", "clear", "unit.timer", "no-lane")
+CLEARED.clear(); CLEARED["dev.invalid"] = [I("beta", "41")]
+rc, out, err, c = run(*CLR)
+check("job-gap clear that closes nothing on the own board is sent to beta too and prints the ids beta closed", rc == 0 and out.split() == [I("beta", "41")] and [x["host"] for x in c[:2]] == ["main.invalid", "dev.invalid"] and went(c[1:2], "dev.invalid", DEV_TOK), (rc, out, c, err))
+check("job-gap clear: a board with no token on this machine is skipped with a line on stderr", "zeta-nocred" in err, err)
+CLEARED["main.invalid"] = [I("alpha", "7")]
+rc, out, err, c = run(*CLR)
+check("job-gap clear that closes an item on the own board stops there", rc == 0 and out.split() == [I("alpha", "7")] and len(c) == 1 and c[0]["host"] == "main.invalid", (rc, out, c))
+CLEARED.clear()
+rc, out, err, c = run(*CLR)
+check("job-gap clear that closes nothing anywhere exits 0, prints no id and says so", rc == 0 and not out.strip() and "nothing was closed" in err, (rc, out, err))
+CLEARED["dev.invalid"] = [I("beta", "41")]
+rc, out, err, c = run(*CLR, "--board", "alpha")
+check("job-gap clear with --board alpha is that board only", rc == 0 and not out.strip() and len(c) == 1 and c[0]["host"] == "main.invalid", (rc, out, c))
+rc, out, err, c = run(*CLR, "--board", "beta")
+check("job-gap clear with --board beta is that board only", rc == 0 and out.split() == [I("beta", "41")] and len(c) == 1 and went(c, "dev.invalid", DEV_TOK), (rc, out, c))
+CLEARED.clear(); ROSTER["doc"] = {}
 
 # ---- no token is ever printed
 check("no token appears in anything a command printed", all(t not in "".join(printed) for t in (MAIN_TOK, DEV_TOK, PASS)), None)
