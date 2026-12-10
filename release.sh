@@ -57,6 +57,8 @@
 #                                 NOTHING ROLLS BACK BY ITSELF. Exit 2 (SOFT: the site is up, a sign-in page or a static file is not as expected): the board item and the report line, no pause. Exit 64, any other code, a timeout
 #                                 (RELEASE_LIVE_CHECK_TIMEOUT, 240 s) or a check that cannot run, and a host whose config has no public address ([instance] board_url unset or a reserved example name): a warning in the log and in the report,
 #                                 no pause, no item. The check never fails the release. RELEASE_LIVE_CHECK=off switches it off.
+#                                 THE LIVE GUARD: after the live check, for each released PR that is a fast-lane change (copy, colors, docs), tools/live_guard.py reads the signed-in pages with the render cookie (docs/render-cookie.md) for the changed copy or color and, when it is not there, opens a revert pull request
+#                                 (`Release: auto`; it never merges it; one per merge, never a revert of a revert). A check that cannot run opens nothing. Every result is a `live guard:` log line. RELEASE_LIVE_GUARD=off switches it off (CONTRIBUTING.md, "The fast lane").
 #   ./release.sh deploy --resume  after a deploy pause (deploy.paused: a deploy failed after its merge and was rolled back), once it is dealt with: deploys go on. The pause also clears by itself when a later deploy of a green commit succeeds (not with [deploy] hold_until_resume, below). It touches nothing of the release queue
 #                                 THE DEPLOY PAUSE: a deploy that fails after the merge (deploy.sh failed or refused, or deploy_ssh's checkout could not follow) writes <paths.state>/releases/deploy.paused and never queue.paused. Before the failing release lets go of the deploy lock it goes back (DEPLOY_ROLLBACK=1) to the
 #                                 last-good commit (the live commit before the deploy when the record is not in its history) when deploy.sh moved the checkout, and resets nothing when deploy.sh refused and left it where it was; the report says "rolled back to <sha>" only when the checkout is then at that commit, and that the rollback FAILED otherwise. A release that is waiting for the lock or for main's tests when a deploy pause
@@ -2300,6 +2302,28 @@ live_check_after() {   # $1 = label (PR #N), $2 = the commit the release deploye
     return 0
 }
 # --- the live check after a release (end) ---
+# --- the live guard of a fast-lane release (begin; tests/release_liveguard_scenario.py reads this block) ---
+# After the live check, per released PR: tools/live_guard.py looks on the signed-in page for the copy or color a fast-lane change set, and opens a revert pull request when it is not there. It merges nothing,
+# changes nothing on the server and never fails the release. Exit codes: 0 passed or not its business, 10 a revert was opened, 11 failed with no revert, 12 could not check (logged only).
+LIVE_GUARD_TIMEOUT="${RELEASE_LIVE_GUARD_TIMEOUT:-300}"   # seconds the whole guard may take
+live_guard_after() {   # $1 = PR number, $2 = its merge commit, $3 = the log
+    trace "fn live_guard_after"
+    [ "${RELEASE_LIVE_CHECK:-on}" = off ] && return 0
+    [ "${RELEASE_LIVE_GUARD:-on}" = off ] && return 0
+    [ -z "$OTHER" ] || return 0   # --repo: another repository has no copy catalog or theme of this board
+    local pr="$1" sha="$2" lg="$3" url out rc=0 line last=""
+    url="$(python3 stackshot/core/config.py get instance.board_url 2>/dev/null | tail -1)"
+    out="$(timeout "$LIVE_GUARD_TIMEOUT" python3 -I tools/live_guard.py --pr "$pr" --merge "$sha" --repo "$REPO" --repo-dir "$PWD" --url "${url:-not-set}" 2>&1 9>&- 8>&- 7>&- 6>&-)" || rc=$?
+    while IFS= read -r line; do [ -z "$line" ] || { say "$line"; last="$line"; }; done <<< "$out"
+    case "$rc" in
+        0|12) ;;
+        10) tell "[release] PR #$pr did not show on the live page after its release. ${last#live guard: } · log $lg" ;;
+        11) tell "[release] PR #$pr did not show on the live page after its release, and nothing undoes it by itself. ${last#live guard: } · log $lg" ;;
+        *)  say "WARNING: live guard: did not run to a result for PR #$pr (exit $rc)" ;;
+    esac
+    return 0
+}
+# --- the live guard of a fast-lane release (end) ---
 queue_cmd() {   # release.sh queue N [N...] | --list | --drop N | --resume
     trace "fn queue_cmd"
     local n s st
@@ -2832,7 +2856,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         tell "[release] PR #$m $([ $live_now = 1 ] && echo "merged and already live" || echo "merged and deployed") — ${title:-PR #$m} — main at $sha, restarted: $restarted, healthz ok; merged by the merge queue in one group with $(mn)$pre_note$fast_note$audit_note$pk_note$rc_note · log $LOGDIR/pr-$m.log" "${green[@]}"
     done
     qg_handoff deployed   # deployed: the group's PRs leave the queue file (those the queue could not merge stay, first) and the next waiting ones start
-    if [ $fast = 0 ]; then for m in "${merged_prs[@]}"; do released "$m" "$M"; done; live_check_after "$live_pr" "$M" "$glog" "${good:-}"; return $gfailed; fi   # deployed only after main's tests passed on the merge: it is live now
+    if [ $fast = 0 ]; then for m in "${merged_prs[@]}"; do released "$m" "$M"; done; live_check_after "$live_pr" "$M" "$glog" "${good:-}"; for k in "${!merged_prs[@]}"; do live_guard_after "${merged_prs[$k]}" "${shas[$k]}" "$glog"; done; return $gfailed; fi   # deployed only after main's tests passed on the merge: it is live now
     # after a deploy at the merge: main's full run for that commit, outside the lock; a pass is a log line, a failure rolls back (rollback() reports the lead and each rider it took out)
     if main_green post "$verified"; then
         pending_clear
@@ -2842,7 +2866,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         fi
         [ -z "$audit_note" ] || tell "[release] $live_pr deployed at ${verified:0:7}${audit_note} · log $glog"
         for m in "${merged_prs[@]}"; do released "$m" "$verified"; done
-        live_check_after "$live_pr" "$verified" "$glog" "${good:-}"
+        live_check_after "$live_pr" "$verified" "$glog" "${good:-}"; for k in "${!merged_prs[@]}"; do live_guard_after "${merged_prs[$k]}" "${shas[$k]}" "$glog"; done
         return $gfailed
     fi
     case "$mg_kind" in
@@ -3196,7 +3220,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     if [ "$QUIET_UNCHANGED" = true ] && [ "$changed" = nothing ] && [ -z "$audit_note" ]; then say "no message: the deploy changed nothing"   # [report] quiet_unchanged; a failure is reported whatever the deploy said
     else tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted"), healthz ok$merge_note$fast_note$audit_note$pk_note$rc_note · log $log" "${green[@]}"; fi
     q_handoff deployed  # deployed: from here this release only waits on main's run (4c) or is done (4d), so the next waiting PRs start now
-    [ $fast = 1 ] || { released "$pr" "${mergeoid:-$verified}"; live_check_after "PR #$pr" "${mergeoid:-$verified}" "$log" "${prev_good:-}"; return 0; }   # 4d deployed only after main's tests passed on the merge: it is live now
+    [ $fast = 1 ] || { released "$pr" "${mergeoid:-$verified}"; live_check_after "PR #$pr" "${mergeoid:-$verified}" "$log" "${prev_good:-}"; live_guard_after "$pr" "${mergeoid:-$verified}" "$log"; return 0; }   # 4d deployed only after main's tests passed on the merge: it is live now
     # after a deploy at the merge: main's full run for that commit, outside the lock. A pass is a log line (the report went out with the deploy);
     # what else the run found goes to the keeper; a failure rolls back; a run that could not be read in time rolls nothing back
     if main_green post "$verified"; then
@@ -3207,7 +3231,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         fi
         [ -z "$audit_note" ] || tell "[release] PR #$pr deployed at ${verified:0:7}${audit_note} · log $log"
         released "$pr" "$verified"   # main's tests passed on the live merge: the items built for the PR are settled
-        live_check_after "PR #$pr" "$verified" "$log" "${prev_good:-}"
+        live_check_after "PR #$pr" "$verified" "$log" "${prev_good:-}"; live_guard_after "$pr" "${mergeoid:-$verified}" "$log"
         return 0
     fi
     case "$mg_kind" in

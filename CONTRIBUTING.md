@@ -380,6 +380,22 @@ The diff depends on the event. A pull request is its head against the merge base
 
 When a change is fast, `shards` (and so the six `measure` shards) is skipped, and the `fast-check` job runs the narrow checks: the brace check of the stylesheet (`fastlane.py css`), the catalog validator, and the suites that read the files changed (docs: the readers above; catalog: `i18n_catalog`, `locale`, `locale_pages`; stylesheet: `theme_css`, `color_trial`, `ui_guards`). `suites` stays the required check and always reports; its step "the fast lane was kept" (`fastlane.py judge`) fails when `fast-check` did not pass, or when `fast` was true and a shard ran anyway. With `fast` anything but exactly `true`, the full path is judged as before. A change to `tools/fastlane.py`, `tests/` or `.github/` is never fast, so a change to the lane itself runs the full path.
 
+### After the release: the live guard
+
+A fast change can pass every check and still not show on the page. After the live check, `release.sh` runs `tools/live_guard.py` once for each released PR. It judges the merge's own diff by the rules above and, for a fast one, reads the signed-in pages `/`, `/boards`, `/closed` and `/projects` under `[instance] board_url`:
+
+- **Colors.** Every custom property of `theme.css` whose values the merge changed is declared on the page with the new values, and a value starting with `#` is a hex color.
+- **Copy.** A changed key passes when its new text is on a page. It fails when the old text is still there and the new is not. A key on none of those pages, or whose old text is under 12 characters or part of another key's text, is logged as not checked.
+- **Docs** are not on the board, so nothing is checked.
+
+When something is missing, it opens a pull request from `fix/revert-pr-N`: `git revert` of the merge commit, titled `revert: PR #N failed the live check`, its body ending `Release: auto`. It never merges it. Whatever your repository asks of a pull request before it is released applies to this one too.
+
+There is at most one revert per merge, and a revert that fails the check is never reverted. A check that cannot run (no answer, sign-in refused, the server not yet running the merge) opens nothing. Every result is a `live guard:` line in the release log; a failure is also reported like any other release message.
+
+The pages need a sign-in: issue a [render cookie](docs/render-cookie.md) on the box that runs the release (it lasts 30 days; `RELEASE_LIVE_GUARD_COOKIE` names another file). Without one, a signed-in board answers with a refusal and the log says so. The pages are drawn in the cookie owner's language, so with a language other than English most changed copy is logged as not checked. `RELEASE_LIVE_GUARD=off` switches the guard off, as does `RELEASE_LIVE_CHECK=off`; `--repo` releases of another repository do not run it.
+
+To look by hand without writing anything: `python3 tools/live_guard.py --pr N --merge <merge commit> --repo OWNER/NAME --url <board address> --dry-run`.
+
 ## Where CI runs: hosted runners, and our own
 
 CI runs on GitHub's hosted runners (`ubuntu-latest`) unless a maintainer routes it elsewhere. The `measure` shards (the full run's six shards, the longest jobs) run on the runner the repository variable `HEAVY_RUNNER` names, and the light jobs (`shards`, `tool-text`, `single-writer`) on the one `LIGHT_RUNNER` names; a pull request from a fork always gets `ubuntu-latest`.
