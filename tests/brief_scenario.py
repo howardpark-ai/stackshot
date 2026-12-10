@@ -806,6 +806,19 @@ def part_item_brief():
     s10 = made(create(subject="[home] korean step korean brief", mover="team-back", next="team-back: do it"))
     r = sess(lambda: upd(s10, step=STEP_KO, brief=BRIEF_KO))
     check("7 Korean and Korean: no note", r.startswith("updated") and LANG not in r, r[-400:])
+    # the call log tags a call whose reply got the language note `note: ["language-mix"]` (no text); a call that did not mix carries no tag
+    from stackshot.core import call_log as _calls
+    def logged(call):
+        tok = _calls.begin()
+        try: out = call()
+        finally: fixes, _ = _calls.end_detail(tok)
+        _calls.record("update", True, item="an-item", sender="home-here", fixes=fixes, req=1, now=1_800_000_000)
+        return out, [json.loads(ln) for ln in next((T / "state/calls").glob("*.jsonl")).read_text().splitlines()][-1]
+    s13 = made(create(subject="[home] language note in the call log", mover="team-back", next="team-back: do it"))
+    r, row = logged(lambda: sess(lambda: upd(s13, step=STEP_EN, brief=BRIEF_KO)))
+    check("7 call log: an update whose reply got the language note is tagged note=language-mix, with no note text", LANG in r and row.get("note") == ["language-mix"] and "reads one language" not in json.dumps(row), (r[-300:], row))
+    r, row = logged(lambda: sess(lambda: upd(s13, step=STEP_KO, brief=BRIEF_KO)))
+    check("7 call log: an update that did not mix languages has no note tag", LANG not in r and "note" not in row, (r[-300:], row))
     s11 = made(create(subject="[home] english step name-only brief", mover="team-back", next="team-back: do it"))
     r = sess(lambda: upd(s11, step=STEP_EN, brief="Question: box-a `stackshot update` box-b\nRisk: #12"))
     check("7 a brief of ASCII names, ids and a code span is neutral: no note", r.startswith("updated") and LANG not in r, r[-400:])
