@@ -56,6 +56,7 @@ cmd = ""
 def read(s, rel): return (s["dir"] / rel).read_text() if (s["dir"] / rel).exists() else ""
 def exists(s, rel): return (s["dir"] / rel).exists()
 def nothing(s): return not enqueues(s) and not exists(s, "deployed") and not exists(s, "started")
+def green(m): return "| --release | green |" in m
 
 # ---------------------------------------------------------------- one release, end to end
 s = fast("repo-run", other=TOML)
@@ -69,6 +70,7 @@ check("repo: the deploy lock was held", read(s, "lock_during").strip() == "held"
 check("repo: the last good commit is recorded in its state folder", read(s, "releases/last-good").strip() == MERGE, (read(s, "releases/last-good"), s["log"]))
 check("repo: no server box is touched", not exists(s, "ssh.log"), read(s, "ssh.log"))
 check("repo: the report goes to its own page", s["msgs"] and all("projects/demo-other" in m for m in s["msgs"]), s["msgs"])
+check("repo: the report is green and claims no health check (the check_cmd here runs before the merge)", len(s["msgs"]) == 1 and green(s["msgs"][0]) and "healthz" not in s["msg"], s["msgs"])
 check("repo: no stackshot-only step ran", not exists(s, "sala.log") and "suitemap warm: started" not in s["log"], (read(s, "sala.log"), s["log"]))
 
 s = fast("repo-check-fails", other=TOML, check_rc="1")
@@ -239,6 +241,7 @@ check("mend: off by default", s["rc"] == 1 and not enqueues(s) and not exists(s,
 AFTER = with_deploy('after_cmd = "echo \\"$RELEASE_PR $RELEASE_COMMIT [$RELEASE_CHANGED]\\" >> \\"$RT_DIR/after.txt\\""')
 s = fast("repo-after", other=AFTER, merge="ok", changed="web, server")
 check("after_cmd: runs after the deploy, told the PR, the commit and what changed", s["rc"] == 0 and read(s, "after.txt") == f"23 {MERGE} [web, server]\n", (s["rc"], read(s, "after.txt"), s["log"], read(s, "releases/after-23.log")))
+check("after_cmd: one that ends well adds no message, and the report stays green", len(s["msgs"]) == 1 and green(s["msgs"][0]), s["msgs"])
 check("after_cmd: in a unit of its own", "--unit after-deploy-salamander-release-23-" in read(s, "sysrun-after.log") and read(s, "sysrun-after.log").rstrip().endswith("--after"), read(s, "sysrun-after.log"))
 s = fast("repo-after-nounit", other=AFTER, merge="ok", changed="nothing", after_sysrun="fail")
 for _ in range(200):
@@ -247,6 +250,12 @@ for _ in range(200):
 check("after_cmd: with no user manager it is started detached, and runs when nothing changed too", s["rc"] == 0 and read(s, "after.txt") == f"23 {MERGE} [nothing]\n", (s["rc"], read(s, "after.txt"), s["log"]))
 s = fast("repo-after-failed", other=AFTER, merge="ok", deploy_fail="1")
 check("after_cmd: not run after a failed deploy", s["rc"] == 1 and not exists(s, "after.txt") and not exists(s, "sysrun-after.log"), (s["rc"], s["log"]))
+s = fast("repo-after-crash", other=with_deploy('after_cmd = "exit 7"'), merge="ok", changed="web")
+told = [m for m in s["msgs"] if "after_cmd" in m]
+check("after_cmd: one that fails is reported, in a message that is not green, with its exit status and its log", s["rc"] == 0 and len(told) == 1 and "PR #23" in told[0] and "FAILED (exit 7)" in told[0] and "releases/after-23.log" in told[0] and not green(told[0]), (s["rc"], s["msgs"], read(s, "releases/after-23.log")))
+# a file where the engine's copies go, so the copy for the after-deploy unit cannot be made. quiet_unchanged must not swallow it
+s = fast("repo-after-nostart", other=AFTER.replace('to = "projects/demo-other"', 'to = "projects/demo-other"\nquiet_unchanged = true'), merge="ok", changed="nothing", files={"releases/engine": "not a folder\n"})
+check("after_cmd: one that cannot be started is said in the report, which is then not green", s["rc"] == 0 and len(s["msgs"]) == 1 and "[deploy] after_cmd was NOT started" in s["msg"] and not green(s["msg"]), (s["rc"], s["msgs"], s["log"]))
 
 # ---------------------------------------------------------------- --merged
 s = fast("repo-merged-open", other=TOML, raw=["--run", "--merged", "23"], merge="ok")
@@ -285,4 +294,5 @@ check("quiet: a release held by a deploy pause is reported", s["rc"] == 1 and no
 own =pathlib.Path(_scratch.mkdtemp(prefix="releasetest-repo-self-")); dirs.append(own)
 s = fast("repo-self", raw=["--repo", str(own / "box"), "--run", "23"], reuse={"dir": own})
 check("self: --repo naming the engine's own folder releases as without it", s["rc"] == 0 and "(example-owner/stackshot)" in s["log"] and exists(s, "deployed"), (s["rc"], s["out"], s["log"]))
+check("self: the engine's own report still says healthz ok, which its deploy.sh waits for", "healthz ok" in s["msg"], s["msg"])
 finish()
