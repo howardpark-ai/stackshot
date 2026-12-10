@@ -85,11 +85,16 @@ WR._member = lambda scope: "ann" if WR._header(scope, b"cookie") else ""      # 
 run(drive(build(rq, ar)))
 WR._member = orig_member
 rq.close(); ar.close()
+def ordered(rows):
+    """The arrival lines in the order their requests were made. The file's order is not that order: each line is formed and written on a worker thread (web/requestlog.py `_write_arrival`), so two
+    requests' lines land in either order. What identifies the request is in the line: the HEAD, the redirect (/moved), the bot, else the phone's GET. Stable, so equal keys keep the file's order."""
+    return sorted(rows, key=lambda r: 3 if r.get("method") == "HEAD" else 1 if r.get("route") == "/moved" else 2 if r.get("dev") == "bot" else 0)
 arr = lines(a1 / "requests-2026-11-22.jsonl"); req = lines(d1 / "requests-2026-11-22.jsonl")
 check("one arrival line per page request (GET, HEAD), none for a POST, a client-API call or a GET of /mcp", len(arr) == 4 and len(req) == 7, (len(arr), len(req)))
 check("the request log's own line keeps its keys", {k for r in req for k in r} == {"ts", "method", "route", "status", "ms", "bytes", "caller"}, req[0])
 check("no cookie, token, authorization, password, fragment or port in the arrival log", not any(s in all_text(a1) for s in SECRETS), all_text(a1)[:1500])
 check("the request log holds none of them either", not any(s in all_text(d1) for s in SECRETS))
+arr = ordered(arr)        # the file's order is the threads' order, not the requests' (see `ordered`)
 first = arr[0]
 check("referer recorded without its secrets, keeping the host, path and board/item", first.get("ref") == "https://mail.example.com/u/0/{token}/inbox?board=main&item=7", first)
 check("device class phone, member label and the real client address", first.get("dev") == "phone" and first.get("who") == "ann" and first.get("ip") == "203.0.113.9", first)
@@ -101,6 +106,32 @@ bot = arr[2]
 check("a bot has its class and its short user agent, no member, no referer", bot.get("dev") == "bot" and bot.get("ua", "").startswith("Slackbot") and "who" not in bot and "ref" not in bot, bot)
 check("a person's user agent string is not kept", all("Mozilla" not in json.dumps(r) for r in arr))
 check("the line names the route and status", first.get("route") == "/page" and first.get("status") == 200 and arr[3].get("method") == "HEAD", first)
+
+# ------------------------------------------------------------------ the file's order is not the requests' order
+# Two requests, the first (a signed-in phone) with a member lookup that is held until the second (a bot) has been written: the worker threads then write the lines in the reverse order, on purpose.
+ck11 = Clock(epoch("2026-11-22T09:36:53"))
+a11 = RL.RequestLog(T / "arr11", clock=ck11, threaded=False); f11 = T / "arr11" / "requests-2026-11-22.jsonl"
+hold = threading.Event()
+def held_member(scope):
+    if WR._header(scope, b"cookie"): hold.wait(10); return "ann"
+    return ""
+async def reversed_pair(app):
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        await c.get("/page", headers={"User-Agent": PHONE, "Cookie": COOKIE})
+        await c.get("/page", headers={"User-Agent": BOT})
+        for _ in range(500):                                             # the second line is on disk while the first still waits for its lookup
+            if f11.exists() and f11.stat().st_size > 0: break
+            await asyncio.sleep(0.01)
+        hold.set()
+WR._member = held_member
+try: run(reversed_pair(build(RL.RequestLog(T / "req11", clock=ck11, threaded=False), a11)))
+finally: hold.set(); WR._member = orig_member; a11.close()
+arr11 = lines(f11)
+check("a line written by a worker thread can land after a later request's line (so the file's order is not the requests' order)", [r.get("dev") for r in arr11] == ["bot", "phone"], arr11)
+check("read by what a line says, not by its place, the reversed pair is the phone's line, then the bot's", ordered(arr11)[0].get("dev") == "phone" and ordered(arr11)[1].get("dev") == "bot", arr11)
+
+gone = ordered([r for r in arr if r.get("dev") != "bot"]); odd = ordered([{**r, "dev": "desktop"} if r.get("dev") == "bot" else r for r in arr])
+check("the ordered reads still catch a missing line (3 left, none the bot) and a wrong one (the bot line no longer a bot)", len(gone) == 3 and gone[2].get("dev") != "bot" and odd[2].get("dev") != "bot", (gone, odd))
 
 # ------------------------------------------------------------------ cleaning, by itself
 cu = WR.clean_url
