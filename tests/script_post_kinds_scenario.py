@@ -1328,13 +1328,35 @@ def part_job_alert_grace():
             fd = os.open(lock_file, os.O_RDONLY | os.O_CREAT, 0o644)      # a descriptor of its own: what another process's hold is
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX)
-                th = threading.Thread(target=tick.fn, daemon=True); th.start(); th.join(1.0)
-                check("…while another process holds the job alert lock the tick files nothing", th.is_alive() and len(items()) == n4, len(items()) - n4)
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    th = threading.Thread(target=tick.fn, daemon=True); th.start(); th.join(5.0)
+                check("…while another process holds the job alert lock the tick does not wait: it returns, files nothing and says so in one line", not th.is_alive() and len(items()) == n4 and said.getvalue().count("job alert: ") == 1, (th.is_alive(), len(items()) - n4, said.getvalue()))
             finally:
                 os.close(fd)
             th.join(30)
-            check("…and files it once the lock is free", not th.is_alive() and len(items()) == n4 + 1, len(items()) - n4)
+            tick.fn()
+            check("…and the next tick files it once the lock is free", len(items()) == n4 + 1, len(items()) - n4)
             ok("busy.service", "2026-12-04T07:00:00Z")
+            # a filing that is refused is retried every tick and said once for each status
+            failed("refused.service", "2026-12-04T08:00:00Z"); at("2026-12-04T08:11:00Z")
+            real_open, status = ja._jobalert_open_pending, [409]
+            ja._jobalert_open_pending = lambda mark, rec: (status[0], {"error": "a pretend refusal"})
+            def ticked(times):
+                said = io.StringIO()
+                with contextlib.redirect_stderr(said):
+                    for _ in range(times): tick.fn()
+                return [l for l in said.getvalue().splitlines() if "refused.service on host-g" in l]
+            try:
+                first = ticked(3); status[0] = 503; changed = ticked(2)
+                check("a refused filing logs the unit and the status once, however many ticks retry it", len(first) == 1 and "409" in first[0], first)
+                check("…and once more when the status changes", len(changed) == 1 and "503" in changed[0], changed)
+                ok("refused.service", "2026-12-04T08:12:00Z"); failed("refused.service", "2026-12-04T09:00:00Z"); at("2026-12-04T09:11:00Z")
+                again = ticked(1)
+                check("…and again for a new failure after the unit healed", len(again) == 1, again)
+            finally:
+                ja._jobalert_open_pending = real_open
+            ok("refused.service", "2026-12-04T09:12:00Z")
         # ---- 5. the lead the item goes to
         live ={"lead-new", "leadpair-main", "home-sparrow-builder"}; _hp = _hf.handoff_pane
         _hf.handoff_pane = lambda who, idx=None: "" if who in live else "a retired session, its pane gone"
