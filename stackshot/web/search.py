@@ -196,20 +196,20 @@ def _drop(con: sqlite3.Connection, kinds: tuple[str, ...], key: str) -> None:
     con.execute(f"delete from doc where key=? and kind in ({','.join('?' * len(kinds))})", (key, *kinds))
 
 
-def _item_sig(r: dict[str, Any]) -> str:
+def _item_sig(r: dict[str, Any], names: tuple[str, ...] | None = None) -> str:
     """The item's stamp: its file's mtime and size, and the board's own name once it has one (core/board_names.py id_names), so naming or renaming the
     board re-indexes every item under the ids it is shown with now, though no item file moved. The stamp of a board with no name is the file's alone."""
     try:
         st = Path(r["_path"]).stat()
     except (OSError, KeyError):
         return "?"
-    return f"{st.st_mtime_ns}:{st.st_size}" + "".join(":" + n for n in _bn.id_names()[1:])
+    return f"{st.st_mtime_ns}:{st.st_size}" + "".join(":" + n for n in (names or _bn.id_names())[1:])
 
 
-def _id_words(gid: str) -> str:
+def _id_words(gid: str, names: tuple[str, ...] | None = None, prefix: str | None = None) -> str:
     """The ids an item's title is indexed with, after its subject: found by its id in every form, <board name>#N, board#N and g7 (an older item is all of them)."""
     from stackshot.github import ghsync as _gh
-    return " ".join(dict.fromkeys((*_gh.id_forms(_gh.shown(gid)), gid)))
+    return " ".join(dict.fromkeys((*_gh.id_forms(_gh.shown(gid, prefix), names), gid)))
 
 
 def _prepare_item(board: Any, r: dict[str, Any], history: bool) -> dict[str, Any]:
@@ -654,15 +654,16 @@ def item_texts(rows: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
         con = _con()
         stamps = dict(con.execute("select key, sig from stamp where kind='item'").fetchall())
         kept = {k: (t, b) for k, t, b in con.execute("select key, title, body from doc where kind='item'").fetchall()}
+    names, prefix = _bn.id_names(), _bn.id_prefix()      # once a call: each reads the config and the addresses file, which for every item is most of a search's time
     out = []
     for r in rows:
         gid = r["gid"]
-        if gid in kept and gid not in _FORCE and stamps.get(gid, "").removesuffix("!") == _item_sig(r):
+        if gid in kept and gid not in _FORCE and stamps.get(gid, "").removesuffix("!") == _item_sig(r, names):
             title, body = kept[gid]
         else:
             p = _prepare_item(None, r, history=False)
             title, body = p["title"], p["body"]
-        out.append((gid, str(title).removesuffix(_id_words(gid)).strip(), str(body)))
+        out.append((gid, str(title).removesuffix(_id_words(gid, names, prefix)).strip(), str(body)))
     return out
 
 

@@ -6,7 +6,8 @@ folder, no live store, no network) and served from a loopback server that answer
   - draws no count cards (`#counts`, `.hcards`), no board chips (`.bchips`) and no search box over one board;
   - draws no Projects section in the side panel;
   - does not scroll sideways (`documentElement.scrollWidth` is not wider than the window) and every header part lies inside the window;
-  - raises no script error.
+  - raises no script error;
+  - on Runners, draws each running job's name on one line (a ref too long for the phone is cut off, not wrapped).
 
     tests/run-suite account_pages_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -92,7 +93,13 @@ _runners.enabled = lambda: True
 _runners.peek = lambda: {"ts": time.time(), "runners": [{"name": "r1"}], "failed": [], "errors": {}}
 _runners.counts = lambda snap: [{"box": "box-a", "online": 1, "active": 0, "state": "idle"}]
 _runners.card_total = lambda c: {"cls": "", "text": "0/1"}
-_runners.serve = lambda: {"ts": time.time(), "runners": [{"name": "r1", "box": "box-a", "repo": "o/r", "state": "idle", "disabled": False, "kind": "", "reason": "", "job": None}], "failed": [], "errors": {},
+SHA = "0123456789abcdef0123456789abcdef01234567"
+LONG_REF = f"gh-readonly-queue/main/a-shape-the-page-does-not-know-{SHA}-{SHA}"
+def _busy(name, branch):
+    return {"name": name, "box": "box-a", "repo": "salamander", "state": "running", "disabled": False, "kind": "", "reason": "", "stopping": False,
+            "job": {"repo": "salamander", "full": "o/salamander", "pr": 0, "branch": branch, "event": "merge_group", "workflow": "tests", "url": "", "started": time.time() - 300, "run": "", "phase": "", "gap": 0.0}}
+_runners.serve = lambda: {"ts": time.time(), "runners": [{"name": "r1", "box": "box-a", "repo": "o/r", "state": "idle", "disabled": False, "kind": "", "reason": "", "job": None},
+                                                       _busy("r2", f"gh-readonly-queue/main/pr-705-{SHA}"), _busy("r3", LONG_REF)], "failed": [], "errors": {},
                           "switch": {"box-a": {"ok": True, "mode": "on"}}, "route": {}, "recent": {}}
 
 PAGES = {}
@@ -128,6 +135,8 @@ MEASURE = """() => {
           cards: q('#counts, .hcards').length, chips: q('.bchips, .bchip').length, search: q('header.top form[action$="/search"], header.top input[type=search], header.top .sbox').length,
           projects: q('#projects-panel, #projects-panel *').length, body: document.body.innerText};
 }"""
+JOBS = """() => Array.from(document.querySelectorAll('.rjob')).map(j => { const w = j.querySelector('.rwhat'), t = j.querySelector('.rtail').getBoundingClientRect();
+  return {text: w.textContent, h: j.getBoundingClientRect().height, line: parseFloat(getComputedStyle(j.closest('li')).lineHeight), cut: w.scrollWidth > w.clientWidth, right: t.right, tail: t.width, vw: document.documentElement.clientWidth}; })"""
 try:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -152,6 +161,12 @@ try:
                     check(f"{label}: no sideways scroll (page {m['sw']} px in a window of {m['vw']})", m["sw"] <= m["vw"], m)
                     check(f"{label}: every header part lies inside the window ({m['wide'][:3]})", not m["wide"], m["wide"])
                     check(f"{label}: no script error", not errs, errs)
+                    if path == "/runners":
+                        jobs = pg.evaluate(JOBS)
+                        check(f"{label}: each running job's name stands on one line, its time inside the window", len(jobs) == 2 and all(j["h"] < 1.5 * j["line"] and j["tail"] > 0 and j["right"] <= j["vw"] for j in jobs), jobs)
+                        check(f"{label}: the merge queue job reads short and whole", bool(jobs) and jobs[0]["text"] == "salamander · PR 705 merge queue / tests" and not jobs[0]["cut"], jobs)
+                        if phone:
+                            check(f"{label}: a ref of an unknown shape is cut off by the style, not wrapped", len(jobs) == 2 and LONG_REF in jobs[1]["text"] and jobs[1]["cut"], jobs)
                     if SHOTS:
                         pathlib.Path(SHOTS).mkdir(parents=True, exist_ok=True)
                         pg.screenshot(path=f"{SHOTS}/{path.strip('/')}-{width}-{scheme}.png", full_page=True)

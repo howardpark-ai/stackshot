@@ -154,8 +154,8 @@ check("the table: a row per machine in order, one heading per repo (the runner l
       and heads(snap) == ["salamander", "stackshot"] and "<thead>" in html, html[:400])
 c = row(html, "box-a")
 check("a machine's runners are listed in natural order (…-2 before …-10)", c.index("box-a-salamander</b>") < c.index("box-a-salamander-2</b>") < c.index("box-a-salamander-10</b>"), c)
-check("a running runner: the PR is a link to the pull request, with the time it has run", '<a href="https://github.com/example-owner/salamander/pull/17"' in c and "salamander #17</a> · 5m" in c, c)
-check("a running runner with a branch only: the branch, linked to the run, with 1h 02m", 'href="https://github.com/example-owner/stackshot/actions/runs/21"' in c and "stackshot nightly-fix</a> · 1h 02m" in c, c)
+check("a running runner: the PR is a link to the pull request, with the time it has run", '<a href="https://github.com/example-owner/salamander/pull/17"' in c and 'salamander · PR 17</a></span><span class="rtail"> · 5m<' in c, c)
+check("a running runner with a branch only: the branch, linked to the run, with 1h 02m", 'href="https://github.com/example-owner/stackshot/actions/runs/21"' in c and 'stackshot · nightly-fix</a></span><span class="rtail"> · 1h 02m<' in c, c)
 check("a disabled runner says 'disabled' (no reason tail: the machine's state line says it once), a held one says which repo holds it",
       '<span class="rst">disabled</span>' in row(html, "box-b") and "disabled on box-b" not in row(html, "box-b") and "held for salamander on box-c" in row(html, "box-c"), row(html, "box-b"))
 check("the machine's state line: disabled (dim row) for box-b, 'disabling' with the job count while one runs, 'on · X of Y busy' otherwise",
@@ -995,7 +995,7 @@ JOBS[22] = [{"id": 221, "status": "in_progress", "runner_name": "box-b-2", "star
 world(owners={"salamander": ORG, "stackshot": ORG}, org={"example-org": FLEET}); snap = R.snapshot(); x = by(snap); html = R2.table_html(snap, T0)
 j = x["box-b-2"]["job"]
 check("a busy org runner: its job is found in stackshot's runs (PR 7), the job's repo named, linked with the run's own repository when it says so",
-      j["pr"] == 7 and j["repo"] == "stackshot" and j["started"] == T0 - 70 and "stackshot #7</a> · 1m" in html, j)
+      j["pr"] == 7 and j["repo"] == "stackshot" and j["started"] == T0 - 70 and 'stackshot · PR 7</a></span><span class="rtail"> · 1m<' in html, j)
 JOBS.update(JOBS_SAVE)
 
 # 10c. both repos share the org's runners: no duplicates, and a runner both a repo list and the org list return shows once
@@ -1601,7 +1601,7 @@ def line(snap, name, mod=R2):                                # the runner's row 
 S2 = "box-a-salamander-2"
 try:
     fresh(); R._get = fake_get; snap = R.snapshot(); j = by(snap)[S2]["job"]
-    check("the normal case is unchanged: the in-progress run names the job (PR 17, 5 minutes), no phase", j["pr"] == 17 and j["phase"] == "" and "salamander #17 · 5m" in line(snap, S2), line(snap, S2))
+    check("the normal case is unchanged: the in-progress run names the job (PR 17, 5 minutes), no phase", j["pr"] == 17 and j["phase"] == "" and "salamander · PR 17 · 5m" in line(snap, S2), line(snap, S2))
     # a job whose run is still queued
     QUEUED["salamander"] = RUNS["salamander"]; RUNS["salamander"] = []; fresh(); snap = R.snapshot(); j = by(snap)[S2]["job"]
     check("a run still queued while its job has started: the job is found in the queued runs and named (PR 17), not 'job not found'", j["pr"] == 17 and j["phase"] == "" and "job not found" not in line(snap, S2)
@@ -1610,7 +1610,7 @@ try:
     restore_data()
     # the job has just finished, the run goes on
     JOBS[11][0]["status"] = "completed"; JOBS[11][0]["completed_at"] = iso(T0 - 10); fresh(); snap = R.snapshot(); j = by(snap)[S2]["job"]
-    check("a job completed 10 s ago, its run still going: 'finishing job…' with the PR it ran for", j["phase"] == "finishing" and j["pr"] == 17 and "salamander #17 · finishing job…" in line(snap, S2)
+    check("a job completed 10 s ago, its run still going: 'finishing job…' with the PR it ran for", j["phase"] == "finishing" and j["pr"] == 17 and "salamander · PR 17 · finishing job…" in line(snap, S2)
           and "job not found" not in R2.table_html(snap, T0), (j, line(snap, S2)))
     check("…and a runner whose finished job is already listed is not looked for in the queued runs", not any("status=queued" in p for p in CALLS), [p for p in CALLS if "queued" in p])
     JOBS[11][0]["completed_at"] = iso(T0 - 1000); fresh(); snap = R.snapshot(); j = by(snap)[S2]["job"]
@@ -1619,7 +1619,7 @@ try:
     # the run has completed: the previous snapshot knew the job
     fresh(); snap = R.snapshot(); RUNS["salamander"] = []; CLOCK[0] = T0 + 30; snap = R.snapshot(force=True); j = by(snap)[S2]["job"]
     check("the run completed while the runner is still busy: 'finishing job…' carrying the PR of the job the last snapshot saw, but not its start (the gap is not time on a job)", j["phase"] == "finishing" and j["pr"] == 17 and j["started"] == 0.0
-          and "salamander #17 · finishing job…" in line(snap, S2) and "5m" not in line(snap, S2), (j, line(snap, S2)))
+          and "salamander · PR 17 · finishing job…" in line(snap, S2) and "5m" not in line(snap, S2), (j, line(snap, S2)))
     CLOCK[0] = T0 + 100; snap = R.snapshot(force=True); j = by(snap)[S2]["job"]
     check("…still told at the next rebuild, 70 s into the gap", j["phase"] == "finishing" and j["gap"] == T0 + 30, j)
     CLOCK[0] = T0 + 230; snap = R.snapshot(force=True); j = by(snap)[S2]["job"]
@@ -1959,9 +1959,9 @@ try:
     snap = R.snapshot(force=True); x = by(snap); h = R2.table_html(snap, CLOCK[0])
     check("16: runners with no machine label are grouped by the prefix of their name (ci-box-1 to 3 on one machine 'ci-box'), read from the org with no name in code",
           [(n, v["box"]) for n, v in sorted(x.items())] == [("ci-box-1", "ci-box"), ("ci-box-2", "ci-box"), ("ci-box-3", "ci-box")] and set(rows_of2(h)) == {"ci-box"}, [(n, v["box"]) for n, v in x.items()])
-    check("16: ci-box-1 is running, ci-box-2 idle, ci-box-3 offline; the running one shows its PR (stackshot #7, linked)",
+    check("16: ci-box-1 is running, ci-box-2 idle, ci-box-3 offline; the running one shows its PR (stackshot · PR 7, linked)",
           (x["ci-box-1"]["state"], x["ci-box-2"]["state"], x["ci-box-3"]["state"]) == ("running", "idle", "offline") and x["ci-box-1"]["job"]["pr"] == 7
-          and '/pull/7"' in h and "stackshot #7" in words(h), (x["ci-box-1"]["job"], h[:300]))
+          and '/pull/7"' in h and "stackshot · PR 7" in words(h), (x["ci-box-1"]["job"], h[:300]))
     check("16: with [runners] switch = false no line says a switch was not read, and the machine line is the busy count only",
           "switch not read" not in h and "no ssh" not in h and "1 of 3 busy" in words(rows_of2(h)["ci-box"]) and "on · " not in words(rows_of2(h)["ci-box"]) and SSH == [], words(rows_of2(h)["ci-box"])[:200])
     check("16: routing: the variable's value is read and shown with its change time, local runners named",
@@ -2022,6 +2022,34 @@ finally:
     R._cfg.CFG["runners"].clear(); R._cfg.CFG["runners"].update(SAVE16[0]); JOBS[22] = SAVE16[1]
     for k in (31, 32): JOBS.pop(k, None)
     R._get = fake_get; fresh(); clean_state()
+
+# 17. a running job's name is short, one per ref shape: "<repo> · <what the ref is> / <workflow>"; the full ref stays one click away on GitHub
+SHA = "0123456789abcdef0123456789abcdef01234567"
+QUEUE_REF = f"gh-readonly-queue/main/pr-705-{SHA}"
+def named(branch, event="push", workflow="tests", pr=0):
+    return R2.job_name("salamander", {"branch": branch, "event": event, "workflow": workflow, "pr": pr})
+for what, got, want in (
+        ("a merge queue check", named(QUEUE_REF, "merge_group"), "salamander · PR 705 merge queue / tests"),
+        ("a merge queue on a base branch with a slash", named(f"gh-readonly-queue/release/2.x/pr-9-{SHA}", "merge_group"), "salamander · PR 9 merge queue / tests"),
+        ("a pull request GitHub names", named("fix/long-branch-name", "pull_request", pr=17), "salamander · PR 17 / tests"),
+        ("a pull request ref", named("refs/pull/12/merge", "dynamic", "CodeQL"), "salamander · PR 12 / CodeQL"),
+        ("a push to a branch", named("main"), "salamander · main / tests"),
+        ("a full branch ref", named("refs/heads/main"), "salamander · main / tests"),
+        ("a pushed version tag", named("v0.12.3", workflow="release"), "salamander · tag v0.12.3 / release"),
+        ("a full tag ref", named("refs/tags/nightly-1", workflow="release"), "salamander · tag nightly-1 / release"),
+        ("a release", named("2026.11", "release", "publish"), "salamander · tag 2026.11 / publish"),
+        ("a scheduled run", named("main", "schedule", "map refresh"), "salamander · scheduled / map refresh"),
+        ("no workflow name", named("main", workflow=""), "salamander · main"),
+        ("an unknown shape: the raw ref", named("gh-readonly-queue/main/something-new"), "salamander · gh-readonly-queue/main/something-new / tests")):
+    check(f"17: {what}: {want!r}", got == want, got)
+try:
+    RUNS["salamander"][0].update(pull_requests=[], head_branch=QUEUE_REF, event="merge_group", name="tests")
+    fresh(); snap = aged(); h = R2.table_html(snap, CLOCK[0])
+    check("17: a merge queue job reads short on the page, its text without the commit, and links to the run (where GitHub shows the full ref)",
+          "salamander · PR 705 merge queue / tests" in words(h) and SHA not in words(h) and 'href="https://github.com/example-owner/salamander/actions/runs/11"' in h, words(h)[:600])
+finally:
+    RUNS["salamander"][0].clear(); RUNS["salamander"][0].update({"id": 11, "head_branch": "feature-x", "html_url": "https://github.com/example-owner/salamander/actions/runs/11", "pull_requests": [{"number": 17}], "run_started_at": iso(T0 - 400)})
+    fresh()
 
 
 print(("ok" if not fails else "FAILED") + f": runners scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))

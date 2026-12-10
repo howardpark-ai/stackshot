@@ -118,7 +118,7 @@ body.brief-resizing iframe{pointer-events:none}
 .bfacts{margin:8px 0 0;font-size:13px;line-height:1.5;color:var(--mut)}
 .bitem .iask .breco{margin:6px 0 0;font-size:14px;line-height:1.5}
 .bitem .iask .iopts{margin-top:8px}
-.bsent .bnext,.bsent .bretry{margin:0 8px 12px 0}
+.bsent .bnext,.bsent .bretry{margin:10px 8px 14px 0}
 .bheld{margin:0 0 14px}
 .bheld .dhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .bheld .dhead button.copy{margin-left:0}

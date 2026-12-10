@@ -25,25 +25,54 @@ def _natural(name: str) -> list[Any]:
     return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", name)]
 
 
+_QUEUE_REF = re.compile(r"gh-readonly-queue/.+/pr-(\d+)-[0-9a-f]{40}")      # a merge queue's temporary branch
+_PULL_REF = re.compile(r"refs/pull/(\d+)/(?:head|merge)")
+_VERSION_TAG = re.compile(r"v\d+(?:\.\d+)+(?:[-+][\w.-]+)?")                    # a tag push names the bare tag, so a version number is how it is told from a branch
+
+
+def _ref_name(j: dict[str, Any]) -> str:
+    """What a run's ref is, in a few words; a shape not known here is the ref as it is."""
+    ref, event = str(j.get("branch") or ""), j.get("event")
+    queued = _QUEUE_REF.fullmatch(ref)
+    if queued:
+        return _i18n.t("runners.ref.merge_queue", n=queued[1])
+    pull = _PULL_REF.fullmatch(ref)
+    if j.get("pr") or pull:
+        return _i18n.t("runners.ref.pr", n=j.get("pr") or pull[1])
+    if event == "schedule":
+        return _i18n.t("runners.ref.scheduled")
+    if ref.startswith("refs/tags/") or (ref and (event == "release" or (event == "push" and _VERSION_TAG.fullmatch(ref)))):
+        return _i18n.t("runners.ref.tag", tag=ref.removeprefix("refs/tags/"))
+    return ref.removeprefix("refs/heads/")
+
+
+def job_name(repo: str, j: dict[str, Any]) -> str:
+    """A running job's name, short enough for one line: "<repo> · <what the ref is> / <workflow>"."""
+    name = " · ".join(p for p in (repo, _ref_name(j)) if p)
+    return f"{name} / {j['workflow']}" if j.get("workflow") else name
+
+
 def _running(x: dict[str, Any], now: float) -> str:
     j = x["job"] or {}
     ph = j.get("phase") if j.get("phase") in ("starting", "finishing") else ""
     repo = j.get("repo") or ("" if x["repo"].endswith(ORG_MARK) else x["repo"])      # an org runner whose job was not found has no repo to name
     full = j.get("full") or (f"{conf('owner')}/{repo}" if conf("owner") else repo)      # owner/name for github.com: the run's own full_name (it follows a transfer), else [runners] owner
-    if j.get("pr"):
-        what = f'<a href="https://github.com/{_e(full)}/pull/{int(j["pr"])}" target="_blank" rel="noopener">{_e(repo)} #{int(j["pr"])}</a>'
-    elif j.get("branch"):
-        href = j.get("url") or f"https://github.com/{full}/tree/{urllib.parse.quote(j['branch'], safe='/')}"
-        what = f'<a href="{_e(href)}" target="_blank" rel="noopener">{_e(repo)} {_e(j["branch"])}</a>'
+    if j.get("pr") or j.get("branch"):                        # the link is where the full ref is read: the pull request, else the run
+        href = f"https://github.com/{full}/pull/{int(j['pr'])}" if j.get("pr") else j.get("url") or f"https://github.com/{full}/tree/{urllib.parse.quote(j['branch'], safe='/')}"
+        what = f'<a href="{_e(href)}" target="_blank" rel="noopener">{_e(job_name(repo, j))}</a>'
     elif ph:                                                  # no PR or branch to link: the repo and the run's name
         what = " · ".join(p for p in (_e(repo), _e(j.get("run") or "")) if p)
     else:
         what = _i18n.t("runners.repo_job_not_found", repo=_e(repo)) if repo else _i18n.t("runners.job_not_found")
+    tail = []
     if ph:                                                    # the job's start or end gap, told as such: GitHub's lists are seconds behind the runner
-        gap = _i18n.t("runners.phase." + ph)
-        what = f"{what} · {gap}" if what else gap
-    since = f" · {_dur(now - j['started'])}" if j.get("started") else ""
-    return f'<span class="rjob">{what}{since}</span>'
+        tail.append(_i18n.t("runners.phase." + ph))
+    if j.get("started"):
+        tail.append(_dur(now - j["started"]))
+    if not what:
+        what = tail.pop(0)
+    after = "".join(f" · {t}" for t in tail)
+    return f'<span class="rjob"><span class="rwhat">{what}</span>' + (f'<span class="rtail">{after}</span>' if after else "") + "</span>"
 
 
 def _tag(col: str) -> str:
@@ -225,7 +254,7 @@ _CSS = """
 .rcard{display:flex;flex-direction:column;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
 .rcard b{font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}.rcard span{font-size:12px;color:var(--mut);margin-top:2px}
 .rcard.zero b{color:var(--mut)}.rcard.run b{color:var(--run)}.rcard.idle b{color:var(--ok)}.rcard.off b{color:var(--warn)}.rcard.bad{border-color:var(--p1)}.rcard.bad b,.rcard.bad span{color:var(--p1)}
-.rtab{width:100%;border-collapse:collapse;margin:0 0 12px;font-size:14px}.rtab th,.rtab td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+.rtab{width:100%;table-layout:fixed;border-collapse:collapse;margin:0 0 12px;font-size:14px}.rtab th,.rtab td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
 .rtab thead th{background:var(--card);font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);font-weight:600}.rtab col.m{width:168px}
 .rtab tbody th{background:var(--card);font-weight:400}.mname{font-weight:700;font-size:15px;overflow-wrap:anywhere}
 .mstate{font-size:12.5px;color:var(--mut);margin:2px 0 8px}.mstate .on{color:var(--ok);font-weight:600}.mstate .offw{color:var(--warn);font-weight:600}
@@ -241,6 +270,7 @@ _CSS = """
 .rrec{width:100%;border-collapse:collapse;margin:0 0 12px;font-size:14px;font-variant-numeric:tabular-nums}.rrec th,.rrec td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
 .rrec thead th{background:var(--card);font-size:12px;color:var(--mut);font-weight:600}.rrec tbody th{background:var(--card);font-weight:600;overflow-wrap:anywhere}
 tr.isoff td{opacity:.6}[data-stale]{opacity:.55}.rstale,.rstale-js{color:var(--warn);font-weight:600;margin:6px 0}.rstale-js{display:none}.rstale-js.on{display:block}
+.rjob{display:flex;min-width:0;white-space:nowrap}.rwhat{min-width:0;overflow:hidden;text-overflow:ellipsis}.rtail{flex:none;white-space:pre}
 .rwhy,.rjob,.rnone{color:var(--mut)}.rjob a{color:var(--acc)}.rnone{font-style:italic}.rerr{color:var(--p1);font-weight:600}.rasof{margin:2px 0 0}
 #rn-result{margin:8px 0 0;white-space:pre-line;min-height:0}#rn-result.ok{color:var(--ok);font-weight:600}#rn-result.err{color:var(--p1);font-weight:600}
 @media(max-width:600px){.rrec th,.rrec td{padding:5px 6px;font-size:13px}.rcards{grid-template-columns:repeat(3,minmax(0,1fr))}.rtab,.rtab thead,.rtab tbody,.rtab tr,.rtab th,.rtab td{display:block}.rtab thead,.rtab colgroup{display:none}
