@@ -32,7 +32,8 @@ REG = {"pages": {
                            back_agents={BUILD: "builds it", REVIEW: "reviews it"}),
     "projects/delta/sub": page(title="Delta sub", name="Delta sub", hub="projects/delta"),
     "projects/echo": page(title="Echo", name="Echo", agents={ECHO: "the echo front"}),
-    "projects/golf": page(title="Golf", name="Golf", agents={LONE: "builds golf"}, back_agents={LONE: "builds golf"})}}
+    "projects/golf": page(title="Golf", name="Golf", agents={LONE: "builds golf"}, back_agents={LONE: "builds golf"}),
+    "projects/nobody": page(title="Nobody", name="Nobody")}}      # no agent at all: no front agent and no lead
 (T / "store/projects.json").write_text(json.dumps(REG))
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
@@ -116,9 +117,14 @@ for what, name in (("a background agent of the project", REVIEW), ("the creator 
           and "(builds it)" not in msg and "(reviews it)" not in msg, msg)
 check("create: a refused create writes no item and takes no id", int((T / "store/next-id").read_text()) == nxt and not (T / f"store/a/{nxt}.json").exists(), sorted(os.listdir(T / "store/a"))[-3:])
 msg = refusal(lambda: mk(project="projects/golf", sender=LONE, mover=LONE, next=f"{LONE}: build it", contact="home-golf-other"))
-check("create: a project that lists no front agent says so", msg.startswith("Refused:") and "lists none of its own" in msg, msg)
+check("create: a project that lists no front agent says so, and who the contact is with contact left out",
+      msg.startswith("Refused:") and "lists none of its own" in msg and f"(leave contact out and the contact is {LONE})" in msg and "its front agent is" not in msg, msg)
+msg = refusal(lambda: mk(project="projects/golf", sender=LONE, mover=LONE, next=f"{LONE}: build it", contact=LONE))
+check("create: the lead is no name to pass, contact= takes a front agent", msg.startswith("Refused:") and "is not a front agent" in msg, msg)
 r = mk(project="projects/golf", sender=LONE, mover=LONE, next=f"{LONE}: build it")
-check("create: a project with no front agent and no -main agent leaves the item without a contact", r.startswith("created") and "contact" not in rd(made(r))["metadata"], r)
+check("create: a project with no front agent: its lead is the contact", r.startswith("created") and ct(made(r)) == LONE, r)
+r = mk(project="projects/nobody", sender=LONE, mover=LONE, next=f"{LONE}: build it")
+check("create: a project with no front agent and no lead leaves the item without a contact", r.startswith("created") and "contact" not in rd(made(r))["metadata"], r)
 
 # ---- update
 put(1, contact=MAIN)
@@ -183,7 +189,7 @@ r = _wt_update.stackshot_update(item_id="a4", sender=BUILD, project="projects/ec
 check("project move of an item with no contact: it gets the new project's -main agent", ct(4) == ECHO, r)
 put(5, contact=SIDE)
 r = _wt_update.stackshot_update(item_id="a5", sender=BUILD, project="projects/golf")
-check("project move to a project with no -main agent: the contact is dropped", "Refused" not in r and "contact" not in rd(5)["metadata"], r)
+check("project move to a project with no front agent: the contact is its lead", "Refused" not in r and ct(5) == LONE, r)
 put(6, contact=SIDE)
 r = _wt_update.stackshot_update(item_id="a6", sender=BUILD, priority="p2")
 check("an update that does not re-file the item leaves the contact", ct(6) == SIDE, r)
@@ -250,6 +256,12 @@ check("brief: the line is left out (the brief loads into every session)", "conta
 st, _t, body = client_reads_svc._client_item_facts("some-session", "a15,a17")
 facts = json.loads(body)["items"]
 check("client JSON: item-facts carries the contact", st == 200 and facts["a15"]["contact"] == MAIN and facts["a17"]["contact"] == SIDE, facts)
+put(18, project="projects/golf", contact="home-elsewhere-front")      # a front agent on another board only: no page here lists it
+g = _wt_get.stackshot_get(item_id="a18")
+check("get: where the project has no front agent, a stored contact that is none here reads as the lead", f"contact: {LONE}" in g and "home-elsewhere-front" not in g, g[:500])
+st, _t, body = client_reads_svc._client_involved(LONE)
+rows = {x["shown"]: x["contact"] for x in json.loads(body)["items"]}
+check("client JSON: the lead's `involved` read lists the item it is the contact of", st == 200 and rows.get(sh("a18")) == LONE, rows)
 
 # ---- the backfill
 for p in (T / "store").glob("?/*.json"): p.unlink()
@@ -258,23 +270,24 @@ put(21, owner=BUILD)                                    # created by a backgroun
 put(22, owner=BUILD, contact=SIDE)                      # has a live contact
 put(23, owner=BUILD, contact="home-delta-gone")         # its contact is no front agent any more
 put(24, owner=SIDE, status="completed", outcome="done", reason="done")   # closed: a record
-put(25, owner=BUILD, project="projects/golf")           # a project with no -main agent
+put(25, owner=BUILD, project="projects/golf")           # a project with no front agent: its lead
 put(26, owner=ECHO, project="projects/delta")           # created by a front agent of another project
-snap = {i: bytes_of(f"a{i}") for i in range(20, 27)}
+put(27, owner=BUILD, project="projects/nobody")         # a project with no front agent and no lead
+snap = {i: bytes_of(f"a{i}") for i in range(20, 28)}
 out = _contacts._contact_backfill(dry=True)
-check("backfill dry run: counts by rule", out["counts"] == {"creator_front": 2, "main": 1, "retired_contact": 1, "has_contact": 1, "no_main": 1, "closed": 1} and out["dry_run"] is True and out["written"] == 0, out["counts"])
-check("backfill dry run: writes nothing", all(bytes_of(f"a{i}") == snap[i] for i in range(20, 27)))
+check("backfill dry run: counts by rule", out["counts"] == {"creator_front": 2, "main": 2, "retired_contact": 1, "has_contact": 1, "no_main": 1, "closed": 1} and out["dry_run"] is True and out["written"] == 0, out["counts"])
+check("backfill dry run: writes nothing", all(bytes_of(f"a{i}") == snap[i] for i in range(20, 28)))
 rows = {r["item"]: r for r in out["items"]}
 check("backfill dry run: one row per item that would change, naming the rule and the contact",
       rows[sh("a20")]["rule"] == "creator_front" and rows[sh("a20")]["to"] == SIDE and rows[sh("a21")]["to"] == MAIN and rows[sh("a23")]["rule"] == "retired_contact" and rows[sh("a23")]["to"] == MAIN
       and rows[sh("a26")]["rule"] == "creator_front" and rows[sh("a26")]["to"] == ECHO and sh("a22") not in rows and sh("a24") not in rows, rows)
 out = _contacts._contact_backfill(dry=False)
-check("backfill: written", out["written"] == 4 and ct(20) == SIDE and ct(21) == MAIN and ct(22) == SIDE
-      and ct(23) == MAIN and ct(26) == ECHO and "contact" not in rd(25)["metadata"] and "contact" not in rd(24)["metadata"], out)
+check("backfill: written", out["written"] == 5 and ct(20) == SIDE and ct(21) == MAIN and ct(22) == SIDE
+      and ct(23) == MAIN and ct(25) == LONE and ct(26) == ECHO and "contact" not in rd(27)["metadata"] and "contact" not in rd(24)["metadata"], out)
 check("backfill: a filing write (clocks, status and the rest stay)", rd(20)["state_updated"] == now0 - 60 and rd(20)["updated"] == now0 - 60 and rd(20)["status"] == "open")
-snap2 = {i: bytes_of(f"a{i}") for i in range(20, 27)}
+snap2 = {i: bytes_of(f"a{i}") for i in range(20, 28)}
 out = _contacts._contact_backfill(dry=False)
-check("backfill: a second run writes nothing", out["written"] == 0 and all(bytes_of(f"a{i}") == snap2[i] for i in range(20, 27)) and out["counts"]["has_contact"] == 5, out["counts"])
+check("backfill: a second run writes nothing, a stored lead counts as filled in", out["written"] == 0 and all(bytes_of(f"a{i}") == snap2[i] for i in range(20, 28)) and out["counts"]["has_contact"] == 6, out["counts"])
 
 # ---- the item page: the side column's second row, "Owner" (the Mover row is the first)
 from stackshot.web.ui import render as r2

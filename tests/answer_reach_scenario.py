@@ -173,13 +173,17 @@ unstamp("demo-side"); unstamp("demo-peer")
 # ================================================================ 4. a background contact, no contact at all, no stored contact; what the front gate does when it cannot hold
 item(7, needs=["decision", "demo-builder"], ask=ASK, options=OPTS)
 _real_contact_of = contacts_svc._contact_of
-contacts_svc._contact_of = lambda meta: "demo-peer"        # a contact the roles do not list as a front agent: a background agent
+contacts_svc._contact_of = lambda meta, **kw: "demo-peer"  # a contact the roles do not list as a front agent: a background agent
 out, got, kept = answer("a7", "Ship", "go", "answer")
 contacts_svc._contact_of = _real_contact_of
 check("4 a contact that is a background agent is told as the sessions in the needs are: the plain push, no mark, no held line", got.get("demo-peer") == got.get("demo-builder") and len(got.get("demo-peer", [])) == 1 and not got["demo-peer"][0].startswith("[for ") and "demo-peer" not in kept, (got, kept))
 item(8, project="projects/gamma", mover="demo-peer", needs=["decision", "demo-peer"], ask=ASK, options=OPTS)
 out, got, kept = answer("a8", "Ship", "go", "answer")
 check("4 a project that lists no front agent and an item with no contact: only the session in the needs is told, as before", set(got) == {"demo-peer"} and len(got["demo-peer"]) == 1 and not kept, (got, kept))
+item(18, project="projects/gamma", needs=["decision", "demo-builder"], ask=ASK, options=OPTS)
+check("4 a project with a lead and no front agent: the board reads the lead as the contact", contacts_svc._contact_of(rd(18)["metadata"]) == "demo-peer", contacts_svc._contact_of(rd(18)["metadata"]))
+out, got, kept = answer("a18", "Ship", "go", "answer")
+check("4 …and the answer is not copied to the lead: only the session in the needs is told", set(got) == {"demo-builder"} and not kept, (got, kept))
 item(9, needs=["decision", "demo-builder"], ask=ASK, options=OPTS)
 out, got, kept = answer("a9", "Ship", "go", "answer")
 check("4 an item with no stored contact reaches its project's -main agent (the contact as the board reads it), as a held line, once", set(kept) == {"demo-main"} and set(got) == {"demo-builder"}, (got, kept))

@@ -181,6 +181,20 @@ got, ln = ask(contacts._main_agent_without, "projects/alpha", "lab-alpha-main")
 check("7: the roster's other front agent takes the contact, not the page's", got == "lab-alpha-two" and not ln, (got, ln))
 with_roster(build())
 
+# ---- 7a. no front agent to name: the contact is the project's lead, as the lead lookup answers it
+got = A.contact_main("projects/golf")
+check("7a: a project with no front agent anywhere: its contact is the lead the roster stores", got == "lab-golf-runner" and got == A.background_lead("projects/golf"), got)
+got = A.contact_main("projects/hotel")
+check("7a: …a keeper mark comes first, as the lead lookup has it", got == "lab-hotel-keeper", got)
+got = A.contact_main("projects/alpha")
+check("7a: …a project with a front agent keeps that front agent", got == "lab-alpha-main", got)
+got = contacts._main_agent_without("projects/golf", "lab-golf-runner")
+check("7a: the lead leaving: the contact falls to the next lead, never to the one leaving", got == "lab-golf-engineer", got)
+got = contacts._main_agent_without("projects/hotel", "lab-hotel-keeper")
+check("7a: …a keeper mark on the one leaving is passed over", got == "lab-hotel-engineer", got)
+got = contacts._main_agent_without("projects/india", "lab-india-main")
+check("7a: the only front agent leaving: the contact falls to the lead", got == "lab-india-hand", got)
+
 # ---- 8. the audit chase: the test of "has it a builder" and the name of that builder are one answer
 from stackshot.audit import audit_run
 from stackshot.core import config as CFG
