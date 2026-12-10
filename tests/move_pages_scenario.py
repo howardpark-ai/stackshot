@@ -42,7 +42,7 @@ TIMELINE_ROW = {"id": 1, "slug": "", "date": "2026-01-01", "source": "src", "sum
 NOTICE = "\nUPGRADE_AVAILABLE 0.1 0.2\ngbrain 0.1 -> 0.2 available.\n"
 class Brain:
     """One scripted brain: slug -> [content, revision]; every call is logged."""
-    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None; self.sources = {}; self.calls = []; self.putargs = []; self.tl_extra = {}; self.thin = False; self.no_ids = False; self.named = []; self.stuck = set(); self.other_err = {}
+    def __init__(self, name): self.name = name; self.pages = {}; self.log = []; self.n = 0; self.fail_put = set(); self.mangle = None; self.sources = {}; self.calls = []; self.putargs = []; self.tl_extra = {}; self.thin = False; self.no_ids = False; self.named = []; self.stuck = set(); self.other_err = {}; self.too_large = set()
     def rev(self): self.n += 1; return f"{self.name}-r{self.n}"
     def set(self, slug, content): self.pages[slug] = [content, self.rev()]
     def writes(self): return [x for x in self.log if x[0] in ("put", "delete")]
@@ -85,7 +85,11 @@ def thin_gb(b, side, args, stdin):
         return 0, json.dumps(rows[o:o + l], indent=2)
     if args[0] == "get":
         if args[1] not in b.pages: return 1, json.dumps({"error": "page_not_found", "code": "page_not_found", "message": "Page not found: " + args[1]}) + "\nError [page_not_found]: Page not found: " + args[1] + "\n"
-        return 0, json.dumps({"content": b.pages[args[1]][0], "revision": b.pages[args[1]][1]})
+        content, rev = b.pages[args[1]]
+        if args[1] in b.too_large:      # over the connection's cap: the whole read is refused, the plain `get` pages it
+            if "--include-content" in args: return err("page_too_large_for_inline")
+            return 0, json.dumps({"slug": args[1], "revision": rev, "content": content, "windows": 3})
+        return 0, json.dumps({"content": content, "revision": rev})
     if args[0] == "timeline":
         s_ = args[1]; n = len(mp.DATED.findall(b.pages[s_][0])) + b.tl_extra.get(s_, 0) if s_ in b.pages else 0
         return 0, json.dumps([{**TL_REAL, "id": i} for i in range(min(n, int(flag("--limit") or 100)))], indent=2)
@@ -367,6 +371,11 @@ check("thin source: `call` was tried once (the refusal is the signal), then only
 check("thin source: the list is the named list, a literal prefix sorted by slug, paged by limit 100 and offset", ["list", "--slug-prefix", "projects/demo", "--sort", "slug", "--limit", "100", "--offset", "0", "--json"] in SRC.named, SRC.named[:3])
 check("thin source: the source ids are seen and said", "source ids seen on the source: default" in out and "no source id" not in out, out)
 check("thin source: nothing written and the secret never printed", not SRC.writes() and not DST.writes() and "thin-secret-value" not in out)
+SRC.too_large = {"projects/demo"}; SRC.named.clear()
+try: got = mp.read(mp.Side("source", "/h/src", ""), "projects/demo")
+except mp.Unreadable as e: got = str(e)
+check("thin source: a page too large for one response is read through the paged get", got == mp.Page(*SRC.pages["projects/demo"]) and ["get", "projects/demo", "--json"] in SRC.named, got)
+SRC.too_large = set()
 for i in range(230): SRC.set(f"projects/demo/bulk{i:03d}", page("B", "x"))
 SRC.named.clear(); srcs = mp.list_slugs(mp.Side("source", "/h/src", ""), "projects/demo")
 check("thin source: paging reaches every page (234 pages, three list calls)", len(srcs) == 234 and [a[a.index("--offset") + 1] for a in SRC.named if a[0] == "list"] == ["0", "100", "200"], (len(srcs), SRC.named))
