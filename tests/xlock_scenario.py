@@ -41,7 +41,7 @@ surface the callers and the suites use and adds a flock on `<state>/<name>.lock`
                    drops an item releases its dependents whatever its delivery did; the escalation pass keeps the record of a send that raised; a step notice stands as told only once sent; the re-key finds a dependent that moved
                    since the scan; the lock file's descriptor is closed on an interrupt inside the open
   29 anchors       the anchors lock round the re-key's rewrite of the anchors file (`_move_anchors`): another process's hold blocks it, and the read and the replace are one hold; the order (section 19) is the item
-                   lock, then the anchors lock, and nothing is taken while the anchors lock is held. The anchor wait's own hold (wait_fixes) is pinned in tests/wait_end_scenario.py
+                   lock, then the anchors lock, and nothing is taken while the anchors lock is held. The anchor wait's own hold (wait_fixes) is pinned in tests/wait_passes_scenario.py
 
     tests/run-suite xlock        -> exit 0 / 1"""
 import ast, contextlib, errno, fcntl, io, json, os, re, signal, subprocess, sys, pathlib, threading, time

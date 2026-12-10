@@ -64,7 +64,7 @@ with the puller; a dirty checkout is refused and the refusal reported).
 - **The roster.** `client.py get roster` answers the published `roster.json` of the board (`schema`, `generated`, `board`, `agents`, `projects`, `drift`; `docs/client-contract.md` has the shape), for a script that needs to know which agents are front on which project. 503 when it is not there or does not read. Same gate as the other client reads. `state-files` does not carry it.
 - **Who can read it.** `state-files` shows every machine's fleet row and the failure reasons of their setup to any machine token. That is already the gate for the other client reads (`registry`, `roles`), so it widens nothing.
 
-Tests: `tests/puller_mirror_scenario.py`.
+Tests: `tests/puller_runs_scenario.py`.
 
 **A box whose server is on another machine can read items as the live board has them** (three client reads, `stackshot/service/client_reads.py`; `tests/client_scenario.py`). A hook there that opened the item files of a local copy of the board's store read a copy that goes stale; these reads give the server's own files, parsed and nothing else done to them (no state derived, no wording changed), so a reader written against the store's layout takes the `record` of each answer as the file it used to open, and `anchors` as the entries of the anchors file it used to open beside it.
 
