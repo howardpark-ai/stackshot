@@ -41,6 +41,12 @@ def to_background_senders() -> list[str]:
     return [str(x).strip().casefold() for x in raw if isinstance(x, str) and str(x).strip()] if isinstance(raw, list) else []
 
 
+def request_item_senders() -> list[str]:
+    """`[front] request_item_senders`: the agents (case-folded names) whose handoff message files an item by itself (service/request_item.py). None by default; a value that is no list of names lists nobody (config.notes() says so)."""
+    raw = _cfg.get("front", "request_item_senders", default=[])
+    return [str(x).strip().casefold() for x in raw if isinstance(x, str) and str(x).strip()] if isinstance(raw, list) else []
+
+
 def result_turn_agents() -> list[str]:
     """`[front] result_turn_agents`: the front agents a session they handed work to may start a turn of with its result (names, case-folded). [] when the key is missing, is no list, or holds no name: nothing changes for the instance."""
     raw = _cfg.get("front", "result_turn_agents", default=[])
