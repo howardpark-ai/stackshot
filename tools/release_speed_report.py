@@ -40,7 +40,8 @@ apply to every repository, a table named after the repository (`[stackshot]`) ov
     max_open_to_live_median_minutes   default 60: flagged when the open -> live median is above it
     max_same_commit_flakes            default 4: flagged when the count is above it (5 or more)
 
-plus `item_project` and `item_mover`, strings, where a flag's item goes and who moves it. A mistyped key warns on stderr (`warning: unknown key`);
+plus `item_project` and `item_mover`, strings, where a flag's item goes and who moves it; an optional `item_board`, read the same way, names the board
+the item is filed on and is passed to the client as `--board`, for a project that is not on the client's default board. A mistyped key warns on stderr (`warning: unknown key`);
 a limit that is not a number from 0 to 10**12 (a boolean, a string, nan, inf, a negative), a file that is not UTF-8 text, a pipe or a device in place of
 a file and one nested too deep are config problems, exit 2. A flag is a `FLAG: <which>` line at the end of the report and in the state file, and it
 opens ONE item for the repository through the client's `post item-open` route (the same call, the same debt and the same rules as the test-trim
@@ -86,7 +87,7 @@ FORMAT = 1
 Fail = TR.Fail
 DEFAULTS = {"max_open_to_live_median_minutes": 60, "max_same_commit_flakes": 4}
 SHORT = {"max_open_to_live_median_minutes": "median", "max_same_commit_flakes": "flakes"}
-ITEM_KEYS = TR.ITEM_KEYS
+ITEM_KEYS = TR.ITEM_KEYS + ("item_board",)   # the board is optional
 OPEN_KIND = "release_speed"
 OPEN_SENDER = "release-speed-report"
 STAGES = [("open_to_push", "PR open -> final push"), ("push_to_green", "final push -> checks green"), ("open_to_green", "PR open -> checks green"),("green_to_queued", "checks green -> queued"), ("queued_to_merged", "queued -> merged"),
@@ -666,17 +667,20 @@ def item_request(repo: str, flags: list[dict], rec: dict, state_file: str, dest:
     label = "Full numbers: the report's state file "
     lines.append(label + TR.fit(shown, keep_end=True, width=TR.OPEN_LINE_MAX - len(label)))
     mover = dest.get("item_mover", "")
+    board = {"board": dest["item_board"]} if dest.get("item_board") else {}     # none: the item goes to the client's default board
     return {"marker": marker, "project": dest.get("item_project", ""), "mover": mover, "sender": OPEN_SENDER,
             "subject": TR.fit(f"Speed up the {repo[:30]} release path"),
             "step": f"{mover}: find what makes the slowest stage of the release path slow in {repo[:30]}, fix it or report why not",
-            "lines": lines}
+            "lines": lines, **board}
 
 
 def render_item(res: dict) -> str:
     if res["sent"]:
         return f"item: {res['item']} (marker {res['marker']}; an item still open under that marker is answered, not filed again)"
     L = ["item: not sent (--no-open or --dry-run); it would be:", f"  marker:  {res['marker']}", f"  project: {res['project'] or '(item_project is not set)'}",
-         f"  mover:   {res['mover'] or '(item_mover is not set)'}", f"  subject: {res['subject']}", f"  step:    {res['step']}"]
+         f"  mover:   {res['mover'] or '(item_mover is not set)'}",
+         *([f"  board:   {res['board']}"] if res.get("board") else []),
+         f"  subject: {res['subject']}", f"  step:    {res['step']}"]
     L.extend(f"  line:    {x}" for x in res["lines"])
     return "\n".join(L)
 
@@ -706,7 +710,10 @@ def main(argv: list[str] | None = None) -> int:
         res = failure = None
         if args.item_triggers:
             try:
-                res = TR.file_item(item_request(rec["repo"], args.item_triggers, rec, state_file, args.item_dest), args.client, send=not (args.no_open or args.dry_run))
+                req = item_request(rec["repo"], args.item_triggers, rec, state_file, args.item_dest)
+                res = TR.file_item(req, args.client, send=not (args.no_open or args.dry_run))
+                if "board" in req:
+                    res["board"] = req["board"]
             except Fail as e:
                 failure = e
         if failure or (args.item_triggers and not (res and res["sent"])):

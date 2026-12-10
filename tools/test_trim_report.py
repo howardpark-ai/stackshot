@@ -581,6 +581,8 @@ def request_argv(req: dict) -> list[str]:
             "--step", req["step"], "--sender", req["sender"]]
     for line in req["lines"]:
         argv += ["--line", line]
+    if req.get("board"):
+        argv += ["--board", req["board"]]
     return argv
 
 
