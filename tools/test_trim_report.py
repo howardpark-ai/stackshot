@@ -12,10 +12,13 @@ What it measures, per run:
   * test lines   the lines of those files that start (after indentation) with `check(`, `ck(`, `assert ` or `self.assert...(`: the
                  suites' own check helper and plain asserts, one count per statement line. A comment, a `def check(` and a call that
                  starts with anything else are not counted. It is a size measure, not a coverage measure: stable between runs, cheap.
-  * serial minutes, slowest suites   from the suite map's plain seconds per suite (`suites.<name>.seconds`, the file tests/suitemap.py
-                 writes to .suitemap/map.json on main and CI keeps as the `suitemap` artifact): no second store of durations. A
-                 suite the map has no time for is counted as untimed, and a time that is negative, not a finite number or above a year
-                 (31,622,400 seconds) is ignored with a note naming the suite. Where the map comes from, first that applies:
+  * serial minutes, slowest suites   from the suite map's plain seconds per suite (`suites.<name>.plain_seconds`, the time of a run without
+                 strace and coverage; the file tests/suitemap.py writes to .suitemap/map.json on main and CI keeps as the `suitemap`
+                 artifact): no second store of durations. A map written before plain times were kept has only `suites.<name>.seconds`
+                 (the traced run, two to four times as long), which is used for a suite with no plain time. A suite the map has no time for
+                 is counted as untimed, and a time that is negative, not a finite number or above a year (31,622,400 seconds) is
+                 ignored with a note naming the suite; a suite whose plain time is ignored takes its `seconds` when that is usable, and
+                 is untimed when it is not. Where the map comes from, first that applies:
                    --fetch         the `suitemap` artifact of the newest finished run of suitemap-refresh.yml (the scheduled map refresh) on main
                                    that holds one, red or green, among the newest 20, downloaded with
                                    `gh` into a temporary folder that is removed again (--github names the
@@ -152,13 +155,23 @@ def read_map(path: str) -> tuple[dict[str, float], str, list[str]]:
         raise ValueError(f"{path} lists no suites")
     secs: dict[str, float] = {}
     bad: list[str] = []
+    def usable(v) -> bool:
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= SECONDS_MAX     # false for nan, inf and a negative; no float() of a huge int
     for name, e in m["suites"].items():
-        v = e.get("seconds") if isinstance(e, dict) else None
-        if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= SECONDS_MAX:     # false for nan, inf and a negative; no float() of a huge int
-            secs[name] = float(v)
-        elif isinstance(e, dict) and v is not None:
+        if not isinstance(e, dict):
+            continue
+        # the plain time first (a run without strace and coverage: what a suite costs); `seconds` is the traced run, and the only time of an older map
+        plain, traced = e.get("plain_seconds"), e.get("seconds")
+        if usable(plain):
+            secs[name] = float(plain)
+            continue
+        if plain is not None:
+            bad.append(str(name))           # an unusable plain time is noted, and the traced time stands in for it
+        if usable(traced):
+            secs[name] = float(traced)
+        elif traced is not None:
             bad.append(str(name))
-    return secs, str(m.get("commit") or ""), sorted(bad)
+    return secs, str(m.get("commit") or ""), sorted(set(bad))
 
 
 def github_slug(root: str) -> str | None:
