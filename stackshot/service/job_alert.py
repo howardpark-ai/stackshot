@@ -76,10 +76,6 @@ _JOBALERT_INTERVAL = re.compile(r"(\d+(?:\.\d+)?)\s*(s|sec|m|min|h|hr|d)?", re.I
 _JOBALERT_UNIT_SECONDS = {"s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "hr": 3600, "d": 86400}
 _JOBALERT_PENDING_KEEP = 20          # failed runs' times a pending record keeps (the newest); the count goes on past it
 
-# the description's line that says where the item stands: 2 of 3 while open (1 is the sender's own rerun, before any item), 3 of 3 once closed
-_JOBALERT_FIXING = "Stage 2 of 3, fixing: the next successful run closes this item"
-_JOBALERT_CLOSED = "Stage 3 of 3, closed: a later run succeeded"
-
 
 def _jobalert_when(iso: str) -> str:
     """An ISO-Z time as people read it in the instance's timezone: `Mon Nov 23rd 11:16 KST`, with the year when it is not the current one."""
@@ -228,7 +224,7 @@ def _jobalert_text(unit: str, host: str, meta: dict[str, Any], machine: str) -> 
     lines += [f"Failed run at {_jobalert_when(t)}" for t in runs[-_JOBALERT_SHOWN:]]
     if meta.get("job_alert_note"):
         lines.append(str(meta["job_alert_note"]))
-    lines.append(_JOBALERT_FIXING)
+    lines.append(_writes.JOB_STAGE_FIXING)      # every save keeps this line in step with the item's status (writes._job_stage)
     lines.append(f"Opened by {_JOBALERT_LABEL} (a script on {machine})")
     return _terminal._terminal_bullets(*lines)
 
@@ -476,19 +472,6 @@ def _jobalert_open(project: str, unit: str, host: str, runs: list[str], count: i
     return 200, _jobalert_answer(gid, unit, host, "opened")
 
 
-def _jobalert_say_closed(gid: str, by: str) -> None:
-    """The closed item's stage line (the `To do:` line of an item filed before there were stages) says closed, every other line left as it is. A write of its own, after the close: a close takes no description.
-    An item with neither line (someone rewrote it) is left alone, and a refusal is logged: the item stays closed."""
-    lines = str(_svcstore._load(gid).get("description") or "").splitlines()
-    said = [f"- {_JOBALERT_CLOSED}" if x.startswith(("- Stage ", "- To do: ")) else x for x in lines]
-    if said == lines:
-        return
-    try:
-        _update_svc._update(gid, description="\n".join(said), sender=by)
-    except ToolError as e:
-        print(f"job alert: {gid} is closed, but its stage line was not rewritten: {e}", file=sys.stderr, flush=True)
-
-
 def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """`client.py job-ok <unit> <host> <ISO-Z time>`: a scheduled job's run succeeded. body: unit, host, time (ISO UTC): all text, nothing else is taken.
     Closes the open item of (unit, host) through the update tool's own close (outcome done, the run's time as the reason within [close] reason_max, the end state in outcome_text). With no open item it does nothing and
@@ -521,7 +504,6 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
                         item.setdefault("metadata", {})["closed_by_ok_at"] = when
                         _writes.save(gid, item, note="job alert: the run that closed it")
                     done.append(_gh.shown(gid))
-                    _jobalert_say_closed(gid, by)
             finally:
                 _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
