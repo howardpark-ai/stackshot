@@ -186,6 +186,8 @@ check("pair: a suite edited after the map was measured runs too", "y" in run, ru
 run = pair("a suite added after the map's commit under a name the map has", True, {**PAIR, "again": entry()}, {"tests/again_scenario.py": "pass\n"})
 check("pair: a suite added after the map's commit runs even when the map has its name", "again" in run, run)
 pair("a suite edited after the map that now drives a browser", False, {**PAIR, "y": entry()}, {"tests/y_scenario.py": BROWSER})
+pair("a reader recorded over the limit, edited after the map", False, {**PAIR, "y": entry([PAGE], seconds=5000.0)}, {"tests/y_scenario.py": "pass  # edited\n"})
+pair("an edited suite recorded over the limit that the map names no read of", False, {**PAIR, "y": entry(seconds=5000.0)}, {"tests/y_scenario.py": "pass  # edited\n"})
 many = [f"newer{i}" for i in range(fl.MAX_UNMEASURED + 1)]
 pair("more suites changed since the map than the limit", False, {**PAIR, **{n: entry() for n in many}}, {f"tests/{n}_scenario.py": "pass\n" for n in many})
 check("the browser check does not match this suite's own file (it reads real pages, so it is one of their readers)", not fl.DRIVES_BROWSER.search(open(__file__, encoding="utf-8").read()))
