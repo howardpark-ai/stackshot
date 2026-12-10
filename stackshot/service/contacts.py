@@ -51,19 +51,20 @@ def _contact_alive(contact: str) -> bool:
 
 
 def _contact_default(creator: str, project: str) -> str:
-    """The contact of an item nobody named one for: its creator when that is a front agent, else the project's -main agent (the configured one front for a project with none, anchors.contact_main); "" when there is neither."""
+    """The contact of an item nobody named one for: its creator when that is a front agent, else the one the project's contact falls to (anchors.contact_main: a front agent, else the lead); "" when there is neither."""
     if creator and _telling.front_sender(creator):
         return _store_ref(creator)
     main = _agents._contact_main(project)
     return _store_ref(main) if main else ""
 
 
-def _contact_of(meta: dict[str, Any]) -> str:
-    """The item's contact as it stands now: the stored one while it is still a front agent, else the project's -main agent ("" when none)."""
+def _contact_of(meta: dict[str, Any], front_only: bool = False) -> str:
+    """The item's contact as it stands now: the stored one while it is still a front agent, else the one the project's contact falls to (anchors.contact_main: a front agent, else the lead; "" when
+    none). `front_only`: a front agent or "", for a caller that sends something to the contact."""
     c = str(meta.get("contact") or "").strip()
     if c and _contact_alive(c):
         return c
-    return _agents._contact_main(str(meta.get("project") or ""))
+    return _agents._contact_main(str(meta.get("project") or ""), front_only=front_only)
 
 
 def _contact_label(item: dict[str, Any]) -> str:
@@ -120,7 +121,7 @@ def _contact_fall_background(name: str) -> list[str]:
 
 
 def _contact_fall(name: str, why: str) -> list[str]:
-    """Every open item whose stored contact is `name` takes the project's -main agent as the pages list it without `name`, else the configured one front, else no contact; `why` is the History word. → the ids changed."""
+    """Every open item whose stored contact is `name` takes the project's -main agent as the pages list it without `name`, else the configured one front, else the project's lead, else no contact; `why` is the History word. → the ids changed."""
     moved: list[str] = []
     try:
         for gid, _p in _item_files():

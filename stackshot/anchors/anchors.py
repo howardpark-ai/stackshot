@@ -1009,10 +1009,10 @@ def front_pages(project: str, reg: dict[str, dict[str, Any]], roots: list[str] |
     return [k for k in dict.fromkeys([key, root, hub_of(key, reg), hub_of(root, reg)]) if k]
 
 
-def has_front(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bool:
+def has_front(project: str, reg: dict[str, dict[str, Any]] | None = None, without: str = "") -> bool:
     """Has the project a user-facing agent: one the roster lists (`reg` None), else one its page, its top-level page or a hub of theirs lists? False for a one-session page (a name line and no agents map) and for a
-    page with background agents only: only the router's passes use the general -main agent."""
-    return bool(_front_main(project, reg, "has_front"))
+    page with background agents only: only the router's passes use the general -main agent. `without`: as in contact_main."""
+    return bool(_front_main(project, reg, "has_front", without=without))
 
 
 def fallback_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
@@ -1026,13 +1026,13 @@ def fallback_main(project: str, reg: dict[str, dict[str, Any]] | None = None, ro
     return general_main(root, reg, roots)[0] or sole_front(reg)
 
 
-def background_lead(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None, retired: Any = None) -> str:
+def background_lead(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None, retired: Any = None, without: str = "") -> str:
     """The lead of a project that has a background agent and no front agent (has_front is False): the agent its page marks as its keeper, else the lead the roster stores (`reg` None; Roster.lead_of), else its
     background agent by mandate wording (background_ranked: the builder first), skipping a retired one (`retired(name)`, default: session_roles marks it retired), so a project whose lead is gone falls to the next
     background agent, and with none left to fallback_main's pick. "" for a project with a front, and for one with no background agent. The lead takes the chores that ask nothing of the owner; a message marked
-    `[for <owner>]` never goes to it (a front agent takes those)."""
-    live = reg is None
-    if has_front(project, reg):
+    `[for <owner>]` never goes to it (a front agent takes those). `without`: as in contact_main; that agent is skipped as a retired one is."""
+    live = reg is None or bool(without)
+    if has_front(project, reg, without):
         return ""
     reg = registry() if reg is None else reg
     if retired is None:
@@ -1041,7 +1041,10 @@ def background_lead(project: str, reg: dict[str, dict[str, Any]] | None = None, 
         except Exception:  # noqa: BLE001
             roles = {}
         retired = lambda n: bool((roles.get(n) or {}).get("retired"))
-    root = pilot_root(project, roots) or "/".join(str(project or "").strip("/").split("/")[:2])
+    if without:
+        gone, was_retired = without.casefold(), retired
+        retired = lambda n: n.casefold() == gone or was_retired(n)
+    root =pilot_root(project, roots) or "/".join(str(project or "").strip("/").split("/")[:2])
     mark = marked_for(root, reg)
     if mark and not retired(mark):
         return mark
@@ -1065,15 +1068,20 @@ def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
     return _general_resolve(value, registry() if reg is None else reg)[0] if value else ""
 
 
-def contact_main(project: str, reg: dict[str, dict[str, Any]] | None = None, without: str = "") -> str:
-    """The agent an item's contact falls to: the project's own -main agent (_front_main), else the configured one front (sole_front), else the scope's general one (general_main).
+def contact_main(project: str, reg: dict[str, dict[str, Any]] | None = None, without: str = "", front_only: bool = False) -> str:
+    """The agent an item's contact falls to: the project's own -main agent (_front_main), else the configured one front (sole_front), else the scope's general one (general_main), else, with no
+    front agent to name, the project's lead (background_lead). "" when there is none of them. `front_only`: a front agent or "", never the lead: for a caller that sends something to the contact.
     `without`: `reg` is the live registry with that agent taken off (a retire the registry has not followed yet), so the roster is asked all the same, without it."""
     own = _front_main(project, reg, "contact_main", without=without)
     if own:
         return own
-    reg = registry() if reg is None else reg
+    pages = registry() if reg is None else reg
     root = pilot_root(project) or "/".join(str(project or "").strip("/").split("/")[:2])
-    return sole_front(reg) or general_main(root, reg)[0]
+    front = sole_front(pages) or general_main(root, pages)[0]
+    if front or front_only:
+        return front
+    lead = lambda: background_lead(project, reg, without=without)
+    return lead() if reg is not None else _pm.once(("contact_lead", project), lead, _roles_stamp)      # a read of every open item asks once per project
 
 
 # ---------- derived sessions + bindings ----------

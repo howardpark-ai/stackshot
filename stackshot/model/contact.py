@@ -1,4 +1,4 @@
-"""contact.py — an item's contact: the front agent the person the board is for talks to about the item.
+"""contact.py — an item's contact: the front agent the person the board is for talks to about the item, or the project's lead where there is no front agent.
 
 An item stores it as `metadata.contact`, the session by its permanent id where the fleet registry resolves it (a rename then changes nothing stored), else by the name it was given.
 The item page's side column leads with it ("Owner"), linked to its session. It is a filing field: setting it moves no state clock, changes no mover and sends no notice (an update that sets it still moves `updated`, as any write does).
@@ -10,7 +10,10 @@ Who is the contact:
   - when the contact retires or turns background, or the item moves to another project, it falls to the project's -main agent, else the configured one front (service/contacts.py `_contact_fall_retired`,
     `_contact_fall_background`, `_contact_after_move` in service/update.py);
   - the configured one front (anchors.sole_front) may be named as the contact of an item of any project;
-  - every open item without one is given one by `tools/backfill_contact.py` (the creator when that was a front agent, else the project's -main).
+  - where no front agent can be named (no front agent of the project, no configured or general one), every "else" above ends at the project's lead (anchors.contact_main, which asks anchors.background_lead).
+    A lead is only the contact by that fallback: it cannot be named in `contact`, a stored one is read again each time (a front agent added later takes over), and nothing is sent to it for being the contact
+    (anchors.contact_main `front_only`);
+  - every open item without one is given one by `tools/backfill_contact.py` (the creator when that was a front agent, else the project's -main, else its lead).
 
 Why `contact` and not `owner`: `owner` is a retired term (tests/retired_terms.toml: it once meant the item's mover, then the keeper of record), `metadata.owner` is still the stored
 creator, and the deprecated `owner` parameter of create and update is accepted until [model] owner_param_until. A second meaning for the same key or the same word would make every old
@@ -30,11 +33,11 @@ KEY = "contact"
 NONE_WORDS = {"", "none", "clear", "-", "null"}
 
 # the rules the backfill reports its counts by
-RULE_HAS = "has_contact"              # an open item that has a live contact: left as it is
+RULE_HAS = "has_contact"              # an open item that has a live contact, or stores the one it would be given: left as it is
 RULE_CREATOR = "creator_front"        # no contact; the creator was a front agent: the creator
-RULE_MAIN = "main"                    # no contact; the creator was not a front agent: the project's -main agent
-RULE_RETIRED = "retired_contact"      # a contact that is no front agent any more: the project's -main agent
-RULE_NO_MAIN = "no_main"              # the project names no -main agent: left without a contact
+RULE_MAIN = "main"                    # no contact; the creator was not a front agent: the project's -main agent, else its lead
+RULE_RETIRED = "retired_contact"      # a contact that is no front agent any more: the project's -main agent, else its lead
+RULE_NO_MAIN = "no_main"              # the project names no -main agent and no lead: left without a contact
 RULE_CLOSED = "closed"                # a closed item is a record: left as it is
 RULES = (RULE_CREATOR, RULE_MAIN, RULE_RETIRED, RULE_HAS, RULE_NO_MAIN, RULE_CLOSED)
 
@@ -79,19 +82,19 @@ def refusal(name: str, project: str, choices: dict[str, str], main: str = "", so
     also = f" The configured front agent {sole} is accepted for any project." if sole else ""
     if not choices:
         return (f"Refused: contact={name} is not a front agent of {project}, and the project lists none of its own"
-                + (f" (its front agent is {main}: leave contact out and it is the contact)" if main else "") + "." + also)
+                + (f" (leave contact out and the contact is {main})" if main else "") + "." + also)
     return (f"Refused: contact={name} is not a front agent (a user-facing agent) of {project}. A contact is the front agent the item's person talks to about it; "
             f"{project}'s are: {listing(choices)}." + also + (f" Leave contact out and it is {main}." if main else ""))
 
 
 def plan(item: dict[str, Any], *, creator_front: bool, main: str, alive: Callable[[str], bool]) -> tuple[str, str]:
     """What the backfill does with one item → (the contact to store, "" for no change; the rule it falls under, one of RULES).
-    `creator_front`: the item's creator is a front agent; `main`: the item's project's -main agent ("" when none); `alive(contact)`: the stored contact is still a front agent."""
+    `creator_front`: the item's creator is a front agent; `main`: the one the item's project's contact falls to, its -main agent or its lead ("" when none); `alive(contact)`: the stored contact is still a front agent."""
     if item.get("status") != "open":
         return "", RULE_CLOSED
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     have = str(meta.get(KEY) or "").strip()
-    if have and alive(have):
+    if have and (have == main or alive(have)):      # `have == main`: a stored lead is no front agent, and writing it again would change nothing
         return "", RULE_HAS
     if have:                                    # stored, but no front agent any more (it retired, or never was one)
         return (main, RULE_RETIRED) if main else ("", RULE_NO_MAIN)

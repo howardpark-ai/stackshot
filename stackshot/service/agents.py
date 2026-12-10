@@ -63,10 +63,10 @@ def _handoffs_in(text: str, roster: set[str]) -> list[str]:
     return sorted({m.group(1) for m in _HANDOFF_LINE.finditer(plain)} & roster)
 
 
-def _contact_main(project: str) -> str:
+def _contact_main(project: str, front_only: bool = False) -> str:
     """The agent an item's contact falls to (anchors.contact_main); "" when none or the registry cannot be read."""
     try:
-        return _anc.contact_main(project)
+        return _anc.contact_main(project, front_only=front_only)
     except Exception:  # noqa: BLE001
         return ""
 

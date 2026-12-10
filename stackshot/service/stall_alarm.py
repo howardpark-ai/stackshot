@@ -85,9 +85,9 @@ def _when(t: float) -> str:
 
 
 def contact_of(meta: dict[str, Any]) -> str:
-    """The owner's front agent for the item: its contact, else [stall] alarm_contact."""
+    """The owner's front agent for the item: its contact while that is a front agent (never the lead), else [stall] alarm_contact."""
     try:
-        c = _contacts._contact_of(meta)
+        c = _contacts._contact_of(meta, front_only=True)
     except Exception:  # noqa: BLE001
         c = ""
     return c or str(_cfg.get("stall", "alarm_contact", default="") or "").strip()

@@ -140,11 +140,11 @@ def _question_fields(item: dict[str, Any], text: str) -> dict[str, Any]:
 
 
 def _also_reached(meta: dict[str, Any]) -> list[tuple[str, bool]]:
-    """The sessions beside the item's mover, its needs and its then-mover that hear his answer: the item's contact (`_contact_of`: the stored one while it is a front agent, else the project's -main agent) and every front
+    """The sessions beside the item's mover, its needs and its then-mover that hear his answer: the item's contact while it is a front agent (`_contact_of` front_only: the stored one, else the project's -main agent; a lead is not sent it) and every front
     agent he is in conversation with now (`telling.present_fronts`: his last message in its pane within the presence window), whether or not the item names it. (name, is the item's contact), contact first. Never raises."""
     out: list[tuple[str, bool]] = []
     try:
-        c = _contacts._contact_of(meta)
+        c = _contacts._contact_of(meta, front_only=True)
         if c:
             out.append((c, True))
     except Exception as e:  # noqa: BLE001  — a contact that cannot be read leaves that line out; the answer is saved
