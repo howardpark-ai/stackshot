@@ -1,0 +1,372 @@
+"""Scenario test for the item translator (service/translate.py, service/translate_spend.py): a scratch store, a fake model, no network, no boto3.
+
+  1  placeholders: code, fences, link targets, URLs, item and PR ids, page and session names, file names and identifiers are never sent and come back unchanged
+  2  each rejection rule: a line missing or repeated, a placeholder missing, repeated or moved, a digit lost, a line break or a code fence added, an answer cut off
+  3  not sent: text already mostly Korean, text with hardly any Latin letters, test items
+  4  the fields of an item that are translated, the brief by its labeled parts
+  5  spend: no cap, a cap that is no number, a cap reached, a log that cannot be read or written: no call
+  6  a model error leaves the item file and the cache as they were; three tries a string; a service that is down costs no try
+  7  off: with no [translate] section nothing is called, nothing is written and no thread starts; a missing boto3 fails nothing
+  8  the watcher: an item changed after it was switched on gets a cache file, item files byte-identical
+  9  the backfill: open items, then closed, then earlier versions from the store's git; a second run calls nothing; no cap no call
+
+    tests/run-suite translate  -> exit 0 / 1"""
+import json, os, pathlib, re, subprocess, sys, threading, time
+from decimal import Decimal
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+sys.path.insert(0, STACK)
+tmp = _scratch.mkdtemp(prefix="translate-"); T = pathlib.Path(tmp)
+
+toml = _instance.apply(_instance.base_toml())
+for key, val in (("store", f"{tmp}/store"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_FLEET_DIR=f"{tmp}/fleet")
+for d in ("store/a", "state", "secrets"): (T / d).mkdir(parents=True)
+
+from stackshot.core import config as cfg                     # noqa: E402
+from stackshot.service import translate as tr                # noqa: E402
+from stackshot.service import translate_spend as spend       # noqa: E402
+
+FAILS = []
+
+
+def check(name, ok, got=None):
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"   got: {got!r}"))
+    if not ok:
+        FAILS.append(name)
+
+
+KO = chr(0xBC88) + chr(0xC5ED)          # two Hangul syllables: what the fake model puts before every line it "translates"
+LINE = re.compile(r"^(\d+)\| (.*)$")
+
+
+def sent_lines(user):
+    return [(int(m.group(1)), m.group(2)) for m in (LINE.match(x) for x in user.splitlines()) if m]
+
+
+def good(user):
+    return "\n".join(f"{n}| {KO} {text}" for n, text in sent_lines(user))
+
+
+class Fake:
+    """A model that answers with `answer(user)` and keeps what it was sent."""
+    def __init__(self, answer=good, tokens=(100, 100), stop="end_turn", error=None):
+        self.answer, self.tokens, self.stop, self.error, self.calls = answer, tokens, stop, error, []
+
+    def __call__(self, system, user, max_tokens):
+        self.calls.append((system, user))
+        if self.error:
+            raise self.error
+        return tr.Reply(self.answer(user), self.tokens[0], self.tokens[1], self.stop)
+
+
+# ---------------------------------------------------------------- 1  placeholders
+KEPT = ["`make check --full`", "https://example.com/a/b?x=1&y=2", "../docs/install.md", "projects/demo/item-translation", "[[projects/demo/other-page]]",
+        "tracker#12", "acme/widgets#12", "#77", "demo-stack-engineer", "translate.py", "stackshot.example.toml", "daily_cap_usd", "STACKSHOT_CONFIG", "getUserName",
+        "--backfill", "9f3c2ab41d", "someone@example.com", "writes.save", "run()"]
+for word in KEPT:
+    src = f"Please check that {word} still works after the release."
+    p = tr.prepare(src)
+    sent = p.request()
+    check(f"placeholder: {word} is not sent", word not in sent and "still works after the release" in sent, sent)
+    out = p.restore(good(sent))
+    check(f"placeholder: {word} comes back unchanged", out == f"{KO} {src.replace('Please check that', 'Please check that')}" and word in out, out)
+
+src = "## Result\n\n- see [the long report](https://example.com/report.html) today\n  1. second level line here\n\n```sh\nrm -rf build   # not prose\n```\n- [ ] last box of the list"
+p = tr.prepare(src)
+sent = p.request()
+check("placeholder: a link's text is sent and its target is not", "the long report" in sent and "example.com" not in sent, sent)
+check("placeholder: a fenced block is not sent", "rm -rf" not in sent and "```" not in sent, sent)
+check("structure: markdown prefixes are not sent", all(not t.startswith(("-", "#", "1.", "[ ]")) for _, t in sent_lines(sent)), sent)
+out = p.restore(good(sent))
+check("structure: headings, bullets, indents, blank lines and the fence stand where they did",
+      out == f"## {KO} Result\n\n- {KO} see [the long report](https://example.com/report.html) today\n  1. {KO} second level line here\n\n```sh\nrm -rf build   # not prose\n```\n- [ ] {KO} last box of the list", out)
+p = tr.prepare("- demo-stack-engineer: once tracker#12 closes, move the `queue` over")
+sent = p.request()
+check("label: a name or id that opens a line with a colon is not sent, so it cannot be dropped", sent_lines(sent)[0][1].startswith("once "), sent)
+check("label: ... and stands where it did", p.restore(good(sent)) == f"- demo-stack-engineer: {KO} once tracker#12 closes, move the `queue` over", p.restore(good(sent)))
+p = tr.prepare("Ask kim-agent whether the long job ended.", names=["kim-agent"])
+check("placeholder: a session name the item carries is kept, one hyphen too", "kim-agent" not in p.request() and "kim-agent" in p.restore(good(p.request())), p.request())
+p = tr.prepare("The text " + chr(0x27E6) + "1" + chr(0x27E7) + " was typed by a person, next to `code` here.")
+check("placeholder: text that already looks like a placeholder survives", p.restore(good(p.request())).count(chr(0x27E6) + "1" + chr(0x27E7)) == 1, p.request())
+
+
+# ---------------------------------------------------------------- 2  rejection rules
+def rejected(src, answer):
+    p = tr.prepare(src)
+    try:
+        p.restore(answer(sent_lines(p.request())))
+    except tr.Rejected as e:
+        return str(e)
+    return ""
+
+
+TWO = "- the first line has 28 rows in `a.py`\n- the second line sees https://example.com/x too"
+
+
+def joined(rows):
+    return "\n".join(f"{n}| {t}" for n, t in rows)
+
+
+MARK = re.compile(chr(0x27E6) + r"\d+" + chr(0x27E7))
+check("reject: a good answer is taken", rejected(TWO, joined) == "", rejected(TWO, joined))
+for name, answer in (
+    ("a line is missing", lambda r: joined(r[:1])),
+    ("a line is repeated", lambda r: joined(r + r[:1])),
+    ("a line number that was not sent", lambda r: joined(r + [(9, "extra")])),
+    ("an empty line", lambda r: joined([r[0], (r[1][0], "")])),
+    ("a placeholder is missing", lambda r: joined([(r[0][0], MARK.sub("", r[0][1])), r[1]])),
+    ("a placeholder is repeated", lambda r: joined([(r[0][0], r[0][1] + " " + MARK.search(r[0][1]).group()), r[1]])),
+    ("a placeholder moved to another line", lambda r: joined([(r[0][0], MARK.sub(MARK.search(r[1][1]).group(), r[0][1])), (r[1][0], MARK.sub(MARK.search(r[0][1]).group(), r[1][1]))])),
+    ("a digit is lost", lambda r: joined([(r[0][0], r[0][1].replace("28", "2")), r[1]])),
+    ("a line break is added", lambda r: f"{r[0][0]}| {r[0][1]}\nand more\n{r[1][0]}| {r[1][1]}"),
+    ("a preamble is added", lambda r: "Here is the translation:\n" + joined(r)),
+    ("a code fence is added", lambda r: "```\n" + joined(r) + "\n```"),
+    ("a fence inside a line", lambda r: joined([(r[0][0], "``` " + r[0][1]), r[1]])),
+):
+    check(f"reject: {name}", rejected(TWO, answer) != "", "taken")
+check("reject: a link whose brackets were lost", rejected("see [the report](https://example.com/r) for the numbers", lambda r: joined([(1, r[0][1].replace("]", "] and "))])) != "", "taken")
+check("reject: a digit written as a word", rejected("wait for 3 days before the retry", lambda r: joined([(1, "wait for three days")])) != "", "taken")
+check("a digit added is no loss", rejected("wait for three days before the retry", lambda r: joined([(1, "3 days")])) == "")
+
+# ---------------------------------------------------------------- 3  what is not sent
+hangul = chr(0xAC00) + chr(0xB098) + chr(0xB2E4)
+check("skip: text already Korean", not tr.wants(hangul * 10 + " the release note is done"))
+check("send: mostly English with a Korean name", tr.wants("The release note for " + hangul[:2] + " is written and waits for the review today"))
+check("skip: fewer than 12 Latin letters", not tr.wants("Yes, ship it"[:10]))
+check("skip: only code and a link", not tr.wants("`a_very_long_code_span_here` https://example.com/very/long/path"))
+check("send: an English title", tr.wants("A request stays visible from handoff"))
+check("skip: nothing", not tr.wants("") and not tr.wants("   "))
+
+# ---------------------------------------------------------------- 4  the fields
+FULL = {"id": "1", "subject": "S the subject of the item", "description": "D the description of the item", "status": "open", "metadata": {
+    "goal": "G the goal of this item", "next": "N the next line of work", "ask": "A the question being asked", "reason": "R the reason it was closed",
+    "outcome_text": "O how the item ended up", "check": "C the check that proves it", "then": "T what happens after that", "wait_reason": "W what the wait is for",
+    "draft": "F the text to paste somewhere", "brief": "Question: Q shall we ship it today\nRisk: K nothing much can break",
+    "options": [{"label": "L ship it right away", "line": "I ship the thing as it is now", "recommended": True}],
+    "steps": [{"text": "P write the migration script", "status": "done", "tag": {"text": "U review is running now"}}],
+    "work": [{"text": "V an old status line of work"}], "answers": [{"kind": "comment", "text": "M please also check the phone"}, {"kind": "decision", "choice": "Ship"}],
+    "mover": "demo-agent", "pr": "not translated"}}
+got = tr.item_strings(FULL)
+check("fields: every listed field once", sorted(s[0] for s in got) == sorted("SDGNAROCTWFQKLIPUVM"), got)
+check("fields: the brief goes by its parts, without the labels", "Q shall we ship it today" in got and not any(s.startswith(("Question:", "Risk:")) for s in got), got)
+check("fields: an item with odd shapes gives what it can", tr.item_strings({"subject": "Only a subject here", "metadata": {"steps": "no list", "options": [1], "answers": None, "brief": 7}}) == ["Only a subject here"])
+
+# ---------------------------------------------------------------- items and config for the rest
+
+
+def put(n, subject, status="open", **meta):
+    path = T / "store/a" / f"{n}.json"
+    path.write_text(json.dumps({"id": str(n), "subject": subject, "description": "", "status": status, "metadata": meta}, indent=1), encoding="utf-8")
+    return path
+
+
+def configure(**table):
+    cfg.CFG = {k: v for k, v in cfg.CFG.items() if k != "translate"}
+    if table:
+        cfg.CFG["translate"] = table
+
+
+def reset():
+    import shutil
+    for p in (T / "state").iterdir():
+        shutil.rmtree(p) if p.is_dir() else p.unlink()
+    for p in (T / "store/a").glob("*.json"):
+        p.unlink()
+
+
+def item_of(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def cache_of(gid):
+    p = T / "state/translations/ko" / f"{gid}.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+
+
+def translator(fake, cap=Decimal("1"), kind=spend.DAILY):
+    return tr.Translator(fake, kind=kind, cap=lambda: cap, model_id="global.anthropic.claude-haiku-5-5")
+
+
+def run(t, gid, path):
+    try:
+        t.item(gid, item_of(path))
+    except tr.Stop as e:
+        return str(e)
+    return ""
+
+
+# ---------------------------------------------------------------- 5  spend
+reset()
+one = put(1, "Write the release note for the new board", goal="People can read what changed")
+LOG = T / "state/translate-spend.log"
+for name, cap in (("no cap", None), ("a cap of zero", Decimal("0"))):
+    fake = Fake(); why = run(translator(fake, cap=spend.cap_of(cap if cap is None else int(cap))), "a1", one)
+    check(f"spend: {name}: no call", not fake.calls and why != "" and not cache_of("a1"), (fake.calls, why))
+for bad in ("5", True, float("nan"), -1):
+    configure(enabled=True, daily_cap_usd=bad)
+    check(f"spend: daily_cap_usd = {bad!r} reads as no cap", tr.settings().daily_cap is None, tr.settings())
+configure(enabled=True)
+check("spend: no daily_cap_usd reads as no cap", tr.settings().daily_cap is None)
+configure(enabled=True, daily_cap_usd=1)
+check("spend: a number is the cap", tr.settings().daily_cap == Decimal("1"), tr.settings())
+
+LOG.write_text("not a spend line\n", encoding="utf-8")
+fake = Fake(); why = run(translator(fake), "a1", one)
+check("spend: a log that cannot be parsed: no call", not fake.calls and "cannot be read" in why, why)
+LOG.unlink(); LOG.mkdir()
+fake = Fake(); why = run(translator(fake), "a1", one)
+check("spend: a log that cannot be opened: no call", not fake.calls and why != "", why)
+LOG.rmdir()
+spend.record(LOG, spend.DAILY, Decimal("1"))
+fake = Fake(); why = run(translator(fake), "a1", one)
+check("spend: the cap reached: no call", not fake.calls and "reached" in why, why)
+LOG.unlink()
+spend.record(LOG, spend.DAILY, Decimal("5"), now=time.time() - 2 * 86400)
+fake = Fake(); why = run(translator(fake), "a1", one)
+check("spend: another day's spend does not count", len(fake.calls) == 2 and why == "", (len(fake.calls), why))
+rows = [json.loads(x) for x in LOG.read_text(encoding="utf-8").splitlines()]
+want = (100 * Decimal("0.10") + 100 * Decimal("0.50")) / 1_000_000
+check("spend: each call is logged in dollars at the model's list price", [Decimal(r["usd"]) for r in rows[1:]] == [want, want], rows)
+check("spend: a model with no price is charged at the dearest", spend.price("some.new-model", 1_000_000, 0) == spend.price("claude-fable-5-1", 1_000_000, 0) > spend.price("global.anthropic.claude-haiku-5-5", 1_000_000, 0))
+reset()
+one = put(1, "Write the release note for the new board", goal="People can read what changed")
+fake = Fake(tokens=(1_000_000, 1_000_000))
+why = run(translator(fake, cap=Decimal("0.5")), "a1", one)
+check("spend: the call that reaches the cap is the last one", len(fake.calls) == 1 and "reached" in why, (len(fake.calls), why))
+
+# ---------------------------------------------------------------- 6  errors
+reset()
+one = put(1, "Write the release note for the new board", goal="People can read what changed")
+bytes_before = one.read_bytes()
+run(translator(Fake()), "a1", one)
+before = cache_of("a1")
+check("cache: each string under the hash of its source", before["strings"] == {tr.key(s): f"{KO} {s}" for s in ("Write the release note for the new board", "People can read what changed")}, before)
+put(1, "Write the release note for the new board", goal="People can read what changed", ask="Shall we publish the note today?")
+bytes_before = one.read_bytes()
+fake = Fake(error=RuntimeError("boom"))
+why = run(translator(fake), "a1", one)
+after = cache_of("a1")
+check("error: a model error leaves the item file as it was", one.read_bytes() == bytes_before)
+check("error: ... and the cache's translations as they were", after["strings"] == before["strings"] and why == "", (after, why))
+for _ in range(4):
+    run(translator(fake), "a1", one)
+check("error: at most three tries a string", len(fake.calls) == 3, len(fake.calls))
+put(1, "Write the release note for the new board", goal="People can read what changed", ask="Shall we publish the note tomorrow?")
+fake = Fake(answer=lambda u: "no numbers at all")
+for _ in range(5):
+    run(translator(fake), "a1", one)
+check("error: a rejected answer is tried three times and never stored", len(fake.calls) == 3 and cache_of("a1")["strings"] == before["strings"], len(fake.calls))
+put(1, "Write the release note for the new board", goal="People can read what changed", ask="Shall we publish the note next week?")
+fake = Fake(stop="max_tokens")
+run(translator(fake), "a1", one)
+check("reject: an answer cut off at the token limit is not stored", len(fake.calls) == 1 and cache_of("a1")["strings"] == before["strings"])
+fake = Fake(error=tr.Unavailable("no credentials"))
+whys = [run(translator(fake), "a1", one) for _ in range(5)]
+tries = cache_of("a1")["tries"].get(tr.key("Shall we publish the note next week?"))
+check("error: a service that is down stops the run and costs the string no try", all("no credentials" in w for w in whys) and tries == 1, (whys, tries))
+
+# ---------------------------------------------------------------- 7  off
+reset(); configure()
+put(1, "Write the release note for the new board")
+made = []
+w = tr.Watcher(make_model=lambda s: made.append(s) or Fake())
+w.run_once()
+check("off: no [translate] section: no model, no file", not made and not list((T / "state").iterdir()), (made, list((T / "state").iterdir())))
+check("off: ... and no thread", tr.start() == [] and not any(t.name == "translate" for t in threading.enumerate()))
+for table in ({"enabled": False, "daily_cap_usd": 1}, {"enabled": "true", "daily_cap_usd": 1}, {"daily_cap_usd": 1}):
+    configure(**table)
+    check(f"off: {table} is off", tr.settings() is None and tr.start() == [])
+configure(enabled=True)      # on, no cap
+w = tr.Watcher(make_model=lambda s: made.append(s) or Fake())
+w.run_once(); put(2, "Another item saved after the switch on"); w.run_once()
+check("off: on with no cap builds no model and calls nothing", not made and not (T / "state/translations").exists(), made)
+
+sys.modules["boto3"] = None      # `import boto3` raises ImportError from here on
+configure(enabled=True, daily_cap_usd=1, region="us-east-1")
+try:
+    tr.bedrock_model(tr.settings())
+    got = "built"
+except tr.Unavailable as e:
+    got = str(e)
+check("boto3 missing: the model cannot be built, in words", "boto3" in got, got)
+w = tr.Watcher()
+w.run_once(); put(3, "A third item saved with the library missing"); pause = w.run_once()
+check("boto3 missing: the watcher says so and waits, nothing raised, nothing cached", pause >= 60 and not (T / "state/translations").exists(), pause)
+del sys.modules["boto3"]
+
+# ---------------------------------------------------------------- 8  the watcher
+reset(); configure(enabled=True, daily_cap_usd=1)
+old = put(1, "An item nobody has touched since before the switch on")
+os.utime(old, (time.time() - 3600, time.time() - 3600))
+fake = Fake()
+w = tr.Watcher(make_model=lambda s: fake)
+w.run_once()
+check("watcher: the first pass translates no old item (that is the backfill's)", not fake.calls)
+new = put(2, "A new item saved after the switch on")
+test_item = put(3, "A test item that a live check made here", test=True)
+korean = put(4, hangul * 20)
+sums = {p: p.read_bytes() for p in (old, new, test_item, korean)}
+w.run_once()
+check("watcher: the saved item gets a cache file", list(cache_of("a2").get("strings", {}).values()) == [f"{KO} A new item saved after the switch on"], cache_of("a2"))
+check("watcher: a test item and a Korean one are not sent", len(fake.calls) == 1 and not cache_of("a3") and not cache_of("a4"), len(fake.calls))
+check("watcher: item files byte-identical", all(p.read_bytes() == b for p, b in sums.items()))
+w.run_once()
+check("watcher: nothing changed, nothing sent", len(fake.calls) == 1)
+put(2, "A new item with its title rewritten")
+w.run_once()
+check("watcher: an edited string is translated again, the old one kept", len(fake.calls) == 2 and len(cache_of("a2")["strings"]) == 2, cache_of("a2"))
+w2 = tr.Watcher(make_model=lambda s: fake)
+w2.run_once()
+check("watcher: after a restart cached text is not sent again", len(fake.calls) == 2, len(fake.calls))
+put(5, "Saved while the server was down for a while")
+tr.Watcher(make_model=lambda s: fake).run_once()
+check("watcher: what was saved while it was down is picked up", len(fake.calls) == 3 and cache_of("a5") != {}, len(fake.calls))
+
+# ---------------------------------------------------------------- 9  the backfill
+reset()
+git = lambda *a: subprocess.run(["git", "-C", str(T / "store"), "-c", "user.name=t", "-c", "user.email=t@example.com", *a], check=True, capture_output=True)
+git("init", "-q")
+put(1, "The closed item as it was first written", status="completed")
+put(2, "The open item as it was first written")
+git("add", "-A"); git("commit", "-qm", "one")
+put(1, "The closed item as it reads today", status="completed")
+put(2, "The open item as it reads today")
+put(3, "A test item that never goes anywhere", test=True)
+git("add", "-A"); git("commit", "-qm", "two")
+sums = {p: p.read_bytes() for p in (T / "store/a").glob("*.json")}
+titles = lambda f: [sent_lines(u)[0][1] for _, u in f.calls]
+configure(enabled=True, daily_cap_usd=1)
+fake = Fake()
+rc = tr.main(["--backfill"], make_model=lambda s: fake)
+check("backfill: with no --cap-usd it calls nothing", rc != 0 and not fake.calls, rc)
+configure()
+rc = tr.main(["--backfill", "--cap-usd", "10"], make_model=lambda s: fake)
+check("backfill: with translation off it calls nothing", rc != 0 and not fake.calls, rc)
+configure(enabled=True)
+rc = tr.main(["--backfill", "--cap-usd", "10"], make_model=lambda s: fake)
+check("backfill: open items, then closed, then earlier versions", rc == 0 and titles(fake) == [
+    "The open item as it reads today", "The closed item as it reads today", "The open item as it was first written", "The closed item as it was first written"], titles(fake))
+check("backfill: item files byte-identical", all(p.read_bytes() == b for p, b in sums.items()))
+rc = tr.main(["--backfill", "--cap-usd", "10"], make_model=lambda s: fake)
+check("backfill: a second run calls nothing", rc == 0 and len(fake.calls) == 4, len(fake.calls))
+reset_cache = __import__("shutil").rmtree(T / "state/translations")
+LOG.unlink()
+dear = Fake(tokens=(1_000_000, 1_000_000))
+rc = tr.main(["--backfill", "--cap-usd", "0.9"], make_model=lambda s: dear)
+check("backfill: stops at its cap", rc != 0 and len(dear.calls) == 2, (rc, len(dear.calls)))
+rc = tr.main(["--backfill", "--cap-usd", "0.9"], make_model=lambda s: dear)
+check("backfill: its cap counts every earlier run", rc != 0 and len(dear.calls) == 2, len(dear.calls))
+check("backfill: its spend is not the day's", spend.reason(LOG, spend.DAILY, Decimal("0.01")) == "", spend.reason(LOG, spend.DAILY, Decimal("0.01")))
+
+# ---------------------------------------------------------------- the request to the service
+req = tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
+check("request: item text goes in the user turn, the instructions in system", req["system"] == [{"text": "sys"}] and req["messages"] == [{"role": "user", "content": [{"text": "1| text"}]}] and req["inferenceConfig"] == {"maxTokens": 500}, req)
+reply = tr.reply_of({"output": {"message": {"content": [{"reasoningContent": {}}, {"text": "1| a"}]}}, "usage": {"inputTokens": 7, "outputTokens": 3}, "stopReason": "end_turn"})
+check("reply: the text blocks and the token counts", reply == tr.Reply("1| a", 7, 3, "end_turn"), reply)
+
+print(f"{len(FAILS)} failed" if FAILS else "all passed")
+sys.exit(1 if FAILS else 0)
