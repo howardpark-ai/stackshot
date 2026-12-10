@@ -1593,11 +1593,36 @@ JOB_FAILED_USAGE = "usage: client.py job-failed <unit> <host> <ISO-Z time of the
 JOB_OK_USAGE = "usage: client.py job-ok <unit> <host> <ISO-Z time of the successful run, 2026-11-23T02:15:00Z>"
 
 
+def _on_board(name: str, what: str, body: dict, timeout: float, refused: tuple | None) -> tuple:
+    """`post(what, body)` to the other board `name` kept on this machine, with that board's address and token → (status, answer); `refused` (the answer already had) when this machine cannot call it, else (0, why). The calls that follow go where they went before."""
+    other = _boards()[2].get(name)
+    was = dict(_CALL)
+    try:
+        why = _activate(name, other) if other is not None else f"no board named {name} on this machine"
+        if why: print(f"stackshot: {what} not sent to board {name}: {why}"[:400], file=sys.stderr); return refused or (0, why)
+        return post(what, body, timeout)
+    finally:
+        _CALL.clear(); _CALL.update(was)
+
+
+def _ok_elsewhere(body: dict, timeout: float, status: int, d) -> tuple:
+    """A job-ok that closed nothing on this machine's own board is sent to each other board kept here too (the job's item sits on the board of its project, which the call does not name; none open there is a no-op) → (200, {closed}) with the ids those boards closed, else the own board's (status, answer)."""
+    closed: list = []
+    for name in sorted(_boards()[2]):
+        st, got = _on_board(name, "job-ok", body, timeout, None)
+        if st == 200 and isinstance(got, dict): closed += [str(x) for x in got.get("closed") or []]
+        elif st != 200: print(f"stackshot: job-ok not sent to board {name} [{st}] {got.get('error') if isinstance(got, dict) else got}"[:400], file=sys.stderr)
+    return (200, {"closed": closed}) if closed else (status, d)
+
+
 def _job_alert(what: str, argv: list[str], keys: tuple[str, ...], usage: str, timeout: float) -> int:
     """`job-failed <unit> <host> <time> <project>` / `job-ok <unit> <host> <time>`: positional only (a project of `-` is a value, never an option) -> exit 0 (job-failed prints the item's id, job-ok the ids it
     closed, none when none was open), 1 and the reason on stderr when refused, not reached or misused."""
     if len(argv) != len(keys) or any(not a.strip() for a in argv): print(usage, file=sys.stderr); return 1
-    status, d = post(what, dict(zip(keys, (a.strip() for a in argv))), timeout)
+    body = dict(zip(keys, (a.strip() for a in argv)))
+    status, d = post(what, body, timeout)
+    if what == "job-failed" and status == 409 and isinstance(d, dict) and d.get("board"): status, d = _on_board(str(d["board"]), what, body, timeout, (status, d))      # the project's live page is another board's: the call goes there, once
+    if what == "job-ok" and not _CALL.get("board") and not (status == 200 and isinstance(d, dict) and d.get("closed")): status, d = _ok_elsewhere(body, timeout, status, d)      # the item may sit on another board (the job's project is not this one's)
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: {what} not sent [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
     if what == "job-failed":
