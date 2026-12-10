@@ -114,7 +114,9 @@ def scheme(br, name, path, where):
     check(f"{name}: the form's own cards are hidden, its note box and Send are shown", adopted == ["none", True, True], adopted)
     check(f"{name}: the canvas has no note box or send of its own", frame.query_selector("textarea") is None and frame.query_selector("button") is None)
     wide = pg.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
-    check(f"{name}: the canvas is drawn and the item's own options are not shown beside it", "optionlineship" not in pg.inner_text("body") and "Ship it today?" in frame.inner_text("body"), pg.inner_text("body")[:300])
+    frame.wait_for_selector("#q", timeout=20000)
+    own = pg.inner_text("#brief" if where == "panel" else "body")      # the panel alone: the home row behind it lists the options, as every row does
+    check(f"{name}: the canvas is drawn and the item's own options are not shown beside it", "optionlineship" not in own and "Ship it today?" in frame.inner_text("body"), own[:600])
     check(f"{name}: at 390 px nothing scrolls sideways", wide[0] <= wide[1], wide)
     check(f"{name}: Send is off before a pick", pg.is_disabled(SEND))
     shot(pg, f"{where}-{name[-4:].strip()}-1-open")

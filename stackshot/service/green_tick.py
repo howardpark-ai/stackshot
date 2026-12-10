@@ -14,6 +14,7 @@ repository with a green pull request that is not queued otherwise; an answer tha
 After `[green_pr] minutes` (30) green, unqueued and with no wait: (1) the item's mover is told once per hour ("PR <repo>#<n> has been green and mergeable for <m> min and is not queued or waiting"), a History line on
 the item says it, and a front agent gets the History line alone (as `ladder_quiet_look` does: no item notice wakes one); (2) `minutes` after the first notice, still green and unqueued, the item enters the
 one ladder at its look rung (`ladder_enter_quiet`, as the dates pass does), once per episode, when `[ladder] enabled` is on; the stall pass then walks the rungs. With the ladder off, the hourly notice is all.
+Neither happens while the newest verification verdict on the head commit is FAIL: nothing should be queued there. The comments are read only when one of the two is due (after a FAIL, at most every ten minutes); a list that cannot be read silences nothing.
 
 Feeder-skipped check (same pass, same notice kind): the release feeder never queues a pull request that conflicts with main, has a failed check, or is a draft, and says nothing. A tied pull request that reads as one of
 these (from the detail already read: `mergeable_state` dirty or `mergeable` false; `unstable`; draft; a `blocked` one only when a check run on its head failed, one more read of the commit's check runs, made when it is due and at most every ten minutes)
@@ -39,6 +40,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from stackshot.anchors import event_log as _events
 from stackshot.anchors import merge_log as _mlog
 from stackshot.core import config as _cfg
 from stackshot.core.store import _item_files
@@ -62,6 +64,7 @@ DEFAULT_MINUTES = 30.0
 REALARM_S = 3600.0          # one notice per pull request per hour
 MARKER_HOURS = 6.0          # a queued marker not touched for this long is not read
 LIST_MAX = 100              # open pull requests read per repository (one page)
+COMMENT_PAGES = 5           # pages of LIST_MAX comments read for a verdict
 LAST = [0.0]                # when the pass last ran (its pace is [check] github_minutes)
 LOCK = threading.Lock()
 
@@ -255,8 +258,30 @@ def _tell_mover(gid: str, who: str, text: str, line: str, now: float, tag: str, 
     return True
 
 
-def _alarm(key: str, rec: dict[str, Any], gids: list[str], now: float, minutes: float, ladder_on: bool) -> list[str]:
-    """One PR's step when it is past the minutes: the hourly notice, then the ladder. → the items acted on."""
+def _verdict_failed(repo: str, n: int, sha: str) -> bool:
+    """Is the newest verification verdict on the head commit `sha` a FAIL (anchors/event_log.py's line and authors; the login the sessions post as is `[anchor_hub] github_login`)? False when the comments cannot all be read."""
+    me = str(_cfg.get("anchor_hub", "github_login") or "").strip()
+    last = ""
+    for page in range(1, COMMENT_PAGES + 1):      # GitHub lists them oldest first
+        try:
+            r = _client_get(repo, f"/issues/{int(n)}/comments", {"per_page": LIST_MAX, "page": page})
+        except (_gh.GitHubDown, _gh.GitHubError) as e:
+            print(f"green pr: {repo}#{n} comments not read: {e.__class__.__name__}: {str(e)[:120]}", file=sys.stderr, flush=True)
+            return False
+        if not isinstance(r, list):
+            return False
+        for c in r:
+            if isinstance(c, dict) and _events.verdict_author(c, me):
+                outcome, head = _events.verdict_of(c.get("body"))
+                if head == sha:
+                    last = outcome
+        if len(r) < LIST_MAX:
+            return last == "FAIL"
+    return False
+
+
+def _alarm(key: str, row: dict[str, Any], rec: dict[str, Any], gids: list[str], now: float, minutes: float, ladder_on: bool) -> list[str]:
+    """One PR's step when it is past the minutes: the hourly notice, then the ladder, neither while its head's verdict is FAIL. → the items acted on."""
     gid = gids[0]
     item = _load_open(gid)
     if item is None:
@@ -264,14 +289,21 @@ def _alarm(key: str, rec: dict[str, Any], gids: list[str], now: float, minutes: 
     who = _stallsvc.stall_mover(gid, item)
     age = int((now - float(rec["since"])) // 60)
     shown = _gh.shown(gid)
-    if not rec.get("alarm_at") or now - float(rec["alarm_at"]) >= REALARM_S:
+    notice = not rec.get("alarm_at") or now - float(rec["alarm_at"]) >= REALARM_S
+    ladder = bool(not notice and ladder_on and not rec.get("ladder_at") and who and _ho.is_session_name(who) and now - float(rec["alarm_at"]) >= minutes * 60.0)
+    if not (notice or ladder) or now - float(rec.get("failed_at") or 0.0) < SKIP_CHECK_S:
+        return []
+    if _verdict_failed(row["repo"], row["n"], rec["sha"]):      # nothing to queue
+        rec["failed_at"] = now
+        return []
+    if notice:
         text = (f"PR {key} has been green and mergeable for {age} min and is not queued or waiting ({shown}). Queue it for release or merge it. If something has to happen first, "
                 f"store the wait on the item (an event wait, kind pr_released or pr_merged) so the server watches it. If nothing moves in {minutes:g} minutes the item goes up the stall ladder.")
         if _tell_mover(gid, who, text, f"PR {key} has been green and mergeable for {age} min and is not queued or waiting", now, "green_pr"):
             rec["alarm_at"] = now
             return [gid]
         return []
-    if ladder_on and not rec.get("ladder_at") and who and _ho.is_session_name(who) and now - float(rec["alarm_at"]) >= minutes * 60.0:
+    if ladder:
         if _laddersvc.ladder_enter_quiet(gid, who, now, f"PR {key} green and mergeable for {age} min, not queued or waiting"):
             rec["ladder_at"] = now
             return [gid]
@@ -424,7 +456,7 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
         prs[key] = rec
         if now - float(rec["since"]) >= minutes * 60.0:
             try:
-                acted += _alarm(key, rec, gids, now, minutes, ladder_on)
+                acted += _alarm(key, row, rec, gids, now, minutes, ladder_on)
             except Exception as e:  # noqa: BLE001  — one pull request's failure never stops the rest
                 print(f"green pr: {key} not acted on: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return acted
