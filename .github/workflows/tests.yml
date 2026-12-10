@@ -38,7 +38,7 @@
 #   D4  release.sh will deploy from a merge-queue run it reads, instead of waiting for a push run (usual: a deploy workflow triggered by the push). Deploy is a script on the server box, not a workflow.
 #   D5  The step "run every suite, measured" keeps its name though nothing is measured in this file any more (on an entry and on an unproven main it is the completeness check; on a proven main it says which merge-queue run proved the commit). release.sh and the suites read the name.
 # THE FAST LANE (CONTRIBUTING.md, "The fast lane"). A change of small copy, colors or docs is ready in minutes, not after the six measure shards. The `changes` job runs tools/fastlane.py, which says fast=true only when EVERY changed file is the copy
-#   catalog, the theme stylesheet or a docs page read only by suites fast-check runs, added plus deleted lines are at most 40, and nothing is renamed, deleted, binary, a symlink or a mode change. It fails closed: any error is fast=false and the full path below, unchanged. The diff is a pull request's head against its
+#   catalog, the theme stylesheet or a docs page whose every reader fast-check can run, added plus deleted lines are at most 40, and nothing is renamed, deleted, binary, a symlink or a mode change. It fails closed: any error is fast=false and the full path below, unchanged. The diff is a pull request's head against its
 #   merge base; a merge-queue entry's (or a `queue/**` push's) against the current tip of main, so every entry ahead counts; a push to main and a manual run are never fast. With fast=true `shards` is skipped (so are the six `measure` jobs, which need it), the job `fast-check` runs the narrow checks
 #   that cover those files (the catalog's key suites, the stylesheet's brace balance and colour suites, the docs suites), and `suites`, still the required check and still always reported, judges the lane in its step "the fast lane was kept" (fast-check must have passed and no shard may have run; with
 #   fast not exactly `true`, fast-check must have been skipped and every other step is judged as before). On a fast entry the step "run every suite, measured" says so and passes, so the `proof` job of main's push finds the entry's run and main runs no suite again.
@@ -154,7 +154,7 @@ jobs:
         run: |
           out=$(python3 tools/fastlane.py decide) || out='fast=false'
           printf '%s\n' "$out" | tee -a "$GITHUB_OUTPUT"
-  # The fast lane's own check: runs only when `changes` says fast=true, in place of the shards. Only what covers the touched files: the catalog's validator and key suites, the stylesheet's brace balance and colour suites, the docs suites (the names are SUITES in tools/fastlane.py).
+  # The fast lane's own check: runs only when `changes` says fast=true, in place of the shards. Only what covers the touched files: the catalog's validator and key suites, the stylesheet's brace balance and colour suites, the suites that read the changed docs pages (tools/fastlane.py: SUITES, and docs_readers).
   # No browser. clean-text.yml is its own workflow and runs as before. `suites` needs this job and fails when it did not pass.
   fast-check:
     needs: changes
