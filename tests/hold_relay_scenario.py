@@ -1,5 +1,6 @@
 """Scenario test for hold=true and a wake or until with a time of day on a relay or event wait (stackshot/service/update.py, stackshot/service/gates.py until_in) — a scratch store and config, no port,
-no network, no model call. Two parts, one after the other on one scratch store: part A, a hold on a relay or event wait that still stores a work-in-hand state; part B, a hold with a wake on a relay wait.
+no network, no model call. Three parts, one after the other on one scratch store: part A, a hold on a relay or event wait that still stores a work-in-hand state; part B, a hold with a wake on a relay wait;
+part C, the conflict line's advice on the other kinds of wait, followed as printed.
 
 Part A. The report: an item stored wait_kind=relay beside state doing (the state was stored before the wait was rewritten) listed "model conflict: wait_kind=relay on an item whose state is doing, which
 is alive: the wait wins. To drop the wait, update clear_wait=true; to keep it, park the item: update hold=true (a park ends a stored work-in-hand state)". hold=true with a wake was accepted, but on
@@ -12,7 +13,7 @@ refused with the ask_by date wording, not the reason until's refusal gives.
   3  wake with a time      wake=<day>T10:00 (and ask_by, and hold with either) on a relay or event wait is fixed, not refused: the day is stored, the time dropped, and the call log counts an ask-by-day fix
   4  unchanged             a hold on an item with no wait still ends its stored state and sets the flag
   5  derived state         a relay or event wait whose needs name only a session and that stores no state lists no alive-state conflict; with a stored doing state it does, and a hold clears it;
-                           an anchor wait is not exempt
+                           an anchor wait is the same
   6  alive states only     the hold on a relay or event wait ends doing, your-call and your-step (the states the conflict names); outside (party, chase) and verifying (end, proof) keep state and fields
 
 Part B. The report: on an item that waits on a relay with an anchor scoped to it, `update hold=true wake=<a date inside the cap>` was refused with "a hold that waits on a notice from the anchor scoped to
@@ -23,6 +24,13 @@ sends a wake there), so the hold flag was set with no wake beside it. A relay wa
                     relay that already has its day is accepted too; a wake past the cap is still refused by the cap
   2  until + time   until with a time of day on a relay or event wait is fixed (the day is stored, the time dropped, an ask-by-day fix is counted)
   3  unchanged      an anchor wait with hold=true and a wake keeps its hold flag; a hold with no date on an anchor-scoped item is still refused with the backstop-wake message
+
+Part C. The report: on an anchor wait the conflict line asked for a bare hold=true, the write was accepted, and the line stayed: with the stored state gone the item reads doing from its needs,
+and only relay, event, time and list waits were let stand beside that reading. With decision in needs the advised hold was refused outright.
+
+  1  stored state   an anchor wait beside a stored doing or your-step state: following the line ends the state, the line goes, the wait stays
+  2  no state       an anchor or item wait that stores no state and names a session in needs lists nothing
+  3  decision       with decision in needs the line asks for needs=[<session>] with the hold, and following it works
 
     tests/run-suite hold_relay        -> exit 0 / 1"""
 import datetime as dt, json, logging, os, pathlib, re, sys, time
@@ -165,7 +173,7 @@ for kind, extra in (("relay", {}), ("event", {"wait_event": "box_online testbox"
     bupd(31, hold=True, wake=w(3))
     check(f"5 …and a hold on it ends the state and the conflict goes, the {kind} wait and its day stay", not mt(31).get("state") and not conflicts("a31") and mt(31).get("wait_kind") == kind and W.stored_until(mt(31)) == w(3) and not mt(31).get("hold"), (mt(31), conflicts("a31")))
 item(32, wait_kind="anchor", wait_anchor=A1, wait_event="PR merged", **{k: v for k, v in SES.items() if k != "wait_event"})
-check("5 an anchor wait on an alive-reading item still lists the conflict (only relay and event waits are exempt)", any(STATE_CONFLICT in c for c in conflicts("a32")), conflicts("a32"))
+check("5 an anchor wait with session-only needs and no stored state lists no conflict either", not conflicts("a32"), conflicts("a32"))
 
 # ================================================================ 6. the hold ends only the alive states the conflict line names
 for st in ("doing", "your-call", "your-step"):
@@ -251,6 +259,58 @@ item(10, needs=[BACK])
 res10 = _wt_update.stackshot_update("a10", sender=BACK, hold=True)
 check("3 a hold with no date on an item with a scoped anchor is accepted with the server's backstop day; the hold flag stays (the anchor's notice releases a hold) and no time kind is stamped",
       mt(10).get("hold") is True and W.stored_until(mt(10)) == w(14) and mt(10).get("until_server") == w(14) and "wait_kind" not in mt(10), (res10, mt(10)))
+
+# ################################################################ part C: following the conflict line's advice clears the line and keeps the wait
+# every item here is in no scoped anchor (the ones above cover a1 to a11)
+from stackshot.web.tools import get as _wt_get
+ASK = "Decide: merge now · Recommend: yes · Stakes: a day · By: no date"
+KINDS = {"anchor": dict(wait_kind="anchor", wait_anchor="https://github.com/o/r/pull/102", wait_event="PR merged"),
+         "item": dict(wait_kind="item", after=["a200"]),
+         "time": dict(wait_kind="time", wait_basis={"text": "the vendor answers", "wake": w(5)}),
+         "list": dict(wait_kind="list", wait_mode="any", waits=[{"kind": "relay", "event": "a"}, {"kind": "relay", "event": "b"}])}
+item(200, needs=[BACK])
+item(201, status="completed", needs=[BACK])
+conflict_line = lambda g: next((l for l in _wt_get.stackshot_get(g).splitlines() if l.startswith("model conflict:") and STATE_CONFLICT in l), "")
+def follow(i):
+    """Send the update the item's own conflict line asks for to keep the wait, its arguments read off the line."""
+    advice = conflict_line(f"a{i}").partition("to keep it, ")[2]
+    kw = {}
+    if "hold=true" in advice: kw["hold"] = True
+    if "needs=[<session" in advice: kw["needs"] = [BACK]
+    if "wait_basis=<" in advice: kw["wait_basis"] = "the vendor answers after " + w(5)
+    try: return bupd(i, **kw)
+    except Exception as e: return "ERR " + str(e)
+def kept(i, kind):
+    m = mt(i)
+    return m.get("wait_kind") == kind and W.stored_until(m) == w(5) and all(m.get(k) == v for k, v in KINDS[kind].items() if k in ("wait_anchor", "waits", "after"))
+def stored_as(state):
+    return {"state": state, **({"step": "sign it"} if state == "your-step" else {})} if state else {}
+
+# ================================================================ 1. a stored state beside an anchor wait
+for i, state in ((210, "doing"), (211, "your-step")):
+    item(i, needs=[BACK], mover=BACK, until=w(5), **stored_as(state), **KINDS["anchor"])
+    check(f"C1 an anchor wait stored beside state {state}: get prints the conflict line", conflict_line(f"a{i}"), _wt_get.stackshot_get(f"a{i}"))
+    out = follow(i)
+    check("C1 …following it clears the line, ends the stored state and keeps the wait", not conflict_line(f"a{i}") and not mt(i).get("state") and kept(i, "anchor"), (mt(i), conflict_line(f"a{i}"), out[-500:]))
+
+# ================================================================ 2. no stored state: nothing to end, so nothing is listed
+item(220, needs=[BACK], mover=BACK, until=w(5), **KINDS["anchor"])
+check("C2 an anchor wait that stores no state, needs naming a session, prints no conflict line", not conflict_line("a220"), conflict_line("a220"))
+bupd(220, hold=True)
+check("C2 …nor after a bare hold, and the wait stands", not conflict_line("a220") and kept(220, "anchor"), (mt(220), conflict_line("a220")))
+item(221, needs=[BACK], mover=BACK, until=w(5), wait_kind="item", after=["a201"])
+check("C2 the same for an item wait whose item has closed", not conflict_line("a221"), conflict_line("a221"))
+
+# ================================================================ 3. decision in needs, where a park is refused
+n = 230
+for kind in KINDS:
+    for state in ("your-call", "your-step", ""):
+        if not state and kind in ("time", "list"): continue      # with no stored state these two list nothing
+        n += 1
+        item(n, needs=["decision", BACK], ask=ASK, mover=BACK, until=w(5), **stored_as(state), **KINDS[kind])
+        check(f"C3 {kind} wait with decision in needs, stored state {state or 'none'}: get prints the conflict line", conflict_line(f"a{n}"), _wt_get.stackshot_get(f"a{n}"))
+        out = follow(n)
+        check("C3 …following it clears the line and keeps the wait and the ask", not conflict_line(f"a{n}") and kept(n, kind) and mt(n).get("ask") == ASK, (mt(n), conflict_line(f"a{n}"), out[-500:]))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
