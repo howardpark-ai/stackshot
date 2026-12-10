@@ -241,5 +241,44 @@ check("while `update` runs the temporary worktree and its folder exist (the case
 check("a SIGTERM there: exit 143, nothing pushed, and the worktree, its registration and the temp folder are gone",
       p.returncode == 143 and origin_ref(wd, "refs/heads/agent/topic") == wd["head"] and len(worktrees(wd)) == 1 and not left_over(wd), (p.returncode, worktrees(wd), left_over(wd), err[-300:]))
 
+# ---- --list: another repository's generated files, named by main's copy of its list; main's copies are taken, nothing is run
+LIST = ".github/single-writer-files"
+def list_world(name, pr=None, main=None):
+    """main has the list (a file, and a folder with its trailing slash left off); the PR branch and main then write `pr` and `main`: path -> text, None = delete."""
+    w = ROOT / name; w.mkdir()
+    origin, wc, tmp = w / "origin.git", w / "work", w / "tmp"; tmp.mkdir()
+    g(w, "init", "--bare", "--quiet", "-b", "main", str(origin)); g(w, "clone", "--quiet", str(origin), str(wc)); g(wc, "checkout", "--quiet", "-b", "main")
+    def write(files):
+        for p, text in files.items():
+            f = wc / p; f.parent.mkdir(parents=True, exist_ok=True)
+            if text is None: f.unlink()
+            else: f.write_text(text)
+    def commit(msg): g(wc, "add", "-A"); g(wc, "commit", "--quiet", "-m", msg); return g(wc, "rev-parse", "HEAD")
+    write({LIST: "# generated\ndocs/gen.md\n\nsnaps\n", "docs/gen.md": "0\n", "snaps/a.txt": "0\n", "src/code.py": "0\n", "pr.txt": "0\n"}); commit("base"); g(wc, "push", "--quiet", "origin", "main")
+    g(wc, "checkout", "--quiet", "-b", "agent/topic"); write({"pr.txt": "PR\n", **(pr or {})}); head = commit("pr"); g(wc, "push", "--quiet", "origin", "agent/topic")
+    g(wc, "checkout", "--quiet", "main"); write(main or {}); tip = commit("main moves"); g(wc, "push", "--quiet", "origin", "main")
+    return {"name": name, "dir": w, "origin": origin, "work": wc, "tmp": tmp, "head": head, "main": tip}
+
+both = {"docs/gen.md": "PR\n", "snaps/a.txt": "PR\n"}; theirs = {"docs/gen.md": "MAIN\n", "snaps/a.txt": "MAIN\n"}
+wd = list_world("list-only", both, theirs)
+r = regen(wd, extra_args=(f"--list={LIST}",))
+new = origin_ref(wd, "refs/heads/agent/topic")
+check("--list: a conflict in listed files alone (a file, and one under a listed folder) is mended and pushed", r.returncode == 0 and r.stdout.strip() == f"pushed {new}" and new != wd["head"], (r.returncode, r.stdout, r.stderr))
+check("--list: the merge has the head and main as parents, main's copy of each listed file, and the PR's own file", g(wd["origin"], "rev-list", "--parents", "-n", "1", new).split()[1:] == [wd["head"], wd["main"]]
+      and [g(wd["origin"], "show", f"{new}:{p}") for p in ("docs/gen.md", "snaps/a.txt", "pr.txt")] == ["MAIN", "MAIN", "PR"], g(wd["origin"], "show", "--stat", new))
+check("--list: against main the merge changes the PR's own file and nothing else", g(wd["origin"], "diff", "--name-only", wd["main"], new).splitlines() == ["pr.txt"], g(wd["origin"], "diff", "--name-only", wd["main"], new))
+check("--list: main is untouched, no worktree or temp folder is left", origin_ref(wd, "refs/heads/main") == wd["main"] and len(worktrees(wd)) == 1 and not left_over(wd), (worktrees(wd), left_over(wd)))
+
+for name, pr, main, said in (("a hand-written file too", {**both, "src/code.py": "PR\n"}, {**theirs, "src/code.py": "MAIN\n"}, "src/code.py"),
+                             ("the PR adds the file to its own list", {**both, "src/code.py": "PR\n", LIST: "docs/gen.md\nsnaps\nsrc/code.py\n"}, {**theirs, "src/code.py": "MAIN\n"}, "src/code.py"),
+                             ("main deleted the listed file", {"docs/gen.md": "PR\n"}, {"docs/gen.md": None}, "git checkout failed")):
+    wd = list_world("list-" + str(len(name)), pr, main)
+    r = regen(wd, extra_args=(f"--list={LIST}",))
+    check(f"--list, {name}: declined, saying why, and nothing is pushed", r.returncode == 1 and r.stdout.startswith("declined: ") and said in r.stdout
+          and origin_ref(wd, "refs/heads/agent/topic") == wd["head"] and not left_over(wd), (r.returncode, r.stdout, r.stderr))
+wd = list_world("list-missing", both, theirs)
+r = regen(wd, extra_args=("--list=nowhere",))
+check("--list naming a file main does not have: declined, nothing pushed", r.returncode == 1 and "cannot read the list" in r.stdout and origin_ref(wd, "refs/heads/agent/topic") == wd["head"], (r.returncode, r.stdout))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} passed" + (f" — FAILED: {', '.join(fails)}" if fails else ""))
 sys.exit(1 if fails else 0)
