@@ -29,8 +29,9 @@ THE RULES. A change is fast when, in its diff, ALL of these hold:
 THE READERS of the changed docs pages, computed for each change; fast-check runs exactly these:
   - every suite the suite map's `files` (what each suite opened, measured) names for a changed page, and for a NEW page every suite that listed its folder;
   - every suite whose own file names a changed page's path;
-  - every suite of this commit the map has no clean measurement of (it is newer than the map, or failed in it): what it reads is not known.
-Not fast when: the map is missing, unreadable or without a file measurement; a changed page has no reader in the map; a reader is not a suite of this
+  - every suite of this commit the map has no clean measurement of (it failed in the map's run, or its file was added or edited since the map's
+    commit): what it reads is not known.
+Not fast when: the map is missing, unreadable, without a file measurement or without a commit this checkout has; a changed page has no reader in the map; a reader is not a suite of this
 commit; a suite to run drives a browser (fast-check installs none) or has no recorded time; more than MAX_UNMEASURED suites lack a clean measurement;
 or the recorded times of the readers add up to more than MAX_DOCS_SECONDS.
 """
@@ -66,6 +67,7 @@ class Tree(NamedTuple):
     suites: "set[str]"                              # every tests/<name>_scenario.py
     naming: Callable[["list[str]"], "set[str]"]     # the suites whose own file names one of these paths
     source: Callable[[str], str]                    # a suite's own file
+    changed: Callable[[str], "set[str]"]            # the suites whose own file was added or edited since this commit
 
 
 def kind_of(path: str) -> str | None:
@@ -197,9 +199,12 @@ def docs_readers(m: dict | None, tree: Tree) -> Readers:
         gone = sorted(found - tree.suites)
         if gone:
             return None, f"suite {gone[0]} reads a changed page and is not a suite of this commit"
-        unmeasured = {s for s in tree.suites if s not in S or not S[s].get("ok")}
+        measured_at = str(m.get("commit"))
+        if not re.fullmatch(r"[0-9a-f]{40,64}", measured_at):
+            return None, "the suite map names no commit, so which suites changed since it is not known"
+        unmeasured = {s for s in tree.suites if s not in S or not S[s].get("ok")} | tree.changed(measured_at)
         if len(unmeasured) > MAX_UNMEASURED:
-            return None, f"{len(unmeasured)} suites have no clean measurement in the map (the limit is {MAX_UNMEASURED})"
+            return None, f"{len(unmeasured)} suites have no clean measurement of their current file in the map (the limit is {MAX_UNMEASURED})"
         seconds = 0.0
         for s in sorted(found - unmeasured):
             t = S[s].get("plain_seconds", S[s].get("seconds"))
@@ -258,8 +263,12 @@ def tree_at(rev: str) -> Tree:
         out = git("grep", "-l", "-z", "-F", *patterns, rev, "--", "tests/", ok=(0, 1))
         return suites_in(out.replace(f"{rev}:".encode(), b""))
 
-    return Tree(suites_in(git("ls-tree", "-r", "-z", "--name-only", rev, "tests/")), naming,
-                lambda s: git("show", f"{rev}:tests/{s}_scenario.py").decode("utf-8", "replace"))
+    present = suites_in(git("ls-tree", "-r", "-z", "--name-only", rev, "tests/"))
+
+    def changed(since: str) -> set[str]:   # a commit that is not here makes git fail, and the whole decision fails closed
+        return present & suites_in(git("diff", "--name-only", "--no-renames", "-z", since, rev, "--", "tests/"))
+
+    return Tree(present, naming, lambda s: git("show", f"{rev}:tests/{s}_scenario.py").decode("utf-8", "replace"), changed)
 
 
 def cmd_decide() -> int:

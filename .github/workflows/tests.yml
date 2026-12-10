@@ -123,6 +123,7 @@ jobs:
         with:
           fetch-depth: 0     # the fork point of the change and its base branch (origin/main for an entry) is the start of the diff
       # the newest map, as the `shards` job reads it: the docs rule asks which suites opened a page. No map: a docs page is not fast (a catalog or stylesheet change does not need it).
+      # The artifact fallback takes only a run of this repository's own main: a fork's branch may be named main too.
       - name: the suite map
         uses: actions/cache/restore@v4
         with:
@@ -136,7 +137,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          run_id=$(gh api "repos/$REPO/actions/artifacts?name=suitemap&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
+          run_id=$(gh api "repos/$REPO/actions/artifacts?name=suitemap&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.repository_id != null and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
           [ -n "$run_id" ] || { echo "::warning::no map artifact on main: a docs page is not fast"; exit 0; }
           dl="$RUNNER_TEMP/suitemap-dl"
           rm -rf "$dl"
@@ -297,7 +298,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          run_id=$(gh api "repos/$REPO/actions/artifacts?name=suitemap&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
+          run_id=$(gh api "repos/$REPO/actions/artifacts?name=suitemap&per_page=20" --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.repository_id != null and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty')
           [ -n "$run_id" ] || { echo "::warning::no map artifact on main: the plan is the hash plan"; exit 0; }
           dl="$RUNNER_TEMP/suitemap-dl"
           rm -rf "$dl"
