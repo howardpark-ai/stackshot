@@ -283,18 +283,18 @@ runs on every box.
                                 closes with the pane). The server runs the create tool's own checks (subject length, description and next gates, project page,
                                 GitHub mirror), except the guard on alarming words, which does not judge a pane's own question. Exit 0 · 1 and the reason on
                                 stderr when refused (400 a check, 409 no front agent is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
-  client.py post job-gap open <timer> <code> --repo <owner/name> [--detail "<text>"] [--sender <label>]
-  client.py post job-gap clear <timer> <code> [--sender <label>]
+  client.py post job-gap open <timer> <code> --repo <owner/name> [--project <page>] [--detail "<text>"] [--sender <label>] [--board <name>]
+  client.py post job-gap clear <timer> <code> [--sender <label>] [--board <name>]
                                 for sala's job-gap watcher: a timer or service of a machine has a gap (<code> = no-description | no-lane | bad-lane | not-git |
                                 git-differs; <timer> = the unit's name) or the gap is fixed. open files ONE open item per (timer, code) and prints its id (exit 0): the subject
                                 "<the task>", as "Add X-Model-Lane= to <timer>" or "Put <timer> in git" (no tag in front; cut to [subject] max_length), p2, filed under the project page that owns --repo (the repository that holds the job's
-                                script: [job_gap.repos] maps "owner/name" to the page, default none; an instance maps its own repos; any other repo is refused with a 400 that names the known ones), moved by the project's builder (its background agent
+                                script: [job_gap.repos] maps "owner/name" to the page, default none; an instance maps its own repos; any other repo is refused with a 400 that names the known ones; --project <page> names the project of the repo, so that open goes to the board that holds it, as any post with --project does: the client reads it to pick the board and does not send it, and --board <name> wins over it; with neither, the call goes to this machine's own board), moved by the project's builder (its background agent
                                 whose mandate builds; it is told once, at the create, and is in needs), the project's -main agent its creator (no front agent is woken),
                                 next "<builder>: put <timer>'s unit file in <repo> with an X-Model-Lane= line, linked from there" (the fix for the code), the description bullets
                                 say the gap and the fix (--detail, at most 600 characters, adds the watcher's own line), marked metadata.job_gap = "<timer>: <code>". A project
                                 with no builder moves the item by its -main agent: the item and a line on stderr say so (exit 0). A repeat open of an open (timer, code) changes
                                 nothing and prints the same id. clear closes the open item (outcome done, reason within [close] reason_max, the end state in outcome_text, the description unchanged)
-                                and prints its id; with none open it does nothing, prints "no open item" on stderr and exits 0. --sender is the script's own label
+                                and prints its id; with none open on this machine's own board it asks each other board kept on this machine too (as job-ok does; --board <name> asks that board only) and prints the ids closed; with none open anywhere it does nothing, prints "no open item" on stderr and exits 0. --sender is the script's own label
                                 (default client.py; sala-unit-gaps): at most 80 characters on one line, never the owner's name (the terminal prompt's gate); the item records
                                 "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
                                 project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent
@@ -1486,20 +1486,20 @@ def terminal_prompt(argv: list[str], timeout: float = 60.0) -> int:
     return 0
 
 
-JOB_GAP_USAGE = ('usage: client.py post job-gap open <timer> <code> --repo <owner/name> [--detail "<text, at most 600 characters>"] [--sender <label>]\n'
-                 '       client.py post job-gap clear <timer> <code> [--sender <label>]')
+JOB_GAP_USAGE = ('usage: client.py post job-gap open <timer> <code> --repo <owner/name> [--project <page>] [--detail "<text, at most 600 characters>"] [--sender <label>] [--board <name>]\n'
+                 '       client.py post job-gap clear <timer> <code> [--sender <label>] [--board <name>]')
 JOB_GAP_DETAIL_MAX = 600
 
 
 def job_gap(argv: list[str], timeout: float = 60.0) -> int:
-    """`post job-gap open <timer> <code> --repo R [--detail T] [--sender L]` / `clear <timer> <code> [--sender L]`: sala's job-gap watcher says a timer or service of the host has a gap
+    """`post job-gap open <timer> <code> --repo R [--project P] [--detail T] [--sender L]` / `clear <timer> <code> [--sender L]`: sala's job-gap watcher says a timer or service of the host has a gap
     (open: one board item per timer and code, moved by the builder of the repo's project; a repeat open answers the same item) or that the gap is fixed (clear: the item closes, none open is
-    no error) -> exit 0 (open prints the item's id, clear the ids it closed); 1 and the reason on stderr when refused, not reached or misused."""
+    no error) -> exit 0 (open prints the item's id, clear the ids it closed). --project is read by the client only, to pick the board that holds that project (it is not sent); a clear that closed nothing on this machine's own board is tried on each other board kept here. 1 and the reason on stderr when refused, not reached or misused."""
     verb = argv[0] if argv else ""
     if verb not in ("open", "clear"): print(JOB_GAP_USAGE, file=sys.stderr); return 1
     if len(argv) < 3 or argv[1].startswith("--") or argv[2].startswith("--"): print(JOB_GAP_USAGE, file=sys.stderr); return 1
     timer, code = argv[1].strip(), argv[2].strip()
-    opt = _opts(argv[3:], ("repo", "detail", "sender") if verb == "open" else ("sender",), JOB_GAP_USAGE)
+    opt = _opts(argv[3:], ("repo", "project", "detail", "sender") if verb == "open" else ("sender",), JOB_GAP_USAGE)
     if opt is None: return 1
     repo, detail, sender = opt.get("repo", "").strip(), opt.get("detail", "").strip(), opt.get("sender", "").strip()
     if not timer or not code or (verb == "open" and not repo):
@@ -1512,6 +1512,7 @@ def job_gap(argv: list[str], timeout: float = 60.0) -> int:
         body["repo"] = repo
         if detail: body["detail"] = detail
     status, d = post("job-gap", body, timeout)
+    if verb == "clear" and not _CALL.get("board") and not (status == 200 and isinstance(d, dict) and d.get("cleared")): status, d = _ok_elsewhere(body, timeout, status, d, "job-gap", "cleared")      # the item may sit on another board (the gap's repo is not this one's)
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: job gap not {'opened' if verb == 'open' else 'cleared'} [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
     if verb == "open":
@@ -1655,14 +1656,14 @@ def _on_board(name: str, what: str, body: dict, timeout: float, refused: tuple |
         _CALL.clear(); _CALL.update(was)
 
 
-def _ok_elsewhere(body: dict, timeout: float, status: int, d) -> tuple:
-    """A job-ok that closed nothing on this machine's own board is sent to each other board kept here too (the job's item sits on the board of its project, which the call does not name; none open there is a no-op) → (200, {closed}) with the ids those boards closed, else the own board's (status, answer)."""
+def _ok_elsewhere(body: dict, timeout: float, status: int, d, what: str = "job-ok", key: str = "closed") -> tuple:
+    """A job-ok (or a job-gap clear: `what`, its ids under `key`) that closed nothing on this machine's own board is sent to each other board kept here too (the item sits on the board of its project, which the call does not name; none open there is a no-op) → (200, {key: ids}) with the ids those boards closed, else the own board's (status, answer)."""
     closed: list = []
     for name in sorted(_boards()[2]):
-        st, got = _on_board(name, "job-ok", body, timeout, None)
-        if st == 200 and isinstance(got, dict): closed += [str(x) for x in got.get("closed") or []]
-        elif st != 200: print(f"stackshot: job-ok not sent to board {name} [{st}] {got.get('error') if isinstance(got, dict) else got}"[:400], file=sys.stderr)
-    return (200, {"closed": closed}) if closed else (status, d)
+        st, got = _on_board(name, what, body, timeout, None)
+        if st == 200 and isinstance(got, dict): closed += [str(x) for x in got.get(key) or []]
+        elif st != 200: print(f"stackshot: {what} not sent to board {name} [{st}] {got.get('error') if isinstance(got, dict) else got}"[:400], file=sys.stderr)
+    return (200, {key: closed}) if closed else (status, d)
 
 
 def _job_alert(what: str, argv: list[str], keys: tuple[str, ...], usage: str, timeout: float) -> int:

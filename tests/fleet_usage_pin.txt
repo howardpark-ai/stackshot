@@ -283,18 +283,18 @@ runs on every box.
                                 closes with the pane). The server runs the create tool's own checks (subject length, description and next gates, project page,
                                 GitHub mirror), except the guard on alarming words, which does not judge a pane's own question. Exit 0 · 1 and the reason on
                                 stderr when refused (400 a check, 409 no front agent is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
-  client.py post job-gap open <timer> <code> --repo <owner/name> [--detail "<text>"] [--sender <label>]
-  client.py post job-gap clear <timer> <code> [--sender <label>]
+  client.py post job-gap open <timer> <code> --repo <owner/name> [--project <page>] [--detail "<text>"] [--sender <label>] [--board <name>]
+  client.py post job-gap clear <timer> <code> [--sender <label>] [--board <name>]
                                 for sala's job-gap watcher: a timer or service of a machine has a gap (<code> = no-description | no-lane | bad-lane | not-git |
                                 git-differs; <timer> = the unit's name) or the gap is fixed. open files ONE open item per (timer, code) and prints its id (exit 0): the subject
                                 "<the task>", as "Add X-Model-Lane= to <timer>" or "Put <timer> in git" (no tag in front; cut to [subject] max_length), p2, filed under the project page that owns --repo (the repository that holds the job's
-                                script: [job_gap.repos] maps "owner/name" to the page, default none; an instance maps its own repos; any other repo is refused with a 400 that names the known ones), moved by the project's builder (its background agent
+                                script: [job_gap.repos] maps "owner/name" to the page, default none; an instance maps its own repos; any other repo is refused with a 400 that names the known ones; --project <page> names the project of the repo, so that open goes to the board that holds it, as any post with --project does: the client reads it to pick the board and does not send it, and --board <name> wins over it; with neither, the call goes to this machine's own board), moved by the project's builder (its background agent
                                 whose mandate builds; it is told once, at the create, and is in needs), the project's -main agent its creator (no front agent is woken),
                                 next "<builder>: put <timer>'s unit file in <repo> with an X-Model-Lane= line, linked from there" (the fix for the code), the description bullets
                                 say the gap and the fix (--detail, at most 600 characters, adds the watcher's own line), marked metadata.job_gap = "<timer>: <code>". A project
                                 with no builder moves the item by its -main agent: the item and a line on stderr say so (exit 0). A repeat open of an open (timer, code) changes
                                 nothing and prints the same id. clear closes the open item (outcome done, reason within [close] reason_max, the end state in outcome_text, the description unchanged)
-                                and prints its id; with none open it does nothing, prints "no open item" on stderr and exits 0. --sender is the script's own label
+                                and prints its id; with none open on this machine's own board it asks each other board kept on this machine too (as job-ok does; --board <name> asks that board only) and prints the ids closed; with none open anywhere it does nothing, prints "no open item" on stderr and exits 0. --sender is the script's own label
                                 (default client.py; sala-unit-gaps): at most 80 characters on one line, never the owner's name (the terminal prompt's gate); the item records
                                 "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
                                 project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent

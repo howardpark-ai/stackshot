@@ -410,9 +410,11 @@ sala's job-gap watcher (`sala job check`) finds a timer or service of the host t
 repository that holds the job's script, and closed by the watcher itself once the gap is fixed (it used to be one message per gap, with nothing to close):
 
 ```
-stackshot/fleet/client.py post job-gap open  <timer> <code> --repo <owner/name> [--detail "<text>"] [--sender <label>]   # prints the item id, exit 0
-stackshot/fleet/client.py post job-gap clear <timer> <code> [--sender <label>]                                           # prints the closed id; exit 0, also when nothing is open
+stackshot/fleet/client.py post job-gap open  <timer> <code> --repo <owner/name> [--project <page>] [--detail "<text>"] [--sender <label>] [--board <name>]   # prints the item id, exit 0
+stackshot/fleet/client.py post job-gap clear <timer> <code> [--sender <label>] [--board <name>]                                                          # prints the closed id; exit 0, also when nothing is open
 ```
+
+On a machine that keeps more than one board, `open` goes to the board that holds `--project` (read from the own board's roster, like any `post` with `--project`; the client reads it and does not send it), `--board` wins over it, and with neither it goes to this machine's own board. `clear` closes the item on the own board; when that closed nothing it asks each other board kept on the machine too (as `job-ok` does) and prints the ids closed there; `--board` asks that board only.
 
 `<code>` is one of `no-description`, `no-lane`, `bad-lane`, `not-git`, `git-differs` (any lower-case word is taken, with its own name in the subject). Exit 1 prints the reason on stderr (a usage line on misuse). Underneath it is one authenticated
 write, `POST /client/job-gap`, `Authorization: Bearer <machine token>`, body `{"action": "open" | "clear", "timer", "code", "repo"?, "detail"?, "sender"?}` (200 `{item, timer, code, project, mover, owner, repeat, fallback}` for open,
