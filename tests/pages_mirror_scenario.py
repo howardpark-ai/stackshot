@@ -15,7 +15,7 @@
   12 the unit       the service and timer templates, the command listed by `stackshot`
 
     tests/run-suite pages_mirror        -> exit 0 / 1"""
-import fcntl, os, pathlib, shutil, subprocess, sys
+import fcntl, http.server, os, pathlib, shutil, subprocess, sys, threading
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -195,12 +195,26 @@ finally:
     os.close(fd)
 check("lock held: exit 0, nothing said, nothing changed", rc == 0 and not out and not err and commits(CK) == n_before and git(CK, "status", "--porcelain") == status and (CK / "index.md").read_text() == "index, edited\n", (rc, out, err))
 
-# 11 credentials: a remote with user:pass@ that cannot be reached, a change to push
+# 11 credentials: a remote with user:pass@ that has no repository, a change to push
+class NoRepository(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_error(404)
+
+    def log_message(self, *args):
+        pass
+
+
 BARE2 = T / "remote2.git"; subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(BARE2)], check=True, env=GENV)
 CK2 = new_checkout("mirror2", BARE2)
-git(CK2, "remote", "set-url", "origin", "http://mirroruser:s3cretpass@127.0.0.1:9/pages.git")
-rc, out, err = run(config("cred.toml", SRC, CK2))
-check("credentials: the push fails, exit 1", rc == 1 and err.startswith("pages mirror:"), (rc, out, err))
+# the test's own server, so the push is answered at once: a port nobody listens on is not refused on every machine, and git then waits longer than run() does
+with http.server.ThreadingHTTPServer(("127.0.0.1", 0), NoRepository) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        git(CK2, "remote", "set-url", "origin", f"http://mirroruser:s3cretpass@127.0.0.1:{server.server_port}/pages.git")
+        rc, out, err = run(config("cred.toml", SRC, CK2))
+    finally:
+        server.shutdown()
+check("credentials: the push fails, exit 1", rc == 1 and err.startswith("pages mirror: git push failed"), (rc, out, err))
 check("credentials: neither the password nor the user is printed", "s3cretpass" not in out + err and "mirroruser" not in out + err, (out, err))
 from stackshot.projects import pages_mirror as pm
 check("credentials: clean() takes userinfo out of every URL", pm.clean("fatal: https://u:p@host/x.git and ssh://git:tok@h:22/r") == "fatal: https://host/x.git and ssh://h:22/r", pm.clean("https://u:p@host/x"))
