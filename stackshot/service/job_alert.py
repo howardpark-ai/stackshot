@@ -26,16 +26,20 @@ import os
 import re
 import sys
 import threading
+import tomllib
 from pathlib import Path
 from typing import Any
 
 from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
+from stackshot.core import behind_door_members as _members
+from stackshot.core import behind_door_settings as _door
+from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
 from stackshot.core import xlock as _xlock
-from stackshot.core.store import _item_files
+from stackshot.core.store import _item_files, file_is_test
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model.field_gates import _close_reason_max, _fit, _next_line_max, _subject_max, fit_subject
@@ -508,3 +512,97 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
     except ToolError as e:
         return 400, {"error": str(e)}
     return 200, {"unit": unit, "host": host, "closed": done, "note": "" if done else (held or f"no open item for {_jobalert_mark(unit, host)}; nothing was closed")}
+
+
+# ----------------------------------------------------------------------------- what a create that names a failing job is told
+def _jobalert_names(unit: str, text: str) -> bool:
+    """Whether `text` names the unit as a whole word, a `.service` unit with or without that ending. A longer name that holds it (`x-2`, `old-x`, `x.timer`) is another unit."""
+    stem = unit.removesuffix(".service")
+    tail = r"(?:\.service)?" if stem != unit else ""
+    return re.search(rf"(?<![A-Za-z0-9_@:.-]){re.escape(stem)}{tail}(?![A-Za-z0-9_@-]|[.:][A-Za-z0-9])", text) is not None
+
+
+def _jobalert_main_board() -> tuple[str, "_boards.Board"] | None:
+    """(its id in the members file, the board) for the main board as another board sees it, None with no `[board_create] main_state` or one that cannot be looked at. That key gives the state folder only. The store
+    is read from the config beside the boards folder (the standard layout) when its [paths] state is that same folder; else only the pending failures can be read."""
+    try:
+        known = _boards.main_state_board()
+    except OSError as e:
+        print(f"create: job alerts of the main board not read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return None
+    if known is None:
+        return None
+    try:
+        beside = _boards._read(_boards.boards_dir().parent)
+        if os.path.realpath(beside.state) == os.path.realpath(known.state):
+            return _boards.board_name_of(beside), beside
+    except (OSError, ValueError) as e:
+        print(f"create: job alert items of the main board not read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+    return _boards.MAIN, known
+
+
+def _jobalert_boards(who: str) -> list[tuple[str, "_boards.Board"]]:
+    """(the words that say where, the board) for this board, then each other board of the machine that the front door's members file lists the caller `who` (a sign-in address) on. No such file, or no address: this board alone."""
+    own = _boards.main_board()
+    out = [("this board", own)]
+    mine = dict(_members.board_ids_of(who) or ()) if who else {}
+    if not mine:
+        return out
+    here = _door.settings().board
+    others = [(_boards.board_name_of(b), b) for b in _boards.listing()[0] if not b.main]
+    if main := _jobalert_main_board():
+        others.append(main)
+    return out + [(f"board {mine[bid]}", b) for bid, b in others if bid in mine and bid != here]
+
+
+def _jobalert_shown_there(b: "_boards.Board", name: str, gid: str) -> str:
+    """Another board's item as a call names it: `<board>#N` for an issue-numbered one (by that board's own [github] issues_letter), else its store id."""
+    doc = tomllib.loads(Path(b.config).read_text(encoding="utf-8")) if b.config else {}
+    letter = str((doc.get("github") or {}).get("issues_letter") or _gh.DEFAULT_LETTER).strip().lower()
+    return f"{name}#{gid[1:]}" if gid[0] == letter else gid
+
+
+def _jobalert_found(where: str, b: "_boards.Board", text: str) -> list[str]:
+    """What one board holds about a job `text` names: a clause per open alert item, then one per pending failure that has no item yet. A file that cannot be read is skipped."""
+    out: list[str] = []
+    filed: set[str] = set()
+    for p in sorted(b.store.glob("?/*.json")) if b.store is not None else []:
+        if not (p.parent.name.isalpha() and p.stem.isdigit()):
+            continue
+        try:
+            raw = p.read_bytes()
+            if b'"job_alert"' not in raw or file_is_test(p):
+                continue
+            item = json.loads(raw)
+            meta = item["metadata"]
+            unit, host, mark = str(meta["job_alert_unit"]), str(meta["job_alert_host"]), str(meta["job_alert"])
+            if item.get("status") != "open" or not _jobalert_names(unit, text):
+                continue
+            gid = p.parent.name + p.stem
+            ref = _gh.shown(gid) if b.main else _jobalert_shown_there(b, where.removeprefix("board "), gid)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        filed.add(mark)
+        mover = str(meta.get("mover") or "")
+        out.append(f"{unit} on {host} already has a failure alert, {ref} on {where}, " + (f"moved by {_sr._session_label(mover)}" if mover else "with no mover named"))
+    for p in sorted((b.state / "job_alert").glob("*.json")) if b.state is not None else []:
+        rec = _jobalert_pending_read(p)
+        if rec and _jobalert_mark(rec["unit"], rec["host"]) not in filed and _jobalert_names(rec["unit"], text):
+            out.append(f"{rec['unit']} on {rec['host']} has failed and its alert item is about to be filed on {where}")
+    return out
+
+
+def create_line(subject: str, description: str, who: str) -> str:
+    """The create reply's line when the new item's title or description names a job with a pending or open failure alert, on this board or on another one the caller `who` is a member of; "" otherwise.
+    A note only, read from files with no lock: any failure gives what was found without it, and the create stands."""
+    text = f"{subject}\n{description}"
+    found: list[str] = []
+    try:
+        for where, b in _jobalert_boards(who):
+            try:
+                found += _jobalert_found(where, b, text)
+            except Exception as e:  # noqa: BLE001  — one board that cannot be read never hides the others
+                print(f"create: job alerts of {where} not read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+    except Exception as e:  # noqa: BLE001  — the item is filed
+        print(f"create: job alerts not looked up: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return f"\n(job alert: {'; '.join(found)}: check that alert before working the same fix)" if found else ""
