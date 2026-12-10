@@ -226,6 +226,7 @@ ALLOWED = {
     ("stackshot/tools/migrate_model.py", "<lambda>"): "the same run's sets, as main",
     ("stackshot/web/render.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
     ("stackshot/web/ui/render_state.py", "shown"): "the board's display cut of the board word (#7): text, no lookup",
+    ("stackshot/projects/pages.py", "_debt_item"): "the reminder's text: the board word is swapped for the board's own name where this machine knows it only from its address, no lookup",
     ("stackshot/web/plan_steps.py", "refs"): "the ids a step line names, written as shown() writes them and handed to ghsync.norm (render.plan_state), which reads either word",
     ("stackshot/audit/audit_run.py", "suspects"): "goal_seen and page_seen are re-keyed to the id as shown now when they are read (_run, ghsync.as_shown)",
 }
@@ -340,7 +341,7 @@ CENSUS = {
         ("tools/refusal_report.py", "_item_key"), ("waits/reports.py", "_IDS"), ("web/plan_steps.py", "_REF"), ("web/middleware.py", "_ID_LIKE"), ("web/middleware.py", "_LINK_RX"),
         ("web/middleware.py", "_unlink_ids"), ("web/render.py", "_BOARD_MENTION"), ("web/tools/get.py", "_BOARD_REF_RX"), ("web/ui/render_parts.py", "_BOARD_MENTION"))},
     **{("stackshot/" + f, o): NORM for f, o in (
-        ("fleet/client.py", "_select_board"), ("model/ids.py", "_item_gid"), ("model/ids.py", "_norm_id"), ("model/model_guards.py", "add"), ("projects/pages.py", "tid_of"),
+        ("fleet/client.py", "_select_board"), ("model/ids.py", "_item_gid"), ("model/ids.py", "_norm_id"), ("model/model_guards.py", "add"), ("projects/pages.py", "_other_item_facts"), ("projects/pages.py", "tid_of"),
         ("router/router_live.py", "_item_refs_loose"), ("router/router_live.py", "_item_refs_plain"), ("service/agent_names.py", "_item_refs"), ("service/asks.py", "_ask_lookup"),
         ("service/canvas_write.py", "_checked"), ("service/canvas_write.py", "_item_of"), ("service/update_waits.py", "_wait_refs"), ("waits/wait_end.py", "_item_refs"),
         ("waits/wait_loop.py", "waits_on"), ("web/client_item.py", "payload"), ("web/tools/get.py", "_next_names_lines"))},
@@ -401,6 +402,7 @@ check("8 the census sees what it is for: a name class before a # and a #\\d in a
 import importlib, pkgutil, stackshot
 DIFFERS = {   # a regex that reads the two differently, and why that is no misreading
     "stackshot.fleet.client._ITEM_FORM": "captures the word before the # as the board it names, and `board` or this board's name decide which board the call goes to: the groups differ, no id is misread",
+    "stackshot.projects.pages._QUALIFIED": "captures the word before the # as the board it names, which debt_ref compares with this board's names: the groups differ, no id is misread",
     "stackshot.anchors.merge_log.BOARD_REF": "the fallback when model/ids.py cannot be imported (refs): the board word alone",
     "stackshot.audit.audit_overview.SHOWN": "its group is the word before the #, which item_path compares with id_names()",
     "stackshot.projects.projects._YAML_NOT_A_STRING": "a YAML scalar's shape: a digit of a name is a digit there, no id is read",

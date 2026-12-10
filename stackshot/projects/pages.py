@@ -14,6 +14,8 @@ layer any session reads before acting. This script is the mechanism behind the r
                         (~/.claude/project-touch/<session_id>.json).
                         Only description/next/needs/status/due (and a create or complete) count — owner, project,
                         priority and subject edits are filing and owe nothing.
+                        A write on another board (`board`, or an id `<board>#N`) is kept as `<board>#N` and its project is read
+                        from that board: the same number here is another item.
                         The turn's first such write also gets the end-of-turn board question as additionalContext,
                         once per turn, so the reply carries its `Board:` lines and the Stop check asks nothing. A call made inside a
                         subagent (its hook input carries `agent_id`) asks nothing and keeps no early mark (its page debt is still recorded): the open items are the calling session's. In-process teammates carry agent_id too and are skipped alike.
@@ -85,6 +87,7 @@ from stackshot.core import filecache as _fc   # what the server works out from t
 from stackshot.core import xlock as _xlock   # the owed list's lock, which the server holds while it rewrites that file
 from stackshot.core import store as _cstore   # is_test: a test item counts toward no page
 from stackshot.core import config as _cfg   # stackshot.toml through the repo checkout: the same paths on every machine (stdlib tomllib)
+from stackshot.core import board_names as _bn   # the grammar of a board's name
 from stackshot.core.lines import newline_lines
 from stackshot.projects import project_registry as _pr   # the project record's entries, laid over the registry's page lines (stdlib only)
 from stackshot.projects import keeper as _kp   # the keeper as a mark on one agent: the page's `keeper:` line, the record's flag, the derived keeper
@@ -850,19 +853,39 @@ def touch_mcp(payload, name=None, inp=None):
 NO_PROJECT = "(no project)"     # the touch key of a board write whose project could not be told
 
 def item_facts(ids, sid):
-    """{store id: the client API's item-facts row} for these store ids, in one read; None when the server cannot be asked (an id
-    it does not know is left out of the answer, which is how a caller tells an item that is gone from a server that did not answer)."""
+    """{id: the client API's item-facts row} for these ids as debt_ref gives them: this board's store ids in one read, another board's
+    `<board>#N` each asked of that board (its row holds `project` only). None when a server cannot be asked (an id it does not know
+    is left out of the answer, which is how a caller tells an item that is gone from a server that did not answer)."""
     ids = [i for i in dict.fromkeys(ids) if i][:20]
-    if not ids: return {}
-    body = _api("item-facts", sid or "unknown", timeout=3.0, ids=",".join(ids))
-    try: items = json.loads(body).get("items") if body else None
+    here = [i for i in ids if "#" not in i]
+    out = {}
+    if here:
+        body = _api("item-facts", sid or "unknown", timeout=3.0, ids=",".join(here))
+        try: out = json.loads(body).get("items") if body else None
+        except Exception: return None
+        if not isinstance(out, dict): return None
+    for ref in (i for i in ids if "#" in i):
+        row = _other_item_facts(ref)
+        if row is None: return None
+        if row: out[ref] = row
+    return out
+
+def _other_item_facts(ref):
+    """The item `<board>#N` of another board, read from that board: {"project": …}; {} when it has no such item or this machine cannot
+    call it; None when it did not answer."""
+    if LOCAL_ONLY: return None
+    board, num = ref.split("#", 1)
+    try:
+        from stackshot.fleet import client as _client
+        status, body = _client.get_of(board, "item-record", num if num[0].isalpha() else "board#" + num, timeout=3.0)
+        if status == 200: return {"project": str((json.loads(body)["record"].get("metadata") or {}).get("project") or "")}
     except Exception: return None
-    return items if isinstance(items, dict) else None
+    return None if status == 0 or status >= 500 else {}
 
 def item_project(tid, sid):
     """An item's `metadata.project` by its id, asked of the server (client API item-facts, which carries it): for a write whose
     reply did not say it (a portal script that returns a trimmed reply). A short timeout; "" when it cannot be had."""
-    k = tid_of(tid)
+    k = debt_ref(tid)
     if not k: return ""
     row = (item_facts([k], sid) or {}).get(k)
     return str(row.get("project") or "").strip() if isinstance(row, dict) else ""
@@ -873,6 +896,32 @@ def tid_of(raw):
     r = str(raw or "").strip().strip("`")
     if re.fullmatch(r"[1-9]\d*", r): r = "board#" + r
     return item_key(r)
+
+_QUALIFIED = re.compile(r"(" + _bn.NAME + r")#([a-z]?[1-9]\d*)")     # an id written with a board's name
+
+def debt_ref(raw):
+    """An item as a page debt names it: this board's item → its store id (tid_of; also written with this board's own name), another
+    board's → `<board>#N`, lower-case, since each board numbers its own items; "" when it reads as none."""
+    m = _QUALIFIED.fullmatch(str(raw or "").strip().strip("`").lower())
+    if m:
+        word, num = m.groups()
+        if other_board(word): return m.group(0)
+        if _is_own_name(word): return tid_of(num)
+    return tid_of(raw)
+
+def other_board(word):
+    """`word` (a call's `board`, or the word before the # of an item id) lower-cased when it names a board other than this
+    machine's own; "" for the own board, for `board` and a temporary id's prefix (every board reads them), and for no word."""
+    w = str(word or "").strip().lower()
+    if not w or w == "board" or w.startswith("board-tmp-") or w in _id_names(): return ""
+    return "" if _is_own_name(w) else w
+
+def _is_own_name(word):
+    """Whether `word` (lower-case) is a name of this machine's own board; False when that cannot be told."""
+    try:
+        from stackshot.fleet import client as _client
+        return _client.is_own_board(word)
+    except Exception: return False
 
 # the item's id in the server's reply, in every form it is shown: board#N, board-tmp-<machine>#3, or a store id (s5)
 def _id_word():
@@ -923,10 +972,21 @@ def _touch_mcp_record(payload, inp, name):
     if not proj: proj = reply_project(text)
     # the item: the call's own item_id first (a portal script's one reply may speak of several items), else the reply's id
     # the id may come linked, [s1](…); the server shows an issue-numbered item as board#N, not as a store id
-    m = (re.search(r"\b(?:created|updated|completed)\s+\[?(" + _reply_id() + r")\b", text)
-         or re.search(r"(?<![\w#/-])\[?(" + _reply_id() + r")\]?(?:\([^)\s]*\))?\s+\[", text))
     own = inp.get("item_id") if isinstance(inp.get("item_id"), str) else ""
-    tid = (tid_of(own) or own.strip()) if own else (tid_of(m.group(1)) if m else "")
+    # the board: the same number is another item on another board, so a write that names one (`board`, or the id's own word) keeps its name with the number
+    named = _QUALIFIED.fullmatch(own.strip().strip("`").lower())
+    asked = inp.get("board")
+    other = (other_board(named.group(1)) if named else "") or (other_board(asked) if isinstance(asked, str) else "")
+    unsure = bool(asked) and not isinstance(asked, str) and not (named and named.group(1) != "board")    # a board the script computes: the number alone names no item
+    ids = _bn.NAME + r"#[a-z]?\d+" if other else _reply_id()     # another board's reply writes its own name
+    m = (re.search(r"\b(?:created|updated|completed)\s+\[?(" + ids + r")\b", text)
+         or re.search(r"(?<![\w#/-])\[?(" + ids + r")\]?(?:\([^)\s]*\))?\s+\[", text))
+    if unsure: tid = ""
+    elif other:
+        said = (own or (m.group(1) if m else "")).strip().strip("`").lower()
+        num = None if said.startswith("board-tmp-") else re.search(r"[a-z]?[1-9]\d*$", said)     # a temporary id's number is not an issue number
+        tid = f"{other}#{num.group(0)}" if num else ""
+    else: tid = (debt_ref(own) or own.strip()) if own else (debt_ref(m.group(1)) if m else "")
     sid = sid_of(payload)
     if not proj and tid:                                # a trimmed reply (a portal script returning its own summary): ask the server
         proj = item_project(tid, sid)
@@ -1472,7 +1532,7 @@ def no_project_state(v, facts):
     `facts` is None, and it is checked again at the next prompt), "gone" (the item no longer exists, or the debt names no item, which
     an older hook recorded and nothing can look at), or the item's project, which the debt moves to as the write path would have
     keyed it."""
-    task = tid_of((v or {}).get("task"))
+    task = debt_ref((v or {}).get("task"))
     if not task: return "gone"
     if facts is None: return "open"
     row = facts.get(task)
@@ -1484,7 +1544,7 @@ def stale_touches(sid, strict=False, skipped=None):
     check because their second brain's copy cannot be read (page → brain name): the gate accepts them and the caller says so."""
     st = load_state(sid); out = []; UNKNOWN.clear()
     npk = [k for k in st.get("touches", {}) if k.startswith(NO_PROJECT)]
-    facts = item_facts([tid_of((st["touches"][k] or {}).get("task")) for k in npk], sid) if npk else {}
+    facts = item_facts([debt_ref((st["touches"][k] or {}).get("task")) for k in npk], sid) if npk else {}
     tc = st.get("touches", {})
     for key in npk:                                     # a debt whose item carries a project now is that project's debt, as it was owed
         v = tc[key] or {}; now = no_project_state(v, facts)
@@ -1514,8 +1574,15 @@ def _debt_when(v):
     return when, when.strftime("%H:%M")
 
 def _debt_item(v):
+    """The debt's item as `<board>#N`; `board#N` only on a machine that cannot tell its own board's name."""
     task = str(v.get("task") or "")
-    return shown_id(tid_of(task) or task) if task else ""
+    if not task: return ""
+    shown = shown_id(debt_ref(task) or task)
+    if not shown.startswith("board#"): return shown
+    try:
+        from stackshot.fleet import client as _client
+        return (_client.own_board_name() or "board") + shown[len("board"):]
+    except Exception: return shown
 
 def describe(key, v, strict=False):
     """The page debt in full, said once: what changed (item, time), that the page has no Current-state edit since, how to edit it, and how
@@ -2240,7 +2307,7 @@ def cmd_pending():
         try: st = json.load(open(p, encoding="utf-8"))
         except Exception: continue
         for k, v in st.get("touches", {}).items():
-            print(os.path.basename(p)[:-5][:8], k, v.get("task"), datetime.datetime.fromtimestamp(v.get("ts", 0), zone_now().tzinfo).strftime("%m-%d %H:%M %Z"))
+            print(os.path.basename(p)[:-5][:8], k, _debt_item(v) or "-", datetime.datetime.fromtimestamp(v.get("ts", 0), zone_now().tzinfo).strftime("%m-%d %H:%M %Z"))
     return 0
 
 def main(argv):

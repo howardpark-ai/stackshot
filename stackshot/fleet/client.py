@@ -626,6 +626,31 @@ def _boards() -> tuple[str, list[str], dict]:
     return main, alias, {b.name: b for b in found if b.name != main and b.name not in alias}
 
 
+def is_own_board(name: str) -> bool:
+    """Whether `name` (lower-case) is this machine's own board, by its name or another of its names."""
+    main, alias, _others = _boards()
+    return name == main or name in alias
+
+
+def own_board_name() -> str:
+    """The name of this machine's own board; "" when neither its config nor its address gives one."""
+    from stackshot.core import boards as _bs
+    main = _boards()[0]
+    return "" if main == _bs.MAIN else main
+
+
+def get_of(name: str, what: str, key: str, timeout: float) -> tuple[int, str]:
+    """`get` from another board kept on this machine, with that board's address and token → (HTTP status, body); 404 when this machine cannot call a board of that name. The calls that follow go where they went before."""
+    other = _boards()[2].get(name)
+    if other is None: return 404, f"no board named {name} on this machine"
+    was = dict(_CALL)
+    try:
+        why = _activate(name, other)
+        return (404, why) if why else get(what, key, timeout=timeout)
+    finally:
+        _CALL.clear(); _CALL.update(was)
+
+
 def _known_line() -> str:
     main, _alias, others = _boards()
     return f"known boards: {', '.join([main, *sorted(others)])}; the flag is {BOARD_FLAG} <name>"
