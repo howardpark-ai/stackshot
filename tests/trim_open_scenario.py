@@ -80,8 +80,8 @@ def reset():
     mode("ok")
 
 
-def run(*args, now="2026-01-05T09:00:00+00:00", cwd=REPO, client=True, root=REPO):
-    e = {"PATH": os.environ["PATH"], "HOME": str(HOME), "TMPDIR": tmp, "LANG": "C.UTF-8"}
+def run(*args, now="2026-01-05T09:00:00+00:00", cwd=REPO, client=True, root=REPO, path=None):
+    e = {"PATH": path or os.environ["PATH"], "HOME": str(HOME), "TMPDIR": tmp, "LANG": "C.UTF-8"}
     return subprocess.run([sys.executable, TOOL, "--now", now, "--root", str(root), "--map", str(MAP), "--config", str(CONF),
                            *(["--client", str(CLIENT)] if client else []), *args], capture_output=True, text=True, env=e, cwd=cwd, timeout=120)
 
@@ -377,9 +377,27 @@ check("…the body's keys are the seven the route takes, with nothing else", set
 check("…marker, sender, step, lines: each passes the route's own rule", MARKER.fullmatch(b["marker"]) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,59}", b["sender"]) and b["step"].startswith(b["mover"] + ": ")
       and len(b["description"]) <= 7 and all(len("- " + x) <= 120 for x in b["description"]) and len(b["subject"]) <= 60, b)
 check("…the arguments of the real call match what the fake client was handed (same builder)", TR.request_argv(req)[:2] == ["post", "item-open"] and TR.request_argv(req).count("--line") == len(req["lines"]))
-check("the default client is this checkout's stackshot/fleet/client.py, run with this Python", TR.client_command(None) == [sys.executable, os.path.join(STACK, "stackshot", "fleet", "client.py")] and os.path.isfile(TR.client_command(None)[1]), TR.client_command(None))
+CLIENT_PY = os.path.join(STACK, "stackshot", "fleet", "client.py")
+NO_UV = T / "no-uv"; NO_UV.mkdir()                                       # an empty PATH folder; HOME (the fake one) holds no ~/.local/bin/uv
+FAKE_UV = T / "uv-bin" / "uv"; FAKE_UV.parent.mkdir(); UV_LOG = T / "uv.log"
+FAKE_UV.write_text(f"#!{sys.executable}\nimport json, sys\nprint(json.dumps(sys.argv[1:]), file=open({str(UV_LOG)!r}, 'a'))\nprint('item-77')\n"); FAKE_UV.chmod(0o755)
+before = {k: os.environ[k] for k in ("PATH", "HOME")}
+try:
+    os.environ.update(PATH=str(FAKE_UV.parent), HOME=str(HOME))
+    with_uv = TR.client_command(None)
+    os.environ["PATH"] = str(NO_UV)
+    without_uv = TR.client_command(None)
+finally:
+    os.environ.update(before)
+check("the default client is this checkout's stackshot/fleet/client.py, run through uv with the server extra (the python that has the database driver)",
+      with_uv == [str(FAKE_UV), "run", "--project", STACK, "--locked", "--extra", "server", "python", CLIENT_PY] and os.path.isfile(CLIENT_PY), with_uv)
+check("…and with no uv it is run with this Python", without_uv == [sys.executable, CLIENT_PY], without_uv)
 check("--client names the program as given", TR.client_command("/x/y") == ["/x/y"])
-r = run("--state-dir", str(T / "st8"), client=False)
+r = run("--state-dir", str(T / "st8u"), client=False, path=str(FAKE_UV.parent))
+sent = [json.loads(l) for l in UV_LOG.read_text().splitlines()] if UV_LOG.exists() else []
+check("with no --client the call goes through uv with the server extra and carries the route's arguments",
+      r.returncode == 0 and "item: item-77" in r.stdout and len(sent) == 1 and sent[0][:7] == with_uv[1:8] and sent[0][7:10] == [CLIENT_PY, "post", "item-open"], (r.returncode, r.stderr[:400], sent))
+r = run("--state-dir", str(T / "st8"), client=False, path=str(NO_UV))      # no uv for this one: a sync of the project environment would need the network
 check("with no --client the real client runs and, with no token on the (fake) home, refuses: status 3, its text on stderr, the report printed", r.returncode == 3 and "was not opened" in r.stderr and "no token on this machine" in r.stderr and "TRIGGER:" in r.stdout, (r.returncode, r.stderr[:400]))
 
 # ------------------------------------------------------------------ 9 the four thresholds
