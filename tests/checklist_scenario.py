@@ -636,6 +636,38 @@ check("a reword of his step beside a done on one of the sender's own, with no ne
 said = reworded(79, reword={2: NEW1, 3: NEWM}, next="\n".join([B_, MINE, HIS2]))
 check("a next the caller passes that does not list the reword's new text is still refused, and nothing is written",
       "does not list that text" in said and mt(79)["next"].split("\n") == [B_, HIS1, MINE, HIS2], (said, mt(79)["next"]))
+# A next the server builds (a long step split, a status that makes a step, a reword of his step) holds the item's open steps by number: the call's done, dropped and reword apply to the step named, once, whatever other line reads the same
+FOUR, TWINS, HIS_TWINS = [B_, HIS1, MINE, HIS2], [B_, HIS1, MINE, MINE], [B_, HIS1, MINE, HIS1]
+def built(name, i, lines, want, marked=(), **kw):          # the call is accepted; `want`: the item's lines it knows, in order; `marked`: (number, status, text) of the steps it settled; every open step has one line
+    aitem(i, [op(x) for x in lines], lines)
+    try:
+        upa(i, **kw)
+    except Exception as e:
+        return check(name, False, str(e))
+    got = mt(i)["next"].split("\n")
+    check(name, [x for x in got if x in {*lines, NEW1, NEW2, NEWM}] == want and all(st(i)[n - 1] == (s, t) for n, s, t in marked)
+          and sorted(t for s, t in st(i) if s == "open") == sorted(got), (got, st(i)))
+built("twins: a reword of his step and of the first of two lines that read the same adds no step", 700, TWINS, [B_, NEW1, NEWM, MINE],
+      [(2, "dropped", HIS1), (3, "open", NEWM), (4, "open", MINE)], reword={3: NEWM, 2: NEW1})
+built("twins: …of the second of them: that one changes", 701, TWINS, [B_, NEW1, MINE, NEWM], [(3, "open", MINE), (4, "open", NEWM)], reword={4: NEWM, 2: NEW1})
+built("twins: a long step beside a reword of one of two lines that read the same adds no step", 702, TWINS, [B_, HIS1, NEWM, MINE], [(3, "open", NEWM), (4, "open", MINE)], step=LONG, reword={3: NEWM})
+built("twins: a reword of one of two lines of his that read the same leaves the other", 703, HIS_TWINS, [B_, HIS1, MINE, NEW2], [(2, "open", HIS1), (4, "dropped", HIS1)], reword={4: NEW2})
+built("twins: a long step beside a done on one of two lines that read the same settles that one", 704, TWINS, [B_, HIS1, MINE], [(3, "open", MINE), (4, "done", MINE)], step=LONG, done=[4])
+built("a long step with a done, no next", 705, FOUR, [B_, HIS1, HIS2], [(3, "done", MINE)], step=LONG, done=[3])
+built("a long step with a dropped, no next", 706, FOUR, [B_, HIS1, HIS2], [(3, "dropped", MINE)], step=LONG, dropped=[3])
+built("a long step with a reword and a done, no next", 707, FOUR, [B_, HIS1, NEWM], [(3, "open", NEWM), (4, "done", HIS2)], step=LONG, reword={3: NEWM}, done=[4])
+built("a long step with a reword of his step and of one of the sender's own, no next", 708, FOUR, [B_, NEWM, HIS2, NEW1], [(2, "dropped", HIS1), (3, "open", NEWM)], step=LONG, reword={2: NEW1, 3: NEWM})
+built("a long step with the whole step already a line of his: it is dropped for its actions", 709, [B_, "Oliver: " + LONG], [B_], [(2, "dropped", "Oliver: " + LONG)], step=LONG)
+WORK, MADE = {"text": "send it", "state": "in progress"}, "home-agent: send it"
+def made(name, i, lines, want, marked, **kw):          # the sender has lines of next but no open step of its own name, so the status makes one
+    built(name, i, lines, want, marked, work=WORK, **kw)
+    check(f"{name}: …and the status made its step", MADE in mt(i).get("next", "").split("\n"), mt(i).get("next"))
+made("a status that makes a step, with a done, no next", 710, [K_, HIS1, HIS2], [K_, HIS2], [(2, "done", HIS1)], done=[2])
+made("a status that makes a step, with a dropped, no next", 711, [K_, HIS1, HIS2], [K_, HIS2], [(2, "dropped", HIS1)], dropped=[2])
+made("a status that makes a step, with a reword of his step, no next", 712, [K_, HIS1, HIS2], [K_, HIS2, NEW1], [(2, "dropped", HIS1)], reword={2: NEW1})
+made("twins: a status that makes a step, with a done on one of two lines that read the same", 713, [K_, HIS1, HIS1], [K_, HIS1], [(2, "open", HIS1), (3, "done", HIS1)], done=[3])
+aitem(714, [op(x) for x in FOUR], FOUR)
+refused("a next the caller passes that still lists a step the call marks done is still refused", lambda: upa(714, step=LONG, done=[3], next="\n".join(FOUR)), "take the line out of next", i=714)
 aitem(89, [dr(A_), op(B_), op(C_)], [B_, C_])
 upa(89, next="\n".join([A_, B_]), done=[3])
 check("a number read before the write names the same step in that write (done=[3] is step c), and a finished step keeps its number and place",
