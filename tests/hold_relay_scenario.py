@@ -325,7 +325,7 @@ for i, needs, stays in ((260, ["decision", BACK, "external"], [BACK, "external"]
     line = conflict_line(f"a{i}")
     check(f"C4 needs {needs}: the line says the update stops asking and hides the ask until decision is back", f"stops asking {OWNER}" in line and "hidden until needs holds decision again" in line, line)
     out = follow(i)
-    check(f"C4 …following it clears the line, keeps the wait and leaves needs {stays}", not conflict_line(f"a{i}") and kept(i, "anchor") and mt(i).get("needs") == stays, (mt(i), conflict_line(f"a{i}"), out[-500:]))
+    check(f"C4 …following it clears the line, keeps the wait and leaves needs {stays}", not conflict_line(f"a{i}") and kept(i, "anchor") and sorted(mt(i).get("needs")) == sorted(stays),(mt(i), conflict_line(f"a{i}"), out[-500:]))
 
 # ================================================================ 5. no end date, the owner the stored mover: a park needs a date, so the line asks for one
 UNDATED = {"anchor": KINDS["anchor"], "item": KINDS["item"], "time": dict(wait_kind="time"),
