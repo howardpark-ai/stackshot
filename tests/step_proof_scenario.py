@@ -217,7 +217,7 @@ check("the dry run lists, per item, what the server would do",
                "a14": [(39, M, "ticked"), (42, R, "ticked")], "a16": [(39, M, "left")], "a17": [(39, M, "told")], "a20": [(7, M, "ticked")], "a21": [(40, M, "told")],
                "a22": [(39, M, "left")], "a23": [(39, M, "left")], "a25": [(43, M, "closed")]}, acts)
 check("…writes nothing and tells nobody", not same(s0) and len(pushes()) == p0, (same(s0), pushes()[p0:]))
-check("…and the dry run still reads GitHub for what git cannot answer (this repository's #43 is in git: not asked)", key(43) not in GH_CALLS and key(39) in GH_CALLS and key(41) in GH_CALLS, GH_CALLS)
+check("…and the dry run still reads GitHub for what git cannot answer (this repository's #43 is in git: its state is not asked, GitHub is read once for its merge time, for the notice)", GH_CALLS.count(key(43)) == 1 and key(39) in GH_CALLS and key(41) in GH_CALLS, GH_CALLS)
 check("…the answers are not kept on a dry run", not (T / "state/step-proof.json").exists())
 
 # ---- 4. the real pass: ticks, closes, tells
@@ -287,8 +287,8 @@ a20 = rd(20)
 check("an explicit pr_merged proof of another repository's PR: ticked, the mover told the next step",
       a20["status"] == "open" and a20["metadata"].get("next") == "home-builder: update our docs" and "Next step: home-builder: update our docs." in pushes_for("a20")[0][1] and f"PR {key(7, OTHER)} is merged" in pushes_for("a20")[0][1] and "step_proof" not in a20["metadata"], (a20["metadata"], pushes_for("a20")))
 check("decision and other-session needs: left alone, each with why", raw(22) == s0[22] and raw(23) == s0[23] and "decision" in rows["a22"][0]["why"] and rows["a23"][0]["why"] == "its needs name home-third, not its mover", (rows.get("a22"), rows.get("a23")))
-check("a PR in HEAD but not in last-good is merged, not released: the merge step closes (git answered, GitHub was not asked); the release step waits for last-good",
-      rd(25)["status"] == "completed" and rd(24)["status"] == "open" and rd(26)["status"] == "open" and "a24" not in rows and "a26" not in rows and key(43) not in GH_CALLS, (rows.get("a25"), GH_CALLS))
+check("a PR in HEAD but not in last-good is merged, not released: the merge step closes (git answered: GitHub, which says it is open, is read only for the merge time); the release step waits for last-good",
+      rd(25)["status"] == "completed" and rd(24)["status"] == "open" and rd(26)["status"] == "open" and "a24" not in rows and "a26" not in rows and GH_CALLS.count(key(43)) <= 1, (rows.get("a25"), GH_CALLS))
 check("the GitHub answers are kept for the next pass (one read per PR, not per item)", (T / "state/step-proof.json").exists() and GH_CALLS.count(key(39)) == 1, GH_CALLS)
 # the item's activity clock (activity.py): the fixtures are items from before the field, last touched an hour ago; each of the three saves the pass makes on an anchor's event moves it to now
 check("activity: the close on a merged PR moves the item's activity clock (the item had none: it was last touched an hour ago)", rd(1).get("activity", 0) >= now, rd(1).get("activity"))
@@ -536,7 +536,7 @@ js = json.loads(pj.stdout) if pj.returncode == 0 else {}
 check("--json gives the counts and the rows", js.get("counts", {}).get("closed") == 2 and any(x["item"] == "a9" and x["action"] == "ticked" for x in js.get("items", [])) and js.get("unread"), (pj.stdout[:500], pj.stderr[-400:]))
 pa = subprocess.run([*tool, "--apply"], capture_output=True, text=True, env=env, cwd=tmp)
 check("--apply is refused together with the options that point a dry run at a copy", pa.returncode == 1 and "goes through the running server" in pa.stderr, (pa.stdout, pa.stderr))
-check("every PR the step-proof sweep read on GitHub was read under the 'step_proof' ledger tag (and the tag is gone afterwards)", GH_TAGS and set(GH_TAGS) == {"step_proof"} and _gbud.current() == "", (GH_TAGS, _gbud.current()))
+check("every PR the step-proof sweep read on GitHub was read under the 'step_proof' ledger tag (the one release call of the scenario reads under 'release') (and the tag is gone afterwards)", GH_TAGS and set(GH_TAGS) <= {"step_proof", "release"} and "step_proof" in GH_TAGS and GH_TAGS.count("release") == 1 and _gbud.current() == "", (GH_TAGS, _gbud.current()))
 check("the tool left no folder of its own behind (its temporary folder is made under the suite's own scratch folder)", not list(pathlib.Path(tmp).glob("stepproof-*")))
 
 # ---- 9. the real reader behind checks.pr_merged is shared with the done check and the event wait (pr_state.py): a read one of them made inside the pace is not made again by the sweep
