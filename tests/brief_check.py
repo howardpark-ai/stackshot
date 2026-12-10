@@ -1479,8 +1479,8 @@ def timeline(br, errors):
 def korean(br, errors):
     """Item text in Korean (ui/item_words.py), with a fake translator that puts two Hangul syllables before every line: the panel and the item page at PC and phone width, in Korean and in English; the button
     switches the whole item to the original and back; an answer picked on its Korean card records the stored option."""
-    KO = chr(0xBC88) + chr(0xC5ED)
-    labels = {"item.show_original": chr(0xC6D0) + chr(0xBB38) + " " + chr(0xBCF4) + chr(0xAE30), "item.show_translation": chr(0xBC88) + chr(0xC5ED) + " " + chr(0xBCF4) + chr(0xAE30)}
+    KO = chr(0xD55C) + chr(0xAE00)      # in neither button label below: the button stays on the original, inside the panel's body
+    labels ={"item.show_original": chr(0xC6D0) + chr(0xBB38) + " " + chr(0xBCF4) + chr(0xAE30), "item.show_translation": chr(0xBC88) + chr(0xC5ED) + " " + chr(0xBCF4) + chr(0xAE30)}
     subject = "release the sample application next week"
     n = fresh(subject=subject, description="- Goal: every user runs the newest sample application\n- The release notes are already written and checked",
               timeline=[{"at": now - 7200, "by": "home-here", "text": "The build passed on both test machines this morning"}])
