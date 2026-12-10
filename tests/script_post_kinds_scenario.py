@@ -842,9 +842,9 @@ def part_job_alert():
     check("…the keeper of record is the -main agent; the creator reads `job alert (a script on <machine>)`", sr._session_label(m["owner"]) == "home-sparrow-main" and it["filed_by"] == f"job alert (a script on {me})", (m["owner"], it.get("filed_by")))
     check("…next names the builder and what to do", m.get("next", "") == "home-sparrow-builder: read the journal of nightly.service on host-a, fix the cause; the next successful run closes this item", m.get("next"))
     d = it["description"].splitlines()
-    check("…the description is bullets: the job and machine, the count, the run's time in the instance's zone, what to do, who opened it",
+    check("…the description is bullets: the job and machine, the count, the run's time in the instance's zone, the stage it is at, who opened it",
           len(d) == 5 and all(x.startswith("- ") for x in d) and d[0] == "- nightly.service on host-a ended a scheduled run in failure" and d[1] == "- Failed runs since this item opened: 1"
-          and d[2].startswith("- Failed run at Mon Nov 23rd 2026 06:15 ") and "journal of nightly.service on host-a" in d[3] and "next successful run closes this item" in d[3] and d[4] == f"- Opened by job alert (a script on {me})", it["description"])
+          and d[2].startswith("- Failed run at Mon Nov 23rd 2026 06:15 ") and d[3] == "- Stage 2 of 3, fixing: the next successful run closes this item" and d[4] == f"- Opened by job alert (a script on {me})", it["description"])
     check("…the state a later call needs is on the item: the times, the count, the unit and the host", m["job_alert_runs"] == ["2026-11-23T02:15:00Z"] and m["job_alert_count"] == 1 and m["job_alert_unit"] == "nightly.service" and m["job_alert_host"] == "host-a", m)
     settle()
     check("…the builder is told once and no one else is", len(pushed) == 1 and pushed[0][0] in ("home-sparrow-builder", S["build"]) and gid1 in pushed[0][1] and "now needs you" in pushed[0][1], pushed)
@@ -889,6 +889,9 @@ def part_job_alert():
     check("…completed, outcome done, the run's time in the reason (in the instance's zone), the end state in the description", it["status"] == "completed" and it["metadata"]["outcome"] == "done"
           and it["metadata"]["reason"] == "the next run of nightly.service on host-a succeeded at Tue Nov 24th 2026 07:00 +04" and "ran successfully at Tue Nov 24th 2026 07:00 +04" in it["metadata"]["outcome_text"]
           and it["description"].splitlines()[0] == "- nightly.service on host-a ended a scheduled run in failure", it["metadata"])
+    d = it["description"].splitlines()
+    check("…and its stage line reads closed, no longer fixing, every other line as it was", [x for x in d if x.startswith("- Stage ")] == ["- Stage 3 of 3, closed"]
+          and d[1] == "- Failed runs since this item opened: 3" and d[-1].startswith("- Opened by job alert"), it["description"])
     st, c2 = ok(time_="2026-11-24T03:00:00Z")
     check("a second job-ok for the same run: 200, nothing closed, nothing changed", st == 200 and c2["closed"] == [] and "no open item" in c2["note"] and item(gid1)["status"] == "completed" and len(items()) == n2, (st, c2))
     st, c3 = ok(unit="never-failed.service", host="host-z")
@@ -903,6 +906,23 @@ def part_job_alert():
     check("a job-ok at the very time of the failed run closes it", st == 200 and c5["closed"] == [gid2], (st, c5))
     st, n2_ = failed(time_="2026-11-26T02:15:00Z"); st, c6 = ok(time_="2026-11-26T03:15:00Z")
     check("fail, ok, fail, ok: two more items, each closed by its own success", st == 200 and c6["closed"] == [n2_["item"]] and n2_["item"] not in (gid1, gid2), (n2_, c6))
+
+    # ---- 4b. the stage line is true however the item is closed or opened again
+    from stackshot.service import update as _upd
+    def stage(g): return [x for x in item(g)["description"].splitlines() if x.startswith("- Stage ")]
+    FIXING, CLOSED = ["- Stage 2 of 3, fixing: the next successful run closes this item"], ["- Stage 3 of 3, closed"]
+    hand = failed(unit="hand.service")[1]["item"]
+    _upd._update(_model_ids._norm_id(hand), status="completed", outcome="dropped", reason="the job was removed from the machine", outcome_text="- The job was removed, so nothing is left to fix", sender="home-sparrow-builder")
+    check("an item closed by hand reads closed, not fixing", item(hand)["status"] == "completed" and stage(hand) == CLOSED, item(hand)["description"])
+    st, c7 = ok(unit="hand.service", time_="2026-11-26T04:00:00Z")
+    check("…and a later success leaves it so", st == 200 and c7["closed"] == [] and stage(hand) == CLOSED, (c7, stage(hand)))
+    _upd._update(_model_ids._norm_id(hand), status="open", next="home-sparrow-builder: look at hand.service again", sender="home-sparrow-builder")
+    check("an item opened again reads fixing", item(hand)["status"] == "open" and stage(hand) == FIXING, item(hand)["description"])
+    st, c8 = ok(unit="hand.service", time_="2026-11-26T05:00:00Z")
+    check("…and the next success closes it, and it reads closed", st == 200 and c8["closed"] == [hand] and stage(hand) == CLOSED, (c8, stage(hand)))
+    _upd._update(_model_ids._norm_id(hand), status="open", next="home-sparrow-builder: look at hand.service again", sender="home-sparrow-builder")
+    check("an item a success closed, opened again, reads fixing before any new failure", item(hand)["status"] == "open" and stage(hand) == FIXING, item(hand)["description"])
+    ok(unit="hand.service", time_="2026-11-26T06:00:00Z")
 
     # ---- 5. where an item goes: no project, an unknown one, a project with no builder, no general project
     n3 = len(items())

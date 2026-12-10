@@ -32,6 +32,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
 from stackshot.model import brief_text as _bt, bullet_text as _bullets, steps as _steps
+from stackshot.model import option_labels as _ol
 from stackshot.service import translate_spend as _spend
 
 LANG = "ko"
@@ -67,11 +68,13 @@ _FENCE = re.compile(r"^\s*(```+|~~~+)")
 _PREFIX = re.compile(r"^(\s*(?:(?:#{1,6}|[-*+>]|" + chr(0x2022) + r"|\d{1,3}[.)])\s+)*(?:\[[ xX]\]\s+)?)(.*)$")
 _EXT = "py|pyi|toml|json|jsonl|md|sh|js|ts|tsx|css|html|yml|yaml|txt|log|lock|sql|env|ini|conf|cfg|csv|png|jpg|svg|pdf|service|timer|go|rs"
 _END = r"(?![A-Za-z0-9_])"
+_RUN = 200      # the longest unbroken run that is looked into. Most patterns below read to the end of a run from each place in it, so without a limit the time grows with the square of its length
 _PROTECT = re.compile("|".join((
     f"{_OPEN}\\d+{_CLOSE}",                                              # text that already looks like a mark
-    r"(`+)(?:(?!\1)[^\n])+\1",                                           # a code span
-    r"\[\[[^\]\n]+\]\]",                                                 # [[a page link]]
+    r"(`{1,10})(?:(?!\1)[^\n])+\1",                                      # a code span. With no limit on the opening ticks, a long run of them takes minutes
+    r"\[\[[^\[\]\n]+\]\]",                                               # [[a page link]], of any length: it holds no bracket, so a search for its end stops at the next one
     r"(?<=\])\((?:[^()\n]|\([^()\n]*\))*\)",                             # the (target) of a markdown link
+    rf"[A-Za-z0-9_.~+/-]{{{_RUN + 1},}}",                                # a longer run is no prose: kept whole, and this must stand before every pattern that reads a run
     r"[A-Za-z][A-Za-z0-9+.-]*://[^\s<>\"']*[^\s<>\"'.,;:!?)\]]",          # a URL
     r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+",               # an address
     r"(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#\d+",                    # tracker#12, owner/repo#12, #12
@@ -137,10 +140,13 @@ def key(source: str) -> str:
 
 
 def wants(source: str) -> bool:
-    """Is there English here to translate? Not when, code and links aside, it has fewer than 12 Latin letters or Hangul at least a sixth as many."""
-    prose = re.sub(r"```.*?(?:```|\Z)|`[^`\n]*`|\]\([^)\n]*\)|[A-Za-z][A-Za-z0-9+.-]*://\S+", " ", source, flags=re.S)
+    """Is there English here to translate? Not when it is longer than a field that is sent, or when, code and links aside, it has fewer than 12 Latin letters or Hangul at least a sixth as many."""
+    if len(source) > MAX_CHARS:
+        return False
+    # a link target and a URL scheme have a length limit, so that text full of openings that never close is still read in linear time
+    prose = re.sub(r"```.*?(?:```|\Z)|`[^`\n]*`|\]\([^)\n]{0,2000}\)|[A-Za-z][A-Za-z0-9+.-]{0,40}://\S+", " ", source, flags=re.S)
     latin = len(_LATIN.findall(prose))
-    return latin >= 12 and len(_HANGUL.findall(prose)) * 6 < latin and len(source) <= MAX_CHARS
+    return latin >= 12 and len(_HANGUL.findall(prose)) * 6 < latin
 
 
 def item_strings(item: dict[str, Any]) -> list[str]:
@@ -155,18 +161,24 @@ def item_strings(item: dict[str, Any]) -> list[str]:
         found += [_ASK_LABEL.sub("", part) for part in meta["ask"].split(_ASK_SEP) if _ASK_LABEL.match(part)]
     if isinstance(meta.get("brief"), str):
         found += [text for _, text in _bt.parts(meta["brief"])]
-    found += [o.get(k) for o in rows("options") for k in ("label", "line")]
+    found += _shown_labels(item)
+    found += [o.get("line") for o in rows("options")]
     for s in rows("steps"):
         found += [s.get("text"), s["tag"].get("text") if isinstance(s.get("tag"), dict) else None]
     found += [x.get("text") for k in ("work", "answers", "timeline") for x in rows(k)]
     return list(dict.fromkeys(s.strip() for s in found if isinstance(s, str) and s.strip()))
 
 
-def short_labels(item: dict[str, Any]) -> set[str]:
-    """The labels of the item's options: a button is translated however short it is."""
+def _shown_labels(item: dict[str, Any]) -> list[str]:
+    """The options' labels as a screen shows them ("A: Ship it" without its letter), which is the string it looks up."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     opts = meta.get("options") if isinstance(meta.get("options"), list) else []
-    return {o["label"].strip() for o in opts if isinstance(o, dict) and isinstance(o.get("label"), str) and _LATIN.search(o["label"]) and not _HANGUL.search(o["label"])}
+    return _ol.strip_letters([o["label"] if isinstance(o.get("label"), str) else "" for o in opts if isinstance(o, dict)])
+
+
+def short_labels(item: dict[str, Any]) -> set[str]:
+    """The labels of the item's options: a button is translated however short it is."""
+    return {s.strip() for s in _shown_labels(item) if _LATIN.search(s) and not _HANGUL.search(s)}
 
 
 def item_names(item: dict[str, Any]) -> list[str]:
@@ -197,7 +209,7 @@ class Prepared:
         for line in answer.split("\n"):
             if not line.strip():
                 continue
-            m = re.match(r"\s*(\d+)\|(.*)$", line)
+            m = re.match(r"\s*(\d{1,9})\|(.*)$", line)      # int() raises on thousands of digits
             if not m:
                 raise Rejected("a line break or other text was added")
             n = int(m.group(1))
@@ -212,6 +224,8 @@ class Prepared:
             out = got[n]
             if not out:
                 raise Rejected("a line came back empty")
+            if any("\ud800" <= ch <= "\udfff" for ch in out):
+                raise Rejected("half a character, which cannot be saved")
             if Counter(_MARK.findall(out)) != Counter(_MARK.findall(text)):
                 raise Rejected("a placeholder is missing, repeated or made up")
             if "```" in _MARK.sub("", out) and "```" not in _MARK.sub("", text):
@@ -358,6 +372,8 @@ class Translator:
     def __init__(self, model: Model, *, kind: str, cap: Callable[[], Decimal | None], model_id: str) -> None:
         self.model, self.kind, self.cap, self.model_id = model, kind, cap, model_id
         self.calls = self.stored = self.failed = 0
+        self.skipped: set[str] = set()      # the items a backfill passed over because they raised
+        self.unsaved: Counter[tuple[str, str]] = Counter()      # (item, string): the paid answers the disk did not take. Counted here, as the cache cannot count them
         self.usd = Decimal(0)
 
     def item(self, gid: str, item: dict[str, Any]) -> bool:
@@ -374,6 +390,9 @@ class Translator:
             have = _read(cache_dir() / f"{gid}.json")
             if k in have["strings"] or have["tries"].get(k, 0) >= MAX_TRIES:
                 continue
+            if self.unsaved[gid, k] >= MAX_TRIES:
+                done = False                # not sent again by this process; after a restart the item is still due
+                continue
             prepared = prepare(source, names)
             if prepared.sent and not self._string(gid, k, prepared):
                 done = False
@@ -382,32 +401,49 @@ class Translator:
     def _string(self, gid: str, k: str, prepared: Prepared) -> bool:
         """One call for one field. True when it is settled (stored, or out of tries)."""
         log = _cfg.state(_spend.LOG_NAME)
-        why = _spend.reason(log, self.kind, self.cap())
-        if why:
-            raise Stop(why)
         request = prepared.request()
+        with contextlib.ExitStack() as held:
+            try:
+                held.enter_context(_spend.turn(log, self.kind))
+            except OSError as e:
+                raise Stop(f"the spend log cannot be locked: {e}") from None
+            why = _spend.reason(log, self.kind, self.cap())
+            if why:
+                raise Stop(why)
+            try:
+                reply = self.model(SYSTEM, request, min(16_000, 512 + 2 * len(request)))
+            except Unavailable as e:
+                raise Stop(str(e)) from None
+            except Exception as e:  # noqa: BLE001
+                return self._failed(gid, k, e.__class__.__name__)
+            self.calls += 1
+            usd = _spend.price(self.model_id, reply.input_tokens, reply.output_tokens)
+            self.usd += usd
+            try:
+                _spend.record(log, self.kind, usd)
+            except OSError as e:
+                raise Stop(f"the spend could not be recorded: {e}") from None
         try:
-            reply = self.model(SYSTEM, request, min(16_000, 512 + 2 * len(request)))
-        except Unavailable as e:
-            raise Stop(str(e)) from None
-        except Exception as e:  # noqa: BLE001
-            return self._failed(gid, k, e.__class__.__name__)
-        self.calls += 1
-        usd = _spend.price(self.model_id, reply.input_tokens, reply.output_tokens)
-        self.usd += usd
-        try:
-            _spend.record(log, self.kind, usd)
-        except OSError as e:
-            raise Stop(f"the spend could not be recorded: {e}") from None
+            return self._keep(gid, k, prepared, reply)
+        except OSError:
+            self.unsaved[gid, k] += 1
+            raise
+
+    def _keep(self, gid: str, k: str, prepared: Prepared, reply: Reply) -> bool:
+        """Save a paid answer, or count it as a failed try."""
         try:
             if reply.stop_reason != "end_turn":
                 raise Rejected(f"the answer stopped early ({reply.stop_reason})")
             text = prepared.restore(reply.text)
+            with _cache(gid) as c:
+                c["strings"][k] = text
+                c["tries"].pop(k, None)
         except Rejected as e:
             return self._failed(gid, k, f"answer rejected, {e}")
-        with _cache(gid) as c:
-            c["strings"][k] = text
-            c["tries"].pop(k, None)
+        except OSError:
+            raise
+        except Exception as e:  # noqa: BLE001  — the call is paid for, so whatever goes wrong now is a try, or it would be paid for without end
+            return self._failed(gid, k, e.__class__.__name__)
         self.stored += 1
         return True
 
@@ -435,7 +471,7 @@ def _files() -> Iterator[tuple[str, Path, float]]:
 def _load(path: Path) -> dict[str, Any] | None:
     try:
         item = json.loads(path.read_bytes())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):      # RecursionError: nested too deep
         return None
     return item if isinstance(item, dict) else None
 
@@ -492,6 +528,11 @@ class Watcher:
             except Stop as e:
                 _write(mark, min(upto, mtime))
                 return self._say(str(e))
+            except OSError:
+                raise                              # the disk, not this item: end the pass, so no more calls are paid for whose answers cannot be kept
+            except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not hold up the others
+                print(f"translate: {gid}: {e.__class__.__name__}, tried again later", file=sys.stderr, flush=True)      # never the text itself
+                done = False
             if done:
                 self.seen[path] = mtime
             else:
@@ -550,7 +591,7 @@ def _history(paths: list[tuple[str, Path]]) -> Iterator[tuple[str, dict[str, Any
                 continue
             body = out[end + 1:end + 1 + int(head[2])]
             at = end + 2 + int(head[2])
-            with contextlib.suppress(ValueError):
+            with contextlib.suppress(ValueError, RecursionError):
                 item = json.loads(body)
                 if isinstance(item, dict):
                     yield gid, item
@@ -564,13 +605,23 @@ def backfill(translator: Translator) -> None:
         if item is not None:
             items.append((item.get("status") == "completed", gid, path, item))
     items.sort(key=lambda t: t[0])         # stable: open before closed
+
+    def one(gid: str, item: dict[str, Any]) -> None:
+        try:
+            translator.item(gid, item)
+        except (Stop, OSError):
+            raise                          # no more calls may be made, or the disk: the run ends
+        except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not end the run
+            translator.skipped.add(gid)
+            print(f"translate: {gid}: {e.__class__.__name__}, skipped", file=sys.stderr, flush=True)      # never the text itself
+
     for n, (_, gid, _, item) in enumerate(items, 1):
-        translator.item(gid, item)
+        one(gid, item)
         if n % 100 == 0:
             print(f"translate: {n} of {len(items)} items, ${translator.usd:.4f}", flush=True)
     print(f"translate: {len(items)} items done, now their earlier versions", flush=True)
     for gid, item in _history([(gid, path) for _, gid, path, _ in items]):
-        translator.item(gid, item)
+        one(gid, item)
 
 
 def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = bedrock_model) -> int:
@@ -598,7 +649,7 @@ def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] 
         return 1
     except Stop as e:
         stopped = str(e)
-    print(f"translate: {translator.calls} calls, {translator.stored} strings stored, {translator.failed} failed, ${translator.usd:.4f}", flush=True)
+    print(f"translate: {translator.calls} calls, {translator.stored} strings stored, {translator.failed} failed, {len(translator.skipped)} items skipped, ${translator.usd:.4f}", flush=True)
     if stopped:
         print(f"translate: stopped: {stopped}", file=sys.stderr)
         return 1
