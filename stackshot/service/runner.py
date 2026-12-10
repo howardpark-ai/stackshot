@@ -6,7 +6,7 @@ that `update` sets when a wake or a hold changes, the fleet publish step, the wa
 starts the three threads the server keeps for them (the runner's, the publish loop's and the watchdog's).
 
 The order of the table is the order of the work: (1) the events that end a wait, then the phase sweep (the stored phase brought up to the clock), (2) the balancer (an item not started or queued for ten
-minutes moves before the hand-off tick would remind its mover) and the hand-off tick, (3) the answers, (4) the fleet's clocks and the wait-loop walk (a ring of items that wait on each other, once a minute); then the ten-minute set: (5) the filing pass, the dates pass, the wake
+minutes moves before the hand-off tick would remind its mover) and the hand-off tick, (3) the answers, (4) the fleet's clocks, the wait-loop walk (a ring of items that wait on each other, once a minute) and the held job failures past their grace period (service/job_alert.py); then the ten-minute set: (5) the filing pass, the dates pass, the wake
 catch-up, the silence tick, the archive tick and the anchor sweep (anchors/anchor_sweep.py: the anchors that have ended are removed). `board=True` marks a tick that reads items: it is skipped while the migration's pass holds the board.
 
 The wake pass, the anchor pass, the wake catch-up, the wake wait and the event waits are imported from service/wakes.py and service/event_waits.py, the hand-off tick from service/handoff.py, the clients' tick and the inbox flag from service/fleet_events.py and the stall pass from service/stall_tick.py,
@@ -49,6 +49,7 @@ from stackshot.service import fleet_events as _fleetev
 from stackshot.service import handoff as _handoff
 from stackshot.service import proofs as _proofs
 from stackshot.service import green_tick as _greentick
+from stackshot.service import job_alert as _jobalert
 from stackshot.service import stall_tick as _stalltick
 from stackshot.service import telling as _telling
 from stackshot.service import wakes as _wakes
@@ -152,7 +153,8 @@ def ticks() -> "list[_minute.Tick]":
         T("green_tick", lambda: _greentick.green_tick(), "fleet", board=True),
         T("handback_tick", lambda: _telling.handback_tick(), "fleet", board=True),
         T("loop_tick", lambda: _hooks().loop_tick(), "fleet", board=True),
-        T("fleet_publish", lambda: fleet_publish(), "fleet"),
+        T("jobalert_tick", lambda: _jobalert.jobalert_tick(), "fleet", board=True),
+        T("fleet_publish",lambda: fleet_publish(), "fleet"),
         T("filing_tick", lambda: _hooks().filing_tick(), "tenmin", "tenmin", board=True),
         T("dates_tick", lambda: _hooks().dates_tick(), "tenmin", "tenmin", board=True),
         T("wake_catchup", lambda: _wakes.minute_wake_catchup(), "tenmin", "tenmin", board=True),
