@@ -11,6 +11,7 @@ board's cookie then checks that:
     and where the browser keeps nothing leaving is asked about; a pick or a note that no longer fits its item is named or held; in the installed app a title opens the panel;
   - each of those fails when its line is taken out of the script as the page serves it (MUTANTS);
   - an item with a canvas shows it in the panel in a sandboxed frame whose own script runs, between the question and the choices, on a wide screen and at 390 px;
+  - after a send the next-item button stands clear of the notice's lines, and the notice does not repeat the head's state;
   - without the script a row leads to the item's page.
 
     tests/run-suite brief_check     → exit 0 / 1
@@ -1471,10 +1472,26 @@ def timeline(br, errors):
     git("add", "-A"); git("commit", "-q", "-m", "timeline fixtures gone"); board_home._board_home_drop()
 
 
+def sentview(br, errors):
+    """After a send, on a wide screen and at 390 px: the next-item button stands clear of the lines above it and of what follows, and the notice does not say again what the head says."""
+    for n, w, h in ((911, 1280, 800), (912, 390, 844)):
+        item(n); git("add", "-A"); git("commit", "-q", "-m", f"a{n}"); board_home._board_home_drop()
+        ctx = br.new_context(ignore_https_errors=True, viewport={"width": w, "height": h}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(BOARD + f"/?item=a{n}"); loaded(pg, n); pg.click("#brief .acard:has-text('Ship')"); pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent .bnext")
+        shot(pg, f"sent-{w}")
+        gaps = pg.eval_on_selector("#brief .bsent .bnext", "b => { const s = b.parentElement, r = b.getBoundingClientRect(); return [r.top - b.previousElementSibling.getBoundingClientRect().bottom, s.nextElementSibling.getBoundingClientRect().top - r.bottom, r.left - s.getBoundingClientRect().left, s.getBoundingClientRect().right - r.right] }")
+        check(f"sent {w}: the next-item button has room above and below, and lines up with the notice", gaps[0] >= 9.5 and gaps[1] >= 11.5 and abs(gaps[2]) < 1 and gaps[3] >= 0, gaps)
+        told = pg.inner_text("#brief .bsent")
+        check(f"sent {w}: the notice does not repeat the head's state", "Now:" not in told and "agents working" not in told.lower(), told)
+        ctx.close()
+        (T / f"store/a/{n}.json").unlink(); git("add", "-A"); git("commit", "-q", "-m", f"a{n} gone"); board_home._board_home_drop()
+
+
 def run(br):
     errors = []
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
-    timeline(br, errors)
+    timeline(br, errors); sentview(br, errors)
     scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); canvastime(br, errors)
     check("no script error on any page", errors == [], errors)
 

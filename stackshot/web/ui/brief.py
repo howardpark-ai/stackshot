@@ -133,6 +133,17 @@ def _repeats(block: str, question: str) -> bool:
     return not said or f" {said} " in f" {words(question)} "
 
 
+def _unsaid(board: Any, p: dict[str, Any]) -> str:
+    """What the item page's state line says that the panel's head, with its state tag and age, does not: a since that reads as another age than the head's, and a hand-off nobody took yet."""
+    def age(ts: float) -> str:
+        return board.stamp(datetime.datetime.fromtimestamp(ts, board.now.tzinfo)) if ts else ""
+    own, head = age(p["own_since"]), age(p["head_since"])
+    bits = [_t("item.since", when=own)] if own and _plain(own) != _plain(head) else []
+    if p["not_taken"]:
+        bits.append(f'<span class="iwarn">{_t("item.not_taken")}</span>')
+    return " · ".join(bits)
+
+
 def _now_box(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, str], form: str, canvas: str, has_canvas: bool) -> str:
     """The one box that says what the item holds now: the viewer's step, the decision asked of them, or who or what it is with. `form` is the answer form that belongs in it ("" for a comment box, which stays at the foot of the panel)."""
     gid = r["gid"]
@@ -163,7 +174,7 @@ def _now_box(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, s
     else:
         label, cls = _t("brief.box.now"), ""
         body = (_para("nq", p["holder"], _t("item.mover")) + _para("nq", p["waiting_on"]) + _para("nr", p["until"])
-                + _para("bstate", p["since"]) + p["draft"])      # no canvas here: it is in the Background fold (article)
+                + _para("bstate", _unsaid(board, p)) + p["draft"])      # no canvas here: it is in the Background fold (article)
     return f'<div class="nbox{cls}"><b class="nl">{esc(label)}</b>{answer}{body}{form}</div>'
 
 
@@ -220,15 +231,10 @@ def _plain(markup: str) -> str:
 
 
 def _after(board: Any, r: dict[str, Any], p: dict[str, Any]) -> str:
-    """What happens after an answer was recorded, under the notice that says so: the item's state now (left out on a completed item, whose result box says it) and its first next line. The panel stays
-    open on the item with this under the notice, until it is closed or another item is opened."""
-    lines = []
-    if not p["closed"]:
-        lines.append(_t("brief.sent_state", what=_plain(p["state"])))
+    """What happens after an answer was recorded, under the notice that says so: the item's first next line (its state is the head's to say). The panel stays open on the item with this under the
+    notice, until it is closed or another item is opened."""
     _name, step = _home.first_next((r.get("metadata") or {}).get("next"))
-    if step:
-        lines.append(_t("brief.sent_next", what=_plain(board.md_line(step, r["gid"]))))
-    return "".join(f'<p class="bnow">{esc(x)}</p>' for x in lines)
+    return f'<p class="bnow">{esc(_t("brief.sent_next", what=_plain(board.md_line(step, r["gid"]))))}</p>' if step else ""
 
 
 def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = "h2") -> tuple[str, str]:
@@ -241,6 +247,7 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
     key = _gh.href_id(r["gid"])
     ts = _r._home.since(r, p["mod"], _r.same_ref)
     since = datetime.datetime.fromtimestamp(ts, board.now.tzinfo) if ts else None
+    p["head_since"] = ts
 
     def drawn_head(age: str) -> str:      # the home row's own top (ui/kit.py top): project and state tag, then `#id title` as the item's link, wrapping, and the age at the right; the link is the one way to the detail view
         line = " ".join(x for x in (board.project_line(r), _ui.tag(p["kind"])) if x)

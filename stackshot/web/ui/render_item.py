@@ -607,11 +607,11 @@ class ItemMixin:
             dated = bool(until) and wtext == _t("wait.a_date")      # "a date" says nothing beside the date itself
             parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
             parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said) if said else "",
-                         rows=_ptl.rows(checklist, m, answers_of(r)), closed=done, ended=since if done else None, kind=kind_, since=" · ".join(bits[1:]), waiting_on="" if dated else e(wtext), oc=oc,
+                         rows=_ptl.rows(checklist, m, answers_of(r)), closed=done, ended=since if done else None, kind=kind_, own_since=since, not_taken=not_taken, waiting_on="" if dated else e(wtext), oc=oc,
                          reason=M(_ip.clean(why)) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",
                          outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", then=e(who_text(mod.then)) if mod.then else "",
                          stepdraft=self.draft_alone_html(r) if sb_html and not others_draft else "",
-                         r=r, mod=mod, state=sline, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
+                         r=r, mod=mod, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
                          sent=self.sent_html(answer, who_text(mod.mover) if alive else ""))
             return ""
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'

@@ -102,7 +102,8 @@ class NextFormError(ValueError):
     """A next text that cannot be stored beside other writers' lines without changing which lines there are."""
 
 
-def write(meta: dict[str, Any], text: str, writer: str, keeper: str, same: Callable[[str, str], bool], *, wipe: bool = False, drop_own: bool = False) -> list[tuple[str, str]]:
+def write(meta: dict[str, Any], text: str, writer: str, keeper: str, same: Callable[[str, str], bool], *, wipe: bool = False, drop_own: bool = False,
+          anchors: list[tuple[str, int] | None] | None = None, track: dict[str, Any] | None = None) -> list[tuple[str, str]]:
     """The one place a session's next lands on the metadata. `writer` is the canonical id of the session whose call it is. `wipe` removes every line first
     (clear_next); `drop_own` removes the writer's lines and adds none (next="none"); otherwise the writer's lines are replaced by those of `text` (none
     when it is empty, which leaves everything as it is). `same(a, b)` says whether two session references are one session. A line whose writer is empty (a legacy
@@ -111,43 +112,78 @@ def write(meta: dict[str, Any], text: str, writer: str, keeper: str, same: Calla
     keeps a step on its list by writing it again, and it was another session's line): that step stays as it is, its writer's; each of their lines takes up one copy. A line the writer
     already has stays its own, so an update never collapses duplicates that are there. → the lines left out that way, [(line, the writer whose line it is)].
     Raises NextFormError, storing nothing, when the lines built would not read back as the same lines (an indented, note or fence first line that would glue onto the
-    entry of another writer above it)."""
+    entry of another writer above it).
+    The writer's new lines go where its first old line stood, together. `anchors` (a next the server builds from the open steps by their number; one entry for each line of `text`) places them one by one
+    instead: ("keep", j) is the writer's line j (its place among the lines as `resolve` gives them) as it stands, written again in its place; ("at", j) goes just before line j, whoever wrote it; None goes
+    right after the line before it in the text (the first ones where the writer's first old line stood, at the end when it has none). `track`, a dict, is given what was written: "rows", the lines as stored, and
+    "from", for each the position of the line it is among the lines before the write (None for a line the write adds)."""
     cur = [] if wipe else [(e, w or keeper) for e, w in resolve(meta, keeper)]
     new = [] if drop_own else split(text)
     if not new and not drop_own and not wipe:
         return []
+    if anchors is not None and len(anchors) != len(new):
+        anchors = None
+    own = [not w or same(w, writer) for _e, w in cur]
     theirs = [(norm(e), w) for e, w in cur if w and not same(w, writer)]
     mine = [norm(e) for e, w in cur if not w or same(w, writer)]
     merged: list[tuple[str, str]] = []
-    kept = []
-    for n in new:
+    kept: list[tuple[str, tuple[str, int] | None]] = []
+    for x, n in enumerate(new):
         k = norm(n)
+        a = anchors[x] if anchors is not None else None
         if k in mine:
             mine.remove(k)
-            kept.append(n)
+            kept.append((n, a))
             continue
         j = next((j for j, (tk, _) in enumerate(theirs) if tk == k), -1)
         if j >= 0:
             merged.append((n, theirs.pop(j)[1]))
         else:
-            kept.append(n)
-    new = kept
+            kept.append((n, a))
+    new = [n for n, _a in kept]
+    first_own = next((j for j, o in enumerate(own) if o), len(cur))
     out: list[tuple[str, str]] = []
-    placed = False
-    for e, w in cur:
-        if not w or same(w, writer):
-            if not placed:
-                out += [(n, writer) for n in new]
-                placed = True
-            continue
-        out.append((e, w))
-    if not placed:
-        out += [(n, writer) for n in new]
+    src: list[int | None] = []
+    if anchors is None:
+        placed = False
+        for j, (e, w) in enumerate(cur):
+            if own[j]:
+                if not placed:
+                    out += [(n, writer) for n in new]
+                    src += [None] * len(new)
+                    placed = True
+                continue
+            out.append((e, w))
+            src.append(j)
+        if not placed:
+            out += [(n, writer) for n in new]
+            src += [None] * len(new)
+    else:
+        spots: list[tuple[int, int, int, str, str, int | None]] = [(j, 1, -1, e, w, j) for j, (e, w) in enumerate(cur) if not own[j]]      # (before which old line, 0 before it / 1 in its place, order, line, writer, the old line it is)
+        last: tuple[int, int] | None = None
+        kept_rows: set[int] = set()
+        for x, (n, a) in enumerate(kept):
+            kind, j = a if a is not None and 0 <= a[1] < len(cur) else ("", -1)
+            if kind == "keep" and own[j] and j not in kept_rows:
+                kept_rows.add(j)
+                last = (j, 1)
+                spots.append((j, 1, x, n, writer, j))
+                continue
+            if kind in ("keep", "at"):
+                last = (j, 0)
+            elif last is None:
+                last = (first_own, 0)
+            spots.append((*last, x, n, writer, None))
+        spots.sort(key=lambda s: s[:3])
+        out = [(n, w) for _j, _s, _x, n, w, _f in spots]
+        src = [f for *_r, f in spots]
     if new and any(w != writer for _, w in out):
         if split("\n".join(e for e, _ in out)) != [e for e, _ in out]:
             raise NextFormError("next must start with a line naming who takes the step, not an indented, parenthesised or fenced line: written after another session's line it would read as part of that line")
-    verbatim = str(text) if new and all(w == writer for _, w in out) else None      # nobody else has a line: the text stays exactly as the sender wrote it
+    verbatim = str(text) if new and all(w == writer for _, w in out) and [e for e, _ in out] == new else None      # nobody else has a line: the text stays exactly as the sender wrote it
     _put(meta, out, verbatim)
+    if track is not None:
+        track["rows"], track["from"] = list(out), src
     return merged
 
 
@@ -220,6 +256,26 @@ def reword(meta: dict[str, Any], old: str, new: str, keeper: str, writer: str | 
     if j is None:
         return False
     rows[j] = (str(new).strip(), rows[j][1] if new_writer is None else new_writer)
+    _put(meta, rows, None)
+    return True
+
+
+def prune_at(meta: dict[str, Any], places: list[int | None], keeper: str) -> int:
+    """Take the lines at `places` (their positions among the lines as `resolve` gives them; a step of steps.view carries its own as `line`) out of next, with their writer pairs; the other lines keep
+    theirs. → how many were taken. A step marked done or dropped leaves next this way: by its place, never by its words, which another line may read too."""
+    rows = resolve(meta, keeper)
+    gone = {j for j in places if j is not None and 0 <= j < len(rows)}
+    if gone:
+        _put(meta, [r for j, r in enumerate(rows) if j not in gone], None)
+    return len(gone)
+
+
+def reword_at(meta: dict[str, Any], place: int | None, new: str, keeper: str, new_writer: str | None = None) -> bool:
+    """`reword` for the line at `place` (its position among the lines as `resolve` gives them): its text becomes `new`, its place and its writer pair kept (with `new_writer`, that session's). → whether there was such a line."""
+    rows = resolve(meta, keeper)
+    if place is None or not 0 <= place < len(rows):
+        return False
+    rows[place] = (str(new).strip(), rows[place][1] if new_writer is None else new_writer)
     _put(meta, rows, None)
     return True
 

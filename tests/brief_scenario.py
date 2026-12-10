@@ -361,7 +361,7 @@ def part_brief():
               and 'name="choice"' in article(brief("a18")[0].text), (asked("a18"), article(brief("a18")[0].text)[:1500]))
         check("with no options stored its line keeps all it says", asked("a19") == "has relayword arrived? · Options: tailword or drop", asked("a19"))
         r3, d3 = brief("a3"); a3 = article(r3.text)
-        check("an item on its agent has the Now box with who has it and since when, and the comment box at the foot, outside it", re.search(r'<div class="nbox"><b class="nl">Now</b><p class="nq"><b>Mover</b> .+?</p><p class="bstate">.+?</p></div>', a3) and a3.find("</ol>") < a3.find("<form")
+        check("an item on its agent has the Now box with who has it, not the state or the age the head says, and the comment box at the foot, outside it", re.search(r'<div class="nbox"><b class="nl">Now</b><p class="nq"><b>Mover</b> (?:(?!</p>).)+</p></div>', a3) and 'class="tip ir-age"' in a3 and a3.find("</ol>") < a3.find("<form")
               and set(d3.tips) == {"xp-brief-help-a3"} and 'class="iask"' not in a3, a3)
         r4, d4 = brief("a4"); a4 = article(r4.text)
         check("a closed item shows its goal and its result box, no other background and no answer box", 'class="nbox ok"' in a4 and not d4.forms and "zebraword" not in a4 and "pointone" not in a4 and set(d4.tips) == {"xp-brief-help-a4"}, a4)
@@ -543,6 +543,27 @@ def part_brief():
         check("rows: sentences and his answers in time order, a step done after the first sentence left out unless it is his Done", words == ["home-here: early", "said20", "Oliver: picked A", "said45", "Oliver: pressed it"], words)
         words = [w for w, _ in _ptl.rows(cl, {})]
         check("rows: an item with no sentence shows every finished step and answer, as before", words == ["home-here: early", "home-here: later", "Oliver: picked A", "Oliver: pressed it"], words)
+
+        # ---- 4g. the head says the state and its age once: nothing under it says them again, and what the head does not say stays
+        for k, what in (("a35", "an agent's"), ("a34", "a waiting"), ("a9", "a to-do"), ("a1", "a decision"), ("a4", "a completed")):
+            t_ = article(brief(k, "?sent=comment")[0].text)
+            told = re.search(r'<div class="bsent" data-ok="1">(.*?)</div>', t_, re.S)
+            check(f"the notice after a send on {what} item has no Now line", told and "Now:" not in told.group(1) and 'class="bstate"' not in t_, t_[:1500])
+        kept_ = (STORE / "a/35.json").read_bytes()
+        try:
+            def a35_with(**handoff):
+                d_ = json.loads(kept_); d_["metadata"]["handoff"] = handoff
+                (STORE / "a/35.json").write_text(json.dumps(d_))
+                return article(brief("a35", "?sent=comment")[0].text)
+            t_ = a35_with(to="team-back", at=now - 3600)
+            line = re.search(r'<p class="bstate">(.*?)</p>', t_)
+            check("a hand-off not yet taken is still said, once, without the age the head has", line and re.sub(r"<[^>]+>", "", line.group(1)) == "handed over, not yet taken" and t_.count("handed over, not yet taken") == 1, t_)
+            t_ = a35_with(to="somebody-else", at=now - 120, taken_at=now - 100)
+            line = re.search(r'<p class="bstate">(.*?)</p>', t_)
+            check("a since that is not the head's age is still said", line and re.sub(r"<[^>]+>", "", line.group(1)).startswith("since "), t_)
+        finally:
+            (STORE / "a/35.json").write_bytes(kept_)
+
         from stackshot.web import wait_words as _ww
         said_ = _ww._t
         _ww._t = lambda key, **fields: "XL-" + key
