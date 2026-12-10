@@ -6,8 +6,9 @@ Covers:
   * the qualifier (`decide`): the copy catalog alone, the theme stylesheet alone and a docs page alone are fast, and so are the three together; exactly 40 added plus deleted lines is fast, 41 is not (additions and deletions both count);
     one file off the list makes it not fast (a .py, a file under tests/, .github/ or tools/, pyproject.toml, uv.lock, a .sh, a .html, a .md outside docs/, a docs file that is not .md, a path with a space); a rename, a delete,
     a binary file, a mode change and a symlink are not fast; an empty diff is not; the merge base is what counts (what the base branch did since the fork is not counted);
-  * the docs rule: a page some suite opened (the map's `files`) is not fast, a new page in a folder some suite listed is not, a page a non-.md file names is not, a page no suite reads is fast; a missing, unreadable or
-    file-less map makes a docs page not fast and leaves the catalog and the stylesheet fast;
+  * the docs rule, on a real part and its generated page: fast, and the suites to run are exactly those that opened either file (the map's `files`), those whose own file names one, and those the map has not measured;
+    not fast when one of them drives a browser, is not a suite of the commit or has no recorded time, when their recorded seconds pass 300, when too many suites are unmeasured, or when no suite is known to read a page;
+    a new page runs the suites that listed its folder; a missing, unreadable or file-less map makes a docs page not fast and leaves the catalog and the stylesheet fast;
   * fail closed: a missing base or head, an option-looking revision, no argument, a repository that is not one, garbage in place of git's output, and an environment with nothing in it all give fast=false and exit 0;
   * the diff per event (`revs`): a pull request is its head against the base branch, a merge-queue entry and a push to queue/** are against the tip of main, a push to main, a manual run and anything else have none;
   * the judge of the `suites` check, over every combination of fast (true, false, empty, garbage) with the results of fast-check and of the plan and the shards: it passes only for a kept lane or for the full path with fast-check skipped;
@@ -17,7 +18,7 @@ Covers:
     the suites fast-check names exist.
 
     tests/run-suite fast_lane   (or python3, stdlib and PyYAML)   → exit 0 / 1"""
-import importlib.util, json, os, re, subprocess, sys
+import importlib.util, json, os, re, shutil, subprocess, sys
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -56,13 +57,15 @@ for rel in (CAT, CSS, "docs/free.md", "docs/read.md", "docs/named.md", "docs/sub
     write(rel, lines(100))
 write("run.sh", "x\n"); os.chmod(os.path.join(repo, "run.sh"), 0o755)
 write("tests/other.py", 'open("docs/named.md")\n')
+write("tests/y_scenario.py", "pass\n")
 with open(os.path.join(repo, "logo.bin"), "wb") as f: f.write(b"\0\1\2" * 300)
 git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "base")
 BASE = git(repo, "rev-parse", "HEAD")
 MAP = os.path.join(tmp, "map.json")
 def write_map(m, path=MAP):
     with open(path, "w") as f: f.write(m if isinstance(m, str) else json.dumps(m))
-GOOD = {"format": 1, "commit": BASE, "strace": True, "suites": {"x": {"files": ["docs/read.md", "stackshot/web/app.py"], "dirs": ["", "docs"]}, "y": {"files": [], "dirs": ["tests"]}}}
+def entry(files=(), dirs=(), seconds=1.0): return {"ok": True, "plain_seconds": seconds, "files": list(files), "dirs": list(dirs)}
+GOOD = {"format": 1, "commit": BASE, "strace": True, "suites": {"x": entry(["docs/free.md", "docs/read.md", "docs/sub/deep.md", "stackshot/web/app.py"], ["", "docs"], 10.0), "y": entry(dirs=["tests"])}}
 write_map(GOOD)
 
 def reset(): git(repo, "checkout", "-q", "-f", BASE); git(repo, "clean", "-q", "-fdx")
@@ -85,10 +88,10 @@ outs = (grow(CAT, 3), expect("the copy catalog alone", True))[1]
 check("qualifier: the catalog run names its suites and the catalog flag", outs.get("catalog") is True and outs.get("css") is False and outs["suites"] == "i18n_catalog locale locale_pages", outs)
 outs = (grow(CSS, 3), expect("the theme stylesheet alone", True))[1]
 check("qualifier: the stylesheet run names its suites and the css flag", outs.get("css") is True and outs.get("catalog") is False and outs["suites"] == "theme_css color_trial ui_guards", outs)
-outs = (grow("docs/free.md", 3), expect("a docs page no suite reads", True))[1]
-check("qualifier: the docs run names its suites", outs["suites"] == "until_write retired_terms" and outs.get("catalog") is False and outs.get("css") is False, outs)
+outs = (grow("docs/free.md", 3), expect("a docs page", True))[1]
+check("qualifier: the docs run names the suite that reads the page", outs["suites"] == "x" and outs.get("catalog") is False and outs.get("css") is False, outs)
 grow(CAT, 1); grow(CSS, 1); grow("docs/sub/deep.md", 1); outs = expect("the catalog, the stylesheet and a docs page together", True)
-check("qualifier: the three kinds name each suite once", outs["suites"].split() == ["i18n_catalog", "locale", "locale_pages", "theme_css", "color_trial", "ui_guards", "until_write", "retired_terms"], outs)
+check("qualifier: the three kinds name each suite once", outs["suites"].split() == ["i18n_catalog", "locale", "locale_pages", "theme_css", "color_trial", "ui_guards", "x"], outs)
 grow("docs/free.md", 40); expect("exactly 40 lines", True)
 grow("docs/free.md", 41); expect("41 lines", False)
 grow(CAT, 20); grow(CSS, 20); expect("40 lines over two files", True)
@@ -122,11 +125,63 @@ check("qualifier: what the base branch did since the fork (a .py file) is not co
 git(repo, "checkout", "-q", "-f", BASE); git(repo, "branch", "-q", "-D", "work")
 
 # ---- the docs rule
-grow("docs/read.md", 1); expect("a page a suite opened", False)
-write("docs/brand-new.md", "x\n"); expect("a new page in a folder a suite listed", False)
-write("docs/sub/brand-new.md", "x\n"); expect("a new page in a folder no suite listed", True)
-grow("docs/named.md", 1); expect("a page a non-.md file names", False)
-grow("docs/free.md", 1); grow("docs/read.md", 1); expect("a free page beside a read one", False)
+write("docs/brand-new.md", "x\n"); outs = expect("a new page in a folder a suite listed", True)
+check("qualifier: a new page runs the suites that listed its folder", outs.get("suites") == "x", outs)
+write("docs/sub/brand-new.md", "x\n"); expect("a new page in a folder no suite listed", False)
+grow("docs/named.md", 1); expect("a page no suite is known to read", False)
+grow("docs/free.md", 1); grow("docs/named.md", 1); expect("a read page beside one nobody is known to read", False)
+
+# a real part and its generated page, with the suites that read them on main and about their recorded seconds
+PART, PAGE = "docs/item-model/01-a-close-keeps-the-description.md", "docs/item-model" + ".md"
+EVERY_PAGE = ["browser_workflow", "color_trial", "docs_split", "locale", "retired_terms", "suitemap", "ui_guards"]
+PAGE_ONLY = ["admission", "ask_leaves", "audit_run", "text_pack", "until_write", "wait_list"]
+git(repo, "checkout", "-q", "-f", BASE)
+shutil.copytree(os.path.join(STACK, "docs", "item-model"), os.path.join(repo, "docs", "item-model"))
+shutil.copy(os.path.join(STACK, PAGE), os.path.join(repo, PAGE))
+shutil.copy(os.path.join(STACK, "tools", "docs_parts.py"), os.path.join(repo, "tools", "docs_parts.py"))
+for s in EVERY_PAGE + PAGE_ONLY: write(f"tests/{s}_scenario.py", "pass  # ms-playwright and `import playwright` in a comment drive nothing\n")
+write("tests/names_it_scenario.py", f'PAGE = "{PAGE}"\n')
+PAIRBASE = head()
+PAIR = {**GOOD["suites"], **{s: entry([PART, PAGE], seconds=18.0) for s in EVERY_PAGE}, **{s: entry([PAGE], seconds=8.0) for s in PAGE_ONLY}, "names_it": entry(seconds=3.0)}
+def pair(label, want, suites=PAIR, files=None):
+    """Edit the real part, regenerate its page with the real tool, add `files`, and judge the commit with a map of `suites`."""
+    git(repo, "checkout", "-q", "-f", PAIRBASE); git(repo, "clean", "-q", "-fdx")
+    grow(PART, 2)
+    r = subprocess.run([sys.executable, "-B", "tools/docs_parts.py", "item-model"], cwd=repo, env=ENV, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    for rel, text in (files or {}).items(): write(rel, text)
+    h = head(); mf = os.path.join(tmp, "pair.json"); write_map({**GOOD, "suites": suites}, mf)
+    base = PAIRBASE
+    if files:   # the extra suite files are on the base branch too: only the pages are the change
+        git(repo, "checkout", "-q", "-f", PAIRBASE)
+        for rel, text in files.items(): write(rel, text)
+        base = head(); git(repo, "checkout", "-q", h, "--", PART, PAGE); h = head()
+    cwd = os.getcwd(); os.chdir(repo)
+    try:
+        changed = git(repo, "diff", "--name-only", base, h).split()
+        fast, why, outs = fl.decide(base, h, mf)
+    finally: os.chdir(cwd)
+    check(f"pair: the change is the part and its generated page ({label})", sorted(changed) == sorted([PART, PAGE]), changed)
+    check(f"pair: {label} -> fast={str(want).lower()} ({why[:90]})", fast is want, why)
+    reset(); return outs.get("suites", "").split()
+run = pair("a part with its regenerated page", True)
+check("pair: the suites to run are exactly the readers of the two files and the suite that names the page", run == sorted(EVERY_PAGE + PAGE_ONLY + ["names_it"]), run)
+BROWSER = "from playwright.sync_api import sync_playwright\n"
+pair("a reader that drives a browser", False, {**PAIR, "drives": entry([PAGE])}, {"tests/drives_scenario.py": BROWSER})
+pair("a suite that names the page and drives a browser", False, {**PAIR, "drives": entry()}, {"tests/drives_scenario.py": f'    import playwright\nPAGE = "{PAGE}"\n'})
+pair("a reader that is not a suite of this commit", False, {**PAIR, "no_such_suite": entry([PAGE])})
+pair("a reader with no recorded time", False, {**PAIR, "ask_leaves": {"ok": True, "files": [PAGE]}})
+spent = sum(PAIR[s]["plain_seconds"] for s in EVERY_PAGE + PAGE_ONLY + ["names_it"]) - PAIR["ask_leaves"]["plain_seconds"]
+pair("readers of exactly 300 recorded seconds", True, {**PAIR, "ask_leaves": entry([PAGE], seconds=300 - spent)})
+pair("readers of 301 recorded seconds", False, {**PAIR, "ask_leaves": entry([PAGE], seconds=301 - spent)})
+run = pair("a suite newer than the map", True, files={"tests/newer_scenario.py": "pass\n"})
+check("pair: a suite the map has not measured runs too", "newer" in run, run)
+run = pair("a suite that failed in the map's run", True, {**PAIR, "failed": {**entry(), "ok": False}}, {"tests/failed_scenario.py": "pass\n"})
+check("pair: a suite with no clean measurement runs too", "failed" in run, run)
+pair("a suite newer than the map that drives a browser", False, files={"tests/newer_scenario.py": BROWSER})
+pair("more unmeasured suites than the limit", False, files={f"tests/newer{i}_scenario.py": "pass\n" for i in range(fl.MAX_UNMEASURED + 1)})
+check("the browser check does not match this suite's own file (it reads real pages, so it is one of their readers)", not fl.DRIVES_BROWSER.search(open(__file__, encoding="utf-8").read()))
+reset()
 for label, m in (("no map file", os.path.join(tmp, "absent.json")), ("a map that is not JSON", "not json"), ("a map that is not an object", "[1]"), ("a map without suites", {"strace": True}),
                  ("a map without a file measurement", {**GOOD, "strace": False}), ("a map where no suite opened any file", {"strace": True, "suites": {"x": {"files": [], "dirs": []}}}),
                  ("a map whose suite entry is not an object", {"strace": True, "suites": {"x": 5}})):
@@ -178,7 +233,7 @@ check("revs: a pull request, an entry, a queue push, main, a manual run",
       and fl.revs("push", "refs/heads/main", "", "") is None and fl.revs("workflow_dispatch", "refs/heads/queue/x", "", "") is None and fl.revs("push", "refs/heads/queuex", "", "") is None)
 
 # ---- garbage in place of git's output
-def jd(raw, num, readers=lambda p, s: None): return fl.judge_diff(raw, num, readers)[0]
+def jd(raw, num, readers=lambda docs: (["x"], "")): return fl.judge_diff(raw, num, readers)[0]
 M = b":100644 100644 aaaa bbbb M\0docs/free.md\0"; N = b"3\t4\tdocs/free.md\0"
 check("judge_diff: a well-formed diff is fast", jd(M, N) is True)
 for label, raw, num in (("garbage raw output", b"garbage", N), ("garbage numstat", M, b"garbage"), ("nothing", b"", b""), ("a binary count", M, b"-\t-\tdocs/free.md\0"),
@@ -186,8 +241,9 @@ for label, raw, num in (("garbage raw output", b"garbage", N), ("garbage numstat
                         ("a truncated entry", b":100644 100644 aaaa bbbb M\0", N), ("bytes that are not UTF-8", b":100644 100644 aaaa bbbb M\0docs/\xff.md\0", b"1\t1\tdocs/\xff.md\0"),
                         ("a symlink mode", b":100644 120000 aaaa bbbb T\0docs/free.md\0", N), ("an executable mode", b":100644 100755 aaaa bbbb M\0docs/free.md\0", N),
                         ("a rename entry", b":100644 100644 aaaa bbbb R100\0docs/a.md\0docs/free.md\0", N), ("a copy entry", b":100644 100644 aaaa bbbb C100\0docs/a.md\0docs/free.md\0", N),
-                        ("a delete entry", b":100644 000000 aaaa bbbb D\0docs/free.md\0", N), ("a reader that names the page", M, N)):
-    check(f"judge_diff: {label} -> not fast", jd(raw, num, (lambda p, s: "read") if label == "a reader that names the page" else (lambda p, s: None)) is False)
+                        ("a delete entry", b":100644 000000 aaaa bbbb D\0docs/free.md\0", N)):
+    check(f"judge_diff: {label} -> not fast", jd(raw, num) is False)
+check("judge_diff: readers that cannot all run -> not fast", jd(M, N, lambda docs: (None, "no")) is False)
 
 # ---- the judge of the `suites` check
 fast_vals = {"true": "t", "false": "f", "": "e", "True": "g", "yes": "g", "TRUE": "g", "true ": "g"}
@@ -262,6 +318,9 @@ check("tests.yml: the verdict step passes with fast=true and nothing run, and st
 check("tests.yml: every other job is as it was (the proof, tool-text and single-writer have no need on the fast lane)", all("changes" not in str(J[n].get("needs", "")) for n in ("proof", "tool-text", "single-writer")))
 names_ok = all(os.path.exists(os.path.join(SCR, f"{n}_scenario.py")) for names in fl.SUITES.values() for n in names)
 check("the suites fast-check runs all exist (tests/<name>_scenario.py)", names_ok, fl.SUITES)
+drives = [n for names in fl.SUITES.values() for n in names if fl.DRIVES_BROWSER.search(open(os.path.join(SCR, f"{n}_scenario.py"), encoding="utf-8").read())]
+check("no suite fast-check runs for the catalog or the stylesheet drives a browser", not drives, drives)
+check("tests.yml: `fast-check` sets up no browser (why a suite that drives one is never fast)", "browser-setup" not in str(fj) and "playwright install" not in str(fj))
 
 if fails: print(f"FAILED: fast lane scenario, {len(ran)} checks, {len(fails)} failed", flush=True); os._exit(1)
 print(f"fast lane scenario: {len(ran)} checks passed", flush=True); os._exit(0)

@@ -23,9 +23,16 @@ THE RULES. A change is fast when, in its diff, ALL of these hold:
     fast) and none is binary;
   - every file is on the allow list: the copy catalog, the theme stylesheet, or a docs page (docs/**/*.md). Nothing else: not a file under tests/ or
     .github/, not pyproject.toml or uv.lock, not any .py, .sh or .html file. A path with a character outside letters, digits and `._/-` is not on it;
-  - a docs page is read by no suite: the suite map's `files` (what each suite opened, measured) names it for none, a NEW page is in no folder a suite
-    listed, and no file other than a .md page names its path at the merge base. A map that is missing, unreadable or without a file measurement is not fast;
+  - for the docs pages, fast-check can run every suite that reads them (THE READERS, below);
   - added plus deleted lines, over all files, are at most MAX_LINES (40).
+
+THE READERS of the changed docs pages, computed for each change; fast-check runs exactly these:
+  - every suite the suite map's `files` (what each suite opened, measured) names for a changed page, and for a NEW page every suite that listed its folder;
+  - every suite whose own file names a changed page's path;
+  - every suite of this commit the map has no clean measurement of (it is newer than the map, or failed in it): what it reads is not known.
+Not fast when: the map is missing, unreadable or without a file measurement; a changed page has no reader in the map; a reader is not a suite of this
+commit; a suite to run drives a browser (fast-check installs none) or has no recorded time; more than MAX_UNMEASURED suites lack a clean measurement;
+or the recorded times of the readers add up to more than MAX_DOCS_SECONDS.
 """
 from __future__ import annotations
 
@@ -34,21 +41,31 @@ import os
 import re
 import subprocess
 import sys
-from typing import Callable
+from typing import Callable, NamedTuple
 
 MAX_LINES = 40
+MAX_DOCS_SECONDS = 300       # the recorded (plain) seconds of the docs pages' readers, added up
+MAX_UNMEASURED = 10          # suites with no clean measurement in the map that a docs change may add
+SUITE_FILE = re.compile(r"^tests/([a-z0-9_]+)_scenario\.py$")
+DRIVES_BROWSER = re.compile(r"""^[ \t]*(?:from|import)[ \t]+playwright\b|import_module\([ \t]*["']playwright""", re.M)
 CATALOG = "stackshot/web/i18n_catalog.json"
 THEME = "stackshot/core/theme.css"
 SAFE_PATH = re.compile(r"^[A-Za-z0-9._/-]+$")
 REGULAR = "100644"
 ABSENT = "000000"
-# the suites fast-check runs for each kind of file (tests/<name>_scenario.py each; a suite of its own checks that the files exist)
+# the suites fast-check runs for these two files (tests/<name>_scenario.py each; a suite of its own checks that the files exist). A docs page's suites are computed (docs_readers).
 SUITES = {
     "catalog": ("i18n_catalog", "locale", "locale_pages"),
     "css": ("theme_css", "color_trial", "ui_guards"),
-    "docs": ("until_write", "retired_terms"),
 }
-Readers = Callable[[str, str], "str | None"]   # (docs path, git status letter) -> why a suite or a file reads it, or None
+Readers = Callable[["dict[str, str]"], "tuple[list[str] | None, str]"]   # {docs path: git status letter} -> (the suites to run, what they cost) or (None, why not fast)
+
+
+class Tree(NamedTuple):
+    """What the commit being judged says about its suites."""
+    suites: "set[str]"                              # every tests/<name>_scenario.py
+    naming: Callable[["list[str]"], "set[str]"]     # the suites whose own file names one of these paths
+    source: Callable[[str], str]                    # a suite's own file
 
 
 def kind_of(path: str) -> str | None:
@@ -112,6 +129,7 @@ def judge_diff(raw: bytes, numstat: bytes, readers: Readers) -> tuple[bool, str,
     if set(files) != set(counts):
         return False, "the two views of the diff name different files", {}
     kinds: set[str] = set()
+    docs: dict[str, str] = {}
     total = 0
     for path in sorted(files):
         old, new, status = files[path]
@@ -126,18 +144,22 @@ def judge_diff(raw: bytes, numstat: bytes, readers: Readers) -> tuple[bool, str,
         if n is None:
             return False, f"{path}: binary", {}
         if kind == "docs":
-            why = readers(path, status)
-            if why:
-                return False, f"{path}: {why}", {}
+            docs[path] = status
         total += n
         kinds.add(kind)
     if total > MAX_LINES:
         return False, f"{total} added plus deleted lines (the limit is {MAX_LINES})", {}
     names: list[str] = []
-    for k in ("catalog", "css", "docs"):
+    for k in ("catalog", "css"):
         names += [s for s in SUITES[k] if k in kinds and s not in names]
+    cost = ""
+    if docs:
+        found, cost = readers(docs)
+        if found is None:
+            return False, cost, {}
+        names += [s for s in found if s not in names]
     outs = {"catalog": "catalog" in kinds, "css": "css" in kinds, "suites": " ".join(names)}
-    return True, f"{len(files)} file(s), {total} line(s), all on the allow list", outs
+    return True, f"{len(files)} file(s), {total} line(s), all on the allow list" + (f"; {cost}" if cost else ""), outs
 
 
 def load_map(path: str) -> dict | None:
@@ -157,23 +179,40 @@ def load_map(path: str) -> dict | None:
     return m
 
 
-def map_readers(m: dict | None, named: Callable[[str], bool]) -> Readers:
-    """Readers for the diff: `named(path)` says whether a file other than a .md page names the path."""
-    def readers(path: str, status: str) -> str | None:
+def docs_readers(m: dict | None, tree: Tree) -> Readers:
+    """THE READERS (see the top of this file) of the changed docs pages."""
+    def readers(docs: dict[str, str]) -> tuple[list[str] | None, str]:
         if m is None:
-            return "the suite map cannot be read"
+            return None, "the suite map cannot be read"
         S = m["suites"]
-        by = sorted(s for s, e in S.items() if path in e.get("files", ()))
-        if by:
-            return "suite " + ", ".join(by[:3]) + (" and others" if len(by) > 3 else "") + " reads it"
-        if status == "A":
-            d = os.path.dirname(path)
-            lists = sorted(s for s, e in S.items() if d in e.get("dirs", ()))
-            if lists:
-                return "a new page in a folder suite " + lists[0] + " lists"
-        if named(path):
-            return "a file other than a .md page names it"
-        return None
+        found: set[str] = set()
+        for path, status in sorted(docs.items()):
+            by = {s for s, e in S.items() if path in e.get("files", ())}
+            if status == "A":
+                by |= {s for s, e in S.items() if os.path.dirname(path) in e.get("dirs", ())}
+            if not by:
+                return None, f"{path}: the map names no suite that reads it"
+            found |= by
+        found |= tree.naming(sorted(docs))
+        gone = sorted(found - tree.suites)
+        if gone:
+            return None, f"suite {gone[0]} reads a changed page and is not a suite of this commit"
+        unmeasured = {s for s in tree.suites if s not in S or not S[s].get("ok")}
+        if len(unmeasured) > MAX_UNMEASURED:
+            return None, f"{len(unmeasured)} suites have no clean measurement in the map (the limit is {MAX_UNMEASURED})"
+        seconds = 0.0
+        for s in sorted(found - unmeasured):
+            t = S[s].get("plain_seconds", S[s].get("seconds"))
+            if not isinstance(t, (int, float)) or not t >= 0:
+                return None, f"suite {s} has no recorded time"
+            seconds += t
+        if seconds > MAX_DOCS_SECONDS:
+            return None, f"the suites that read the changed pages take {seconds:.0f} recorded seconds (the limit is {MAX_DOCS_SECONDS})"
+        run = sorted(found | unmeasured)
+        for s in run:
+            if DRIVES_BROWSER.search(tree.source(s)):
+                return None, f"suite {s} drives a browser, which fast-check does not install"
+        return run, f"{len(run)} suite(s) for the docs, {seconds:.0f} recorded seconds, {len(unmeasured)} not yet measured"
     return readers
 
 
@@ -207,10 +246,20 @@ def decide(base: str, head: str, map_path: str) -> tuple[bool, str, dict[str, ob
     raw = git("diff", "--raw", "--no-abbrev", "-M", "-C", *common)
     numstat = git("diff", "--numstat", "--no-renames", *common)
 
-    def named(path: str) -> bool:   # git grep exits 1 for no match; any other failure raises and the whole decision fails closed
-        return bool(git("grep", "-l", "-F", "-e", path, mb, "--", ".", ":(exclude)*.md", ok=(0, 1)).strip())
+    return judge_diff(raw, numstat, docs_readers(load_map(map_path), tree_at(head)))
 
-    return judge_diff(raw, numstat, map_readers(load_map(map_path), named))
+
+def tree_at(rev: str) -> Tree:
+    def suites_in(out: bytes) -> set[str]:
+        return {m.group(1) for m in map(SUITE_FILE.match, out.decode().split("\0")) if m}
+
+    def naming(paths: list[str]) -> set[str]:   # git grep exits 1 for no match; any other failure raises and the whole decision fails closed
+        patterns = [a for p in paths for a in ("-e", p)]
+        out = git("grep", "-l", "-z", "-F", *patterns, rev, "--", "tests/", ok=(0, 1))
+        return suites_in(out.replace(f"{rev}:".encode(), b""))
+
+    return Tree(suites_in(git("ls-tree", "-r", "-z", "--name-only", rev, "tests/")), naming,
+                lambda s: git("show", f"{rev}:tests/{s}_scenario.py").decode("utf-8", "replace"))
 
 
 def cmd_decide() -> int:
