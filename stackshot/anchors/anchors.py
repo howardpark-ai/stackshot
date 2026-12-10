@@ -616,6 +616,50 @@ def sala_rows(timeout: float | None = None) -> list[dict[str, Any]] | None:
         return None
 
 
+def sala_on() -> bool:
+    """Is there a sala fleet this server can ask: the fleet store is configured ([client] session_links; sala_rows answers None without it)."""
+    try:
+        return _sr._dir() is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def sala_delivered(session: str, ids: list[str], timeout: float | None = None) -> tuple[dict[str, dict[str, Any]] | None, str]:
+    """`sala chat delivered --session <session> --json <id>...` (read-only; at most 50 ids): → ({id: {state, reply, drawn_at}}, "") or (None, why it could not be read). The state is
+    unknown, waiting, answered or drawn; only `drawn` says the reply that carried the result is on the person's screen. The same route as sala_rows (the agents' box over ssh when [agents_box] ssh is set, the same
+    process group, temp file and timeout); exit 0 is the answer, any other exit (2 is a wrong call) or output that is not an object of the ids asked is an error. Never raises."""
+    try:
+        timeout = float(timeout) if timeout is not None else (_ab.call_limit() if _ab.enabled() else SALA_TIMEOUT)
+        if not ids or len(ids) > 50:
+            return None, "sala chat delivered takes one to 50 message ids"
+        if _sr._dir() is None or _ab.down():
+            return None, "sala cannot be read (no fleet store configured, or the agents' box did not answer a moment ago)"
+        exe = os.environ.get("STACKSHOT_SALA") or ("sala" if _ab.enabled() else shutil.which("sala") or os.path.expanduser("~/.local/bin/sala"))
+        with tempfile.TemporaryFile() as out:
+            p = subprocess.Popen(_ab.argv([exe, "chat", "delivered", "--session", session, "--json", *ids], remote_timeout=timeout), stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+            try:
+                p.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    p.kill()
+                p.wait()
+                _ab.failed("sala chat delivered", f"no answer within {timeout:g} s")
+                return None, f"sala chat delivered gave no answer within {timeout:g} s"
+            if p.returncode != 0:
+                _ab.unreachable(p.returncode)
+                return None, f"sala chat delivered exited {p.returncode}"
+            _ab.answered()
+            out.seek(0)
+            got = json.loads(out.read().decode("utf-8"))
+        if not isinstance(got, dict) or not all(isinstance(got.get(i), dict) for i in ids):
+            return None, "sala chat delivered gave no state for every id"
+        return {i: got[i] for i in ids}, ""
+    except Exception as e:  # noqa: BLE001
+        return None, f"sala chat delivered: {e.__class__.__name__}"
+
+
 def sala_rows_later(timeout: float | None = None) -> Any:
     """Start the read of `sala sessions --json` (sala_rows) in a thread now → a function that waits for it and gives its rows (None when sala cannot be read). The start uses it so the read, which is
     mostly waiting (over ssh to the agents' box), runs beside the imports, the app build and the start passes, and the roles build that needs it finds it done."""
