@@ -254,7 +254,9 @@ check("--merged: an open PR is never merged", s["rc"] == 1 and not enqueues(s) a
 s = fast("repo-merged", other=TOML, raw=["--run", "--merged", "23"], viewstate="MERGED")
 check("--merged: a merged PR is deployed", s["rc"] == 0 and not enqueues(s) and exists(s, "deployed"), (s["rc"], s["log"]))
 s = scenario("repo-merged-start", raw=["--merged", "23"], units="", other=TOML)
-check("--merged: its unit is told", s["rc"] == 0 and "--run --merged 23" in read(s, "started-args") and "must be merged already" in s["out"], (s["rc"], s["out"], read(s, "started-args")))
+check("--merged: its unit is told", s["rc"] == 0 and "--run --merged 23" in read(s, "started-args") and "deploys PR #23, which must be merged already (--merged), picks" in s["out"] and "enqueues" not in s["out"], (s["rc"], s["out"], read(s, "started-args")))
+s = scenario("repo-start", raw=["23"], units="", other=TOML)
+check("start: the message of a plain release", s["rc"] == 0 and "enqueues PR #23 in the merge queue when its checks pass, deploys what GitHub merges, picks" in s["out"], (s["rc"], s["out"]))
 
 # ---------------------------------------------------------------- [wait] no_checks_grace_s
 GRACE = TOML.replace("lock_s = 900", "lock_s = 900\nno_checks_grace_s = 120")

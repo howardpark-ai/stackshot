@@ -2881,7 +2881,7 @@ run() {
         *) say "the host file's merge queue mode does not read (${mqmode#bad: }): GitHub's merge queue is used as with off" ;;
     esac
     mq_line_check
-    local view state mergeable regens=0 regen_pushed=0 headsha="" mergeoid="" removed_why="" via_queue=0 nonq_why="" resumed=0 enq_epoch=0 queued_head="" retried=0 retry_first="" retry_run="" retry_no=""good="" gate_why="" fast=0 live_now=0 fast_note=""
+    local view state mergeable regens=0 regen_pushed=0 headsha="" mergeoid="" removed_why="" via_queue=0 nonq_why="" resumed=0 enq_epoch=0 queued_head="" retried=0 retry_first="" retry_run="" retry_no="" good=""gate_why="" fast=0 live_now=0 fast_note=""
     read_view() {   # the PR as GitHub says it now: $view, $title, $state, $mergeable
         view="$(gh pr view "$pr" --repo "$REPO" --json state,mergeable,title,headRefName,isCrossRepository,headRefOid 2>&1)" || fail "pr view" "$(echo "$view" | tail -1)"
         title="$(echo "$view" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["title"])')"
@@ -3284,6 +3284,8 @@ case "${1:-}" in
             --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "${UNIT_ENV[@]}" "$run_sh" "${REPO_ARG[@]}" --run ${MERGED_ONLY:+--merged} "$pr" ${2:+"$2"} \
             || { echo "could not start $UNIT_PREFIX$pr (systemd-run failed): nothing was started" >&2; exit 1; }     # uv, gh, python3 and the fleet tool as the shell sees them; a start that failed is said so (the queue skips it)
         hold_note
-        echo "started $UNIT_PREFIX$pr: ${MERGED_ONLY:+PR #$pr must be merged already (--merged); }enqueues PR #$pr in the merge queue when its checks pass,deploys what GitHub merges, picks what the sessions need (${2:-from the files it changed}), and reports to $REPORT_TO · log $LOGDIR/pr-$pr.log"; exit 0 ;;
+        will="enqueues PR #$pr in the merge queue when its checks pass, deploys what GitHub merges"
+        [ -z "$MERGED_ONLY" ] || will="deploys PR #$pr, which must be merged already (--merged)"
+        echo "started $UNIT_PREFIX$pr: $will, picks what the sessions need (${2:-from the files it changed}), and reports to $REPORT_TO · log $LOGDIR/pr-$pr.log"; exit 0 ;;
 esac
 exit 0
