@@ -57,6 +57,8 @@
 #                                 NOTHING ROLLS BACK BY ITSELF. Exit 2 (SOFT: the site is up, a sign-in page or a static file is not as expected): the board item and the report line, no pause. Exit 64, any other code, a timeout
 #                                 (RELEASE_LIVE_CHECK_TIMEOUT, 240 s) or a check that cannot run, and a host whose config has no public address ([instance] board_url unset or a reserved example name): a warning in the log and in the report,
 #                                 no pause, no item. The check never fails the release. RELEASE_LIVE_CHECK=off switches it off.
+#                                 THE LIVE GUARD: after the live check, for each released PR that is a fast-lane change (copy, colors, docs), tools/live_guard.py reads the signed-in pages with the render cookie (docs/render-cookie.md) for the changed copy or color and, when it is not there, opens a revert pull request
+#                                 (`Release: auto`; it never merges it; one per merge, never a revert of a revert). Of the copy, only keys in the page scripts' table can be judged; the rest is logged as not checked. A check that cannot run opens nothing. Every result is a `live guard:` log line; an opened revert, a failure with none, a check that could not run, a timeout and a crash are reported too. RELEASE_LIVE_GUARD=off switches it off (CONTRIBUTING.md, "The fast lane").
 #   ./release.sh deploy --resume  after a deploy pause (deploy.paused: a deploy failed after its merge and was rolled back), once it is dealt with: deploys go on. The pause also clears by itself when a later deploy of a green commit succeeds (not with [deploy] hold_until_resume, below). It touches nothing of the release queue
 #                                 THE DEPLOY PAUSE: a deploy that fails after the merge (deploy.sh failed or refused, or deploy_ssh's checkout could not follow) writes <paths.state>/releases/deploy.paused and never queue.paused. Before the failing release lets go of the deploy lock it goes back (DEPLOY_ROLLBACK=1) to the
 #                                 last-good commit (the live commit before the deploy when the record is not in its history) when deploy.sh moved the checkout, and resets nothing when deploy.sh refused and left it where it was; the report says "rolled back to <sha>" only when the checkout is then at that commit, and that the rollback FAILED otherwise. A release that is waiting for the lock or for main's tests when a deploy pause
@@ -186,7 +188,8 @@
 #                                 server logs it, rules it merged as `stackshot (auto)`, comments on the items anchored to the PR
 #                                 and leaves it on the routing page (a project the router is not live for: lists it in the keeper's
 #                                 daily digest); a red one, or a green one whose recycle could not be asked for, whose notice command
-#                                 failed or whose changed files could not be read, is delivered to the project, where the router rules it, as before. A note on main's run goes to the keeper as the second message
+#                                 failed, whose changed files could not be read, whose [deploy] after_cmd was not started (the engine copy it starts from could not be made), whose merge commit
+#                                 no test ran on ([wait] no_checks_grace_s) or whose merge took a second merge group ([merge] retry_failed_checks), is delivered to the project, where the router rules it, as before. A note on main's run goes to the keeper as the second message
 #                                 (or makes the report go to the keeper instead of green when main's tests came first, 4d).
 #                                 6. once main's full run passed on the merge and it is recorded as the last good commit (after the watch of 4c; after the deploy of 4d; a pending-verify record read as passed), `client.py released --pr <url> --sha <merge>`.
 #                                 The server refuses, writing nothing, unless the PR is merged and its merge commit is in $LAST_GOOD and in the
@@ -534,11 +537,11 @@ suitemap_warm_start() {  # $1 = the commit this release just deployed (the live 
     fi
     return 0
 }
-after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what the deploy said it changed. [deploy] after_cmd, started as suitemap_warm_start starts its run: a unit of its own (`release.sh --after`), else detached; never waited for, and nothing here fails the release
+after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what the deploy said it changed. [deploy] after_cmd, started as suitemap_warm_start starts its run: a unit of its own (`release.sh --after`), else detached; never waited for, and nothing here fails the release. When the engine copy it starts from cannot be made, AFTER_NOTE is set, which the caller's report says (and is then not green); a detached start that fails is not seen
     trace "fn after_deploy_start"
     local unit alog="$LOGDIR/after-$1.log" rc=0 v script; local -a envs
     unit="after-deploy-$UNIT_PREFIX$1-$(date +%s)"
-    script="$(engine_for_unit "$unit")" || { say "after the deploy: the engine could not be copied for $unit: [deploy] after_cmd was not run"; return 0; }
+    script="$(engine_for_unit "$unit")" || { AFTER_NOTE="; [deploy] after_cmd was NOT started: the engine could not be copied for $unit"; say "after the deploy${AFTER_NOTE}"; return 0; }
     envs=("--setenv=RELEASE_PR=$1" "--setenv=RELEASE_COMMIT=$2" "--setenv=RELEASE_CHANGED=$3" "--setenv=PATH=$PATH")
     for v in GH_TOKEN GH_HOST XDG_STATE_HOME; do [ -z "${!v:-}" ] || envs+=("--setenv=$v"); done   # by name: a token is never on a command line
     trace "call systemd-run after"
@@ -546,9 +549,10 @@ after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what 
         "${envs[@]}" "${UNIT_ENV[@]}" "$script" "${REPO_ARG[@]}" --after </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- || rc=$?
     if [ "$rc" = 0 ]; then say "after the deploy: started $unit (output $alog); the release does not wait for it"
     elif [ "$rc" = 124 ] || [ "$rc" = 137 ]; then say "after the deploy: systemd-run did not answer within 10 s, so $unit may have started; not started again (output $alog)"
-    elif ( RELEASE_PR="$1" RELEASE_COMMIT="$2" RELEASE_CHANGED="$3" setsid nohup "$script" "${REPO_ARG[@]}" --after </dev/null >>"$alog" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & ) 2>/dev/null; then
+    else
+        ( RELEASE_PR="$1" RELEASE_COMMIT="$2" RELEASE_CHANGED="$3" setsid nohup "$script" "${REPO_ARG[@]}" --after </dev/null >>"$alog" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & ) 2>/dev/null
         say "after the deploy: systemd-run failed (status $rc); started detached (output $alog); the release does not wait for it"
-    else say "after the deploy: [deploy] after_cmd could not be started"; fi
+    fi
     return 0
 }
 after_run() {   # `release.sh --after`: [deploy] after_cmd in the checkout, with [deploy] env. The command goes through this verb so that systemd never reads its `$`
@@ -558,6 +562,8 @@ after_run() {   # `release.sh --after`: [deploy] after_cmd in the checkout, with
     local rc=0
     env "${DEPLOY_ENV[@]}" bash -c "$AFTER_CMD" </dev/null || rc=$?
     say "after the deploy of PR #${RELEASE_PR:-?}: exit $rc"
+    # nothing waits for this run, so a failure is a message of its own, never green; it can arrive before or after the release's report
+    [ "$rc" = 0 ] || tell "[release] PR #${RELEASE_PR:-?}: [deploy] after_cmd FAILED (exit $rc); the deploy stays live · log $LOGDIR/after-${RELEASE_PR:-?}.log"
 }
 WARM_WT=""
 warm_clean() {  # the checkout `--warm` made, removed on every way out
@@ -1163,7 +1169,7 @@ main_green() {   # $1 = pre|post, $2 = M, the merge commit of the release; the r
     trace "fn main_green"
     local mg_mode="${1:-pre}" m="${2:-}" steps_run="" steps_start=0 steps_waited=0 steps_gap=0 ci_line="" ci_st="" ci_what="" ci_said=0 t0 now waited=0 run_start=0 run_waited=0 fetch_since="" fetch_waited=0 cur_run="" out rid verdict rsha detail err via="" by="" cnote="" cn_said=0 pn_said=0
     t0="$(date +%s)"   # the waits are read off the clock, not counted in sleeps: a poll takes time too, so 3 h is 3 h
-    mg_kind=""; mg_why=""; mg_rid=""; mg_rsha=""; mg_notlive=""
+    mg_kind=""; mg_why=""; mg_rid=""; mg_rsha=""; mg_notlive=""; mg_untested=""
     [[ "$m" =~ ^[0-9a-f]{7,64}$ ]] || { mg_stop unknown "no merge commit to look for on main"; return 1; }
     while :; do
         now="$(date +%s)"; waited=$((now - t0))
@@ -1197,7 +1203,7 @@ main_green() {   # $1 = pre|post, $2 = M, the merge commit of the release; the r
         # [wait] no_checks_grace_s: no run of main's tests covers M, and after the grace GitHub lists no workflow run of M at all: there is nothing to wait for, M is deployed.
         # It is not recorded as the last good commit (no test ran on it). A count that cannot be read, or any run (one with no job yet included), keeps the wait
         if [ "$NO_CHECKS_GRACE" -gt 0 ] && [ "$mg_mode" = pre ] && [ "$verdict" = "" ] && [ "$rid" = none ] && [ $waited -ge "$NO_CHECKS_GRACE" ] && no_workflow_run "$m"; then
-            say "no workflow run on ${m:0:7} after $((waited/60)) min: nothing to wait for, deploying it"; verified="$m"
+            say "no workflow run on ${m:0:7} after $((waited/60)) min: nothing to wait for, deploying it"; verified="$m"; mg_untested=1
             merge_note="$merge_note; no workflow ran on the merge commit ${m:0:7}, so no test of main was waited for"
             return 0
         fi
@@ -2306,6 +2312,34 @@ live_check_after() {   # $1 = label (PR #N), $2 = the commit the release deploye
     return 0
 }
 # --- the live check after a release (end) ---
+# --- the live guard of a fast-lane release (begin; tests/release_liveguard_scenario.py reads this block) ---
+# After the live check, per released PR: tools/live_guard.py looks on the signed-in page for the copy or color a fast-lane change set, and opens a revert pull request when it is not there. It merges nothing,
+# changes nothing on the server and never fails the release. Exit codes: 0 passed, not checkable or not its business (logged only), 10 a revert was opened, 11 failed with no revert, 12 the check could not run.
+# Every result but 0 is also reported: a guard that cannot run, times out or crashes must not look like one that passes.
+LIVE_GUARD_TIMEOUT="${RELEASE_LIVE_GUARD_TIMEOUT:-300}"   # seconds the whole guard may take
+live_guard_after() {   # $1 = PR number, $2 = its merge commit, $3 = the log
+    trace "fn live_guard_after"
+    [ "${RELEASE_LIVE_CHECK:-on}" = off ] && return 0
+    [ "${RELEASE_LIVE_GUARD:-on}" = off ] && return 0
+    [ -z "$OTHER" ] || return 0   # --repo: another repository has no copy catalog or theme of this board
+    local pr="$1" sha="$2" lg="$3" url out rc=0 line last=""
+    url="$(python3 stackshot/core/config.py get instance.board_url 2>/dev/null | tail -1)"
+    out="$(timeout "$LIVE_GUARD_TIMEOUT" python3 -I tools/live_guard.py --pr "$pr" --merge "$sha" --repo "$REPO" --repo-dir "$PWD" --url "${url:-not-set}" 2>&1 9>&- 8>&- 7>&- 6>&-)" || rc=$?
+    while IFS= read -r line; do [ -z "$line" ] || { say "$line"; last="$line"; }; done <<< "$out"
+    local left="check the page by hand, and look for a branch fix/revert-pr-$pr left without a pull request (open one from it, or delete it)"
+    case "$rc" in
+        0) ;;
+        10) tell "[release] PR #$pr did not show on the live page after its release. A revert of PR #$pr is open and still needs a review before it can release: ${last##* } · log $lg" ;;
+        11) tell "[release] PR #$pr did not show on the live page after its release, and nothing undoes it by itself. ${last#live guard: } · log $lg" ;;
+        12) tell "[release] PR #$pr was not checked on the live page: check it by hand and fix what stopped the guard (a refused sign-in: issue a new render cookie, docs/render-cookie.md). ${last#live guard: } · log $lg" ;;
+        124) say "WARNING: live guard: timed out for PR #$pr after ${LIVE_GUARD_TIMEOUT}s"
+             tell "[release] PR #$pr: the live guard timed out after ${LIVE_GUARD_TIMEOUT}s: $left · log $lg" ;;
+        *)  say "WARNING: live guard: did not run to a result for PR #$pr (exit $rc)"
+            tell "[release] PR #$pr: the live guard crashed (exit $rc): $left · log $lg" ;;
+    esac
+    return 0
+}
+# --- the live guard of a fast-lane release (end) ---
 queue_cmd() {   # release.sh queue N [N...] | --list | --drop N | --resume
     trace "fn queue_cmd"
     local n s st
@@ -2842,7 +2876,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         tell "[release] PR #$m $([ $live_now = 1 ] && echo "merged and already live" || echo "merged and deployed") — ${title:-PR #$m} — main at $sha, restarted: $restarted, healthz ok; merged by the merge queue in one group with $(mn)$pre_note$fast_note$audit_note$pk_note$rc_note · log $LOGDIR/pr-$m.log" "${green[@]}"
     done
     qg_handoff deployed   # deployed: the group's PRs leave the queue file (those the queue could not merge stay, first) and the next waiting ones start
-    if [ $fast = 0 ]; then for m in "${merged_prs[@]}"; do released "$m" "$M"; done; live_check_after "$live_pr" "$M" "$glog" "${good:-}"; return $gfailed; fi   # deployed only after main's tests passed on the merge: it is live now
+    if [ $fast = 0 ]; then for m in "${merged_prs[@]}"; do released "$m" "$M"; done; live_check_after "$live_pr" "$M" "$glog" "${good:-}"; for k in "${!merged_prs[@]}"; do live_guard_after "${merged_prs[$k]}" "${shas[$k]}" "$glog"; done; return $gfailed; fi   # deployed only after main's tests passed on the merge: it is live now
     # after a deploy at the merge: main's full run for that commit, outside the lock; a pass is a log line, a failure rolls back (rollback() reports the lead and each rider it took out)
     if main_green post "$verified"; then
         pending_clear
@@ -2852,7 +2886,7 @@ print(("paused: " + str(p.get("reason", ""))) if p else ("blocked: " + str(b.get
         fi
         [ -z "$audit_note" ] || tell "[release] $live_pr deployed at ${verified:0:7}${audit_note} · log $glog"
         for m in "${merged_prs[@]}"; do released "$m" "$verified"; done
-        live_check_after "$live_pr" "$verified" "$glog" "${good:-}"
+        live_check_after "$live_pr" "$verified" "$glog" "${good:-}"; for k in "${!merged_prs[@]}"; do live_guard_after "${merged_prs[$k]}" "${shas[$k]}" "$glog"; done
         return $gfailed
     fi
     case "$mg_kind" in
@@ -3133,6 +3167,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         # so the lock is let go for the wait and taken again for the deploy
         exec 9>&-
         main_green pre "$mergeoid"
+        [ -z "$mg_untested" ] || fast_note=""   # deployed with no test of main ([wait] no_checks_grace_s): merge_note says so
         take_lock "merged, not deployed (./deploy.sh by hand once it is free)"
         q_paused_deploy_stop   # a rollback during the wait for main's tests paused the queue, a failed deploy paused deploys
         cur="$(git rev-parse HEAD)"   # the live commit now: another release may have deployed while this one waited for main's tests, and a failed deploy goes back to this one
@@ -3156,6 +3191,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     if [ $live_now = 1 ]; then say "done: $sha, already live, restarted nothing"; else say "done: $sha, restarted $restarted"; fi
     [ $live_now = 1 ] || suitemap_warm_start "$verified"   # what was deployed is main's tip: its picker index is built where picks are made, detached, never waited for
     local changed=nothing; [ $live_now = 1 ] || changed="$(echo "$out" | sed -n 's/^changed: //p' | tail -1)"   # the deploy's own last `changed:` line; a release that ran no deploy changed nothing
+    local AFTER_NOTE=""   # after_deploy_start fills it when the command could not be started
     [ -z "$AFTER_CMD" ] || after_deploy_start "$pr" "$verified" "$changed"
     # THE SESSION PICK: what the running sessions need, from the files the PR changed (or the override). recycle keeps its old meaning below
     # (--recycle: the recycle step runs, and the rollback report says one was flagged)
@@ -3202,11 +3238,15 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     case "$rc_note" in *"recycle NOT marked"*|*"notice NOT sent"*) green=() ;; esac   # a recycle that could not be asked for, or a notice that failed, is not green: delivered as before
     [ $pk_files_ok = 1 ] || green=()                                          # nor is a pick made blind (the PR's files unreadable): the keeper looks
     [ -z "$audit_note" ] || green=()                                          # nor is a selection miss on main: the keeper looks at the rules
+    [ -z "$AFTER_NOTE" ] || green=()                                          # nor is an after_cmd that was not started
+    [ -z "${mg_untested:-}" ] || green=()                                     # nor is a deploy of a commit no test ran on
+    [ "$retried" = 0 ] || green=()                                            # nor is a merge that took a second merge group: someone looks at what failed the first
     local what="merged and deployed"; [ $live_now = 0 ] || what="merged and already live"
-    if [ "$QUIET_UNCHANGED" = true ] && [ "$changed" = nothing ] && [ -z "$audit_note" ]; then say "no message: the deploy changed nothing"   # [report] quiet_unchanged; a failure is reported whatever the deploy said
-    else tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted"), healthz ok$merge_note$fast_note$audit_note$pk_note$rc_note · log $log" "${green[@]}"; fi
+    local health=", healthz ok"; [ -z "$OTHER" ] || health=""   # the engine's own deploy.sh waits for /healthz; for another repository this script checks no health after the deploy ([deploy] check_cmd runs before the merge)
+    if [ "$QUIET_UNCHANGED" = true ] && [ "$changed" = nothing ] && [ -z "$audit_note$AFTER_NOTE" ]; then say "no message: the deploy changed nothing"   # [report] quiet_unchanged; a failure is reported whatever the deploy said
+    else tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted")$health$merge_note$fast_note$audit_note$pk_note$rc_note$AFTER_NOTE · log $log" "${green[@]}"; fi
     q_handoff deployed  # deployed: from here this release only waits on main's run (4c) or is done (4d), so the next waiting PRs start now
-    [ $fast = 1 ] || { released "$pr" "${mergeoid:-$verified}"; live_check_after "PR #$pr" "${mergeoid:-$verified}" "$log" "${prev_good:-}"; return 0; }   # 4d deployed only after main's tests passed on the merge: it is live now
+    [ $fast = 1 ] || { released "$pr" "${mergeoid:-$verified}"; live_check_after "PR #$pr" "${mergeoid:-$verified}" "$log" "${prev_good:-}"; live_guard_after "$pr" "${mergeoid:-$verified}" "$log"; return 0; }   # 4d deployed only after main's tests passed on the merge: it is live now
     # after a deploy at the merge: main's full run for that commit, outside the lock. A pass is a log line (the report went out with the deploy);
     # what else the run found goes to the keeper; a failure rolls back; a run that could not be read in time rolls nothing back
     if main_green post "$verified"; then
@@ -3217,7 +3257,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         fi
         [ -z "$audit_note" ] || tell "[release] PR #$pr deployed at ${verified:0:7}${audit_note} · log $log"
         released "$pr" "$verified"   # main's tests passed on the live merge: the items built for the PR are settled
-        live_check_after "PR #$pr" "$verified" "$log" "${prev_good:-}"
+        live_check_after "PR #$pr" "$verified" "$log" "${prev_good:-}"; live_guard_after "$pr" "${mergeoid:-$verified}" "$log"
         return 0
     fi
     case "$mg_kind" in

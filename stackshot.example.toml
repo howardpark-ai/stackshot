@@ -401,7 +401,7 @@ owner_login = ""                                    # the GitHub login the owner
                                                     # own <paths.state>/releases/last-good, which release.sh keeps for the main board only. A second board's server on the same checkout (a dev board) sets it to main's record.
 
 # [released.repos]                                  # optional: other repositories whose pull requests count as released here (`stackshot/fleet/client.py released --pr <URL> --sha <merge commit>`, a step's pr_released
-                                                    # proof, a pr_released event wait). "owner/repo" (compared as other repo names are: case, [github.moved]) = { checkout = "/absolute/path" }: a pull
+                                                    # proof, a pr_released event wait), and whose green release.sh report is logged, not delivered. "owner/repo" (compared as other repo names are: case, [github.moved]) = { checkout = "/absolute/path" }: a pull
                                                     # request of that repository is live when its merge commit is an ancestor of that checkout's HEAD, which the server reads itself (read-only git, with a
                                                     # timeout; a client never names a path). A repository not listed is refused, naming the ones that are. ABSENT = none: only this repository's pull
                                                     # requests are released, as before. Uncomment the header and the lines you need. Read at each call: a reload applies it
@@ -810,6 +810,9 @@ to_background_senders = []                          # the front agents that send
                                                     # that project's live background agent, with its marks and quoted words, and the router passes their messages to it too; with no live background agent, or one that cannot take it, it is held for the
                                                     # front agent's next turn, and when it cannot be held either it goes as with the switch off. One that carries a decision or step for the owner and names no open item of the owner's is refused (put it on an
                                                     # item first). Their reply says, in one line, when a hand-off names no open board item. Empty (the default): nothing changes
+request_item_senders = []                           # the agents whose hand-off message files a board item by itself: the first line is the title, the recipient moves it, and its project is the one the
+                                                    # board roster gives the recipient. The reply and the message carry the item's id, and `GET /client/requests` lists these items. No item for an fyi, a question, an answer (reply_to), a report, a
+                                                    # message naming an open item, a message to a project, a front agent or an agent of another board; the same words to the same agent file one item. Empty (the default): no message files an item
 
 # [frontdoor]                                       # the front door (python -m stackshot.frontdoor; docs/front-door.md): one MCP endpoint over several boards and a brain, behind a reverse proxy that sets
 #                                                   # the caller's identity header. A separate program: the board server does not read this table. Restart-only, except members_file, which is read at each request

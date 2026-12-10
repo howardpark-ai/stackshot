@@ -54,6 +54,7 @@ from stackshot.router import routing as _routing
 from stackshot.service import agent_names as _agent_names
 from stackshot.service import background_want as _want
 from stackshot.service import front_turn as _front_turn
+from stackshot.service import request_item as _request_item_svc
 from stackshot.service import fleet_events as _fleetev
 from stackshot.service import sibling_words as _sibling_words
 from stackshot.service import handoff as _handoff
@@ -862,6 +863,33 @@ def router_to_background(who: str) -> str:
         return ""
 
 
+def _hands_off_unrecorded(raw: str, roles: dict[str, Any]) -> bool:
+    """Does the message hand work off (no done, taken or no-action note) and name no open board item?"""
+    fronts = tuple(n for n, r in roles.items() if r.get("role") == "front")
+    if _own_no_action(raw) is not None or _reports.is_report(raw, fronts):
+        return False
+    return not any(_item_read._open_item_named(g) for g in _agent_names._item_refs(raw))
+
+
+def _request_item(to: str, raw: str, sender: str, idx: dict[str, dict[str, Any]]) -> tuple[str, str]:
+    """A listed sender's request (`[front] request_item_senders`) files its item before the envelope is built -> (the envelope's line, the reply's line), both "" when none is filed. The caller has left out
+    scripts, fyi, questions, answers and project addresses. Never raises."""
+    try:
+        if not _front_turn.request_item_senders():
+            return "", ""
+        roles = _anc.session_roles()
+        by = _request_item_svc.listed_as(_sender_spellings(sender, idx, roles))
+        if not by or "(a script on" in sender or not _hands_off_unrecorded(raw, roles):
+            return "", ""
+        gid, repeat = _request_item_svc.for_handoff(to, raw, by, _MSG_ID.get(), idx)
+        if not gid:
+            return "", ""
+        return _request_item_svc.envelope_line(gid, repeat), _request_item_svc.reply_line(gid, repeat, str((idx.get(to) or {}).get("name") or to))
+    except Exception as e:  # noqa: BLE001  — the message goes either way
+        print(f"request item: FAILED, the message is sent without one: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return "", ""
+
+
 def _no_item_line(text: str, sender: str, origin: str, fyi: bool) -> str:
     """The one line a listed sender's reply ends with (`[front] to_background_senders`) when its message hands work off (no fyi, no done, taken or no-action note) and names no open board item; "" otherwise. Never raises."""
     try:
@@ -870,11 +898,7 @@ def _no_item_line(text: str, sender: str, origin: str, fyi: bool) -> str:
         roles = _anc.session_roles()
         if not _to_background_sender(sender, roles=roles):
             return ""
-        raw = str(text or "").strip()
-        fronts = tuple(n for n, r in roles.items() if r.get("role") == "front")
-        if _own_no_action(raw) is not None or _reports.is_report(raw, fronts):
-            return ""
-        return "" if any(_item_read._open_item_named(g) for g in _agent_names._item_refs(raw)) else _NO_ITEM_LINE
+        return _NO_ITEM_LINE if _hands_off_unrecorded(str(text or "").strip(), roles) else ""
     except Exception as e:  # noqa: BLE001  — the line is an extra: a failure in it leaves the reply as it was
         print(f"message: open-item line not added: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
@@ -1429,7 +1453,7 @@ def _message(to: str, text: str, sender: str, auth: str = "", origin: str = "", 
     if notes:
         tail = " ".join(n if n.rstrip().endswith((".", "!", "?")) else n.rstrip() + "." for n in notes)
         out += (" " if out.rstrip().endswith((".", "!", "?", ")")) else ". ") + tail
-    line = _no_item_line(text, sender, origin, fyi) if outer else ""
+    line = _no_item_line(text, sender, origin, fyi) if outer and "\nrequest item " not in out else ""
     out = f"{out}\n{line}" if line else out
     line = _unmarked_ask_line(to, text, sender, origin, fyi, question, reply_to, out) if outer else ""
     out = f"{out}\n{line}" if line else out
@@ -1660,6 +1684,9 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     first_one = _members.first_name()      # an agent-to-agent text names no member of a board of several: it is read by a session that may belong to any of them
     runs_for, works_for = _alone_or(f"for {first_one}", "for this board"), _alone_or(f"working for {first_one}", "working on this board")
     his_word, surface_to = _alone_or(f"{first_one}'s", "a member's"), _alone_or(first_one, "the member the work is for")
+    item_line, item_said = ("", "") if held or origin or fyi or question or reply_to or _REPLY_TO.get() else _request_item(to, raw, sender, idx)      # `_REPLY_TO`: an answer passed on to another agent is still an answer
+    if item_line:
+        text = f"{text}\n{item_line}"
     envelope = (
         f"[stackshot message] from {who} · {now}{tag}{_id_part()}\n"
         f"{text}\n"
@@ -1699,6 +1726,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             named = _agent_names._name_on_handover(to, raw, sender, idx)   # the sender's own words, as before the rewrite above
         except Exception as e:  # noqa: BLE001  — the message went; a naming that fails is a stderr line, never a failed delivery
             print(f"handover: {to} not named: {e}", file=sys.stderr, flush=True)
+    named += item_said
     if script_turn_ and outcome.startswith(("delivered", "queued", "inbox")):
         named += f". This started a turn of {to}: the script is listed in [front] turn_senders, so its message is a turn whether or not the person is there (at most [front] turn_sender_cap_per_hour an hour)"
     if result_turn_ and outcome.startswith(("delivered", "queued", "inbox")):

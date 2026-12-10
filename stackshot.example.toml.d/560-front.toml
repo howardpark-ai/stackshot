@@ -16,6 +16,9 @@ to_background_senders = []                          # the front agents that send
                                                     # that project's live background agent, with its marks and quoted words, and the router passes their messages to it too; with no live background agent, or one that cannot take it, it is held for the
                                                     # front agent's next turn, and when it cannot be held either it goes as with the switch off. One that carries a decision or step for the owner and names no open item of the owner's is refused (put it on an
                                                     # item first). Their reply says, in one line, when a hand-off names no open board item. Empty (the default): nothing changes
+request_item_senders = []                           # the agents whose hand-off message files a board item by itself: the first line is the title, the recipient moves it, and its project is the one the
+                                                    # board roster gives the recipient. The reply and the message carry the item's id, and `GET /client/requests` lists these items. No item for an fyi, a question, an answer (reply_to), a report, a
+                                                    # message naming an open item, a message to a project, a front agent or an agent of another board; the same words to the same agent file one item. Empty (the default): no message files an item
 
 # [frontdoor]                                       # the front door (python -m stackshot.frontdoor; docs/front-door.md): one MCP endpoint over several boards and a brain, behind a reverse proxy that sets
 #                                                   # the caller's identity header. A separate program: the board server does not read this table. Restart-only, except members_file, which is read at each request
