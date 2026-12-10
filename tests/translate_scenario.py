@@ -9,9 +9,12 @@
   7  off: with no [translate] section nothing is called, nothing is written and no thread starts; a missing boto3 fails nothing
   8  the watcher: an item changed after it was switched on gets a cache file, item files byte-identical
   9  the backfill: open items, then closed, then earlier versions from the store's git; a second run calls nothing; no cap no call
+  10  long unbroken text is cut quickly, and a field over the length limit is not matched at all
+  11  a spend log that opens but cannot grow (a full disk): no call
+  12  an item that raises does not hold up the items after it
 
     tests/run-suite translate  -> exit 0 / 1"""
-import json, os, pathlib, re, subprocess, sys, threading, time
+import json, os, pathlib, re, resource, subprocess, sys, threading, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -361,6 +364,69 @@ check("backfill: stops at its cap", rc != 0 and len(dear.calls) == 2, (rc, len(d
 rc = tr.main(["--backfill", "--cap-usd", "0.9"], make_model=lambda s: dear)
 check("backfill: its cap counts every earlier run", rc != 0 and len(dear.calls) == 2, len(dear.calls))
 check("backfill: its spend is not the day's", spend.reason(LOG, spend.DAILY, Decimal("0.01")) == "", spend.reason(LOG, spend.DAILY, Decimal("0.01")))
+
+# ---------------------------------------------------------------- 10  unusual text is cut quickly
+def seconds(f, text):
+    start = time.perf_counter()
+    f(text)
+    return time.perf_counter() - start
+
+
+# the bounds are several times what a slow machine needs; matching that grows with the square of the length takes far longer
+for name, f, text in (
+    ("a dotted run", tr.prepare, "a." * 10_000),
+    ("a run of letters", tr.prepare, "a" * 20_000),
+    ("a hyphenated run", tr.prepare, "a-" * 10_000),
+    ("a dotted run after an issue number", tr.prepare, "#1" + "a." * 10_000),
+    ("a run of opening brackets", tr.prepare, "[" * 20_000),
+    ("a field over the length limit, letters", tr.wants, "a" * 100_000),
+    ("a field over the length limit, link openings", tr.wants, "](" * 50_000),
+    ("a field at the length limit, letters", tr.wants, "a" * 20_000),
+    ("a field at the length limit, link openings", tr.wants, "](" * 10_000),
+):
+    took = seconds(f, text)
+    check(f"speed: {name} ({f.__name__}) takes under 5 s", took < 5, f"{took:.1f} s")
+long_name = "a." * 300
+p = tr.prepare(f"Please open {long_name} before the release.")
+check("speed: a very long unbroken run is kept as written, not sent", long_name not in p.request() and long_name in p.restore(good(p.request())), p.request()[:200])
+
+# ---------------------------------------------------------------- 11  a spend log that opens but cannot grow
+reset(); configure(enabled=True, daily_cap_usd=1)
+one = put(1, "Write the release note for the new board")
+for _ in range(100):                      # a log bigger than any other file this writes, so the size limit below stops only the log
+    spend.record(LOG, spend.DAILY, Decimal("0.00001"))
+was = LOG.read_bytes()
+for name, room in (("no room at all", 0), ("room for part of a line", 10)):
+    fake = Fake()
+    limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (len(was) + room, limit[1]))     # as on a full disk: the log opens, a write to it fails
+    try:
+        whys = [run(translator(fake), "a1", one) for _ in range(3)]
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limit)
+    check(f"spend: a log with {name}: no call", not fake.calls and all("cannot be read or written" in w for w in whys), (len(fake.calls), whys))
+    check(f"spend: a log with {name} is left as it was", LOG.read_bytes() == was, LOG.read_bytes()[len(was) - 80:])
+    LOG.write_bytes(was)
+fake = Fake()
+why = run(translator(fake), "a1", one)
+check("spend: with room again the call is made and logged", len(fake.calls) == 1 and why == "" and len(LOG.read_text(encoding="utf-8").splitlines()) == 101, (why, LOG.read_bytes()[len(was) - 80:]))
+
+# ---------------------------------------------------------------- 12  one item that raises
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake()
+w = tr.Watcher(make_model=lambda s: fake)
+w.run_once()
+bad = put(1, "A title with half a character " + chr(0xD800) + " in the middle of it")
+later = put(2, "A later item that is perfectly fine to translate")
+os.utime(bad, (time.time() - 1, time.time() - 1))
+try:
+    pause = w.run_once()
+    raised = ""
+except Exception as e:  # noqa: BLE001
+    raised = e.__class__.__name__
+check("watcher: an item that raises does not end the pass", raised == "", raised)
+check("watcher: ... and a later item is translated", cache_of("a2") != {} and len(fake.calls) == 1, (cache_of("a2"), len(fake.calls)))
+check("watcher: ... and the one that raised is still due after a restart", float((T / "state/translations/ko/watch.since").read_text()) <= bad.stat().st_mtime)
 
 # ---------------------------------------------------------------- the request to the service
 req = tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
