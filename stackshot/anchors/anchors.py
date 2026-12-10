@@ -1046,7 +1046,7 @@ def background_lead(project: str, reg: dict[str, dict[str, Any]] | None = None, 
     if without:
         gone, was_retired = without.casefold(), retired
         retired = lambda n: n.casefold() == gone or was_retired(n)
-    root =pilot_root(project, roots) or "/".join(str(project or "").strip("/").split("/")[:2])
+    root = pilot_root(project, roots) or "/".join(str(project or "").strip("/").split("/")[:2])
     mark = marked_for(root, reg)
     if mark and not retired(mark):
         return mark
@@ -1072,7 +1072,7 @@ def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
 
 def contact_main(project: str, reg: dict[str, dict[str, Any]] | None = None, without: str = "", front_only: bool = False) -> str:
     """The agent an item's contact falls to: the project's own -main agent (_front_main), else the configured one front (sole_front), else the scope's general one (general_main), else, with no
-    front agent to name, the project's lead (background_lead). "" when there is none of them. `front_only`: a front agent or "", never the lead: for a caller that sends something to the contact.
+    front agent to name, the project's lead (background_lead), passing over one that is a front agent on another page. "" when there is none of them. `front_only`: a front agent or "", never the lead: for a caller that sends something to the contact.
     `without`: `reg` is the live registry with that agent taken off (a retire the registry has not followed yet), so the roster is asked all the same, without it."""
     own = _front_main(project, reg, "contact_main", without=without)
     if own:
@@ -1082,7 +1082,15 @@ def contact_main(project: str, reg: dict[str, dict[str, Any]] | None = None, wit
     front = sole_front(pages) or general_main(root, pages)[0]
     if front or front_only:
         return front
-    lead = lambda: background_lead(project, reg, without=without)
+    def lead() -> str:
+        try:
+            roles = session_roles(reg)
+        except Exception:  # noqa: BLE001  — with no roles nobody can be told from a front agent, so nobody is named
+            return ""
+        def passed_over(n: str) -> bool:      # retired, or front on any page: stored, contacts._contact_alive would read it as a front agent, so it would be sent things and accepted by contact=
+            held = _sr._role_name(roles, _sr._store_ref(n))
+            return bool((roles.get(n) or {}).get("retired")) or (roles.get(held) or {}).get("role") == "front"
+        return background_lead(project, reg, retired=passed_over, without=without)
     return lead() if reg is not None else _pm.once(("contact_lead", project), lead, _roles_stamp)      # a read of every open item asks once per project
 
 
