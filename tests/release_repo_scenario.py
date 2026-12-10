@@ -106,6 +106,30 @@ for name, toml, key in (("a server box", TOML.replace('ssh = ""', 'ssh = "host:s
     log = read(s, "releases/pr-23.log")
     check(f"refused ({name}): nothing starts and the log names the key", s["rc"] != 0 and nothing(s) and "STOPPED" in log and key in log, (s["rc"], s["out"], log))
 
+# ---------------------------------------------------------------- another repository never takes the engine's own state folder or unit names
+OWN = "home/.local/state/stackshot/releases"   # where the engine's own releases are with no host file
+def wrote_in(s, rel): return sorted(p.name for p in (s["dir"] / rel).rglob("*")) if (s["dir"] / rel).exists() else []
+bare = TOML.replace('unit_prefix = "salamander-release-"\n', "").replace('state_dir = "@DIR@/releases"\n', "")
+for name, toml, key, kw in (
+        ("its unit prefix", TOML.replace('"salamander-release-"', '"stackshot-release-"'), "repo.unit_prefix", {}),
+        ("its name alone", bare.replace('name = "salamander"', 'name = "stackshot"'), "repo.", {}),
+        ("its name, a unit prefix of its own", TOML.replace('name = "salamander"', 'name = "stackshot"').replace('state_dir = "@DIR@/releases"\n', ""), "repo.state_dir", {}),
+        ("its configured state folder, spelled another way", TOML.replace("@DIR@/releases", "@DIR@/x/../engine-state/"), "repo.state_dir", {}),
+        ("a link to its state folder", TOML.replace("@DIR@/releases", "@DIR@/link"), "repo.state_dir", {"link": True})):
+    d = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-repo-own-")); dirs.append(d); (d / "engine-state").mkdir()
+    if kw.get("link"): (d / "link").symlink_to(d / "engine-state")
+    s = scenario("repo-own", raw=["23"], units="", other=toml, reuse={"dir": d})
+    check(f"own ({name}): refused, naming the key, and nothing starts", s["rc"] != 0 and nothing(s) and "STOPPED" in s["out"] and key in s["out"], (s["rc"], s["out"]))
+    check(f"own ({name}): nothing is written in the engine's state folders", not wrote_in(s, "engine-state") and not wrote_in(s, OWN), (wrote_in(s, "engine-state"), wrote_in(s, OWN)))
+    check(f"own ({name}): the reason is still in a release log of the PR", any("STOPPED" in p.read_text() for p in d.rglob("pr-23.log")), s["out"])
+
+for name, folder, kw in (("a second clone named as the engine's", "stackshot", {}), ("the folder the engine's host file names", "other", {"engine_state": "@DIR@/home/.local/state/other/releases"})):
+    s = scenario("repo-clone", raw=["23"], units="", other="[deploy\n", other_name=folder, **kw)
+    mine = f"home/.local/state/{folder}/releases"
+    check(f"unreadable in {name}: nothing is written in the engine's state folder", s["rc"] != 0 and nothing(s) and not wrote_in(s, mine) and not wrote_in(s, OWN), (s["out"], wrote_in(s, mine)))
+    logs = [p for p in s["dir"].rglob("pr-23.log") if "release.toml could not be read" in p.read_text()]
+    check(f"unreadable in {name}: the PR's release log is beside it, and the output names it", len(logs) == 1 and str(logs[0]) in s["out"], (logs, s["out"]))
+
 # ---------------------------------------------------------------- the real engine's copy runs: its client and config load from the copied files alone
 real = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-repo-copy-")); dirs.append(real)
 fn = re.search(r"(?ms)^engine_for_unit\(\) \{.*?^\}\n", (pathlib.Path(STACK) / "release.sh").read_text())

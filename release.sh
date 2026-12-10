@@ -288,21 +288,31 @@ python3() {
 sleep() { command sleep "$@" 6>&- 7>&- 8>&- 9>&-; }
 REPO="$(git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
 repo_stop() {   # $1 = why, $2 = the folder of the release logs, the rest = this call's arguments: every PR they name gets the line in its release log. Ends the script
-    local why="$1" dir="$2" a; shift 2
+    local why="$1" dir="$2" a logs=""; shift 2
+    ! own_state "$dir" || dir="$HOME/.local/state/$(basename "$HERE")-other-repo/releases"   # a folder named as the engine's own (a second clone): never into the engine's logs
     case "${1:-}" in [0-9]*|--run|--run-group|--group|queue)
         for a in "$@"; do
             [[ "$a" =~ ^[0-9]+$ ]] || continue
-            mkdir -p "$dir" && printf '%s STOPPED: %s\n' "$(date '+%F %T')" "$why" >> "$dir/pr-$a.log"
+            mkdir -p "$dir" && printf '%s STOPPED: %s\n' "$(date '+%F %T')" "$why" >> "$dir/pr-$a.log" && logs="$logs $dir/pr-$a.log"
         done ;;
     esac
-    echo "STOPPED: $why" >&2; exit 1
+    echo "STOPPED: $why${logs:+ (written in$logs)}" >&2; exit 1
+}
+own_state() {   # $1 = a folder: 0 when it is a state folder of the engine's own releases (the host file's, or the one with no host file), however it is spelled or linked
+    local d; d="$(realpath -m -- "$1")"
+    [ "$d" = "$(realpath -m -- "$ENGINE_STATE")" ] || [ "$d" = "$(realpath -m -- "$HOME/.local/state/stackshot/releases")" ]
 }
 cfg_of() { sed -n "s/^${1/./\\.}=//p" <<<"$CFG"; }   # one value of the other repository's release.toml, as tools/release_config.py printed it
 repo_config() {   # --repo, another repository: every setting is its release.toml's (a RELEASE_* variable still wins), and nothing falls back to what is right for the engine's own repository: a file that cannot be read stops here, and so does one that asks for a step the engine can only do for its own
     local want
+    ENGINE_STATE="$(python3 "${E}stackshot/core/config.py" state releases)" && [ -n "$ENGINE_STATE" ] ||
+        { echo "STOPPED: the engine's own state folder could not be read, so another repository cannot be kept out of it: nothing was released" >&2; exit 1; }
     CFG="$(python3 -I "$ENGINE/tools/release_config.py" "$HERE" 2>&1)" ||
         repo_stop "release.toml could not be read ($(printf '%s' "$CFG" | tail -1 | cut -c1-200)): nothing was released; another repository is released by its own release.toml only" "$HOME/.local/state/$(basename "$HERE")/releases" "$@"
     LOGDIR="$(cfg_of repo.state_dir)"
+    # its units and its state (lock, queue, last good commit) are its own: the engine's would be shared with the engine's releases
+    [ "$(cfg_of repo.unit_prefix)" != "$UNIT_PREFIX" ] || repo_stop "release.toml has repo.unit_prefix = '$UNIT_PREFIX', the unit names of the engine's own releases: nothing was released" "$LOGDIR" "$@"
+    ! own_state "$LOGDIR" || repo_stop "release.toml has repo.state_dir = '$LOGDIR', the state folder of the engine's own releases: nothing was released" "$LOGDIR" "$@"
     for want in deploy.ssh= deploy.cmd=./deploy.sh deploy.per_batch=true merge.mode=auto merge.host_mq=false report.client= session.enabled=false snapshot_mend.enabled=false warm.cmd=; do
         grep -qxF -- "$want" <<<"$CFG" || repo_stop "release.toml has ${want%%=*} = '$(cfg_of "${want%%=*}")', and another repository is released only with '${want#*=}': nothing was released" "$LOGDIR" "$@"
     done
@@ -2932,7 +2942,7 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
     codex_review_start "$pr"   # step 1a: the PR was just read as open; the review is started here, before the wait for the checks, and never waited for
     if [ "$regen_pushed" = 1 ]; then wait_pr_checks "pr tests" progress "the PR's tests pass on the pushed head ${headsha:0:7}"   # as after a regeneration below: a quick check alone must not read as a pass on the new head
     else wait_pr_checks checks quiet "checks pass"; fi
-    if [ -n "$CHECK_CMD" ]; then   # another repository's [deploy] check_cmd, run in its checkout before the merge
+    if [ -n "$CHECK_CMD" ]; then   # another repository's [deploy] check_cmd, run before the merge in its checkout as it stands: a check of the host, not of the PR (the PR's gate is CI)
         chk="$(timeout 900 bash -c "$CHECK_CMD" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-)" || fail "deploy check" "$CHECK_CMD failed, nothing was merged: $(printf '%s' "$chk" | tail -1 | cut -c1-200)"
         say "deploy check passed ($CHECK_CMD)"
     fi

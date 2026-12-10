@@ -435,7 +435,7 @@ SLEEP = '#!/bin/sh\necho "$*" >> "$RT_DIR/sleep.log"\n'
 # the clock the release reads (date +%s): a fixed start plus every sleep it asked for plus what each look at main's runs cost (RT_POLL_COST), so the waits are read off a clock the test controls
 DATE = ('#!/bin/sh\nif [ "$1" = "+%s" ]; then\n  [ -f "$RT_DIR/clock-base" ] || /usr/bin/date +%s > "$RT_DIR/clock-base"\n'
         '  add=$(cat "$RT_DIR/sleep.log" "$RT_DIR/clock-extra" 2>/dev/null | awk \'{s+=$1} END{print s+0}\')\n  echo $(( $(cat "$RT_DIR/clock-base") + add ))\nelse exec /usr/bin/date "$@"; fi\n')
-CONFIG = ('import os, sys\nif sys.argv[1:] == ["state", "releases"]: print(os.environ["RT_DIR"] + ("/remote/releases" if os.environ.get("RT_REMOTE") else "/releases"))\n'
+CONFIG = ('import os, sys\nif sys.argv[1:] == ["state", "releases"]: print(os.environ.get("RT_ENGINE_STATE") or os.environ["RT_DIR"] +("/remote/releases" if os.environ.get("RT_REMOTE") else "/releases"))\n'
           'def state(*parts): return os.path.join(os.environ["RT_DIR"] + ("/remote" if os.environ.get("RT_REMOTE") else ""), *parts)\n'   # what core/release_running.py asks (put, on "the other box")
           'def recycle_when_idle(): return os.environ.get("RT_IDLE", "").split()\n'   # [fleet] recycle_when_idle: RT_IDLE, unset = none
           'def notice_cmd(): return os.environ.get("RT_NOTICE", "").split()\n'       # [fleet] notice_cmd: RT_NOTICE, unset = none
@@ -726,7 +726,8 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     other = env.pop("other", None)   # another repository's release.toml (@DIR@ = the scenario's folder; "" = no file): a folder of its own beside the engine, released with --repo
     frozen = env.pop("frozen", None)   # the folder (under the scenario's) of the engine to run instead of box/: the copy a unit was given
     if other is not None:
-        o = d / "other"; o.mkdir(exist_ok=True); (d / "home").mkdir(exist_ok=True)
+        o = d / env.pop("other_name", "other"); o.mkdir(exist_ok=True); (d / "home").mkdir(exist_ok=True)
+        env["engine_state"] = env.get("engine_state", "@DIR@/engine-state").replace("@DIR@", str(d))   # the state folder of the engine's own releases (what its config answers), apart from the other repository's
         if other: (o / "release.toml").write_text(other.replace("@DIR@", str(d)))
         (o / ".remote").write_text("git@github.com:example-owner/salamander.git\n")
         (o / "deploy.sh").write_text(DEPLOY.replace("#!/bin/sh\n", '#!/bin/sh\n[ "${1:-}" != --check ] || { echo "$PWD" >> "$RT_DIR/checks"; exit "${RT_CHECK_RC:-0}"; }\n', 1)); (o / "deploy.sh").chmod(0o755)
@@ -765,7 +766,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
             lf = open(e.get("DEPLOY_LOCK_FILE", d / "releases/deploy.lock"), "a"); fcntl.flock(lf, fcntl.LOCK_EX); (d / "grabbed").touch()
             done.wait(); lf.close()
         grabber = threading.Thread(target=grabbing); grabber.start()
-    argv = ["bash", str((d / frozen if frozen else box) / "release.sh"), *(["--repo", str(d / "other")] if other is not None else []), *(raw if raw is not None else [pr, *args] if front else ["--run", pr, *args])]   # raw: the arguments as given (the dry runs)
+    argv = ["bash", str((d / frozen if frozen else box) / "release.sh"), *(["--repo", str(o)] if other is not None else []), *(raw if raw is not None else [pr, *args] if front else ["--run", pr, *args])]   # raw: the arguments as given (the dry runs)
     if kill_at:   # SIGKILL the whole release (its process group) while it waits on main's run after the fast deploy: nothing of it runs again
         e["RT_VIEWING_MARK"] = str(d / "parked"); e["RT_VIEW_AFTER"] = str(d / "never")
         proc = subprocess.Popen(argv, env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
