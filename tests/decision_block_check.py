@@ -1,10 +1,10 @@
 """Canvas decision check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The routes, the pages and the markup are tests/decision_block_scenario.py; this is what only a browser shows
-of a decision block in a canvas (docs/canvas.md), on the item's page at 390 px, in the light and the dark scheme:
+of a decision block in a canvas (docs/canvas.md), at 390 px, on the item's page (light) and in the item panel (light and dark):
 
-  - the canvas is drawn with its block, and the item's own question and options are not drawn beside it;
-  - a click on an option selects it and nothing is stored; the memo box has no placeholder and no hint text, and its up arrow is off until an option is picked;
-  - the up arrow records the decision on the item (the chosen option and the memo, as a pick from the item's page does), and then the block is closed;
-  - nothing scrolls sideways at 390 px, the controls are a finger's size, and the block's text and the memo box are readable in both schemes.
+  - the canvas is drawn with its block, and the item's own question and option cards are not shown beside it; the note box and Send under it are the answer form's own;
+  - a click on an option selects it in the board's selection color, turns Send on and stores nothing;
+  - Send records the decision on the item (the chosen option and the note);
+  - nothing scrolls sideways at 390 px.
 
     tests/run-suite decision_block_check     → exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -97,50 +97,53 @@ def answers():
     return ((json.loads(ITEM.read_text()).get("metadata") or {}).get("answers")) or []
 
 
-def scheme(br, name):
-    ctx = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True, color_scheme=name)
+FORM = "form.ianswer.cvcarried"
+SEND = FORM + " button[name=act][value=answer]"
+
+
+def scheme(br, name, path, where):
+    name = f"{where}, {name}"
+    ctx = br.new_context(viewport={"width": 390, "height": 800}, ignore_https_errors=True, color_scheme=name.rsplit(" ", 1)[1])
     ctx.add_cookies([cookie()])
     pg = ctx.new_page(); errors = []; pg.on("pageerror", lambda e: errors.append(str(e)))
-    pg.goto(BOARD + "/items/1"); pg.wait_for_load_state("load")
-    frame = pg.wait_for_selector("iframe", timeout=20000).content_frame()
-    frame.wait_for_selector(".cvd-box textarea", timeout=20000)
-    adopted = pg.evaluate("() => { const f = document.querySelector('form.ianswer.cvcarried'); const c = f && f.querySelector('.acards, label'); return f ? [f.classList.contains('cvadopted'), c ? getComputedStyle(c).display : 'none'] : null }")
-    check(f"{name}: once the block is adopted the item's own answer form is marked and its options are hidden", adopted == [True, "none"], adopted)
+    pg.goto(BOARD + path); pg.wait_for_load_state("load")
+    frame = pg.wait_for_selector(".bcanvas>iframe", timeout=20000).content_frame()
+    pg.wait_for_selector(FORM + ".cvadopted", state="attached", timeout=20000)
+    frame.wait_for_selector("#o2[role=radio]", timeout=20000)
+    adopted = pg.evaluate("() => { const f = document.querySelector('form.ianswer.cvcarried'); return [getComputedStyle(f.querySelector('.acards')).display, f.querySelector('textarea').getClientRects().length > 0, f.querySelector('button[name=act]').getClientRects().length > 0] }")
+    check(f"{name}: the form's own cards are hidden, its note box and Send are shown", adopted == ["none", True, True], adopted)
+    check(f"{name}: the canvas has no note box or send of its own", frame.query_selector("textarea") is None and frame.query_selector("button") is None)
     wide = pg.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
-    check(f"{name}: the page draws the canvas and not the item's own options beside it", "optionlineship" not in pg.inner_text("body") and "Ship it today?" in frame.inner_text("body"), pg.inner_text("body")[:300])
+    check(f"{name}: the canvas is drawn and the item's own options are not shown beside it", "optionlineship" not in pg.inner_text("body") and "Ship it today?" in frame.inner_text("body"), pg.inner_text("body")[:300])
     check(f"{name}: at 390 px nothing scrolls sideways", wide[0] <= wide[1], wide)
-    area = frame.query_selector(".cvd-box textarea")
-    check(f"{name}: the memo box has no placeholder and no hint text", not (area.get_attribute("placeholder") or "") and not frame.query_selector(".cvd-box .cvd-hint"), area.get_attribute("placeholder"))
-    send = frame.query_selector(".cvd-send")
-    check(f"{name}: the up arrow is off before a pick", send.is_disabled())
-    box = send.bounding_box()
-    check(f"{name}: the up arrow is a finger's size at 390 px", box and box["width"] >= 34 and box["height"] >= 34 and box["x"] + box["width"] <= 390, box)
-    ink = frame.evaluate("() => { const c = getComputedStyle(document.querySelector('.cvd-box textarea')); return [c.color, getComputedStyle(document.querySelector('.cvd-box')).backgroundColor] }")
-    check(f"{name}: the memo box is drawn in the scheme's own colors", ink[0] != ink[1], ink)
-    shot(pg, f"{name}-1-open")
-    pg.evaluate("() => document.querySelector('iframe').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(500)      # a frame below the fold draws no frames, so a click would wait for it to hold still: a reader scrolls to it
+    check(f"{name}: Send is off before a pick", pg.is_disabled(SEND))
+    shot(pg, f"{where}-{name[-4:].strip()}-1-open")
+    pg.evaluate("() => document.querySelector('.bcanvas>iframe').scrollIntoView({block: 'center'})"); pg.wait_for_timeout(500)      # a frame below the fold draws no frames, so a click would wait for it to hold still: a reader scrolls to it
     frame.click("#o2", force=True); pg.wait_for_timeout(500)
-    check(f"{name}: a click selects the option and stores nothing", frame.query_selector("#o2[data-selected]") is not None and not frame.query_selector(".cvd-send").is_disabled() and answers() == [], answers())
-    frame.click("#o3", force=True); pg.wait_for_timeout(200)
+    check(f"{name}: a click selects the option, turns Send on and stores nothing", frame.query_selector("#o2[data-selected]") is not None and not pg.is_disabled(SEND) and answers() == [], answers())
+    accent = pg.evaluate("() => { const p = document.createElement('i'); p.style.color = 'var(--acc)'; document.querySelector('form.ianswer.cvcarried').appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c }")
+    drawn = frame.evaluate("() => getComputedStyle(document.querySelector('#o2')).outlineColor")
+    check(f"{name}: the selected option has the board's selection color", drawn == accent, (drawn, accent))
+    frame.click("#o3", force=True); pg.wait_for_timeout(300)
     check(f"{name}: picking another moves the selection", frame.query_selector("#o3[data-selected]") is not None and frame.query_selector("#o2[data-selected]") is None)
-    frame.click("#o2", force=True)
-    area.fill("a memo from " + name)
-    shot(pg, f"{name}-2-picked")
-    frame.click(".cvd-send", force=True)
+    frame.click("#o2", force=True); pg.wait_for_timeout(300)
+    pg.fill(FORM + " textarea", "a memo " + where)
+    shot(pg, f"{where}-{name[-4:].strip()}-2-picked")
+    pg.click(SEND)
     for _ in range(60):
         if answers(): break
         pg.wait_for_timeout(250)
     got = answers()
-    check(f"{name}: the up arrow records the chosen option with the memo", len(got) == 1 and got[0].get("kind") == "decision" and "Ship" in str(got[0].get("choice")) and ("a memo from " + name) in str(got[0].get("text")), got)
-    shot(pg, f"{name}-3-sent")
+    check(f"{name}: Send records the chosen option with the note", len(got) == 1 and got[0].get("kind") == "decision" and "Ship" in str(got[0].get("choice")) and ("a memo " + where) in str(got[0].get("text")), got)
+    shot(pg, f"{where}-{name[-4:].strip()}-3-sent")
     check(f"{name}: no script error", errors == [], errors)
     ctx.close()
 
 
 def run(br):
-    scheme(br, "light")
-    ITEM.write_text(FIXTURE)      # the item asks again, for the dark run
-    scheme(br, "dark")
+    for where, path, color in (("page", "/items/1", "light"), ("panel", "/?item=1", "light"), ("panel", "/?item=1", "dark")):
+        ITEM.write_text(FIXTURE)      # the item asks again, for each run
+        scheme(br, color, path, where)
 
 
 try:

@@ -1,10 +1,10 @@
 """Scenario test for a decision block in a canvas (docs/canvas.md): the canvas is the one source of an item's decision, and the pick is made inside it. Fixture data, Starlette's test client, no network.
 
 Covers: the pure reading of a page's blocks (service/decision_block.py: the item, the options, comments and scripts left out, several blocks, notices for a block that does not fit); what the raw address
-serves (the block gets its script and memo box only on the newest canvas drawn in the panel or item page, `fit=1&decide=1`; the memo box has no placeholder and its help is a click tooltip; a page
-with no block is served as before); the item's page and brief panel (the whole canvas is shown and the question and options are not drawn again while the block's options are the item's own; the answer form stays,
-hidden, for the canvas's send; an item with no canvas, a block that lacks an option, or an earlier page restored by undo keeps today's box); a closed item's block shows the recorded option.
-A click only selects and the up-arrow records: that is a browser's work, tests/decision_block_check.py (CI).
+serves (the block gets its script only on the newest canvas drawn in the panel or item page, `fit=1&decide=1`, and the page has no note box or send of its own; a page
+with no block is served as before); the item's page and brief panel (the whole canvas is shown and the question and options are not drawn again while the block's options are the item's own; the answer form stays
+under it, with its note box and Send; an item with no canvas, a block that lacks an option, or an earlier page restored by undo keeps today's box); a closed item's block shows the recorded option.
+A click in the canvas picks on the form (tests/decision_block_pick_scenario.py) and the form's Send records: in a browser, tests/decision_block_check.py (CI).
 
     tests/run-suite decision_block        → exit 0 / 1"""
 import base64, hashlib, json, os, pathlib, re, sys, time
@@ -119,7 +119,7 @@ check("notices: a page without a block says nothing", D.notices("<p>hi</p>", "7"
 check("chosen_label: the letter is stripped", D.chosen_label("B · Ship") == "Ship" and D.chosen_label("Ship") == "Ship")
 inj = D.injection({"words": {"memo": "Memo", "tip": "TIP TEXT"}, "items": {"7": {"open": True, "chosen": ""}}})
 check("injection: carries the script and styles", "<script" in inj and "<style" in inj and "data-decision" in inj, inj[:300])
-check("injection: no placeholder on the memo box", "placeholder" not in inj, inj)
+check("injection: a pick is all the page does: no note box, no send", "placeholder" not in inj and "cvd-box" not in inj and "cvd-send" not in inj, inj)
 
 with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=False) as c:
     def get(path, cookie=COOKIE):
@@ -154,8 +154,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("raw: fit alone does not decide", "data-c=" not in fit.text, fit.text[-500:])
     dec = get("/canvas/11/raw?fit=1&decide=1")
     check("raw: fit and decide give the block its script and config", dec.status_code == 200 and "data-c=" in dec.text and '"open": true' in dec.text.replace("&quot;", '"').replace("&#x27;", "'").replace('":true', '": true'), dec.text[-900:])
-    check("raw: the memo box has no placeholder", "placeholder" not in dec.text.split("</title>", 1)[-1].replace("placeholder=\"\"", "") or "placeholder" not in D.injection({"items": {}}), "placeholder")
-    check("raw: the help is a click tooltip", "data-tip" in dec.text, dec.text[-900:])
+    check("raw: the page has no note box or send of its own", "cvd-box" not in dec.text and "cvd-send" not in dec.text and "canvasPick" in dec.text, dec.text[-900:])
     check("raw: the CSP still allows no connection", "connect-src 'none'" in dec.headers.get("content-security-policy", "") and "form-action 'none'" in dec.headers["content-security-policy"], dict(dec.headers))
     old = get("/canvas/11/versions/20260101T000000.000000Z/raw?fit=1&decide=1")
     check("raw: a version address never decides", "data-c=" not in old.text, old.status_code)
@@ -174,6 +173,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("item page: the canvas is shown", "/canvas/11/raw" in r1.text, "frame")
     import re as _re; check("item page: the options are not listed again", "go now" not in _re.sub(r"<form\b.*?</form>", "", r1.text, flags=_re.S), [m.start() for m in _re.finditer("go now", r1.text)] and r1.text[r1.text.find("go now")-400:r1.text.find("go now")+100])
     check("item page: the canvas frame asks to decide", "decide=1" in r1.text, "decide")
+    check("item page: the form under the canvas gets the answer forms' own scripts", "window.ssCards={sync" in r1.text and 'name="act" value="answer"' in r1.text, "ssCards")
     b1 = get("/items/1/brief")
     check("brief: a fitting block carries the decision; question and recommendation are not drawn again", b1.status_code == 200 and "ianswer cvcarried" in b1.text and 'class="bq nq"' not in b1.text and 'class="breco' not in b1.text, b1.text[-700:])
     check("brief: the canvas frame asks to decide", "decide=1" in b1.text and "fit=1" in b1.text)
@@ -229,17 +229,18 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("parse: the board's own name and the word board both read as the item", all(D.blocks(f'<div data-decision="{w}#12"><i data-option="A"></i></div>')[0]["item"] == "12" for w in ("board", _gh.id_prefix())))
     check("live block: the script reads the key as strictly as the server", "(\\d+)/.exec" not in D.injection({"words": {}, "items": {}}) and "^\\s*(?:" + _bd.id_word() + "#)?(\\d+)\\s*$" in D.injection({"words": {}, "items": {}}))
 
-    # ---------------------------------------------------------------- the memo box and the arrow only where the viewer has the carried form
+    # ---------------------------------------------------------------- a pick only where the viewer has the carried form
     script = D.injection({"words": {}, "items": {}})
-    check("memo: the page asks the window whether the carried form exists and draws the box on its answer only", "canvasDecisionHello" in script and "canvasDecisionForm" in script, script[-600:])
+    check("pick: the page asks the window whether the carried form exists and lets a pick be made on its answer only", "canvasDecisionHello" in script and "canvasDecisionForm" in script, script[-600:])
     from stackshot.web.ui import canvas as _uicv
-    check("memo: the window answers from the carried form it holds", "canvasDecisionForm" in _uicv.FIT_JS and "canvasDecisionHello" in _uicv.FIT_JS)
+    check("pick: the window answers from the carried form it holds", "canvasDecisionForm" in _uicv.FIT_JS and "canvasDecisionHello" in _uicv.FIT_JS)
 
     # ---------------------------------------------------------------- no adopted block: the item's own answer form shows
     hide = [y for x in re.findall(r"([^{}]+)\{display:none!important\}", _uicv.CARRIED_CSS) for y in x.split(",")]
-    check("fallback: the carried form is hidden only after the script adopted a block (class cvadopted)", bool(hide) and all("cvcarried.cvadopted" in x for x in hide), hide)
+    check("fallback: the form's cards are hidden only after the script adopted a block (class cvadopted)", bool(hide) and all("cvcarried.cvadopted" in x for x in hide), hide)
+    check("composer: the adopted form keeps its note box and Send", not any(x.endswith((".abox", ".abtns-send", "label", ".bfoot")) for x in hide), hide)
     check("fallback: the server never draws the adopted class, so the form shows until a block is adopted", not re.search(r'class="[^"]*cvadopted', r1.text + b1.text), "cvadopted")
-    check("fallback: the window marks the form adopted only when a block asked and the form can answer", "if(has)F.classList.add('cvadopted')" in _uicv.FIT_JS)
+    check("fallback: the window marks the form adopted only when a block asked and the form can answer", "if(has){F.classList.add('cvadopted')" in _uicv.FIT_JS)
     check("fallback: a block whose options the script does not count the same sends no hello, so nothing is adopted", script.index("opts.length!==st.labels.length)return") < script.index("canvasDecisionHello"), "order")
 
     # ---------------------------------------------------------------- a decided item
