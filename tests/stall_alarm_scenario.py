@@ -32,14 +32,15 @@ toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); 
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
-NAMES = ("home-front", "team-back", "home-peer", "home-peer2", "home-peer3", "home-peer4", "home-peer5", "home-stew", "home-other-front")
+NAMES = ("home-front", "team-back", "home-peer", "home-peer2", "home-peer3", "home-peer4", "home-peer5", "home-stew", "home-other-front", "home-lead")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
 ZONE_OFFSET = 4 * 3600                                                                  # the instance zone is Asia/Dubai: UTC+4, no daylight saving
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
 ALPHA = {"home-front": "the front", "team-back": "builds, merges and releases the code"}
 (T / "store/projects.json").write_text(json.dumps({"pages": {
-    "projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active", "board": [], "board_open": 0, "agents": ALPHA, "back_agents": {"team-back": ALPHA["team-back"]}}}}))
+    "projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active", "board": [], "board_open": 0, "agents": ALPHA, "back_agents": {"team-back": ALPHA["team-back"]}},
+    "projects/gamma": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, "agents": {"home-lead": "keeps it"}, "back_agents": {"home-lead": "keeps it"}}}}))
 (T / "brain/projects/alpha.md").write_text("---\ntitle: alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: builds, merges and releases the code\n---\n\n# alpha\n\n## Current state\n\nSTATE: open.\n\n<!-- timeline -->\n")
 (T / "store/next-id").write_text("97"); (T / "store/anchors.json").write_text("{}")
 fails = []; ran = []
@@ -255,6 +256,12 @@ alarm_svc._contacts._contact_of = lambda meta: ""
 alarm(T0 + 700 * MIN); alarm(T0 + 732 * MIN)
 alarm_svc._contacts._contact_of = _real_contact
 check("9 contact: with no contact and no -main agent the key [stall] alarm_contact names the front agent", len(told("home-other-front", 55)) == 1 and len(told("home-peer3", 55)) == 1, TOLD)
+reset()
+item(56, mover="home-peer4", up=T0 - 7200, contact="", project="projects/gamma"); progress_at(56, T0 - 60 * MIN)
+shown = alarm_svc._contacts._contact_label({"status": "open", "metadata": mt(56)})
+check("9 contact: a project with a lead and no front agent: the board reads the lead as the contact", shown == "home-lead", shown)
+alarm(T0 + 800 * MIN); alarm(T0 + 832 * MIN)
+check("9 contact: …and the alarm still goes to [stall] alarm_contact, never to the lead", len(told("home-other-front", 56)) == 1 and not told("home-lead"), TOLD)
 _cfg.CFG["stall"] = {}
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

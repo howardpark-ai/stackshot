@@ -500,7 +500,7 @@ def _back_on(item: dict[str, Any]) -> str | None:
 def _client_involved(key: str) -> tuple[int, str, str]:
     """`involved?key=<session>`: the open items the session is the contact of or an observer on, whoever moves them, newest write first -> {"items": [{shown, subject, url, mover, contact, observers, list, held, until, state_updated, updated}]}.
     key = a session as `items?key=` reads it (a transcript uuid, a cse_ id, a pane name or a permanent id), matched the way that read matches a session: the key and what it resolves to (`anchors.canonical`) against the
-    stored name and what that resolves to, so a renamed session is still found. An item matches when its contact (the live one: the stored contact while it is still a front agent, else the project's -main agent, as the row's
+    stored name and what that resolves to, so a renamed session is still found. An item matches when its contact (the live one: the stored contact while it is still a front agent, else the project's -main agent, else its lead, as the row's
     `contact` shows it) is the session, or the session is one of its observers (`metadata.observers`); closed items never. A row carries the fields `items` rows carry under the same names and in the same format (`shown`, `subject`,
     `contact`, `list` "your-move" | "agents" | "waiting", `held`, `state_updated`, `updated`: all taken from `_item_row`, so the two reads cannot disagree), `mover` as `item-facts` gives it (the name of whoever the item model says
     moves the item now; for a waiting item who takes it when the wait ends; the owner as the model names him; "" for none: not the `mover` object of an `items` row, the older reading that still names a session for an item the owner moves),
@@ -541,7 +541,7 @@ def _client_involved(key: str) -> tuple[int, str, str]:
         if it.get("status") != "open":
             continue
         m = it.get("metadata") or {}
-        contact = _contacts._contact_of(m)
+        contact = _contacts._contact_of(m, lead=True)
         observers = _observers_of(m)
         if not ((contact and is_me(contact)) or any(is_me(o) for o in observers)):
             continue

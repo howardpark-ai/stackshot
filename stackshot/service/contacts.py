@@ -58,18 +58,19 @@ def _contact_default(creator: str, project: str) -> str:
     return _store_ref(main) if main else ""
 
 
-def _contact_of(meta: dict[str, Any]) -> str:
-    """The item's contact as it stands now: the stored one while it is still a front agent, else the project's -main agent ("" when none)."""
+def _contact_of(meta: dict[str, Any], lead: bool = False) -> str:
+    """The item's contact as it stands now: the stored one while it is still a front agent, else the project's -main agent ("" when none).
+    `lead`: for showing it, else the project's lead (_agents._contact_main). Never stored, and nothing is sent to it."""
     c = str(meta.get("contact") or "").strip()
     if c and _contact_alive(c):
         return c
-    return _agents._contact_main(str(meta.get("project") or ""))
+    return _agents._contact_main(str(meta.get("project") or ""), lead=lead)
 
 
 def _contact_label(item: dict[str, Any]) -> str:
     """The contact as people read it (the session's current name): an open item's live contact, a closed item's stored one; "" when none."""
     m = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    c = _contact_of(m) if item.get("status") == "open" else str(m.get("contact") or "").strip()
+    c = _contact_of(m, lead=True) if item.get("status") == "open" else str(m.get("contact") or "").strip()
     return _sr._session_label(c) if c else ""
 
 

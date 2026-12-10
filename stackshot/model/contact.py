@@ -1,4 +1,4 @@
-"""contact.py — an item's contact: the front agent the person the board is for talks to about the item.
+"""contact.py — an item's contact: the front agent the person the board is for talks to about the item; where there is no front agent, it reads as the project's lead.
 
 An item stores it as `metadata.contact`, the session by its permanent id where the fleet registry resolves it (a rename then changes nothing stored), else by the name it was given.
 The item page's side column leads with it ("Owner"), linked to its session. It is a filing field: setting it moves no state clock, changes no mover and sends no notice (an update that sets it still moves `updated`, as any write does).
@@ -10,6 +10,8 @@ Who is the contact:
   - when the contact retires or turns background, or the item moves to another project, it falls to the project's -main agent, else the configured one front (service/contacts.py `_contact_fall_retired`,
     `_contact_fall_background`, `_contact_after_move` in service/update.py);
   - the configured one front (anchors.sole_front) may be named as the contact of an item of any project;
+  - where no front agent can be named (none of the project's, no configured or general one), nothing is stored and the contact READS as the project's lead (anchors.contact_lead, which passes over an agent
+    that is front on another page). It is worked out at each read and never written; a lead cannot be named in `contact`, and nothing is sent to it for being shown;
   - every open item without one is given one by `tools/backfill_contact.py` (the creator when that was a front agent, else the project's -main).
 
 Why `contact` and not `owner`: `owner` is a retired term (tests/retired_terms.toml: it once meant the item's mover, then the keeper of record), `metadata.owner` is still the stored
@@ -79,7 +81,7 @@ def refusal(name: str, project: str, choices: dict[str, str], main: str = "", so
     also = f" The configured front agent {sole} is accepted for any project." if sole else ""
     if not choices:
         return (f"Refused: contact={name} is not a front agent of {project}, and the project lists none of its own"
-                + (f" (its front agent is {main}: leave contact out and it is the contact)" if main else "") + "." + also)
+                + (f" (leave contact out and the contact is {main})" if main else "") + "." + also)
     return (f"Refused: contact={name} is not a front agent (a user-facing agent) of {project}. A contact is the front agent the item's person talks to about it; "
             f"{project}'s are: {listing(choices)}." + also + (f" Leave contact out and it is {main}." if main else ""))
 

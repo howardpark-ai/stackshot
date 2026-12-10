@@ -182,6 +182,17 @@ got, ln = ask(contacts._main_agent_without, "projects/alpha", "lab-alpha-main")
 check("7: the roster's other front agent takes the contact, not the page's", got == "lab-alpha-two" and not ln, (got, ln))
 with_roster(build())
 
+# ---- 7a. no front agent to name: the contact is read as the project's lead, and a write stores nobody
+shown = lambda project: contacts._contact_label({"status": "open", "metadata": {"project": project}})
+got = shown("projects/golf")
+check("7a: a project with no front agent anywhere: its contact reads as the lead the roster stores", got == "lab-golf-runner" and got == A.background_lead("projects/golf"), got)
+got = shown("projects/hotel")
+check("7a: …a keeper mark comes first, as the lead lookup has it", got == "lab-hotel-keeper", got)
+got = shown("projects/alpha")
+check("7a: …a project with a front agent keeps that front agent", got == "lab-alpha-main", got)
+got = (A.contact_main("projects/golf"), contacts._main_agent_without("projects/golf", "lab-golf-runner"), contacts._main_agent_without("projects/india", "lab-india-main"))
+check("7a: the contact a write stores is never a lead: with no front agent left it is nobody", got == ("", "", ""), got)
+
 # ---- 8. the audit chase: the test of "has it a builder" and the name of that builder are one answer
 from stackshot.audit import audit_run
 from stackshot.core import config as CFG

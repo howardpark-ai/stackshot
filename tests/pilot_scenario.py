@@ -2247,8 +2247,8 @@ del CF["freshness"]
 fm = lambda **kw: _get_tool._fmt({"id": "99", "gid": "a99", "status": "open", "subject": "[home] fmt", "metadata": {"owner": B, "project": "projects/beta", "needs": "decision", "ask": ASK, "priority": "p1"}, **kw})
 c_ = time.time() - 2 * DAY - 100; out_ = fm(confirmed=c_)
 out_nw = out_
-check("_fmt: ask after needs, before priority; confirmed in words with its staleness", f"needs: decision\nask: {ASK}\npriority: p1\nconfirmed: {render.when_words(datetime.datetime.fromtimestamp(c_, _wt_text.ZONE))} (stale 2 d)" in out_nw, out_)
-check("_fmt: no waiting line (no expected time is computed): priority is followed by confirmed", "\npriority: p1\nconfirmed: " in out_ and "waiting:" not in out_ and "expected by" not in out_, out_)
+check("_fmt: ask after needs, before priority; with no front agent the lead is the contact; confirmed in words with its staleness", f"needs: decision\nask: {ASK}\npriority: p1\ncontact: home-beta\nconfirmed: {render.when_words(datetime.datetime.fromtimestamp(c_, _wt_text.ZONE))} (stale 2 d)" in out_nw, out_)
+check("_fmt: no waiting line (no expected time is computed): priority and the contact are followed by confirmed", "\npriority: p1\ncontact: home-beta\nconfirmed: " in out_ and "waiting:" not in out_ and "expected by" not in out_, out_)
 cline = lambda out: out.split("\nconfirmed: ", 1)[1].split("\n", 1)[0]
 check("_fmt: a fresh item says (fresh)", cline(fm(confirmed=time.time() - 600)).endswith(" (fresh)"), fm(confirmed=time.time() - 600))
 check("_fmt: a held item says (held)", _get_tool._fmt({"id": "99", "gid": "a99", "status": "open", "subject": "[home] fmt", "metadata": {"hold": True}, "confirmed": c_}).split("\nconfirmed: ", 1)[1].endswith(" (held)"))
