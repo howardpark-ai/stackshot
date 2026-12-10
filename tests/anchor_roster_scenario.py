@@ -15,6 +15,8 @@
   13 router           the router's front, contact, builder, background agent, lead and reroute target are the roster's; a sub-page and another board's project keep the page answer
   14 retired name     the prediction that the router can pass a retired name's message to someone else reads what the router reads
   15 one read         a router tick, its digest and the own-relay check each read the roster once
+  16 retired holder   a stored or worded builder that is retired is passed over by the router's builder, the stand-in and the front gate, and a router tick delivers to the live agent
+  17 one record       with the project record on disk, the registry and the roster name the same agents with the same front flags, so the router's registry tests agree with its roster targets
 
     tests/run-suite anchor_roster            → exit 0 / 1
     tests/run-suite anchor_roster --table    → also prints front, lead and builder of every fixture project"""
@@ -111,6 +113,7 @@ def ask(fn, *a, **k):
 def fell(got_lines, reader, key, why=""):
     return f"roster fallback: {reader} {key}{why}" in got_lines
 
+REAL_LOAD = RD.load_roster         # the loader a running process has, for section 17
 with_roster(build())
 
 # ---- 1. the roster and the page lists disagree: the roster wins, with no line
@@ -374,6 +377,71 @@ del reads[:]
 RR.project_of_name("lab-lima-worker", {})
 check("15: the search for a retired name's project reads it once", len(reads) == 1, len(reads))
 with_roster(build())
+
+# ---- 16. a retired builder
+from stackshot.router import routing
+@contextlib.contextmanager
+def retired(*names):
+    """The fleet's registry reads these sessions as retired."""
+    real, RT.agent_gone = RT.agent_gone, lambda n, surface: n in names
+    try:
+        yield
+    finally:
+        RT.agent_gone = real
+K, B = "projects/alpha", "projects/bravo"
+with retired("lab-alpha-new"):
+    got = RT.Context().builder(K)
+    check("16: the router's builder passes over a retired stored builder for the live one by mandate", got == "lab-alpha-old", got)
+    got = (RL.builder(K), RL.stand_in(K))
+    check("16: …and so do the builder and the stand-in asked for with no Context", got == ("lab-alpha-old",) * 2, got)
+with retired("lab-bravo-engineer"):
+    got = RT.Context().builder(B)
+    check("16: the page-wording answer skips a retired agent too", got == "", got)
+    got = (RL.builder(B), RL.stand_in(B))
+    check("16: …and the stand-in of a project with no live builder is its front agent", got == ("", "lab-bravo-main"), got)
+hooks = dict(RL._HOOKS)
+SENT = []
+try:
+    RL.configure(is_front=None, front_answer=None, deliver=lambda target, text, kind="": SENT.append(target) or "delivered")
+    word = {"id": "n16", "kind": "message", "who": "lab-visitor", "text": "the notes moved to another folder"}
+    with retired("lab-alpha-new"):
+        got = RL._front_route(word, {}, "lab-alpha-main", K, RT.Context())
+        check("16: a word the front gate sends to the background agent goes to the live one", got == ("background", "lab-alpha-old"), got)
+        nid = routing.record(K, kind="anchor", to="", who="CI", text="CI failed on a pull request", url="https://github.com/example-org/example-repo/pull/1",
+                             anchor="github:example-org/example-repo#1", target="project-wide", etype="ci_failed", pilot=True, live=True)
+        RL.stash(nid, "CI failed on a pull request")
+        def no_call(*a, **k): raise AssertionError("a CI result is ruled in code")
+        res = RL.tick(runner=no_call)
+    check("16: a router tick delivers a CI result to the live builder, never to the retired one", SENT == ["lab-alpha-old"], (SENT, res))
+finally:
+    RL.configure(**hooks)
+
+# ---- 17. one record on disk: the registry the router tests against and the roster it takes targets from
+from stackshot.projects import project_registry as PR
+with open(PR.record_path(), "w", encoding="utf-8") as f:
+    json.dump({PR.VERSION: PR.SCHEMA, PR.SECTION: RECORD}, f)
+try:
+    RD.load_roster = REAL_LOAD
+    ros, cx = REAL_LOAD(), RT.Context()
+    check("17: the fixture's premise: the roster stores builders the pages do not list", ros.builder_of("projects/kilo") == "lab-kilo-new" and ros.builder_of("projects/lima") == "lab-lima-new"
+          and "lab-kilo-new" not in (T / "brain/projects/kilo.md").read_text(), (ros.builder_of("projects/kilo"), ros.builder_of("projects/lima")))
+    got = [(n, cx.background(n)) for n in ("lab-kilo-new", "lab-lima-new")]
+    check("17: a stored builder only the record lists is a background agent to the router", all(n == b for n, b in got), got)
+    fronts = [(k, n) for k in KEYS for n in ros.front_of_project(k)]
+    got = [(k, n) for k, n in fronts if not (telling.front_keeper(n, k, strict=True)[0] and n in cx.agents(k)[0])]
+    check("17: every front agent the roster names passes the router's front test", ("projects/alpha", "lab-alpha-main") in fronts and not got, (fronts, got))
+    H.add(H.key_of("lab-kilo-new"), "person", "a line for the builder only the record lists", sender="a member")
+    fetch, H.can_fetch = H.can_fetch, lambda d: True
+    try:
+        with retired("lab-kilo-new"):
+            RL.rehome_person(RT.Context(), {})
+    finally:
+        H.can_fetch = fetch
+    got = [r["text"] for r in H._read(H._file(H.key_of("lab-kilo-main")))]
+    check("17: a line held by that builder is moved when it retires", got == ["a line for the builder only the record lists"], got)
+finally:
+    os.unlink(PR.record_path())
+    with_roster(build())
 
 if "--table" in sys.argv:
     cx = RT.Context()
