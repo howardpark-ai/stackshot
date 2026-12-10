@@ -40,8 +40,9 @@ _THEME_BTN = ('<button type="button" class="b ico theme" id="theme" aria-label="
 # it grows to the left into an accent pill (a dot and the home.conn.pill label, apply_lang puts the person's language in) and its aria-label becomes the whole notice. _FAB_PAIR is the one copy of the markup, _TOTOP_JS of its click handler.
 _RELOAD_FAB = ('<button type="button" class="fab" id="reload" aria-label="Reload" title="Reload page">'
                '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg><span class="fab-d"></span><span class="fab-l">New</span></button>')
-_TOTOP_LINK = ('<a href="#top" id="totop" aria-label="Back to top" title="Back to top"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.5" '
-               'stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"/></svg></a>')
+_TOTOP_ICON = ('<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" '
+               'stroke-linecap="round" stroke-linejoin="round"><path d="M6 14l6-6 6 6"/></svg>')
+_TOTOP_LINK = f'<a href="#top" id="totop" aria-label="Back to top" title="Back to top">{_TOTOP_ICON}</a>'
 _FAB_PAIR = _RELOAD_FAB + "\n" + _TOTOP_LINK
 _FAB_PAIR += _xp.SCRIPT   # the one script of every page's "?" explainers (explain.py); ahead of the color tool's, so an Escape closes an open popup before the panel it sits in
 _FAB_PAIR += _ct.BODY   # the color tool's init, at the end of every page's body: it draws the Colors button into the side panel's mount (#panel-colors) and the panel in the body

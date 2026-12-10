@@ -35,7 +35,7 @@ def folder(name, toml):
 
 rc, out, err = load(STACK, home=TMP / "home")
 live = parse(out)
-check("loader: this checkout's release.toml loads (exit 0, no stderr), every key of the schema once", rc == 0 and err == "" and len(live) == len(out.splitlines()) == 32, (rc, err, out[:300]))
+check("loader: this checkout's release.toml loads (exit 0, no stderr), every key of the schema once", rc == 0 and err == "" and len(live) == len(out.splitlines()) == 37, (rc, err, out[:300]))
 
 # --- what release.sh does today: each assignment of a setting, its variable and its default, read from release.sh's own text, run by bash with and without the variable
 SETTINGS = {   # loader key -> (release.sh variable, the variables that override it); poll_s is one number in the toml and three settings in release.sh
