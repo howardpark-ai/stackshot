@@ -1721,7 +1721,7 @@ def gate_contact(name: str, project: str, keep: tuple[str, ...] = ()) -> str:
         sole = _anc.sole_front()
         if sole and h.contact_same(sole, v):
             return h.store_ref(v)
-    raise ToolError(_contact.refusal(v or "(empty)", project, choices, h.contact_main(project), _anc.sole_front()))
+    raise ToolError(_contact.refusal(v or "(empty)", project, choices, h.contact_main(project, lead=True), _anc.sole_front()))
 
 
 def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any], writer: str) -> None:

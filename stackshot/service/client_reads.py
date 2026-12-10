@@ -541,7 +541,7 @@ def _client_involved(key: str) -> tuple[int, str, str]:
         if it.get("status") != "open":
             continue
         m = it.get("metadata") or {}
-        contact = _contacts._contact_of(m)
+        contact = _contacts._contact_of(m, lead=True)
         observers = _observers_of(m)
         if not ((contact and is_me(contact)) or any(is_me(o) for o in observers)):
             continue

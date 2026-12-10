@@ -1,8 +1,8 @@
-"""tools/backfill_contact.py — the one-off fill-in of every open item's contact (contact.py: the front agent the person the board is for talks to about the item, or the project's lead where there is no front agent).
+"""tools/backfill_contact.py — the one-off fill-in of every open item's contact (contact.py: the front agent the person the board is for talks to about the item).
 
 An item made before the field existed has none. The rule (contact.plan): an open item without a live contact gets its creator when the creator was a front agent (a user-facing agent of any
-project), else its project's -main agent, else, with no front agent to name, its lead; an item whose stored contact is no front agent any more gets the same (one that already stores that lead
-is left); a project that names neither a front agent nor a lead leaves the item without one; a closed item is a record and is left.The dry run runs the server's own pass in-process on a COPY of the store, so nothing live is read for writing or written:
+project), else its project's -main agent; an item whose stored contact is no front agent any more gets the -main agent too; a project that names no -main agent leaves the item without one;
+a closed item is a record and is left. The dry run runs the server's own pass in-process on a COPY of the store, so nothing live is read for writing or written:
 
   tools/backfill_contact.py                      dry run (the default, also `--dry-run`): the counts by rule, then one line per item that would change; writes nothing, needs no server
   tools/backfill_contact.py --json               the same as JSON ({"counts", "items": [{item, project, rule, was, to}]})
