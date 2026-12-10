@@ -741,6 +741,7 @@ fresh()
 
 # ================================================================ 9b. one shared ssh connection, and a cap on parallel calls
 MIRROR = pathlib.Path(_scratch.mkdtemp(prefix="ab-", short=True))      # a short path: the socket path must fit in 104 bytes, and the scratch folder of a run may not
+os.environ.pop("XDG_RUNTIME_DIR", None)      # the real value never leaks in: each case below sets what it needs
 setbox(ssh="agents-box", ssh_options=["-o", "ControlMaster=no", "-o", "BatchMode=no", "-o", "ControlPath=none"], mirror_dir=str(MIRROR), control_persist=60, max_parallel=None, **FAST); fresh()
 a = ab.argv(["true"]); opts = [a[i + 1] for i in range(len(a) - 1) if a[i] == "-o"]
 cp = [o for o in opts if o.startswith("ControlPath=")]
@@ -751,13 +752,49 @@ os.chmod(MIRROR / "ssh", 0o755); ab.argv(["true"])
 check("reuse: a folder left with a wider mode is made 0700 again", stat.S_IMODE(os.stat(MIRROR / "ssh").st_mode) == 0o700)
 setbox(control_persist=0, ssh_options=None)
 check("control_persist = 0: no Control option at all", not any(w.startswith("Control") for w in ab.argv(["true"])), ab.argv(["true"]))
+def _cpath(a): return [w for w in a if w.startswith("ControlPath=")]
+def _noctl(a): return not any(w.startswith("Control") for w in a)
+def _offlines(): return [l for l in logs if "connection reuse is off" in l]
 setbox(control_persist=60, mirror_dir=str(T / ("x" * 60)))
 fresh(); a = ab.argv(["true"])
-check("a folder path too long for a socket path: no Control option, and one line in the log", not any(w.startswith("Control") for w in a) and any("connection reuse is off" in l for l in logs), (a, logs))
+check("a folder path too long for a socket path, no XDG_RUNTIME_DIR: no Control option, and one line in the log", _noctl(a) and len(_offlines()) == 1, (a, logs))
+XDG = pathlib.Path(_scratch.mkdtemp(prefix="abx-", short=True))
+os.environ["XDG_RUNTIME_DIR"] = str(XDG); fresh(); a = ab.argv(["true"])
+check("a long mirror root with a short XDG_RUNTIME_DIR: ControlMaster options, the ControlPath under the runtime folder, no log line", "ControlMaster=auto" in a and _cpath(a) == [f"ControlPath={XDG}/stackshot-agentbox-ssh/%C"] and not _offlines(), (a, logs))
+check("the runtime folder is made with mode 0700", stat.S_IMODE(os.stat(XDG / "stackshot-agentbox-ssh").st_mode) == 0o700, oct(os.stat(XDG / "stackshot-agentbox-ssh").st_mode))
+os.environ["XDG_RUNTIME_DIR"] = "run/relative"; fresh(); a = ab.argv(["true"])
+check("a relative XDG_RUNTIME_DIR is not used", _noctl(a) and len(_offlines()) == 1, (a, logs))
+os.environ["XDG_RUNTIME_DIR"] = str(XDG)
+CD = XDG / "cd"
+setbox(control_dir=str(CD)); fresh(); a = ab.argv(["true"])
+check("[agents_box] control_dir wins over XDG_RUNTIME_DIR and the mirror root", _cpath(a) == [f"ControlPath={CD}/%C"] and stat.S_IMODE(os.stat(CD).st_mode) == 0o700, a)
+setbox(control_dir=str(XDG / ("y" * 80))); fresh(); a = ab.argv(["true"])
+check("a control_dir too long for a socket path falls through to the next folder", _cpath(a) == [f"ControlPath={XDG}/stackshot-agentbox-ssh/%C"] and not _offlines(), (a, logs))
+setbox(control_dir=None)
+os.makedirs(XDG / "wide", mode=0o755); os.chmod(XDG / "wide", 0o755)
+setbox(control_dir=str(XDG / "wide")); fresh(); a = ab.argv(["true"])
+check("a folder of ours with a wider mode is made 0700", _cpath(a) == [f"ControlPath={XDG}/wide/%C"] and stat.S_IMODE(os.stat(XDG / "wide").st_mode) == 0o700, (a, oct(os.stat(XDG / "wide").st_mode)))
+os.environ.pop("XDG_RUNTIME_DIR", None)      # from here the control_dir is the only folder that fits (the mirror root is too long)
+os.makedirs(XDG / "real", mode=0o700); os.symlink(XDG / "real", XDG / "link"); (XDG / "afile").write_text("x")
+for what, name in (("a symlink", "link"), ("a regular file", "afile")):
+    setbox(control_dir=str(XDG / name)); fresh(); a = ab.argv(["true"])
+    check(f"{what} in place of the folder is refused: no Control option, and one line in the log naming it", _noctl(a) and len(_offlines()) == 1 and name in _offlines()[0] and ("not a folder" in _offlines()[0] or "cannot be made" in _offlines()[0]), (a, logs))
+_uid = os.getuid
+os.getuid = lambda: _uid() + 1
+try:
+    setbox(control_dir=str(CD)); fresh(); a = ab.argv(["true"])
+    check("a folder owned by another user is refused: no Control option, and one line in the log naming it", _noctl(a) and len(_offlines()) == 1 and "another user" in _offlines()[0], (a, logs))
+finally:
+    os.getuid = _uid
+os.environ["XDG_RUNTIME_DIR"] = str(XDG)
+setbox(control_dir=str(CD), control_persist=0); fresh()
+check("control_persist = 0 with XDG_RUNTIME_DIR and control_dir set: still no Control option", _noctl(ab.argv(["true"])), ab.argv(["true"]))
+setbox(control_persist=60, control_dir=None, mirror_dir=str(MIRROR))
+os.environ.pop("XDG_RUNTIME_DIR", None)
 blocker = MIRROR / "afile"; blocker.write_text("x")
 setbox(mirror_dir=str(blocker)); fresh(); a = ab.argv(["true"])
-check("a folder that cannot be made: no Control option, and one line in the log", not any(w.startswith("Control") for w in a) and any("connection reuse is off" in l for l in logs), (a, logs))
-setbox(mirror_dir=None, ssh_options=None, control_persist=0); shutil.rmtree(MIRROR, ignore_errors=True)
+check("a folder that cannot be made: no Control option, and one line in the log", _noctl(a) and any("connection reuse is off" in l for l in logs), (a, logs))
+setbox(mirror_dir=None, ssh_options=None, control_persist=0, control_dir=None); shutil.rmtree(MIRROR, ignore_errors=True); shutil.rmtree(XDG, ignore_errors=True)
 
 _real_run = subprocess.run
 class _Fake:

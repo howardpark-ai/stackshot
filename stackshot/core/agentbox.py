@@ -168,30 +168,60 @@ def enabled() -> bool:
     return bool(host())
 
 
+def _control_candidates() -> list[str]:
+    """Where the shared connection's socket folder may be, best first: `[agents_box] control_dir`; `$XDG_RUNTIME_DIR/stackshot-agentbox-ssh` (an absolute XDG_RUNTIME_DIR: short, per user, tmpfs);
+    `<mirror root>/ssh`."""
+    out = []
+    cd = str(_conf("control_dir", "") or "")
+    if cd:
+        out.append(os.path.expanduser(cd))
+    xdg = os.environ.get("XDG_RUNTIME_DIR", "")
+    if xdg and os.path.isabs(xdg):
+        out.append(os.path.join(xdg, "stackshot-agentbox-ssh"))
+    out.append(str(_mirror_root() / "ssh"))
+    return out
+
+
+def _control_dir_ready(d: str) -> str:
+    """Make `d` (if need be) and check it: a real folder (a link is not followed), ours, mode 0700 (set when ours and wider). "" when it can be used, else the reason."""
+    if len(d) + 1 + 40 + 17 > _SOCKET_MAX:
+        return "is too long for a socket path"
+    if not _SAFE.match(d):
+        return "holds a character ssh would misread"
+    try:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        st = os.lstat(d)
+        if not stat.S_ISDIR(st.st_mode):
+            return "is not a folder (a link or a file)"
+        if st.st_uid != os.getuid():
+            return "belongs to another user"
+        if stat.S_IMODE(st.st_mode) != 0o700:
+            os.chmod(d, 0o700)
+    except OSError as e:
+        return f"cannot be made ({e.__class__.__name__}: {e})"
+    return ""
+
+
 def _control_opts() -> list[str]:
     """The options that make every ssh call of this server share one connection (the box's sshd drops logins past its pending-login limit): a master that stays `control_persist` seconds, its
-    socket named `%C` (40 characters) in a private folder under the mirror root. [] (every call logs in on its own, one line in the log) when `control_persist` is 0 or the folder cannot be used."""
+    socket named `%C` (40 characters) in a private folder. The folder is the first of these that fits a socket path (104 bytes with ssh's 17-character suffix), holds no character ssh would
+    misread, can be made, is a real folder (not a link) owned by this user, and is set to 0700: `[agents_box] control_dir`, `$XDG_RUNTIME_DIR/stackshot-agentbox-ssh`, `<mirror root>/ssh`.
+    Servers of two boards on one machine may share the folder, and so the master (`%C` is per user, host and port). [] (every call logs in on its own, one line in the log naming why) when
+    `control_persist` is 0 or no folder fits."""
     try:
         persist = int(float(_conf("control_persist", CONTROL_PERSIST)))
     except (TypeError, ValueError):
         persist = CONTROL_PERSIST
     if persist <= 0:
         return []
-    d = str(_mirror_root() / "ssh")
-    if len(d) + 1 + 40 + 17 > _SOCKET_MAX:
-        _note(f"ssh connection reuse is off: the folder {d} is too long for a socket path")
-        return []
-    if not _SAFE.match(d):
-        _note(f"ssh connection reuse is off: the folder {d} holds a character ssh would misread")
-        return []
-    try:
-        os.makedirs(d, mode=0o700, exist_ok=True)
-        if stat.S_IMODE(os.stat(d).st_mode) != 0o700:
-            os.chmod(d, 0o700)
-    except OSError as e:
-        _note(f"ssh connection reuse is off: the folder {d} cannot be made ({e.__class__.__name__}: {e})")
-        return []
-    return ["-o", "ControlMaster=auto", "-o", f"ControlPersist={persist}s", "-o", f"ControlPath={d}/%C"]
+    why = []
+    for d in _control_candidates():
+        bad = _control_dir_ready(d)
+        if not bad:
+            return ["-o", "ControlMaster=auto", "-o", f"ControlPersist={persist}s", "-o", f"ControlPath={d}/%C"]
+        why.append(f"the folder {d} {bad}")
+    _note("ssh connection reuse is off: " + "; ".join(why))
+    return []
 
 
 def _ssh_base() -> list[str]:
