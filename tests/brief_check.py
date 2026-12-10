@@ -1556,6 +1556,11 @@ def tall_panel(pg, y):
         b.scrollTop = y }""", y); pg.wait_for_timeout(150)
 
 
+def flat_panel(pg):
+    """take the spacer tall_panel put in away and scroll the panel to its top: a screenshot of the item as a person sees it, not of 1500 px of padding over a body scrolled past its words"""
+    pg.evaluate("""() => { const b = document.querySelector('#brief .bbody'); b.querySelectorAll('.t-tall').forEach(e => e.remove()); b.scrollTop = 0 }"""); pg.wait_for_timeout(150)
+
+
 def panel_totop(pg, tag, press):
     for at, where in ((0, "at the item's top"), (700, "part way"), (99999, "at the item's end")):
         tall_panel(pg, at); got = (pg.evaluate(SEEN, "#brief-totop"), pg.evaluate(COVERS))
@@ -1590,7 +1595,7 @@ def floating(br, errors):
     home(pg, clean=True); pg.tap(f"{row(n)} a.ir-link"); loaded(pg, n)
     pair = [pg.evaluate(SEEN, s) for s in ("#reload", "#totop")]
     check("390 px: the page's pair stays under the sheet", not any(p["hit"] for p in pair), pair)
-    panel_totop(pg, "390 px", pg.tap); shot(pg, "floating-phone")
+    panel_totop(pg, "390 px", pg.tap); flat_panel(pg); shot(pg, "floating-phone")
     ctx.close()
 
 

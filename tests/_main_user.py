@@ -16,7 +16,7 @@ sys.path.insert(0, SCR)
 import _home_look as HL
 
 CLOSED_KO = chr(0xC644) + chr(0xB8CC)      # the Closed count card's word in Korean (the base's locale folder lacks it); written with chr(), so this file holds no Hangul
-HL.KOR.setdefault("state.closed", CLOSED_KO)      # before start(): the base writes its locale folder from this table
+HL.KOR["state.closed"] = CLOSED_KO      # overrides the shared table's word for the key, so the Closed card says the word this check looks for; before start(): the base writes its locale folder from this table
 
 DECISION, STEP = "decision", "step"
 # gid: the item's store id on the board's own list; kind; what is pressed, in order: ("pick", n) a decision card by its place, ("type", text) the note box, ("send", value) the composer's arrow (answer, note) or the step's Done chip (done) by its `value`,

@@ -1,6 +1,6 @@
 """Account pages check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The Runners and Audits pages belong to the account, not to a board: tests/no_board_picked_scenario.py pins their markup
 (no board's name, no `?board=`, no board's search box or Projects panel); this is what only a browser shows. The two pages are drawn by the real app (a made-up board `northwind` and its one member, in a temporary
-folder, no live store, no network) and served from a loopback server that answers the page and 404s the rest. At 1280 px and 390 px (touch), light and dark, each page:
+folder, no live store, no network) and served from a loopback server that answers the page and the logo's file (the real icon) and 404s the rest. At 1280 px and 390 px (touch), light and dark, each page:
 
   - opens under the account title (`stackshot: <name>`, the title's link goes to `/`), not under the board's name;
   - draws no count cards (`#counts`, `.hcards`), no board chips (`.bchips`) and no search box over one board;
@@ -14,7 +14,7 @@ folder, no live store, no network) and served from a loopback server that answer
     ACCOUNT_PAGES_SHOTS=<folder> also saves a screenshot of each page there."""
 import http.server, json, logging, os, pathlib, re, subprocess, sys, threading, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _look_assets
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="account-pages-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("ACCOUNT_PAGES_SHOTS", "")
@@ -117,6 +117,9 @@ print(f"drew {len(PAGES)} account pages: {[len(v) for v in PAGES.values()]}", fl
 class H1(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         body = PAGES.get(self.path.split("?", 1)[0])
+        icon = _look_assets.asset(self.path)      # the logo beside the title: the real icon file, as the board's route serves it
+        if icon is not None:
+            self.send_response(200); self.send_header("Content-Type", icon[0]); self.end_headers(); self.wfile.write(icon[1]); return
         self.send_response(200 if body is not None else 404); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers()
         self.wfile.write((body or "").encode("utf-8"))
 
