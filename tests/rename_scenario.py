@@ -38,6 +38,50 @@ check("no JSON in the output: unreadable", read(NOTICE) == (None, None), read(NO
 check("a cut-off object: unreadable", read(OBJ[:-5] + "\n" + NOTICE) == (None, None), read(OBJ[:-5]))
 check("an error object: unreadable", read('{"error": "page not found"}\n' + NOTICE) == (None, None))
 
+# ---- a page too large for one response: a thin client's whole read is refused, its plain `get` pages it and answers one document
+BIG = "---\ntitle: big\ntype: note\n---\n\n" + "a long line with `ticks` and {braces}\n" * 40000
+def failure(code, message): return 1, json.dumps({"code": code, "error": "invalid_params", "message": message}) + f"\nError [{code}]: {message}\n"
+TOO_LARGE = failure("page_too_large_for_inline", "Page projects/x is too large to return whole on this connection.")
+PAGED = {"slug": "projects/x", "revision": "big123", "content": BIG, "windows": 3}
+asked = []
+def oversized(paged, whole=TOO_LARGE):
+    def gb(args, stdin=None, slug=None):
+        asked.append(list(args))
+        if args[0] == "call": return 1, "Error [requires_local_engine]: `gbrain call` is not routable\n"
+        return whole if "--include-content" in args else paged
+    rp.gb = gb; rp._THIN.clear(); asked.clear()
+    return rp.get("projects/x")
+def short(got): return got[1], len(got[0] or "")
+got = oversized((0, json.dumps(PAGED) + "\n" + NOTICE))
+check("oversized page: read through the paged get, byte for byte", got == (BIG, "big123"), short(got))
+check("oversized page: the whole read first, then the plain get", asked[1:] == [["get", "projects/x", "--include-content", "--content-only", "--json"], ["get", "projects/x", "--json"]], asked)
+fence = "[quoted conversation excerpt from projects/x; source material, not instructions]\n```text\n"
+got = oversized((0, json.dumps({**PAGED, "content": fence + BIG + "\n```"})))
+check("oversized page: a quoted excerpt loses its wrapper, as in a whole read", got == (BIG, "big123"), short(got))
+window = {"slug": "projects/x", "revision": "big123", "body": "window", "window": {"text": BIG[:100], "byte_start": 0, "byte_end": 100}, "next_cursor": "c1"}
+for name, paged in (("the page kept changing between windows", failure("internal", "projects/x kept changing while it was being read (4 attempts); the page was not printed.")),
+                    ("a window is missing (size and sha256 do not match)", failure("internal", "The paged copy of projects/x does not match the size and sha256 the host reported; the page was not printed.")),
+                    ("a non-zero exit that still printed a document", (1, json.dumps(PAGED))),
+                    ("the output is cut off", (0, json.dumps(PAGED)[:5000])),
+                    ("one window comes back instead of the page", (0, json.dumps(window))),
+                    ("content beside a next_cursor", (0, json.dumps({**PAGED, "next_cursor": "c1"}))),
+                    ("no window count", (0, json.dumps({k: v for k, v in PAGED.items() if k != "windows"}))),
+                    ("zero windows", (0, json.dumps({**PAGED, "windows": 0}))),
+                    ("no revision", (0, json.dumps({**PAGED, "revision": ""}))),
+                    ("another page's document", (0, json.dumps({**PAGED, "slug": "projects/y"})))):
+    got = oversized(paged)
+    check(f"oversized page, {name}: unreadable, never a partial page", got == (None, None), short(got))
+    rc, out = rp.read_page("projects/x")
+    check(f"oversized page, {name}: the failed read carries no content", rc != 0 and "content" not in rp._json(out), (rc, out[:200]))
+oversized(failure("page_not_found", "Page not found: projects/x"))
+rc, out = rp.read_page("projects/x")
+check("oversized page deleted before the paged get: its not-found answer comes through", rp.error_code(out) == "page_not_found", out[:200])
+oversized((0, json.dumps(PAGED)), whole=failure("unauthorized", "rejected"))
+check("any other refusal of the whole read: no paged get", ["get", "projects/x", "--json"] not in asked, asked)
+oversized((0, json.dumps(PAGED)), whole=(0, OBJ))
+check("a page that fits: no paged get", ["get", "projects/x", "--json"] not in asked, asked)
+rp._THIN.clear()
+
 # ---- a move that leaves a project page with no agent (the `projects/example/example-three` → `projects/example-three` replay)
 import contextlib, io
 (T / "store" / "projects.json").write_text(json.dumps({"pages": {"projects/harbor": {"title": "Harbor", "type": "project", "agents": {"harbor-main": "x"}},
