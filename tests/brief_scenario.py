@@ -454,7 +454,7 @@ def part_brief():
         (T / "store/a/25.json").write_text(raw25)      # the fixture as it was, for the check that a GET writes nothing
         check("a changed brief changes the block's fingerprint and shows its new words", fp_of(a25b) != before and "anotherrisk" in a25b, a25b[:300])
         from stackshot.web.i18n_catalog import CATALOG as _CAT
-        check("the labels of the eight parts are in the catalog, English, and the combined one is gone", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "now", "after", "risk", "check", "said", "answer")) and "brief.part.now_after" not in _CAT)
+        check("the label of each part is in the catalog, English, and the retired ones are gone", all(_CAT.get(f"brief.part.{k}") for k in ("question", "recommendation", "next", "risk", "now", "check", "said", "answer")) and not {"brief.part.after", "brief.part.now_after"} & set(_CAT))
         check("the panel's \"?\" is at its top right corner, before the head, and says only what the panel is: its words are the catalog's, with no item field", a24.find('class="bhelp"') < a24.find('class="bhead') and a24.count('class="bhelp"') == 1 and d24.tips["xp-brief-help-a24"] == _CAT["brief.help"] and "canvas shows above" in _CAT["brief.help"]
               and not [w for w in ("briefq", "briefrisk", "titleword") if w in _CAT["brief.help"]], d24.tips)
         check("the old combined label of a stored brief still draws, as the Now part with its text", "Now" in re.findall(r'<b class="bpl">([^<]*)</b>', article(brief("a26")[0].text)) and "oldcombinedword" in article(brief("a26")[0].text))
@@ -483,7 +483,7 @@ def part_brief():
               "Your to-do" in box and at(box, "replyword29", "briefq", "briefreco", "briefrisk", "<form", 'value="done"'), a29)
         check("…the form is the item page's, once", [f["kind"] for f in d29.forms] == [["data-step"]], d29.forms)
         nx = a29.split('<li class="nx">', 1)[-1].split("</ol>", 1)[0]
-        check("Next is the brief's After", "Next" in nx and "it ends in 40 seconds." in nx, a29)
+        check("Next is the brief's Next (written After here)","Next" in nx and "it ends in 40 seconds." in nx, a29)
         early = fold_of(a29, "4 earlier")[1]
         check("an open item shows the newest row, the earlier ones folded", "firstrow" in early and "fifthrow" not in early and at(a29, "4 earlier", "fifthrow", '<li class="now">'), a29)
         bg = fold_of(a29, "Background")[1]
@@ -518,7 +518,40 @@ def part_brief():
               and "it ends in 40 seconds." in fold_of(a34, "Background")[1], a34)
         a35, box = now_box("a35")
         check("an item an agent holds names who has it, and draws no old question", "team-back" in box and "briefq" not in box and "briefq" in fold_of(a35, "Background")[1], a35)
-        # ---- 4f. the head says the state and its age once: nothing under it says them again, and what the head does not say stays
+        put_canvas(16, "a34", PAGE("waitingcanvasword"))
+        a34, box = now_box("a34")
+        check("a waiting item's canvas that asks nothing is shown in the Now box", "/canvas/16/raw" in box and a34.count("/canvas/16/raw") == 1, a34)
+        # a canvas with a decision block, on a waiting item with a brief (g41) and one without (g42)
+        ASKING = lambda n: f'<!doctype html><title>asks</title><section data-decision="{n}"><div data-option="Yes">Yes</div><div data-option="No">No</div></section>'.encode()
+        item("g", 41, brief=BRIEFTXT, next="look again"); item("g", 42, next="look again")
+        put_canvas(41, BID(41), ASKING(41)); put_canvas(42, BID(42), ASKING(42))
+        a41, box = now_box("41")
+        bg = a41.split('<details class="bmore bback-old"', 1)[-1]
+        check("a waiting item's canvas that asks for a decision is in the closed Background fold, not in the Now box, so its question does not read as pending",
+              "<iframe" not in box and "/canvas/41/raw" in bg and a41.count("/canvas/41/raw") == 1 and not bg.startswith(" open"), a41)
+        a42, box = now_box("42")
+        check("…and an item with such a canvas and no brief gets the fold for it", "<iframe" not in box and "/canvas/42/raw" in a42.split('<details class="bmore bback-old"', 1)[-1] and 'class="bbrief"' not in a42, a42)
+        for n in (41, 42):
+            (T / f"store/g/{n}.json").unlink(); (CANVAS / f"{n}/canvas.json").unlink()
+
+        # ---- 4f. the timeline reads the sentences (happened=): an item with some from part way through, then one with only his answers beside them
+        raw29 = (T / "store/a/29.json").read_text(); j = json.loads(raw29)
+        j["metadata"]["timeline"] = [{"at": now - 2.5 * DAY, "by": "home-here", "text": "sentenceone because"}, {"at": now - 3600, "by": "home-here", "text": "sentencetwo because"}]
+        (T / "store/a/29.json").write_text(json.dumps(j))
+        mixed = article(brief("a29")[0].text)
+        (T / "store/a/29.json").write_text(raw29)
+        check("a half-old item: the steps done before its first sentence are rows, then the sentences, and the later steps are not",
+              at(mixed, "firstrow", "secondrow", "thirdrow", "sentenceone", "sentencetwo") and "fourthrow" not in mixed and "fifthrow" not in mixed, mixed)
+        from stackshot.web.ui import panel_timeline as _ptl
+        cl = [{"text": "home-here: early", "status": "done", "at": 10.0}, {"text": "home-here: later", "status": "done", "at": 30.0},
+              {"text": "Oliver: picked A", "status": "decided", "at": 40.0}, {"text": "Oliver: pressed it", "status": "done", "at": 50.0},
+              {"text": "home-here: gone", "status": "dropped", "at": 60.0}, {"text": "home-here: open", "status": "open"}]
+        words = [w for w, _ in _ptl.rows(cl, {"timeline": [{"at": 20.0, "by": "x", "text": "said20"}, {"at": 45.0, "by": "x", "text": "said45"}]}, [{"kind": "decision", "step": True, "ts": 50.0}])]
+        check("rows: sentences and his answers in time order, a step done after the first sentence left out unless it is his Done", words == ["home-here: early", "said20", "Oliver: picked A", "said45", "Oliver: pressed it"], words)
+        words = [w for w, _ in _ptl.rows(cl, {})]
+        check("rows: an item with no sentence shows every finished step and answer, as before", words == ["home-here: early", "home-here: later", "Oliver: picked A", "Oliver: pressed it"], words)
+
+        # ---- 4g. the head says the state and its age once: nothing under it says them again, and what the head does not say stays
         for k, what in (("a35", "an agent's"), ("a34", "a waiting"), ("a9", "a to-do"), ("a1", "a decision"), ("a4", "a completed")):
             t_ = article(brief(k, "?sent=comment")[0].text)
             told = re.search(r'<div class="bsent" data-ok="1">(.*?)</div>', t_, re.S)
@@ -727,7 +760,8 @@ def part_item_brief():
     _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
     _web_page_debts._owing_note = lambda debtor: ""
     telling.tell_woken = lambda *a, **k: None
-    upd = lambda i, sender="team-back", **kw: _update_svc._update(i, sender=sender, **kw)
+    H = "asked about the export, because it needs a call"
+    upd = lambda i, sender="team-back", **kw: _update_svc._update(i, sender=sender, **({"happened": H, **kw} if "brief" in kw else kw))      # a write that gives a brief gives its timeline sentence too, unless the check passes happened="" itself
     ASK = "Decide: whether to ship it · Recommend: yes · Stakes: none · By: no date"
     BRIEF = ("Question: whether to ship the export change\nRecommendation: yes, it is small\nNow: today the nightly run takes 9 minutes;\nAfter: it ends in 40 seconds.\n"
              "Risk: a slow first night\nHow to check: open the run page\nFirst said: in his message of Monday")
@@ -784,7 +818,10 @@ def part_item_brief():
 
     # ================================================================ 3. the parts
     P = BT.parts(BRIEF)
-    check("3 parts: seven labeled parts in order, each with its own lines", [k for k, _ in P] == ["question", "recommendation", "now", "after", "risk", "check", "said"] and P[2][1] == "today the nightly run takes 9 minutes;" and P[3][1] == "it ends in 40 seconds.", P)
+    check("3 parts: an old seven-part brief still reads, After as Next, each part with its own lines", [k for k, _ in P] == ["question", "recommendation", "now", "next", "risk", "check", "said"] and P[2][1] == "today the nightly run takes 9 minutes;" and P[3][1] == "it ends in 40 seconds.", P)
+    check("3 parts: Next is a part of its own label", BT.parts("Next: it ends sooner") == [("next", "it ends sooner")] and BT.parts("After: a") == [("next", "a")])
+    check("3 folded_note: names the folded parts a brief uses, and says nothing of a brief without them",
+          all(w in BT.folded_note(BRIEF) for w in ("Now", "How to check", "First said")) and BT.folded_note("Question: q\nRecommendation: r\nNext: n\nRisk: k\nAnswer: a") == "", BT.folded_note(BRIEF))
     check("3 parts: text before the first label, and a brief with no label, is one piece with no key", BT.parts("some words\nmore words") == [("", "some words\nmore words")] and BT.parts("intro\nRisk: r")[0][0] == "" and BT.parts("intro\nRisk: r")[1] == ("risk", "r"))
     check("3 parts: another word for a part is read as the part, and a colon in a sentence is no label", BT.parts("Recommend: yes\nNote that: x")[0] == ("recommendation", "yes\nNote that: x"), BT.parts("Recommend: yes\nNote that: x"))
     check("3 parts: the old combined label is read as the Now part, and its text is kept", BT.parts("Now and after: a\nb") == [("now", "a\nb")] and BT.parts("Before and after: a") == [("now", "a")] and BT.parts("Now / after: a") == [("now", "a")])
@@ -804,9 +841,9 @@ def part_item_brief():
     def sess(f):
         with _writes.session_write():
             return f()
-    WANT = ("needs a brief", "brief=<text>", "Question", "How to check", "2000 characters", "Nothing was written")
+    WANT = ("needs a brief", "brief=<text>", "Question", "Next (", "happened=<", "2000 characters", "Nothing was written")
     refused("5 create: a decision with no brief is refused, naming what to add and how", lambda: sess(lambda: screate(subject="[home] refused with no brief", needs=["decision"], ask=ASK)), *WANT)
-    out = sess(lambda: screate(subject="[home] accepted with a brief", needs=["decision"], ask=ASK, brief=BRIEF))
+    out = sess(lambda: screate(subject="[home] accepted with a brief", needs=["decision"], ask=ASK, brief=BRIEF, happened=H))
     g5 = made(out)
     check("5 create: the same decision with a brief is created and stores it", out.startswith("created") and rd(key(g5))["metadata"].get("brief") == BRIEF, out[:300])
     out = sess(lambda: screate(subject="[home] plain work, no decision", mover="team-back", next="team-back: do it"))
@@ -852,7 +889,7 @@ def part_item_brief():
           and not BT.owed({"status": "open", "metadata": {"needs": ["decision"], "brief": "x"}}) and not BT.owed({"status": "completed", "metadata": {"needs": ["decision"]}}))
     # ================================================================ 6. the same rule for a step put to the owner
     STEP = "check the export run page and say if the 40 seconds holds"
-    WANT6 = ("a step for him needs a brief", "brief=<text>", "Question", "How to check", "2000 characters", "Nothing was written")
+    WANT6 = ("a step for him needs a brief", "brief=<text>", "Question", "Next (", "happened=<", "2000 characters", "Nothing was written")
     s_plain = made(create(subject="[home] plain item that gets a step of his", mover="team-back", next="team-back: do it"))
     refused_nw("6 update: a step for him with no brief is refused, naming what to add", key(s_plain), lambda: sess(lambda: upd(s_plain, step=STEP)), *WANT6)
     r = sess(lambda: upd(s_plain, step=STEP, brief=BRIEF))
@@ -966,7 +1003,7 @@ def part_item_brief():
     except Exception as e:
         msg8 = str(e)
     check("8 create: two faults in one create are refused together, the brief among them", msg8.startswith("Refused") and "needs a brief" in msg8 and msg8.count("Refused") >= 1 and msg8 != "not refused", msg8[:500])
-    out = sess(lambda: screate(subject="[home] mixed languages on a create", needs=["decision"], ask=ASK, next=f"{_cfg.owner()}: {STEP_EN}", brief=BRIEF_KO))
+    out = sess(lambda: screate(subject="[home] mixed languages on a create", needs=["decision"], ask=ASK, next=f"{_cfg.owner()}: {STEP_EN}", brief=BRIEF_KO, happened=H))
     check("8 create: an English step of his over a Korean brief is filed, and the reply carries the language note", out.startswith("created") and "his next lines are English" in out and "the brief is Korean" in out and "nothing was refused" in out, out[-500:])
 
     # ================================================================ 9. two next lines of his: one marked done is no changed step; a reworded one is
@@ -994,6 +1031,64 @@ def part_item_brief():
     ow = lambda *lines: {"status": "open", "metadata": {"brief": "x", "next": "\n".join(f"{own}: {t}" for t in lines)}}
     check("9 stale(): lines dropped in order are no change; a changed or added line, or a swap, is",
           not BT.stale(ow("b"), ow("a", "b"), False) and not BT.stale(ow("a"), ow("a", "b"), False) and BT.stale(ow("c"), ow("a", "b"), False) and BT.stale(ow("a", "b", "c"), ow("a", "b"), False) and BT.stale(ow("b", "a"), ow("a", "b"), False))
+
+    # ================================================================ 10. the timeline sentence: happened= on create, update and complete
+    from stackshot.model import timeline as TL
+    said = lambda i: [e["text"] for e in rd(key(i))["metadata"].get("timeline", [])]
+    t1 = made(create(subject="[home] item with a sentence", mover="team-back", next="team-back: do it", happened="  Filed it,\n  because the run is slow  "))
+    e1 = rd(key(t1))["metadata"].get("timeline", [])
+    check("10 create: the sentence is stored on the item as one line, with who and when", len(e1) == 1 and e1[0]["text"] == "Filed it, because the run is slow" and e1[0]["by"] == "home-front" and e1[0]["at"] > 0, e1)
+    upd(t1, happened="Measured the run at 9 minutes")
+    upd(t1, happened="Measured the run at 9 minutes")
+    check("10 update: a sentence is appended, and a repeat of the newest is not added twice", said(t1) == ["Filed it, because the run is slow", "Measured the run at 9 minutes"], said(t1))
+    upd(t1, next="team-back: look again")
+    check("10 update: a write with no sentence keeps the list", len(said(t1)) == 2, said(t1))
+    g = _wt_get.stackshot_get(t1)
+    check("10 get: prints the sentences in order", "\ntimeline:\n" in "\n" + g and 0 < g.find("Filed it") < g.find("Measured the run"), g[:900])
+    refused_nw("10 update: over the cap is refused with the cap, nothing written", key(t1), lambda: upd(t1, happened="x" * (TL.MAX + 1)), "at most 160 characters", "got 161")
+    refused("10 create: over the cap is refused", lambda: create(subject="[home] too long a sentence", mover="team-back", next="team-back: do it", happened="x" * 161), "at most 160 characters")
+    upd(t1, happened="y" * TL.MAX)
+    check("10 update: a sentence of exactly the cap is kept", said(t1)[-1] == "y" * 160, said(t1))
+
+    ONLY = ("needs happened=", "at most 160 characters", "Nothing was written")
+    refused("10 create: a session's decision with a brief and no sentence is refused", lambda: sess(lambda: screate(subject="[home] no sentence", needs=["decision"], ask=ASK, brief=BRIEF)), "a decision put to him", *ONLY)
+    t2 = made(create(subject="[home] step with a kept brief", mover="team-back", next="team-back: do it", brief=BRIEF))
+    refused_nw("10 update: a new step for him with no sentence is refused though the brief is given", key(t2), lambda: sess(lambda: upd(t2, step=STEP, brief=BRIEF, happened="")), "a step for him", *ONLY)
+    try:
+        sess(lambda: upd(t2, needs=["decision"], ask=ASK, happened="")); msg10 = "not refused"
+    except Exception as e:
+        msg10 = str(e)
+    check("10 update: with a kept brief only the sentence is asked for", "needs happened=" in msg10 and "needs a brief" not in msg10, msg10)
+    r = sess(lambda: upd(t2, step=STEP, brief=BRIEF, happened="Built the export, so it needs a check"))
+    check("10 update: the same write with the sentence is accepted", r.startswith("updated") and said(t2) == ["Built the export, so it needs a check"], r[-300:])
+    check("10 folded: a brief that uses an old part is accepted and the reply says it is folded", "folds away Now, How to check, First said" in r, r[-500:])
+    r = sess(lambda: upd(t2, brief="Question: ship it?\nRecommendation: yes\nNext: it goes out tonight"))
+    check("10 folded: a brief of the new parts gets no such note", r.startswith("updated") and "folds away" not in r, r[-300:])
+
+    WANTH = "a done mark or a close takes happened="
+    def two(subject):
+        return made(create(subject=subject, mover="team-back", next="team-back: first thing\nteam-back: second thing\nteam-back: third thing"))
+    t3 = two("[home] done marks")
+    r = sess(lambda: upd(t3, done=[1]))
+    check("10 hint: a done mark with no sentence is written, and the reply carries the hint once", r.startswith("updated") and r.count(WANTH) == 1, r[-500:])
+    r = sess(lambda: upd(t3, done=[2], happened="Did the second thing too"))
+    check("10 hint: a done mark with a sentence has no hint", r.startswith("updated") and WANTH not in r and said(t3) == ["Did the second thing too"], r[-300:])
+    t4 = two("[home] a mark by a script")
+    check("10 hint: a write that is not a session's gets none", WANTH not in upd(t4, done=[1]))
+    t5 = two("[home] closed with no sentence")
+    r = sess(lambda: _update_svc.complete_item(t5, outcome="done", reason="finished both by hand", outcome_text="- both done", sender="team-back"))
+    check("10 hint: the complete tool's close with no sentence closes and hints", rd(key(t5))["status"] == "completed" and r.count(WANTH) == 1, r[-500:])
+    r = _update_svc.complete_item(t3, outcome="done", reason="finished both by hand", outcome_text="- both done", sender="team-back", happened="Closed it, both things are done")
+    check("10 complete: the sentence is stored on the close and there is no hint", rd(key(t3))["status"] == "completed" and said(t3)[-1] == "Closed it, both things are done" and WANTH not in r, r[-300:])
+    upd(t3, status="open", next="team-back: one more thing")
+    check("10 reopen: the list is kept", rd(key(t3))["status"] == "open" and said(t3) == ["Did the second thing too", "Closed it, both things are done"], said(t3))
+    t6 = made(create(subject="[home] default close with a sentence", mover="team-back", next="team-back: do it"))
+    r = sess(lambda: upd(t6, done=[1], status="completed", happened="Did it"))
+    check("10 default close: a sentence beside the marks does not switch off the server's default outcome", rd(key(t6))["status"] == "completed" and said(t6) == ["Did it"], r[-400:])
+    _cfg.CFG["model"]["brief_required"] = False
+    out = sess(lambda: screate(subject="[home] rule off, no sentence", needs=["decision"], ask=ASK))
+    check("10 config: brief_required=false asks for no sentence either", out.startswith("created"), out[:200])
+    _cfg.CFG["model"]["brief_required"] = True
 
     return ran, fails
 

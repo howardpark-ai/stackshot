@@ -27,6 +27,7 @@ from stackshot.model import said as _said
 from stackshot.model import states as _states
 from stackshot.model import step_proof as _sp
 from stackshot.model import steps as _steps
+from stackshot.model import timeline as _timeline
 from stackshot.model import work as _work
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _GID, _norm_id
@@ -146,6 +147,8 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     b_ = _brief_text.kept(item)              # the item's own brief (not this brief mode): the text its mover wrote for deciding, as stored; the brief mode, which loads into every session, only says it is there
     if b_:
         out.append(f"brief: {len(b_.splitlines())} lines, {len(b_)} characters (get shows it)" if brief else "brief:\n" + b_)
+    if not brief and (tl_ := _timeline.entries(m)):      # what happened, as its writers said it (happened=), oldest first
+        out.append("timeline:\n" + "\n".join(f"- {_rmod.when_words(dt.datetime.fromtimestamp(e['at'], _wttext.ZONE))} {e['by']}: {e['text']}" for e in tl_))
     if item.get("status") == "open":         # where it stands: the stored state with the fields it carries; an item that stores none shows no state line (the model line below says alive or waiting)
         out.extend(w for w in [_states.words(item, lambda i_: _item_read._after_open(i_.get("metadata") or {}))] if w)
         out.extend(f"{k}: {v}" for k, v in _states.carry_of(item).items())

@@ -41,7 +41,7 @@
 #                                 dry run: the same for the files named (paths relative to the checkout); no GitHub call
 #   ./release.sh --status [<pr>]  the unit's state and the log's tail (the latest release when no pr is given)
 #   ./release.sh --group N N...   mode on only (THE TWO MERGE QUEUES below): two or more different PRs (at most 4) released as one group through salamander's merge queue; starts the unit stackshot-release-<first> and returns at once. The release queue starts it itself when two or more PRs wait
-#   ./release.sh queue N [N...]   add PRs to the release queue (<paths.state>/releases/queue; with --repo, <repo.state_dir>/release-queue), in order; a PR queued already stays where it is. Each PR it queues prints one `log <path>` line, the release log to tail. A PR with a failing, cancelled or timed-out check row is refused (exit 1, the rows printed, nothing queued), and so is one whose rows cannot be read. So is a PR whose catalog adds a key that a language file of the host's locale folder lacks (exit 1, the keys named, the language file must get the key, then queue again; a skip, no pause; the release asks again just before it enqueues; a check that cannot run is a warning). Every queued release that is not running starts at once, up to 4 running at a time (one is running from its start until GitHub has
+#   ./release.sh queue N [N...]   add PRs to the release queue (<paths.state>/releases/queue; with --repo, <repo.state_dir>/release-queue), in order; a PR queued already stays where it is. Each PR it queues prints one `log <path>` line, the release log to tail. A PR with a failing, cancelled or timed-out check row is refused (exit 1, the rows printed, nothing queued; not for a cancelled row still named by its matrix template, `${{ ... }}`, that a later run replaced), and so is one whose rows cannot be read. So is a PR whose catalog adds a key that a language file of the host's locale folder lacks (exit 1, the keys named, the language file must get the key, then queue again; a skip, no pause; the release asks again just before it enqueues; a check that cannot run is a warning). Every queued release that is not running starts at once, up to 4 running at a time (one is running from its start until GitHub has
 #                                 merged it; it stays in the queue file until then, so a killed one is still listed and --resume starts it again); each queued release leaves the queue THE MOMENT its PR is merged (the merge ends the queue: its slot frees at once and the next waiting one starts; a deploy never holds a slot). A queued PR that fails before its merge (its checks fail, it conflicts, it is closed, GitHub removes it from the merge queue, a lock is not had) is reported as any failure
 #                                 is, and skipped: the queue goes on. Main's run failing for a merge a release the queue started deployed, or failing before that release's deploy (merged and not deployed or rolled back), pauses the queue (queue.paused): no new release starts, a release the queue had started already but not enqueued stops at
 #                                 "queue paused" and stays first in the queue, the PRs a rollback took out stay merged on main and are named in the report (the next release's deploy carries them), the rollback and the red report run as always. A deploy that fails after the merge pauses
@@ -1363,6 +1363,12 @@ try: runs = json.load(sys.stdin)["check_runs"]
 except Exception: sys.exit(1)
 sys.exit(0 if all(any(r.get("name") == n and r.get("status") == "completed" and r.get("conclusion") == "success" for r in runs) for n in os.environ["NEED"].split(",")) else 1)'
 }
+live_rows() {   # stdin: the rows of `gh pr checks N` (name, bucket, link); $1 = N. Prints them without the rows that a run cancelled before its job matrix expanded left behind and a later run replaced (tools/check_rows.py). Rows with no unexpanded name, or a tool that fails: as they came
+    trace "fn live_rows"
+    local rows out; rows="$(cat)"
+    if [[ "$rows" == *'${{'* ]] && out="$(printf '%s' "$rows" | python3 -I "$ENGINE/tools/check_rows.py" "$REPO" "$1" 6>&- 7>&- 8>&- 9>&-)"; then rows="$out"; fi
+    printf '%s\n' "$rows"
+}
 gh_cached() {   # $1 = a salt (the PR head the answer is about), then gh's arguments. The answer of the last GH_TTL s (any release on this box asked it; <state>/releases/gh-cache, the folder run_state uses) is reused; only a successful, non-empty answer is kept; a failed call prints nothing on stdout (gh's error goes to stderr) and returns its status
     trace "fn gh_cached"
     SALT="$1" GH_CACHE="$GH_CACHE" GH_TTL="$GH_TTL" python3 -c '
@@ -1583,7 +1589,7 @@ wait_pr_checks() {   # $1 = the step a failure is named for (checks: the first w
       else
         # shared for GH_TTL s, keyed by the head too (an updated head is a new answer). gh's "no checks reported" (it exits 1 then) is an answer: no check yet, as when every run of the head is queued with no jobs;
         # any other failure is no answer (unread below): the wait goes on as for a pending check, and no orphan look comes of it
-        if checks="$(gh_cached "$headsha" pr checks "$pr" --repo "$REPO" --json name,bucket 2>&1)"; then :
+        if checks="$(gh_cached "$headsha" pr checks "$pr" --repo "$REPO" --json name,bucket,link 2>&1)"; then checks="$(printf '%s' "$checks" | live_rows "$pr")"
         elif [[ "${checks,,}" == *"no checks reported"* ]]; then checks="[]"
         else checks=""; fi
         # a failed or cancelled check fails at once (whichever it is); a pass needs the tests job (NEED): the required check, without which GitHub refuses the enqueue whatever the other checks say
@@ -2362,7 +2368,7 @@ locale_gap_check() {   # $1 = the PR, $2 = its head commit. 0 when the host's la
 }
 queue_checks_gate() {   # $@ = the PR numbers `release.sh queue` was given. 0 when none of them (not queued yet) has a check row that failed, was cancelled or timed out; else 1 with "refused: PR N has failing check rows:" and one line a row
     trace "fn queue_checks_gate"
-                        # (name, state, link) on stderr, nothing queued. Rows that are pending, skipped or passing do not refuse, matrix shard rows count like any row. A PR whose rows cannot be read (gh fails, or says something that is
+                        # (name, state, link) on stderr, nothing queued. Rows that are pending, skipped or passing do not refuse, matrix shard rows count like any row, but a cancelled row still named by its matrix template is dropped when a later run replaced it (tools/check_rows.py; one more GitHub read, only then). A PR whose rows cannot be read (gh fails, or says something that is
                         # not a list of rows) is refused too, with gh's error: never queued blindly. No bypass. The read is one `gh pr checks` per PR, made now (a cached answer could be a minute older than a failure that just came)
     local n e seen=" " dup refused=0 out rc hd
     q_read
@@ -2370,7 +2376,7 @@ queue_checks_gate() {   # $@ = the PR numbers `release.sh queue` was given. 0 wh
         dup=0; for e in "${q[@]}"; do [ "$e" != "$n" ] || dup=1; done
         [[ "$seen" != *" $n "* ]] || dup=1; seen="$seen$n "
         [ $dup = 0 ] || continue   # queued already (it keeps its place, nothing is added) or named twice
-        out="$(REPO="$REPO" python3 -c '
+        out="$(REPO="$REPO" ENGINE="$ENGINE" python3 -c '
 import json, os, subprocess, sys
 pr, repo = sys.argv[1], os.environ["REPO"]
 def unreadable(why): print("refused: PR %s: its check rows could not be read, so it is not queued: %s" % (pr, why)); sys.exit(2)
@@ -2382,6 +2388,10 @@ if not isinstance(rows, list) or not all(isinstance(c, dict) for c in rows):
     err = " ".join((r.stderr or r.stdout or "").split())
     if r.returncode != 0 and "no checks reported" in err.lower(): rows = []   # a PR no check has reported on yet has no failing row
     else: unreadable(err[:300] or "gh exited %d with no rows" % r.returncode)
+if any("$" + "{{" in str(c.get("name")) for c in rows):   # a run cancelled before its job matrix expanded: its row is dropped when a later run replaced it
+    sys.path.insert(0, os.path.join(os.environ["ENGINE"], "tools"))
+    import check_rows
+    rows = check_rows.live_rows(rows, repo, pr)
 BAD_STATE = {"FAILURE", "ERROR", "CANCELLED", "CANCELED", "TIMED_OUT", "STARTUP_FAILURE"}
 bad = [c for c in rows if c.get("bucket") in ("fail", "cancel") or str(c.get("state") or "").upper() in BAD_STATE]
 if bad:
@@ -2390,7 +2400,7 @@ if bad:
     sys.exit(1)' "$n" 2>&1 6>&- 7>&- 8>&- 9>&-)"; rc=$?
         if [ $rc -ne 0 ]; then refused=1; printf '%s\n' "$out" >&2; q_log "refused PR #$n: ${out%%$'\n'*}"; continue; fi
         # the language files: a key the PR's catalog adds and the host's file lacks is refused here, before any GitHub minute is spent on it (the release asks again just before it enqueues)
-        hd="$(timeout 60 git ls-remote origin "refs/pull/$n/head" 2>/dev/null | awk 'NR==1 {print $1}')"   # the head by git, not gh: the one `gh pr checks` read above is this command's only call to gh per PR
+        hd="$(timeout 60 git ls-remote origin "refs/pull/$n/head" 2>/dev/null | awk 'NR==1 {print $1}')"   # the head by git, not gh: no call to gh beyond the rows read above
         if [[ "$hd" =~ ^[0-9a-f]{40}$ ]]; then
             out="$(locale_gap_check "$n" "$hd" 2>&1 6>&- 7>&- 8>&- 9>&-)"; rc=$?
             [ -z "$out" ] || printf '%s\n' "$out" >&2
@@ -3054,7 +3064,7 @@ print("run %s, failed jobs: %s" % (", ".join(sorted({r for r, _ in found})), ", 
         [ -n "$retry_run" ] || { retry_no="GitHub shows no failed job on a merge group built from the queued head ${head:0:7}, or cannot be read"; return 1; }
         out="$(gh pr view "$pr" --repo "$REPO" --json isDraft 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["isDraft"])' 2>/dev/null)"
         [ "$out" = False ] || { retry_no="the PR is a draft, or that cannot be read"; return 1; }
-        gh pr checks "$pr" --repo "$REPO" --json name,bucket 2>/dev/null | NEED="$TESTS_CHECK" python3 -c '
+        gh pr checks "$pr" --repo "$REPO" --json name,bucket,link 2>/dev/null | live_rows "$pr" | NEED="$TESTS_CHECK" python3 -c '
 import json, os, sys
 cs = json.load(sys.stdin)
 passed = {c["name"] for c in cs if c["bucket"] == "pass"}

@@ -1,4 +1,4 @@
-"""answers.py: the routes a page posts an answer or a for-you mark to: /items/{key}/answer, /answer-tokens and /for-you/seen.
+"""answers.py: the routes a page posts an answer or a for-you mark to: /items/{key}/answer (and /items/{key}/send-report, web/send_log.py), /answer-tokens and /for-you/seen.
 
 `register(mcp, *, answer)` adds them to the server's `mcp` in the order they were declared in server.py. `answer` is the server's own `_answer`, looked up when a call is made."""
 from __future__ import annotations
@@ -22,6 +22,7 @@ from stackshot.web.answers import _ANSWER_BODY_MAX, _answer_same_origin, _answer
 from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_guard, _ui_open
 from stackshot.web.publish import _publish
+from stackshot.web import send_log as _sendlog
 from stackshot.web import ui as _ui_pkg
 from stackshot.web.ui import under
 
@@ -83,6 +84,7 @@ async def item_answer(request: Request):
     from urllib.parse import parse_qs, urlencode
     form = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
     f = lambda k: (form.get(k) or [""])[0]
+    _sendlog.note(request, form=form)
     gid = _item_gid(raw)
     if not gid or not _path(gid).exists():
         return PlainTextResponse("no such item", status_code=404)
@@ -96,7 +98,9 @@ async def item_answer(request: Request):
     try:
         code = await run_in_threadpool(_answer, gid, f("choice"), f("text"), f("act"), "board", None, who, f("ref"), file_ids(form.get("files") or []))      # ref: the question the form showed; a form drawn before it carried one sends none
     except _memo.Refused as e:      # a bad list of files: nothing written, the files stay waiting; the sentence says why (the page's notice for it comes with the memo box)
+        _sendlog.note(request, error="the attached files were refused")      # the sentence may name a file
         return PlainTextResponse(str(e), status_code=e.status, headers={"Cache-Control": "no-store"})
+    _sendlog.note(request, code=code)
     back, scope = _answer_back_scoped(f("back"))
     if back:      # from the home page's row: back to the page the form was on, with the item named for its notice
         path, frag = back
@@ -183,6 +187,7 @@ def register(mcp, *, answer) -> None:
     """Add the routes to the server's `mcp`, in the order they were declared in server.py. Called once."""
     global _answer
     _answer = answer
-    mcp.custom_route("/items/{key}/answer", methods=["POST"])(item_answer)
+    mcp.custom_route("/items/{key}/answer", methods=["POST"])(_sendlog.logged(item_answer))
+    mcp.custom_route("/items/{key}/send-report", methods=["POST"])(_sendlog.report)
     mcp.custom_route("/answer-tokens", methods=["GET"])(answer_tokens)
     mcp.custom_route("/for-you/seen", methods=["POST"])(for_you_seen)

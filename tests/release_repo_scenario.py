@@ -8,7 +8,7 @@ A release.toml that cannot be read, or asks for what the engine does only for it
     tests/run-suite release_repo        → exit 0 / 1"""
 import os, pathlib, re, shlex, subprocess, sys, time
 import _scratch
-from _release_harness import BASE, ENV0, GOOD, HEADSHA, LATER, MERGE, NEWER, STACK, check, dirs, enqueues, fast, finish, scenario
+from _release_harness import BASE, ENV0, GOOD, HEADSHA, LATER, MERGE, NEWER, STACK, check, check_run, dirs, enqueues, fast, finish, matrix_rollup, scenario
 
 os.environ["RELEASE_SUITE_PAR"] = "1"          # nothing here is started ahead: some runs continue one folder
 
@@ -214,6 +214,8 @@ s = fast("repo-retry", other=RETRY, gq=THEN_MERGED, **DROP)
 check("retry: queued again on the same head, merged and deployed", s["rc"] == 0 and len(enqueues(s)) == 2 and enqueues(s)[0] == enqueues(s)[1] and exists(s, "deployed"), (s["rc"], enqueues(s), s["log"]))
 check("retry: the report says so and names the failed run", "queued twice: the first merge group failed its required checks (run 4242, failed jobs: suites)" in s["msg"], s["msg"])
 check("retry: the report is delivered, not green: a merge group failed", len(s["msgs"]) == 1 and not green(s["msg"]), s["msgs"])
+s = fast("repo-retry-matrix", other=RETRY, gq=THEN_MERGED, checks="pass,matrix", rollup=matrix_rollup(check_run("main shard 0")), **DROP)
+check("retry: a replaced unexpanded matrix row among the PR's checks does not make them red", s["rc"] == 0 and len(enqueues(s)) == 2 and exists(s, "deployed"), (s["rc"], enqueues(s), s["msg"]))
 s = fast("repo-retry-off", other=TOML, gq=THEN_MERGED, **DROP)
 check("retry: off by default", s["rc"] == 1 and len(enqueues(s)) == 1 and not exists(s, "deployed"), (s["rc"], enqueues(s), s["log"]))
 s = fast("repo-retry-twice", other=RETRY, gq=REMOVED + ",queued,open", **DROP)
