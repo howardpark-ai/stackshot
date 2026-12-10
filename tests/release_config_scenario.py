@@ -1,4 +1,4 @@
-"""Scenario test for release.toml, tools/release_config.py and release.sh's RELEASE_TRACE (stages 1 to 4 of the release switch plan; the decisions release.toml makes: [session] enabled, [snapshot_mend] enabled and whether [warm] cmd is empty).
+"""Scenario test for release.toml, tools/release_config.py and release.sh's RELEASE_TRACE (stages 1 to 5 of the release switch plan; the decisions release.toml makes: [session] enabled, [snapshot_mend] enabled, whether [warm] cmd is empty and the server box switches of [deploy]).
 
 The loader (`python3 -I tools/release_config.py [DIR]`) prints `section.key=value` lines; the shell never parses TOML. What this suite holds:
   - release.toml's values are what stackshot does today: the defaults release.sh gives its own settings (WAIT_CHECKS, QUEUE_WAIT, TESTS_CHECK ... and the RELEASE_* / DEPLOY_LOCK_WAIT variables that
@@ -7,7 +7,8 @@ The loader (`python3 -I tools/release_config.py [DIR]`) prints `section.key=valu
   - RELEASE_TRACE: the same scenario twice gives the same trace, a line names each outside call the stand-ins saw (the merge-queue enqueue, the deploy, the report), and with the variable unset no file is written;
   - [session] enabled: with it true (stackshot's file) the release picks, tells and recycles as before; with it false the same release makes no pick, sends no notice, flags no recycle, and every other line of its trace is the one the enabled run has;
   - [snapshot_mend] enabled: release.sh's own reading of it (its function, run in bash) equals the loader's value for stackshot's file, false, a missing key (true) and a file the loader refuses (the mend stays on). The conflict scenarios are in release_scenario.py;
-  - [warm] cmd: release.sh's own reading of it, held to the loader's value the same way: on for stackshot's file, a missing key and a file the loader refuses, off for "". The release scenarios are in release_scenario.py.
+  - [warm] cmd: release.sh's own reading of it, held to the loader's value the same way: on for stackshot's file, a missing key and a file the loader refuses, off for "". The release scenarios are in release_scenario.py;
+  - [deploy] ssh, last_good_copy and running_notice: release.sh's own reading of them, held to the loader's values: all on for stackshot's file, missing keys and a file the loader refuses, each off only when the file says so.
 
     tests/run-suite release_config        → exit 0 / 1"""
 import difflib, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile
@@ -188,5 +189,25 @@ for name, toml, want in (("stackshot's release.toml", STACK_TOML, "on"), ('cmd =
 for what, toml in (("a file the loader refuses", '[repo\n'), ("a value of the wrong type", '[warm]\ncmd = false\n')):
     got, loaded, err = warm_reads("warm-bad-" + re.sub(r"\W+", "-", what), toml)
     check(f"release.sh with {what}: the warm run stays on and the log says the file could not be read", loaded is None and len(got) == 2 and got[0].startswith("say: release.toml could not be read") and got[1] == "on", (got, loaded, err))
+
+# --- [deploy] ssh, last_good_copy, running_notice: release.sh's own deploy_switches(), run the same way
+FN = re.search(r"^deploy_switches\(\) \{.*?^\}$", RELEASE_SH, re.M | re.S)
+check("release.sh: deploy_switches() exists", FN is not None)
+def box_reads(name, toml):
+    d = folder(name, toml); (d / "tools").mkdir(); shutil.copy(LOADER, d / "tools" / "release_config.py")
+    script = 'set -uo pipefail\nHERE="$1"\n' + (FN.group(0) if FN else "") + '\ndeploy_switches; echo "$SSH_ON $RECORD_ON $RUNNING_ON"\n'
+    r = subprocess.run(["bash", "-c", script, "bash", str(d)], capture_output=True, text=True, env={"PATH": os.environ.get("PATH", ""), "HOME": str(TMP)})
+    return r.stdout.strip(), parse(load(d)[1]), r.stderr
+def with_line(key, line): return re.sub(rf"(?m)^(?:{key}) = .*\n", line, STACK_TOML)
+BOX = (("stackshot's release.toml", STACK_TOML, "true true true"), ('ssh = ""', with_line("ssh", 'ssh = ""\n'), "false true true"), ("a blank ssh", with_line("ssh", 'ssh = "  "\n'), "false true true"),
+       ("last_good_copy = false", with_line("last_good_copy", "last_good_copy = false\n"), "true false true"), ("running_notice = false", with_line("running_notice", "running_notice = false\n"), "true true false"),
+       ("the three keys missing", with_line("ssh|last_good_copy|running_notice", ""), "true true true"), ("no [deploy] table", '[repo]\nname = "other"\n', "true true true"))
+for i, (name, toml, want) in enumerate(BOX):
+    got, loaded, err = box_reads(f"box-{i}", toml)
+    said = " ".join(("true" if loaded.get("deploy.ssh", "").strip() else "false", loaded.get("deploy.last_good_copy", ""), loaded.get("deploy.running_notice", "")))
+    check(f"release.sh reads what the loader prints for the server box switches ({name}): {want}", got == want == said and err == "", (got, said, err))
+for i, toml in enumerate(('[repo\n', '[deploy]\nssh = false\n', '[deploy]\nlast_good_copy = "false"\n')):
+    got, loaded, err = box_reads(f"box-bad-{i}", toml)
+    check(f"release.sh with a file the loader refuses ({toml.strip()!r}): every server box step stays on and it says the file could not be read", loaded == {} and got == "true true true" and err.startswith("release.toml could not be read"), (got, loaded, err))
 
 finish()

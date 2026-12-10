@@ -1,6 +1,6 @@
 # release.toml: how release.sh releases this repository. One file per repository, at the checkout root.
 # tools/release_config.py reads it (python3 -I, tomllib) and prints `section.key=value` lines; the shell never parses TOML.
-# Only [session] enabled (release.sh: no pick, notice or recycle when false), [snapshot_mend] enabled (no snapshot mend when false) and [warm] cmd (no warm run when "") are read for a decision; the other values are still taken from release.sh's own defaults, its RELEASE_* variables and the host's
+# Only [session] enabled (release.sh: no pick, notice or recycle when false), [snapshot_mend] enabled (no snapshot mend when false), [warm] cmd (no warm run when "") and [deploy] ssh, last_good_copy and running_notice (no server box when ssh is "") are read for a decision; the other values are still taken from release.sh's own defaults, its RELEASE_* variables and the host's
 # stackshot.toml. tests/release_config_scenario.py holds the two to the same values, so this file is the record of what release.sh does today.
 # The docs note is in docs/development.md (Releases).
 
@@ -34,9 +34,9 @@ codex = false                                   # [release] codex_review
 cmd = "./deploy.sh"
 check_cmd = ""                                  # none: release.sh has its own gate (deploy_gate)
 per_batch = true
-ssh = "host:stackshot-host"                     # [release] deploy_ssh; "" = deploy here
-last_good_copy = true                           # record_sync: copy the last-good record to the server box
-running_notice = true                           # running_start / running_end: tell the server box a release runs
+ssh = "host:stackshot-host"                     # "" = no server box: deploy here, whatever the host file says; a missing key keeps it on. The host is the host file's [release] deploy_ssh (read by release.sh)
+last_good_copy = true                           # record_sync: copy the last-good record to the server box; false = no copy; a missing key means true (read by release.sh)
+running_notice = true                           # running_start / running_end: tell the server box a release runs; false = it is not told; a missing key means true (read by release.sh)
 
 [session]
 enabled = true                                  # the session pick, recycle and notice: false = release.sh makes no pick, sends no notice, asks for no recycle (read by release.sh)

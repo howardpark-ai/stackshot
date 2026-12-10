@@ -690,6 +690,10 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if env.pop("snapshot_nokey", False): toml = toml.replace("[snapshot_mend]\nenabled = true", "[snapshot_mend]")   # snapshot_nokey: the key is missing from the file
     if env.pop("warm_off", False): toml = re.sub(r'(?m)^(\[warm\]\ncmd = )"[^"]*"', r'\1""', toml)   # warm_off: [warm] cmd is empty, no suitemap warm run
     if env.pop("warm_nokey", False): toml = re.sub(r'(?m)^(\[warm\]\n)cmd = .*\n', r'\1', toml)   # warm_nokey: the key is missing from the file
+    if env.pop("ssh_off", False): toml = re.sub(r'(?m)^ssh = "[^"]*"', 'ssh = ""', toml)   # ssh_off: [deploy] ssh is empty, no server box
+    if env.pop("record_off", False): toml = toml.replace("\nlast_good_copy = true", "\nlast_good_copy = false")   # record_off: the last-good record is not copied
+    if env.pop("running_off", False): toml = toml.replace("\nrunning_notice = true", "\nrunning_notice = false")   # running_off: the server box is not told that the release runs
+    if env.pop("deploy_nokeys", False): toml = re.sub(r'(?m)^(ssh|last_good_copy|running_notice) = .*\n', '', toml)   # deploy_nokeys: the three keys are missing from the file
     (box / "release.toml").write_text(toml)
     for rel, text in (files or {}).items(): (d / rel).parent.mkdir(parents=True, exist_ok=True); (d / rel).write_text(text)
     if units is not None:
