@@ -21,7 +21,7 @@ runs on every box.
                                 before the server wrote one), one line each, so the item's mover can release them one by one
                                 (update clear_hold=true). Reads only: nothing is released here. Exit 0 listed · 1 not reached.
   client.py get <read> [key] [--board <name>]    registry | rules | brief | page-ts <page key | project id> | items <session> | involved <session> | item-record <id> | open-records <session> | anchors-record | projects-record | roster | project <id | page key | slug> | holds |
-                                answer <<board name>#N> (below) | for-you (below) | your-move (below) | test-items (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
+                                search <words> (below) | answer <<board name>#N> (below) | for-you (below) | your-move (below) | test-items (below) | whoami | config | roles | state-files — read from the server with this machine's token (<secrets>/client.token);
                                 config = the instance's non-secret settings;
                                 roles = every session's role, {"generated": <UTC>, "sessions": {name: {role, project}}}; an agent
                                 the project record holds whose page line is still owed is listed under its project like a page's, front
@@ -51,6 +51,12 @@ runs on every box.
                                 the overview and a line telling to use --region); a session opens those paths with the Read tool and sees real pixels. --region cuts one native crop
                                 of the upright original instead. Any other file is saved as it is. An image is cut with Pillow: `uv run --with pillow python3 stackshot/fleet/client.py file ...`.
                                 Reads one file; writes nothing to the board. Exit 0 · 1 not found, not reached or misused.
+  client.py get search <words> [--limit N] [--board <name>]
+                                the items of one board, open and closed, that hold any of the words, as JSON: {"query", "total", "items": [{shown ("<board name>#N"), state ("open" | "closed"), updated (epoch seconds of the last
+                                change), subject, line (one line of the item that matches)}]}. An item with more of the words comes first, then one with them in its subject, then the one changed last. A word matches inside
+                                a longer one, so a Korean word is found with its particle; "quoted text" (inside the argument) is one word. It reads each item's subject, goal, description, outcome, next and ask, not
+                                its History; a test item is not listed. 10 rows unless --limit says more (at most 100); `total` counts every match. Reads only, with the token `get item-record` takes. Exit 0 (an
+                                empty list when nothing matches) · 1 a wrong call (usage), a refusal or not reached.
   client.py get answer <<board name>#N> [--board <name>]
                                 Oliver's answer on a board item, as one line: <kind> TAB <chosen option's label> TAB <his text> TAB <when>.
                                 It is his newest decision on the item (kind decision: he answered it), even if he commented after it;
