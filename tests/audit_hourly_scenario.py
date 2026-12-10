@@ -768,7 +768,7 @@ check("19 the unknown line is a line like the others: it is the newest line (the
 # (b) the live case: one subagent tied to the first item, two other items of the mover
 clean_pane(); panes["home-peer"] = "busy"
 for p_ in (T / "store/a").glob("*.json"): p_.unlink()
-for i in (1, 2, 3): put(i, act=90, work=work("in progress", 20))
+for i in (1, 2, 3): put(i, act=90, **({"work": work("in progress", 20)} if i == 1 else {}))      # only the first is started: an item the mover started is not handed on (hand_idle.started_reason)
 run_on("home-peer", f"Build {BID(1)}: the thing")
 tick()
 check("19 one subagent tied to the first of three items: the first reads verified, the other two idle, are idle-marked and are handed on",

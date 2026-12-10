@@ -6,7 +6,7 @@ this module reads that mark and decides which items are handed on. It decides an
 (`[audit] hand_idle`).
 
   enabled()                                     `[audit] hand_idle`, on unless a TOML false
-  due(items, gid, now, front)                   {"mover", "project", "line_at", "told_none"} when the item is to be handed on now, else None
+  due(items, gid, now, front, same, anchored)   {"mover", "project", "line_at", "told_none", "started"} when the item is to be handed on now, else None
   due_all(items, now, front)                    [(gid, row)] of every such item, in id order; reads only
   busy_movers(items, now)                       the movers of the open items that are on an agent (a builder among them is not free)
   pick_free(candidates, busy, status, dead, same, frm)   the first candidate that is free, "" when none is
@@ -22,6 +22,8 @@ An item is handed on when all of these hold:
     mover's own write, an event on an anchor, the owner's answer all count), and it has had no activity for a full hour (`hourly.HOUR`): the first audit line is owed after 45 minutes (`hourly.EVERY`), so an idle line can be younger than an hour of silence, and the item waits for the hour before it is handed on;
   - it is open and on an agent as the board shows it, not held, and its hand-off, if it has one, was taken (an untaken hand-off is the hand-off audit's);
   - if its mover is a front agent, no step of the owner's or of that agent's own is open on it (`_front_step_open`): such an item is left where it is by THIS pass: an open step of the owner's is his work and stays, and an open step of the agent's own is the front hand-on's (audit/front_handon.py: a free background agent takes it, or the pick-up, audit/front_pickup.py, starts the agent's turn). An item a front agent moves with no open step of either (the owner has answered and nothing is left to do) is idle like any other and goes to the project's builder;
+  - its mover has NOT STARTED it (`started_reason`, the balancer's own reading: a taken hand-off, a step of the mover with status in progress or done, a step marked done, a running subagent, an anchor, a pull request event). A mover that carries many items and works
+    one at a time looks idle on the ones it began, and a builder that knows nothing of them would only hand them back: a started item stays with its mover, is never handed on, and gets the hourly mover tell below (the tell's one History line says the mover has started it);
   - it was not handed on by this pass in the last 24 hours (`DAY`). An item handed on once and idle again after that may be handed again.
 
 A builder is free when it is not the mover of any open item that is on an agent (an item it is to take counts: an untaken hand-off names it as mover) and the fleet's last agent-state push says
@@ -157,8 +159,14 @@ def _front_step_open(meta: dict[str, Any], mover: str) -> bool:
         return True      # a record that cannot be read leaves the item where it is
 
 
-def _idle_row(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None, behind: str = "") -> dict[str, Any] | None:
-    """The row of the open item `gid` when it is on an agent and idle past the hour (every condition of `due` but the 24-hour limit on handing it on), else None. `behind` is the item this one is queued behind, if any."""
+def _same_name(a: Any, b: Any) -> bool:
+    return str(a).casefold() == str(b).casefold()
+
+
+def _idle_row(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None, behind: str = "",
+              same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
+    """The row of the open item `gid` when it is on an agent and idle past the hour (every condition of `due` but the 24-hour limit on handing it on), else None. `behind` is the item this one is queued behind, if any.
+    The row's `started` is why the mover is taken to have STARTED the item (`started_reason`, as the balancer reads it: `same` merges names, `anchored(gid, item)` says whether an anchor is scoped to it), "" when it has not."""
     item = items.get(gid) or {}
     if item.get("status") != "open":
         return None
@@ -178,25 +186,29 @@ def _idle_row(items: dict[str, dict[str, Any]], gid: str, now: float, front: Cal
     if now - _silence.clock(it, mover) < _hourly.HOUR:
         return None      # the first audit line is owed after 45 minutes, inside the hour: an item is acted on only after a full hour without activity, as it was when the first line itself waited for the hour
     return {"mover": mover, "project": project, "line_at": line["at"], "told_none": none_told_recently(meta, now), "since": _silence.clock(it, mover),
+            "started": started_reason(it, mover, now, same, (lambda x: anchored(gid, x)) if anchored is not None else None),
             "mover_due": mover_due(meta, now), "mover_first": mover_first(meta, now)}
 
 
-def due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None = None) -> dict[str, Any] | None:
-    """The row of the open item `gid` when it is to be handed on now (see the module doc), else None. `front(name, project)` says who is a front agent (None reads none as front)."""
-    row = _idle_row(items, gid, now, front)
-    if row is None or handed_recently((items.get(gid) or {}).get("metadata"), now):
+def due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None = None,
+        same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
+    """The row of the open item `gid` when it is to be handed on now (see the module doc), else None. `front(name, project)` says who is a front agent (None reads none as front). An item its mover STARTED is never due: it
+    stays with the mover, who is told by the hourly tell (`tell_due`)."""
+    row = _idle_row(items, gid, now, front, "", same, anchored)
+    if row is None or row["started"] or handed_recently((items.get(gid) or {}).get("metadata"), now):
         return None
     return row
 
 
-def due_all(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, str], bool] | None = None) -> list[tuple[str, dict[str, Any]]]:
+def due_all(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, str], bool] | None = None,
+            same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> list[tuple[str, dict[str, Any]]]:
     """[(gid, row)] of every item that is to be handed on now, in id order; reads only. An item that cannot be read is left out."""
     out: list[tuple[str, dict[str, Any]]] = []
     for gid in sorted(items, key=_ac._num):
         if items[gid].get("status") != "open":
             continue
         try:
-            row = due(items, gid, now, front)
+            row = due(items, gid, now, front, same, anchored)
         except Exception:  # noqa: BLE001
             continue
         if row is not None:
@@ -209,23 +221,25 @@ def tell_enabled() -> bool:
     return _cfg.audit_mover_tell()
 
 
-def tell_due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None = None, behind: str = "") -> dict[str, Any] | None:
+def tell_due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None = None, behind: str = "",
+             same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
     """The row of the open item `gid` whose mover is to be told now that the item has had no update for over an hour (the item is on an agent, not waiting and not queued behind another, its newest audit line says idle,
     nothing verified, nothing has moved it since, and the mover was not told within `MOVER_EVERY`), else None. The owner is never told. The item is not handed to anyone."""
-    row = _idle_row(items, gid, now, front, behind)
+    row = _idle_row(items, gid, now, front, behind, same, anchored)
     if row is None or not row["mover_due"] or _members.is_member(row["mover"]):
         return None
     return row
 
 
-def tell_all(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, str], bool] | None = None, queue: dict[str, str] | None = None) -> list[tuple[str, dict[str, Any]]]:
+def tell_all(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, str], bool] | None = None, queue: dict[str, str] | None = None,
+             same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> list[tuple[str, dict[str, Any]]]:
     """[(gid, row)] of every item whose mover is to be told now, in id order; reads only. `queue` is `silence.queued`. An item that cannot be read is left out."""
     out: list[tuple[str, dict[str, Any]]] = []
     for gid in sorted(items, key=_ac._num):
         if items[gid].get("status") != "open":
             continue
         try:
-            row = tell_due(items, gid, now, front, (queue or {}).get(gid, ""))
+            row = tell_due(items, gid, now, front, (queue or {}).get(gid, ""), same, anchored)
         except Exception:  # noqa: BLE001
             continue
         if row is not None:
