@@ -568,8 +568,9 @@ PVAL = {"options": [{"label": "Keep", "line": SAY}], "said": [{"quote": SAY, "ki
 import inspect
 SIG = set(inspect.signature(_wt_update.stackshot_update).parameters)
 TP, NP = list(_wt_update._ASK_TEXT_PARAMS), list(_wt_update._ASK_NONTEXT_PARAMS)
-check("every parameter of update is placed in exactly one of the two ask lists (text read, or not read), so a parameter added later forces a decision",
-      SIG == set(TP) | set(NP) and not set(TP) & set(NP) and len(TP) == len(set(TP)) and len(NP) == len(set(NP)), (sorted(SIG - set(TP) - set(NP)), sorted((set(TP) | set(NP)) - SIG), sorted(set(TP) & set(NP))))
+RP = list(_wt_update._ASK_RECORD_PARAMS)
+check("every parameter of update is placed in exactly one of the three ask lists (text read, no text, or the timeline record), so a parameter added later forces a decision",
+      SIG == set(TP) | set(NP) | set(RP) and RP == ["happened"] and not set(RP) & (set(TP) | set(NP)) and not set(TP) & set(NP) and len(TP) == len(set(TP)) and len(NP) == len(set(NP)), (sorted(SIG - set(TP) - set(NP) - set(RP)), sorted((set(TP) | set(NP) | set(RP)) - SIG), sorted(set(TP) & set(NP))))
 check("the texts of a call: each text parameter's strings are found (a mapping or list gives each string inside it), the fixed-word and switch parameters give none",
       all(SAY in _wt_update._ask_write_texts({p: PVAL.get(p, SAY)}) for p in TP) and not any(_wt_update._ask_write_texts({p: PVAL.get(p, SAY)}) for p in NP), [p for p in TP if SAY not in _wt_update._ask_write_texts({p: PVAL.get(p, SAY)})])
 item(799, mover="home-agent", needs=["decision"], ask=ASK, ask_rec={"by": "home-agent", "at": now - 600, "text": ASK})
@@ -596,6 +597,14 @@ check("through the update tool: the sentence in the description plus a new subje
 item(840, mover="home-agent"); upd("a840", ask=ASK, needs=["decision"], options=OPTS)
 r = upd("a840", description=DW("The ask is wrong."), next="home-agent: the next step", subject=rd(840)["subject"])
 check("... while the same fields sent again unchanged (next as stored, the subject as stored) are not new text: the sentence takes the ask off", not stood(840) and "took the ask off" in r, r)
+
+item(845, mover="home-agent"); upd("a845", ask=ASK, needs=["decision"], options=OPTS)
+r = upd("a845", description=DW("The ask is wrong."), happened="Took the question back, because the vendor answered it")
+check("... and the timeline sentence sent with it (happened=) is a record, not part of the author's word: the sentence takes the ask off, and the timeline keeps it",
+      not stood(845) and "took the ask off" in r and [e["text"] for e in rd(845)["metadata"].get("timeline", [])] == ["Took the question back, because the vendor answered it"], r)
+item(846, mover="home-agent"); upd("a846", ask=ASK, needs=["decision"], options=OPTS)
+r = upd("a846", happened="The ask is wrong.")
+check("... while the same words in happened= alone take nothing off", stood(846) and "took the ask off" not in r, r)
 
 # (round 12, M1) every parameter left on the non-text list is tried through the REAL update with a free-text hedge: it must be refused or not stored, so a parameter that starts to accept text fails here
 SKIP_NP = {"item_id", "sender", "ask", "clear_ask"}      # the item's id; the sender's own name; the ask itself (a write that sets one takes the ask-time check, and replaces the ask by design)
