@@ -7,9 +7,9 @@ A FastMCP `Provider` lists the tools of the caller's own backends and hands out 
     shows only the caller's own backends, each listed and health-checked at the time; a backend that does not answer is named in a warning to the client
     and left out, and the list fails (`none of your boards answered ...`) only when none answers.
   * A call names its board (`board`) or defaults to the caller's only one. The refusals are `ToolError` text a client shows as it is (REFUSALS below).
-  * With several brains configured, a brain tool also takes the optional `board`, which names the board whose brain the call is for (a brain's `board` in the
-    config, else its name). Left out, the call goes to the caller's only brain; a caller on several must name one. With one brain configured, brain tools
-    are listed and called as they always were (no `board`).
+  * A brain tool also takes the optional `board`, which names the board whose brain the call is for (a brain's `board` in the config, else its name), whether
+    one brain is configured or several. Left out, the call goes to the caller's only brain; a caller on several must name one. It is not passed on to the brain.
+    A brain tool with a `board` property of its own is passed through as it is when one brain is configured, and is not offered when several are.
   * A personal brain (`personal = true`) has exactly one member in the members file and is reached by that member alone, whatever the file says of others: with two members listed,
     nobody reaches it (and the front door does not start with the file so at its start). Every route to a brain is `Door.brain_for(caller, requested)`; a brain that is not the caller's gets
     the answer a name that does not exist gets. A server-side call of a backend carries a caller (`Backends.client`); with none it reaches a shared brain only.
@@ -194,7 +194,7 @@ class Door:
 
     @property
     def several_brains(self) -> bool:
-        """True when the config has more than one brain: brain tools then carry the `board` argument."""
+        """True when the config has more than one brain: a brain tool with a `board` parameter of its own then cannot be offered."""
         return len(self.settings.brains()) > 1
 
     def brain_for(self, caller: str | None, requested: Any = None, tool: str = "") -> str:
@@ -264,10 +264,10 @@ class Door:
 
 
 class DoorTool(ProxyTool):
-    """A backend's tool as the front door lists it: a call is routed by `board` (a board's tool) or goes to the brain (a brain's tool: by `board` too, when several are configured)."""
+    """A backend's tool as the front door lists it: a call is routed by `board` (a board's tool) or goes to the brain (a brain's tool: by `board` too, unless the tool has a `board` of its own)."""
     _door: Any = None
     _brain: str | None = None        # the brain a brain tool was listed from; None for a board's tool
-    _routed: bool = False            # a brain tool of a door with several brains: the call's `board` picks the brain
+    _routed: bool = False            # a brain tool the door added `board` to: the call's `board` picks the brain and is taken out of the call
 
     async def run(self, arguments: dict[str, Any], context: Any = None) -> Any:
         door: Door = self._door
@@ -280,7 +280,7 @@ class DoorTool(ProxyTool):
             elif self._routed:
                 name = door.brain_for(user, args.pop("board", None), self.name)
             else:
-                name = door.brain_for(user, None, self.name)      # one brain is configured: it, or the refusal
+                name = door.brain_for(user, None, self.name)      # the tool's `board` is its own and goes to the one brain configured
         except ToolError:
             door.refused_call(user, self.name, asked, self._brain is not None)
             raise
@@ -397,7 +397,7 @@ class DoorProvider(Provider):
                 out[pt.name] = pt.model_copy(update={"parameters": schema})
         brains = [n for n in d.brains_of(user) if n in ok]
         if brains:
-            brain, routed = brains[0], d.several_brains
+            brain = brains[0]
             if len({tuple(sorted(t.name for t in ok[n])) for n in brains}) > 1:
                 log.warning("the tool sets of the brains differ: %s; the list is the first answering brain's", {n: sorted(t.name for t in ok[n]) for n in brains})
             for t in ok[brain]:
@@ -405,13 +405,13 @@ class DoorProvider(Provider):
                     log.warning("brain tool %s has the name of a board tool, so it is not offered", t.name)
                     continue
                 pt = DoorTool.from_mcp_tool(self._factory(), t)
-                if routed:
-                    schema = with_board(pt.parameters, BRAIN_PARAM)
-                    if schema is None:
-                        log.error("brain tool %s has a `board` parameter of its own, so it is not offered: the front door routes by that name", t.name)
-                        continue
+                schema = with_board(pt.parameters, BRAIN_PARAM)
+                if schema is not None:
                     pt = pt.model_copy(update={"parameters": schema})
-                pt._door, pt._brain, pt._routed = d, brain, routed
+                elif d.several_brains:
+                    log.error("brain tool %s has a `board` parameter of its own, so it is not offered: the front door routes by that name", t.name)
+                    continue
+                pt._door, pt._brain, pt._routed = d, brain, schema is not None
                 out[pt.name] = pt
         self._cache[user] = (time.monotonic(), out)
         if len(self._cache) > LIST_CACHE_MAX:

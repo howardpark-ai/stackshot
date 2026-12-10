@@ -488,7 +488,7 @@ async def main():
         e, names = await list_text(user)
         check(f"list: {user} sees the tools of the backends the member is on ({'board+brain' if user != 'fred' else 'brain only'})", names is not None and set(names) == want, (e, names))
     async with fclient("dave") as c: tl = {t.name: t for t in await c.list_tools()}
-    check("list: a brain tool carries no `board` property (it is the brain's own schema)", "board" not in tl["get_page"].inputSchema["properties"], tl["get_page"].inputSchema)
+    check("list: a brain tool carries an optional string `board`", (tl["get_page"].inputSchema["properties"].get("board") or {}).get("type") == "string" and "board" not in (tl["get_page"].inputSchema.get("required") or []), tl["get_page"].inputSchema)
     check("list: the brain's admin tools are not in the list (the credential is read and write)", not set(ADMIN_TOOLS) & set(tl), sorted(tl))
     async with Client(StreamableHttpTransport(servers["brain"].url + "/mcp", headers={"authorization": "Bearer TOK-admin.read.write", "x-test-direct": "1"}), mode="legacy") as c: adm = [t.name for t in await c.list_tools()]
     check("list: the same brain lists its admin tools to an admin credential (so the front door's list is the credential's, not a name list)", set(ADMIN_TOOLS) <= set(adm), adm)
@@ -558,7 +558,7 @@ async def main():
     async with fclient("dave") as c:
         check("routing: a member of board b and the brain needs no `board` for a board tool", json.loads(await call(c, "whoami"))["board"] == "b")
         check("routing: a brain tool goes to the brain", await call(c, "search", {"query": "q"}) == "hits for q")
-        check("routing: a brain tool takes no board (and one is not passed on)", await call(c, "get_page", {"slug": "s"}) == "page s")
+        check("routing: a brain tool needs no `board` on a door with one brain", await call(c, "get_page", {"slug": "s"}) == "page s")
     async with fclient("bob") as cb: await cb.list_tools()          # the first caller cached by the front door has the board tools in its list
     async with fclient("fred") as c:
         for tool in ("whoami", "brief"):
