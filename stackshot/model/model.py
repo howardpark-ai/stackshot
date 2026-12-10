@@ -410,16 +410,28 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
             kind_set = ""
     waiting = bool(kind_set) or bool(su) or today in WAITING_STATES
     if kind_set and today in ALIVE_STATES and not (derived and (today == "doing" or kind_set in ("event", "relay", "time", _wl.LIST))):      # a wait on an item with no stored state is the way to store one: the `doing` its needs read as is nothing a write could end (a hold that ended the stored state leaves exactly that), so no wait conflicts with it; an anchor or item wait beside needs=decision is still listed
-        asks = "decision" in _states.kinds_of(m) and kind_set not in ("event", "relay")      # a park is refused beside needs=decision (a relay or event wait stores none), so the advice has needs name a session instead
-        dated = bool(su or _first(m, "wake") or _first(m, "ask_by"))      # with no end date the park is refused wherever the server may not set one (the owner's move), so the advice gives one
-        keep = [x for x in _wt.needs_of(m) if x.lower() != "decision"]      # needs= replaces the whole list
-        if not _states.sessions_of(m):
-            keep.insert(0, "<session that waits>")
-        call = f"send one update with needs=[{', '.join(keep)}] and hold=true" if asks else f"end the stored state with {'a bare' if dated else 'one'} update hold=true"
-        end = "(no date beside it)" if dated else f"and until=<YYYY-MM-DD, at most {_wt.cap_days():g} days out> (the wait has no end date)"
-        why = (f"a park is refused while needs holds decision, so this stops asking {item_person(m).name}: the ask stays stored but hidden until needs holds decision again" if asks
-               else "that park ends a stored work-in-hand state")
-        conflicts.append(f"wait_kind={kind_set} on an item whose state is {today}, which is alive: the wait wins. To drop the wait, update clear_wait=true; to keep it, {call} {end}{' in an update of its own, not beside waits' if kind_set == _wl.LIST else ''}{' and wait_basis=<what it waits on, with its date YYYY-MM-DD>' if kind_set == 'time' else ''}: {why}, and a new until alone leaves it and this line standing")
+        his, kinds = item_person(m).name, _states.kinds_of(m)
+        unpark = " and clear_hold=true" if today in ("your-call", "your-step") or "decision" in kinds else ""      # beside decision or on the owner's state clear_wait alone can be refused (a park left beside decision, an agent left as mover); elsewhere clear_hold would take a line of his out of next
+        head = f"wait_kind={kind_set} on an item whose state is {today}, which is alive: the wait wins. To drop the wait, update clear_wait=true{unpark}"
+        if today == "your-step" or _first(m, "step") or (m.get("owner_step") and not m.get("ask") and "decision" not in kinds):
+            conflicts.append(f"{head}; that keeps {his}'s step. No park is offered: it would delete that step, and a new until alone leaves this line standing")
+        else:
+            asked = "decision" in kinds or today == "your-call" or bool(m.get("owner_step"))
+            asks = "decision" in kinds and kind_set not in ("event", "relay")      # a park is refused beside needs=decision (a relay or event wait stores none), so the advice has needs name a session instead
+            dated = bool(su or _first(m, "wake") or _first(m, "ask_by"))      # with no end date the park is refused wherever the server may not set one (the owner's move), so the advice gives one
+            keep = [x for x in _wt.needs_of(m) if x.lower() != "decision"]      # needs= replaces the whole list
+            if not _states.sessions_of(m):
+                keep.insert(0, "<session that waits>")
+            call = f"send one update with needs=[{', '.join(keep)}] and hold=true" if asks else f"end the stored state with {'a bare' if dated else 'one'} update hold=true"
+            end = "(no date beside it)" if dated else f"and until=<YYYY-MM-DD, at most {_wt.cap_days():g} days out> (the wait has no end date)"
+            why = "a park is refused while needs holds decision, so this" if asks else "that park ends a stored work-in-hand state" + (" and" if asked else "")
+            again = ""
+            if asked:
+                why += f" stops asking {his}: any stored ask stays, hidden"
+                if asks or "decision" not in kinds:
+                    why += ", and the server refuses to add decision back while the wait stands"
+                again = f". To ask {his} again, send one update with decision in needs, clear_wait=true and clear_hold=true"
+            conflicts.append(f"{head}; to keep it, {call} {end}{' in an update of its own, not beside waits' if kind_set == _wl.LIST else ''}{' and wait_basis=<what it waits on, with its date YYYY-MM-DD>' if kind_set == 'time' else ''}: {why}, and a new until alone leaves it and this line standing{again}")
     if not waiting:
         mv_d, then_d = _defaults(m, today)
         mover_s, then_s = norm_who(m.get("mover")), norm_who(m.get("then"))

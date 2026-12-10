@@ -359,6 +359,7 @@ check("C6 setup: the server stored the step, the state and the owner's line", S.
 FIXTURES = {"a step": S, "a step and a decision": {**S, "needs": ["decision", BACK], "ask": ASK},
             "a call": {**D, "state": "your-call"}, "a decision with no state": {k: v for k, v in D.items() if k != "state"},
             "a call without decision": {**D, "state": "your-call", "needs": [BACK]}, "the owner's line on a doing item": {**D, "state": "doing", "needs": [BACK]},
+            "a decision on a doing item": {**D, "state": "doing"},
             "nothing of the owner's": dict(needs=[BACK], state="doing", next="do the thing")}
 SWEEP = {**UNDATED, "list": KINDS["list"]}
 n = 400
@@ -384,7 +385,7 @@ for name, base in FIXTURES.items():
                     bad.append(f"{case}: drop: {out[:200] if out.startswith('ERR') else (m.get('step'), m.get('ask'), m.get('next'), m.get('wait_kind'))}")
                 item(n, **d)
                 if before.get("step"):
-                    if "to keep it" in line or "hold=true" in line: bad.append(f"{case}: a park is offered on an item with a step: {line[:300]}")
+                    if "to keep it" in line or re.search(r"(?<!_)hold=true", line): bad.append(f"{case}: a park is offered on an item with a step: {line[:300]}")
                     out = follow(n)
                     if out.startswith("ERR") or mt(n).get("step") != STEP or owner_lines(mt(n)) != owner_lines(before):
                         bad.append(f"{case}: following the line lost the step: {out[:200]} {mt(n).get('step')!r} {mt(n).get('next')!r}")
