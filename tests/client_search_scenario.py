@@ -2,8 +2,8 @@
 
 Covers: open and closed items; any-word ranking (more of the words first, then a subject match above a body match, then the more recently changed); Korean words found inside a word that carries a particle;
 each row's number, state, last change, subject and one matching line; the default limit and `--limit`; a test item and a deleted item are never listed; a write shows in the next search; a query or a limit
-that does not fit is 400; the gate is the one `item-record` has (no token, a wrong token and a caller key's pass are 401 and tell nothing); the store is not written; a read-only standby answers; the command
-line's output, its usage on a wrong call and its refusal when the server refuses.
+that does not fit is 400; the gate is the one `item-record` has (no token, a wrong token and a caller key's pass are 401 and tell nothing); the store is not written; a read-only standby answers; on a board with a name the index answers what the files say and
+the name is read once a search, not once an item; the command line's output, its usage on a wrong call and its refusal when the server refuses.
 
     tests/run-suite client_search        -> exit 0 / 1"""
 import contextlib, hashlib, io, json, os, re, shutil, sys, pathlib, logging, time, urllib.error, urllib.parse
@@ -139,6 +139,48 @@ with TestClient(app) as web:
     (T / "secrets/client.token").write_text("x" * 43)
     c, o, e = cli("get", "search", "walnut")
     check("a machine whose token the board does not know gets 401 and no item", c == 1 and not o and "[401]" in e and "walnut 2" not in e, (c, o, e))
+
+# a board with a name and an alias: the index answers what the files say, and the board's name is read once a search, not once an item
+from stackshot.core import config as _cfg
+from stackshot.web import client_search as _cs, search as _search
+(T / "store/g").mkdir()
+def put_numbered(first, last):
+    for i in range(first, last):
+        rec = {"id": str(i), "subject": f"[home] walnut shelf {i}", "description": "Oil it.\nThe north wall holds it.", "status": "completed" if i % 3 else "open", "updated": now0 - i, "metadata": {}}
+        (T / f"store/g/{i}.json").write_text(json.dumps(rec), encoding="utf-8")
+def index(all_rows):
+    with _search._LOCK: _search._con().execute("delete from doc where kind='item'")
+    for r in _cs._item_rows() if all_rows else ():
+        p = _search._prepare_item(None, r, history=False)
+        with _search._LOCK: _search._write_item(_search._con(), p)
+QUERIES = ("garden hose", "walnut", "north wall", "board", "nn", KO_QUERY)
+def answers(): return [_cs.payload({"q": q, "limit": "100"}) for q in QUERIES]
+def name_reads():
+    """How often one search that lists one item reads the board's name."""
+    reads = []
+    real = _cfg.path_prefix
+    _cfg.path_prefix = lambda *a, **k: reads.append(1) or real(*a, **k)
+    try: _cs.payload({"q": "walnut", "limit": "1"})
+    finally: _cfg.path_prefix = real
+    return len(reads)
+saved = {k: dict(_cfg.CFG.get(k) or {}) for k in ("web", "board")}
+_cfg.CFG["web"] = {**saved["web"], "path_prefix": "north"}; _cfg.CFG["board"] = {**saved["board"], "aliases": ["nn"]}
+try:
+    put_numbered(1, 40)
+    index(False); from_files = answers()
+    index(True); from_index = answers()
+    check("a named board: the index answers exactly what the files say, in the same order", from_index == from_files, [(q, a, b) for q, a, b in zip(QUERIES, from_index, from_files) if a != b][:1])
+    walnut, own_name = from_index[1][1], from_index[3][1]
+    first_row = next((x for x in walnut["items"] if x["shown"] == _gh.shown("g1")), None)
+    check("a named board: ids carry its name, and the id words are in no subject and match nothing",
+          _gh.shown("g1").startswith("north") and first_row and first_row["subject"] == "walnut shelf 1" and own_name["total"] == 0, (first_row, own_name["total"]))
+    few = name_reads()
+    put_numbered(40, 120); index(True)
+    many = name_reads()
+    check("80 more items read the board's name no more often: no read per item", 0 < few == many, (few, many))
+finally:
+    _cfg.CFG.update(saved)
+    _search.reset()
 
 usage = client._usage()
 check("client.py knows the read and its usage text names the form", "search" in client.READS and "client.py get search <words>" in usage, "search" in client.READS)
