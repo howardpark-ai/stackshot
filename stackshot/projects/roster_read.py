@@ -1,7 +1,7 @@
 """roster_read.py (on the projects layer, with project_registry, which it loads the roster from): where a reader of "who is the front, lead or builder of this project" asks the roster (core/roster.py), and what it does when the roster does not answer.
 
-S2a of the board-boundaries migration. The readers move onto `front_with_fallback` and `role_with_fallback` stage by stage; until then the page-list answer stays as the fallback. Every use of the fallback writes one line
-to stderr, `roster fallback: <reader> <project key>` (with `: other-board`, or `: <exception class>` when the roster path raised, after the key), so a later stage can see which cases the roster did not cover and
+S2a of the board-boundaries migration. The readers move onto `front_with_fallback` and `role_with_fallback` stage by stage; until then the page-list answer stays as the fallback. A use of the fallback writes one line
+to stderr, `roster fallback: <reader> <project key>` (with `: other-board`, `: hub`, or `: <exception class>` when the roster path raised, after the key), at most once an hour for each such line, so a later stage can see which cases the roster did not cover and
 drop the page lists when no line has appeared for 3 days.
 
     load_roster()                                     the roster of the board this process serves, built in process (project_registry.roster_build)
@@ -13,10 +13,20 @@ drop the page lists when no line has appeared for 3 days.
 from __future__ import annotations
 
 import sys
+import time
 from typing import Any, Callable
+
+EVERY_S = 3600.0      # a line is printed at most this often: a project the roster does not cover is looked up for every item on every tick
+clock: Callable[[], float] = time.monotonic
+_printed: dict[str, float] = {}      # line -> when it was last printed; one entry for each (reader, project, reason) this process has met
 
 
 def emit(line: str) -> None:
+    """Print `line` (it names the reader, the project and the reason) unless this process printed it within the last hour."""
+    now, last = clock(), _printed.get(line)
+    if last is not None and now - last < EVERY_S:
+        return
+    _printed[line] = now
     print(line, file=sys.stderr, flush=True)
 
 

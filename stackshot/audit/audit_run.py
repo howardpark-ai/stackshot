@@ -285,7 +285,7 @@ class Env:
             if self.builder:
                 return self.builder(project) or _cfg.audit_builder()
             from stackshot.router import router_live as _rl  # noqa: PLC0415
-            return _rl.builder(project) or _cfg.audit_builder()
+            return _rl.builder(project, self.registry() if self.registry else None) or _cfg.audit_builder()      # the same source as is_front_only: a registry in hand, else the roster first
         except Exception:  # noqa: BLE001
             return _cfg.audit_builder()
 

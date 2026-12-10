@@ -15,7 +15,8 @@ answer twice and a second run finds nothing left to do.
                                            None when nothing is live: the item stays and is reported, never given to a guess
                                            An ALIVE item tries the project's background agents first (tier "back": the builder, then the others): the minute pass sends no notice to a front agent
                                            and never chases one, so a front agent takes an alive item only when no background agent is live (Pick.front, and the History line says so). A FRONT-ONLY project
-                                           (anchors.front_only) has no builder to go to, so its new holder is told once (Pick.told, FRONT_TOLD: the server sends the hand-off notice, service/handoff.py `handoff_exec`)
+                                           (anchors.front_only) has no builder to go to, so its new holder is told once (Pick.told, FRONT_TOLD: the server sends the hand-off notice, service/handoff.py `handoff_exec`).
+                                           `pick` decides that once (`front_only`, default: judged from `reg`; the server passes the roster-first anchors.front_only) and the server sends by Pick.told, never by asking again
   orphans(items, derive, gone)             the open items whose session of record is gone: an alive item's mover, a waiting item's post-wake mover; never an item a human moves
   plan(items, reg, derive, gone, ...)      orphans(), each with its pick: a row {gid, project, state, from, gone, to, reason, why} with `to` "" when nothing is live
 
@@ -70,7 +71,7 @@ FRONT_TOLD = " (a front agent of a project with no builder: it is sent the one h
 
 
 def pick(project: str, reg: dict[str, dict[str, Any]], live: Callable[[str], bool], general: Callable[[str, dict[str, dict[str, Any]]], tuple[str, str]] | None = None,
-         alive: bool = False, back_of: Callable[[str], list[str]] | None = None) -> Pick | None:
+         alive: bool = False, back_of: Callable[[str], list[str]] | None = None, front_only: Callable[[str], bool] | None = None) -> Pick | None:
     """The closest live session for an item of `project`, or None when no candidate is live. `live(name)` says whether a session can take work now; `general(project, reg)` → (agent, page) is the scope's
     general -main agent (default anchors.general_main). The order is the module's table; the first live candidate wins, so the same registry and liveness always give the same session.
     `alive` (the item has a mover who works it): a user-facing agent is never sent a notice by the minute pass and never chased, so a mover who is a front agent would not hear of the item. The project's
@@ -84,7 +85,7 @@ def pick(project: str, reg: dict[str, dict[str, Any]], live: Callable[[str], boo
         for name in dict.fromkeys(backs):
             if live(name):
                 return Pick(name, f"closest live agent: the project's background agent {name} (an item with a mover goes to a session that is told of it)", "back")
-    only = alive and _anc.front_only(project, reg)      # a front-only project: the front agent that takes an alive item is told (the notice is the only way it hears of the item)
+    only = alive and (front_only(project) if front_only else _anc.front_only(project, reg))      #a front-only project: the front agent that takes an alive item is told (the notice is the only way it hears of the item)
     note = (FRONT_TOLD if only else FRONT_NOTE) if alive else ""
     own_key = next((k for k in chain if agents_of(reg[k])), "")
     if own_key:
@@ -154,7 +155,7 @@ def orphans(items: dict[str, dict[str, Any]], derive: Callable[[dict[str, Any]],
 
 def plan(items: dict[str, dict[str, Any]], reg: dict[str, dict[str, Any]], derive: Callable[[dict[str, Any]], Any], gone: Callable[[str], str],
          label: Callable[[str], str] = str, general: Callable[[str, dict[str, dict[str, Any]]], tuple[str, str]] | None = None,
-         back_of: Callable[[str], list[str]] | None = None) -> list[dict[str, Any]]:
+         back_of: Callable[[str], list[str]] | None = None, front_only: Callable[[str], bool] | None = None) -> list[dict[str, Any]]:
     """Each orphan with its successor: the orphan's row plus `to` (the session, "" when nothing is live), `tier`, `reason` and `why`, the sentence the item's History carries
     (`<session> is gone (<why>); closest live agent: …`). The candidates are asked for liveness once each."""
     memo: dict[str, bool] = {}
@@ -172,7 +173,7 @@ def plan(items: dict[str, dict[str, Any]], reg: dict[str, dict[str, Any]], deriv
     for r in rows:
         key = (r["project"], r["state"] == "alive")
         if key not in picks:
-            picks[key] = pick(r["project"], reg, live, general, alive=key[1], back_of=back_of)
+            picks[key] = pick(r["project"], reg, live, general, alive=key[1], back_of=back_of, front_only=front_only)
         p = picks[key]
         who = label(r["from"]) if r["from"] else ""
         r.update(to=p.name if p else "", tier=p.tier if p else "", front=bool(p and p.front), told=bool(p and p.told), reason=p.reason if p else "no live agent of the project, its parents, its hub or its scope",

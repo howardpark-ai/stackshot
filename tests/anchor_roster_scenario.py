@@ -5,7 +5,7 @@
   3  two boards       a project both boards hold is answered by its own board's agents; one the roster places on another board is not answered from the roster at hand
   4  sub-page         a page that reads through a hub keeps the page answer, the line ends `: hub`
   5  sub-page's list  a builder named only on a sub-page is not the project's when the project's entry stores one
-  6  kept as before   a keeper mark still comes first for the lead; a stored builder that is a front agent somewhere is no builder; a caller that hands in its own registry gets that registry's answer
+  6  kept as before   a keeper mark still comes first for the lead; a stored builder that is a front agent somewhere is no builder; a lookup that is handed a registry answers from that registry
   7  off the map      the contact an item falls to when an agent retires is the roster's without that agent
   8  audit chase      the roster stores a builder whose mandate has no build wording: the audit chase goes to it, not to the configured audit builder
   9  address, router  the session a notice is addressed to and the router's test of it read one source: routes(), holds(), the stand-in, the page keeper

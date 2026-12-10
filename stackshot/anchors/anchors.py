@@ -855,7 +855,7 @@ def main_of(e: dict[str, Any]) -> str:
 
 # ---------- the front, lead and builder of a project, from the board roster ----------
 # A lookup that reads the live registry (its `reg` is None) asks the roster first (core/roster.py, built from this board's own record; a project the roster places on another board is not answered
-# from it). The page lists and the mandate wording answer only where the roster does not, and each such use writes one `roster fallback: <reader> <key>` line (projects/roster_read.py).
+# from it). The page lists and the mandate wording answer only where the roster does not, and such a use writes a `roster fallback: <reader> <key>` line, at most once an hour each (projects/roster_read.py).
 # A caller that hands in its own registry gets that registry's answer: the roster is not asked.
 def _roster() -> Any:
     """The roster of this board, built once per pass (core/passmemo.py)."""
@@ -936,9 +936,9 @@ def background_ranked(project: str, reg: dict[str, dict[str, Any]] | None = None
 
 
 def background_agent(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
-    """The one background agent a message or pass that is no need of the person goes to, for the router and the message tool alike: the builder the roster stores (`reg` None), else the first of
+    """The one background agent a message that is no need of the person goes to: the builder the roster stores (`reg` None, as the message tool and the router's front gate ask), else the first of
     background_ranked (the builder by mandate wording, else the first agent that maintains or merges, else the first by name), read through the project's hub, so a component page with no background agent of its
-    own has its hub's. "" when the project has none."""
+    own has its hub's. "" when the project has none. A caller that passes a registry gets the ranking alone; the router's other passes (router.Context) rank by wording too."""
     def worded() -> list[str]:
         return [n for _c, _i, n in background_ranked(project, reg)[:1]]
     got = _role_holder(project, "builder", worded, "background_agent") if reg is None else worded()
@@ -953,11 +953,16 @@ def builder_of(project: str, reg: dict[str, dict[str, Any]] | None = None) -> li
     return _role_holder(project, "builder", worded, "builder_of") if reg is None else worded()
 
 
+def stored_builder(project: str, worded: Callable[[], list[str]], reader: str) -> list[str]:
+    """[the builder the roster stores for `project`], else `worded()`: builder_of's roster half, for a lookup whose own wording answer differs (router_live.builder reads one page, not the hub-wide ranking)."""
+    return _role_holder(project, "builder", worded, reader)
+
+
 def front_only(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bool:
     """Is the project front-only: it has no builder (builder_of: none stored in the roster, and no background agent of its hub whose mandate says build, maintain, merge or engineer)? The one test of "has this project a builder", the
     hand-off machinery's too (service/handoff.handoff_builder). A project whose background agents all have other mandates, an unknown or empty key and a page with no `agents:` map anywhere are front-only
     (nothing there could build); a sub-page reads the background agents of its hub, so one with a map of its own under a hub that has a builder is not. An agent only the project record holds (its page line
-    still owed) is no builder until the page lists it. `reg` = the page registry (default: the live one)."""
+    still owed) is no builder by wording, but is one where the roster stores it as the builder. `reg` None asks the roster first; a registry passed in is judged by wording alone."""
     return not builder_of(project, reg)
 
 
@@ -1101,11 +1106,12 @@ def routes(store: dict | None = None, all_items: list | None = None, reg: dict |
     movers), else "project-wide" (every notice goes to that session with its target noted); the movers of scoped items of other projects are not named there."""
     store = load() if store is None else store
     all_items = items() if all_items is None else all_items
+    live = reg      # None = the live registry: the keeper's address is then asked of the roster too, as router_live.holds asks it
     reg = registry() if reg is None else reg
     nm = names(); roots = pilot_roots()
     out: dict[str, list[dict[str, Any]]] = {}
     for project, entries in store.items():
-        stew = notice_name(project, reg, roots)
+        stew = notice_name(project, live, roots)
         for e in entries:
             base, frag = split_fragment(e.get("url", ""))
             a = anchor_id(base)
