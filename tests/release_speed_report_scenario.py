@@ -18,7 +18,8 @@ creation, check, queue, merge, deploy and main-run times), with HOME pointed int
      is not JSON): the log's stages, a note, exit 4; with --dry-run and with --json too
   8  --json prints the record, --dry-run writes no state, the state file is atomic and holds the previous run's numbers, the next run compares
   9  the item a flag opens: one `post item-open` call with the marker release_speed:<repo>/<median|flakes>; no flag no call; no item_project and
-     item_mover is exit 3 with the debt kept; a refusal is exit 3 and the debt is asked for again with the next run's own flag; --no-open sends nothing
+     item_mover is exit 3 with the debt kept; a refusal is exit 3 and the debt is asked for again with the next run's own flag; --no-open sends nothing;
+     `item_board`, when set, is passed to the client as `--board` (and shown by a dry run); without it the call is as it always was
   10 the calls to GitHub: the pr list in day slices of 40, the runs in day slices of 100 a page (more than 100 runs in a day are paged), a slice GitHub reports above its
      1000 result cut is halved, and no more than 60 calls are made for the runs
   11 errors: a bad limit, a missing explicit config, a missing logs folder, --days out of range and a bad --now are exit 2 and name the cause; a
@@ -463,6 +464,27 @@ r = run(w9, "--no-open", "--client", str(CLIENT), no_open=False)
 check("--no-open prints the item that would be sent and calls nothing, the debt is recorded", client_calls() == [] and "item: not sent" in r.stdout and "marker:  release_speed:widgets/median" in r.stdout and "open_pending" in rec(w9), (client_calls(), r.stdout[-300:]))
 r = run(w9, "--client", str(CLIENT), no_open=False, args=None) if False else run(w9, "--dry-run", "--client", str(CLIENT), no_open=False)
 check("--dry-run sends nothing either", client_calls() == [] and "item: not sent" in r.stdout, client_calls())
+# item_board: the board the item is filed on, when it is not the client's default
+check("--dry-run with no item_board: no board line", "board:" not in r.stdout, r.stdout[-300:])
+ITEM_TEXT = CONF.read_text()
+client_reset()
+r = run(w9, "--client", str(CLIENT), no_open=False)
+plain = client_calls()[-1] if client_calls() else []
+check("no item_board: the call has the route's options only, no --board", r.returncode == 0 and list(dict.fromkeys(x for x in plain if x.startswith("--"))) == ["--project", "--subject", "--mover", "--step", "--sender", "--line"], (r.stderr, plain))
+CONF.write_text('item_board = "other-board"\n' + ITEM_TEXT)
+client_reset()
+r = run(w9, "--client", str(CLIENT), no_open=False)
+check("item_board set: one call, the same arguments plus `--board <it>`", r.returncode == 0 and client_calls() == [plain + ["--board", "other-board"]], (r.returncode, r.stderr, client_calls()))
+check("item_board is a known key: no unknown-key warning", "unknown key" not in r.stderr, r.stderr)
+client_reset()
+r = run(w9, "--dry-run", "--client", str(CLIENT), no_open=False)
+check("--dry-run shows the board the item would go to, and calls nothing", r.returncode == 0 and "  board:   other-board\n" in r.stdout and client_calls() == [], (r.stdout[-400:], r.stderr))
+r, got = jrun(w9, "--client", str(CLIENT), no_open=False)
+check("--dry-run --json: item_open holds the board", (got.get("item_open") or {}).get("board") == "other-board", (r.returncode, r.stderr, got.get("item_open")))
+CONF.write_text('item_board = "other-board"\n' + ITEM_TEXT + '[widgets]\nitem_board = "table-board"\n')
+client_reset()
+r = run(w9, "--client", str(CLIENT), no_open=False)
+check("the repository's table overrides a top-level item_board", r.returncode == 0 and client_calls() == [plain + ["--board", "table-board"]], (r.stderr, client_calls()))
 CONF.write_text("")
 
 # ------------------------------------------------------------------ 10 the calls to GitHub
@@ -530,7 +552,7 @@ finally:
 w11 = stats_world("errors")
 for label, text, want in (("a limit that is a string", 'max_same_commit_flakes = "5"\n', "must be a number"), ("a boolean limit", "max_same_commit_flakes = true\n", "must be a number"),
                           ("a negative limit", "max_open_to_live_median_minutes = -1\n", "must be a number"), ("nan", "max_same_commit_flakes = nan\n", "must be a number"),
-                          ("a limit above 10**12", "max_same_commit_flakes = 1000000000001\n", "must be a number"), ("a bad item name", 'item_mover = "a b"\n', "item_mover must be a name"),
+                          ("a limit above 10**12", "max_same_commit_flakes = 1000000000001\n", "must be a number"), ("a bad item name", 'item_mover = "a b"\n', "item_mover must be a name"), ("a bad board name", 'item_board = "a b"\n', "item_board must be a name"),
                           ("invalid TOML", "max_same_commit_flakes = = 1\n", "is not valid TOML")):
     c = T / "bad.toml"; c.write_text(text)
     r = run(w11, "--dry-run", config=c)
