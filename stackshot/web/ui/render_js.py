@@ -55,7 +55,7 @@ _APP_HEAD += _ct.HEAD   # the color tool's library (once per page) and the scrip
 _RELOAD_JS = ("<script>document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#reload'):null;"
               "if(b)location.reload()})</script>")
 _TOTOP_JS = ("<script>(function(){var b=document.getElementById('totop');if(!b)return;"
-             "b.addEventListener('click',function(e){e.preventDefault();window.scrollTo(0,0);history.replaceState(null,'',' ')})})();</script>")
+             "b.addEventListener('click',function(e){e.preventDefault();window.scrollTo(0,0);history.replaceState(history.state,'',' ')})})();</script>")
 # Every fold on every page of the board keeps its open state per browser (localStorage, key `stackshot.fold.<data-fold>`), whichever page it is on: the home page's
 # sections (Your move, On agent, Queued for release, Waiting) and the project groups inside them, the item and project pages' sections, the Closed and Projects pages' groups, and the side
 # panel's sections (Machines, Runners, Anchor hub, Audit, Projects). A panel section's data-fold is its section id, the same on every page that draws the panel, so one choice holds on all of them.

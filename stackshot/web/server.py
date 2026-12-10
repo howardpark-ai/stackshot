@@ -345,8 +345,14 @@ def _start_background() -> list[str]:
     threading.Thread(target=_search.loop, daemon=True).start()      # step 3: the search index's first build and its passes after a save, in a thread of its own
     threading.Thread(target=_gh.worker_loop, daemon=True).start()   # the GitHub mirror's worker; it idles while [github] sync is off (the default), so a reload can turn the mirror on
     threading.Thread(target=_gh.comments_loop, daemon=True).start() # phase 3: the reader of the owner's comments on the issues, beside the worker; idles the same way
+    try:
+        from stackshot.service import translate as _translate    # imported here: translation is an extra, and nothing of it may stop a start
+        translating = _translate.start()    # the Korean translations of item text, in a thread of its own; none while [translate] is off (the default), so turning it on takes a restart
+    except Exception as e:  # noqa: BLE001
+        translating = []
+        print(f"translate: not started: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     _lap("threads")
-    return [*started, "router", "search", "ghsync-worker", "ghsync-comments"]
+    return [*started, "router", "search", "ghsync-worker", "ghsync-comments", *translating]
 
 
 if __name__ == "__main__":

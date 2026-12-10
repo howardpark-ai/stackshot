@@ -1,0 +1,7 @@
+[translate]                                         # item text in Korean, translated once when saved and kept beside the original (docs/item-translation.md)
+enabled = false                                     # true = the server sends item text to a Claude model on Amazon Bedrock. Turning it on takes a restart
+# aws_profile = ""                                  # the AWS profile whose credentials make the call; unset = boto3's own default chain
+# region = ""                                       # the AWS region; unset = the profile's
+# model = "global.anthropic.claude-haiku-5-5"       # the Bedrock model id
+# daily_cap_usd = 1                                 # the most the server spends in one day (KST). Unset, or not a number above zero, means no call
+

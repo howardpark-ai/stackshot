@@ -405,6 +405,22 @@ def _reworded_head(meta: dict[str, Any], head: str) -> str:
     return ""
 
 
+# the question the owner gets when a wait he picks up himself ends (service/watching.watch_ask), in the ask's four-part shape
+END_QUESTION = "what to do with {item}, whose wait ended"
+END_TAKE, END_DROP = "Take it up", "Drop it"
+END_LINE_TAKE = "The item's mover picks it up now; the sessions named in its needs are told with it."
+END_LINE_DROP = "It is no longer wanted: its mover closes it as not planned."
+END_PLAIN = "it was waiting"      # the Stakes when what ended the wait does not fit the ask
+END_NO_DATE = "no date"
+_END_RX = re.compile(r"(?:Decide: )?" + re.escape(END_QUESTION).replace(re.escape("{item}"), r"(?P<item>\S+)"))
+
+
+def read_ended(text: Any) -> str:
+    """The item named by a wait-ended question the server wrote, from the whole ask line or its Decide part; "" for any other text."""
+    m = _END_RX.fullmatch(str(text or "").split(" · ")[0].strip())
+    return m["item"] if m else ""
+
+
 def is_watcher_ask(ask: Any) -> bool:
     """Is this ask one of the two above (they carry no Recommend, Stakes or By, so the ask shape of render.parse_ask does not read them: the ask check lets them stand)."""
     t = str(ask or "")
