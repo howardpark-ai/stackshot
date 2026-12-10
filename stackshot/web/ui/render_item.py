@@ -8,7 +8,7 @@ from stackshot.web.ui.render_js import (_ABOX_JS, _ANSWER_JS, _APP_HEAD, _BFCACH
     _THEME_HEAD, _THEME_JS, _TOTOP_JS)
 from stackshot.web.ui.render_chrome import _FAB_PAIR, _PANEL_BODY, _abox, _back_to_panel, _send_btn, _step_done_chip, _top_fold, _view
 from stackshot.anchors import anchor_scope as _ascope
-from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, under
+from stackshot.web.ui import attach as _attach, kit as _ui, canvas as _ui_canvas, explain as _xp, panel_timeline as _ptl, under
 from stackshot.core import config as _cfg, legacy_owner as _lo, members as _members
 from stackshot.service import foryou as _fy, memo_files as _memo_files, watching as _watching
 from stackshot.github import ghsync as _gh
@@ -600,10 +600,18 @@ class ItemMixin:
         outcome_text = str(m.get("outcome_text") or "").strip() if done else ""      # how a closed item ended, in bullets, kept apart from the description (a close leaves that as it was); an open item, or a close with no outcome text, has no block
         outcome_html = fold("outcome", _t("item.outcome"), f'<div class="desc md">{self.md_html(outcome_text, r["gid"])}</div>', True, "ioutcome") if outcome_text else ""
         canvas_html = "" if parts is not None else (lambda b: b[0] + _ui_canvas.ITEM_FIT if b[1] else "")(_ui_canvas.item_block(r["gid"], fit=True))      # every canvas of the item, whatever its state (the brief draws its own, ui/brief.py)
-        if parts is not None:
-            gline = _bt.goal_of(desc) if desc != r["subject"] else None      # the goal the description states, for the brief of an item that asks nothing (ui/brief.py)
+        if parts is not None:      # what the brief draws (ui/brief.py): the goal, what happened, what the item holds now and what comes next
+            gline = (_bt.goal_of(desc) if desc != r["subject"] else None) or goal      # the goal the description states, else the stored one
+            nline = next((_steps.first_line(x["text"]) for x in opens if not _steps.is_his(x["text"])), "")      # the first open step that is not his (a line that names nobody counts as his)
+            until = f'<b>{e(wlab.capitalize())}</b> {e(self.wait_day(wend))}' if wend else ""      # the wait's end, in the words and the date style of the item page's wait block
+            dated = bool(until) and wtext == _t("wait.a_date")      # "a date" says nothing beside the date itself
+            parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
             parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said) if said else "",
-                         outcome=self.md_html(outcome_text, r["gid"]) if outcome_text else "", r=r, mod=mod, state=sline, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
+                         rows=_ptl.rows(checklist), closed=done, ended=since if done else None, kind=kind_, since=" · ".join(bits[1:]), waiting_on="" if dated else e(wtext), oc=oc,
+                         reason=M(_ip.clean(why)) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",
+                         outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", then=e(who_text(mod.then)) if mod.then else "",
+                         stepdraft=self.draft_alone_html(r) if sb_html and not others_draft else "",
+                         r=r, mod=mod, state=sline, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
                          sent=self.sent_html(answer, who_text(mod.mover) if alive else ""))
             return ""
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'

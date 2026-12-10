@@ -130,7 +130,27 @@ def part_brief():
     ask_(24, brief=BRIEFTXT); ask_(25, brief=BRIEFTXT)         # a24 has a brief and a canvas, a25 a brief and none
     ask_(26, brief="Question: q26\nNow and after: oldcombinedword")         # a brief written with the old combined part
     item("a", 27, needs=["home-here"], brief="Answer: answerword27 the reply\nmore27")         # a brief that holds only the Answer part
-    (T / "store/next-id").write_text("28"); (T / "store/anchors.json").write_text("{}")
+    # the panel in time order: finished steps (one dropped), the owner's next line, an agent's next line
+    DAY = 86400
+    def done_(n, text, ago, status="done"): return {"text": text, "status": status, "by": "home-here", "at": now - ago}
+    STEPS = [done_(1, "home-here: firstrow did it", 6 * DAY), done_(2, "home-here: secondrow did it", 5 * DAY), done_(3, "home-here: droppedrow gave up", 4 * DAY, "dropped"),
+             done_(4, "home-here: thirdrow did it", 3 * DAY), done_(5, "home-here: fourthrow did it\n  - subnote", 2 * DAY), done_(6, "home-here: fifthrow did it", 7200)]
+    item("a", 28, status="completed", outcome="done", reason="closedreason it is fixed", outcome_text="- proofone\n- prooftwo", brief=BRIEFTXT, steps=STEPS,
+         description="- Goal: goaltwentyeight holds\n" + DESC, next="")
+    item("a", 29, state="your-step", step="press the stepword button", needs=["home-here"], brief=BRIEFTXT.replace("Question:", "Answer: replyword29\nQuestion:"),
+         steps=STEPS + [{"text": "Oliver: press the stepword button", "status": "open"}, {"text": "home-here: agentline checks it", "status": "open"}],
+         next="Oliver: press the stepword button\nhome-here: agentline checks it")
+    item("a", 30, status="completed", description="- nothing more", next="")                       # no steps, no outcome
+    item("a", 31, brief="plainbriefword with no labels", needs=["decision"], ask=ASK, options=OPTS, goal="metagoalword", next="")
+    HOWTO_STEPS = ["Oliver: open Settings, then Network", "Oliver: choose Reset and confirm"]
+    item("a", 32, state="your-step", step="reset the network", needs=["home-here"], brief="Question: Reset the network once?", description="- Click Settings → Network → howtoword",
+         steps=[{"text": x, "status": "open"} for x in HOWTO_STEPS], next="\n".join(HOWTO_STEPS))      # instructions the question does not hold
+    item("a", 33, state="your-step", step="press the repeatword button once", needs=["home-here"], brief="Question: Press the repeatword button once?", description="- nothing more",
+         steps=[{"text": "Oliver: press the repeatword button once", "status": "open"}], next="Oliver: press the repeatword button once")      # the step only says the question again
+    item("a", 34, wait_kind="time", until="2099-03-28", mover="team-back", brief=BRIEFTXT, next="team-back: look again")      # a date wait that still holds the brief of an ask long answered
+    item("a", 35, state="doing", mover="team-back", needs=["team-back"], brief=BRIEFTXT, next="team-back: build it")      # an agent holds it
+    item("a", 36, steps=[{"text": "Oliver: Has what this item is waiting for happened? Waiting for: zebranews", "status": "done", "at": now - 7200}], next="home-here: go on")      # the server's own wait step
+    (T / "store/next-id").write_text("37"); (T / "store/anchors.json").write_text("{}")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
     git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
     git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
@@ -297,6 +317,9 @@ def part_brief():
               shapes == {"a1": [["data-cards"]], "a3": [["data-comment-only"]], "a4": [], "a9": [["data-step"]]}, shapes)
 
         # ---- 4. what is shown
+        def at(text, *words):      # every word is there, in this order
+            found = [text.find(w) for w in words]
+            return all(x >= 0 for x in found) and found == sorted(found)
         r, d = brief("a1"); art = article(r.text); text = d.shown()
         root = d.tags[0][1]
         check("the article names the item, its fingerprint and the notices that keep the box", root.get("data-key") == "a1" and re.fullmatch(r"[0-9a-f]{6,}", root.get("data-fp") or "") and root.get("data-keep") == " ".join(ui_frame._QUIET), root)
@@ -307,46 +330,48 @@ def part_brief():
         links = lambda doc, href: [a for t, a in doc.tags if t == "a" and a.get("href") == href]
         check("the heading is the item's id and title, as the one link to the item's page", heads == ["span"] and re.search(r'<h1 class="ir-top"><span class="ir-title" id="brief-title"><a class="ir-link" href="/items/a1"><span class="ir-id">a1</span> <span class="hgoal">titleword of item a1</span></a></span>', art)
               and len(links(d, "/items/a1")) == 1 and "[home]" not in text, (heads, art[:600]))
-        q = re.search(r'<div class="iask"><p class="bq"><span>whether to ship zebraword</span></p>', art)
-        reco = art.find('<p class="breco"><b>Recommend</b> yes recoword</p>')
+        q = re.search(r'<div class="iask"><p class="bq nq"><span>whether to ship zebraword</span></p>', art)
+        reco = art.find('<p class="breco nr"><b>Recommend</b> yes recoword</p>')
         check("the question is one line, with no ? beside it, the recommendation and its reason under it, over the choices",
               q and 0 <= q.start() < reco < art.find('name="choice"') and 'class="badge rec"' in art, art[:2500])
         words = " ".join(text.split())
         check("nothing is shown twice", all(words.count(w) == 1 for w in ("zebraword", "recoword", "titleword", "draftword", "Ship it now as it is")), words)
-        gone = [w for w in ("Decide", "no date", "pointone", "Background", "Your answer", "Picked", "Past answers", "pick4word", "words4", "commentword", "Pat", "nextword", "Detail view", "since") if w in words]
-        check("the background, past answers and section headings are not drawn", not gone and not [t for t, _ in d.tags if t in ("h2", "h3", "section", "details", "dl")] and art.count("<details") == 0, (gone, words))
+        gone = [w for w in ("Decide:", "no date", "pointone", "Background", "Your answer", "Past answers", "words4", "commentword", "nextword", "Detail view") if w in words]
+        check("the description, comments and page headings are not drawn, and a next line that names nobody is not Next", not gone and not [t for t, _ in d.tags if t in ("h2", "h3", "section", "dl")], (gone, words))
+        check("his past decisions are rows of the timeline, the newest outside the fold", art.find("pick1word") < art.find("</details>") < art.find("pick4word") < art.find('<li class="now">'), art[:2500])
         facts = re.sub(r"<[^>]+>", "", re.search(r'<p class="bfacts">(.*?)</p>', art).group(1))
-        check("the stakes are one plain line under the recommendation, and no ? holds the background or an ellipsis", facts == "Stakes: stakesword either way" and art.find('class="breco"') < art.find('class="bfacts"') < art.find('name="choice"')
+        check("the stakes are one plain line under the recommendation, and no ? holds the background or an ellipsis", facts == "Stakes: stakesword either way" and art.find('class="breco ') < art.find('class="bfacts"') < art.find('name="choice"')
               and "pointone" not in art and "brief-more" not in art and not [v for v in d.tips.values() if "pointone" in v or "…" in v], (facts, d.tips))
         pj = re.search(r'<header class="bhead"><div class="ir-proj">(.*?)</div><h1 class="ir-top">', art)
         check("the head has the home row's project line above the title and the age at the right of it", pj and "Alpha" in pj.group(1) and re.search(r'</span><span class="tip ir-age" data-ts="\d+"[^>]*>[^<]+</span></h1></header>', art), art[:900])
-        check("past answers are nowhere in it, the ? included", not [w for w in ("pick2word", "words4", "commentword") if w in art], art[-1500:])
+        check("an answer's note and the comments are nowhere in it, the ? included", not [w for w in ("words4", "commentword") if w in art], art[-1500:])
         check("the draft to paste is there", "draftword to send as it is" in text)
         check("a title is never cut: no head carries the one-line class", all('class="bhead"' in x and "bwhole" not in x for x in (art, article(brief("a9")[0].text), article(brief("a3")[0].text), article(brief("a4")[0].text))))
         r6, d6 = brief("a6")
         a6 = article(r6.text)
         check("with no card recommended the recommendation is still under the question, and the date it is wanted by is a plain line",
-              "nothing recoword" in a6.split('<p class="breco">', 1)[1].split("</p>", 1)[0] and "badge rec" not in a6 and "By: 2099-03-04" in d6.shown() and not [v for v in d6.tips.values() if "2099-03-04" in v], (d6.shown(), d6.tips))
+              "nothing recoword" in a6.split('<p class="breco nr">', 1)[1].split("</p>", 1)[0] and "badge rec" not in a6 and "By: 2099-03-04" in d6.shown() and not [v for v in d6.tips.values() if "2099-03-04" in v], (d6.shown(), d6.tips))
         d7 = brief("a7")[1]; d16 = brief("a16")[1]
         check("a long background and a short one are in no ?: nothing is cut and nothing ends in an ellipsis", not [v for d_ in (d7, d16) for v in d_.tips.values() if "…" in v or "pointfive" in v or "no more" in v] and "pointsix" not in d7.shown() and "no more" not in d16.shown(), (d7.tips, d16.tips))
         r17, d17 = brief("a17"); a17 = article(r17.text)
         check("a question's mockup link sits beside it, ahead of the ?",
-              re.search(r'<p class="bq"><span>whether to ship zebraword <a class="mockup" href="' + re.escape(ART) + '"', a17) and "recoword" in d17.shown() and d17.shown().count("Mockup") == 1, (d17.shown(), a17[:300]))
-        asked = lambda k: re.sub(r"<[^>]+>", "", re.search(r'<p class="bq"><span>(.*?)</span>', brief(k)[0].text).group(1))
+              re.search(r'<p class="bq nq"><span>whether to ship zebraword <a class="mockup" href="' + re.escape(ART) + '"', a17) and "recoword" in d17.shown() and d17.shown().count("Mockup") == 1, (d17.shown(), a17[:300]))
+        asked = lambda k: re.sub(r"<[^>]+>", "", re.search(r'<p class="bq nq"><span>(.*?)</span>', brief(k)[0].text).group(1))
         check("a question in no set form loses its label, and its options where they are drawn as choices", asked("a18") == "has relayword arrived?" and "tailword" not in article(brief("a18")[0].text).split('<form', 1)[0]
               and 'name="choice"' in article(brief("a18")[0].text), (asked("a18"), article(brief("a18")[0].text)[:1500]))
         check("with no options stored its line keeps all it says", asked("a19") == "has relayword arrived? · Options: tailword or drop", asked("a19"))
         r3, d3 = brief("a3"); a3 = article(r3.text)
-        check("an item that asks nothing shows its state line; one with only its subject to add has no ? but the panel's own", re.search(r'<div class="bbody"><p class="bstate">.+?</p><form', a3) and set(d3.tips) == {"xp-brief-help-a3"} and 'class="iask"' not in a3, a3)
+        check("an item on its agent has the Now box with who has it and since when, and the comment box at the foot, outside it", re.search(r'<div class="nbox"><b class="nl">Now</b><p class="nq"><b>Mover</b> .+?</p><p class="bstate">.+?</p></div>', a3) and a3.find("</ol>") < a3.find("<form")
+              and set(d3.tips) == {"xp-brief-help-a3"} and 'class="iask"' not in a3, a3)
         r4, d4 = brief("a4"); a4 = article(r4.text)
-        check("a closed item shows its state, its goal, its reason and its outcome, no other background and no answer box", 'class="bstate"' in a4 and not d4.forms and "zebraword" not in a4 and "pointone" not in a4 and set(d4.tips) == {"xp-brief-help-a4"}, a4)
+        check("a closed item shows its goal and its result box, no other background and no answer box", 'class="nbox ok"' in a4 and not d4.forms and "zebraword" not in a4 and "pointone" not in a4 and set(d4.tips) == {"xp-brief-help-a4"}, a4)
         shown4 = d4.shown(); pg4 = Doc(get("/items/a4/brief", headers=NAV).text).shown()
         for what, d_text in (("the article", shown4), ("the page", pg4)):
             check(f"a completed item's brief ({what}) says its goal, its reason and its outcome bullets", all(w in d_text for w in ("goalword reached", "reasonword it worked", "outcomebulletword shipped", "second outcomebullet")) and "Goal:" not in d_text, d_text)
-        check("the goal comes under the state line and the outcome after it, as lines of their own", re.search(r'<p class="bstate">.+?</p><p class="bgoal">goalword reached</p><p class="breason">reasonword it worked</p><div class="boutcome desc md"><ul>', a4), a4)
-        check("an item that asks something keeps its drawing: no goal line, no outcome, no reason", "askgoalword" not in a6 and 'class="bgoal"' not in a6 and 'class="breason"' not in a6 and 'class="boutcome' not in a6, a6[:1500])
+        check("the goal leads, then the result: the reason as its headline, the outcome bullets folded under it", at(a4, '<div class="nwhat">', "goalword reached", 'class="nbox ok"', '<p class="nq">reasonword it worked</p>', '<details class="bev">', "<ul>"), a4)
+        check("an item that asks something has its goal too, above the box, and no result", at(a6, '<div class="nwhat">', "askgoalword", "Please decide") and 'class="nbox ok"' not in a6, a6[:1500])
         r5w, d5w = brief("a5"); a5 = article(r5w.text)
-        check("an item on hold that asks shows its question and choices, and no waiting block", 'class="bq"' in a5 and 'class="iwait"' not in a5 and 'name="choice"' in a5, a5[:3000])
+        check("an item on hold that asks shows its question and choices, and no waiting block", 'class="bq nq"' in a5 and 'class="iwait"' not in a5 and 'name="choice"' in a5, a5[:3000])
         import datetime as _dt
         b_now = ui_render.Board(str(STORE)); b_late = ui_render.Board(str(STORE), now=b_now.now + _dt.timedelta(days=2))
         now_a, late_a = ui_brief.article(b_now, "a1", None)[0], ui_brief.article(b_late, "a1", None)[0]
@@ -360,7 +385,7 @@ def part_brief():
         bare = ui_brief.article(ui_render.Board(str(STORE)), "a1", None)[0]; db = Doc(bare)
         listed = " ".join(db.shown().split())
         check("with no answer box the options are listed once under the question, and nothing else is added",
-              not db.forms and bare.count('class="iopts"') == 1 and listed.count("Ship it now as it is") == 1 and "Owner" not in listed and "recoword" in listed and bare.find('class="breco"') < bare.find('class="iopts"'), (listed, bare[:2500]))
+              not db.forms and bare.count('class="iopts"') == 1 and listed.count("Ship it now as it is") == 1 and "Owner" not in listed and "recoword" in listed and bare.find('class="breco ') < bare.find('class="iopts"'), (listed, bare[:2500]))
 
         # ---- 4b. the item's canvas
         r, d20 = brief("a20"); a20 = article(r.text)
@@ -372,7 +397,7 @@ def part_brief():
               and re.search(r'<details class="bcanvas-older"><summary>1 older canvas</summary><section class="bcanvas"><iframe[^>]*/canvas/3/raw', a20) and a20.find("/canvas/7/raw") < a20.find('<details class="bcanvas-older">'), a20[a20.find("<iframe"):][:900])
         check("the frame is sandboxed with scripts only, and the canvas is not read into the brief", "allow-same-origin" not in a20 and "newcanvasword" not in a20 and "oldcanvasword" not in a20)
         check("the canvas sits after the question and the recommendation and before the choices",
-              a20.find('class="bq"') < a20.find('class="breco"') < a20.find("<iframe") < a20.find('class="acards"'), [a20.find(x) for x in ('class="bq"', 'class="breco"', "<iframe", 'class="acards"')])
+              a20.find('class="bq nq"') < a20.find('class="breco nr"') < a20.find("<iframe") < a20.find('class="acards"'), [a20.find(x) for x in ('class="bq nq"', 'class="breco nr"', "<iframe", 'class="acards"')])
         check("a link under it opens the canvas on its own page", '<a class="bcanvas-open" href="/canvas/7">Open the canvas</a>' in a20, a20[a20.find("<iframe"):][:400])
         check("it adds no section heading and the item's link, the question, the recommendation and the choices are all still there",
               not re.search(r"<h[2-6]", a20) and 'class="ir-link"' in a20 and "zebraword" in d20.shown() and "recoword" in d20.shown() and "Ship it now as it is" in a20, d20.shown()[:400])
@@ -413,16 +438,16 @@ def part_brief():
         # ---- 4c. the item's own brief (the field, not the `brief` tool): its parts, with the canvas on top
         put_canvas(13, "a24", PAGE("briefcanvasword"))
         r, d24 = brief("a24"); a24 = article(r.text)
-        check("an item with a brief draws it under the canvas and before the choices",
-              a24.find("<iframe") < a24.find('class="bbrief"') < a24.find('class="acards"') and a24.count('class="bbrief"') == 1, [a24.find(x) for x in ("<iframe", 'class="bbrief"', 'class="acards"')])
+        check("an item with a brief asks its question in the box, then the canvas and the choices; the background fold comes after",
+              at(a24, "briefq", "briefreco", "briefrisk", "<iframe", 'class="acards"', 'class="bbrief"') and a24.count('class="bbrief"') == 1, [a24.find(x) for x in ("briefq", "<iframe", 'class="acards"', 'class="bbrief"')])
         parts_ = re.findall(r'<b class="bpl">([^<]*)</b>', a24)
-        check("all seven parts are drawn, each under its label, in the order of the brief", parts_ == ["Question", "Recommendation", "Now", "After", "Risk", "How to check", "First said"], parts_)
+        check("the parts that are background are the ones under a label there", parts_ == ["Now", "How to check", "First said"], parts_)
         check("the brief's words are all on the page, as text, its lines kept", all(w in d24.shown() for w in ("briefq", "briefreco", "9 minutes;", "40 seconds.", "briefrisk", "briefcheck", "briefsaid")) and "<b>x</b>" not in a24 and "&lt;b&gt;x&lt;/b&gt;" in a24, d24.shown()[:500])
-        check("the home row's line is not repeated: no question line and no recommendation line, and the item's own ask words are not drawn", 'class="bq"' not in a24 and 'class="breco"' not in a24 and "zebraword" not in d24.shown() and "recoword" not in d24.shown(), d24.shown()[:400])
+        check("the brief's question and recommendation stand for the item's own ask words, which are not drawn", a24.count('class="bq nq"') == 1 and a24.count('class="breco nr"') == 1 and "zebraword" not in d24.shown() and "recoword" not in d24.shown(), d24.shown()[:400])
         check("the item's link, the choices and the answer box are still there", 'class="ir-link"' in a24 and "Ship it now as it is" in a24 and 'class="acards"' in a24, a24[:300])
         a25 = article(brief("a25")[0].text)
         check("an item with a brief and no canvas draws the brief and no frame", 'class="bbrief"' in a25 and "<iframe" not in a25)
-        check("an item with no brief draws as before: the question line, the recommendation and no brief block", 'class="bq"' in a20 and 'class="breco"' in a20 and "bbrief" not in a20)
+        check("an item with no brief draws the ask: the question line, the recommendation and no brief block", 'class="bq nq"' in a20 and 'class="breco nr"' in a20 and "bbrief" not in a20)
         before = fp_of(a25)
         raw25 = (T / "store/a/25.json").read_text(); j = json.loads(raw25); j["metadata"]["brief"] += "\nRisk: anotherrisk"; (T / "store/a/25.json").write_text(json.dumps(j))
         a25b = article(brief("a25")[0].text)
@@ -436,6 +461,71 @@ def part_brief():
 
         a27 = article(brief("a27")[0].text)
         check("the Answer part draws under its own label with its lines, on a brief that holds nothing else", re.findall(r'<b class="bpl">([^<]*)</b>', a27) == ["Answer"] and "answerword27 the reply" in a27 and "more27" in a27 and 'bpart bpart-answer' in a27, a27[:400])
+
+        # ---- 4d. the panel in time order: goal, timeline, the now box, next
+        def fold_of(text, summary):
+            m = re.search(r"<details(?P<a>[^>]*)><summary>" + re.escape(summary) + r"</summary>(?P<b>.*?)</details>", text, re.S)
+            return (m.group("a"), m.group("b")) if m else ("", "")
+        r28, d28 = brief("a28"); a28 = article(r28.text)
+        check("a completed item with an old brief shows its result: the label by outcome, the reason as the headline", "Result · Resolved" in d28.shown() and 'class="nbox ok"' in a28 and "closedreason it is fixed" in a28, a28)
+        check("…and the steps it went through, in time order, goal first", at(a28, "goaltwentyeight", '<ol class="tl">', "firstrow", "secondrow", "thirdrow", "fourthrow", "fifthrow", "closedreason"), a28)
+        check("a dropped step is left out; a step is its first line", "droppedrow" not in a28 and "subnote" not in a28, a28)
+        mid = fold_of(a28, "1 in between")[1]
+        check("a closed item folds the middle: the first and the last three rows stay out", "secondrow" in mid and not any(w in mid for w in ("firstrow", "thirdrow", "fourthrow", "fifthrow")), a28)
+        ev = fold_of(a28, "Evidence (2)")
+        check("the outcome bullets are folded under a count", "proofone" in ev[1] and "prooftwo" in ev[1] and "open" not in ev[0], a28)
+        bg = fold_of(a28, "Background")
+        check("a closed item draws no past question; the old brief is in the closed Background fold", all(w in bg[1] for w in ("briefq", "briefreco", "briefrisk", "briefcheck", "briefsaid"))
+              and a28.count("briefq") == 1 and "open" not in bg[0] and 'class="nx"' not in a28, a28)
+        r29, d29 = brief("a29"); a29 = article(r29.text)
+        box = a29.split('<li class="now">', 1)[-1].split('<li class="nx">', 1)[0]
+        check("a to-do: the timeline, then the box with Answer on top, the question, the recommendation, the risk, then the step form and Done",
+              "Your to-do" in box and at(box, "replyword29", "briefq", "briefreco", "briefrisk", "<form", 'value="done"'), a29)
+        check("…the form is the item page's, once", [f["kind"] for f in d29.forms] == [["data-step"]], d29.forms)
+        nx = a29.split('<li class="nx">', 1)[-1].split("</ol>", 1)[0]
+        check("Next is the brief's After", "Next" in nx and "it ends in 40 seconds." in nx, a29)
+        early = fold_of(a29, "4 earlier")[1]
+        check("an open item shows the newest row, the earlier ones folded", "firstrow" in early and "fifthrow" not in early and at(a29, "4 earlier", "fifthrow", '<li class="now">'), a29)
+        bg = fold_of(a29, "Background")[1]
+        check("Now, How to check and First said go under Background, and nothing else does", all(w in bg for w in ("9 minutes", "briefcheck", "briefsaid")) and "briefq" not in bg and "replyword29" not in bg, a29)
+        check("a row from another day shows its date, today's its time", len(re.findall(r'<span class="tt">\d{1,2}/\d{1,2}</span>', a29)) >= 4, re.findall(r'<span class="tt">[^<]*</span>', a29))
+        r30, d30 = brief("a30"); a30 = article(r30.text)
+        check("an item with no steps and no outcome renders: the result box says none was recorded, no timeline label, no goal", r30.status_code == 200 and "no outcome recorded" in d30.shown()
+              and "Timeline" not in d30.shown() and "How it went" not in d30.shown() and "Goal" not in d30.shown(), a30)
+        r31, d31 = brief("a31"); a31 = article(r31.text)
+        check("with no Goal bullet the stored goal is drawn", "metagoalword" in d31.shown(), a31)
+        check("a brief with no labels is drawn as is inside the fold, and the box falls back to the ask", "plainbriefword" in fold_of(a31, "Background")[1] and "zebraword" in a31.split('<details class="bmore bback-old"')[0], a31)
+        for k in ("a1", "a24", "a25", "a28", "a29", "a31"):
+            t_ = article(brief(k)[0].text)
+            check(f"no empty ask box: {k}", not re.search(r'<div class="iask[^"]*">\s*</div>', t_), t_)
+        check("the header carries the state tag beside the project", re.search(r'<div class="ir-proj"><a class="pjl"[^>]*>[^<]*</a> <span class="tag t-done">', a28), a28)
+
+        # ---- 4e. the box says enough on its own
+        def now_box(key):
+            t_ = article(brief(key)[0].text)
+            return t_, t_.split('<li class="now">', 1)[-1].split('<li class="nx">', 1)[0].split("</ol></article>", 1)[0].split('<details class="bmore bback-old"', 1)[0]
+        a32, box = now_box("a32")
+        check("a to-do with a brief question keeps its instructions in view above Done: the numbered steps and the how-to fold",
+              at(box, "Reset the network once?", "open Settings, then Network", "choose Reset and confirm", 'value="done"') and "howtoword" in box, box)
+        a33, box = now_box("a33")
+        check("a step that only says the question again is not drawn twice", "istepbody" not in box and box.count("repeatword") == 1 and 'value="done"' in box, box)
+        a34, box = now_box("a34")
+        check("a waiting item's Now says what it waits on, with the date", "Until" in box and "Mar 28th" in box, box)
+        check("…and the brief of an ask that is not open is under Background, not under Now", not any(w in box for w in ("briefq", "briefreco", "briefrisk"))
+              and all(w in fold_of(a34, "Background")[1] for w in ("briefq", "briefreco", "briefrisk")), a34)
+        nx = a34.split('<li class="nx">', 1)[-1].split("</ol>", 1)[0]
+        check("…and its Next is the item's own next step, the old brief's After under Background", "look again" in nx and "40 seconds" not in nx
+              and "it ends in 40 seconds." in fold_of(a34, "Background")[1], a34)
+        a35, box = now_box("a35")
+        check("an item an agent holds names who has it, and draws no old question", "team-back" in box and "briefq" not in box and "briefq" in fold_of(a35, "Background")[1], a35)
+        from stackshot.web import wait_words as _ww
+        said_ = _ww._t
+        _ww._t = lambda key, **fields: "XL-" + key
+        try:
+            a36 = ui_brief.article(ui_render.Board(str(STORE)), "a36", None)[0]
+        finally:
+            _ww._t = said_
+        check("the server's own wait step is a timeline row in the reader's language", "XL-wait_ask.q.relay" in a36 and "Has what this item is waiting for" not in a36, a36)
 
         # ---- 5. the answer box in the brief
         foot = art.split('<div class="bfoot">', 1)

@@ -1,9 +1,11 @@
 """brief.py — the item brief: a short view of one item for deciding, beside the item's own page (the detail view).
 
-article() is the one drawing, from the item's own fields, and it is lean: the head is the home row's own top (the project and the owner, then `#id title` as the one link to the detail view, and the age at the right), with a "?" at the panel's top right corner that
-says what the panel is and that a canvas appears above it when the decision needs a picture; what the item asks in one line, with the recommendation under it, or the step; the item's canvas (the page an agent shared for it, service/canvas.py for_item) in a sandboxed frame, when it has one;
-a draft to paste; and the answer box with its choices. No section has a heading. The ask's stakes and the date it is wanted by are one plain line. No "?" holds item text: they explain, and the description is on the detail view. An item that asks this viewer nothing and has no step and no written brief shows its state line instead, and under it the goal its description states (the `Goal:` bullet's sentence) and, once completed, how it ended (the reason line and the outcome bullets), drawn as the detail view draws them.
-When the item's newest canvas carries the decision (ui/canvas.py carries: a block with the item's own options, service/decision_block.py) the canvas is the one place the question, options, memo and send are drawn, and the answer form stays in the article only to send what the canvas asks. Everything else (the wait, past answers, the whole description, and the outcome of an item that has a brief or asks something) is on the detail view alone. page() is that article as a page of its own
+article() is the one drawing, from the item's own fields, and it reads in time order, four blocks at most: Goal (the `Goal:` bullet of the description, else the stored goal); Timeline (the finished steps and the owner's decisions, ui/panel_timeline.py,
+the earlier ones folded); the now box, the last row of that timeline (the viewer's step, the decision asked of them, who or what the item is with, or, once completed, how it ended); and Next (the brief's After, else the first open step that is not a member's).
+The head is the home row's own top with the state tag beside the project, and a "?" at the panel's top right corner says what the panel is. The item's own brief is sorted into those blocks (Answer, Question, Recommendation and Risk into the box, After into
+Next) and the rest of it sits in a closed Background fold; a completed item asks nothing, so all of its brief is there, and an open one that asks the viewer nothing keeps only the Answer in its box. The step form and the option cards are inside the box, with the item's canvas (service/canvas.py for_item, in a sandboxed frame) and draft; a
+comment box, which answers nothing, stays at the foot of the panel. When the item's newest canvas carries the decision (ui/canvas.py carries: a block with the item's own options, service/decision_block.py) the canvas is the one place the question, options, memo
+and send are drawn, and the answer form stays in the article only to send what the canvas asks. No "?" holds item text. The history, the dropped steps and the whole description are on the detail view alone. page() is that article as a page of its own
 (GET /items/<key>/brief); the home page's panel reads the same route and is given the article alone (routes/brief.py; ui/brief_assets.py). Nothing here writes, and nothing here decides who may
 answer: the answer box is the item page's own (Board.item_html hands it over), posting to the one answer route.
 """
@@ -16,11 +18,11 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
-from stackshot.model import brief_text as _bt
+from stackshot.model import brief_text as _bt, bullet_text as _bullets
 from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
-from stackshot.web.ui import canvas as _ui_canvas, kit as _ui
+from stackshot.web.ui import canvas as _ui_canvas, kit as _ui, panel_timeline as _tl
 from stackshot.web.ui.render_chrome import _back_to_panel
 
 esc = _r.esc
@@ -48,38 +50,146 @@ _PART_LABEL = {      # the label of each of the eight parts, in the page's langu
     "answer": lambda: _t("brief.part.answer"),
 }
 
+_RESULT_LABEL = {"done": lambda: _t("brief.result.done"), "dropped": lambda: _t("brief.result.dropped"), "superseded": lambda: _t("brief.result.superseded")}
 
-def _brief_block(board: Any, gid: str, text: str, facts: str) -> str:
-    """The item's own brief (the text its mover wrote for deciding, model/brief_text.py; not the `brief` tool) drawn part by part: each of its eight labeled parts under the label the
-    page's language gives it, any other text as it is. The ask's stakes and date (`facts`) end the block, since the question line they stood beside is not drawn. The panel's own "?" (what the panel is, the canvas above it) is
-    drawn by article() at the panel's top right corner."""
-    out = []
+_IN_BOX = ("answer", "question", "recommendation", "risk")      # the parts of a brief the now box draws; After is Next, the rest is background
+
+
+def _lines(board: Any, gid: str, body: str) -> str:
+    return "<br>".join(board.linkify(line, gid) for line in body.split("\n"))
+
+
+def _part(board: Any, gid: str, key: str, body: str) -> str:
+    """One part of the item's own brief (the text its mover wrote for deciding, model/brief_text.py; not the `brief` tool) under the label the page's language gives it, any other text as it is."""
+    label = f'<b class="bpl">{esc(_PART_LABEL[key]())}</b>' if key in _PART_LABEL else ""
+    return f'<div class="bpart{" bpart-" + key if key else ""}">{label}<div class="bpt">{_lines(board, gid, body)}</div></div>'
+
+
+def _sorted_brief(text: str, closed: bool, asks: bool) -> tuple[dict[str, str], str, list[tuple[str, str]]]:
+    """(the parts the now box draws, what comes next, the parts for the Background fold) of one brief. A closed item asks nothing any more, so all of its brief is background. An open one that asks the
+    viewer nothing (`asks`: no step and no decision of theirs) draws only the Answer in its box: the question there was answered, so the box says what the item holds now and Next is the item's own
+    next step, not the After that was written for that question."""
+    box: dict[str, str] = {}
+    after: list[str] = []
+    rest = []
     for key, body in _bt.parts(text):
-        label = f'<b class="bpl">{esc(_PART_LABEL[key]())}</b>' if key in _PART_LABEL else ""
-        lines = "<br>".join(board.linkify(line, gid) for line in body.split("\n"))
-        out.append(f'<div class="bpart{" bpart-" + key if key else ""}">{label}<div class="bpt">{lines}</div></div>')
-    return f'<section class="bbrief">{"".join(out)}{facts}</section>'
+        if not closed and key in (_IN_BOX if asks else ("answer",)):
+            box[key] = f"{box[key]}\n{body}" if key in box else body
+        elif not closed and asks and key == "after":
+            after.append(body)
+        else:
+            rest.append((key, body))
+    return box, "\n".join(after), rest
 
 
-def _ask(board: Any, r: dict[str, Any], p: dict[str, Any], cards: bool, facts: str, mockup: bool = True) -> str:
-    """What the item asks, in one line, and the recommendation with its reason on a line under it, then its stakes and date (`facts`). Where no cards are drawn the options are listed, as on
-    the item's page. Called when the item asks this viewer something, which is the page's own rule (p["ask"])."""
+def _background(board: Any, gid: str, parts: list[tuple[str, str]]) -> str:
+    if not parts:
+        return ""
+    return (f'<details class="bmore bback-old"><summary>{esc(_t("brief.background"))}</summary>'
+            f'<section class="bbrief">{"".join(_part(board, gid, k, body) for k, body in parts)}</section></details>')
+
+
+def _para(cls: str, inner: str, label: str = "") -> str:
+    return f'<p class="{cls}">{"<b>" + esc(label) + "</b> " if label else ""}{inner}</p>' if inner else ""
+
+
+def _question(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, str], mockup: bool) -> tuple[str, str]:
+    """(the question, the recommendation) of an item that asks this viewer something: the brief's own, else the ask in one line and the recommendation with its reason."""
     gid = r["gid"]
     pa, raw = p["pa"], _r.open_ask(r)
-    words = pa["decide"] if pa else re.sub(r"^Decide:\s*", "", raw)      # an ask in no set form is its whole line, without the label
-    if not pa and p["ol"]:      # …cut as the home row cuts it where its options are drawn below, so they are not said twice
-        words = _r.decide_words(raw)
-    question = board.linkify(words, gid) + _r.ref_links(r) + (_r.mockup_link(r, raw) if mockup else "") if raw else ""      # the reference links always sit beside the ask; the mockup chip is for an item that has no canvas to show
-    line = f'<p class="bq"><span>{question}</span></p>' if question else ""
-    why = pa["recommend"].strip() if pa else ""
-    reco = f'<p class="breco"><b>{esc(_t("item.ask.recommend"))}</b> {board.linkify(why, gid)}</p>' if why else ""
-    listed = "" if cards else p["ol"]
-    return f'<div class="iask">{line}{reco}{facts}{listed}</div>'
+    if "question" in mine:
+        words = _lines(board, gid, mine["question"])
+    else:
+        plain = pa["decide"] if pa else re.sub(r"^Decide:\s*", "", raw)      # an ask in no set form is its whole line, without the label
+        if not pa and p["ol"]:      # …cut as the home row cuts it where its options are drawn below, so they are not said twice
+            plain = _r.decide_words(raw)
+        words = board.linkify(plain, gid) if raw else ""
+    beside = _r.ref_links(r) + (_r.mockup_link(r, raw) if mockup else "") if raw else ""      # the reference links always sit beside the question; the mockup chip is for an item that has no canvas to show
+    why = mine.get("recommendation") or (pa["recommend"].strip() if pa else "")
+    return (f'<p class="bq nq"><span>{words}{beside}</span></p>' if words else ""), _para("breco nr", _lines(board, gid, why) if why else "", _t("item.ask.recommend"))
 
 
-def _step(step: str, key: str) -> str:
-    """The page's step block and form without the block's heading (the form's Done chip carries its own "?", render._step_done_chip)."""
-    return step.replace(f'<b>{_t("item.your_step")}</b>', "", 1)
+def _result(board: Any, r: dict[str, Any], p: dict[str, Any], canvas: str) -> str:
+    """How a completed item ended: the reason as the headline (else the first outcome bullet), and the outcome bullets folded under their count."""
+    gid = r["gid"]
+    bullets = _bullets.clean_lines(p["outcome"])
+    headline = p["reason"] or (board.md_line(bullets[0], gid) if bullets else p["said"])
+    label = _RESULT_LABEL.get(p["oc"], lambda: _t("brief.result"))()
+    by = f'<p class="nr">{_t("item.by", who=p["by"])}</p>' if p["by"] else ""
+    evidence = ""
+    if bullets and (p["reason"] or len(bullets) > 1):
+        evidence = f'<details class="bev"><summary>{esc(_t("brief.evidence", n=len(bullets)))}</summary><div class="desc md">{board.md_html(p["outcome"], gid)}</div></details>'
+    return f'<div class="nbox ok"><b class="nl">{esc(label)}</b>{_para("nq", headline)}{by}{canvas}{p["draft"]}{evidence}</div>'
+
+
+def _repeats(block: str, question: str) -> bool:
+    """Whether the step's drawn block says nothing the question does not: no link, command, draft or fold in it, and its words are a run of the question's."""
+    if any(mark in block for mark in ("<a ", "<pre", "<details", 'class="b copy', 'class="draft')):
+        return False
+    words = lambda s: " ".join(re.findall(r"\w+", s.lower()))
+    said = words(_plain(block))
+    return not said or f" {said} " in f" {words(question)} "
+
+
+def _now_box(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, str], form: str, canvas: str, has_canvas: bool) -> str:
+    """The one box that says what the item holds now: the viewer's step, the decision asked of them, or who or what it is with. `form` is the answer form that belongs in it ("" for a comment box, which stays at the foot of the panel)."""
+    gid = r["gid"]
+    answer = _part(board, gid, "answer", mine["answer"]) if "answer" in mine else ""
+    risk = _para("nr warnline", _lines(board, gid, mine["risk"]), _PART_LABEL["risk"]()) if "risk" in mine else ""
+    question = f'<p class="bq nq"><span>{_lines(board, gid, mine["question"])}</span></p>' if "question" in mine else ""
+    reco = _para("breco nr", _lines(board, gid, mine["recommendation"]), _t("item.ask.recommend")) if "recommendation" in mine else ""
+    if p["step"]:
+        label, cls = _t("brief.box.todo"), " you"
+        block, mark, tail = p["step"].partition('<form class="ianswer" data-step')
+        block = block.replace(f'<b>{_t("item.your_step")}</b>', "", 1)      # the box's label says it
+        form = mark + tail
+        if question:      # the step's own block is how to do it, and Done is never offered without it: it goes only when it says nothing but the question again
+            body = question + reco + risk + (p["stepdraft"] if _repeats(block, mine["question"]) else block)
+        else:
+            body = block + reco + risk
+        body += canvas + p["draft"]
+    elif p["ask"] or " data-cards " in p["box"]:
+        label, cls = _t("brief.box.decide"), " you"
+        if "ianswer cvcarried" in p["box"]:      # the item's canvas carries the decision (ui/canvas.py carries): its block holds the question, the options, the memo and the send, so nothing of them is drawn again
+            links = _r.ref_links(r).strip()
+            body = (f'<p class="breflinks">{links}</p>' if links else "") + canvas + p["draft"]
+        else:
+            question, reco = _question(board, r, p, mine, mockup=not has_canvas)
+            listed = "" if " data-cards " in p["box"] else p["ol"]      # where no cards are drawn the options are listed, as on the item's page
+            asked = question + reco + risk + _facts(board, gid, p["pa"]) + listed
+            body = (f'<div class="iask">{asked}</div>' if asked else "") + canvas + p["draft"]
+    else:
+        label, cls = _t("brief.box.now"), ""
+        body = (_para("nq", p["holder"], _t("item.mover")) + _para("nq", p["waiting_on"]) + _para("nr", p["until"])
+                + _para("bstate", p["since"]) + canvas + p["draft"])
+    return f'<div class="nbox{cls}"><b class="nl">{esc(label)}</b>{answer}{body}{form}</div>'
+
+
+def _timeline(board: Any, r: dict[str, Any], p: dict[str, Any], box: str, after: str) -> str:
+    """The item's rows in time order, the box that says what it holds now (or how it ended) as the last of them, and what comes next under it. A completed item has no Next."""
+    gid = r["gid"]
+
+    def tt(ts: float | None) -> str:
+        return f'<span class="tt">{_tl.when(ts, board.now)}</span>'
+
+    def row(x: tuple[str, float | None]) -> str:
+        return f'<li class="past">{tt(x[1])}<div class="tx">{board.md_line(x[0], gid)}</div></li>'
+    first, middle, last = _tl.folded(p["rows"], p["closed"])
+    fold = ""
+    if middle:
+        summary = _t("brief.between", n=len(middle)) if p["closed"] else _t("brief.earlier", n=len(middle))
+        inner = "".join(f'<p>{tt(at)} {board.md_line(words, gid)}</p>' for words, at in middle)
+        fold = f'<li class="past more"><span class="tt"></span><div class="tx"><details><summary>{esc(summary)}</summary>{inner}</details></div></li>'
+    items = "".join(map(row, first)) + fold + "".join(map(row, last))
+    label = f'<b class="nl">{esc(_t("brief.history") if p["closed"] else _t("brief.timeline"))}</b>' if p["rows"] else ""
+    if p["closed"]:
+        items += f'<li class="end">{tt(p["ended"])}<div class="tx">{box}</div></li>'
+    else:
+        items += f'<li class="now"><div class="tx">{box}</div></li>'
+        coming = _lines(board, gid, after) if after else p["nline"] or p["then"]
+        if coming:
+            items += f'<li class="nx"><span class="tt">{esc(_t("brief.next_label"))}</span><div class="tx">{coming}</div></li>'
+    return f'{label}<ol class="tl">{items}</ol>'
 
 
 def _box(form: str, key: str) -> str:
@@ -108,10 +218,10 @@ def _plain(markup: str) -> str:
 
 
 def _after(board: Any, r: dict[str, Any], p: dict[str, Any]) -> str:
-    """What happens after an answer was recorded, under the notice that says so: the item's state now (left out where the state line is drawn below anyway) and its first next line. The panel stays
+    """What happens after an answer was recorded, under the notice that says so: the item's state now (left out on a completed item, whose result box says it) and its first next line. The panel stays
     open on the item with this under the notice, until it is closed or another item is opened."""
     lines = []
-    if p["ask"] or p["step"]:      # with neither, the state line under the notice says it
+    if not p["closed"]:
         lines.append(_t("brief.sent_state", what=_plain(p["state"])))
     _name, step = _home.first_next((r.get("metadata") or {}).get("next"))
     if step:
@@ -127,45 +237,31 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
     r = p["r"]
     title = board.bare(r["subject"])
     key = _gh.href_id(r["gid"])
-    written = _bt.kept(r)      # the item's brief: it says the question and the recommendation, so the home row's line and the recommendation under it are not drawn again
-    cards = " data-cards " in p["box"]
     ts = _r._home.since(r, p["mod"], _r.same_ref)
     since = datetime.datetime.fromtimestamp(ts, board.now.tzinfo) if ts else None
 
-    def drawn_head(age: str) -> str:      # the home row's own top (ui/kit.py top): project, then `#id title` as the item's link, wrapping, and the age at the right; the link is the one way to the detail view
-        return ('<header class="bhead">' + _ui.top(href=_r.item_href(r), rid=_r.rid(r), title=title, age_html=age, new_tab=False, project_html=board.project_line(r), heading=heading, title_id="brief-title") + '</header>')
+    def drawn_head(age: str) -> str:      # the home row's own top (ui/kit.py top): project and state tag, then `#id title` as the item's link, wrapping, and the age at the right; the link is the one way to the detail view
+        line = " ".join(x for x in (board.project_line(r), _ui.tag(p["kind"])) if x)
+        return ('<header class="bhead">' + _ui.top(href=_r.item_href(r), rid=_r.rid(r), title=title, age_html=age, new_tab=False, project_html=line, heading=heading, title_id="brief-title") + '</header>')
     head = drawn_head(board.stamp(since, "ir-age") if since else "")
-    facts = _facts(board, r["gid"], p["pa"] if p["ask"] else None)
-    shown, has = _decision_block(r["gid"])
-    carried = bool(p["ask"]) and "ianswer cvcarried" in p["box"]      # the item's canvas carries the decision (ui/canvas.py carries): its block holds the question, the options, the memo and the send, so nothing of them is drawn again
-    reflinks = f'<p class="breflinks">{_r.ref_links(r).strip()}</p>' if p["ask"] and _r.ref_links(r) else ""      # where no ask line is drawn (the brief says it, or the canvas carries it) the reference links still lead the block; _ask draws them beside its own line
-    if carried:
-        top = reflinks
-    elif p["ask"] and written:
-        top = f'<div class="iask">{reflinks}{"" if cards else p["ol"]}</div>'      # no question line: the brief says it; the options are listed where no cards are drawn
-        shown += _brief_block(board, r["gid"], written, facts)      # under the canvas
-    elif p["ask"]:
-        top = _ask(board, r, p, cards, facts, mockup=not has)
-    elif p["step"]:
-        top = _step(p["step"], key)
-    else:
-        top = f'<p class="bstate">{p["state"]}</p>'
-        if not written:      # nothing else says what the item was for or how it ended: its goal, and for a completed item its reason and outcome, as the detail view draws them
-            top += (f'<p class="bgoal">{p["goal"]}</p>' if p["goal"] else "") + (f'<p class="breason">{p["said"]}</p>' if p["said"] else "") + (f'<div class="boutcome desc md">{p["outcome"]}</div>' if p["outcome"] else "")
-    if written and not p["ask"]:      # a brief on an item that asks this viewer nothing: the canvas and the brief lead, then the step or state
-        shown += _brief_block(board, r["gid"], written, "")
-    top = (shown + top if written else top + shown) + p["draft"] if p["ask"] else shown + top + p["draft"]      # canvas, then the brief, then the choices; without a brief, after the question and the recommendation, before the choices; a step's own form comes after it
-    middle = _box(p["box"], key)
+    mine, after, background = _sorted_brief(_bt.kept(r), p["closed"], bool(p["step"] or p["ask"] or " data-cards " in p["box"]))
+    canvas, has = _decision_block(r["gid"])
+    form = _box(p["box"], key)
+    foot = form if "data-comment-only" in form else ""      # a comment box answers nothing: it stays at the foot of the panel, outside the box
+    box = _result(board, r, p, canvas) if p["closed"] else _now_box(board, r, p, mine, "" if foot else form, canvas, has)
+    goal = f'<div class="nwhat"><p class="ng"><b class="nl">{esc(_t("brief.goal"))}</b>{p["goal"]}</p></div>' if p["goal"] else ""
+    drawn = goal + _timeline(board, r, p, box, after) + _background(board, r["gid"], background) + foot
     code = str((answer or {}).get("sent") or "")
     codes = board.sent_keys()
     known = codes.get(code)
     recorded = " ".join(c for c, v in codes.items() if v[0] == "ok")
     sent = f'<div class="bsent" data-ok="{1 if known[0] == "ok" else 0}">{p["sent"]}{_after(board, r, p) if known[0] == "ok" else ""}</div>' if known else ""
-    attrs = (f' data-key="{esc(key)}" data-fp="{_r._blk_fp(drawn_head("") + top + middle)}"'      # the head without its age: a time passing is no change to the item
+    unaged = re.sub(r'<span class="tt">[^<]*</span>', "", drawn)
+    attrs = (f' data-key="{esc(key)}" data-fp="{_r._blk_fp(drawn_head("") + unaged)}"'      # without the head's age and the rows' times (a date takes a time's place at midnight): a time passing is no change to the item
              f' data-keep="{" ".join(_frame._QUIET)}"'      # the notices that mean nothing was written, so the box stays as it is
              f' data-recorded="{recorded}"')      # the notices that mean something was written, so the draft ends
-    help_ = f'<span class="bhelp">{_xp.explain(f"brief-help-{key}", _t("brief.help"), _t("brief.help_name"))}</span>'      # the "?" at the panel's top right corner: who writes the brief, and the canvas above it
-    return f'<article class="bitem"{attrs}>{help_}{head}<div class="bbody">{sent}{top}{middle}</div></article>', title
+    help_ = f'<span class="bhelp">{_xp.explain(f"brief-help-{key}", _t("brief.help"), _t("brief.help_name"))}</span>'      # the "?" at the panel's top right corner: what the panel reads like, and where the rest is
+    return f'<article class="bitem"{attrs}>{help_}{head}<div class="bbody">{sent}{drawn}</div></article>', title
 
 
 def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "") -> str:

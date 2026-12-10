@@ -74,10 +74,35 @@ body.brief-resizing iframe{pointer-events:none}
 @media(pointer:coarse){.bhead .ir-link{padding:15px 0}li.irow.hrow a.ir-link{padding:11px 0}}
 .bq{display:flex;align-items:flex-start;gap:4px;margin:0;font-size:16px;font-weight:600;line-height:1.45}
 .bq>span{min-width:0}
-.bstate{margin:0 0 14px;font-size:14px;color:var(--mut)}
-.bgoal,.breason{margin:0 0 12px;font-size:14px;line-height:21px}
-.bgoal{color:var(--mut)}
-.boutcome{margin:0 0 12px;font-size:14px;line-height:21px}
+.bstate{margin:6px 0 0;font-size:14px;color:var(--mut)}
+.nl{display:block;font-size:12px;font-weight:600;color:var(--mut);margin:0 0 4px}
+.nwhat{margin:0 0 10px}.nwhat .nl{display:inline;margin-right:6px}
+.ng{margin:0;font-size:15px;line-height:1.5;font-weight:600;color:var(--fg)}
+.bbody ol.tl{list-style:none;margin:6px 0 14px;padding:0}
+.bbody .tl>li{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:8px;padding:0 0 10px 18px;margin:0;font-size:14px;line-height:1.5;list-style:none}
+.tl>li::before{content:'';position:absolute;left:3px;top:6px;width:9px;height:9px;border-radius:50%;background:var(--ibd);box-sizing:border-box}
+.tl>li::after{content:'';position:absolute;left:7px;top:17px;bottom:-4px;width:1px;background:var(--line)}
+.tl>li:last-child::after{display:none}
+.tt{font-size:12px;color:var(--mut);line-height:21px;font-variant-numeric:tabular-nums}
+.tx{min-width:0;color:var(--fg)}
+.tl>li.more::before{left:5px;width:5px;height:5px;top:9px}
+.tl .more summary,.nbox .bev>summary,.bback-old>summary{cursor:pointer;color:var(--mut);font-size:13px}
+.tl .more details p{margin:6px 0 0;font-size:13px;color:var(--mut)}
+@media(pointer:coarse){.tl .more summary,.nbox .bev>summary,.bback-old>summary{min-height:44px;display:flex;align-items:center;gap:4px}.tl .more summary::before,.nbox .bev>summary::before,.bback-old>summary::before{content:'▸'}.tl .more details[open]>summary::before,.nbox .bev[open]>summary::before,.bback-old[open]>summary::before{content:'▾'}}
+.bbody .tl>li.now,.bbody .tl>li.end{grid-template-columns:minmax(0,1fr);row-gap:4px}
+.tl>li.now::before{left:0;top:12px;width:15px;height:15px;background:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 18%,transparent)}
+.tl>li.now::after{top:30px}
+.tl>li.end::before{left:0;top:3px;width:15px;height:15px;background:var(--fg)}
+.tl>li.nx::before{background:var(--bg);border:2px dashed var(--mut);width:11px;height:11px;left:2px}
+.tl>li.nx .tx{color:var(--mut)}
+.nbox{border:1px solid var(--ibd);border-radius:10px;padding:10px 12px;background:var(--card);color:var(--fg)}
+.nbox.you{border:2px solid var(--acc)}.nbox.you>.nl{color:var(--acc);font-size:13px}
+.nq{margin:0;font-size:16px;font-weight:600;line-height:1.45}
+.nr{margin:6px 0 0;font-size:14px;line-height:1.5}.nr.warnline{color:var(--warn)}
+.bbody .nbox .iask{margin:0;padding:0;border:0;border-radius:0;background:transparent}
+.nbox .bpart{margin:0 0 8px}.nbox .bpl{display:block;font-size:12px;font-weight:600;color:var(--mut)}
+.nbox .bev{margin:6px 0 0;font-size:13px}
+.bback-old{margin:0 0 14px}.bback-old>.bbrief{margin-top:8px}
 .bitem .istep{display:flex;align-items:flex-start;gap:4px}
 .bitem .istep>.istepbody{flex:1 1 auto;min-width:0;margin-top:0}
 .bitem .istep>.xp{flex:none;margin-top:4px}
@@ -95,7 +120,11 @@ body.brief-resizing iframe{pointer-events:none}
 .bbody>form.ianswer[data-cards]{display:contents}
 .bbody>form.ianswer[data-cards]>.acards{margin-bottom:14px}
 .bbody .bfoot,.bbody>form.ianswer:not([data-cards]){order:2;position:sticky;bottom:0;z-index:2;margin:auto -16px 0;padding:8px 16px calc(10px + env(safe-area-inset-bottom));border:0;border-top:2px solid var(--line);border-radius:0;background:var(--card)}
-.bitem .bfoot label,.bbody>form.ianswer:not([data-cards])>label{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.bbody .nbox>form.ianswer{margin:10px 0 0;padding:0;border:0;border-radius:0;background:transparent}
+.bbody .nbox>form.ianswer[data-cards]{display:contents}
+.bbody .nbox>form.ianswer[data-cards]>.acards{margin:10px 0}
+.bbody .nbox .bfoot,.bbody .nbox>form.ianswer:not([data-cards]){position:sticky;bottom:0;z-index:2;margin:10px -12px -10px;padding:8px 12px calc(10px + env(safe-area-inset-bottom));border:0;border-top:1px solid var(--line);border-radius:0 0 8px 8px;background:var(--card)}
+.bitem .bfoot label,.bbody>form.ianswer:not([data-cards])>label,.bbody .nbox>form.ianswer:not([data-cards])>label{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .bitem .abtns,.bitem .abtns-send{align-items:center}
 .bitem.justsent form[data-comment-only]{display:none}
 #brief-toast{position:fixed;left:50%;bottom:24px;z-index:32;transform:translateX(-50%);display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;margin:0;padding:10px 16px;border:1px solid var(--ibd);border-radius:8px;background:var(--card);color:var(--fg);font-size:14px;box-shadow:0 6px 24px rgba(0,0,0,.22);overflow-wrap:anywhere}
@@ -114,6 +143,8 @@ body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
 .bitem form.ianswer textarea{font-size:16px}
 .bitem .bfoot{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center}
 .bitem .bfoot>*{grid-column:1/-1}
+.bbody .tl>li.now{margin-right:-8px}      /* on a 360 px phone the step form in the box stays 300 px or wider, so its chip stays left of the composer */
+.bbody .nbox .bfoot,.bbody .nbox>form.ianswer:not([data-cards]){padding-left:6px;padding-right:6px}
 html.sheet,html.sheet body{overflow:hidden}}
 main.briefpage{overflow-wrap:anywhere}
 #brief-page>.bitem{margin-top:12px;max-width:760px;border:1px solid var(--line);border-radius:12px}
@@ -122,13 +153,13 @@ main.briefpage{overflow-wrap:anywhere}
 #brief-page .bbody{flex:none;overflow:visible}
 #brief-page .bfoot,#brief-page .bbody>form.ianswer:not([data-cards]){border-radius:0 0 12px 12px}
 body:has(main.briefpage) .fab,body:has(main.briefpage) #totop{display:none}
-.bbody>.bcanvas{flex:none;display:flex;flex-direction:column;margin:0 0 14px}
+.bbody .bcanvas{flex:none;display:flex;flex-direction:column;margin:10px 0 0}
 .bcanvas>iframe{flex:none;width:100%;height:360px;border:0;border-radius:8px;box-shadow:0 0 0 1px var(--line);background:transparent}      /* no scroll box of its own: the page reports its height and the script sets it (360 px until then); */      /* the frame takes the board's color-scheme (inherited), so its backdrop matches the theme the page is served in */
-.bbody>.bcanvas-older{margin:0 0 14px;font-size:13px}.bcanvas-older>summary{cursor:pointer;color:var(--mut);min-height:28px}.bcanvas-older>.bcanvas{display:flex;flex-direction:column;margin:8px 0 0}
+.bbody .bcanvas-older{margin:10px 0 0;font-size:13px}.bcanvas-older>summary{cursor:pointer;color:var(--mut);min-height:28px}.bcanvas-older>.bcanvas{display:flex;flex-direction:column;margin:8px 0 0}
 .bsent .bnow{margin:4px 0 0;font-size:13px;color:var(--mut)}
 .bcanvas-open{align-self:flex-end;margin-top:4px;font-size:13px;color:var(--mut)}
 @media(pointer:coarse){.bcanvas-open{display:inline-flex;align-items:center;min-height:44px}}
-.bbody>.bbrief{flex:none;margin:0 0 14px;font-size:14px;line-height:1.5}
+.bbody .bbrief{margin:0;font-size:14px;line-height:1.5}
 .bbrief .bpart{margin:0 0 8px}.bbrief .bpart:last-child{margin-bottom:0}
 .bbrief .bpl{display:block;font-size:12px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.03em}
 .bbrief .bpart-question .bpt{font-size:16px;font-weight:600;line-height:1.45}

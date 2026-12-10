@@ -214,7 +214,8 @@ check("2 brief: an item with no links draws none", 'class="reflink' not in ui_br
 written = "Question: which strip?\nRecommendation: A."
 item(16, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back", links=LINKS, brief=written)
 art16 = ui_brief.article(ui_render.Board(f"{tmp}/store"), "a16", BOX)[0]
-check("2 brief: with the item's own brief the ask line is not drawn, and the links still lead the block, once each", art16.count('class="reflink"') == 2 and 'class="breflinks"' in art16, art16[:900])
+check("2 brief: with the item's own brief the ask line is not drawn, and the links sit beside the brief's question, once each", art16.count('class="reflink"') == 2 and "which strip to build" not in art16
+      and re.search(r'<p class="bq nq"><span>which strip\?.*?class="reflinks".*?</span></p>', art16, re.S) is not None, art16[:900])
 
 # the mockup chip and the typed one are one chip
 row12 = b.home_row(*ym["a12"], home.YOUR_MOVE)

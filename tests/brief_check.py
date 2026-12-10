@@ -1435,9 +1435,46 @@ def canvastime(br, errors):
         check(f"timing: the canvas ran in the panel on every run, theme {chosen or 'the device'}", all(r[0] for r in runs), runs)
 
 
+def timeline(br, errors):
+    """The panel in time order, for a completed item, a to-do and a decision, on both phone widths and both schemes: nothing scrolls sideways, each fold opens by a tap on a target large enough, and Send stays on the screen."""
+    steps = [{"text": f"home-here: step {n} of the work is done and written down", "status": "done", "by": "home-here", "at": now - 90000 * (6 - n)} for n in range(1, 7)]
+    goal = "- Goal: the sample app starts on a phone without a second sign-in\n" + DESC
+    brief_ = "Question: Press the sign-in button once?\nRecommendation: yes, it takes a minute\nAfter: the agent checks the next start\nRisk: the old sign-in stops\nNow: it asks twice"
+    item(901, ask=None, opts=None, description=goal, subject="a completed sample", steps=steps, next="", outcome="done", reason="The app starts with one sign-in now",
+         outcome_text="- two starts in a row asked once\n- the old session was kept", brief=brief_)
+    d = rd(901); d["status"] = "completed"; (T / "store/a/901.json").write_text(json.dumps(d))
+    item(902, ask=None, opts=None, description=goal, subject="a sample to-do", steps=steps[:4], state="your-step", step="press the sign-in button once", needs=["home-here"], brief=brief_)
+    item(903, description=goal, subject="a sample decision", steps=steps[:2], brief=brief_)
+    git("add", "-A"); git("commit", "-q", "-m", "timeline fixtures"); board_home._board_home_drop()
+    for scheme, w, h in (("light", 390, 844), ("dark", 390, 844), ("light", 360, 740), ("dark", 360, 740)):
+        ctx = br.new_context(ignore_https_errors=True, viewport={"width": w, "height": h}, is_mobile=True, has_touch=True, color_scheme=scheme)
+        ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        for n, name in ((901, "completed"), (902, "todo"), (903, "decision")):
+            tag = f"{name} {scheme} {w}"
+            pg.goto(BOARD + f"/?item=a{n}"); loaded(pg, n); shot(pg, f"timeline-{name}-{scheme}-{w}")
+            fit = pg.evaluate("() => { const b = document.querySelector('#brief .bbody'); return [document.documentElement.scrollWidth, b.scrollWidth, b.clientWidth] }")
+            check(f"{tag}: nothing scrolls sideways", fit[0] <= w and fit[1] <= fit[2], fit)
+            if name != "completed":
+                send = pg.eval_on_selector("#brief button[name=act]", "e => e.getBoundingClientRect().bottom")
+                check(f"{tag}: Send is on the screen", send <= h, send)
+            folds = pg.query_selector_all("#brief .bbody details > summary")
+            heights = [s.bounding_box()["height"] for s in folds]
+            check(f"{tag}: each fold has a target large enough to tap", bool(folds) and min(heights) >= 43.9, heights)
+            for s in folds: s.tap()
+            shut = pg.eval_on_selector_all("#brief .bbody details:not([open])", "l => l.length")
+            fit = pg.evaluate("() => { const b = document.querySelector('#brief .bbody'); return [b.scrollWidth, b.clientWidth] }")
+            check(f"{tag}: a tap opens each fold, and still nothing scrolls sideways", shut == 0 and fit[0] <= fit[1], (shut, fit))
+            shot(pg, f"timeline-{name}-open-{scheme}-{w}")
+        ctx.close()
+    for n in (901, 902, 903): (T / f"store/a/{n}.json").unlink()      # the later scenarios count the lists without them
+    git("add", "-A"); git("commit", "-q", "-m", "timeline fixtures gone"); board_home._board_home_drop()
+
+
 def run(br):
     errors = []
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
+    timeline(br, errors)
     scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); canvastime(br, errors)
     check("no script error on any page", errors == [], errors)
 
