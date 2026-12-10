@@ -175,15 +175,15 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     import re as _re; check("item page: the options are not listed again", "go now" not in _re.sub(r"<form\b.*?</form>", "", r1.text, flags=_re.S), [m.start() for m in _re.finditer("go now", r1.text)] and r1.text[r1.text.find("go now")-400:r1.text.find("go now")+100])
     check("item page: the canvas frame asks to decide", "decide=1" in r1.text, "decide")
     b1 = get("/items/1/brief")
-    check("brief: a fitting block carries the decision; question and recommendation are not drawn again", b1.status_code == 200 and "ianswer cvcarried" in b1.text and 'class="bq"' not in b1.text and 'class="breco"' not in b1.text, b1.text[-700:])
+    check("brief: a fitting block carries the decision; question and recommendation are not drawn again", b1.status_code == 200 and "ianswer cvcarried" in b1.text and 'class="bq nq"' not in b1.text and 'class="breco' not in b1.text, b1.text[-700:])
     check("brief: the canvas frame asks to decide", "decide=1" in b1.text and "fit=1" in b1.text)
     r2, c2 = carried("/items/2")
     check("item page: a block lacking an option keeps today's box", not c2 and "go now" in r2.text, r2.status_code)
     b2 = get("/items/2/brief")
-    check("brief: a block lacking an option keeps today's question", "ianswer cvcarried" not in b2.text and 'class="bq"' in b2.text, b2.text[-500:])
+    check("brief: a block lacking an option keeps today's question", "ianswer cvcarried" not in b2.text and 'class="bq nq"' in b2.text, b2.text[-500:])
     r3, c3 = carried("/items/3")
     b3 = get("/items/3/brief")
-    check("item page: an item with no canvas is as it was", not c3 and "go now" in r3.text and "<iframe" not in r3.text and "ianswer cvcarried" not in b3.text and 'class="bq"' in b3.text, r3.status_code)
+    check("item page: an item with no canvas is as it was", not c3 and "go now" in r3.text and "<iframe" not in r3.text and "ianswer cvcarried" not in b3.text and 'class="bq nq"' in b3.text, r3.status_code)
     check("item page: no canvas draws no decide address", "decide=1" not in r3.text and "decide=1" not in b3.text)
 
     # ---------------------------------------------------------------- undo: an earlier page with no block restores today's box

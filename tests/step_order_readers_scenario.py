@@ -33,6 +33,7 @@ STEP_CONSTS = {"OPEN", "DONE", "DROPPED"}
 FREE_CALLS = {"any", "all", "sum", "len", "set", "frozenset", "min", "max", "sorted", "Counter"}
 # file:function -> (how many places in it read a checklist by stored position, why the order does not matter there). Everything else uses the helper.
 ORDER_FREE: dict[str, tuple[int, str]] = {
+    "stackshot/web/ui/panel_timeline.py:rows": (1, "takes the finished steps and the decisions only, from the list drawn_order sorted by when they were marked; an open step is never a row"),
     # a bag, a set, a count or a lookup by text: what is found does not depend on which open step comes first
     "stackshot/service/merge_progress.py:_merge_tied": (1, "the words of the open steps' tags joined as a bag to search for a pull request number"),
     "stackshot/service/item_sync.py:_itemsync_step_write": (1, "(position, key) pairs looked up by key, and counted"),

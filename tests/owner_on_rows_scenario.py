@@ -5,7 +5,7 @@ A card header names the project alone. The owner (the item's contact, the sessio
 Covers:
   * home (Your move, On agent, Waiting) and the Closed page (New, Last 14 days): the line above the title is the project's link alone, whatever the owner (a live pane, none, none stored); an item with no project has no line;
   * a project page: its rows, open and completed, draw no line at all (no owner and no project name), and still have the title with its id and the age;
-  * the brief panel's head and the item's brief page: the project alone above `#id title`;
+  * the brief panel's head and the item's brief page: the project and the state tag above `#id title`;
   * the owner is still drawn in the item page's side column (Owner row), so the check above is not passing for want of an owner;
   * the stylesheet no longer carries the owner's link style.
 
@@ -119,10 +119,12 @@ from stackshot.web.ui import brief
 art = {n: brief.article(board(), f"a{n}", None)[0] for n in (1, 2, 3, 4, 9)}
 pg = {n: brief.page(board(), f"a{n}", None) for n in (1, 2, 3)}
 def head_of(html): return re.search(r'<header class="bhead">(.*?)</header>', html, re.S).group(1)
-check("the brief panel's head: the project's link alone above `#id title`, for an owner with a live pane, with none and with none stored",
-      all(re.match(rf'<div class="ir-proj">{PROJECT}</div><\w+[^>]* class="ir-top"', head_of(art[n])) and not named(head_of(art[n])) for n in (1, 2, 3, 4)), [head_of(art[n])[:300] for n in (1, 2, 3)])
-check("the brief panel's head: an item with no project has no project line and no owner", 'class="ir-proj"' not in head_of(art[9]) and not named(head_of(art[9])), head_of(art[9])[:300])
-check("the item's brief page: the same head, no owner's name in it", all(re.match(rf'<div class="ir-proj">{PROJECT}</div><h1 class="ir-top"', head_of(pg[n])) and not named(head_of(pg[n])) for n in (1, 2, 3)), head_of(pg[1])[:300])
+STATE = r' <span class="tag t-[\w-]+">[^<]*</span>'      # the brief's head says the item's state beside the project
+check("the brief panel's head: the project's link and the state tag above `#id title`, for an owner with a live pane, with none and with none stored",
+      all(re.match(rf'<div class="ir-proj">{PROJECT}{STATE}</div><\w+[^>]* class="ir-top"', head_of(art[n])) and not named(head_of(art[n])) for n in (1, 2, 3, 4)), [head_of(art[n])[:300] for n in (1, 2, 3)])
+check("the brief panel's head: an item with no project has the state tag alone: no project link and no owner",
+      bool(re.match(r'<div class="ir-proj"><span class="tag t-[\w-]+">[^<]*</span></div>', head_of(art[9]))) and 'class="pjl"' not in head_of(art[9]) and not named(head_of(art[9])), head_of(art[9])[:300])
+check("the item's brief page: the same head, no owner's name in it", all(re.match(rf'<div class="ir-proj">{PROJECT}{STATE}</div><h1 class="ir-top"', head_of(pg[n])) and not named(head_of(pg[n])) for n in (1, 2, 3)), head_of(pg[1])[:300])
 check("no brief head draws an owner's link", 'class="pjo"' not in "".join(art.values()) + "".join(pg.values()), None)
 
 # ---- the owner stays as data: the item page's side column
