@@ -938,7 +938,7 @@ def background_ranked(project: str, reg: dict[str, dict[str, Any]] | None = None
 def background_agent(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
     """The one background agent a message that is no need of the person goes to: the builder the roster stores (`reg` None, as the message tool and the router's front gate ask), else the first of
     background_ranked (the builder by mandate wording, else the first agent that maintains or merges, else the first by name), read through the project's hub, so a component page with no background agent of its
-    own has its hub's. "" when the project has none. A caller that passes a registry gets the ranking alone; the router's other passes (router.Context) rank by wording too."""
+    own has its hub's. "" when the project has none. A caller that passes a registry gets the ranking alone."""
     def worded() -> list[str]:
         return [n for _c, _i, n in background_ranked(project, reg)[:1]]
     got = _role_holder(project, "builder", worded, "background_agent") if reg is None else worded()
@@ -953,9 +953,15 @@ def builder_of(project: str, reg: dict[str, dict[str, Any]] | None = None) -> li
     return _role_holder(project, "builder", worded, "builder_of") if reg is None else worded()
 
 
-def stored_builder(project: str, worded: Callable[[], list[str]], reader: str) -> list[str]:
-    """[the builder the roster stores for `project`], else `worded()`: builder_of's roster half, for a lookup whose own wording answer differs (router_live.builder reads one page, not the hub-wide ranking)."""
-    return _role_holder(project, "builder", worded, reader)
+def stored_builder(project: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
+    """[the builder the roster stores for `project`], else `worded()`: builder_of's roster half, for a lookup whose own wording answer differs (router_live.builder reads one page, not the hub-wide ranking).
+    A stored builder that is `gone` is passed over."""
+    return _role_holder(project, "builder", worded, reader, gone=gone)
+
+
+def stored_lead(project: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
+    """[the lead the roster stores for `project` (Roster.lead_of)], else `worded()`: as stored_builder, for the router's lead step."""
+    return _role_holder(project, "lead", worded, reader, gone=gone)
 
 
 def front_only(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bool:

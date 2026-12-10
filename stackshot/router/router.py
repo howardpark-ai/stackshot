@@ -87,6 +87,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.core.lines import newline_lines
 from stackshot.model import note_read as _noteread
 from stackshot.router import routing as _routing
@@ -224,9 +225,17 @@ def unreachable(name: str, surface: set[str]) -> bool:
     return agent_gone(name, surface) or bool(_rr.gone_why(name))
 
 
+def _first_ranked(project: str, reg: dict[str, dict[str, Any]], skip: Callable[[str], bool]) -> list[str]:
+    """[the first of anchors.background_ranked that `skip` does not take out], or []: what answers where the roster's builder or lead does not."""
+    return next(([n] for _c, _o, n in _anc.background_ranked(project, reg) if not skip(n)), [])
+
+
 def switch_background(project: str, reg: dict[str, dict[str, Any]], surface: set[str]) -> str:
-    """The background agent a reroute switch ([front] to_background_senders) may send to: the first of anchors.background_ranked that is not `unreachable`; "" when none is left."""
-    return next((n for _c, _o, n in _anc.background_ranked(project, reg) if not unreachable(n, surface)), "")
+    """The background agent a reroute switch ([front] to_background_senders) may send to: the builder the roster stores when it is not `unreachable`, else the first of anchors.background_ranked that is not; "" when none is left."""
+    def skip(n: str) -> bool:
+        return unreachable(n, surface)
+    got = _anc.stored_builder(project, lambda: _first_ranked(project, reg, skip), "switch_background", gone=skip)
+    return got[0] if got else ""
 
 
 class Context:
@@ -240,6 +249,8 @@ class Context:
         self.anchors = _anc.load()
         self._back: dict[str, str] | None = None
         self._surface: set[str] | None = None
+        self._agents: dict[str, tuple[dict[str, str], dict[str, str]]] = {}
+        self._builder: dict[str, str] = {}
         self.index: dict[str, dict[str, Any]] = {}
         try:
             from stackshot.github import ghsync as _gh
@@ -258,20 +269,42 @@ class Context:
     def root(self, project: str) -> str:
         return _anc.pilot_root(project) or str(project)
 
-    def agents(self, root: str) -> tuple[dict[str, str], dict[str, str]]:
-        """(front, back) agents of the root page, {name: mandate} each. A page that lists no user-facing agent has one: its hub's front agent, else
-        the general agent of its scope (anchors.fallback_main), and nobody else of that page: a notice of a project with no agent of its
-        own is the fallback agent's, never a pass to the other agents of the page that stands in."""
+    def page_agents(self, root: str) -> tuple[dict[str, str], dict[str, str]]:
+        """(front, back) agents the root page lists, {name: mandate} each."""
         page = self.reg.get(root) or {}
         agents = {str(k): str(v) for k, v in (page.get("agents") or {}).items()}
         back = {k: agents[k] for k in (page.get("back_agents") or {}) if k in agents}
         off = _anc.surface_agents(page)                                  # an agent that is not a sala session is no recipient of a notice: it is neither front nor back here
-        front = {k: v for k, v in agents.items() if k not in back and k not in off}
+        return {k: v for k, v in agents.items() if k not in back and k not in off}, back
+
+    def agents(self, root: str) -> tuple[dict[str, str], dict[str, str]]:
+        """(front, back) agents of the project at `root`, {name: mandate} each. The front agents are the ones the roster lists (anchors.roster_fronts: the page's where it lists none); the background agents are the
+        page's, with the project's builder among them. A project with no user-facing agent has one: its hub's front agent, else
+        the general agent of its scope (anchors.fallback_main), and nobody else of that page: a notice of a project with no agent of its
+        own is the fallback agent's, never a pass to the other agents of the page that stands in."""
+        got = self._agents.get(root)
+        if got is None:
+            got = self._agents[root] = self._agents_read(root)
+        return dict(got[0]), dict(got[1])
+
+    def _agents_read(self, root: str) -> tuple[dict[str, str], dict[str, str]]:
+        listed, back = self.page_agents(root)
+        order = list(listed)
+        names = _anc.roster_fronts(root, self.reg, lambda: order, "router_front")
+        front = {n: listed.get(n) or self._mandate(n, False) for n in sorted(names, key=lambda n: (order.index(n) if n in order else len(order), n))}
+        back = {k: v for k, v in back.items() if k not in front}
+        builder = self.builder(root)
+        if builder and builder not in front and builder not in back:      # a stored builder the page does not list: a pass to it is a pass to an agent of the project
+            back[builder] = self._mandate(builder, True)
         if not front:
             main = _anc.fallback_main(root, self.reg)
             if main:
-                front = {main: next((str(e["agents"][main]) for e in self.reg.values() if main in (e.get("agents") or {}) and main not in (e.get("back_agents") or {})), "")}
+                front = {main: self._mandate(main, False)}
         return front, back
+
+    def _mandate(self, name: str, background: bool) -> str:
+        """The mandate line of the first page that lists `name` as a background agent (`background`) or as a front one; "" when none does."""
+        return next((str(e["agents"][name]) for e in self.reg.values() if name in (e.get("agents") or {}) and (name in (e.get("back_agents") or {})) is background), "")
 
     def main_agent(self, root: str) -> str:
         """The fallback agent, where a notice of last resort goes: the front agent whose name ends in -main, else the first front agent, else "" (as the server's
@@ -292,10 +325,15 @@ class Context:
         return list(dict.fromkeys(n for n in (first, *(a.strip().lower() for a in _sr.names_of(first) or _sr.names_of(name))) if n))
 
     def builder(self, root: str) -> str:
-        """The project's builder: the background agent whose mandate line mentions build (first choice) or maintain, merge,
+        """The project's builder: the one the roster stores, else the page's background agent whose mandate line mentions build (first choice) or maintain, merge,
         engineer; "" when there is none."""
-        hits = [(0 if re.search(r"\bbuild", m, re.I) else 1, i, k) for i, (k, m) in enumerate(self.agents(root)[1].items()) if _BUILDER.search(m)]
-        return min(hits)[2] if hits else ""
+        if root not in self._builder:
+            def worded() -> list[str]:
+                hits = [(0 if re.search(r"\bbuild", m, re.I) else 1, i, k) for i, (k, m) in enumerate(self.page_agents(root)[1].items()) if _BUILDER.search(m)]
+                return [min(hits)[2]] if hits else []
+            got = _anc.stored_builder(root, worded, "router_builder")
+            self._builder[root] = got[0] if got else ""
+        return self._builder[root]
 
     def work_agent(self, key: str, root: str) -> str:
         """The agent a sub-page says does its work: the one agent of the root's agents map, front or background, other than the page's own
@@ -336,14 +374,18 @@ class Context:
         return agent_gone(name, self._surface)
 
     def live_background(self, root: str) -> str:
-        """The project's background agent a message that is no need of the person goes to (anchors.background_agent: the builder first), skipping an agent that is gone (gone); "" when none is left."""
-        return next((n for _c, _o, n in _anc.background_ranked(root, self.reg) if not self.gone(n)), "")
+        """The project's background agent a message that is no need of the person goes to (as anchors.background_agent: the stored builder, else the first by mandate), skipping an agent that is gone (gone); "" when none is left."""
+        got = _anc.stored_builder(root, lambda: _first_ranked(root, self.reg, self.gone), "router_background", gone=self.gone)
+        return got[0] if got else ""
 
     def lead(self, root: str) -> str:
-        """The page's lead: its keeper mark when that is a live background agent, else its first live background agent (live_background); "" when it has none. Where a raw anchor notice goes when no
+        """The project's lead: its keeper mark when that is a live background agent, else the lead the roster stores, else live_background; "" when it has none. Where a raw anchor notice goes when no
         background agent was named for it: the lead reads what changed and decides whether the owner needs it, so a front agent never gets one raw."""
         mark = _anc.marked_for(root, self.reg)
-        return mark if mark and self.background(mark) and not self.gone(mark) else self.live_background(root)
+        if mark and self.background(mark) and not self.gone(mark):
+            return mark
+        got = _anc.stored_lead(root, lambda: [n for n in (self.live_background(root),) if n], "router_lead", gone=self.gone)
+        return got[0] if got else ""
 
     def reroute_background(self, root: str) -> str:
         """The background agent a reroute switch may send to (switch_background): "" when none can read a line."""
@@ -358,9 +400,13 @@ class Context:
             return main
         return next((a for a in self.agents(root)[0] if not self.gone(a)), "")      # the main front agent is retired: any other front agent that is live
 
+    def has_front(self, root: str) -> bool:
+        """Has the project a user-facing agent of its own (anchors.has_front): one the roster lists, else one the pages do?"""
+        return bool(_anc.roster_fronts(root, self.reg, lambda: [root] if _anc.has_front(root, self.reg) else [], "has_front"))
+
     def contact(self, root: str) -> str:
         """The page's contact front agent (_live_front) a held line may go to; when the page has none that is live, the configured front (anchors.sole_front) if it is live; "" when none, since nobody would read the line. A person's message with neither a live background agent nor a contact is held by no one: it stays unruled."""
-        got = self._live_front(root) if _anc.has_front(root, self.reg) else ""      # a page with no front agent of its own has only the general agent as its "front" (agents()): that is no contact
+        got = self._live_front(root) if self.has_front(root) else ""      # a project with no front agent of its own has only the general agent as its "front" (agents()): that is no contact
         if got:
             return got
         sole = _anc.sole_front(self.reg)
@@ -370,11 +416,11 @@ class Context:
         """The lead step, the one place a notice nothing placed may end at a lead → (the agent, "" when none can be named; whether the pass is marked [for <owner>]). It decides here, once, whether the notice needs
         the owner: `said` (the call's answer, or the ruling line, that placed it nowhere) marks it for_owner, its whole text says so (strong_owner), or an open item it rests on waits on his decision (_waits_his_decision).
         One that needs him goes to a live front agent only (contact), marked; with none it goes to nobody, and router_live._act archives it for his digest. Any other goes to the page's own live front agent,
-        else the project's lead (its keeper mark when that is a live background agent, else live_background), else the scope's general agent when live (general_<scope> may name a lead), else the contact; only a pass to a lead goes unmarked."""
+        else the project's lead (lead), else the scope's general agent when live (general_<scope> may name a lead), else the contact; only a pass to a background agent goes unmarked."""
         aroot = _import_live().agent_root(root, self.reg)
         if (said or {}).get("for_owner") is True or strong_owner(full_text(n)) or _waits_his_decision(key, n, self):
             return self.contact(aroot), True
-        to = self._live_front(aroot) if _anc.has_front(aroot, self.reg) else ""
+        to = self._live_front(aroot) if self.has_front(aroot) else ""
         to = to or self.lead(aroot)
         if not to:
             general = _anc.general_main(aroot, self.reg, back=True)[0]
@@ -382,10 +428,10 @@ class Context:
         return to, bool(to) and not self.background(to)
 
     def live_places(self, root: str) -> list[str]:
-        """Every agent of the page a held line may go to, in the order person_hold_line prefers them: the live background agents (ranked, the builder first), then the live front agents (the main front agent first)."""
-        back = [n for _c, _o, n in _anc.background_ranked(root, self.reg) if not self.gone(n)]
+        """Every agent of the page a held line may go to, in the order person_hold_line prefers them: the live background agents (live_background first, then ranked), then the live front agents (the main front agent first)."""
+        back = [self.live_background(root), *(n for _c, _o, n in _anc.background_ranked(root, self.reg) if not self.gone(n))]
         front = [a for a in [self.main_agent(root), *self.agents(root)[0]] if a and not self.gone(a)]
-        return list(dict.fromkeys([*back, *front]))
+        return [a for a in dict.fromkeys([*back, *front]) if a]
 
     def name_of(self, session: str) -> str:
         """A session id or name → the pane name it goes by."""
@@ -674,21 +720,22 @@ def own_relay(who: str, text: str, key: str) -> str:
     another session moves (that merge is routine), and not a message another rule rules first: a `For <agent>:` message (for_agent_rule) or the audit's own batch (audit_rule). The repeat rule
     (message_repeat) never covers a session's message, and a sender that is no session is not told."""
     try:
-        cx = Context()
-        if not is_session(who, cx) or re.sub(r"\s*\(.*\)$", "", cx.name_of(str(who))).strip().lower() == _cfg.audit_agent().lower():
-            return ""
-        root = cx.root(key)
-        n = {"who": who, "text": text}
-        if for_agent_rule(key, n, root, cx):
-            return ""
-        named = cx.items_named(text, root)
-        if len(named) != 1 or named[0].get("status") == "completed":
-            return ""
-        t = named[0]
-        if cx.name_of(_anc.mover_of(t)).strip().lower() != cx.name_of(str(who)).strip().lower():
-            return ""
-        r = item_route(t, n, root, cx)
-        return cx.shown(t["gid"]) if r and r[0] == "merged" and r[2].endswith(OWN_TAIL) else ""
+        with _passmemo.scope():          # the routing below asks for the roster's agents: one read for the check
+            cx = Context()
+            if not is_session(who, cx) or re.sub(r"\s*\(.*\)$", "", cx.name_of(str(who))).strip().lower() == _cfg.audit_agent().lower():
+                return ""
+            root = cx.root(key)
+            n = {"who": who, "text": text}
+            if for_agent_rule(key, n, root, cx):
+                return ""
+            named = cx.items_named(text, root)
+            if len(named) != 1 or named[0].get("status") == "completed":
+                return ""
+            t = named[0]
+            if cx.name_of(_anc.mover_of(t)).strip().lower() != cx.name_of(str(who)).strip().lower():
+                return ""
+            r = item_route(t, n, root, cx)
+            return cx.shown(t["gid"]) if r and r[0] == "merged" and r[2].endswith(OWN_TAIL) else ""
     except Exception:  # noqa: BLE001  (an extra on the reply: a check that fails says nothing)
         return ""
 

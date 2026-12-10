@@ -110,6 +110,7 @@ from typing import Any, Callable
 from stackshot import paths as _paths
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.core import passmemo as _passmemo
 from stackshot.core import interp as _interp   # a missing interpreter (its uv environment deleted) never stops a delivery
 from stackshot.router import routing as _routing
 from stackshot.anchors import anchors as _anc
@@ -218,7 +219,7 @@ def _agents_of(project: str, reg: dict[str, dict[str, Any]], roots: list[str] | 
 
 def builder(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
     """The builder of a live project: the one the roster stores (`reg` None), else the first background agent whose mandate line says build (first choice), maintain, merge or
-    engineer; "" for a project that is not live and when there is none. A registry passed in is read by mandate wording alone, as router.Context.builder reads its own."""
+    engineer; "" for a project that is not live and when there is none. A registry passed in is read by mandate wording alone."""
     try:
         if not is_live(project):
             return ""
@@ -229,6 +230,15 @@ def builder(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
         return got[0] if got else ""
     except Exception:  # noqa: BLE001
         return ""
+
+
+def agents_serving(project: str) -> list[str]:
+    """The agents the router can pass a notice of `project` to: the front agents the roster lists (the page's where it lists none), the page's background agents and the project's builder."""
+    reg = _anc.registry()
+    front, back = _agents_of(project, reg)
+    root = agent_root(_anc.pilot_root(project) or "/".join(str(project or "").strip("/").split("/")[:2]), reg)
+    names = _anc.roster_fronts(root, reg, lambda: list(front), "agents_serving")
+    return [a for a in dict.fromkeys([*names, *back, builder(project)]) if a]
 
 
 def _builder_in(project: str, reg: dict[str, dict[str, Any]], roots: list[str] | None = None) -> str:
@@ -792,17 +802,24 @@ def _nowhere(ln: dict[str, Any]) -> bool:
     return bool(ln.get("person")) and ln.get("ruling") == "passed" and not str(ln.get("target") or "").strip()
 
 
+def _gone_holders(cx: "_router.Context") -> set[str]:
+    """The agents of any page that are gone and hold a person's line."""
+    files = {p.name for p in _held.dir_().glob("*.jsonl") if any(r.get("kind") == "person" for r in _held._read(p))}
+    if not files:
+        return set()
+    names = {str(n) for e in cx.reg.values() for n in (e.get("agents") or {})}
+    return {n for n in names if cx.gone(n) and _held._file(_held.key_of(n)).name in files}
+
+
 def rehome_person(cx: "_router.Context", last: dict[str, dict[str, Any]] | None = None) -> int:
     """A held `person` line of an agent that is gone now (retired after the line was held; a surface agent) is moved to the first live agent of its page whose hook fetches held lines (the page's live background
     agents in rank, then its front agents), so a person's message is never left on a session nobody reads, and it keeps the time it was first held. A line with no such agent stays where it is, and one `stranded` line
     in live.jsonl says so, once per line. → how many lines moved. One page's agents at a time; never raises."""
     moved = 0
     try:
-        for page in list(cx.reg):
-            front, back = cx.agents(page)
-            for nm in dict.fromkeys([*front, *back]):
-                if not cx.gone(nm):
-                    continue
+        holders = _gone_holders(cx)
+        for page in list(cx.reg) if holders else ():
+            for nm in [n for group in cx.page_agents(page) for n in group if n in holders]:      # the page's lists, not the roster's: an agent the roster no longer names may still hold a line
                 rows = [r for r in _held._read(_held._file(_held.key_of(nm))) if r.get("kind") == "person"]
                 if not rows:
                     continue
@@ -1247,7 +1264,7 @@ def _twin_plan(groups: dict[str, list[tuple[str, dict[str, Any]]]], last: dict[s
 def tick(now: float | None = None, runner: Any = None) -> dict[str, int]:
     """One pass over every project's unruled held notices → {"coded", "called", "calls", "fallback", "passed", "ruled", "errors", "stuck", "notes"}. The notices of one event on an anchor several pages hold are ruled once (_twin_plan)."""
     now = time.time() if now is None else now
-    with _LOCK:
+    with _LOCK, _passmemo.scope():          # the scope: the roster is read once for the whole pass
         out = {"coded": 0, "called": 0, "calls": 0, "fallback": 0, "retry": 0, "passed": 0, "ruled": 0, "errors": 0, "stuck": 0, "notes": 0}
         since = now - SINCE_DAYS * 86400
         last = _last()
@@ -1439,7 +1456,7 @@ def digest_tick(now: float | None = None) -> dict[str, int]:
         if local.hour < digest_hour():
             return out
         day = local.date().isoformat()
-        with _LOCK:
+        with _LOCK, _passmemo.scope():
             st = _read_digest(); before = json.dumps(st, sort_keys=True)
             last = _last()
             roots = sorted({r for k in _routing.projects() for r in [_anc.pilot_root(k)] if r})

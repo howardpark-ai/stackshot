@@ -11,7 +11,10 @@
   9  address, router  the session a notice is addressed to and the router's test of it read one source: routes(), holds(), the stand-in, the page keeper
   10 orphan notice    the hand-over of an item left with a gone agent, end to end: the History line says a notice is sent exactly when one is
   11 the line, once   a fallback line is printed at most once an hour for each reader, project and reason
-  12 item keeper      the keeper an item's notices fall to is the roster's, the stuck notice's recipient and words agree, and the test of "the writer is the keeper" still counts the builder the router reads
+  12 item keeper      the keeper an item's notices fall to is the roster's, the stuck notice's recipient and words agree, and the test of "the writer is the keeper" counts the builder the router reads
+  13 router           the router's front, contact, builder, background agent, lead and reroute target are the roster's; a sub-page and another board's project keep the page answer
+  14 retired name     the prediction that the router can pass a retired name's message to someone else reads what the router reads
+  15 one read         a router tick, its digest and the own-relay check each read the roster once
 
     tests/run-suite anchor_roster            → exit 0 / 1
     tests/run-suite anchor_roster --table    → also prints front, lead and builder of every fixture project"""
@@ -31,10 +34,10 @@ os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
 for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 
-def page(key, front=(), back=(), keeper=""):
+def page(key, front=(), back=(), keeper="", name=""):
     """One fixture page: `front` agent names, `back` (name, mandate) pairs."""
     q = T / "brain" / (key + ".md"); q.parent.mkdir(parents=True, exist_ok=True)
-    lines = ["type: project", f"title: {key}", "status: active"]
+    lines = ["type: project", f"title: {key}", "status: active"] + ([f"display-name: {name}"] if name else [])
     if front or back:
         lines.append("agents:")
         lines += [f"  {n}: talks to the member" for n in front]
@@ -57,6 +60,9 @@ page("projects/golf", back=[("lab-golf-engineer", "builds it"), ("lab-golf-runne
 page("projects/hotel", back=[("lab-hotel-engineer", "builds it"), ("lab-hotel-keeper", "keeps the notes")], keeper="lab-hotel-keeper")
 page("projects/india", front=["lab-india-main"], back=[("lab-india-hand", "reads the logs")])
 page("projects/juliet", front=["lab-juliet-main"])
+page("projects/kilo", front=["lab-kilo-main"])
+page("projects/lima", name="lab-lima")
+page("projects/mike", front=["lab-mike-main", "lab-mike-desk"])
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
@@ -73,7 +79,7 @@ from stackshot.model import contact as C
 from stackshot.projects import roster_read as RD
 from stackshot.service import autospawn, contacts
 
-KEYS = ("projects/alpha", "projects/bravo", "projects/charlie", "projects/delta", "projects/echo", "projects/echo/tools", "projects/foxtrot", "projects/foxtrot/part", "projects/golf", "projects/hotel", "projects/india", "projects/juliet")
+KEYS = ("projects/alpha", "projects/bravo", "projects/charlie", "projects/delta", "projects/echo", "projects/echo/tools", "projects/foxtrot", "projects/foxtrot/part", "projects/golf", "projects/hotel", "projects/india", "projects/juliet", "projects/kilo", "projects/lima", "projects/mike")
 def front(role="front"): return {"front": True, "mandate_line": "talks to the member", "role": role}
 def back(role="", mandate="x"): return {"front": False, "mandate_line": mandate, **({"role": role} if role else {})}
 def entry(n, key, agents): return ("prj_%08x" % (0x2c000000 + n), {"name": key.split("/")[-1], "page": key, "agents": agents})
@@ -86,6 +92,9 @@ RECORD = dict([
     entry(8, "projects/hotel", {"lab-hotel-engineer": back("builder"), "lab-hotel-keeper": back()}),
     entry(9, "projects/india", {"lab-india-main": front(), "lab-india-hand": back("builder", "reads the logs")}),
     entry(10, "projects/juliet", {"lab-juliet-main": front()}),
+    entry(11, "projects/kilo", {"lab-kilo-main": front(), "lab-kilo-new": back("builder")}),
+    entry(12, "projects/lima", {"lab-lima-new": back("builder")}),
+    entry(13, "projects/mike", {"lab-mike-main": front()}),
 ])
 OTHERS = {"lab-other": {"lab-other-front": {"role": "front", "project": "projects/charlie"},
                         "lab-far-front": {"role": "front", "project": "projects/delta"}}}
@@ -289,11 +298,90 @@ try:
     got = changed_by("a103", "lab-alpha-new")
     check("12: the stored builder's own change sends nothing", got == 0, got)
     got = changed_by("a104", "lab-alpha-old")
-    check("12: nor does a change by the builder the router still reads from the page lists", got == 0, got)
+    check("12: a change by the agent only the page's wording calls the builder goes to the page key, as the router passes it to the stored one", got == 1, got)
 finally:
     telling._routing.record, telling._router_live.stash = real_record, real_stash
 
+# ---- 13. the router
+from stackshot.router import router as RT
+from stackshot.service import messaging
+with_roster(build())
+cx = RT.Context()
+K = "projects/alpha"
+front_, back_ = cx.agents(K)
+check("13: the front agents the router lists are the roster's", list(front_) == ["lab-alpha-main"], front_)
+check("13: …and its background agents are still the page's", {"lab-alpha-old", "lab-alpha-new"} <= set(back_), back_)
+check("13: the router's fallback agent is the roster's front", cx.main_agent(K) == "lab-alpha-main", cx.main_agent(K))
+check("13: the router's contact is the roster's front", cx.contact(K) == "lab-alpha-main", cx.contact(K))
+check("13: the builder a router pass goes to is the stored one", cx.builder(K) == "lab-alpha-new", cx.builder(K))
+check("13: the background agent a held message goes to is the stored builder", cx.live_background(K) == "lab-alpha-new", cx.live_background(K))
+check("13: the first place a held line may go is that agent", cx.live_places(K)[:1] == ["lab-alpha-new"] and "lab-alpha-main" in cx.live_places(K), cx.live_places(K))
+ln_ = RT.person_hold_line({"id": "n13", "kind": "message", "text": "hello"}, K, K, cx, "nothing placed it")
+check("13: a person's message nothing placed is held for it", ln_["target"] == "lab-alpha-new", ln_)
+check("13: the reroute switch sends to it", cx.reroute_background(K) == "lab-alpha-new", cx.reroute_background(K))
+check("13: …and so does the message tool's", messaging._live_background(K) == "lab-alpha-new", messaging._live_background(K))
+check("13: the prompt of the router's call offers it as the background agent", "for a person's message nobody else fits: lab-alpha-new" in RT.prompt_for(K, [], cx), RT.prompt_for(K, [], cx))
+G = "projects/golf"
+check("13: the lead of a project with no front agent is the stored lead", cx.lead(G) == "lab-golf-runner", cx.lead(G))
+got = cx.unplaced_to(G, {"text": "the build is green"}, G, None)
+check("13: …and a notice nothing placed goes to it, unmarked", got == ("lab-golf-runner", False), got)
+check("13: a keeper mark still comes before the stored builder", cx.lead("projects/hotel") == "lab-hotel-keeper", cx.lead("projects/hotel"))
+got = (list(cx.agents("projects/kilo")[1]), cx.builder("projects/kilo"))
+check("13: a stored builder the page does not list is one of the project's background agents, so a pass to it is a pass to an agent of the project", got == (["lab-kilo-new"], "lab-kilo-new"), got)
+check("13: a sub-page keeps the page's builder", cx.builder("projects/echo/tools") == "lab-echo-tools", cx.builder("projects/echo/tools"))
+check("13: a project the roster places on another board keeps the page's front", cx.main_agent("projects/delta") == "lab-delta-main", cx.main_agent("projects/delta"))
+got = (cx.builder("projects/bravo"), cx.main_agent("projects/bravo"), cx.contact("projects/bravo"))
+check("13: a project the roster cannot answer keeps the page's builder and front", got == ("lab-bravo-engineer", "lab-bravo-main", "lab-bravo-main"), got)
+left = RT.Context()
+left.gone = lambda n: n in ("lab-alpha-new", "lab-golf-runner")
+got = (left.live_background(K), left.lead(G))
+check("13: a stored builder or lead that is gone is passed over for the next agent by mandate", got == ("lab-alpha-old", "lab-golf-engineer"), got)
+from stackshot.waits import held as H
+fetch, H.can_fetch = H.can_fetch, lambda d: True
+H.add(H.key_of("lab-alpha-docs"), "person", "a line for the former front", sender="a member")
+leaving = RT.Context()
+leaving.gone = lambda n: n == "lab-alpha-docs"
+got = (RL.rehome_person(leaving, {}), [r["text"] for r in H._read(H._file(H.key_of("lab-alpha-new")))])
+check("13: a line held by a gone agent the page still names, and the roster no longer does, is moved to the stored builder", got == (1, ["a line for the former front"]), got)
+H.can_fetch = fetch
+
+# ---- 14. a retired name
+from stackshot.fleet import retired_recipient as RR
+got = RR.takes_other("projects/kilo", "lab-kilo-main")
+check("14: the router can pass it on when the roster stores a builder the page does not list", got is True, got)
+got = RR.takes_other("projects/mike", "lab-mike-main")
+check("14: …and cannot when the only other agent is one the roster no longer lists as front", got is False, got)
+got = (RR.project_of_name("lab-lima-worker", {}), messaging._project_of_name("lab-lima-worker", {}, {}))
+check("14: a page that lists nobody still takes the message when the roster stores its builder", got == ("projects/lima",) * 2, got)
+
+# ---- 15. one read of the roster for each pass
+reads = []
+def counted(ros=build()):
+    reads.append(1)
+    return ros
+RD.load_roster = counted
+RL.tick()
+check("15: a router tick with nothing to move and no notice reads no roster", not reads, len(reads))
+H.add(H.key_of("lab-india-hand"), "person", "a line of a retired agent", sender="a member")      # a gone agent's line: the tick walks every project's agents
+gone, RT.agent_gone = RT.agent_gone, lambda n, surface: n == "lab-india-hand"
+RL.tick()
+RT.agent_gone = gone
+check("15: a router tick that has a gone agent's line to place reads the roster once", len(reads) == 1, len(reads))
+del reads[:]
+RT.own_relay("lab-alpha-new", "a101 is ready for review", "projects/alpha")
+check("15: the own-relay check reads it at most once", len(reads) <= 1, len(reads))
+del reads[:]
+RR.project_of_name("lab-lima-worker", {})
+check("15: the search for a retired name's project reads it once", len(reads) == 1, len(reads))
+with_roster(build())
+
 if "--table" in sys.argv:
+    cx = RT.Context()
+    print("| project | router front | router contact | router builder | router background | router lead | reroute |")
+    print("|---|---|---|---|---|---|---|")
+    for k in KEYS:
+        row = (cx.main_agent(k), cx.contact(k), cx.builder(k), cx.live_background(k), cx.lead(k), cx.reroute_background(k))
+        print(f"| {k} | " + " | ".join(x or "-" for x in row) + " |")
     print("| project | front | lead | builder |")
     print("|---|---|---|---|")
     for k in KEYS:
