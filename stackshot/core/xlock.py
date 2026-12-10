@@ -45,7 +45,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 
 strict = os.environ.get("STACKSHOT_XLOCK_STRICT", "").strip().lower() in ("1", "true", "yes", "on")      # off unless the environment says so (tests/run-suite does): see the docstring, "Strict"
-ORDER = {"job-alert": 0, "wake": 0,"item": 1, "answers": 2, "for-you": 3, "landed": 3, "handback-held": 3, "ledger": 3, "stall": 3}      # a lock may be taken while holding one that has the same number or a lower one, never a higher one; a name not listed (machine-anchors, a test's) is outside the order
+ORDER = {"job-alert": 0, "wake": 0, "item": 1, "answers": 2, "for-you": 3, "landed": 3, "handback-held": 3, "ledger": 3, "stall": 3}      # a lock may be taken while holding one that has the same number or a lower one, never a higher one; a name not listed (machine-anchors, a test's) is outside the order
 FALLBACK_LOG_EVERY = 60.0       # seconds: one stderr line per lock for the holds that fell back
 WAIT_LOG_FIRST = 30.0           # seconds a waiter waits before it says so, then every WAIT_LOG_EVERY
 WAIT_LOG_EVERY = 60.0

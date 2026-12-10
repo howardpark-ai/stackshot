@@ -154,7 +154,7 @@ def ticks() -> "list[_minute.Tick]":
         T("handback_tick", lambda: _telling.handback_tick(), "fleet", board=True),
         T("loop_tick", lambda: _hooks().loop_tick(), "fleet", board=True),
         T("jobalert_tick", lambda: _jobalert.jobalert_tick(), "fleet", board=True),
-        T("fleet_publish",lambda: fleet_publish(), "fleet"),
+        T("fleet_publish", lambda: fleet_publish(), "fleet"),
         T("filing_tick", lambda: _hooks().filing_tick(), "tenmin", "tenmin", board=True),
         T("dates_tick", lambda: _hooks().dates_tick(), "tenmin", "tenmin", board=True),
         T("wake_catchup", lambda: _wakes.minute_wake_catchup(), "tenmin", "tenmin", board=True),

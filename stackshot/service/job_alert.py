@@ -55,7 +55,8 @@ from stackshot.service import writes as _writes
 
 # ----------------------------------------------------------------------------- a failed run of a scheduled job (client.py job-failed, job-ok)
 _JOBALERT_LOCK = _xlock.XLock("job-alert")      # the calls run in the server, the minute tick in whichever process runs the minute set
-_JOBALERT_LABEL = "job alert"                                                          # the script's own label: the item's creator reads "job alert (a script on <machine>)"
+_JOBALERT_REFUSED: dict[str, int] = {}      # mark -> the status its pending filing was last refused with: each is logged once, not at every tick
+_JOBALERT_LABEL = "job alert"                                      # the script's own label: the item's creator reads "job alert (a script on <machine>)"
 _JOBALERT_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
 _JOBALERT_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z")      # an ISO time in UTC, the form every script on a machine can write
 _JOBALERT_PROJECT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,59}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,59}){0,2}")      # `scope/project`, an id or a bare slug; a single `-` is no project
@@ -271,6 +272,7 @@ def _jobalert_pending_read(p: Path) -> dict[str, Any]:
 
 
 def _jobalert_pending_clear(mark: str) -> None:
+    _JOBALERT_REFUSED.pop(mark, None)
     try:
         _jobalert_pending_path(mark).unlink()
     except OSError:
@@ -323,20 +325,28 @@ def _jobalert_sweep(skip: str) -> None:
                 code, answer = _jobalert_open_pending(mark, rec)
                 if code == 200:
                     print(f"job alert: filed {answer['item']} for the pending failure of {mark}", file=sys.stderr, flush=True)
+                elif _JOBALERT_REFUSED.get(mark) != code:
+                    _JOBALERT_REFUSED[mark] = code
+                    print(f"job alert: the pending failure of {mark} was not filed ({code}): {answer.get('error', '')}", file=sys.stderr, flush=True)
             except Exception as e:      # one unit's failure never stops the sweep: it stays pending and the next unit is tried
                 print(f"job alert: the pending failure of {mark} was not filed: {e}", file=sys.stderr, flush=True)
 
 
 def jobalert_tick() -> None:
-    """The minute set's step: file the held failures that are past their grace period, whether or not any job calls again."""
+    """The minute set's step: file the held failures that are past their grace period, whether or not any job calls again. It never waits for the lock (the runner's one thread would wait with it): while another holds it, the next round tries."""
     if not any(_cfg.state("job_alert").glob("*.json")):
         return
-    with _JOBALERT_LOCK:
+    if not _JOBALERT_LOCK.acquire(blocking=False):
+        print("job alert: the lock is held, so the held failures wait for the next round", file=sys.stderr, flush=True)
+        return
+    try:
         _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True
         try:
             _jobalert_sweep("")
         finally:
             _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
+    finally:
+        _JOBALERT_LOCK.release()
 
 
 def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
