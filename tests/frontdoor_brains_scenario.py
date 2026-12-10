@@ -10,7 +10,8 @@ tool takes an optional `board`, every other part of its schema is the brain's ow
 is told to name one, `board` picks the brain, a board the caller is not on is refused with the existing text, and nothing is written for a refused call);
 that a page written through one board is found through that board and not through the other; that `board` is not passed on to the brain and each brain is
 called with its own token and never the caller's; a brain tool with a `board` property of its own is not offered when several brains are configured; a
-brain that is down; and the one-brain door, whose list and calls are the brain's own (no `board`), as they were before.
+brain that is down; and the one-brain door, whose brain tools take the optional `board` as well (its own board's name is accepted and not passed on, any
+other is refused; a brain tool with a `board` property of its own stays listed and takes it as the brain's argument).
 """
 import asyncio, json, os, pathlib, sys
 
@@ -100,13 +101,28 @@ async def main():
           and [a["slug"] for n, a in B.calls if n == "put_page"] == ["cy-1", "bea-2"], (A.calls, B.calls))
     check("credentials: each brain was called with its own token only, never a caller's", set(A.seen) == {"Bearer " + A.token} and set(B.seen) == {"Bearer " + B.token}, (set(A.seen), set(B.seen)))
 
-    # ---- the one-brain door: the brain's own list and calls, as before
+    # ---- the one-brain door: `board` is there too, because a caller passes it on every call
     for who in ("ann", "bea"):
         tl = await listing(one, who)
-        check(f"one brain: {who}'s list is the brain's own, schema for schema (no `board`)", set(tl) == set(direct) and all(tl[n].inputSchema == direct[n].inputSchema and tl[n].description == direct[n].description and tl[n].title == direct[n].title for n in tl), sorted(tl))
+        check(f"one brain: {who} sees every tool of the brain, `tag` too", set(tl) == set(direct), sorted(tl))
+        check(f"one brain: {who}: every other tool has an optional string `board`, and the brain's own properties are as it gave them",
+              all((tl[n].inputSchema["properties"].get("board") or {}).get("type") == "string" and "board" not in (tl[n].inputSchema.get("required") or [])
+                  and {k: v for k, v in tl[n].inputSchema["properties"].items() if k != "board"} == direct[n].inputSchema["properties"]
+                  and tl[n].inputSchema.get("required") == direct[n].inputSchema.get("required") and tl[n].description == direct[n].description for n in tl if n != "tag"),
+              {n: tl[n].inputSchema for n in tl})
+        check(f"one brain: {who}: `tag`, which has a `board` of its own, is listed as the brain gives it", "tag" in tl and tl["tag"].inputSchema == direct["tag"].inputSchema)
     async with one.client("ann") as c:
         check("one brain: a call without `board` reaches the brain", await fb.call(c, "put_page", {"slug": "one-1", "content": "x"}) == "wrote one-1" and "one-1" in A.pages)
-        check("one brain: a tool with a `board` of its own is offered and takes it as the brain's own argument", await fb.call(c, "tag", {"slug": "s", "board": "whatever"}) == "tagged s for whatever")
+        e = await fb.refusal(c, "put_page", {"slug": "one-2", "content": "fig", "board": "brain-a"})
+        check("one brain: a write that names the brain's board is accepted", e is None and A.pages.get("one-2") == "fig", e)
+        check("one brain: and the brain receives no `board`", A.calls[-1] == ("put_page", {"slug": "one-2", "content": "fig"}), A.calls[-1])
+        n_calls = len(A.calls)
+        e = await fb.refusal(c, "get_page", {"slug": "one-2", "board": "beta"})
+        check("one brain: a read that names another board is refused with the not-your-board text", e == fdprov.not_your_board("beta", ["brain-a"]), e)
+        e = await fb.refusal(c, "put_page", {"slug": "one-3", "content": "x", "board": "beta"})
+        check("one brain: so is a write, and nothing reaches the brain", e == fdprov.not_your_board("beta", ["brain-a"]) and len(A.calls) == n_calls, (e, A.calls[n_calls:]))
+        check("one brain: an empty `board` is the same as none", await fb.call(c, "get_page", {"slug": "one-2", "board": ""}) == "fig")
+        check("one brain: a tool with a `board` of its own takes it as the brain's own argument", await fb.call(c, "tag", {"slug": "s", "board": "whatever"}) == "tagged s for whatever")
     async with one.client("cy") as c:
         e = await fb.refusal(c, "search", {"query": "x"})
         check("one brain: a member of a brain the door does not have is told the brain is not offered", e is not None, e)
