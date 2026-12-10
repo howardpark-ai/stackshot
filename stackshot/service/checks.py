@@ -22,10 +22,12 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
+from stackshot.anchors import anchors as _anc
 from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import ghbudget as _gb
 from stackshot.core import lanes as _lanes
+from stackshot.core import members as _members
 from stackshot.core.instance import NAME
 from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
@@ -61,6 +63,12 @@ from stackshot.waits import watchers as _watch
 #                                  are one lane in every comparison (lane_name, lanes.code), as is
 #                                  any other lane's old code and its current one (sala's lane-names file lists the aliases); shown as the current code
 #   unit_active <unit>             the systemd user unit is loaded and active on the server box (one `systemctl --user show`)
+#   delivered <session> <m-id>     an item that came from a request (metadata.request: the sending front agent and the id of its message) and whose reply, the one that carried the result, is drawn on the owner's
+#                                  screen: sala's read-only call `sala chat delivered --session <session> --json <m-id>` says `drawn` (anchors.sala_delivered; unknown, waiting and answered keep the item open).
+#                                  The server sets it itself: the mover's close (outcome done) of such an item does not close it, it keeps the item open with this check and the mover's words (metadata.delivered),
+#                                  and the pass closes it with those words once the reply is drawn (delivered_hold). A close by the sending agent or by a person, a dropped or superseded close, a close with a check of its
+#                                  own and any close while no fleet tool is configured are as for every item. Not drawn after DELIVERED_AGAIN_S, the sending front agent is told again (delivered_again: the notice path
+#                                  every item notice takes, no message kind of its own), at most DELIVERED_AGAIN_MAX times; the item then waits for the pass, or for the sender's own close.
 # When a check passes the server closes the item itself: outcome done, the reason naming the check, as the server's own act (no
 # page owed, like a wake or a release). The rule: a close nobody was told of is a wait that ended
 # unseen, so the keeper of the item's page is told in one line (a close with his own words on the item is a row on his For you list,
@@ -85,7 +93,8 @@ from stackshot.waits import watchers as _watch
 # (the last error per item, the GitHub answers and backoff) lives in <state>/checks.json, out of the store, so a pass that
 # reads touches no item file.
 CHECK_FORMS = ("pr_merged <owner>/<repo>#<n> (or the PR's URL)", "item_closed <item id>", "lane <session> <lane>",
-                "unit_active <unit>.service (a systemd user unit on the server box; .timer, .socket, .path, .target, .mount too)")
+                "unit_active <unit>.service (a systemd user unit on the server box; .timer, .socket, .path, .target, .mount too)",
+                "delivered <session> <message id> (only an item that came from a request: its sender and the id of its message; the server sets it when the mover closes the item, and closes it once the reply that carried the result is drawn on the person's screen)")
 CHECK_HOW = "one of: " + " | ".join(CHECK_FORMS) + "; check=\"none\" clears it"
 PR_RX = re.compile(r"^(?:https?://github\.com/)?([\w.-]+)/([\w.-]+?)(?:/pull/|#)(\d+)/?$")   # an owner or repo of dots alone (., ..) is refused after the match
 PANE_RX = re.compile(r"^[A-Za-z0-9][\w.-]{0,63}$")
@@ -123,6 +132,9 @@ def check_lane_shown(check: str) -> str:
     return " ".join(parts)
 # A unit name starts with a letter or a digit: one starting with "-" would read as an option to systemctl (-Hhost.service reaches
 # another host), and the argv puts "--" before it besides (the review of the first cut).
+DELIVERED_RX = re.compile(r"^m-[0-9a-f]{8}$")          # the id a message to a peer returns (sala chat delivered takes no other shape)
+DELIVERED_AGAIN_S = 1800.0      # how long a reply may stay undrawn before the sending front agent is told again, and between two such notices
+DELIVERED_AGAIN_MAX = 3         # how many times it is told again
 UNIT_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:_.\\@-]{0,199}\.(?:service|timer|socket|path|target|mount|slice|scope)$")
 CHECK_EVERY = 60.0            # seconds between passes; the runner calls it every 60 s
 CHECK_GH_BACKOFF_MAX = 3600.0  # while GitHub is down: the wait doubles from [check] github_minutes up to this
@@ -164,6 +176,21 @@ def parse_check(text: str, gid: str = "") -> str:
         if not arg or " " in arg or not UNIT_RX.match(arg):
             raise bad("unit_active takes one systemd user unit name with its type suffix (stackshot.service, backup.timer)")
         return f"unit_active {arg}"
+    if kind == "delivered":
+        parts = arg.split()
+        if len(parts) != 2 or not PANE_RX.match(parts[0]) or not DELIVERED_RX.match(parts[1]):
+            raise bad("delivered takes the session that sent the request and the id of its message (m- and eight hex digits)")
+        rec: Any = {}
+        if gid:
+            try:
+                rec = (_load(gid).get("metadata") or {}).get("request")
+            except ToolError:
+                rec = {}
+        if not isinstance(rec, dict) or not rec:
+            raise bad("delivered is for an item that came from a request (it carries the sender and the message id); this one did not")
+        if not _anc.same_session(rec.get("by"), parts[0]) or str(rec.get("message") or "") != parts[1]:
+            raise bad(f"delivered names the request's own sender and message ({rec.get('by')} and {rec.get('message')})")
+        return f"delivered {rec.get('by')} {parts[1]}"
     raise bad("not a check the server knows")
 
 
@@ -286,6 +313,69 @@ def check_dead(check: str, gh_st: dict[str, Any]) -> str:
     return str(rec.get("dead") or "")
 
 
+DELIVERED_SEEN: dict[str, str] = {}      # "<session> <m-id>" → the state sala gave at the last read (the pass keeps it in checks.json for get)
+
+
+def delivered_drawn(arg: str) -> tuple[bool, str]:
+    """→ (the reply that carried the result is drawn on the person's screen, the error), for a delivered check's argument "<session> <m-id>". One read of sala's call per pass and item. Only `drawn` passes: unknown (a
+    send sala cannot find, or one older than the part of a large transcript it reads), waiting and answered leave the item open with no error; a call sala cannot answer is an error, tried again next pass."""
+    parts = str(arg or "").split()
+    if len(parts) != 2:
+        return False, "delivered needs a session and a message id"
+    rows, err = _anc.sala_delivered(parts[0], [parts[1]])
+    if rows is None:
+        return False, err or "sala did not answer"
+    state = str((rows.get(parts[1]) or {}).get("state") or "")
+    if state not in ("unknown", "waiting", "answered", "drawn"):
+        return False, f"sala gave the state {state!r} for {parts[1]}"
+    DELIVERED_SEEN[" ".join(parts)] = state
+    return state == "drawn", ""
+
+
+def delivered_hold(item: dict[str, Any], closer: str, outcome: str, superseded_by: str = "", has_check: bool = False) -> str:
+    """The check a close of this item turns into, "" when the close is plain. A request item (metadata.request: the sending front agent and its message id) whose mover closes it as done does not close: it
+    stays open with `delivered <sender> <message id>` until the reply that carried the result is drawn. Plain closes: an item that came from no request, a close that is not a plain done (dropped, superseded), a close
+    by the sending agent or by a person (it has seen the result), an item that carries a check of its own, and any close while no fleet tool is configured (nothing could ever say drawn)."""
+    meta = item.get("metadata") or {}
+    rec = meta.get("request")
+    if item.get("status") != "open" or not isinstance(rec, dict) or has_check or superseded_by or outcome not in ("", "done"):
+        return ""
+    by, mid = str(rec.get("by") or "").strip(), str(rec.get("message") or "").strip()
+    who = str(closer or "").strip()
+    if not by or not DELIVERED_RX.match(mid) or not who or str(meta.get("check") or "").strip():
+        return ""
+    if _anc.same_session(who, by) or _anc.same_session(who, meta.get("owner")) or _members.person_of(who) or not _anc.sala_on():
+        return ""
+    return f"delivered {by} {mid}"
+
+
+def delivered_again(gid: str, it: dict[str, Any], arg: str, state: str, minutes: int) -> None:
+    """The reply is not drawn after a wait: the sending front agent is told again, through the notice path every item notice takes (tell_woken: a front agent's gate, the push, the record of a failed one), no
+    message kind of its own and nothing for the person."""
+    session, _, mid = str(arg or "").partition(" ")
+    sid = _hooks().session_id(session) or session
+    note = (f"[stackshot] {_gh.shown(gid)}: its mover finished what you handed on ({it.get('subject')}), but the reply that carried the result (your message {mid}) is not drawn on the person's screen after {minutes} min "
+            f"(sala reads it as {state or 'not readable'}). Give him the result again in your next reply, in your own words. The item stays open until it is drawn; once you have seen it shown, close it yourself with complete → {_telling.notice_link(gid)}")
+    _telling.tell_woken(gid, sid, note, tag="check")
+
+
+def delivered_tick(gid: str, it: dict[str, Any], check: str, now: float, prev: dict[str, Any], err: str) -> dict[str, Any]:
+    """The pass's record for a delivered check that has not passed: the state sala gave, and the notices told again so far (`told_n`, `told_at`: carried from the last pass). The front agent is told again when the
+    reply has not been drawn DELIVERED_AGAIN_S after the close (or after the last notice), at most DELIVERED_AGAIN_MAX times; never on a pass that could not read sala (the reply may be drawn)."""
+    arg = check.partition(" ")[2]
+    n, last = int(prev.get("told_n") or 0), float(prev.get("told_at") or 0)
+    state = DELIVERED_SEEN.get(arg, "") if not err else str(prev.get("state") or "")
+    if not err and n < DELIVERED_AGAIN_MAX:
+        held = float(((it.get("metadata") or {}).get("delivered") or {}).get("at") or it.get("state_updated") or it.get("updated") or now)
+        if now >= (last or held) + DELIVERED_AGAIN_S:
+            try:
+                delivered_again(gid, it, arg, state, int((now - held) / 60))
+            except Exception as e:  # noqa: BLE001  — a notice that fails is logged; the next interval tries again
+                print(f"check: {gid} not drawn, the sender was not told again: {e}", file=sys.stderr, flush=True)
+            n, last = n + 1, now
+    return {"state": state, "told_n": n, "told_at": last}
+
+
 def check_eval(check: str, now: float, gh_st: dict[str, Any]) -> tuple[bool, str]:
     """One stored check → (passed, error). An error is a condition the server could not read this pass; (False, "") is a check
     that has not passed yet."""
@@ -303,6 +393,8 @@ def check_eval(check: str, now: float, gh_st: dict[str, Any]) -> tuple[bool, str
     if kind == "pr_merged":
         with _gb.tag("done_check"):
             return pr_merged(arg, now, gh_st)
+    if kind == "delivered":
+        return delivered_drawn(arg)
     return False, f"not a check the server knows: {kind}"
 
 
@@ -324,7 +416,8 @@ def check_words(gid: str, item: dict[str, Any] | None = None) -> str:
     err = str(rec.get("err") or "")
     cur = " ".join(str(((item or {}).get("metadata") or {}).get("check") or "").split())      # the note is true only of the check now on the item, while his decision is still open
     met = f"; met, and waiting for {_mgates.asked_word((item.get('metadata') or {}) if item else None)}'s decision before it closes the item" if item and rec.get("met") and rec.get("met") == cur and _hooks().rmod_needs_kind(item) == "call" else ""
-    return " (the server closes the item when it passes" + met + (f"; not readable at the last pass: {err}" if err else "") + ")"
+    seen = f"; the reply read as {rec['state']} at the last pass" if rec.get("state") and cur.startswith("delivered ") else ""
+    return " (the server closes the item when it passes" + met + seen + (f"; not readable at the last pass: {err}" if err else "") + ")"
 
 
 def check_close(gid: str, it: dict[str, Any], check: str, now: float) -> None:
@@ -340,11 +433,15 @@ def _close_write(gid: str, it: dict[str, Any], check: str, now: float) -> str:
     """The write of check_close: the item changed and saved under the item lock (a pass that read the item again, `check_unchanged`, holds the lock already and it is re-entered). → the check's label."""
     _telling.CLOSE_WAS.item = json.loads(json.dumps(it))      # the close is told to the mover, which the close drops
     meta = dict(it.get("metadata") or {})
+    held = meta.get("delivered") if check.startswith("delivered ") and isinstance(meta.get("delivered"), dict) else {}      # the mover's close, kept while the reply was not drawn
     _steps.close_meta(meta, "done", NAME, now)       # a close marks the open steps, the server's own close included
-    for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
+    for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "delivered", *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
         meta.pop(k, None)
     label = check_label(check)
-    meta["outcome"], meta["reason"] = "done", _fg._fit(f"done check passed: {label}", _fg._close_reason_max())     # kept to the reason limit a session's close is held to
+    said = str(held.get("reason") or "").strip().rstrip(".;")
+    meta["outcome"], meta["reason"] = "done", _fg._fit((f"{said}; " if said else "") + f"done check passed: {label}", _fg._close_reason_max())     # kept to the reason limit a session's close is held to
+    if str(held.get("outcome_text") or "").strip():
+        meta["outcome_text"] = str(held["outcome_text"]).strip()      # the mover's own end state, as its close gave it
     it["status"] = "completed"; it["metadata"] = meta
     it["updated"] = it["state_updated"] = it["confirmed"] = now
     with _writes.ITEM_LOCK:
@@ -491,7 +588,8 @@ def check_tick(now: float | None = None) -> list[str]:
             print(f"check: {gid} {check}: not readable, tried again next pass: {err}", file=sys.stderr, flush=True)
         elif not err:
             CHECK_LOGGED.pop(gid, None)
-        items[gid] = {"err": err, "at": now, **(keep if err else {})}
+        more = delivered_tick(gid, it, check, now, st["items"].get(gid) or {}, err) if check.startswith("delivered ") else {}      # the state sala gave, and the sender told again after a wait
+        items[gid] = {"err": err, "at": now, **(keep if err else {}), **more}
     st["items"] = items
     st["github"] = {k: v for k, v in st["github"].items() if k in seen_refs}
     try:
