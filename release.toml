@@ -10,6 +10,7 @@ name = "stackshot"
 unit_prefix = "stackshot-release-"              # the systemd unit of one release is <unit_prefix><pr>
 state_dir = "~/.local/state/stackshot/releases" # [paths] state of the host file, plus /releases
 tests_check = ["suites"]                        # the PR checks that must all be reported before a verdict of the checks counts (RELEASE_TESTS_CHECK)
+main_step = "run every suite, measured"         # the step of main's tests.yml run that holds the tests; "" = the run's conclusion decides
 
 [report]
 to = "projects/example"                         # [release] report_to
@@ -33,6 +34,9 @@ codex = false                                   # [release] codex_review
 
 [deploy]
 cmd = "./deploy.sh"
+rollback_cmd = ""                               # "" = ./deploy.sh with DEPLOY_ROLLBACK=1; either way a rollback counts only when the checkout is then at DEPLOY_TO
+env = []                                        # "NAME=value" words the deploy and the rollback get in their environment
+hold_until_resume = false                       # true = a deploy pause holds every later release until `release.sh --repo <dir> deploy --resume`, and a failed deploy that never moved HEAD pauses nothing
 check_cmd = ""                                  # none: release.sh has its own gate (deploy_gate)
 per_batch = true
 ssh = "host:stackshot-host"                     # "" = no server box: deploy here, whatever the host file says; a missing key keeps it on. The host is the host file's [release] deploy_ssh (read by release.sh)
