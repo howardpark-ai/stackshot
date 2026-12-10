@@ -84,7 +84,7 @@ def _main_agent_without(project: str, name: str) -> str:
                 e = {**e, "agents": {n: m for n, m in (e.get("agents") or {}).items() if str(n).casefold() != gone},
                      "back_agents": {n: m for n, m in (e.get("back_agents") or {}).items() if str(n).casefold() != gone}}
             out[k] = e
-        return _anc.contact_main(project, out)
+        return _anc.contact_main(project, out, without=name)
     except Exception:  # noqa: BLE001
         return ""
 

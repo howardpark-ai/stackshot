@@ -1,11 +1,13 @@
-"""roster_read.py (on the projects layer, with project_registry, which it loads the roster from): where a reader of "who is the front of this project" asks the roster (core/roster.py), and what it does when the roster does not answer.
+"""roster_read.py (on the projects layer, with project_registry, which it loads the roster from): where a reader of "who is the front, lead or builder of this project" asks the roster (core/roster.py), and what it does when the roster does not answer.
 
-S2a of the board-boundaries migration. The readers move onto `front_with_fallback` stage by stage; until then the page-list answer stays as the fallback. Every use of the fallback writes one line
+S2a of the board-boundaries migration. The readers move onto `front_with_fallback` and `role_with_fallback` stage by stage; until then the page-list answer stays as the fallback. Every use of the fallback writes one line
 to stderr, `roster fallback: <reader> <project key>` (with `: other-board`, or `: <exception class>` when the roster path raised, after the key), so a later stage can see which cases the roster did not cover and
 drop the page lists when no line has appeared for 3 days.
 
     load_roster()                                     the roster of the board this process serves, built in process (project_registry.roster_build)
     front_with_fallback(project_key, fallback, reader) front_of_project(key) when it is not empty, else fallback()'s answer and one stderr line; never raises for a roster fault
+    role_with_fallback(project_key, role, fallback, reader, usable=)    the same for the lead or the builder
+    fell_back(reader, project_key, why)               the line alone, for a caller that does not ask the roster (a page that reads through a hub)
 
 `emit` is the one function that writes the line; a test replaces it (or passes `emit=` to the call) to count the lines. Stdlib only apart from the loader's lazy import of the registry."""
 from __future__ import annotations
@@ -31,23 +33,45 @@ def front_with_fallback(project_key: str, fallback: Callable[[], Any], reader: s
 
     A project the roster places on a board other than the one this roster was built on is never answered from the roster at hand: the roster of that project's own board is not here, so the case
     reads as the fallback with the line naming it. `sessions_only`: an agent the roster kinds "surface" (a Slack agent) is left out, as it is nobody's keeper of an item."""
-    say = emit or globals()["emit"]
+    def ask(ros: Any) -> list[str]:
+        got = list(ros.front_of_project(project_key))
+        return [n for n in got if not _surface(ros, n)] if sessions_only else got
+    return _with_fallback(project_key, ask, fallback, reader, load, emit)
+
+
+def role_with_fallback(project_key: str, role: str, fallback: Callable[[], Any], reader: str, *, usable: Callable[[str], bool], load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None) -> Any:
+    """[name] of the roster's holder of `role` on `project_key` ("lead": Roster.lead_of; "builder": Roster.builder_of) when it stores one that is a sala session and `usable(name)`; else `fallback()` and the line,
+    in the same cases and the same words as front_with_fallback."""
+    def ask(ros: Any) -> list[str]:
+        n = ros.lead_of(project_key) if role == "lead" else ros.builder_of(project_key)
+        return [n] if n and not _surface(ros, n) and usable(n) else []
+    return _with_fallback(project_key, ask, fallback, reader, load, emit)
+
+
+def fell_back(reader: str, project_key: str, why: str = "", emit: Callable[[str], None] | None = None) -> None:
+    """Write the one line of a use of the fallback. `why` follows the key (`other-board`, `hub`, an exception class); "" for a roster with no answer."""
+    try:
+        (emit or globals()["emit"])(f"roster fallback: {reader} {project_key}" + (f": {why}" if why else ""))
+    except Exception:  # noqa: BLE001 — a log line that cannot be written never costs the caller its answer
+        pass
+
+
+def _surface(ros: Any, name: str) -> bool:
+    return getattr(ros.entries.get(name), "kind", "") == "surface"
+
+
+def _with_fallback(project_key: str, ask: Callable[[Any], list[str]], fallback: Callable[[], Any], reader: str, load: Callable[[], Any] | None, emit: Callable[[str], None] | None) -> Any:
     why = ""
     try:
         ros = (load or load_roster)()
         board = ros.board_of_project(project_key)
         if board is not None and board != ros.board:
-            why = ": other-board"
+            why = "other-board"
         else:
-            got = list(ros.front_of_project(project_key))
-            if sessions_only:
-                got = [n for n in got if getattr(ros.entries.get(n), "kind", "") != "surface"]
+            got = ask(ros)
             if got:
                 return got
     except Exception as e:  # noqa: BLE001 — any fault of the roster path means the roster did not answer
-        why = f": {type(e).__name__}"
-    try:
-        say(f"roster fallback: {reader} {project_key}{why}")
-    except Exception:  # noqa: BLE001 — a log line that cannot be written never costs the caller its answer
-        pass
+        why = type(e).__name__
+    fell_back(reader, project_key, why, emit)
     return fallback()

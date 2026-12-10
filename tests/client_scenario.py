@@ -541,7 +541,8 @@ def part_client():
             finally: sys.stdin = _in
             return rc, out_.getvalue(), err_.getvalue()
         rc_, o_, e_ = run_(["-"], json.dumps({"project": "projects/alpha", "add": [U3 + "1"], "items": ["a4"], "sender": S}))
-        check("client.py post anchor-add -: a good body prints the server's text and exits 0", rc_ == 0 and f"- {U3}1  [items: a4]" in o_ and not e_, (rc_, o_, e_))
+        server_log = lambda s: s.startswith("roster fallback: ")      # the server runs in this process, so its log lines reach the captured stderr
+        check("client.py post anchor-add -: a good body prints the server's text and exits 0", rc_ == 0 and f"- {U3}1  [items: a4]" in o_ and all(map(server_log, e_.splitlines())), (rc_, e_))
         rc_, o_, e_ = run_(["-"], json.dumps({"project": "projects/alpha", "add": [U3], "items": ["a3"], "sender": S}))
         check("client.py post anchor-add -: a refusal prints the tool's text on stderr and exits 1", rc_ == 1 and not o_ and "[400]" in e_ and "a3 is completed" in e_, (rc_, o_, e_))
         n_ = len(anc()["projects/alpha"])

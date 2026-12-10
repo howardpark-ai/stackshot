@@ -19,6 +19,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
 
+import dataclasses as _dc
 import glob
 import json
 import os
@@ -41,6 +42,7 @@ from stackshot.core import passmemo as _pm  # noqa: E402  (what one pass works o
 from stackshot.anchors import gmail_query as _gq  # noqa: E402  (the terms of a Gmail query anchor: the grammar an add checks)
 from stackshot.projects import project_registry as _pr  # noqa: E402  (the project record's entries: read first, the page lines are the fallback)
 from stackshot.projects import keeper as _kp  # noqa: E402  (the keeper as a mark on one agent: a marked page keeps its name line for the roles)
+from stackshot.projects import roster_read as _roster_read  # noqa: E402  (the front, lead and builder of a project as the board's roster stores them)
 from stackshot.model import item_project as _iproj  # noqa: E402  (an item's project by its permanent id: the page key it reads through the id)
 from stackshot.core import readonly as _ro  # noqa: E402  (a warm standby copy writes nothing)
 from stackshot.core import xlock as _xlock  # noqa: E402  (the lock that keeps a second process's read-change-save of the store apart from this one's)
@@ -819,8 +821,7 @@ def notice_name(project: str, reg: dict[str, dict[str, Any]] | None = None, root
     r = pilot_root(project, roots)
     if not r:
         return ""
-    reg = registry() if reg is None else reg
-    return marked_for(r, reg) or fallback_main(r, reg)
+    return marked_for(r, registry() if reg is None else reg) or fallback_main(r, reg)
 
 
 # ---------- the keeper of a page with no agents of its own ----------
@@ -850,6 +851,58 @@ def main_of(e: dict[str, Any]) -> str:
     """The -main agent of a registry entry: the user-facing agent whose name ends in -main, else the first one, else ""."""
     front = front_agents(e)
     return next((n for n in front if n.endswith("-main")), front[0] if front else "")
+
+
+# ---------- the front, lead and builder of a project, from the board roster ----------
+# A lookup that reads the live registry (its `reg` is None) asks the roster first (core/roster.py, built from this board's own record; a project the roster places on another board is not answered
+# from it). The page lists and the mandate wording answer only where the roster does not, and each such use writes one `roster fallback: <reader> <key>` line (projects/roster_read.py).
+# A caller that hands in its own registry gets that registry's answer: the roster is not asked.
+def _roster() -> Any:
+    """The roster of this board, built once per pass (core/passmemo.py)."""
+    return _pm.once("roster", _roster_read.load_roster, _roles_stamp)
+
+
+def roster_fronts(project: str, reg: dict[str, dict[str, Any]], pages: Callable[[], list[str]], reader: str, without: str = "") -> list[str]:
+    """The front agents of `project` the roster lists, sessions only and `without` (an agent leaving the map) taken out; `pages()`, the page lists' answer, where it lists none, and for a page that reads through
+    another (front_pages: a sub-page or a `hub:` line; the roster records a page's own members, not what a hub's front agents serve; the line ends `: hub`)."""
+    key = str(project or "").strip().strip("/")
+    if not key:
+        return pages()
+    if front_pages(key, reg) != [key]:
+        _roster_read.fell_back(reader, key, "hub")
+        return pages()
+    def load() -> Any:
+        ros, gone = _roster(), without.casefold()
+        return _dc.replace(ros, entries={n: e for n, e in ros.entries.items() if n.casefold() != gone}) if gone else ros
+    return _roster_read.front_with_fallback(key, pages, reader, load=load, sessions_only=True)
+
+
+def _front_main(project: str, reg: dict[str, dict[str, Any]] | None, reader: str, roots: list[str] | None = None, without: str = "") -> str:
+    """The -main agent among a project's own front agents, "" when it has none. With `reg` None, or with `without` (then `reg` is the live registry with that agent taken off), among the roster's
+    (roster_fronts): the one whose name ends in -main, else the first in the order the pages list them. Else the main_of of the first front_pages page that has one."""
+    live = reg is None or bool(without)
+    reg = registry() if reg is None else reg
+    keys = front_pages(project, reg, roots)
+    def pages() -> list[str]:
+        m = next((m for m in (main_of(reg.get(k) or {}) for k in keys) if m), "")
+        return [m] if m else []
+    names = roster_fronts(project, reg, pages, reader, without) if live else pages()
+    listed = [n for k in keys for n in front_agents(reg.get(k) or {})]
+    return min(names, key=lambda n: (not n.endswith("-main"), listed.index(n) if n in listed else len(listed), n), default="")
+
+
+def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
+    """[the roster's lead or builder of `project`], else `worded()` (the mandate wording's answer, read through the hub). A page that reads through a hub keeps that hub-wide answer (the line ends `: hub`),
+    and a stored holder is passed over when it is `gone`, or is a front agent of some project, as background_ranked passes one over: a front agent gets no hand-off notice."""
+    key = str(project or "").strip().strip("/")
+    if not key:
+        return worded()
+    if hub_of(key) != key:
+        _roster_read.fell_back(reader, key, "hub")
+        return worded()
+    def usable(n: str) -> bool:
+        return not (gone and gone(n)) and (session_roles().get(n) or {}).get("role") != "front"
+    return _roster_read.role_with_fallback(key, role, worded, reader, usable=usable, load=_roster)
 
 
 # The words of a mandate that make a background agent a builder (router._BUILDER is this pattern).
@@ -883,20 +936,25 @@ def background_ranked(project: str, reg: dict[str, dict[str, Any]] | None = None
 
 
 def background_agent(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
-    """The one background agent a message or pass that is no need of the person goes to, for the router and the message tool alike: the first of background_ranked (the project's builder, else
-    the first agent that maintains or merges, else the first by name), read through the project's hub, so a component page with no background agent of its own has its hub's. "" when the project has none."""
-    ranked = background_ranked(project, reg)
-    return ranked[0][2] if ranked else ""
+    """The one background agent a message or pass that is no need of the person goes to, for the router and the message tool alike: the builder the roster stores (`reg` None), else the first of
+    background_ranked (the builder by mandate wording, else the first agent that maintains or merges, else the first by name), read through the project's hub, so a component page with no background agent of its
+    own has its hub's. "" when the project has none."""
+    def worded() -> list[str]:
+        return [n for _c, _i, n in background_ranked(project, reg)[:1]]
+    got = _role_holder(project, "builder", worded, "background_agent") if reg is None else worded()
+    return got[0] if got else ""
 
 
 def builder_of(project: str, reg: dict[str, dict[str, Any]] | None = None) -> list[str]:
-    """The project's BUILDER: the first background agent of background_ranked of class 0 or 1. A list of one, or none."""
-    ranked = background_ranked(project, reg)
-    return [ranked[0][2]] if ranked and ranked[0][0] < 2 else []
+    """The project's BUILDER: the one the roster stores (`reg` None), else the first background agent of background_ranked of class 0 or 1. A list of one, or none."""
+    def worded() -> list[str]:
+        ranked = background_ranked(project, reg)
+        return [ranked[0][2]] if ranked and ranked[0][0] < 2 else []
+    return _role_holder(project, "builder", worded, "builder_of") if reg is None else worded()
 
 
 def front_only(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bool:
-    """Is the project front-only: it has no builder (builder_of: no background agent of its hub whose mandate says build, maintain, merge or engineer)? The one test of "has this project a builder", the
+    """Is the project front-only: it has no builder (builder_of: none stored in the roster, and no background agent of its hub whose mandate says build, maintain, merge or engineer)? The one test of "has this project a builder", the
     hand-off machinery's too (service/handoff.handoff_builder). A project whose background agents all have other mandates, an unknown or empty key and a page with no `agents:` map anywhere are front-only
     (nothing there could build); a sub-page reads the background agents of its hub, so one with a map of its own under a hub that has a builder is not. An agent only the project record holds (its page line
     still owed) is no builder until the page lists it. `reg` = the page registry (default: the live one)."""
@@ -947,31 +1005,31 @@ def front_pages(project: str, reg: dict[str, dict[str, Any]], roots: list[str] |
 
 
 def has_front(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bool:
-    """Does the project's page, its top-level page or a hub of theirs list a user-facing agent? False for a one-session page (a name line and no agents map) and for a
+    """Has the project a user-facing agent: one the roster lists (`reg` None), else one its page, its top-level page or a hub of theirs lists? False for a one-session page (a name line and no agents map) and for a
     page with background agents only: only the router's passes use the general -main agent."""
-    reg = registry() if reg is None else reg
-    return any(main_of(reg.get(k) or {}) for k in front_pages(project, reg))
+    return bool(_front_main(project, reg, "has_front"))
 
 
 def fallback_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
-    """The -main agent a project's notices fall to when its page names no session: its own page's, its hub's, else the scope's general one
+    """The -main agent a project's notices fall to when its page names no session: the project's own (_front_main: the roster's, else its page's or hub's), else the scope's general one
     (general_main), else the configured one front (sole_front). "" when none can be named. `roots`: as in general_main."""
+    main = _front_main(project, reg, "fallback_main", roots)
+    if main:
+        return main
     reg = registry() if reg is None else reg
     root = pilot_root(project, roots) or "/".join(str(project or "").strip("/").split("/")[:2])
-    for k in front_pages(project, reg, roots):
-        m = main_of(reg.get(k) or {})
-        if m:
-            return m
     return general_main(root, reg, roots)[0] or sole_front(reg)
 
 
 def background_lead(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None, retired: Any = None) -> str:
-    """The lead of a project that has a background agent and no front agent (has_front is False): the agent its page marks as its keeper, else its background agent (background_agent: the builder first),
-    skipping a retired one (`retired(name)`, default: session_roles marks it retired), so a project whose lead is gone falls to the next background agent, and with none left to fallback_main's pick. "" for a
-    project with a front, and for one with no background agent. The lead takes the chores that ask nothing of the owner; a message marked `[for <owner>]` never goes to it (a front agent takes those)."""
-    reg = registry() if reg is None else reg
+    """The lead of a project that has a background agent and no front agent (has_front is False): the agent its page marks as its keeper, else the lead the roster stores (`reg` None; Roster.lead_of), else its
+    background agent by mandate wording (background_ranked: the builder first), skipping a retired one (`retired(name)`, default: session_roles marks it retired), so a project whose lead is gone falls to the next
+    background agent, and with none left to fallback_main's pick. "" for a project with a front, and for one with no background agent. The lead takes the chores that ask nothing of the owner; a message marked
+    `[for <owner>]` never goes to it (a front agent takes those)."""
+    live = reg is None
     if has_front(project, reg):
         return ""
+    reg = registry() if reg is None else reg
     if retired is None:
         try:
             roles = session_roles(reg)
@@ -979,14 +1037,18 @@ def background_lead(project: str, reg: dict[str, dict[str, Any]] | None = None, 
             roles = {}
         retired = lambda n: bool((roles.get(n) or {}).get("retired"))
     root = pilot_root(project, roots) or "/".join(str(project or "").strip("/").split("/")[:2])
-    names = [marked_for(root, reg)] + [n for _c, _i, n in background_ranked(project, reg)]
-    return next((n for n in names if n and not retired(n)), "")
+    mark = marked_for(root, reg)
+    if mark and not retired(mark):
+        return mark
+    def worded() -> list[str]:
+        return [n for _c, _i, n in background_ranked(project, reg) if not retired(n)][:1]
+    got = _role_holder(project, "lead", worded, "background_lead", gone=retired) if live else worded()
+    return got[0] if got else ""
 
 
 def chore_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None, retired: Any = None) -> str:
     """Where a project's chores (the audit's tells and chases, a page's debts, a hand-off's last rung) go when they ask nothing of the owner: the lead of a project with a background agent and no front
     (background_lead), else fallback_main. A message marked `[for <owner>]` goes to fallback_main, never here."""
-    reg = registry() if reg is None else reg
     return background_lead(project, reg, roots, retired) or fallback_main(project, reg, roots)
 
 
@@ -998,10 +1060,15 @@ def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
     return _general_resolve(value, registry() if reg is None else reg)[0] if value else ""
 
 
-def contact_main(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
-    """The agent an item's contact falls to: the -main agent of the project's page or hub, else the configured one front (sole_front), else fallback_main's general one."""
+def contact_main(project: str, reg: dict[str, dict[str, Any]] | None = None, without: str = "") -> str:
+    """The agent an item's contact falls to: the project's own -main agent (_front_main), else the configured one front (sole_front), else the scope's general one (general_main).
+    `without`: `reg` is the live registry with that agent taken off (a retire the registry has not followed yet), so the roster is asked all the same, without it."""
+    own = _front_main(project, reg, "contact_main", without=without)
+    if own:
+        return own
     reg = registry() if reg is None else reg
-    return ("" if has_front(project, reg) else sole_front(reg)) or fallback_main(project, reg)
+    root = pilot_root(project) or "/".join(str(project or "").strip("/").split("/")[:2])
+    return sole_front(reg) or general_main(root, reg)[0]
 
 
 # ---------- derived sessions + bindings ----------

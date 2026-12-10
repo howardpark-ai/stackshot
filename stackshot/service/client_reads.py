@@ -122,14 +122,16 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
                 pass
         return 200, "application/json", json.dumps({"key": key, "ts": ts or None})
     if what == "items":
-        return _client_items(str(params.get("key") or ""))
+        with _passmemo.scope():         # each row asks for its contact, which reads the board roster: built once for the read
+            return _client_items(str(params.get("key") or ""))
     if what == "involved":              # the open items a session is the contact of or an observer on, newest write first (client.py get involved <session>)
         with _passmemo.scope():         # its contact lookup asks for the session roles once per open item: built once for the read
             return _client_involved(str(params.get("key") or ""))
     if what == "asks-named":            # the standing asks the session wrote or moves that a message which reached it since its turn began names (service/ask_named.py; the end-of-turn board question)
         return _ask_named._client_asks_named(str(params.get("key") or ""), str(params.get("since") or ""))
     if what == "item-facts":
-        return _client_item_facts(str(params.get("key") or ""), str(params.get("ids") or ""))
+        with _passmemo.scope():         # as for `items`
+            return _client_item_facts(str(params.get("key") or ""), str(params.get("ids") or ""))
     if what == "item-record":           # one item's stored record, as the file holds it (client.py get item-record <id>)
         return _client_item_record(str(params.get("key") or ""))
     if what == "open-records":          # the stored records of the open items a session moves or is named on (client.py get open-records <session>)

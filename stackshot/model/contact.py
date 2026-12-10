@@ -45,9 +45,11 @@ def _one_line(text: Any, limit: int = MANDATE_MAX) -> str:
 
 
 def fronts(project: str, reg: dict[str, dict[str, Any]] | None = None) -> dict[str, str]:
-    """The user-facing agents of an item's project → {name: mandate line, one line}: the `agents:` entries outside `background:` of the project's page, of its top-level page and of its
-    hub, as item_read._hub_sessions reads them, and the agents only the project record holds (their page line still owed, projects.with_pending). {} when the project names none."""
+    """The user-facing agents of an item's project → {name: mandate line, one line}. With `reg` None they are the roster's (anchors.roster_fronts), plus the agents only the project record holds (their
+    page line still owed, projects.with_pending). Where the roster does not answer, and for a caller that hands in its own registry: the `agents:` entries outside `background:` of the project's page, of its
+    top-level page and of its hub, as item_read._hub_sessions reads them, and those record-only agents. {} when the project names none."""
     from stackshot.projects import projects as _prj
+    live = reg is None
     reg = _prj.with_pending(_anc.registry() if reg is None else reg, made=True)
     keys = _anc.front_pages(project, reg)
     back: set[str] = set()
@@ -58,7 +60,13 @@ def fronts(project: str, reg: dict[str, dict[str, Any]] | None = None) -> dict[s
         for n, m in ((reg.get(k) or {}).get("agents") or {}).items():
             if str(n) not in back and str(n) not in out:
                 out[str(n)] = _one_line(m)
-    return out
+    if not live:
+        return out
+    names = _anc.roster_fronts(project, reg, lambda: list(out), "contact_fronts")
+    owed = [n for k in keys for n in ((reg.get(k) or {}).get("owed_agents") or {}) if n in out]      # the roster does not read these claims yet
+    mandates = {str(n): _one_line(m) for k in reversed(keys) for n, m in ((reg.get(k) or {}).get("agents") or {}).items()}
+    order = list(out)
+    return {n: mandates.get(n, "") for n in sorted(dict.fromkeys([*names, *owed]), key=lambda n: order.index(n) if n in order else len(order))}
 
 
 def listing(choices: dict[str, str]) -> str:
