@@ -230,13 +230,13 @@ def page_keeper(project: str, reg: dict[str, Any] | None = None) -> str:
         return ""
 
 
-def project_keeper(project: str, owner: str = "") -> str:
+def project_keeper(project: str, owner: str = "", reg: dict[str, Any] | None = None) -> str:
     """Who hears an item's notices when its needs names no session and nothing else names one (the whole board): the keeper of its page (a
     sub-page's own mark, unless that is a front agent), else the keeper of its pilot root or of its hub, else the project's builder, else its
-    -main agent, else, for a mover that is a front agent, that mover's keeper, else the mover itself (`owner` here is the item's mover, never its creator). → a session name or id, "" when none is named."""
+    -main agent, else, for a mover that is a front agent, that mover's keeper, else the mover itself (`owner` here is the item's mover, never its creator). → a session name or id, "" when none is named.
+    `reg` None asks the roster for the builder and the -main agent first (page_keeper); a registry passed in is judged by its pages, as the router's rules read them."""
     try:
-        reg = _anc.registry()
-        e = reg.get(str(project or "").strip().strip("/")) or {}
+        e = (_anc.registry() if reg is None else reg).get(str(project or "").strip().strip("/")) or {}
         if e.get("role") == "agent" and e.get("session") and not front_keeper(str(e["session"]), project)[0]:
             return str(e["session"])
     except Exception:
@@ -1121,7 +1121,7 @@ def tell_owner_change(gid: str, item: dict[str, Any], before: dict[str, Any], wr
         reg = _anc.registry()
         stew = (_anc.notice_name(key) or _anc.keeper_session(key, reg)) if key in reg else ""      # the names the router will hold the notice by (router_live.holds), so asked as it asks them
         kept = stand_in_keeper(key) if key in reg else ""
-        keepers = {h.session_id(x) for x in (stew, kept, page_keeper(key), front_keeper(owner, key)[1], project_keeper(key)) if x}
+        keepers = {h.session_id(x) for x in (stew, kept, page_keeper(key), front_keeper(owner, key)[1], project_keeper(key, reg=reg)) if x}      # `reg`: the router rules this notice from the page lists, so their builder counts as a keeper too
     except Exception:  # noqa: BLE001
         return ""
     if not (stew or kept) or wid in keepers:

@@ -11,6 +11,7 @@
   9  address, router  the session a notice is addressed to and the router's test of it read one source: routes(), holds(), the stand-in, the page keeper
   10 orphan notice    the hand-over of an item left with a gone agent, end to end: the History line says a notice is sent exactly when one is
   11 the line, once   a fallback line is printed at most once an hour for each reader, project and reason
+  12 item keeper      the keeper an item's notices fall to is the roster's, the stuck notice's recipient and words agree, and the test of "the writer is the keeper" still counts the builder the router reads
 
     tests/run-suite anchor_roster            → exit 0 / 1
     tests/run-suite anchor_roster --table    → also prints front, lead and builder of every fixture project"""
@@ -269,6 +270,39 @@ clock[0] += 1
 got = printed(thrice)
 check("11: …and one more after it", got == ["roster fallback: reader_one projects/kilo"], got)
 RD.emit = lines.append
+
+# ---- 12. the keeper an item's notices fall to
+got, ln = ask(telling.project_keeper, "projects/alpha")
+check("12: an item's keeper is the builder the roster stores, with no line", got == "lab-alpha-new" and not ln, (got, ln))
+got = telling.project_keeper("projects/india")
+check("12: …also when no mandate says build, where the page lists gave the front agent", got == "lab-india-hand", got)
+got = telling.project_keeper("projects/hotel")
+check("12: a keeper mark still comes first", got == "lab-hotel-keeper", got)
+got, ln = ask(telling.project_keeper, "projects/bravo")
+check("12: a project the roster cannot answer: the page's builder, with a line", got == "lab-bravo-engineer" and any(" projects/bravo" in x for x in ln), (got, ln))
+del TOLD[:]
+who = telling.tell_wait_failed("a101", {"subject": "[home] item", "metadata": {"project": "projects/alpha"}}, "check pr_merged x", "closed unmerged")
+check("12: the notice of a wait that cannot end goes to the stored builder", who == "lab-alpha-new" and [t[1] for t in TOLD] == ["lab-alpha-new"], (who, TOLD))
+check("12: …and its own words call that session the project's keeper", len(TOLD) == 1 and "As the keeper of projects/alpha:" in TOLD[0][2], TOLD)
+RECORDED = []
+real_record, real_stash = telling._routing.record, telling._router_live.stash
+telling._routing.record = lambda key, **k: RECORDED.append((key, k)) or "n1"
+telling._router_live.stash = lambda nid, text: None
+def changed_by(gid, writer):
+    """Another session sets next on an item a front agent moves. → how many notices went to the project's page key."""
+    del RECORDED[:]
+    it = {"subject": "[home] item", "status": "open", "metadata": {"project": "projects/alpha", "owner": "lab-alpha-docs", "mover": "lab-alpha-docs", "next": "the new step"}}
+    telling.tell_owner_change(gid, it, {"next": "the old step"}, writer, closing=False, handled=False)
+    return len(RECORDED)
+try:
+    got = changed_by("a102", "lab-juliet-main")
+    check("12: the fixture's premise: another session's change goes to the project's page key", got == 1, got)
+    got = changed_by("a103", "lab-alpha-new")
+    check("12: the stored builder's own change sends nothing", got == 0, got)
+    got = changed_by("a104", "lab-alpha-old")
+    check("12: nor does a change by the builder the router still reads from the page lists", got == 0, got)
+finally:
+    telling._routing.record, telling._router_live.stash = real_record, real_stash
 
 if "--table" in sys.argv:
     print("| project | front | lead | builder |")
