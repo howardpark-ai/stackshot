@@ -607,11 +607,11 @@ class ItemMixin:
             dated = bool(until) and wtext == _t("wait.a_date")      # "a date" says nothing beside the date itself
             parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
             parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said) if said else "",
-                         rows=_ptl.rows(checklist), closed=done, ended=since if done else None, kind=kind_, since=" · ".join(bits[1:]), waiting_on="" if dated else e(wtext), oc=oc,
+                         rows=_ptl.rows(checklist), closed=done, ended=since if done else None, kind=kind_, own_since=since, not_taken=not_taken, waiting_on="" if dated else e(wtext), oc=oc,
                          reason=M(_ip.clean(why)) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",
                          outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", then=e(who_text(mod.then)) if mod.then else "",
                          stepdraft=self.draft_alone_html(r) if sb_html and not others_draft else "",
-                         r=r, mod=mod, state=sline, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
+                         r=r, mod=mod, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
                          sent=self.sent_html(answer, who_text(mod.mover) if alive else ""))
             return ""
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
@@ -626,7 +626,7 @@ class ItemMixin:
                 + fold("description", _t("item.background"), dsc, True)
                 + fold("history", _t("item.history", count=f'<span class="count">{len(changes)}{"+" if more else ""}</span>'), hist)
                 + fold("comments", _t("item.comments", count=f'<span class="count">{len(said_)}</span>'), comm)
-                + f'</div></div>' + (f'<script>(function(){{{_LACT_JS}}})();</script>' if act_html else "") + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _SAID_JS + _BFCACHE_JS + (_ANSWER_JS + _CARDS_JS + _attach.bundle() + "<script>" + _ABOX_JS + "</script>" + _SENDKEY_JS if '<form class="ianswer"' in form + cform else "") + '</body></html>')
+                + f'</div></div>' + (f'<script>(function(){{{_LACT_JS}}})();</script>' if act_html else "") + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _SAID_JS + _BFCACHE_JS + (_ANSWER_JS + _CARDS_JS + _attach.bundle() + "<script>" + _ABOX_JS + "</script>" + _SENDKEY_JS if '<form class="ianswer' in form + cform else "") + '</body></html>')
     def wait_day(self, v) -> str:
         """A wait's end as a person reads it: "Sat Mar 28th" for a date, "Sat Mar 28th 09:00" for a date and a time (the board's zone); the text itself when it reads as neither."""
         t = str(v or "").strip().replace(" ", "T")

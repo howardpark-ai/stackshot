@@ -229,28 +229,38 @@ def backfill_bodies() -> bool:
     return _flag(_cfg.get("github", "backfill_bodies"))
 
 
-_TOKEN: list[str] = []
+CLI_TOKEN_S = 240.0                 # how long a token from `gh auth token` is reused: a GitHub App's lives an hour, so it is asked for again well inside that
+_TOKEN: tuple[str, float] = ("", 0.0)      # that token and when it was asked for (time.monotonic); guarded by _TOKEN_LOCK
+_TOKEN_LOCK = threading.Lock()
 
 
 def token(token_file: str = "") -> str:
     """The token the mirror writes with: [github] token_file (one line) when set, else the gh CLI's login (`gh auth token`,
-    the account every session on the box already uses). Cached for the process; '' when neither answers."""
+    the account every session on the box already uses). The file is read at each call; the CLI's token is reused for CLI_TOKEN_S, and kept
+    longer only while the CLI does not answer. '' when neither answers."""
+    global _TOKEN
     tf = token_file or str(_cfg.get("github", "token_file") or "").strip()
     if tf:
         try:
             return Path(os.path.expanduser(tf)).read_text(encoding="utf-8").strip().splitlines()[0].strip()
         except (OSError, IndexError):
             return ""
-    if _TOKEN:
-        return _TOKEN[0]
-    try:
-        r = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, timeout=20)
-        t = r.stdout.strip() if r.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError):
-        t = ""
-    if t:
-        _TOKEN.append(t)
-    return t
+    with _TOKEN_LOCK:
+        held, asked = _TOKEN
+        now = time.monotonic()
+        if held and now - asked < CLI_TOKEN_S:
+            return held
+        try:
+            r = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, timeout=20)
+            t = r.stdout.strip() if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            t = ""
+        if not t:
+            return held
+        if held and t != held:
+            print("ghsync: `gh auth token` gave a new token; the one held is dropped", file=sys.stderr, flush=True)
+        _TOKEN = (t, now)
+        return t
 
 
 # ----------------------------------------------------------------------------- the map (<store>/github.json)
@@ -433,22 +443,22 @@ def norm(text: str) -> str:
     return ""
 
 
-def shown(gid: str) -> str:
+def shown(gid: str, prefix: str | None = None) -> str:
     """How an id is written for a person: <board name>#N for an issue-numbered item (board#N while the board has no name), board-tmp-<machine>#3 for a temporary one
-    (created while GitHub was down), the id itself for the others."""
+    (created while GitHub was down), the id itself for the others. `prefix`: id_prefix() already read, for a caller that writes many ids."""
     g = str(gid or "")
     if is_local(g):
         return f"{local_prefix()}#{g[1:]}"
-    return f"{id_prefix()}#{g[1:]}" if len(g) > 1 and g[0] == letter() and g[1:].isdigit() else g
+    return f"{prefix or id_prefix()}#{g[1:]}" if len(g) > 1 and g[0] == letter() and g[1:].isdigit() else g
 
 
-def id_forms(shown_id: str) -> tuple[str, ...]:
+def id_forms(shown_id: str, names: tuple[str, ...] | None = None) -> tuple[str, ...]:
     """Every way this board writes the id `shown_id` (a shown() result, now or stored before the board had its name): the text itself first, then <w>#N for each
     word w of id_names(); any other text (a temporary id, a letter id, another board's name) alone. An index keyed by the id as shown registers all of them and a
-    matcher reads all of them, so board#N and <name>#N find the same item."""
+    matcher reads all of them, so board#N and <name>#N find the same item. `names`: id_names() already read."""
     t = str(shown_id or "")
     w, sep, n = t.partition("#")
-    names = id_names()
+    names = names or id_names()
     if not (sep and _NUM.fullmatch(n) and w.lower() in names):
         return (t,)
     return (t, *(f"{x}#{n}" for x in names if x != w.lower()))

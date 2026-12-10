@@ -42,7 +42,7 @@ def main() -> int:
         return "no token: set [github] token_file, pass --token-file, or sign in with `gh auth login`"
     name = a.repo.strip().strip("/")
     rid = _gh.repo_id() if name.lower() == _gh.repo().lower() else 0      # the configured issues repo: by [github] issues_repo_id when set
-    gh = _gh.GitHub(name, a.api, tok, pace=a.pace, repo_id_=rid)
+    gh = _gh.GitHub(name, a.api, tok if a.token_file else "", pace=a.pace, repo_id_=rid)   # with no --token-file the client asks token() at each call: a long run outlives the gh CLI's token
     try:
         r = _gh.migrate(store, gh, dry_run=a.dry_run, limit=a.limit)
     except _gh.GitHubDown as e:
