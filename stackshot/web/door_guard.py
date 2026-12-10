@@ -10,10 +10,12 @@ wrapper reads the signed identity header (`frontdoor_identity.HEADER`), asks `co
 Only the MCP endpoint's path is guarded. The board's other routes (its pages, the client API, the sign-in, the health route) are as they were: the front door calls the endpoint, and its health check
 is an open route. A board with no `[behind_frontdoor] identity_secret_file` is not wrapped at all (`install` returns before it touches anything), so it serves exactly as it did.
 
-The wrapper reads no body and buffers nothing: the MCP endpoint's streams run as they did. It is installed before the request log's, so the log (the outermost) sees a refusal too.
+The wrapper buffers nothing: the MCP endpoint's streams run as they did. It reads a request body only to finish a refusal (its own 403, or the app's 4xx such as the sign-in check's 401): before an error status goes out, what the client
+is still sending is read up to `DRAIN_BYTES` (and `DRAIN_SECONDS`), so that the socket is not closed on unread bytes, which the kernel answers with a reset that can take the refusal the client has received already. It is installed before the request log's, so the log (the outermost) sees a refusal too.
 """
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from stackshot.core import behind_door as _door
@@ -22,6 +24,22 @@ from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_identity as _ident
 
 STATUS = 403         # not 401: a front door whose backend credential is an OAuth client would ask for a new token and retry a 401
+
+
+DRAIN_BYTES, DRAIN_SECONDS = 65536, 2.0
+
+
+async def _drain(receive: Any, state: dict[str, bool]) -> None:
+    async def read() -> None:
+        n = 0
+        while not state["done"] and n < DRAIN_BYTES:
+            m = await receive()
+            n += len(m.get("body") or b"")
+            state["done"] = m["type"] != "http.request" or not m.get("more_body")
+    try:
+        await asyncio.wait_for(read(), DRAIN_SECONDS)
+    except asyncio.TimeoutError:
+        pass
 
 
 class DoorGuard:
@@ -46,14 +64,25 @@ class DoorGuard:
                 value = v.decode("latin-1")
                 break
         res = _door.check(value)
+        state = {"done": False}
+
+        async def recv() -> Any:
+            m = await receive()
+            state["done"] = m["type"] != "http.request" or not m.get("more_body")
+            return m
+
+        async def out(m: Any) -> None:
+            if m["type"] == "http.response.start" and m["status"] >= 400:
+                await _drain(receive, state)
+            await send(m)
         if not res.who:
             body = res.refusal.encode("utf-8")
-            await send({"type": "http.response.start", "status": STATUS,
+            await out({"type": "http.response.start", "status": STATUS,
                         "headers": [(b"content-type", b"text/plain; charset=utf-8"), (b"content-length", str(len(body)).encode("ascii")), (b"cache-control", b"no-store")]})
             await send({"type": "http.response.body", "body": body})
             return
         scope[_door.SCOPE_KEY] = res.who
-        await self.app(scope, receive, send)
+        await self.app(scope, recv, out)
 
 
 def install(mcp: Any) -> None:
