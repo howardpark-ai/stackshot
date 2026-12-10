@@ -534,11 +534,11 @@ suitemap_warm_start() {  # $1 = the commit this release just deployed (the live 
     fi
     return 0
 }
-after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what the deploy said it changed. [deploy] after_cmd, started as suitemap_warm_start starts its run: a unit of its own (`release.sh --after`), else detached; never waited for, and nothing here fails the release
+after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what the deploy said it changed. [deploy] after_cmd, started as suitemap_warm_start starts its run: a unit of its own (`release.sh --after`), else detached; never waited for, and nothing here fails the release. One that cannot be started sets AFTER_NOTE, which the caller's report says (and is then not green)
     trace "fn after_deploy_start"
     local unit alog="$LOGDIR/after-$1.log" rc=0 v script; local -a envs
     unit="after-deploy-$UNIT_PREFIX$1-$(date +%s)"
-    script="$(engine_for_unit "$unit")" || { say "after the deploy: the engine could not be copied for $unit: [deploy] after_cmd was not run"; return 0; }
+    script="$(engine_for_unit "$unit")" || { AFTER_NOTE="; [deploy] after_cmd was NOT started: the engine could not be copied for $unit"; say "after the deploy${AFTER_NOTE}"; return 0; }
     envs=("--setenv=RELEASE_PR=$1" "--setenv=RELEASE_COMMIT=$2" "--setenv=RELEASE_CHANGED=$3" "--setenv=PATH=$PATH")
     for v in GH_TOKEN GH_HOST XDG_STATE_HOME; do [ -z "${!v:-}" ] || envs+=("--setenv=$v"); done   # by name: a token is never on a command line
     trace "call systemd-run after"
@@ -548,7 +548,7 @@ after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what 
     elif [ "$rc" = 124 ] || [ "$rc" = 137 ]; then say "after the deploy: systemd-run did not answer within 10 s, so $unit may have started; not started again (output $alog)"
     elif ( RELEASE_PR="$1" RELEASE_COMMIT="$2" RELEASE_CHANGED="$3" setsid nohup "$script" "${REPO_ARG[@]}" --after </dev/null >>"$alog" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & ) 2>/dev/null; then
         say "after the deploy: systemd-run failed (status $rc); started detached (output $alog); the release does not wait for it"
-    else say "after the deploy: [deploy] after_cmd could not be started"; fi
+    else AFTER_NOTE="; [deploy] after_cmd was NOT started: neither systemd-run nor setsid could start it"; say "after the deploy${AFTER_NOTE}"; fi
     return 0
 }
 after_run() {   # `release.sh --after`: [deploy] after_cmd in the checkout, with [deploy] env. The command goes through this verb so that systemd never reads its `$`
@@ -558,6 +558,8 @@ after_run() {   # `release.sh --after`: [deploy] after_cmd in the checkout, with
     local rc=0
     env "${DEPLOY_ENV[@]}" bash -c "$AFTER_CMD" </dev/null || rc=$?
     say "after the deploy of PR #${RELEASE_PR:-?}: exit $rc"
+    # nothing waits for this run and the release's report has gone out, so a failure is a message of its own, never green
+    [ "$rc" = 0 ] || tell "[release] PR #${RELEASE_PR:-?}: [deploy] after_cmd FAILED (exit $rc); the deploy stays live · log $LOGDIR/after-${RELEASE_PR:-?}.log"
 }
 WARM_WT=""
 warm_clean() {  # the checkout `--warm` made, removed on every way out
@@ -3146,6 +3148,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     if [ $live_now = 1 ]; then say "done: $sha, already live, restarted nothing"; else say "done: $sha, restarted $restarted"; fi
     [ $live_now = 1 ] || suitemap_warm_start "$verified"   # what was deployed is main's tip: its picker index is built where picks are made, detached, never waited for
     local changed=nothing; [ $live_now = 1 ] || changed="$(echo "$out" | sed -n 's/^changed: //p' | tail -1)"   # the deploy's own last `changed:` line; a release that ran no deploy changed nothing
+    local AFTER_NOTE=""   # after_deploy_start fills it when the command could not be started
     [ -z "$AFTER_CMD" ] || after_deploy_start "$pr" "$verified" "$changed"
     # THE SESSION PICK: what the running sessions need, from the files the PR changed (or the override). recycle keeps its old meaning below
     # (--recycle: the recycle step runs, and the rollback report says one was flagged)
@@ -3192,9 +3195,11 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     case "$rc_note" in *"recycle NOT marked"*|*"notice NOT sent"*) green=() ;; esac   # a recycle that could not be asked for, or a notice that failed, is not green: delivered as before
     [ $pk_files_ok = 1 ] || green=()                                          # nor is a pick made blind (the PR's files unreadable): the keeper looks
     [ -z "$audit_note" ] || green=()                                          # nor is a selection miss on main: the keeper looks at the rules
+    [ -z "$AFTER_NOTE" ] || green=()                                          # nor is an after_cmd that could not be started
     local what="merged and deployed"; [ $live_now = 0 ] || what="merged and already live"
-    if [ "$QUIET_UNCHANGED" = true ] && [ "$changed" = nothing ] && [ -z "$audit_note" ]; then say "no message: the deploy changed nothing"   # [report] quiet_unchanged; a failure is reported whatever the deploy said
-    else tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted"), healthz ok$merge_note$fast_note$audit_note$pk_note$rc_note · log $log" "${green[@]}"; fi
+    local health=", healthz ok"; [ -z "$OTHER" ] || health=""   # the engine's own deploy.sh waits for /healthz; for another repository this script checks no health after the deploy ([deploy] check_cmd runs before the merge)
+    if [ "$QUIET_UNCHANGED" = true ] && [ "$changed" = nothing ] && [ -z "$audit_note$AFTER_NOTE" ]; then say "no message: the deploy changed nothing"   # [report] quiet_unchanged; a failure is reported whatever the deploy said
+    else tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted")$health$merge_note$fast_note$audit_note$pk_note$rc_note$AFTER_NOTE · log $log" "${green[@]}"; fi
     q_handoff deployed  # deployed: from here this release only waits on main's run (4c) or is done (4d), so the next waiting PRs start now
     [ $fast = 1 ] || { released "$pr" "${mergeoid:-$verified}"; live_check_after "PR #$pr" "${mergeoid:-$verified}" "$log" "${prev_good:-}"; return 0; }   # 4d deployed only after main's tests passed on the merge: it is live now
     # after a deploy at the merge: main's full run for that commit, outside the lock. A pass is a log line (the report went out with the deploy);
