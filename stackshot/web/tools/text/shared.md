@@ -455,7 +455,7 @@ a term that would push the subject or a description line over its limit are left
 
 ## text ASK_RULE trail
 The server takes an ask off {{OWNER}}'s move on an author's word in one case only: its author's own plain sentence. A write by the ask's
-author whose whole new text, in every text parameter of the call (description, next, subject, goal and the others; a
+author whose whole new text, in every text parameter of the call (description, next, subject, goal and the others, not happened=; a
 line sent again whole from before is not new), is exactly one sentence, "The ask is wrong.", "My question is moot." or
 "This ask is no longer needed." (also stale, void, obsolete, no longer valid; at most one "- " bullet before it, and
 only "now", "anymore" or a full stop after it) removes the ask, its options and his stored your-call, hands the item

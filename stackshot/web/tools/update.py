@@ -48,9 +48,9 @@ RANK_RETIRED = _T.piece("RANK_RETIRED")
 
 
 # The update parameters whose text is read as the write's new text (ask_leaves.author_says_wrong): the sentence that takes an ask off his move must be ALL the new text of the call, so every
-# parameter that can carry free text is listed here, and every other parameter says why it carries none. A test keeps the two lists equal to the update signature, so a parameter added
-# later has to be placed in one of them.
-_ASK_TEXT_PARAMS = ("subject", "description", "next", "options", "said", "work", "check", "wait_basis", "reason", "expected_reason", "step", "supplies", "goal", "wait_event", "draft", "draft_head", "links", "brief", "happened", "watch_reason",
+# parameter that can carry free text is listed here, and every other parameter says why it carries none, or why its text is not read (_ASK_RECORD_PARAMS). A test keeps the three lists equal to
+# the update signature, so a parameter added later has to be placed in one of them.
+_ASK_TEXT_PARAMS = ("subject", "description", "next", "options", "said", "work", "check", "wait_basis", "reason", "expected_reason", "step", "supplies", "goal", "wait_event", "draft", "draft_head", "links", "brief", "watch_reason",
                     "outcome_text", "wait_reason", "reword", "waits",                                         # free text (a list's lines carry anchors, events and item ids)
                     "owner_name", "owner", "agent", "observers", "tell_him", "step_proof",                                # stored as written, with no check against a closed set: counted as text too
                     "wait_anchor", "then")                                                                    # a stored string a session names, accepted as written (found by a real update call with a hedge in it)
@@ -64,6 +64,9 @@ _ASK_NONTEXT_PARAMS = (
     "ask", "clear_ask",                                                                                      # the ask itself: a write that sets one takes the ask-time check, not this
     "clear_needs", "clear_due", "clear_wake", "hold", "clear_hold", "recycle", "clear_recycle", "clear_options", "clear_after", "clear_wait_basis", "clear_rank", "clear_goal", "clear_mover",
     "clear_then", "clear_wait", "clear_draft", "clear_brief", "clear_next", "clear_check")                                   # switches
+
+# Free text that is not read: the timeline sentence records what the write did, so it goes with the author's sentence without being a second word of theirs.
+_ASK_RECORD_PARAMS = ("happened",)
 
 
 def _ask_write_texts(params: "dict[str, Any]") -> "list[str]":
