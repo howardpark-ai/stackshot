@@ -301,6 +301,8 @@ check("queue: ...nor one that a re-run of the same workflow run replaced", s3["r
 PH = "main shard ${{ matrix.shard }}  CANCELLED  https://ci.example/placeholder"
 for nm, why, rollup in (
         ("none", "no later shard (`main shard plan` is a job of the cancelled run, not an expansion)", matrix_rollup()),
+        ("plan-late", "a later `main shard plan` row is all there is, the cancelled one stamped a second after the placeholder",
+         matrix_rollup().replace('"2026-11-02T13:04:19Z"', '"2026-11-02T13:04:20Z"', 2)),
         ("older", "the shard is from before the cancelled run", matrix_rollup(check_run("main shard 0", at="13:00:00", run=50))),
         ("app", "the shard is another app's", matrix_rollup(check_run("main shard 0", app=99))),
         ("workflow", "the shard is another workflow's", matrix_rollup(check_run("main shard 0", workflow=8))),

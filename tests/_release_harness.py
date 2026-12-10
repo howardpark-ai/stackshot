@@ -723,6 +723,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     shutil.copy(os.path.join(STACK, "release.sh"), box / "release.sh")
     (box / "stackshot/core").mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, "stackshot/core/release_running.py"), box / "stackshot/core/release_running.py")   # the real one: what a release with deploy_ssh runs on both sides
     (box / "tools").mkdir(exist_ok=True); shutil.copy(os.path.join(STACK, "tools/release_config.py"), box / "tools/release_config.py")   # the real loader and stackshot's own release.toml: release.sh reads [session] enabled through them
+    shutil.copy(os.path.join(STACK, "tools/check_rows.py"), box / "tools/check_rows.py")
     toml = pathlib.Path(STACK, "release.toml").read_text()
     if env.pop("session_off", False): toml = toml.replace("[session]\nenabled = true", "[session]\nenabled = false")   # session_off: the file says enabled = false
     if env.pop("snapshot_off", False): toml = toml.replace("[snapshot_mend]\nenabled = true", "[snapshot_mend]\nenabled = false")   # snapshot_off: the snapshot mend is off
