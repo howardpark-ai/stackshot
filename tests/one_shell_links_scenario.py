@@ -127,6 +127,7 @@ from stackshot.audit import audit as _audit, audit_overview as _ov
 from stackshot.web import runners as _runners
 
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_ab.TIMEOUT_SECONDS = 60.0      # these checks are about what the pages draw: a slow machine must not turn a board's rows into "slow" (tests/all_boards_scenario.py covers that)
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"
 with _writes.ITEM_LOCK:
