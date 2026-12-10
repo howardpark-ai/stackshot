@@ -105,6 +105,19 @@ out = make("Fix mail-fetch")
 check("no signed-in caller: nothing of another board", created(out) and line(out) == "" and "beta" not in out, out)
 _wt_create._oauth._who = lambda: WHO
 
+# ---- the main board seen from another one: only its state folder is known (`[board_create] main_state`)
+main_state = T / "main-board" / "state"
+(main_state / "job_alert").mkdir(parents=True)
+(main_state / "job_alert" / "p.json").write_text(json.dumps({"unit": "feed-pull.service", "host": "box-c", "project": "projects/other", "machine": "c", "first": "2099-06-08T01:00:00Z",
+                                                              "last": "2099-06-08T01:00:00Z", "count": 1, "runs": ["2099-06-08T01:00:00Z"]}), encoding="utf-8")
+_cfg.CFG["board_create"]["main_state"] = str(main_state)
+member_of("alpha", "main")
+out = make("Fix feed-pull")
+check("a pending alert of the main board is named", "feed-pull.service on box-c has failed and its alert item is about to be filed on board main" in line(out), out)
+member_of("alpha", "beta")
+out = make("Fix feed-pull")
+check("not on the main board: nothing of its alert", created(out) and line(out) == "", out)
+
 # ---- a broken lookup never fails the create
 real = _boards.listing
 _boards.listing = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boards cannot be listed"))
