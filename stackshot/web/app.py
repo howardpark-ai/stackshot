@@ -36,7 +36,7 @@ from stackshot.web.tools import anchors as _tool_anchors
 from stackshot.web.tools import rules as _tool_rules
 from stackshot.web.tools import invite as _tool_invite
 from stackshot.web.tools import autonomy as _tool_autonomy
-from stackshot.web import canvas_guard as _canvas_guard, door_guard as _door_guard, frame_guard as _frame_guard, requestlog as _requestlog, stopping as _stopping
+from stackshot.web import canvas_guard as _canvas_guard, door_guard as _door_guard, frame_guard as _frame_guard, refusal_drain as _refusal_drain, requestlog as _requestlog, stopping as _stopping
 from stackshot.web.middleware import _ArgShape, _Fingerprint, _LinkIds, _MembersOnly, _ReadOnly, _RefusalLog, _RetiredInputs
 from stackshot.web.routes import client_api as _routes_client_api
 from stackshot.web.routes import answers as _routes_answers
@@ -489,6 +489,7 @@ def build(
     _frame_guard.install(mcp)      # every response says that only this server's own origin may frame it (web/frame_guard.py). Around the guard above, so its refusals say it too; inside the request log
     _canvas_guard.install(mcp)      # the isolation headers of every answer under /canvas and /mockup (web/canvas_guard.py): in front of every route's sign-in guard, and around the frame guard, whose headers it replaces there
     _stopping.install(mcp)      # a held client poll ends at once when the server is told to stop (web/stopping.py); touches nothing else
+    _refusal_drain.install(mcp)      # a status of 400 or more leaves only after the request's body is read, so the client is not reset (web/refusal_drain.py). Around every layer that refuses; inside the request log
     _requestlog.install(mcp)      # the HTTP app is served inside the request log's wrapper, outside every other layer
     _custom_route_plain = mcp.custom_route
     mcp.custom_route = _custom_route_ro
