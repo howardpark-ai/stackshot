@@ -380,6 +380,22 @@ The diff depends on the event. A pull request is its head against the merge base
 
 When a change is fast, `shards` (and so the six `measure` shards) is skipped, and the `fast-check` job runs the narrow checks: the brace check of the stylesheet (`fastlane.py css`), the catalog validator, and the suites that read the files changed (docs: the readers above; catalog: `i18n_catalog`, `locale`, `locale_pages`; stylesheet: `theme_css`, `color_trial`, `ui_guards`). `suites` stays the required check and always reports; its step "the fast lane was kept" (`fastlane.py judge`) fails when `fast-check` did not pass, or when `fast` was true and a shard ran anyway. With `fast` anything but exactly `true`, the full path is judged as before. A change to `tools/fastlane.py`, `tests/` or `.github/` is never fast, so a change to the lane itself runs the full path.
 
+### After the release: the live guard
+
+A fast change can pass every check and still not show on the page. After the live check, `release.sh` runs `tools/live_guard.py` once for each released PR. It judges the merge's own diff by the rules above and, for a fast one, reads the signed-in pages `/` and `/closed` at the site root of `[instance] board_url` (a board name after the host is not part of the address; it only picks the cookie file). A page that does not answer 200 is named in the log: `/closed` redirects on a board served under its name without the several-boards home, and `/` is judged alone.
+
+- **Colors.** Every custom property of `theme.css` whose values the merge changed is declared on the page with the new values, and a value starting with `#` is a hex color. Only a page that declares more than half of the theme's properties counts; when none does, the check could not run. The same holds for copy when no page carries the table below.
+- **Copy.** Only the keys the page scripts use can be judged: those under `JS_PREFIXES` in `stackshot/web/i18n.py` (`js.`, `age.`, `date.`, `explain.` and some `panel.` keys), a small part of the catalog. Every page head carries them in English as a table by key. A changed key passes when the table has its new text and fails when it still has the old one. **Every other changed key is logged as not checked.** Its words elsewhere on a page cannot be told from words a person wrote on the board (an item asking for a rewording quotes the old text), and those never cause a revert.
+- **Docs** are not on the board, so nothing is checked.
+
+When something is missing, it opens a pull request from `fix/revert-pr-N`: `git revert` of the merge commit, titled `revert: PR #N failed the live check`, its body ending `Release: auto`. It never merges it, and it still needs a review before it can release: whatever your repository asks of a pull request applies to this one too.
+
+There is at most one revert per merge, and a revert that fails the check is never reverted. A check that cannot run (no answer, sign-in refused, pages with nothing to judge by, the server not yet running the merge) opens nothing. Every result is a `live guard:` line in the release log. An opened revert, a failure with no revert, a check that could not run, a timeout and a crash are also sent as release messages. A change that merely cannot be judged is only logged.
+
+The pages need a sign-in: issue a [render cookie](docs/render-cookie.md) on the box that runs the release (it lasts 30 days; `RELEASE_LIVE_GUARD_COOKIE` names another file). Without one, or once it has expired, a signed-in board refuses and each fast release sends a message saying so. `RELEASE_LIVE_GUARD=off` switches the guard off, as does `RELEASE_LIVE_CHECK=off`; `--repo` releases of another repository do not run it.
+
+To look by hand without writing anything: `python3 tools/live_guard.py --pr N --merge <merge commit> --repo OWNER/NAME --url <board address> --dry-run`.
+
 ## Where CI runs: hosted runners, and our own
 
 CI runs on GitHub's hosted runners (`ubuntu-latest`) unless a maintainer routes it elsewhere. The `measure` shards (the full run's six shards, the longest jobs) run on the runner the repository variable `HEAVY_RUNNER` names, and the light jobs (`shards`, `tool-text`, `single-writer`) on the one `LIGHT_RUNNER` names; a pull request from a fork always gets `ubuntu-latest`.
