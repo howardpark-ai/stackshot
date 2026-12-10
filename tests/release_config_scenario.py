@@ -62,7 +62,7 @@ for key, pairs in SETTINGS.items():
         check(f"loader {key} = release.sh's default of {var}", shell_value(line, var, {}) == live[key], (shell_value(line, var, {}), live[key]))
         check(f"release.sh: {env_name} still overrides {var}", shell_value(line, var, {env_name: "sentinel"}) == "sentinel")
 check("release.sh: START_MAX is the number the toml says (a number, not a setting)", re.search(r"^START_MAX=(\d+)", RELEASE_SH, re.M).group(1) == live["merge.start_max"])
-check("release.sh: the unit of a release is stackshot-release-<pr> (unit_prefix)", f'--unit "{live["repo.unit_prefix"]}$pr"' in RELEASE_SH and f'"{live["repo.unit_prefix"]}$1.service"' in RELEASE_SH)
+check("release.sh: the unit of a release is stackshot-release-<pr> (unit_prefix)", f'UNIT_PREFIX="{live["repo.unit_prefix"]}"' in RELEASE_SH and '--unit "$UNIT_PREFIX$pr"' in RELEASE_SH and '"$UNIT_PREFIX$1.service"' in RELEASE_SH)
 check("release.sh: the deploy command is ./deploy.sh and it has no pre-merge check (deploy.cmd, deploy.check_cmd)", "./deploy.sh" in RELEASE_SH and live["deploy.cmd"] == "./deploy.sh" and live["deploy.check_cmd"] == "" and "deploy.sh --check" not in RELEASE_SH)
 check("release.sh: the snapshot mend is tests/tool_text.snapshot.json alone (snapshot_mend.path)", live["snapshot_mend.path"] in RELEASE_SH and live["snapshot_mend.path"] in pathlib.Path(STACK, "tools/snapshot_regen.py").read_text())
 
