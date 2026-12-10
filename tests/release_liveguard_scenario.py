@@ -5,7 +5,8 @@ GitHub is a bare repository plus a stand-in `gh`.
 Covers: a change that shows opens nothing; a missing color and a missing text each open exactly one revert PR (its branch undoes the
 merge, its body ends `Release: auto`, main is not moved); a color that is no color counts as missing; text a person wrote on the board
 never opens one, and copy outside the page's keyed table is logged as not checked; a page without the theme proves nothing about a
-color; an unreachable page, a refused sign-in and a server that does not run the merge yet open nothing and say so; a second run opens
+color; the pages are read from the site root, also on the real app with a board name in board_url; a page with nothing to judge is
+"could not check", never a pass; an unreachable page, a refused sign-in and a server that does not run the merge yet open nothing and say so;a second run opens
 nothing new; the revert is built on main even when another fetch runs meanwhile; a revert that fails the check opens no revert of
 itself; a change that is not fast-lane, docs only, or changed again since is left alone; a dry run writes nothing; the cookie is sent
 and never printed; release.sh calls the guard after each live check and reports every result that needs a person.
@@ -80,14 +81,14 @@ class World:
     """One release checkout, its bare "GitHub" remote, and what the fake gh holds."""
     n = 0
 
-    def __init__(self):
+    def __init__(self, theme=None, copy=None):
         World.n += 1
         self.root = tmp / f"w{World.n}"; self.root.mkdir()
         self.bare = self.root / "remote.git"; self.repo = self.root / "checkout"
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.bare)], check=True, env=ENV)
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True, env=ENV)
         git(self.repo, "remote", "add", "origin", str(self.bare))
-        self.write({THEME: BASE_THEME, CATALOG: json.dumps(BASE_COPY, indent=1) + "\n", "docs/a.md": "# a\n", "app.py": "x = 1\n"})
+        self.write({THEME: theme or BASE_THEME, CATALOG: copy or json.dumps(BASE_COPY, indent=1) + "\n", "docs/a.md": "# a\n", "app.py": "x = 1\n"})
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "base"); git(self.repo, "push", "-q", "origin", "main")
         GH_STATE.write_text(json.dumps({"prs": []}))
 
@@ -121,7 +122,7 @@ class Site:
 
     def __init__(self):
         self.mode, self.theme, self.copy, self.running, self.cookies, self.paths = "ok", BASE_THEME, dict(BASE_COPY), "", [], []
-        self.lang, self.items = "en", []
+        self.lang, self.items, self.bare, self.away = "en", [], set(), {}
         site = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -144,6 +145,10 @@ class Site:
                     return self.send(403, "this render cookie has expired")
                 if site.mode == "broken":
                     return self.send(502, "bad gateway")
+                if self.path in site.away:
+                    return self.send(site.away[self.path], "", extra=[("Location", "/")])
+                if self.path in site.bare:
+                    return self.send(200, "<!doctype html><html><body>Back in a moment</body></html>")
                 # the keyed table the page scripts read (only the server writes it), text the server draws, and text people wrote
                 table = json.dumps({k: v for k, v in site.copy.items() if k.startswith("js.")}).replace("</", "<\\/")
                 drawn = "".join(f"<p>{html.escape(v.replace('{n}', '3'))}</p>" for k, v in site.copy.items() if not k.startswith(("rare.", "js.")))
@@ -158,7 +163,7 @@ class Site:
     def serves(self, world, rev, running=None):
         """the server restarted at `running` (default: rev) and shows rev's theme and copy"""
         self.mode, self.theme, self.copy, self.running = "ok", world.at(rev, THEME), json.loads(world.at(rev, CATALOG)), running or rev
-        self.lang, self.items = "en", []
+        self.lang, self.items, self.bare, self.away = "en", [], set(), {}
 
 
 cookie_file = tmp / "render-cookie"; cookie_file.write_text(SECRET + "\n")
@@ -357,6 +362,36 @@ try:
     site.serves(w, later)
     rc, out = guard(w, m, 19, site.url)
     check("changed again by a later release: that merge is not reverted", rc == 0 and w.prs() == [] and "changed again" in out, (rc, out))
+
+    # ---- which pages are read: from the site root, whatever path board_url ends in
+    w = World()
+    m = w.merge(copy_with(js_saved="Saved for good"), 40)
+    site.serves(w, m); site.paths.clear()
+    rc, out = guard(w, m, 40, site.url + "/main")
+    read = [p for p in site.paths if not p.startswith("/healthz")]
+    check("board_url ends in the board's name: the pages are read from the site root", rc == 0 and "passed" in out and read == ["/", "/closed"], (rc, out, read))
+
+    site.serves(w, m); site.away = {"/closed": 302}
+    rc, out = guard(w, m, 40, site.url)
+    check("a listed page that does not answer 200 is named in the log, and the other is judged", rc == 0 and "passed" in out and "/closed answered 302" in out, (rc, out))
+
+    # ---- a page that answers 200 with nothing to judge
+    site.serves(w, m); site.bare = {"/", "/closed"}
+    rc, out = guard(w, m, 40, site.url)
+    check("pages with no copy table: could not check (exit 12) with the reason, never a silent pass",
+          rc == 12 and "copy table" in out and "passed" not in out and w.prs() == [], (rc, out))
+    site.serves(w, m); site.bare = {"/closed"}
+    rc, out = guard(w, m, 40, site.url)
+    check("one page with no copy table beside one that has it: judged, and the bare one is named", rc == 0 and "passed" in out and "/closed carries no copy table" in out, (rc, out))
+
+    w = World()
+    m = w.merge(theme_with("--acc:#ad4608", "--acc:#1155cc"), 41)
+    site.serves(w, m); site.bare = {"/", "/closed"}
+    rc, out = guard(w, m, 41, site.url)
+    check("pages with no theme styles: could not check (exit 12) with the reason", rc == 12 and "stylesheet" in out and w.prs() == [], (rc, out))
+    site.serves(w, m); site.bare = {"/closed"}
+    rc, out = guard(w, m, 41, site.url)
+    check("one page with no theme styles beside one that has them: judged, and the bare one is named", rc == 0 and "passed" in out and "/closed carries no theme styles" in out, (rc, out))
 finally:
     site.server.shutdown(); site.server.server_close()
 
@@ -378,6 +413,92 @@ keyed = {k: v for k, v in english.items() if k.startswith(i18n.JS_PREFIXES)}
 table = getattr(live_guard, "copy_table", lambda p: {})(render._SST_HEAD)
 differ = [k for k, v in keyed.items() if table.get(k) != v]
 check("every catalog key of the page scripts is read back from the page head the renderer writes", len(keyed) > 20 and differ == [], (len(keyed), len(table), differ[:5]))
+
+# ---- the real app: a board_url with the board's name in its path, the several-boards home on, signed in by a render cookie.
+# A process of its own, because the board's path is read when the server is imported.
+SERVE = r'''
+import contextlib, io, json, logging, os, pathlib, re, socket, sys, threading, time
+STACK, T, RUNNING = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
+sys.path[:0] = [os.path.join(STACK, "tests"), STACK]
+import _instance
+EMAIL = "you@example.com"
+toml = _instance.apply(_instance.base_toml())
+for key, val in (("repo", T), ("store", T / "store"), ("markdown", T / "board.md"), ("brain", T / "brain"), ("fleet_names", T / "names.tsv"),
+                 ("state", T / "state"), ("secrets", T / "secrets"), ("session_links", T / "sala"), ("project_touch", T / "touch"), ("base_url", "https://stackshot.test")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+for pat, rep in ((r"(?m)^prefixes = .*$", 'prefixes = ["[work] ", "[home] "]'), (r"(?m)^ui_open = (true|false)", "ui_open = false"), (r"(?m)^emails = .*$", f'emails = ["{EMAIL}"]')):
+    toml, n = re.subn(pat, rep, toml); assert n == 1, pat
+for d in ("store/a", "state/site", "secrets", "home"): (T / d).mkdir(parents=True)
+(T / "secrets/identity").write_text("s" * 40); (T / "secrets/identity").chmod(0o600)
+(T / "members.json").write_text(json.dumps({"you": {"boards": ["main"], "emails": [EMAIL]}}))
+toml = toml.replace("[web]\n", '[web]\npath_prefix = "main"\n', 1) if "\n[web]\n" in toml else toml + '\n[web]\npath_prefix = "main"\n'
+toml += f'\n[behind_frontdoor]\nmembers_file = "{T}/members.json"\nboard_name = "main"\nidentity_secret_file = "{T}/secrets/identity"\n'
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "names.tsv").write_text("# hostname\tfleet\tletter\n")
+(T / "store/projects.json").write_text(json.dumps({"pages": {}}))
+(T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
+os.environ.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), HOME=str(T / "home"), STACKSHOT_GOOGLE_CLIENT_ID="test-client-id.apps.googleusercontent.com", STACKSHOT_GOOGLE_CLIENT_SECRET="test-secret")
+logging.disable(logging.WARNING)
+from stackshot.web import server
+from stackshot.web.auth import render_cookie
+from stackshot.web.routes import board_pages, my_boards
+with contextlib.redirect_stdout(io.StringIO()):
+    render_cookie.main(["issue"])
+# the board's name picks the cookie file: the right cookie is only in render-cookie.main
+issued = T / "home/.config/stackshot/render-cookie"
+issued.rename(issued.with_name("render-cookie.main"))
+issued.write_text("stackshot_ui=wrong\n")
+board_pages._RUNNING_COMMIT = RUNNING
+import uvicorn
+sock = socket.socket(); sock.bind(("127.0.0.1", 0))
+srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), log_level="critical", lifespan="on", timeout_graceful_shutdown=3))
+th = threading.Thread(target=lambda: srv.run(sockets=[sock]), daemon=True); th.start()
+for _ in range(600):
+    if srv.started: break
+    time.sleep(0.05)
+print(json.dumps({"port": sock.getsockname()[1], "started": srv.started, "shell": my_boards.enabled()}), flush=True)
+sys.stdin.read()          # until the suite closes the pipe
+srv.should_exit = True; th.join(10)
+'''
+
+theme_now = pathlib.Path(STACK, THEME).read_text(encoding="utf-8")
+color = re.search(r"(--[a-z-]+):\s*(#[0-9a-fA-F]{6})\b", theme_now)
+first, second = sorted(k for k, v in keyed.items() if k.startswith("js.") and "{" not in v)[:2]
+
+
+def real_catalog(**changed):
+    return json.dumps({**english, **changed}, ensure_ascii=False, indent=1) + "\n"
+
+
+# main before: one text and one color older than what the server runs; merge 50 brings both; merge 51 words a text the server does not have
+w = World(theme=theme_now.replace(color.group(0), f"{color.group(1)}:#010203", 1), copy=real_catalog(**{first: "an older wording"}))
+shows = w.merge({THEME: theme_now, CATALOG: real_catalog()}, 50)
+not_there = w.merge({CATALOG: real_catalog(**{second: "a wording no page has"})}, 51)
+(tmp / "serve.py").write_text(SERVE, encoding="utf-8")
+served = tmp / "real"; served.mkdir()
+proc = subprocess.Popen([sys.executable, str(tmp / "serve.py"), STACK, str(served), not_there[:7]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=ENV)
+try:
+    hello = proc.stdout.readline()
+    up = json.loads(hello) if hello.startswith("{") else {}
+    check("the real app started with the several-boards home on", up.get("started") and up.get("shell"), hello)
+    if up.get("started"):
+        def real_guard(merge, pr, *extra):
+            r = subprocess.run([sys.executable, "-I", GUARD, "--pr", str(pr), "--merge", merge, "--repo-dir", str(w.repo), "--repo", "demo/app",
+                                "--url", f"http://127.0.0.1:{up['port']}/main", "--retry-seconds", "0", *extra],
+                               capture_output=True, text=True, env={**ENV, "HOME": str(served / "home")}, timeout=120)
+            return r.returncode, r.stdout + r.stderr
+
+        rc, out = real_guard(shows, 50)
+        check("real app: the text and the color it serves pass", rc == 0 and "passed" in out and first in out and color.group(1) in out, (rc, out))
+        check("real app: every page of the list answered with everything to judge", "answered" not in out and "carries no" not in out, out)
+        rc, out = real_guard(not_there, 51, "--dry-run")
+        check("real app: a text it does not serve is found missing", rc == 0 and f"missing: {second}" in out and "would open a revert" in out, (rc, out))
+finally:
+    proc.stdin.close()
+    try:
+        proc.wait(30)
+    except subprocess.TimeoutExpired:
+        proc.kill(); proc.wait()
 
 # ---- release.sh: the block that calls the tool
 SH = pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8")

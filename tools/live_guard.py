@@ -17,12 +17,14 @@ WHAT IS LOOKED FOR, from that diff:
          person wrote on the board (an item that asks for a rewording quotes the old text), and those never cause a revert.
   A docs page is not on the board: nothing to check. A key or color that a later merge changed again is left alone.
 
-THE LIVE BOARD: /healthz?format=json at the host root must name a running commit that holds the merge (both files are read when the server
-starts), then BOARD_URL's own pages (PAGES) are read with the render cookie (docs/render-cookie.md): ~/.config/stackshot/render-cookie,
-or render-cookie.<name> when BOARD_URL's first path segment has such a file. The value is sent and never printed. No redirect is followed.
+THE LIVE BOARD: everything is read at the site root of BOARD_URL; a path after the host (a board's name) is not part of the address.
+/healthz?format=json must name a running commit that holds the merge (both files are read when the server starts), then the pages `/` and
+`/closed` (PAGES) are read with the render cookie (docs/render-cookie.md): ~/.config/stackshot/render-cookie, or render-cookie.<name> when
+BOARD_URL's first path segment names such a file. The value is sent and never printed. No redirect is followed. A page that does not
+answer 200, or answers without the copy table or the theme, is named in the log.
 
-A check that cannot run (no answer, a sign-in redirect, a refused cookie, another status, an older commit running) is not a failed change:
-nothing is opened and the log says why.
+A check that cannot run (no answer, a sign-in redirect, a refused cookie, another status, no page that carries the copy table or the theme,
+an older commit running) is not a failed change: nothing is opened and the log says why.
 
 THE REVERT: branch fix/revert-pr-N, `git revert` of the merge commit, title `revert: PR #N failed the live check`, a body ending
 `Release: auto`. One per merge: a pull request from that branch in any state, or the branch itself on the remote, means no second one. A merge
@@ -38,7 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fastlane
 
 PASSED, OPENED, NOT_REVERTED, UNCHECKED = 0, 10, 11, 12
-PAGES = ("/", "/boards", "/closed", "/projects")
+PAGES = ("/", "/closed")        # at the site root; the pages of the web app that draw themselves there instead of redirecting
 REVERT_SUBJECT = re.compile(r"revert: PR #\d+ failed the live check")
 HEX = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9A-Za-z_-])")
 COPY_TABLE = "<script>window.SSD="     # web/ui/render_js.py _SST_HEAD; a person's text is escaped, so it cannot write this tag
@@ -185,7 +187,7 @@ def running_commit(repo, board_url, merge, remote):
     host = (u.hostname or "").lower()
     if u.scheme not in ("http", "https") or not host or any(host == h or host.endswith("." + h) for h in PLACEHOLDER_HOSTS):
         raise Unchecked("[instance] board_url holds no public address")
-    status, body = fetch(f"{u.scheme}://{u.netloc}/healthz?format=json")
+    status, body = fetch(site_root(board_url) + "/healthz?format=json")
     try:
         short = json.loads(body).get("running_commit") if status == 200 else None
     except (ValueError, AttributeError):
@@ -201,20 +203,26 @@ def running_commit(repo, board_url, merge, remote):
     return full
 
 
+def site_root(board_url):
+    """scheme://host[:port]: a path in board_url (a board's name) is no part of the address of /healthz or of PAGES."""
+    u = urllib.parse.urlsplit(board_url)
+    return f"{u.scheme}://{u.netloc}"
+
+
 def read_pages(board_url, cookie):
-    """The HTML of every page that answered 200."""
-    base = board_url.rstrip("/")
-    got, refused = [], []
+    """({page: HTML} of every page that answered 200, a note for each that did not)."""
+    got, refused = {}, {}
     for path in PAGES:
-        status, body = fetch(base + path, cookie)
+        status, body = fetch(site_root(board_url) + path, cookie)
         if status == 200:
-            got.append(body)
+            got[path] = body
         else:
-            refused.append(f"{path} {status}")
+            refused[path] = status
     if not got:
-        why = "sign-in refused" if any(r.endswith((" 301", " 302", " 303", " 307", " 401", " 403")) for r in refused) else "no page answered"
-        raise Unchecked(f"{why} ({', '.join(refused)}); " + ("the render cookie was sent" if cookie else "there is no render cookie file"))
-    return got
+        why = "sign-in refused" if set(refused.values()) & {301, 302, 303, 307, 401, 403} else "no page answered"
+        listed = ", ".join(f"{path} {status}" for path, status in refused.items())
+        raise Unchecked(f"{why} ({listed}); " + ("the render cookie was sent" if cookie else "there is no render cookie file"))
+    return got, [f"{path} answered {status}, not read" for path, status in refused.items()]
 
 
 def copy_table(page):
@@ -241,9 +249,11 @@ def theme_styles(pages, theme):
 
 def judge_pages(pages, colors, copy, theme=()):
     """(what shows, what is missing, what could not be told). `theme` names every property of the theme (default: those in `colors`).
-    Raises Unchecked when a color is to be judged, no page carries the theme and nothing else is missing."""
-    shown, missing, untold = [], [], []
+    Raises Unchecked when nothing is missing but no page carries what a change is judged by: the copy table, or the theme."""
+    shown, missing, untold, blind = [], [], [], []
     tables = [t for t in map(copy_table, pages) if t]
+    if copy and not tables:
+        blind.append("the page's copy table")
     for key, new, old in copy:
         found = [t[key] for t in tables if key in t]
         if new in found:
@@ -254,8 +264,7 @@ def judge_pages(pages, colors, copy, theme=()):
             untold.append(key)
     served = theme_styles(pages, set(theme) or {name for name, _ in colors}) if colors else {}
     if colors and not served:
-        if not missing:
-            raise Unchecked("none of the pages read carries the theme's stylesheet")
+        blind.append("the theme's stylesheet")
         untold += [name for name, _ in colors]
         colors = []
     for name, wanted in colors:
@@ -267,17 +276,29 @@ def judge_pages(pages, colors, copy, theme=()):
             missing.append((name, f"the page does not declare {absent[0]}"))
         else:
             shown.append(name)
+    if blind and not missing:
+        raise Unchecked(f"none of the pages read carries {' or '.join(blind)}")
     return shown, missing, untold
 
 
 def look(repo, a, base, merge, paths):
-    """One reading of the live board: (shown, missing, untold, changed again since)."""
+    """One reading of the live board: (shown, missing, untold, changed again since, notes on pages that gave nothing)."""
     running = running_commit(repo, a.url, merge, a.remote)
     colors, copy, since = changes(repo, base, merge, running, paths)
     if not colors and not copy:
-        return [], [], [], since
+        return [], [], [], since, []
     theme = declarations(repo.file(running, fastlane.THEME))
-    return (*judge_pages(read_pages(a.url, read_cookie(a.cookie, a.url)), colors, copy, theme), since)
+    pages, notes = read_pages(a.url, read_cookie(a.cookie, a.url))
+    for path, page in pages.items():
+        if copy and not copy_table(page):
+            notes.append(f"{path} carries no copy table")
+        if colors and not theme_styles([page], set(theme)):
+            notes.append(f"{path} carries no theme styles")
+    try:
+        judged = judge_pages(list(pages.values()), colors, copy, theme)
+    except Unchecked as e:
+        raise Unchecked(f"{e} ({'; '.join(notes)})")
+    return (*judged, since, notes)
 
 
 # ---- the revert
@@ -403,7 +424,9 @@ def guard(a):
         time.sleep(PAUSE)
     if result is None:
         raise why
-    shown, missing, untold, since = result
+    shown, missing, untold, since, notes = result
+    for note in notes:
+        say(note)
     if since:
         say(f"changed again by a later merge, left alone: {', '.join(since)}")
     if untold:
