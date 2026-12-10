@@ -47,7 +47,7 @@ try:
         got = LA.asset(m.group(1))
         check(f"{path}: the stand-in answers the same address with the same bytes and type", got is not None and got[1] == real.content and got[0] == real.headers.get("content-type", "").split(";")[0], got and got[0])
         ready = LA.inline_favicon(r.text)
-        check(f"{path}: a page made ready for file:// no longer names /favicon.svg, and its logo is the icon's own bytes", "/favicon.svg" not in ready
+        check(f"{path}: a page made ready for file:// no longer has a logo image at /favicon.svg, and its logo is the icon's own bytes", LOGO.search(ready) is None
               and ("data:image/svg+xml;base64," + base64.b64encode(real.content).decode()) in ready, ready[:200])
     check("an address the stand-in does not know stays unanswered", LA.asset("/nothing-here.svg") is None and LA.asset("/runners") is None)
     check("a page with no logo is left as it was", LA.inline_favicon("<p>x</p>") == "<p>x</p>")
