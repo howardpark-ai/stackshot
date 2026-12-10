@@ -1,6 +1,6 @@
 # release.toml: how release.sh releases this repository. One file per repository, at the checkout root.
 # tools/release_config.py reads it (python3 -I, tomllib) and prints `section.key=value` lines; the shell never parses TOML.
-# Only [session] enabled (release.sh: no pick, notice or recycle when false) and [snapshot_mend] enabled (no snapshot mend when false) are read for a decision; the other values are still taken from release.sh's own defaults, its RELEASE_* variables and the host's
+# Only [session] enabled (release.sh: no pick, notice or recycle when false), [snapshot_mend] enabled (no snapshot mend when false) and [warm] cmd (no warm run when "") are read for a decision; the other values are still taken from release.sh's own defaults, its RELEASE_* variables and the host's
 # stackshot.toml. tests/release_config_scenario.py holds the two to the same values, so this file is the record of what release.sh does today.
 # The docs note is in docs/development.md (Releases).
 
@@ -48,4 +48,4 @@ enabled = true                                  # regen_snapshot: false = a conf
 path = "tests/tool_text.snapshot.json"
 
 [warm]
-cmd = "dio-run --git history --timeout 900 -- python3 tests/suitemap.py warm"   # [release] suitemap_warm_cmd
+cmd = "dio-run --git history --timeout 900 -- python3 tests/suitemap.py warm"   # "" = no suitemap warm run after a deploy; a missing key keeps it on. The command that runs is the host file's [release] suitemap_warm_cmd (read by release.sh)

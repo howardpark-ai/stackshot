@@ -1,4 +1,4 @@
-"""Scenario test for release.toml, tools/release_config.py and release.sh's RELEASE_TRACE (stages 1 to 3 of the release switch plan; the decisions release.toml makes: [session] enabled and [snapshot_mend] enabled).
+"""Scenario test for release.toml, tools/release_config.py and release.sh's RELEASE_TRACE (stages 1 to 4 of the release switch plan; the decisions release.toml makes: [session] enabled, [snapshot_mend] enabled and whether [warm] cmd is empty).
 
 The loader (`python3 -I tools/release_config.py [DIR]`) prints `section.key=value` lines; the shell never parses TOML. What this suite holds:
   - release.toml's values are what stackshot does today: the defaults release.sh gives its own settings (WAIT_CHECKS, QUEUE_WAIT, TESTS_CHECK ... and the RELEASE_* / DEPLOY_LOCK_WAIT variables that
@@ -6,7 +6,8 @@ The loader (`python3 -I tools/release_config.py [DIR]`) prints `section.key=valu
   - the loader's own rules: defaults filled in from [repo] name, a list printed as words, a key outside the schema, a wrong type, a missing file and a bad mode refused with exit 2 and nothing on stdout;
   - RELEASE_TRACE: the same scenario twice gives the same trace, a line names each outside call the stand-ins saw (the merge-queue enqueue, the deploy, the report), and with the variable unset no file is written;
   - [session] enabled: with it true (stackshot's file) the release picks, tells and recycles as before; with it false the same release makes no pick, sends no notice, flags no recycle, and every other line of its trace is the one the enabled run has;
-  - [snapshot_mend] enabled: release.sh's own reading of it (its function, run in bash) equals the loader's value for stackshot's file, false, a missing key (true) and a file the loader refuses (the mend stays on). The conflict scenarios are in release_scenario.py.
+  - [snapshot_mend] enabled: release.sh's own reading of it (its function, run in bash) equals the loader's value for stackshot's file, false, a missing key (true) and a file the loader refuses (the mend stays on). The conflict scenarios are in release_scenario.py;
+  - [warm] cmd: release.sh's own reading of it, held to the loader's value the same way: on for stackshot's file, a missing key and a file the loader refuses, off for "". The release scenarios are in release_scenario.py.
 
     tests/run-suite release_config        → exit 0 / 1"""
 import difflib, json, os, pathlib, re, shlex, shutil, subprocess, sys, tempfile
@@ -170,5 +171,22 @@ for name, toml, want in (("stackshot's release.toml", STACK_TOML, "true"), ("ena
 for what, toml in (("a file the loader refuses", '[repo\n'), ("a value of the wrong type", '[snapshot_mend]\nenabled = "no"\n')):
     got, loaded, err = mend_reads("mend-bad-" + re.sub(r"\W+", "-", what), toml)
     check(f"release.sh with {what}: the mend stays on and the log says the file could not be read", loaded is None and len(got) == 2 and got[0].startswith("say: release.toml could not be read") and got[1] == "on", (got, loaded, err))
+
+# --- [warm] cmd: release.sh's own warm_enabled(), run the same way: off only when the loader prints an empty command
+FN = re.search(r"^warm_enabled\(\) \{.*?^\}$", RELEASE_SH, re.M | re.S)
+check("release.sh: warm_enabled() exists and reads the key `warm.cmd` of the loader's output", FN is not None and "^warm\\.cmd=" in FN.group(0), None if FN is None else FN.group(0)[:300])
+def warm_reads(name, toml):
+    d = folder(name, toml); (d / "tools").mkdir(); shutil.copy(LOADER, d / "tools" / "release_config.py")
+    script = 'set -uo pipefail\nsay() { echo "say: $*"; }\nHERE="$1"\n' + (FN.group(0) if FN else "") + '\nif warm_enabled; then echo on; else echo off; fi\n'
+    r = subprocess.run(["bash", "-c", script, "bash", str(d)], capture_output=True, text=True, env={"PATH": os.environ.get("PATH", ""), "HOME": str(TMP)})
+    return r.stdout.splitlines(), parse(load(d)[1]).get("warm.cmd"), r.stderr
+WARM_LINE = re.search(r"(?m)^\[warm\]\ncmd = .*$", STACK_TOML).group(0)
+for name, toml, want in (("stackshot's release.toml", STACK_TOML, "on"), ('cmd = ""', STACK_TOML.replace(WARM_LINE, '[warm]\ncmd = ""'), "off"), ("a blank cmd", STACK_TOML.replace(WARM_LINE, '[warm]\ncmd = "  "'), "off"),
+                         ("the key missing", STACK_TOML.replace(WARM_LINE, "[warm]"), "on"), ("no [warm] table", STACK_TOML.replace(WARM_LINE, ""), "on")):
+    got, loaded, err = warm_reads("warm-" + re.sub(r"\W+", "-", name) + str(len(name)), toml)
+    check(f"release.sh reads what the loader prints for [warm] cmd ({name}): {want}", loaded is not None and bool(loaded.strip()) == (want == "on") and got == [want] and err == "", (got, loaded, err))
+for what, toml in (("a file the loader refuses", '[repo\n'), ("a value of the wrong type", '[warm]\ncmd = false\n')):
+    got, loaded, err = warm_reads("warm-bad-" + re.sub(r"\W+", "-", what), toml)
+    check(f"release.sh with {what}: the warm run stays on and the log says the file could not be read", loaded is None and len(got) == 2 and got[0].startswith("say: release.toml could not be read") and got[1] == "on", (got, loaded, err))
 
 finish()
