@@ -40,7 +40,7 @@
 #                                 dry run: the same for the files named (paths relative to the checkout); no GitHub call
 #   ./release.sh --status [<pr>]  the unit's state and the log's tail (the latest release when no pr is given)
 #   ./release.sh --group N N...   mode on only (THE TWO MERGE QUEUES below): two or more different PRs (at most 4) released as one group through salamander's merge queue; starts the unit stackshot-release-<first> and returns at once. The release queue starts it itself when two or more PRs wait
-#   ./release.sh queue N [N...]   add PRs to the release queue (<paths.state>/releases/queue), in order; a PR queued already stays where it is. Each PR it queues prints one `log <path>` line, the release log to tail. A PR with a failing, cancelled or timed-out check row is refused (exit 1, the rows printed, nothing queued), and so is one whose rows cannot be read. So is a PR whose catalog adds a key that a language file of the host's locale folder lacks (exit 1, the keys named, the language file must get the key, then queue again; a skip, no pause; the release asks again just before it enqueues; a check that cannot run is a warning). Every queued release that is not running starts at once, up to 4 running at a time (one is running from its start until GitHub has
+#   ./release.sh queue N [N...]   add PRs to the release queue (<paths.state>/releases/queue; with --repo, <repo.state_dir>/release-queue), in order; a PR queued already stays where it is. Each PR it queues prints one `log <path>` line, the release log to tail. A PR with a failing, cancelled or timed-out check row is refused (exit 1, the rows printed, nothing queued), and so is one whose rows cannot be read. So is a PR whose catalog adds a key that a language file of the host's locale folder lacks (exit 1, the keys named, the language file must get the key, then queue again; a skip, no pause; the release asks again just before it enqueues; a check that cannot run is a warning). Every queued release that is not running starts at once, up to 4 running at a time (one is running from its start until GitHub has
 #                                 merged it; it stays in the queue file until then, so a killed one is still listed and --resume starts it again); each queued release leaves the queue THE MOMENT its PR is merged (the merge ends the queue: its slot frees at once and the next waiting one starts; a deploy never holds a slot). A queued PR that fails before its merge (its checks fail, it conflicts, it is closed, GitHub removes it from the merge queue, a lock is not had) is reported as any failure
 #                                 is, and skipped: the queue goes on. Main's run failing for a merge a release the queue started deployed, or failing before that release's deploy (merged and not deployed or rolled back), pauses the queue (queue.paused): no new release starts, a release the queue had started already but not enqueued stops at
 #                                 "queue paused" and stays first in the queue, the PRs a rollback took out stay merged on main and are named in the report (the next release's deploy carries them), the rollback and the red report run as always. A deploy that fails after the merge pauses
@@ -56,10 +56,12 @@
 #                                 NOTHING ROLLS BACK BY ITSELF. Exit 2 (SOFT: the site is up, a sign-in page or a static file is not as expected): the board item and the report line, no pause. Exit 64, any other code, a timeout
 #                                 (RELEASE_LIVE_CHECK_TIMEOUT, 240 s) or a check that cannot run, and a host whose config has no public address ([instance] board_url unset or a reserved example name): a warning in the log and in the report,
 #                                 no pause, no item. The check never fails the release. RELEASE_LIVE_CHECK=off switches it off.
-#   ./release.sh deploy --resume  after a deploy pause (deploy.paused: a deploy failed after its merge and was rolled back), once it is dealt with: deploys go on. The pause also clears by itself when a later deploy of a green commit succeeds. It touches nothing of the release queue
+#   ./release.sh deploy --resume  after a deploy pause (deploy.paused: a deploy failed after its merge and was rolled back), once it is dealt with: deploys go on. The pause also clears by itself when a later deploy of a green commit succeeds (not with [deploy] hold_until_resume, below). It touches nothing of the release queue
 #                                 THE DEPLOY PAUSE: a deploy that fails after the merge (deploy.sh failed or refused, or deploy_ssh's checkout could not follow) writes <paths.state>/releases/deploy.paused and never queue.paused. Before the failing release lets go of the deploy lock it goes back (DEPLOY_ROLLBACK=1) to the
-#                                 last-good commit (the live commit before the deploy when the record is not in its history) when deploy.sh moved the checkout, and resets nothing when deploy.sh refused and left it where it was; the report says "rolled back to <sha>". A release that is waiting for the lock or for main's tests when a deploy pause
+#                                 last-good commit (the live commit before the deploy when the record is not in its history) when deploy.sh moved the checkout, and resets nothing when deploy.sh refused and left it where it was; the report says "rolled back to <sha>" only when the checkout is then at that commit, and that the rollback FAILED otherwise. A release that is waiting for the lock or for main's tests when a deploy pause
 #                                 appears (or changes) fails "deploy paused", merged and not deployed, and leaves the queue; a release that merged while a pause stood waits for main's tests as always and deploys, which clears the pause when it succeeds. The deploy gate (4b, group releases) reads the file too
+#                                 [deploy] hold_until_resume = true (another repository's release.toml; default false): while the pause stands no release deploys (each merges, then fails "deploy paused"), and only `release.sh --repo <dir> deploy --resume` lifts it; it deploys nothing itself: the next release's deploy carries what waited, or `release.sh --repo <dir> <pr>` on a merged PR deploys it. A failed deploy that never moved the checkout (HEAD's reflog is unchanged)
+#                                 is reported and pauses nothing; one that moved it and went back by itself pauses
 #   ./release.sh hold --minutes N --by NAME --why TEXT
 #                                 hold every release's deploy for N minutes (1 to 120), for work on the server that a deploy's restarts must not fall into (THE HOLD below). Waits for the deploy under way
 #                                 first, so when it returns none is running. The same NAME again replaces its own hold (a new end, a new reason); another NAME is refused while one stands
@@ -250,6 +252,8 @@ ENGINE="$(cd "$(dirname "$0")" && pwd)"; HERE="$ENGINE"   # ENGINE: the folder t
 # --repo <dir>: HERE is <dir>. When that is another repository (OTHER), its release.toml says how it is released (repo_config) and the engine's own files are named by their full paths (E).
 # LIVE_ENGINE is where the next release starts from: this run may itself be the copy a unit was given (engine_for_unit). Without --repo every one of these is what it was.
 OTHER=""; E=""; LIVE_ENGINE="$ENGINE"; REPO_ARG=(); UNIT_ENV=(); UNIT_PREFIX="stackshot-release-"; CHECK_CMD=""; OTHER_CODEX=""; HOST_MQ=true
+# what another repository's release.toml may set about its deploy and main's run: [deploy] rollback_cmd, env and hold_until_resume, [repo] main_step
+ROLLBACK_CMD=""; DEPLOY_ENV=(); PAUSE_HOLDS=""; MAIN_STEP="run every suite, measured"
 if [ "${1:-}" = --repo ]; then
     { [ -n "${2:-}" ] && HERE="$(cd "$2" 2>/dev/null && pwd)"; } || { echo "release.sh --repo <dir>: '${2:-}' is not a folder: nothing was started" >&2; exit 2; }
     shift 2
@@ -319,6 +323,8 @@ repo_config() {   # --repo, another repository: every setting is its release.tom
     mkdir -p "$LOGDIR"
     UNIT_PREFIX="$(cfg_of repo.unit_prefix)"; REPORT_TO="$(cfg_of report.to)"; REPORT_TO="${REPORT_TO:-projects/$(cfg_of repo.name)}"
     DEPLOY_SSH=""; HOST_MQ=false; CHECK_CMD="$(cfg_of deploy.check_cmd)"
+    ROLLBACK_CMD="$(cfg_of deploy.rollback_cmd)"; read -ra DEPLOY_ENV <<<"$(cfg_of deploy.env)"; MAIN_STEP="$(cfg_of repo.main_step)"
+    [ "$(cfg_of deploy.hold_until_resume)" != true ] || PAUSE_HOLDS=1
     if [ "$(cfg_of review.codex)" = true ]; then OTHER_CODEX=on; else OTHER_CODEX=off; fi
     RELEASE_TESTS_CHECK="${RELEASE_TESTS_CHECK:-$(cfg_of repo.tests_check | tr ' ' ',')}"
     : "${RELEASE_WAIT_CHECKS:=$(cfg_of wait.checks_s)}" "${RELEASE_POLL_PR:=$(cfg_of wait.poll_s)}" "${RELEASE_POLL_MAIN:=$(cfg_of wait.poll_s)}" "${RELEASE_POLL_QUEUE:=$(cfg_of wait.poll_s)}"
@@ -385,6 +391,7 @@ HOLD_FILE="$LOGDIR/hold"                 # release.sh hold: the end (epoch secon
 HOLD_MAX_MIN=120                         # the longest one hold lasts: release.sh's own number, not a setting, so a forgotten hold cannot stall releases for long
 POLL_HOLD="${RELEASE_POLL_HOLD:-10}"     # seconds between two looks at a hold a release waits for
 DEPLOY_PAUSED="$LOGDIR/deploy.paused"   # the deploy lane's own pause (a deploy that failed after its merge): why; it stops deploys and never the release queue
+QUEUE_LIST="$LOGDIR/queue"; [ -z "$OTHER" ] || QUEUE_LIST="$LOGDIR/release-queue"   # the list. Another repository (--repo): release-queue, because its own earlier release script may have left a folder named queue there; the files beside it are $QUEUE.* for both
 QUEUE="$LOGDIR/queue"              # the release queue (release.sh queue): PR numbers, one a line, in order; $QUEUE.lock its flock, $QUEUE.started the PRs whose release the queue started, $QUEUE.paused why it is paused, $QUEUE.log what it did
 MQ_ON_ADD_TIMEOUT="${RELEASE_MQ_ON_ADD_TIMEOUT:-60}"   # seconds `salamander mq add` may take in mode on (it starts the queue's driver unit, and a refusal is an answer, so a slow one is an error: THE TWO MERGE QUEUES at the top)
 MQ_WAIT_CAP="${RELEASE_MQ_WAIT_CAP:-18000}"       # seconds a group release waits for the salamander merge queue's verdicts (5 h: a queue run takes up to 100 min, and a PR behind a failure in the chain is tested again after the restack)
@@ -790,7 +797,7 @@ take_lock() {  # the deploy lock on fd 9 (exec: this shell's own), waited for up
 #   TIME. WAIT_MAIN (90 min) counts from when a covering run starts (status in_progress, first seen at a poll; a different run going starts it again), read off the clock (date +%s), not counted in polls, not
 #   from the merge: a run queued behind another waits for its turn without using it up. CAP_MAIN (3 h) counts from the merge, so a release never
 #   waits forever (nothing covering ever runs, or only cancelled runs). The log line at the end of a wait that gave up names both.
-#   STEP RESULTS. A run passes when it is completed and the step "run every suite, measured" concluded success; that step concluding anything else (a failure, skipped, cancelled) fails it at
+#   STEP RESULTS. (Another repository names its step in [repo] main_step; "" = it has none, and the completed run's own conclusion decides.) A run passes when it is completed and the step "run every suite, measured" concluded success; that step concluding anything else (a failure, skipped, cancelled) fails it at
 #   once. GitHub fills in a job's step results some time after the run reports completed (a release can read main's run in that gap, saw no conclusion for the step and failed a green
 #   run). So a run that is completed with conclusion success whose suites step has no conclusion yet (missing, empty, or the step absent) is pending ("step results not filled in yet"): it is read
 #   again at the next POLL_MAIN poll, with no GitHub call beyond the ones a pending run costs, and decides when the step shows. Both callers (pre: the wait before a deploy whose gate is closed; post: after the
@@ -813,7 +820,7 @@ take_lock() {  # the deploy lock on fd 9 (exec: this shell's own), waited for up
 run_state() {   # $1 = M. Prints "<run> pending <sha> running|queued", "<run> pass <sha> [what else it found]", "<run> fail <sha> <why>", "<run> cancelled <sha>" (only cancelled runs cover M) or
     trace "fn run_state"
                 # "none" (no run covers it yet; "pending ... steps" is a run that is completed and green whose suites step has no conclusion yet); <sha> is the commit of the run that decided it. The rule is in the comment above. A line on stderr (the log) says which run decided when it is not the run on M itself
-    TIP="$1" REPO="$REPO" GH_CACHE="$GH_CACHE" GH_TTL="$GH_TTL" python3 -c '
+    TIP="$1" REPO="$REPO" GH_CACHE="$GH_CACHE" GH_TTL="$GH_TTL" MAIN_STEP="$MAIN_STEP" python3 -c '
 import functools, hashlib, json, os, subprocess, sys, time
 R, M = os.environ["REPO"], os.environ["TIP"]
 CD, TTL = os.environ.get("GH_CACHE", ""), float(os.environ.get("GH_TTL") or 0)
@@ -846,9 +853,13 @@ def look(row):                        # (state, detail, jobs, bad steps) of one 
     if v.get("status") != "completed": return "pending", "running" if v.get("status") == "in_progress" else "queued", jobs, []
     steps = {s["name"]: s.get("conclusion") for j in jobs for s in j.get("steps") or []}
     bad = [f"{n}={c}" for n, c in steps.items() if c not in ("success", "skipped", None, "")]
-    if steps.get("run every suite, measured") in (None, "") and v.get("conclusion") == "success":   # GitHub fills in the step results of a job some time after the run reports completed, so a finished, green run whose suites step has no conclusion yet is read again, not failed (main_green gives up after WAIT_STEPS)
+    step = os.environ["MAIN_STEP"]    # the step that holds the tests; empty: the run has none to read, and its own conclusion decides
+    if not step:
+        if v.get("conclusion") == "success": return "pass", "", jobs, bad
+        return "fail", ", ".join(bad) or "conclusion " + str(v.get("conclusion")), jobs, bad
+    if steps.get(step) in (None, "") and v.get("conclusion") == "success":   # GitHub fills in the step results of a job some time after the run reports completed, so a finished, green run whose suites step has no conclusion yet is read again, not failed (main_green gives up after WAIT_STEPS)
         return "pending", "steps", jobs, []
-    if steps.get("run every suite, measured") != "success":
+    if steps.get(step) != "success":
         return "fail", ", ".join(bad) or "no suites step, conclusion " + str(v.get("conclusion")), jobs, bad
     return "pass", "", jobs, bad
 runs = js(gh("run", "list", "--repo", R, "--workflow", "tests.yml", "--branch", "main", "--event", "push", "--limit", "20",
@@ -1019,7 +1030,10 @@ deploy_run() {
     local sha="$1" rb="${2:-}" cmd rc=0
     if [ -z "$DEPLOY_SSH" ]; then
         trace "call deploy local${rb:+ rollback}"
-        if [ -n "$rb" ]; then DEPLOY_LOCK_FILE="$LOCK_FILE" DEPLOY_ROLLBACK=1 DEPLOY_TO="$sha" ./deploy.sh; else DEPLOY_TO="$sha" ./deploy.sh; fi
+        local -a how=(./deploy.sh)
+        [ -z "$rb" ] || [ -z "$ROLLBACK_CMD" ] || how=(bash -c "$ROLLBACK_CMD")   # [deploy] rollback_cmd: for a deploy script that does not read DEPLOY_ROLLBACK
+        [ "${#DEPLOY_ENV[@]}" -eq 0 ] || how=(env "${DEPLOY_ENV[@]}" "${how[@]}")   # [deploy] env
+        if [ -n "$rb" ]; then DEPLOY_LOCK_FILE="$LOCK_FILE" DEPLOY_ROLLBACK=1 DEPLOY_TO="$sha" "${how[@]}"; else DEPLOY_TO="$sha" "${how[@]}"; fi
         return
     fi
     [[ "$DEPLOY_SSH" =~ ^[A-Za-z0-9_][A-Za-z0-9._@:-]*$ ]] || { echo "deploy refused: [release] deploy_ssh = \"$DEPLOY_SSH\" is not an ssh host name"; return 1; }
@@ -1142,7 +1156,7 @@ main_green() {   # $1 = pre|post, $2 = M, the merge commit of the release; the r
         if [ "$verdict" = pending ] && [ "$detail" = steps ]; then   # the run is completed and green but GitHub has not filled in its step results yet: read again at the next poll, WAIT_STEPS at most (from the first look that saw the gap on this run); past it the run counts as green on its own conclusion (success), with a warning: never a failure
             [ "$rid" = "$steps_run" ] || { steps_run="$rid"; steps_start=$now; say "main's run $rid on ${rsha:0:7} is completed and green, but GitHub has not filled in its step results yet: reading it again every $POLL_MAIN s, for $((WAIT_STEPS/60)) min at most"; }
             steps_waited=$((now - steps_start))
-            [ $steps_waited -lt $WAIT_STEPS ] || { steps_gap=1; verdict=pass; detail="finished successfully, but its step results never arrived in $((steps_waited/60)) min: no conclusion for \"run every suite, measured\", so the suites step was not read"
+            [ $steps_waited -lt $WAIT_STEPS ] || { steps_gap=1; verdict=pass; detail="finished successfully, but its step results never arrived in $((steps_waited/60)) min: no conclusion for \"$MAIN_STEP\", so the suites step was not read"
                 say "WARNING: main's run $rid on ${rsha:0:7} concluded success but GitHub never filled in its step results in $((steps_waited/60)) min: counted as green (not rolled back); the suites step itself could not be read"; }
         else steps_run=""   # any other state ends the gap: a re-run keeps the run id, so a later gap on it starts a fresh wait, never from the old start
         fi
@@ -1569,6 +1583,18 @@ merges_between() {   # $1..$2 on main's line: $merges_n of them, $merges_arr as 
     merges_n="${#l[@]}"; merges_list=""; merges_arr=("${l[@]}")
     [ "$merges_n" -eq 0 ] || merges_list="$(printf '%s\n' "${l[@]}" | short_merges)"
 }
+rollback_by_hand() {   # $1 = the commit to go back to: the command that does by hand what deploy_run <sha> rollback does here, quoted to be pasted into a shell
+    local cmd=./deploy.sh q="'\\''" w words=""
+    [ -z "$ROLLBACK_CMD" ] || cmd="bash -c '${ROLLBACK_CMD//\'/$q}'"
+    for w in "${DEPLOY_ENV[@]}"; do words+="$(printf '%q' "$w") "; done
+    printf '%s' "by hand, in $HERE: flock $LOCK_FILE env ${words}DEPLOY_ROLLBACK=1 DEPLOY_TO=$1 $cmd"
+}
+head_log() { cksum < "$(git rev-parse --git-path logs/HEAD)" 2>/dev/null; return 0; }   # HEAD's reflog, summed: every move of HEAD adds a line, a move and the way back included. Empty when it cannot be read
+rollback_moved() {   # $1 = the target. After a rollback command that exited 0: is the live checkout there? A command that ignores DEPLOY_ROLLBACK exits 0 and moves nothing. Sets $rb_stayed (the words) and returns 1 when it is not
+    trace "fn rollback_moved"
+    local at; at="$(git rev-parse HEAD)"; rb_stayed=""
+    [[ -n "$1" && "$at" == "$1"* ]] || { rb_stayed="the rollback command exited 0 but the checkout is at ${at:0:7}, not ${1:0:7}"; return 1; }
+}
 rollback() {   # main's run failed on $verified, deployed at the merge: go back to the last-good commit under the lock, then report. Never returns: fail exits
     trace "fn rollback"
     local m="$verified" now good rg rsha="${mg_rsha:-$verified}" why_not="" recyc covered="" removed="" units="" out rc byhand b bs=""
@@ -1582,7 +1608,8 @@ rollback() {   # main's run failed on $verified, deployed at the merge: go back 
     q_fail=pause   # a failed main run pauses the release queue; after its merge a release is otherwise class "after" (the queue handed off at the merge)
     q_pause_now "main's tests"   # before the deploy lock is taken, and so before it is let go: a queued release waiting on the lock must find the pause when it gets it
     read_good   # only for the words of the by-hand command; the record is read again under the lock
-    byhand="by hand, in $HERE: flock $LOCK_FILE env DEPLOY_ROLLBACK=1 DEPLOY_TO=${good:-<the last good commit, in $LAST_GOOD>} ./deploy.sh (deploy.sh refuses a rollback unless the lock is held)"
+    byhand="$(rollback_by_hand "${good:-<the last good commit, in $LAST_GOOD>}")"
+    [ -n "$ROLLBACK_CMD" ] || byhand="$byhand (deploy.sh refuses a rollback unless the lock is held)"
     take_lock "main's tests failed on ${m:0:7} ($mg_why) and nothing was rolled back; $byhand"
     now="$(git rev-parse HEAD)"; read_good; rg=$?
     if [ $rg = 1 ]; then why_not="no last-good commit is recorded ($LAST_GOOD)"
@@ -1617,6 +1644,7 @@ rollback() {   # main's run failed on $verified, deployed at the merge: go back 
     follow_note=""
     if [ -n "$DEPLOY_SSH" ] && [ $rc -eq $FOLLOW_SKIPPED_RC ]; then   # deploy_ssh: the server is rolled back, this checkout could not follow (the queue is paused already, above)
         rc=0; follow_note="; the server is rolled back to ${good:0:7} but this checkout is at $(git rev-parse --short HEAD) and could not follow ($(echo "$out" | tail -1 | sed 's/^ *//')): release.sh queue --resume goes on once it is clean"
+    elif [ $rc -eq 0 ] && ! rollback_moved "$good"; then rc=1; out="$rb_stayed"
     fi
     exec 9>&-     # the lock is released here, before the failure report starts a child
     pending_clear   # the verdict is acted on
@@ -1639,10 +1667,20 @@ deploy_fail_rollback() {   # $1 = the live commit before this deploy, $2 = the l
                            # a refusal that left the checkout where it was (the language-file gate, a lock, a dirty tree) resets nothing. Sets $rb_note (the words the report adds). The target is the last-good commit when it is in the history
                            # of the live commit before the deploy, else that live commit itself (it ran, so it is the way back)
                            # ($1 is read after take_lock: a release that waited behind another release's successful deploy rolls back to that deploy, the way back that ran, not to the older last-good record)
-    local before="$1" want="$2" rc3="$3" now target out rc=0
-    rb_note=""; now="$(git rev-parse HEAD)"
+    local before="$1" want="$2" rc3="$3" log_before="${4:-}" now target out rc=0
+    rb_note=""; deploy_unmoved=""; now="$(git rev-parse HEAD)"
+    # [deploy] hold_until_resume: a deploy that provably never moved HEAD (its reflog is as it was) changed nothing, so it pauses nothing. An unchanged HEAD is not proof: a deploy script may move it, fail, and go back by itself
+    if [ -n "$PAUSE_HOLDS" ] && [ "$now" = "$before" ] && [ -n "$log_before" ] && [ "$(head_log)" = "$log_before" ]; then
+        say "the deploy failed without ever moving the checkout from ${now:0:7} (deploy.sh refused or stopped before it moved anything): nothing to roll back, and deploys are not paused"
+        deploy_unmoved=1; rb_note="; the checkout did not move (still ${now:0:7}), so nothing was rolled back"; return 0
+    fi
+    dp_write "deploy"
     if [ -n "$DEPLOY_SSH" ] && [ "$rc3" = "$FOLLOW_SKIPPED_RC" ]; then return 0; fi   # the server deployed and this checkout could not follow: nothing failed on the server, follow_why says the rest
     if [ -z "$DEPLOY_SSH" ] && [ "$now" = "$before" ]; then
+        if [ -n "$PAUSE_HOLDS" ]; then
+            say "the deploy failed and the checkout is back at ${now:0:7}, but it was not shown to have stayed there: nothing more to roll back, and what the deploy installed may be half done"
+            rb_note="; the checkout is back at ${now:0:7} but may have moved and been put back by the deploy itself, so what it installed may be half done"; return 0
+        fi
         say "the deploy failed with the checkout unchanged at ${now:0:7} (deploy.sh refused or stopped before it moved anything): nothing to roll back"
         rb_note="; the checkout did not move (still ${now:0:7}), so nothing was rolled back"; return 0
     fi
@@ -1652,8 +1690,9 @@ deploy_fail_rollback() {   # $1 = the live commit before this deploy, $2 = the l
     if [ -n "$DEPLOY_SSH" ] && [ $rc -eq $FOLLOW_SKIPPED_RC ]; then
         rb_note="; the server is rolled back to ${target:0:7} but this checkout is at $(git rev-parse --short HEAD) and could not follow ($(echo "$out" | tail -1 | sed 's/^ *//'))"; say "rolled back to ${target:0:7} on the server; this checkout could not follow"; return 0
     fi
+    if [ $rc -eq 0 ] && ! rollback_moved "$target"; then rc=1; out="$rb_stayed"; fi
     if [ $rc -ne 0 ]; then
-        rb_note="; the rollback to ${target:0:7} FAILED too: $(echo "$out" | tail -1) (the checkout is at $(git rev-parse --short HEAD)); by hand, in $HERE: flock $LOCK_FILE env DEPLOY_ROLLBACK=1 DEPLOY_TO=$target ./deploy.sh"
+        rb_note="; the rollback to ${target:0:7} FAILED too: $(echo "$out" | tail -1) (the checkout is at $(git rev-parse --short HEAD)); $(rollback_by_hand "$target")"
         say "the rollback to ${target:0:7} after the failed deploy failed too: $(echo "$out" | tail -1)"; return 0
     fi
     rb_note="; rolled back to ${target:0:7} ($(git rev-parse --short HEAD))"; say "rolled back to ${target:0:7} ($(git rev-parse --short HEAD))"
@@ -1938,11 +1977,11 @@ q_locked() {   # "$@" under the queue's flock, in a subshell (it sets nothing ou
     mkdir -p "$LOGDIR"
     ( flock -w 30 4 || { say "the queue lock $QUEUE.lock was not free for 30 s"; exit 3; }; "$@" ) 4>>"$QUEUE.lock"
 }
-q_read() { q=(); [ -f "$QUEUE" ] && mapfile -t q < <(grep -E '^[0-9]+$' "$QUEUE"); return 0; }   # into the array q, in order
+q_read() { q=(); [ -f "$QUEUE_LIST" ] && mapfile -t q < <(grep -E '^[0-9]+$' "$QUEUE_LIST"); return 0; }   # into the array q, in order
 q_write() {   # the array q, replaced whole; no file when it is empty
     trace "fn q_write"
-    if [ "${#q[@]}" -eq 0 ]; then rm -f "$QUEUE"; return 0; fi
-    printf '%s\n' "${q[@]}" > "$QUEUE.$$" && mv -f "$QUEUE.$$" "$QUEUE" || { rm -f "$QUEUE.$$"; say "could not write the release queue $QUEUE"; return 1; }
+    if [ "${#q[@]}" -eq 0 ]; then rm -f "$QUEUE_LIST"; return 0; fi
+    printf '%s\n' "${q[@]}" > "$QUEUE_LIST.$$" && mv -f "$QUEUE_LIST.$$" "$QUEUE_LIST" || { rm -f "$QUEUE_LIST.$$"; say "could not write the release queue $QUEUE_LIST"; return 1; }
 }
 q_started_list() { grep -E '^[0-9]+$' "$QUEUE.started" 2>/dev/null; return 0; }   # the PRs whose release the queue started and has not handed off yet
 q_is_started() { [ -n "${1:-}" ] && q_started_list | grep -x "$1" >/dev/null; }   # grep reads the list to the end (not -q): under pipefail a grep that stops at its match could end the writer with SIGPIPE
@@ -2027,7 +2066,7 @@ q_start_next() {   # under the lock: the release of every waiting PR (not starte
 }
 q_handoff() {   # $1 = why (merged | skipped at <step>): this release leaves the queue file and the waiting PRs start up to the cap. Only a PR that is in the queue file: a release started by hand starts nothing
     trace "fn q_handoff"
-    [ -f "$QUEUE" ] || return 0
+    [ -f "$QUEUE_LIST" ] || return 0
     q_locked q_handoff_locked "$1"
 }
 q_handoff_locked() { q_in_queue "$pr" || return 0; q_unqueue "$pr" || return 1; q_start_next "PR #$pr $1"; }   # read again under the lock: another release may have taken it out meanwhile
@@ -2083,10 +2122,14 @@ queue_after_fail() {   # fail(): what the failure does to the queue, by $q_fail 
               q_locked q_leave_merged; say "release queue: PR #$pr is merged and was not deployed because the queue is paused; release.sh queue --resume once main is fixed"
               q_note="; merged and not deployed because the release queue is paused: release.sh queue --resume once main is fixed" ;;
         after) q_note="; merged, and out of the release queue (it left at the merge), which goes on" ;;
-        deploy) dp_write "$1"   # the deploy failed after the merge: deploys pause, the release queue handed off at the merge and goes on
-                say "deploys paused (PR #$pr failed at $1 after its merge): the release queue goes on; release.sh deploy --resume once it is dealt with"
-                q_note="; deploys are paused ($DEPLOY_PAUSED), the release queue is not: release.sh deploy --resume once it is dealt with" ;;
-        dpaused) q_note="; merged and not deployed because deploys are paused: the next release's deploy carries it once a deploy succeeds, or release.sh deploy --resume" ;;
+        deploy) if [ "${deploy_unmoved:-}" = 1 ]; then q_note="; deploys are not paused (the failed deploy changed nothing): the next release deploys as usual and carries this merge"   # deploy_fail_rollback
+                else dp_write "$1"   # the deploy failed after the merge: deploys pause, the release queue handed off at the merge and goes on
+                    say "deploys paused (PR #$pr failed at $1 after its merge): the release queue goes on; release.sh deploy --resume once it is dealt with"
+                    q_note="; deploys are paused ($DEPLOY_PAUSED), the release queue is not: release.sh deploy --resume once it is dealt with"
+                    [ -z "$PAUSE_HOLDS" ] || q_note="; deploys are paused ($DEPLOY_PAUSED), the release queue is not: no release deploys until release.sh --repo $HERE deploy --resume, run once it is dealt with"
+                fi ;;
+        dpaused) q_note="; merged and not deployed because deploys are paused: the next release's deploy carries it once a deploy succeeds, or release.sh deploy --resume"
+                 [ -z "$PAUSE_HOLDS" ] || q_note="; merged and not deployed because deploys are paused: after release.sh --repo $HERE deploy --resume, the next release's deploy carries it, or release.sh --repo $HERE $pr deploys it" ;;
         none) [ $qstart = 1 ] || return 0   # a main run that was not read is no failure of the code: not paused. The PR is merged, so it leaves the queue and the waiting ones start
               q_handoff "ended with main's run not read"; q_note="; the release queue goes on (main's run not being read is not a failure of the code)" ;;
     esac
@@ -2094,8 +2137,9 @@ queue_after_fail() {   # fail(): what the failure does to the queue, by $q_fail 
 q_paused_deploy_stop() {   # in run(), under the deploy lock, before a deploy: a pause that came while this release waited (for the lock, or for main's tests) stops a release the queue started. A rollback writes it before it takes the lock
     trace "fn q_paused_deploy_stop"
                            # (q_pause_now), so a late member of the same merge group finds it here and does not deploy onto a main that is red. The PR is merged and not deployed: it leaves the queue (the pause stays) and the next release's deploy carries it
-    if [ -f "$DEPLOY_PAUSED" ] && [ "$(dp_stamp)" != "${dp_at_merge:-}" ]; then   # a deploy failed after this release merged: it does not deploy onto it, whoever started it
+    if [ -f "$DEPLOY_PAUSED" ] && { [ -n "$PAUSE_HOLDS" ] || [ "$(dp_stamp)" != "${dp_at_merge:-}" ]; }; then   # a deploy failed after this release merged: it does not deploy onto it, whoever started it. [deploy] hold_until_resume: however old the pause is
         exec 9>&-; q_fail=dpaused
+        [ -z "$PAUSE_HOLDS" ] || fail "deploy paused" "deploys are paused ($(head -1 "$DEPLOY_PAUSED")): the PR is merged and not deployed"
         fail "deploy paused" "deploys were paused ($(head -1 "$DEPLOY_PAUSED")) while this release waited to deploy: the PR is merged and not deployed; the next release's deploy carries it once a deploy succeeds, or release.sh deploy --resume"
     fi
     [ "$qstart" = 1 ] && [ -f "$QUEUE.paused" ] || return 0
@@ -2427,7 +2471,7 @@ qg_handoff_locked() {   # under the lock: the group's PRs (those the queue could
 qg_handoff() {   # $1 = why: the group's PRs leave the queue file and the next waiting ones start, when the release queue started this group
     trace "fn qg_handoff"
     [ "$qstart" = 1 ] || return 0
-    [ -f "$QUEUE" ] || return 0
+    [ -f "$QUEUE_LIST" ] || return 0
     q_locked qg_handoff_locked "$1"
 }
 run_group() {   # $@ = the PRs of one group, in queue order (two or more, at most MQ_HANDOFF_MAX). See THE MERGE QUEUE, ON above
@@ -2995,12 +3039,12 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
     local out="" rc=0
     if [ $live_now = 1 ]; then exec 9>&-; sha="$(git rev-parse --short HEAD)"
     else
+        local hlog=""; [ -z "$PAUSE_HOLDS" ] || hlog="$(head_log)"   # as it stands before the deploy (deploy_fail_rollback)
         out="$(deploy_run "$verified" 2>&1 9>&- 7>&- 6>&-)"; rc=$?; echo "$out"
         sha="$(git rev-parse --short HEAD)"
         if [ $rc -ne 0 ]; then   # a failed deploy (or one this checkout could not follow, deploy_ssh): deploys pause and the checkout goes back, both before the lock is let go
-            dp_write "deploy"
-            deploy_fail_rollback "$cur" "$prev_good" "$rc"
-        elif [ -f "$DEPLOY_PAUSED" ]; then   # a deploy of a commit whose run on main passed went through: the deploy pause is over
+            deploy_fail_rollback "$cur" "$prev_good" "$rc" "$hlog"
+        elif [ -z "$PAUSE_HOLDS" ] && [ -f "$DEPLOY_PAUSED" ]; then   # a deploy of a commit whose run on main passed went through: the deploy pause is over
             q_log "deploys resumed by itself: the deploy of ${verified:0:7} (main's run passed) succeeded (was: $(head -1 "$DEPLOY_PAUSED"))"; say "the deploy pause is cleared: this deploy of a green commit succeeded (was: $(head -1 "$DEPLOY_PAUSED"))"; rm -f "$DEPLOY_PAUSED"
         fi
         exec 9>&-     # the lock is released here: the failure report, the recycle step and the message below start children that must not inherit it
