@@ -3,6 +3,8 @@
 The sign-in check answers 401 from the headers alone. A client that sends its headers and its body in two sends (python's http.client does) can then find the socket closed before the body has
 arrived: the kernel answers the late bytes with a reset, and the client loses the refusal it was sent. So before any status of 400 or more goes out, what the client is still sending is read, up to
 `DRAIN_BYTES` and `DRAIN_SECONDS`. A longer body can still meet a reset. Any other answer passes untouched, and nothing is buffered.
+
+A client that said `Expect: 100-continue` sends no body until it is told to, and asking the server for the body is what tells it. When nothing has asked, the refusal goes out at once.
 """
 from __future__ import annotations
 
@@ -24,9 +26,11 @@ class RefusalDrain:
             await self.app(scope, receive, send)
             return
         done = False
+        held = any(k == b"expect" and v.lower() == b"100-continue" for k, v in scope.get("headers") or ())      # the client keeps the body until the first receive
 
         async def read() -> dict[str, Any]:
-            nonlocal done
+            nonlocal done, held
+            held = False
             m = await receive()
             done = m["type"] != "http.request" or not m.get("more_body")
             return m
@@ -37,7 +41,7 @@ class RefusalDrain:
                 n += len((await read()).get("body") or b"")
 
         async def send_after_body(m: dict[str, Any]) -> None:
-            if m["type"] == "http.response.start" and m["status"] >= 400:
+            if m["type"] == "http.response.start" and m["status"] >= 400 and not held:
                 try:
                     await asyncio.wait_for(drain(), DRAIN_SECONDS)
                 except asyncio.TimeoutError:
