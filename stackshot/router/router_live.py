@@ -219,14 +219,21 @@ def _agents_of(project: str, reg: dict[str, dict[str, Any]], roots: list[str] | 
 
 def builder(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
     """The builder of a live project: the one the roster stores (`reg` None), else the first background agent whose mandate line says build (first choice), maintain, merge or
-    engineer; "" for a project that is not live and when there is none. A registry passed in is read by mandate wording alone."""
+    engineer; "" for a project that is not live and when there is none. With `reg` None an agent that is gone (router.agent_gone) is passed over in both, as router.Context.builder passes it over. A registry
+    passed in is read by mandate wording alone."""
     try:
         if not is_live(project):
             return ""
+        if reg is not None:
+            return _builder_in(project, reg)
+        pages = _anc.registry()
+        surface = _router.surface_names(pages)
+        def gone(n: str) -> bool:
+            return _router.agent_gone(n, surface)
         def worded() -> list[str]:
-            b = _builder_in(project, _anc.registry() if reg is None else reg)
+            b = _builder_in(project, pages, skip=gone)
             return [b] if b else []
-        got = _anc.stored_builder(project, worded, "router_builder") if reg is None else worded()
+        got = _anc.stored_builder(project, worded, "router_builder", gone=gone)
         return got[0] if got else ""
     except Exception:  # noqa: BLE001
         return ""
@@ -241,11 +248,10 @@ def agents_serving(project: str) -> list[str]:
     return [a for a in dict.fromkeys([*names, *back, builder(project)]) if a]
 
 
-def _builder_in(project: str, reg: dict[str, dict[str, Any]], roots: list[str] | None = None) -> str:
-    """builder(), read from `reg` alone: no live-page test, no registry file."""
+def _builder_in(project: str, reg: dict[str, dict[str, Any]], roots: list[str] | None = None, skip: Callable[[str], bool] | None = None) -> str:
+    """builder(), read from `reg` alone: no live-page test, no registry file. `skip` takes agents out."""
     _front, back = _agents_of(project, reg, roots)
-    hits = [(0 if re.search(r"\bbuild", m, re.I) else 1, i, k) for i, (k, m) in enumerate(back.items()) if _router._BUILDER.search(m)]
-    return min(hits)[2] if hits else ""
+    return next(iter(_router.worded_builder(back, skip)), "")
 
 
 def marked_in(project: str, reg: dict[str, dict[str, Any]], roots: list[str] | None = None) -> str:
@@ -679,7 +685,7 @@ def _front_route(n: dict[str, Any], ln: dict[str, Any], target: str, root: str, 
         sender = _sender_name(n)
         if sender and sender.casefold() != str(target).casefold() and _front_anywhere(sender, root, cx):      # a front agent's word to a peer front agent: the channel between them, held for that peer's next turn
             return "hold", f"{sender} is a front agent, so its message to {target} rides {target}'s next turn"
-        back = _anc.background_agent(root)       # asked as the message tool asks it (the roster first): the builder, else the first background agent, a hub's for a component page with none
+        back = cx.live_background(root)       # the builder, else the first background agent, a hub's for a component page with none; a retired one is passed over, as this delivery is the router's own and is never readdressed
         if back and sender and sender.casefold() == back.casefold():      # the background agent's own word to the front agent can never go back to it
             return "hold", f"{back} is the project's background agent, so it cannot go back to it"
         return ("background", back) if back else ("archived", "the project has no background agent")

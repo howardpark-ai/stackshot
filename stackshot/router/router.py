@@ -230,6 +230,12 @@ def _first_ranked(project: str, reg: dict[str, dict[str, Any]], skip: Callable[[
     return next(([n] for _c, _o, n in _anc.background_ranked(project, reg) if not skip(n)), [])
 
 
+def worded_builder(back: dict[str, str], skip: Callable[[str], bool] | None = None) -> list[str]:
+    """[the one of `back` ({name: mandate}) whose mandate says build (first choice), maintain, merge or engineer, leaving out what `skip` takes out], or []."""
+    hits = [(0 if re.search(r"\bbuild", m, re.I) else 1, i, k) for i, (k, m) in enumerate(back.items()) if _BUILDER.search(m) and not (skip and skip(k))]
+    return [min(hits)[2]] if hits else []
+
+
 def switch_background(project: str, reg: dict[str, dict[str, Any]], surface: set[str]) -> str:
     """The background agent a reroute switch ([front] to_background_senders) may send to: the builder the roster stores when it is not `unreachable`, else the first of anchors.background_ranked that is not; "" when none is left."""
     def skip(n: str) -> bool:
@@ -326,12 +332,9 @@ class Context:
 
     def builder(self, root: str) -> str:
         """The project's builder: the one the roster stores, else the page's background agent whose mandate line mentions build (first choice) or maintain, merge,
-        engineer; "" when there is none."""
+        engineer; an agent that is gone (gone) is passed over in both; "" when there is none."""
         if root not in self._builder:
-            def worded() -> list[str]:
-                hits = [(0 if re.search(r"\bbuild", m, re.I) else 1, i, k) for i, (k, m) in enumerate(self.page_agents(root)[1].items()) if _BUILDER.search(m)]
-                return [min(hits)[2]] if hits else []
-            got = _anc.stored_builder(root, worded, "router_builder")
+            got = _anc.stored_builder(root, lambda: worded_builder(self.page_agents(root)[1], self.gone), "router_builder", gone=self.gone)
             self._builder[root] = got[0] if got else ""
         return self._builder[root]
 
