@@ -93,6 +93,16 @@ def drawing(item: dict[str, Any]) -> Iterator[None]:
         _WORDS.reset(tok)
 
 
+@contextlib.contextmanager
+def as_written() -> Iterator[None]:
+    """Inside `drawing`, a part that shows the item's text as written (the History and the comments)."""
+    tok = _WORDS.set({})
+    try:
+        yield
+    finally:
+        _WORDS.reset(tok)
+
+
 def _line(line: str, words: Mapping[str, str]) -> str | None:
     prefix, body = _PREFIX.match(line).groups()
     body = body.strip()

@@ -11,6 +11,7 @@ before every line, no network.
   8  the text to paste stays as written
   9  each list (home, the rows sent to the all-boards page, the Closed page's two sections, a project page, search) is in Korean, in the original where nothing is stored, and in English as before
   10 a new translation redraws the kept Korean home at once; search still matches the original
+  11 the History, on the item page and in a search hit, stays as written; the Korean panel and lists say a step as often as the English ones
 
     tests/run-suite item_words  -> exit 0 / 1"""
 import html, json, logging, os, pathlib, re, subprocess, sys, time
@@ -76,14 +77,25 @@ item(4, subject=f"Check the {EVIL}", description=f"- Look at the {EVIL}", needs=
      timeline=[{"at": now - 7200, "by": "home-here", "text": f"Found the {EVIL}"}])
 AGENT_SUBJECT, AGENT_NEXT = "Move the old archive onto the larger disk", "copy the remaining folders across tonight"
 WAIT_SUBJECT, WAIT_NEXT = "Announce the archive move to everyone", "write the short announcement for the team"
-item(5, subject=AGENT_SUBJECT, description="- The disk is nearly full", next=f"home-here: {AGENT_NEXT}")
-item(6, subject=WAIT_SUBJECT, description="- Everyone should know where the files went", next=f"home-here: {WAIT_NEXT}", after=["a5"])
+item(6, subject=AGENT_SUBJECT, description="- The disk is nearly full", next=f"home-here: {AGENT_NEXT}")
+item(7, subject=WAIT_SUBJECT, description="- Everyone should know where the files went", next=f"home-here: {WAIT_NEXT}", after=["a6"])
 
 
 def git(*a): return subprocess.run(["git", "-C", str(T / "store"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True, text=True)
 
 
+ASKED = "bring the signed lease to the front desk"
+item(5, subject="Hand over the lease", description="", state="your-step", step=ASKED, needs=["home-here"], brief=f"Question: {ASKED}")
+
+# item 1 as it was a day ago, then as it is now, so its History holds a finished step and a new next
+as_now = (T / "store/a/1.json").read_text()
+before = json.loads(as_now)
+before.update(updated=now - 90000, state_updated=now - 90000)
+before["metadata"].update(next=f"home-here: {STEP_DONE}", steps=[{"text": f"home-here: {STEP_DONE}", "status": "open"}])
+(T / "store/a/1.json").write_text(json.dumps(before))
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
+(T / "store/a/1.json").write_text(as_now)
+git("add", "-A"); git("commit", "-q", "-m", "step done")
 
 logging.disable(logging.INFO)
 from starlette.testclient import TestClient                          # noqa: E402
@@ -94,7 +106,7 @@ from stackshot.web.tools import anchors as wt_anchors, get as wt_get, route as w
 from stackshot.web.auth import signin                                # noqa: E402
 from stackshot.web.ui import item_words                              # noqa: E402
 from stackshot.service import translate as tr, answer as answer_svc, telling, landed as landed_svc   # noqa: E402
-from stackshot.web import board_home, home_rows                  # noqa: E402
+from stackshot.web import board_home, home_rows, search, render as web_render   # noqa: E402
 web_publish._publish = wt_anchors._publish = wt_route._publish = lambda: None
 page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
@@ -121,7 +133,7 @@ def model(system, user, max_tokens):
 
 def translate_all():
     t = tr.Translator(model, kind="daily", cap=lambda: Decimal(100), model_id=tr.DEFAULT_MODEL)
-    for i in (1, 2, 3, 4, 5, 6):
+    for i in (1, 2, 3, 4, 5, 6, 7):
         t.item(f"a{i}", json.loads((T / f"store/a/{i}.json").read_text()))
 
 
@@ -209,11 +221,12 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     uiprefs.set_lang(EMAIL, "en")
     forget()
+    search.sync(web_render.Board(str(T / "store")))      # the History is indexed by the server's thread; here, now
     lists_en = lists("en")
-    english = {i: draw(i) for i in (1, 2, 3, 4)}
+    english = {i: draw(i) for i in (1, 2, 3, 4, 5)}
     tools_before = tools()
     uiprefs.set_lang(EMAIL, "ko")
-    bare = {i: draw(i) for i in (1, 2, 3, 4)}
+    bare = {i: draw(i) for i in (1, 2, 3, 4, 5)}
     lists_bare = lists("ko")
     for name, sid, sources in SHOWN:
         got = words(part(lists_bare, name, sid))
@@ -227,9 +240,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     translate_all()
     kept = words(get("/"))
     check("a new translation redraws the kept Korean home at once", ko(AGENT_SUBJECT) in kept, kept[:600])
-    have = {i: tr.cached(f"a{i}") for i in (1, 2, 3, 4)}
+    have = {i: tr.cached(f"a{i}") for i in (1, 2, 3, 4, 5)}
     check("setup: the fake translator filled the cache", all(have.values()), have)
-    korean = {i: draw(i) for i in (1, 2, 3, 4)}
+    korean = {i: draw(i) for i in (1, 2, 3, 4, 5)}
     page, panel = korean[1]
     for name, source, where in (("title", SUBJECT, "both"), ("goal", GOAL, "both"), ("description", BULLET, "page"), ("timeline sentence", SENTENCE, "panel"), ("finished step", STEP_DONE, "page"),
                                 ("next step", NEXT, "both"), ("question", DECIDE, "both"), ("recommendation", RECOMMEND, "both"), ("stakes", STAKES, "both"),
@@ -244,6 +257,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         check(f"translated, {label}: the text to paste stays as written", DRAFT in markup and ko(DRAFT) not in words(markup), words(markup)[:900])
     check("closed item: outcome and reason are translated", all(ko(s) in words(m) for s in (OUTCOME, REASON) for m in korean[2]), words(korean[2][1])[:900])
     check("a step asked of a person is translated, on the page and in the panel", all(ko(STEP) in words(m) for m in korean[3]), words(korean[3][1])[:900])
+    history = words(page[page.index('id="history"'):page.index('id="comments"')])
+    check("History stays as written, its finished step and next rows included", STEP_DONE in history and NEXT in history and KO not in history, history[:900])
+    said = [words(m).count(ko(ASKED)) for m in korean[5]]
+    check("a step the brief's question already says is said once in the Korean panel, as in English", words(english[5][1]).count(ASKED) == 1 and said[1] == 1, (said, words(korean[5][1])[:900]))
     # the lists
     lists_ko = lists("ko")
     for name, sid, sources in SHOWN:
@@ -252,7 +269,12 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     posted = lambda s: re.findall(r'name="choice" value="([^"]*)"', s)
     for name in ("home", "project", "all boards your-move"):
         check(f"translated, {name}: an answer button posts the stored label", posted(lists_ko[name]) == posted(lists_bare[name]) and "Ship" in posted(lists_ko[name]), (posted(lists_ko[name]), posted(lists_bare[name])))
-    check("translated search: the typed English words find the item by its original", all(f'href="/items/a{i}"' in lists_ko["search, other words"] for i in (5, 6)), words(lists_ko["search, other words"])[:900])
+    for name in ("home", "project", "all boards your-move"):
+        en, korean_n = words(lists_en[name]).count(ASKED), words(lists_ko[name]).count(ko(ASKED))
+        check(f"translated, {name}: a step the brief's question already says is said as often as in English", en >= 1 and korean_n == en, (en, korean_n))
+    hits = words(get(f"/search?q=feedback&f=1&when=all&kind=history&state=open&state=closed"))
+    check("translated search, a History hit: the item's title in Korean, what History holds as written", ko(SUBJECT) in hits and STEP_DONE in hits and ko(STEP_DONE) not in hits, hits[:900])
+    check("translated search: the typed English words find the item by its original", all(f'href="/items/a{i}"' in lists_ko["search, other words"] for i in (6, 7)), words(lists_ko["search, other words"])[:900])
 
     # the switch
     for label, shown, none in zip(("page", "panel"), draw(1, original=("a1",)), bare[1]):
@@ -268,7 +290,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     # English
     uiprefs.set_lang(EMAIL, "en")
-    for i in (1, 2, 3, 4):
+    for i in (1, 2, 3, 4, 5):
         again = draw(i)
         check(f"English, a{i}: byte for byte the same with a full cache", again == english[i], next(((a[max(0, k - 80):k + 80], b[max(0, k - 80):k + 80]) for a, b in zip(english[i], again)
                                                                                                    for k in [next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), -1)] if k >= 0), None))
