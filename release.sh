@@ -188,7 +188,8 @@
 #                                 server logs it, rules it merged as `stackshot (auto)`, comments on the items anchored to the PR
 #                                 and leaves it on the routing page (a project the router is not live for: lists it in the keeper's
 #                                 daily digest); a red one, or a green one whose recycle could not be asked for, whose notice command
-#                                 failed or whose changed files could not be read, is delivered to the project, where the router rules it, as before. A note on main's run goes to the keeper as the second message
+#                                 failed, whose changed files could not be read, whose [deploy] after_cmd was not started (the engine copy it starts from could not be made), whose merge commit
+#                                 no test ran on ([wait] no_checks_grace_s) or whose merge took a second merge group ([merge] retry_failed_checks), is delivered to the project, where the router rules it, as before. A note on main's run goes to the keeper as the second message
 #                                 (or makes the report go to the keeper instead of green when main's tests came first, 4d).
 #                                 6. once main's full run passed on the merge and it is recorded as the last good commit (after the watch of 4c; after the deploy of 4d; a pending-verify record read as passed), `client.py released --pr <url> --sha <merge>`.
 #                                 The server refuses, writing nothing, unless the PR is merged and its merge commit is in $LAST_GOOD and in the
@@ -536,11 +537,11 @@ suitemap_warm_start() {  # $1 = the commit this release just deployed (the live 
     fi
     return 0
 }
-after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what the deploy said it changed. [deploy] after_cmd, started as suitemap_warm_start starts its run: a unit of its own (`release.sh --after`), else detached; never waited for, and nothing here fails the release
+after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what the deploy said it changed. [deploy] after_cmd, started as suitemap_warm_start starts its run: a unit of its own (`release.sh --after`), else detached; never waited for, and nothing here fails the release. When the engine copy it starts from cannot be made, AFTER_NOTE is set, which the caller's report says (and is then not green); a detached start that fails is not seen
     trace "fn after_deploy_start"
     local unit alog="$LOGDIR/after-$1.log" rc=0 v script; local -a envs
     unit="after-deploy-$UNIT_PREFIX$1-$(date +%s)"
-    script="$(engine_for_unit "$unit")" || { say "after the deploy: the engine could not be copied for $unit: [deploy] after_cmd was not run"; return 0; }
+    script="$(engine_for_unit "$unit")" || { AFTER_NOTE="; [deploy] after_cmd was NOT started: the engine could not be copied for $unit"; say "after the deploy${AFTER_NOTE}"; return 0; }
     envs=("--setenv=RELEASE_PR=$1" "--setenv=RELEASE_COMMIT=$2" "--setenv=RELEASE_CHANGED=$3" "--setenv=PATH=$PATH")
     for v in GH_TOKEN GH_HOST XDG_STATE_HOME; do [ -z "${!v:-}" ] || envs+=("--setenv=$v"); done   # by name: a token is never on a command line
     trace "call systemd-run after"
@@ -548,9 +549,10 @@ after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what 
         "${envs[@]}" "${UNIT_ENV[@]}" "$script" "${REPO_ARG[@]}" --after </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- || rc=$?
     if [ "$rc" = 0 ]; then say "after the deploy: started $unit (output $alog); the release does not wait for it"
     elif [ "$rc" = 124 ] || [ "$rc" = 137 ]; then say "after the deploy: systemd-run did not answer within 10 s, so $unit may have started; not started again (output $alog)"
-    elif ( RELEASE_PR="$1" RELEASE_COMMIT="$2" RELEASE_CHANGED="$3" setsid nohup "$script" "${REPO_ARG[@]}" --after </dev/null >>"$alog" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & ) 2>/dev/null; then
+    else
+        ( RELEASE_PR="$1" RELEASE_COMMIT="$2" RELEASE_CHANGED="$3" setsid nohup "$script" "${REPO_ARG[@]}" --after </dev/null >>"$alog" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & ) 2>/dev/null
         say "after the deploy: systemd-run failed (status $rc); started detached (output $alog); the release does not wait for it"
-    else say "after the deploy: [deploy] after_cmd could not be started"; fi
+    fi
     return 0
 }
 after_run() {   # `release.sh --after`: [deploy] after_cmd in the checkout, with [deploy] env. The command goes through this verb so that systemd never reads its `$`
@@ -560,6 +562,8 @@ after_run() {   # `release.sh --after`: [deploy] after_cmd in the checkout, with
     local rc=0
     env "${DEPLOY_ENV[@]}" bash -c "$AFTER_CMD" </dev/null || rc=$?
     say "after the deploy of PR #${RELEASE_PR:-?}: exit $rc"
+    # nothing waits for this run, so a failure is a message of its own, never green; it can arrive before or after the release's report
+    [ "$rc" = 0 ] || tell "[release] PR #${RELEASE_PR:-?}: [deploy] after_cmd FAILED (exit $rc); the deploy stays live · log $LOGDIR/after-${RELEASE_PR:-?}.log"
 }
 WARM_WT=""
 warm_clean() {  # the checkout `--warm` made, removed on every way out
@@ -1165,7 +1169,7 @@ main_green() {   # $1 = pre|post, $2 = M, the merge commit of the release; the r
     trace "fn main_green"
     local mg_mode="${1:-pre}" m="${2:-}" steps_run="" steps_start=0 steps_waited=0 steps_gap=0 ci_line="" ci_st="" ci_what="" ci_said=0 t0 now waited=0 run_start=0 run_waited=0 fetch_since="" fetch_waited=0 cur_run="" out rid verdict rsha detail err via="" by="" cnote="" cn_said=0 pn_said=0
     t0="$(date +%s)"   # the waits are read off the clock, not counted in sleeps: a poll takes time too, so 3 h is 3 h
-    mg_kind=""; mg_why=""; mg_rid=""; mg_rsha=""; mg_notlive=""
+    mg_kind=""; mg_why=""; mg_rid=""; mg_rsha=""; mg_notlive=""; mg_untested=""
     [[ "$m" =~ ^[0-9a-f]{7,64}$ ]] || { mg_stop unknown "no merge commit to look for on main"; return 1; }
     while :; do
         now="$(date +%s)"; waited=$((now - t0))
@@ -1199,7 +1203,7 @@ main_green() {   # $1 = pre|post, $2 = M, the merge commit of the release; the r
         # [wait] no_checks_grace_s: no run of main's tests covers M, and after the grace GitHub lists no workflow run of M at all: there is nothing to wait for, M is deployed.
         # It is not recorded as the last good commit (no test ran on it). A count that cannot be read, or any run (one with no job yet included), keeps the wait
         if [ "$NO_CHECKS_GRACE" -gt 0 ] && [ "$mg_mode" = pre ] && [ "$verdict" = "" ] && [ "$rid" = none ] && [ $waited -ge "$NO_CHECKS_GRACE" ] && no_workflow_run "$m"; then
-            say "no workflow run on ${m:0:7} after $((waited/60)) min: nothing to wait for, deploying it"; verified="$m"
+            say "no workflow run on ${m:0:7} after $((waited/60)) min: nothing to wait for, deploying it"; verified="$m"; mg_untested=1
             merge_note="$merge_note; no workflow ran on the merge commit ${m:0:7}, so no test of main was waited for"
             return 0
         fi
@@ -3163,6 +3167,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
         # so the lock is let go for the wait and taken again for the deploy
         exec 9>&-
         main_green pre "$mergeoid"
+        [ -z "$mg_untested" ] || fast_note=""   # deployed with no test of main ([wait] no_checks_grace_s): merge_note says so
         take_lock "merged, not deployed (./deploy.sh by hand once it is free)"
         q_paused_deploy_stop   # a rollback during the wait for main's tests paused the queue, a failed deploy paused deploys
         cur="$(git rev-parse HEAD)"   # the live commit now: another release may have deployed while this one waited for main's tests, and a failed deploy goes back to this one
@@ -3186,6 +3191,7 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     if [ $live_now = 1 ]; then say "done: $sha, already live, restarted nothing"; else say "done: $sha, restarted $restarted"; fi
     [ $live_now = 1 ] || suitemap_warm_start "$verified"   # what was deployed is main's tip: its picker index is built where picks are made, detached, never waited for
     local changed=nothing; [ $live_now = 1 ] || changed="$(echo "$out" | sed -n 's/^changed: //p' | tail -1)"   # the deploy's own last `changed:` line; a release that ran no deploy changed nothing
+    local AFTER_NOTE=""   # after_deploy_start fills it when the command could not be started
     [ -z "$AFTER_CMD" ] || after_deploy_start "$pr" "$verified" "$changed"
     # THE SESSION PICK: what the running sessions need, from the files the PR changed (or the override). recycle keeps its old meaning below
     # (--recycle: the recycle step runs, and the rollback report says one was flagged)
@@ -3232,9 +3238,13 @@ sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) an
     case "$rc_note" in *"recycle NOT marked"*|*"notice NOT sent"*) green=() ;; esac   # a recycle that could not be asked for, or a notice that failed, is not green: delivered as before
     [ $pk_files_ok = 1 ] || green=()                                          # nor is a pick made blind (the PR's files unreadable): the keeper looks
     [ -z "$audit_note" ] || green=()                                          # nor is a selection miss on main: the keeper looks at the rules
+    [ -z "$AFTER_NOTE" ] || green=()                                          # nor is an after_cmd that was not started
+    [ -z "${mg_untested:-}" ] || green=()                                     # nor is a deploy of a commit no test ran on
+    [ "$retried" = 0 ] || green=()                                            # nor is a merge that took a second merge group: someone looks at what failed the first
     local what="merged and deployed"; [ $live_now = 0 ] || what="merged and already live"
-    if [ "$QUIET_UNCHANGED" = true ] && [ "$changed" = nothing ] && [ -z "$audit_note" ]; then say "no message: the deploy changed nothing"   # [report] quiet_unchanged; a failure is reported whatever the deploy said
-    else tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted"), healthz ok$merge_note$fast_note$audit_note$pk_note$rc_note · log $log" "${green[@]}"; fi
+    local health=", healthz ok"; [ -z "$OTHER" ] || health=""   # the engine's own deploy.sh waits for /healthz; for another repository this script checks no health after the deploy ([deploy] check_cmd runs before the merge)
+    if [ "$QUIET_UNCHANGED" = true ] && [ "$changed" = nothing ] && [ -z "$audit_note$AFTER_NOTE" ]; then say "no message: the deploy changed nothing"   # [report] quiet_unchanged; a failure is reported whatever the deploy said
+    else tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted")$health$merge_note$fast_note$audit_note$pk_note$rc_note$AFTER_NOTE · log $log" "${green[@]}"; fi
     q_handoff deployed  # deployed: from here this release only waits on main's run (4c) or is done (4d), so the next waiting PRs start now
     [ $fast = 1 ] || { released "$pr" "${mergeoid:-$verified}"; live_check_after "PR #$pr" "${mergeoid:-$verified}" "$log" "${prev_good:-}"; live_guard_after "$pr" "${mergeoid:-$verified}" "$log"; return 0; }   # 4d deployed only after main's tests passed on the merge: it is live now
     # after a deploy at the merge: main's full run for that commit, outside the lock. A pass is a log line (the report went out with the deploy);

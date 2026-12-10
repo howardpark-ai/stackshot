@@ -228,7 +228,7 @@ _OWN_REPO: list[str] = []
 
 def _own_repo() -> str:
     """This checkout's GitHub repository, "owner/repo" lower-cased, from its origin remote as release.sh reads it (read once
-    per process); "" when there is none or git cannot say, and then no release result goes log-only."""
+    per process); "" when there is none or git cannot say, and then no release result of it goes log-only."""
     if not _OWN_REPO:
         try:
             url = subprocess.run(["git", "-C", str(_live.HERE), "remote", "get-url", "origin"], capture_output=True, text=True, timeout=10).stdout.strip()
@@ -241,11 +241,15 @@ def _own_repo() -> str:
 
 def _release_green_ok(sender: str, pr: str) -> bool:
     """Only release.sh's own green report goes log-only: the sender is exactly
-    `release` and `pr` is a pull request of this repository. A green flag from any other sender, or with no PR, a garbage one
-    or another repository's, is delivered as before, so no script can have its message silently logged."""
+    `release` and `pr` is a pull request of this repository, or of one [released.repos] lists (release.sh --repo releases
+    those). A green flag from any other sender, or with no PR, a garbage one or one of a repository the server is not
+    configured for, is delivered as before, so no script can have its message silently logged."""
     k = _pr_key(pr)
-    own = _cfg.canon_repo(_own_repo())     # k is canonical already (_pr_key): both sides through [github.moved], so origin old / PR new match, and the reverse
-    return sender == _RELEASE_SENDER and bool(k) and bool(own) and k.rsplit("#", 1)[0] == own
+    if sender != _RELEASE_SENDER or not k:
+        return False
+    repo = k.rsplit("#", 1)[0]
+    own = _cfg.canon_repo(_own_repo())     # k is canonical already (_pr_key), and so are the table's names: all through [github.moved], so origin old / PR new match, and the reverse
+    return (bool(own) and repo == own) or repo in _cfg.released_repos()
 
 
 def _release_green(to: str, text: str, sender: str, machine: str, pr: str) -> str | None:
@@ -254,7 +258,7 @@ def _release_green(to: str, text: str, sender: str, machine: str, pr: str) -> st
     PR (_pr_items) get the server's comment; it stays on the project's routing page. Nothing is delivered and no page is
     owed. An item waiting on the PR is untouched here: its `pr_merged` check closes it on the check pass, and that close
     releases the items `after` it, as any close does. → the reply, or None when this result cannot go log-only (not a page of the
-    registry, not release.sh's own report of a PR of this repo: _release_green_ok), which the caller then delivers as before."""
+    registry, not release.sh's own report of a PR the server is configured for: _release_green_ok), which the caller then delivers as before."""
     if not _release_green_ok(sender, pr):
         return None
     key = to.strip().rstrip("/")
