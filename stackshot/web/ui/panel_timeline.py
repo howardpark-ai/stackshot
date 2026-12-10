@@ -1,23 +1,38 @@
-"""panel_timeline.py — the item brief's timeline: what an item went through, from its checklist. Pure: the item's rows in, the rows to draw out; the store's history is not read.
+"""panel_timeline.py — the item brief's timeline: what an item went through, from its sentences and its checklist. Pure: the item's rows in, the rows to draw out; the store's history is not read.
 
-A row is a finished step (its first line) or one of the owner's decisions (Board.decision_rows), in the order the item page draws them (model/steps.py drawn_order). A dropped step and an open one are not rows: the detail view keeps them."""
+A row is one of the sentences the item's writers recorded (model/timeline.py) or one of the owner's answers: a decision (Board.decision_rows) or his Done on a step of his. A finished step is a row (its first line) only when it
+was finished before the item's first sentence, so an item older than its sentences has no hole, and one with none shows every finished step, in the order the item page draws them (model/steps.py drawn_order). A dropped step and an
+open one are not rows: the detail view keeps them."""
 from __future__ import annotations
 
 import datetime
 from typing import Any
 
-from stackshot.model import steps as _steps
+from stackshot.model import steps as _steps, timeline as _timeline
 from stackshot.web import wait_words as _ww
 
 LAST = 3      # a closed item shows its first row and this many at the end
 
 
-def rows(checklist: list[dict[str, Any]]) -> list[tuple[str, float | None]]:
-    """(the words, when) of each thing that happened, oldest first. `checklist` is steps.drawn_order's."""
-    out = []
+def rows(checklist: list[dict[str, Any]], meta: dict[str, Any] | None = None, answers: list[dict[str, Any]] | None = None) -> list[tuple[str, float | None]]:
+    """(the words, when) of each thing that happened, oldest first. `checklist` is steps.drawn_order's, `meta` the item's metadata (its sentences), `answers` the owner's recorded answers: his Done on
+    a step of his is the step it finished, which carries the answer's time."""
+    said = _timeline.entries(meta)
+    answered = [float(a["ts"]) for a in answers or [] if a.get("kind") == "decision" and a.get("step") and isinstance(a.get("ts"), (int, float))]
+    first = min((e["at"] for e in said), default=None)
+    out: list[tuple[str, float | None]] = []
     for x in checklist:
-        if x["status"] in (_steps.DONE, "decided") and (words := _steps.first_line(_ww.step(x["text"]))):      # the server's own wait step in the reader's language, as the item page words it
-            out.append((words, float(x["at"]) if x.get("at") else None))
+        at = float(x["at"]) if x.get("at") else None
+        if x["status"] == _steps.DONE:
+            if first is not None and at is not None and at >= first and not any(abs(at - t) < 1 for t in answered):
+                continue      # the sentences tell what happened from the first of them on
+        elif x["status"] != "decided":
+            continue
+        if words := _steps.first_line(_ww.step(x["text"])):      # the server's own wait step in the reader's language, as the item page words it
+            out.append((words, at))
+    for e in said:      # each sentence goes before the first row that is later than it
+        i = next((i for i, (_, at) in enumerate(out) if at is not None and at > e["at"]), len(out))
+        out.insert(i, (e["text"], e["at"]))
     return out
 
 

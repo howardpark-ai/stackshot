@@ -52,6 +52,7 @@ from stackshot.model import states as _states
 from stackshot.model import step_commands as _sc
 from stackshot.model import step_ledger as _ledger
 from stackshot.model import steps as _steps
+from stackshot.model import timeline as _timeline
 from stackshot.model import wait_tells as _wtell
 from stackshot.model import work as _work
 from stackshot.model.bullet_text import RX_MD_LINK, RX_NAKED_URL, _clip_line, goal_of, goal_words, stated_goal
@@ -198,6 +199,7 @@ def update_unlocked(
     draft_head: Any = None,
     brief: str = "",
     clear_brief: bool = False,
+    happened: str = "",
     clear_next: bool = False,
     clear_check: bool = False,
     done: list[int | str] | int | str | None = None,
@@ -224,6 +226,8 @@ def update_unlocked(
     fc = _faults.current()          # the faults of the form this write finds are kept and refused together (model/faults.py): the gates up to the checkpoint below go on past a fault on stand-in values
     h = _hooks()
     filing_only = bool(given) and set(given) <= (_FILING_ONLY | ({"said"} if "tell_him" in given else set()))      # a bookkeeping write (a page rename's update(project=<new key>)): no work was done, so no agent is named for it
+    if isinstance(happened, str):
+        happened = _shown_ids(happened)
     subject, description, next, ask, reason, outcome_text = (_shown_ids(x) for x in (subject, description, next, ask, reason, outcome_text))   # g7 →
     next_drop = next.strip().lower() in _nl.NONE_WORDS   # next="none" (or clear, -) removes the sender's own lines, as "none" clears due, wake and needs; an empty next is "not passed"
     if next_drop:
@@ -329,6 +333,7 @@ def update_unlocked(
             step_long = ""
     state_st, state_given, step_withdrawn = fc.call(_gates.gate_state_args, {"expected_by": expected_by, "expected_reason": expected_reason, "step": step, "supplies": supplies}, split_note=split_note, default=("", {}, False))   # a bad value is refused before anything is written
     brief_set, clear_brief = fc.call(_gates.gate_brief_args, brief, clear_brief, default=("", clear_brief))   # a bad brief is refused before anything is written
+    happened_set = fc.call(_gates.gate_happened_args, happened, default="")      # the write's timeline sentence (timeline.py)
     draft_set, clear_draft = fc.call(_gates.gate_draft_args, draft, clear_draft, default=("", clear_draft))   # a bad draft is refused before anything is written
     head_set = fc.call(_gates.gate_draft_head_arg, draft_head, default=None)      # the draft's header facts (draft_head.py): None leaves them, {} clears
     links_set = fc.call(_gates.gate_links_arg, links, default=None)      # the reference links (ref_links.py): None leaves them, [] clears; a bad value is refused before anything is written
@@ -990,6 +995,7 @@ def update_unlocked(
         meta.pop("brief", None)
     elif brief_set:
         meta["brief"] = brief_set
+    _timeline.add(meta, happened_set, steps_by, time.time())                   # appended, never replaced: a close and a reopen keep it
     _draft.pin(meta, item_was)                                                 # a draft stored before its record gets one before the write's steps are judged (the guard below reads it)
     if clear_draft:                                                            # the draft: a filing edit like the ask (no clock moves, no page is owed)
         for k in ("draft", _draft_head.KEY, *_draft.RECORD):
@@ -1254,7 +1260,7 @@ def update_unlocked(
                 fc.call(_gates.gate_step_ahead, item_now, gid)
         if next_touch or state_st or state_given.get("step") or needs_set or clear_needs or ask or "mover" in model_set or "mover" in model_drop:      # several members: a decision, a step or a `you:` line names which member (no check with one)
             fc.call(_mgates.gate_members, meta)
-        fc.call(_gates.gate_brief_owed, item_now, item_was, sender)      # a decision this write sets (the need is new, or its ask changes) carries its brief
+        fc.call(_gates.gate_brief_owed, item_now, item_was, sender, bool(str(happened or "").strip()))      # a decision or step this write puts to him carries its brief and a timeline sentence
         fc.call(_gates.gate_brief_stale, item_now, item_was, sender, bool(brief_set or clear_brief))      # a changed step over a brief this write leaves alone: the brief was for the earlier step
         step_draft = bool(state_st or state_given.get("step") or "mover" in model_set or "mover" in model_drop or draft_set or clear_draft)      # the draft guard reads a write that sets the state, the step, the mover or the draft, never an unrelated one
         asked_draft = _draft.question(item_now) != _draft.question(item_was)                        # …and its guard on a decision, a write that changes the question
@@ -1456,7 +1462,7 @@ def update_unlocked(
     if dropped_hold:
         hint += (f"\n(note: {_gh.shown(gid)} waits on {_mgates.asked_member(meta)}'s call (needs decision), so it is never parked: the park is dropped"
                  + (f"; its date {_wt.wake_value(meta)} stays" if _wt.wake_value(meta) else "") + ")")
-    return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + _brief_text.hint(item) + _language_mix_note(item, item_was, sender) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
+    return (f"updated {_gh.shown(gid)}.\n" + h.fmt(item) + hint + wait_fixed + work_note + steps_note + _draft_note(item_was, item) + _brief_text.hint(item) + (_brief_text.folded_note(brief_set) if brief_set else "") + (_gates.happened_hint(sender.strip(), happened_set) if done_ix or closing else "") + _language_mix_note(item, item_was, sender) + asked + watch_note + h.form_notes(description, next_judged, bool(hold or wake) and now_parked, meta, gid, step=step_written,
                                                                  cmd=item.get("status") == "open" and bool(ask or next_judged or needs_set),
                                                                  ext="external" in _needs_kinds(meta) and "external" not in [str(x).lower() for x in was_needs]) + desc_note + stale_wait + cue_note + dropped_note + goal_note + wait_note + machine_note + pr_note + offer_note + (_doing_wait_note(meta, next_judged, busy=busy_note) if item.get("status") == "open" else "") + (_wait_tells(sender, [wait_basis, wait_event, wait_reason], [next_judged], bool(not backstop and (hold or wake or until_wait or after_set or wait_kind.strip() or str(wait_basis or "").strip() or waits))) if item.get("status") == "open" else "") + _retired_note(expected_by, expected_reason) + ((h.wake_window_note(_uw.unfolded(meta) if kept_legacy_wake else meta) if wake and not backstop else "") or (h.wake_step_note({**item, "gid": gid}, (sender, debtor), legacy_wake=kept_legacy_wake) if wake or next_touch else "") if item.get("status") == "open" else "")
             + answered_note + named + told + owing + h.nag(debtor) + _size_notice.note(gid, item, keeper_was))
@@ -1513,14 +1519,14 @@ def _update(*args: Any, **kwargs: Any) -> str:
 
 
 def complete_item(item_id: str, outcome: str = "", reason: str = "", description: str = "", superseded_by: str = "", sender: str = "", said: list[dict[str, Any]] | str | None = None,
-                  outcome_text: str = "") -> str:
+                  outcome_text: str = "", happened: str = "") -> str:
     """Close an item with how it ended: the complete tool without its identity and sender checks (the tool's own). It makes the update with status=completed, through `_update` in service/update.py (reached by its hook, so a suite
     that replaces it there still reaches the close). The close ends the anchors it left with no open item in their scope and says so in the reply (update_unlocked, through anchor_sweep.on_close). The fields default to empty so that a pane with an older cached schema gets the refusal
     that says what is missing and how to close through the portal, not a schema error."""
     h = _hooks()
     _load(_norm_id(item_id, bare=True))          # an item that does not exist is refused here, before anything is written
     with _writes.close_write():      # the complete tool's own call: the close ticks the sender's own steps only (update_unlocked reads it, as it reads session_next for the update tool's)
-        return h.update(item_id, description=description, status="completed", sender=sender, outcome=outcome, reason=reason, superseded_by=superseded_by, said=said, outcome_text=outcome_text)
+        return h.update(item_id, description=description, status="completed", sender=sender, outcome=outcome, reason=reason, superseded_by=superseded_by, said=said, outcome_text=outcome_text, happened=happened)
 
 
 def confirm_item(item_id: str, sender: str = "") -> str:

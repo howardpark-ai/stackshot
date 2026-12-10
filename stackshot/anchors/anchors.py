@@ -555,20 +555,15 @@ def session_hubs(name: str, reg: dict[str, dict[str, Any]] | None = None, nm: di
     return sorted(out)
 
 
-def off_map(session: str, project: str, reg: dict[str, dict[str, Any]] | None = None, nm: dict[str, str] | None = None, live: set[str] | None = None) -> str:
-    """The session's name when it is a session the project's agents map has no line for, else "": one rule for the note a write carries (web/tools/notes.py) and the audit's finding (tools/page_agent_report.py).
-    A session is off the map of `project` when no page of that project's hub (`session_hubs`: the page, its parent and the `hub:` page; `agents:` entries of both kinds, a mark) lists it AND
-    it is either listed on no page at all (a session nobody knows the project of) or named for this project (`<project>-<role>`: it belongs here, the map forgot it). A session listed on another project's map is a
-    visitor and is left alone. Never off the map: the owner, a server or audit label (`stackshot…`), a cloud session, and a label that is no session the fleet knows (a script). `live` = the names sala lists now
-    (None: a session the fleet tool's registry or the fleet view holds counts as one)."""
+def off_map(session: str, project: str, nm: dict[str, str] | None = None, live: set[str] | None = None, roster: Any = None) -> str:
+    """The session's name when it works on `project` and no board's roster lists it, else "": one rule for the note a write carries (web/tools/notes.py) and the audit's finding (tools/page_agent_report.py).
+    An agent belongs to one board, so `roster` (core/roster.py: this board's agents and every other board's; None builds it) is asked under the session's name and old names, and a session it lists on any
+    project of any board is left alone. Never off the map: the owner, a server or audit label (`stackshot…`), a cloud session, and a label that is no session the fleet knows (a script). `live` = the names
+    sala lists now (None: a session the fleet tool's registry or the fleet view holds counts as one)."""
     s = str(session or "").strip()
     key = str(project or "").strip().strip("/")
-    if key.endswith(".md"):
-        key = key[:-3]
-    key = project_of({"metadata": {"project": key}})       # a bare slug names a page in the first [pages] dir, as a write reads it
     if not s or not key or s.startswith("cse_") or s.lower().startswith("stackshot") or _members.person_of(s):
         return ""
-    reg = registry() if reg is None else reg
     nm = names() if nm is None else nm
     name = display(s, nm)
     if live is not None:
@@ -576,14 +571,8 @@ def off_map(session: str, project: str, reg: dict[str, dict[str, Any]] | None = 
             return ""
     elif not (_sr.resolve(s) or s in nm or s in nm.values()):
         return ""
-    hubs = sorted({h for n in dict.fromkeys([name, s, *_sr.names_of(s)]) for h in session_hubs(n, reg, nm)})       # a page may still list an old name of the session
-    if hub_of(key, reg) in hubs:
-        return ""
-    if not hubs:
-        return name
-    from stackshot.projects import projects as _prj  # noqa: PLC0415
-    root = "/".join(key.split("/")[:2])
-    return name if _prj.named_for(name, _prj._own_names(root, reg.get(root) or {}, reg, name)) else ""
+    roster = _roster() if roster is None else roster
+    return "" if any(roster.board_of(n) for n in dict.fromkeys([name, s, *_sr.names_of(s)])) else name       # a roster may still list an old name of the session
 
 
 _ROLE_RANK = {"front": 0, "back": 1}

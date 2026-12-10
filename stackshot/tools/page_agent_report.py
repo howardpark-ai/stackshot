@@ -15,9 +15,9 @@ What counts as a leftover (a page that is retired, done or moved is skipped; so 
                    open or touched in the last `projects.LISTED_DAYS` days (a sub-page's items count for the page above it): and with no lead (`anchors.background_lead`: a live background agent of the project). The configured one front is the contact of every project, so a missing front agent alone is no finding. The line is `no agents map` or
                    `no lead`, the name is the item count. A one-session project lists its one session as its one front agent: a name line is no agent. When the board items cannot be read it says so on stderr and makes none
 
-  session off the map   a live session that moves an open item of a project or holds an open step of one (its creator and its contact do not count), while the page's agents map (the page, its parent, its hub) has no line for it, and it is listed on no page
-                   or is named for this project (`anchors.off_map`, the rule the write note uses too). One line for each project page: the name lists the sessions with their item counts. A session listed on another
-                   project's map is a visitor and is not flagged. The check reads the session list, so it is made only when the session check is
+  session off the map   a live session that moves an open item of a project or holds an open step of one (its creator and its contact do not count) and that no board's roster lists (`anchors.off_map`, the rule
+                   the write note uses too). One line for each project page: the name lists the sessions with their item counts. A session that any board lists, on any project, is not flagged; a board whose
+                   roster cannot be read is named on stderr and lists nobody. The check reads the session list, so it is made only when the session check is
 
   configured front  `[front] agent` is set and no active page lists it as a front agent (`anchors.sole_front` answers ""): the projects that have no front of their own then refuse questions and contacts (a page move or a retired page can
                    cause it). One line, page `[front] agent`, the name is the configured value. Made with the other checks, so only when sala's session list is read
@@ -48,8 +48,10 @@ from typing import Any, Callable
 
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.anchors import anchors as _anc  # noqa: E402
+from stackshot.core import boards as _boards  # noqa: E402
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
+from stackshot.projects import project_registry as _registry  # noqa: E402
 from stackshot.projects import projects as _prj  # noqa: E402
 
 CATEGORY = "page agent lines"
@@ -151,12 +153,22 @@ def workers(meta: dict[str, Any]) -> set[str]:
     return out - {""}
 
 
+def every_roster() -> Any:
+    """The roster of this board with every other board's agents in it. A board whose agents cannot be read lists nobody, so its sessions show as off the map; each such board is named on stderr."""
+    unread: list[tuple[str, str]] = []
+    others = _boards.other_roles_by_board(unreadable=unread)
+    for board, why in unread:
+        print(f"page_agent_report: the roster of board {board} was not read ({why}); its agents are reported as off the map", file=sys.stderr)
+    return _registry.roster_build(others=others)
+
+
 def offmap(items: Any, reg: dict[str, dict[str, Any]], sessions: Sessions, nm: dict[str, str] | None = None) -> list[dict[str, str]]:
-    """The `session off the map` findings: for each active `type: project` page, the live sessions (`sessions` = sala's (names, aliases)) that move (`metadata.mover`) an open item of the project or hold an open step of it (`workers`; the item's creator and contact do not count) and that `anchors.off_map` says its agents map has no line for. One finding for a page, the name = the sessions with their item counts (the first OFFMAP_SHOWN,
+    """The `session off the map` findings: for each active `type: project` page, the live sessions (`sessions` = sala's (names, aliases)) that move (`metadata.mover`) an open item of the project or hold an open step of it (`workers`; the item's creator and contact do not count) and that no board's roster lists (`anchors.off_map`). One finding for a page, the name = the sessions with their item counts (the first OFFMAP_SHOWN,
     most items first, then a count of the rest), keyed by the page that holds the map (the hub's, for a page with a `hub:` line)."""
     names, aliases = sessions
     live = names | aliases
     nm = _anc.names() if nm is None else nm
+    roster = every_roster()
     per: dict[str, dict[str, set[str]]] = {}
     for gid, t in (items.items() if isinstance(items, dict) else enumerate(items or [])):
         if not isinstance(t, dict) or t.get("status") == "completed":
@@ -173,7 +185,7 @@ def offmap(items: Any, reg: dict[str, dict[str, Any]], sessions: Sessions, nm: d
         page = _anc.hub_of(root, reg)
         meta = t.get("metadata") if isinstance(t.get("metadata"), dict) else {}
         for s in workers(meta):
-            who = _anc.off_map(s, root, reg, nm, live)
+            who = _anc.off_map(s, root, nm, live, roster)
             if who:
                 per.setdefault(page, {}).setdefault(who, set()).add(str(t.get("gid") or gid))
     out = []
