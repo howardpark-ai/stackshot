@@ -252,13 +252,14 @@ reset()
 _cfg.CFG["stall"] = {"alarm_contact": "home-other-front"}
 item(55, mover="home-peer3", up=T0 - 7200, contact=""); progress_at(55, T0 - 60 * MIN)
 _real_contact = alarm_svc._contacts._contact_of
-alarm_svc._contacts._contact_of = lambda meta, **kw: ""
+alarm_svc._contacts._contact_of = lambda meta: ""
 alarm(T0 + 700 * MIN); alarm(T0 + 732 * MIN)
 alarm_svc._contacts._contact_of = _real_contact
 check("9 contact: with no contact and no -main agent the key [stall] alarm_contact names the front agent", len(told("home-other-front", 55)) == 1 and len(told("home-peer3", 55)) == 1, TOLD)
 reset()
 item(56, mover="home-peer4", up=T0 - 7200, contact="", project="projects/gamma"); progress_at(56, T0 - 60 * MIN)
-check("9 contact: a project with a lead and no front agent: the board reads the lead as the contact", alarm_svc._contacts._contact_of(mt(56)) == "home-lead", alarm_svc._contacts._contact_of(mt(56)))
+shown = alarm_svc._contacts._contact_label({"status": "open", "metadata": mt(56)})
+check("9 contact: a project with a lead and no front agent: the board reads the lead as the contact", shown == "home-lead", shown)
 alarm(T0 + 800 * MIN); alarm(T0 + 832 * MIN)
 check("9 contact: …and the alarm still goes to [stall] alarm_contact, never to the lead", len(told("home-other-front", 56)) == 1 and not told("home-lead"), TOLD)
 _cfg.CFG["stall"] = {}
