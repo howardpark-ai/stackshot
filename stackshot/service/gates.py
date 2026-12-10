@@ -2277,13 +2277,19 @@ def registry_hit(name: str, value: str) -> tuple[str | None, dict[str, Any]]:
 
 
 def other_board_refusal(value: str) -> str:
-    """The refusal of a project that lives on another board, or "" when the call may go on: `value` (a project as a call names it: a page key, a bare slug, a sub-page) is held by the own, not retired project
-    record of another board (core/boards.live_holder) and this board holds no live record of its own for it. The text names that board, as a call's `board` argument writes it. Not refused: a project no
+    """The refusal of a project that lives on another board (`other_board_hit`), or "" when the call may go on."""
+    hit = other_board_hit(value)
+    return f'Refused: project {hit[1]} is on board {hit[0]}: pass board="{hit[0]}"' if hit else ""
+
+
+def other_board_hit(value: str) -> tuple[str, str] | None:
+    """(board name, project key) of the other board that holds a project `value` names, or None when the call may go on: `value` (a project as a call names it: a page key, a bare slug, a sub-page) is held by the own, not retired project
+    record of another board (core/boards.live_holder) and this board holds no live record of its own for it. The name is the board as a call's `board` argument writes it. Not refused: a project no
     board's record holds, one this board's own record holds live, a project id; no other board configured is no check. A board whose record cannot be read is no holder (fail open, a line to stderr)."""
     try:
         v = _pages.norm(str(value))
         if not v or _prj.is_id(v):
-            return ""
+            return None
         pats = (_cfg.CFG.get("registries", {}).get("projects", {}) or {}).get("match") or ["{value}"]
         raw = str(value).strip().strip("/").removesuffix(".md")      # the way pages.norm reads a key: no slash around it, no .md
         keys = list(dict.fromkeys([v] + [p.format(value=raw) for p in pats]))
@@ -2292,17 +2298,16 @@ def other_board_refusal(value: str) -> str:
         for k in keys:       # this board's own live record for the project (or the project a sub-page belongs to) wins: nothing is refused
             top = _iproj.top_of(k)
             if any(live(c) for c in dict.fromkeys([top] + [p.format(value=top.strip().strip("/")) for p in pats])):
-                return ""
+                return None
         cands = list(keys)
         for k in keys:
             parts = k.split("/")
             cands += ["/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)] + [_iproj.top_of(k)]
         hit = _boards.live_holder(list(dict.fromkeys(cands)))
-        if hit:
-            return f'Refused: project {hit[1]} is on board {hit[0]}: pass board="{hit[0]}"'
+        return hit
     except Exception as e:  # noqa: BLE001 — a check that cannot be made never stops a write
         print(f"project board check not made, the call goes through: {e!r}", file=sys.stderr, flush=True)
-    return ""
+    return None
 
 
 def gate_metadata(meta: dict[str, Any], *, creating: bool, refile: bool = False) -> None:
