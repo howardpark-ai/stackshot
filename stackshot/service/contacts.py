@@ -172,7 +172,7 @@ def _contact_after_agent(out: tuple[int, dict[str, Any]], kind: str, *names: str
 
 def _contact_backfill(dry: bool = True) -> dict[str, Any]:
     """The backfill and its dry run (`client.py backfill-contact [--dry-run]`, tools/backfill_contact.py on a copy of the store): every open item without a live contact gets one,
-    the creator when that was a front agent, else the project's -main agent (contact.plan has the rules). Closed items are left. → {"counts": {rule: n}, "items": [{item, project, rule,
+    the creator when that was a front agent, else the project's -main agent, else its lead (contact.plan has the rules). Closed items are left. → {"counts": {rule: n}, "items": [{item, project, rule,
     was, to}], "written": n, "dry_run": bool}. A dry run writes nothing; a second run writes nothing (the items have a contact then)."""
     mains: dict[str, str] = {}
     fronts: dict[str, bool] = {}
