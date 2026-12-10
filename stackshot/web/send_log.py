@@ -23,7 +23,6 @@ from stackshot.service.store import _path
 from stackshot.web import requestlog as _requestlog
 from stackshot.web.answers import _answer_same_origin
 from stackshot.web.auth import signin as _signin
-from stackshot.web.ui.render_parts import _SENT_KEYS, _SENT_SHARED
 
 SURFACE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 ATTEMPT = re.compile(r"[a-z0-9]{1,16}")
@@ -79,6 +78,7 @@ def _write(request: Request, **fields: Any) -> None:
 
 
 def _server_line(request: Request, status: int, error: str) -> None:
+    from stackshot.web.ui.render_parts import _SENT_KEYS, _SENT_SHARED      # at the call: a page module bakes ui.PREFIX into its scripts when first imported, and a route module is no reason to import it
     seen = request.scope.get("stackshot.send", {})
     form = seen.get("form") or {}
     first = lambda k: (form.get(k) or [""])[0]
