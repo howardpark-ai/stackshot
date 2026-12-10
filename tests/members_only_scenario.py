@@ -148,6 +148,28 @@ class Skipped:
         log.addHandler(Keep()); log.propagate = False
 
 
+def refused_statuses(port, headers, n=60):
+    """What a client got, as a set, for n POSTs to /mcp that send the headers and the body in two sends, as http.client does: each the status, or the name of the error it got instead.
+    A server that answers and closes before it has read the body resets the connection, and the client loses the answer."""
+    import socket
+    from frontdoor_board_scenario import INITIALIZE
+    head = f"POST /mcp HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {len(INITIALIZE)}\r\n"
+    head += "".join(f"{k}: {v}\r\n" for k, v in headers.items()) + "\r\n"
+    seen = set()
+    for _ in range(n):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+                s.sendall(head.encode("latin-1"))
+                try: s.sendall(INITIALIZE)
+                except OSError: pass
+                got = b""
+                while chunk := s.recv(4096): got += chunk
+            seen.add(int(got.split(b" ", 2)[1]))
+        except (OSError, IndexError, ValueError) as e:
+            seen.add(type(e).__name__)
+    return seen
+
+
 # ================================================================ part google: the board's own sign-in
 def part_google():
     import asyncio, re
@@ -215,6 +237,8 @@ def part_google():
 
         # no token, and one nobody knows
         for label, headers in (("no token", {}), ("an unknown token", bearer("token-nobody"))):
+            seen = refused_statuses(port, headers)
+            check(f"{label}: 60 times the 401 reaches a client whose body arrives after the headers", seen == {401}, seen)
             st, body, h = exchange(B.url, headers)
             check(f"{label}: HTTP 401 and nothing of the board", st == 401 and len(h) == 1 and '"instructions"' not in body and RULE not in body, (st, body[:200], h))
             for mode in MODES:
