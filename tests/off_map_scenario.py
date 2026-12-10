@@ -20,12 +20,15 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
 toml, n = re.subn(r'(?m)^general_home = .*$', 'general_home = "projects/delta"', toml); assert n == 1    # a page with no agents of its own and no hub falls to the -main agent of projects/delta
+toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'                                    # never the host's other boards
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
-for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
+for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "boards/second/store", "boards/second/state"): (T / d).mkdir(parents=True)
+(T / "boards/second/stackshot.toml").write_text(f'[paths]\nstore = "{tmp}/boards/second/store"\nstate = "{tmp}/boards/second/state"\n')
 MAIN, BUILD, LATE, EX3_ENG, EX3_DOCS, ECHO, STRAY, GUEST, GONE = "home-delta-main", "home-delta-builder", "home-delta-late", "home-example-three-eng", "home-example-three-docs", "home-echo-main", "home-stray", "home-delta-guest", "home-delta-gone"
-U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate((MAIN, BUILD, LATE, EX3_ENG, EX3_DOCS, ECHO, STRAY, GUEST), 1)}
+AWAY, AWAY_REL = "home-delta-away-builder", "home-away-releaser"                                   # agents of a second board; the first is also named for projects/delta
+U = {n: f"00000000-0000-4000-8000-{i:012d}" for i, n in enumerate((MAIN, BUILD, LATE, EX3_ENG, EX3_DOCS, ECHO, STRAY, GUEST, AWAY, AWAY_REL), 1)}
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
 page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, **kw}
@@ -180,6 +183,28 @@ check("the mover of an open item raises a finding", [x["name"] for x in flagged(
 check("the holder of an open step raises a finding, though it is not the mover", [x["name"] for x in flagged(it(owner=MAIN, mover=MAIN, next=f"{WHO}: build it"))] == [f"{WHO} (1 item)"])
 check("a session whose only step is done raises no finding", flagged(it(owner=MAIN, mover=MAIN, next=f"{MAIN}: build it", steps=[{"text": f"{WHO}: built", "status": "done", "by": WHO, "at": 1}])) == [])
 check("a session whose only step is dropped raises no finding", flagged(it(owner=MAIN, mover=MAIN, next=f"{MAIN}: build it", steps=[{"text": f"{WHO}: built", "status": "dropped", "by": MAIN, "at": 1}])) == [])
+
+# ---- 3b. an agent belongs to one board: the check reads every board's roster
+theirs = T / "boards/second/state/roles-own.json"
+THEIRS = json.dumps({"generated": "x", "sessions": {n: {"role": "back", "project": "projects/second"} for n in (AWAY, AWAY_REL)}})
+work = [it(mover=n, next=f"{n}: build it") for n in (AWAY, AWAY_REL, STRAY)]
+def second_board():
+    with contextlib.redirect_stderr(io.StringIO()) as err:
+        got = PAR.offmap(work, REG, ({AWAY, AWAY_REL, STRAY}, set()), NAMES)
+    return [x["name"] for x in got], err.getvalue()
+theirs.write_text(THEIRS)
+names_, err_text = second_board()
+check("a session another board's roster lists is not reported, whatever its name; a session on no roster still is", names_ == [f"{STRAY} (1 item)"], names_)
+check("…and with every roster read nothing is logged about one", "roster of board" not in err_text, err_text)
+EVERY = [f"{AWAY_REL} (1 item), {AWAY} (1 item), {STRAY} (1 item)"]
+for what, break_it in (("is not JSON", lambda: theirs.write_text("{not json")),
+                       ("holds no sessions", lambda: theirs.write_text("{}")),
+                       ("is missing", theirs.unlink),
+                       ("is over an hour old", lambda: os.utime(theirs, (time.time() - 7200,) * 2))):
+    theirs.write_text(THEIRS); break_it()
+    names_, err_text = second_board()
+    check(f"another board's roster that {what}: nobody is taken as listed by it, so its agents are reported, and the log names the board", names_ == EVERY and "roster of board second was not read" in err_text, (names_, err_text))
+theirs.write_text(THEIRS)
 
 # ---- 4. the same line through the audit's delivery
 env = AR.Env(roles={MAIN: {"role": "front"}, BUILD: {"role": "background"}}, registry=lambda: REG, sessions=sess(), fallback=lambda p: MAIN, builder=lambda p: BUILD)
