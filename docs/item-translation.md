@@ -45,7 +45,7 @@ The item file is never written: no new revision, nothing in History, nothing sen
 
 Each call's cost, worked out from the tokens Bedrock reports and the model's list price, is a line in `<state>/translate-spend.log`. A model whose price the code does not know is charged at a high rate.
 
-The server stops calling when the day's lines (midnight to midnight, KST) add up to `daily_cap_usd`, and goes on the next day. No cap, a cap that is not a number above zero, or a log that cannot be read or written means no call.
+The server stops calling when the day's lines (midnight to midnight, KST) add up to `daily_cap_usd`, and goes on the next day. No cap, a cap that is not a number above zero, or a log that cannot be read or written means no call. Two backfills running at once take turns, call by call, so they cannot both spend the last of the cap. An answer that was paid for and cannot be saved to the cache is asked for three times at most, until the server restarts.
 
 ## The items already there
 

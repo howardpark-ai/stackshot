@@ -221,13 +221,14 @@ def _jobalert_project(project: str) -> tuple[dict[str, Any] | None, str, tuple[i
 
 
 def _jobalert_text(unit: str, host: str, meta: dict[str, Any], machine: str) -> str:
-    """The description, from what the item's metadata holds: the failed runs' times, their count, the note on where it was filed. Made again from the metadata at every failure, so it is never out of step with it."""
+    """The description, from what the item's metadata holds: the failed runs' times, their count, the note on where it was filed; then the stage. Made again from the metadata at every failure, so it is never out of step with it.
+    Who is fixing it is the item's mover, which a hand-over changes, so no name is written here; what to do is the item's `next`."""
     runs = [str(t) for t in meta.get("job_alert_runs") or []]
     lines = [f"{unit} on {host} ended a scheduled run in failure", f"Failed runs since this item opened: {int(meta.get('job_alert_count') or len(runs))}"]
     lines += [f"Failed run at {_jobalert_when(t)}" for t in runs[-_JOBALERT_SHOWN:]]
     if meta.get("job_alert_note"):
         lines.append(str(meta["job_alert_note"]))
-    lines.append(f"To do: read the journal of {unit} on {host}, fix the cause; the next successful run closes this item")
+    lines.append(_writes.JOB_STAGE_FIXING)      # every save keeps this line in step with the item's status (writes._job_stage)
     lines.append(f"Opened by {_JOBALERT_LABEL} (a script on {machine})")
     return _terminal._terminal_bullets(*lines)
 

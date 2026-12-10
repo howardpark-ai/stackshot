@@ -746,5 +746,42 @@ finally:
 check("10 `_silence_tick` runs the mover's tell after the hand-over", order10[:3] == ["hourly", "hand", "tell"], order10)
 check("10 a failure in the mover's tell is a stderr line and stops the rest", "idle movers not told: OSError" in err10.text and order10[3:] == ["hourly", "hand"], (err10.text, order10))
 
+# ================================================================ 11. a failed job's item that nobody progresses
+from stackshot.service import job_alert as _job_alert_svc
+_cfg.CFG["job_alert"] = {"intervals": {"nightly.service": "once"}}      # its item opens at the first failed run
+def job_item(project):
+    """File the item the way a machine does (the job-failed route's own code) and return its id; a script's items live in the store's `s` folder."""
+    for p_ in (T / "store/s").glob("*.json"): p_.unlink()
+    ran_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(min(now0, time.time())))
+    st, out = _job_alert_svc._jobalert_failed_post("a", {"unit": "nightly.service", "host": "testbox", "time": ran_at, "project": project})
+    assert st == 200 and out["action"] == "opened", (st, out)
+    return out["item"]
+def job_meta(gid): return json.loads((T / f"store/s/{gid[1:]}.json").read_text())["metadata"]
+def job_history(gid): return [e["text"] for e in ST.log_of(job_meta(gid))]
+def two_hours_later():
+    """The hourly audit line, then the hand-over, as the ten-minute tick runs them, with nothing written to the item since it was filed."""
+    at = max(now0, time.time()) + 2 * H
+    CLK.t = at
+    try:
+        audit_ticks_svc._hourly_tick(now=at)
+        return audit_ticks_svc._hand_idle_tick(now=at)
+    finally: CLK.t = None
+wipe(); on(); i = job_item("projects/delta")
+first = job_meta(i).get("mover"); second = "delta-two" if first == "delta-one" else "delta-one"; panes["delta-one"] = "idle"; panes["delta-two"] = "idle"
+check("11 the item is filed on one of the project's builders", first in ("delta-one", "delta-two"), first)
+sent.clear(); got = two_hours_later()
+m11 = job_meta(i)
+check("11 two hours with nothing written: the idle hand-over passes the job's item to the project's other builder", got == [i] and m11.get("mover") == second, (got, first, second, m11.get("mover"), job_history(i)))
+check("11 …the History line says why and who had it, and the new mover is told", job_history(i)[-1:] == [f"handed to {second}: no activity for an hour, nothing verified (it was with {first})"] and len(to_builder(second)) == 1, (job_history(i), sent))
+check("11 …it stays the job's item (the next success still closes it) and asks the owner nothing", m11.get("job_alert") == "nightly.service on testbox" and not m11.get("ask") and "decision" not in (m11.get("needs") or []), m11)
+ok_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))
+st11, out11 = _job_alert_svc._jobalert_ok_post("a", {"unit": "nightly.service", "host": "testbox", "time": ok_at})
+check("11 …and the next success closes it under its new mover", st11 == 200 and out11["closed"] == [i], (st11, out11))
+wipe(); on(); i = job_item("projects/beta"); panes["other-back"] = "idle"
+sent.clear(); got = two_hours_later()
+check("11 a project with one builder has nobody to hand to: the item stays and that builder is told it holds an idle item", got == [] and job_meta(i).get("mover") == "other-back" and len(to_builder("other-back")) == 1, (got, job_meta(i).get("mover"), sent))
+for p_ in (T / "store/s").glob("*.json"): p_.unlink()
+off(); _cfg.CFG.pop("job_alert", None)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

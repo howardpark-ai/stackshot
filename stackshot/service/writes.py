@@ -276,6 +276,21 @@ def _settle_stored(gid: str, item: dict[str, Any], before: dict[str, Any] | None
     _draft.settle(item, before)      # …and whether this write closed the last step of his the draft could serve: every save, the server's own included
 
 
+# A failed job's item (service/job_alert.py) says in its description where it stands: 2 of 3 while open (1 is the sender's own rerun, before any item), 3 of 3 once closed
+JOB_STAGE_FIXING = "Stage 2 of 3, fixing: the next successful run closes this item"
+JOB_STAGE_CLOSED = "Stage 3 of 3, closed"
+
+
+def _job_stage(item: dict[str, Any]) -> None:
+    """That line follows the item's status on every save, so it is true however the item was closed or opened again. A closed item filed before there were stages has its `To do:` line replaced; every other line is left as it is."""
+    if not (item.get("metadata") or {}).get("job_alert"):
+        return
+    closed = item.get("status") == "completed"
+    stale = (f"- {JOB_STAGE_FIXING}", "- To do: ") if closed else (f"- {JOB_STAGE_CLOSED}",)
+    now = f"- {JOB_STAGE_CLOSED if closed else JOB_STAGE_FIXING}"
+    item["description"] = "\n".join(now if x.startswith(stale) else x for x in str(item.get("description") or "").split("\n"))
+
+
 def settled(gid: str, item: dict[str, Any], before: dict[str, Any], writer: str = "", ctx: WriteContext = PLAIN, written: str = "") -> dict[str, Any]:
     """A copy of `item` as `save` would leave its mover, checklist and draft record, nothing written and `item` untouched: for a write guard that judges what the save will store."""
     after = copy.deepcopy(item)
@@ -314,6 +329,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
         except Exception:  # noqa: BLE001
             before = None
     _settle_stored(gid, item, before, writer, author, ctx, written)
+    _job_stage(item)
     quiet = ctx.settle == SETTLE_QUIET
     record_writer(item, writer, author)     # every revision names who wrote it (the hand-off clock reads it)
     _stamp_activity(item, before, writer, author, activity, activity_at)      # the activity clock: only a real write about the work moves it (an audit's write and a bare confirm do not)
