@@ -33,7 +33,7 @@ THE READERS of the changed docs pages, computed for each change; fast-check runs
     commit): what it reads is not known.
 Not fast when: the map is missing, unreadable, without a file measurement or without a commit this checkout has; a changed page has no reader in the map; a reader is not a suite of this
 commit; a suite to run drives a browser (fast-check installs none) or has no recorded time; more than MAX_UNMEASURED suites lack a clean measurement;
-or the recorded times of the readers add up to more than MAX_DOCS_SECONDS.
+or the recorded times of the readers, and of the suites edited since the map, add up to more than MAX_DOCS_SECONDS.
 """
 from __future__ import annotations
 
@@ -202,17 +202,19 @@ def docs_readers(m: dict | None, tree: Tree) -> Readers:
         measured_at = str(m.get("commit"))
         if not re.fullmatch(r"[0-9a-f]{40,64}", measured_at):
             return None, "the suite map names no commit, so which suites changed since it is not known"
-        unmeasured = {s for s in tree.suites if s not in S or not S[s].get("ok")} | tree.changed(measured_at)
+        unclean = {s for s in tree.suites if s not in S or not S[s].get("ok")}
+        edited = tree.changed(measured_at)
+        unmeasured = unclean | edited
         if len(unmeasured) > MAX_UNMEASURED:
             return None, f"{len(unmeasured)} suites have no clean measurement of their current file in the map (the limit is {MAX_UNMEASURED})"
         seconds = 0.0
-        for s in sorted(found - unmeasured):
+        for s in sorted((found | edited) - unclean):   # an edited suite's reads are not known, but its last recorded time still counts
             t = S[s].get("plain_seconds", S[s].get("seconds"))
             if not isinstance(t, (int, float)) or not t >= 0:
                 return None, f"suite {s} has no recorded time"
             seconds += t
         if seconds > MAX_DOCS_SECONDS:
-            return None, f"the suites that read the changed pages take {seconds:.0f} recorded seconds (the limit is {MAX_DOCS_SECONDS})"
+            return None, f"the suites to run for the changed pages take {seconds:.0f} recorded seconds (the limit is {MAX_DOCS_SECONDS})"
         run = sorted(found | unmeasured)
         for s in run:
             if DRIVES_BROWSER.search(tree.source(s)):
