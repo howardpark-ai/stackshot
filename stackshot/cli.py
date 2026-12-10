@@ -1294,6 +1294,7 @@ PROGRAMS = {
     "session-ids": ("stackshot.fleet.session_ids", "the one-shot migration to permanent session ids"),
     "versions": ("stackshot.fleet.versions", "installed vs latest, for the Machines panel"),
     "pages": ("stackshot.projects.pages", "the project-page half of the board"),
+    "translate": ("stackshot.service.translate", "translate --backfill: the items already on the board into Korean, when [translate] is on (needs the server extra)"),
     "keeper-mark": ("stackshot.projects.keeper_mark", "the one-time pass that puts the keeper mark on every live project of the record"),
     "projects": ("stackshot.projects.projects", "the project record"),
     "rename-page": ("stackshot.projects.rename_page", "move gbrain pages to new slugs (server box only)"),

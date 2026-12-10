@@ -1,0 +1,50 @@
+# Item translation
+
+Item text can be translated into Korean once, when it is saved, and kept beside the original. This is off by default. So far it fills the cache only: no page shows a translation yet, and nothing the client API or the agent tools return changes.
+
+## Turning it on
+
+```toml
+[translate]
+enabled = true
+aws_profile = "translator"      # whose credentials call Bedrock; unset = boto3's own default chain
+region = "us-east-1"            # unset = the profile's
+daily_cap_usd = 1               # unset means no call
+```
+
+Then restart the server. The model is `global.anthropic.claude-haiku-5-5` unless `model` names another one. The call is Bedrock's Converse API, so the profile needs `bedrock:InvokeModel` on that model. boto3 comes with the server extra.
+
+With no `[translate]` section, or `enabled` anything but `true`, no thread starts, nothing is sent anywhere and nothing is written.
+
+## What happens
+
+- A save does not wait for a translation and cannot fail because of one. A thread of the server looks every few seconds for item files that changed, whoever wrote them, and translates the strings it does not have yet.
+- Translated: the title, the description, the goal, the next steps and their status lines, the question with its options and brief, answers, the reason, outcome, check, `then`, wait reason and draft.
+- Not sent: test items, a string over 20,000 characters, and a string that, code and links aside, has fewer than 12 Latin letters or has Hangul at least a sixth as many as its Latin letters.
+- Code, link targets, URLs, item and PR ids, page and session names, file names and identifiers are replaced with placeholders before the call and put back afterwards. Fenced blocks are not sent at all. Item text is sent as data, apart from the instructions.
+- One call per string, as numbered lines. The answer is thrown away if a line or placeholder is missing or repeated, a digit is lost, or a line break or code fence was added. A string gets three tries; after that its original stands.
+- When the service cannot be reached or refuses the call, or boto3 or the credentials are missing, the translator says so once on stderr and tries again a minute later. No string loses a try.
+
+## The cache
+
+One file per item, `<state>/translations/ko/<id>.json`:
+
+```json
+{"strings": {"<sha256 of the source string>": "<Korean>"}, "tries": {"<sha256>": 1}}
+```
+
+The item file is never written: no new revision, nothing in History, nothing sent to GitHub. An edited string has a new hash and is translated again. Deleting `<state>/translations/` undoes everything. The folder is part of the state folder, so a [standby copy](standby-copy.md) carries it.
+
+## Spend
+
+Each call's cost, worked out from the tokens Bedrock reports and the model's list price, is a line in `<state>/translate-spend.log`. A model whose price the code does not know is charged at a high rate.
+
+The server stops calling when the day's lines (midnight to midnight, KST) add up to `daily_cap_usd`, and goes on the next day. No cap, a cap that is not a number above zero, or a log that cannot be read or written means no call.
+
+## The items already there
+
+```sh
+stackshot translate --backfill --cap-usd 10
+```
+
+Translates open items, then closed ones, then the earlier versions the store's git history holds. `--cap-usd` is required and counts every backfill run so far, apart from the daily cap; without it nothing is sent. A run that stops (the cap, the service, Ctrl-C) goes on where it was when run again, because what is cached is not sent again. `[translate] enabled` must be `true`. From a checkout, run it as `uv run --extra server stackshot translate --backfill --cap-usd 10`.
