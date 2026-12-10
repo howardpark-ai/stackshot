@@ -520,12 +520,19 @@ def part_brief():
         check("an item an agent holds names who has it, and draws no old question", "team-back" in box and "briefq" not in box and "briefq" in fold_of(a35, "Background")[1], a35)
         put_canvas(16, "a34", PAGE("waitingcanvasword"))
         a34, box = now_box("a34")
-        bg = a34.split('<details class="bmore bback-old"', 1)[-1]
-        check("a waiting item's canvas is in the closed Background fold, not in the Now box, so its question does not read as pending",
-              "/canvas/16/raw" not in box and "<iframe" not in box and "/canvas/16/raw" in bg and a34.count("/canvas/16/raw") == 1 and not a34.split('<details class="bmore bback-old"', 1)[-1].startswith(" open"), a34)
-        put_canvas(17, "a36", PAGE("loneword"))      # a36 has no brief at all: the fold is there for the canvas alone
-        a36c, box = now_box("a36")
-        check("…and an item with a canvas and no brief gets the fold for it", "/canvas/17/raw" not in box and "/canvas/17/raw" in a36c.split('<details class="bmore bback-old"', 1)[-1] and 'class="bbrief"' not in a36c, a36c)
+        check("a waiting item's canvas that asks nothing is shown in the Now box", "/canvas/16/raw" in box and a34.count("/canvas/16/raw") == 1, a34)
+        # a canvas with a decision block, on a waiting item with a brief (g41) and one without (g42)
+        ASKING = lambda n: f'<!doctype html><title>asks</title><section data-decision="{n}"><div data-option="Yes">Yes</div><div data-option="No">No</div></section>'.encode()
+        item("g", 41, brief=BRIEFTXT, next="look again"); item("g", 42, next="look again")
+        put_canvas(41, BID(41), ASKING(41)); put_canvas(42, BID(42), ASKING(42))
+        a41, box = now_box("41")
+        bg = a41.split('<details class="bmore bback-old"', 1)[-1]
+        check("a waiting item's canvas that asks for a decision is in the closed Background fold, not in the Now box, so its question does not read as pending",
+              "<iframe" not in box and "/canvas/41/raw" in bg and a41.count("/canvas/41/raw") == 1 and not bg.startswith(" open"), a41)
+        a42, box = now_box("42")
+        check("…and an item with such a canvas and no brief gets the fold for it", "<iframe" not in box and "/canvas/42/raw" in a42.split('<details class="bmore bback-old"', 1)[-1] and 'class="bbrief"' not in a42, a42)
+        for n in (41, 42):
+            (T / f"store/g/{n}.json").unlink(); (CANVAS / f"{n}/canvas.json").unlink()
 
         # ---- 4f. the timeline reads the sentences (happened=): an item with some from part way through, then one with only his answers beside them
         raw29 = (T / "store/a/29.json").read_text(); j = json.loads(raw29)
