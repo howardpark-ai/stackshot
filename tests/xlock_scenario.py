@@ -798,7 +798,8 @@ try:
         except Exception as e: return repr(e)
     CASES = (("wake", "item", "ok"), ("item", "wake", "order"), ("item", "answers", "ok"), ("answers", "item", "order"), ("answers", "for-you", "ok"), ("for-you", "answers", "order"),
              ("answers", "landed", "ok"), ("answers", "handback-held", "ok"), ("item", "ledger", "ok"), ("ledger", "item", "order"), ("item", "stall", "ok"), ("stall", "item", "order"),
-             ("landed", "for-you", "ok"), ("wake", "answers", "ok"), ("answers", "wake", "order"), ("machine-anchors", "item", "ok"), ("item", "machine-anchors", "ok"), ("item", "item", "ok"))
+             ("landed", "for-you", "ok"), ("wake", "answers", "ok"), ("answers", "wake", "order"), ("machine-anchors", "item", "ok"), ("item", "machine-anchors", "ok"), ("item", "item", "ok"),
+             ("job-alert", "item", "ok"), ("item", "job-alert", "order"))
     xlock.strict = True
     try:
         res = {(a, b): nest(a, b) for a, b, _ in CASES}

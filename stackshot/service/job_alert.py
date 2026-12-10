@@ -34,6 +34,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
+from stackshot.core import xlock as _xlock
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
@@ -53,8 +54,9 @@ from stackshot.service import writes as _writes
 
 
 # ----------------------------------------------------------------------------- a failed run of a scheduled job (client.py job-failed, job-ok)
-_JOBALERT_LOCK = threading.Lock()
-_JOBALERT_LABEL = "job alert"                                                          # the script's own label: the item's creator reads "job alert (a script on <machine>)"
+_JOBALERT_LOCK = _xlock.XLock("job-alert")      # the calls run in the server, the minute tick in whichever process runs the minute set
+_JOBALERT_REFUSED: dict[str, int] = {}      # mark -> the status its pending filing was last refused with: each is logged once, not at every tick
+_JOBALERT_LABEL = "job alert"                                      # the script's own label: the item's creator reads "job alert (a script on <machine>)"
 _JOBALERT_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
 _JOBALERT_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z")      # an ISO time in UTC, the form every script on a machine can write
 _JOBALERT_PROJECT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,59}(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,59}){0,2}")      # `scope/project`, an id or a bare slug; a single `-` is no project
@@ -270,6 +272,7 @@ def _jobalert_pending_read(p: Path) -> dict[str, Any]:
 
 
 def _jobalert_pending_clear(mark: str) -> None:
+    _JOBALERT_REFUSED.pop(mark, None)
     try:
         _jobalert_pending_path(mark).unlink()
     except OSError:
@@ -307,8 +310,8 @@ def _jobalert_open_pending(mark: str, rec: dict[str, Any], placed: tuple | None 
 
 
 def _jobalert_sweep(skip: str) -> None:
-    """Every call of a failure or a success looks at the other units' pending records and opens the item of one that has stayed failed past its grace period (a unit that failed once and never ran again has no
-    later call of its own). The caller holds _JOBALERT_LOCK and has set the script flags. A record that cannot be filed now stays for the next call."""
+    """Open the item of every pending record that has stayed failed past its grace period, except `skip`'s (a unit that failed once and never ran again has no later call of its own). The minute set runs it
+    (`jobalert_tick`), and so does every call of a failure or a success. The caller holds _JOBALERT_LOCK and has set the script flags. A record that cannot be filed now stays for the next run."""
     d = _cfg.state("job_alert")
     for p in sorted(d.glob("*.json")) if d.is_dir() else []:
         rec = _jobalert_pending_read(p)
@@ -319,9 +322,31 @@ def _jobalert_sweep(skip: str) -> None:
             _jobalert_pending_clear(mark)
         elif (_jobalert_now() - _jobalert_instant(rec["first"])).total_seconds() >= _jobalert_grace(rec["unit"]):
             try:
-                _jobalert_open_pending(mark, rec)
+                code, answer = _jobalert_open_pending(mark, rec)
+                if code == 200:
+                    print(f"job alert: filed {answer['item']} for the pending failure of {mark}", file=sys.stderr, flush=True)
+                elif _JOBALERT_REFUSED.get(mark) != code:
+                    _JOBALERT_REFUSED[mark] = code
+                    print(f"job alert: the pending failure of {mark} was not filed ({code}): {answer.get('error', '')}", file=sys.stderr, flush=True)
             except Exception as e:      # one unit's failure never stops the sweep: it stays pending and the next unit is tried
                 print(f"job alert: the pending failure of {mark} was not filed: {e}", file=sys.stderr, flush=True)
+
+
+def jobalert_tick() -> None:
+    """The minute set's step: file the held failures that are past their grace period, whether or not any job calls again. It never waits for the lock (the runner's one thread would wait with it): while another holds it, the next round tries."""
+    if not any(_cfg.state("job_alert").glob("*.json")):
+        return
+    if not _JOBALERT_LOCK.acquire(blocking=False):
+        print("job alert: the lock is held, so the held failures wait for the next round", file=sys.stderr, flush=True)
+        return
+    try:
+        _writes.QUESTION.on = _writes.TERMINAL_ROW.on = True
+        try:
+            _jobalert_sweep("")
+        finally:
+            _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
+    finally:
+        _JOBALERT_LOCK.release()
 
 
 def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
@@ -334,7 +359,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     run's time and counts it (a time already on the item counts once, so a call sent twice is one failure) and files nothing; with none open, a time no later than the latest success that closed an item of the mark is that item's (`seen`), so a
     retry or a call that came late opens nothing. The time is kept as one spelling (UTC, the fraction only when not zero) and may not be later than now plus 5 minutes (400). The row owes no page. The creator reads `job alert (a script on <machine>)`.
     The grace period (`_jobalert_grace`): with no item open, a failure of a unit whose grace is over zero is only noted (a small file per unit and host in the state folder, `_jobalert_pending_note`) and answers
-    `action: pending` with no item; the item opens at the first failure that comes once the unit has stayed failed for its grace, counted from the first failure, or at the next call of any other unit's failure or success once
+    `action: pending` with no item; the item opens at the first failure that comes once the unit has stayed failed for its grace, counted from the first failure, or at the next minute tick (or call of any other unit) once
     that time has passed (`_jobalert_sweep`), with every failed run the record holds. A good run (`job-ok`) clears the record. A unit with a grace of zero (a one-shot, or one that runs less often than every 30 minutes) opens at once.
     The mover is the project's lead with a pane (`_jobalert_lead`), else its stand-in (marked keeper, else -main agent), never a member.
     -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen | pending, failures, fallback}); 400 a check, 409 no front agent is listed (the board's roster, else the page) and the page no background agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
