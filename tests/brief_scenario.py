@@ -664,7 +664,11 @@ def part_brief():
         check("the home page carries one panel, empty and hidden, a dialog named by the item's title", len(panels) == 1 and panels[0].get("role") == "dialog" and panels[0].get("aria-labelledby") == "brief-title" and "hidden" in panels[0]
               and '<div id="brief-main"></div></aside>' in home, panels)
         acts = [(t, a.get("data-bact"), a.get("aria-label")) for t, a in hd.tags if a.get("data-bact")]
-        check("its bar: previous, next, full screen, close", [x[1] for x in acts] == ["prev", "next", "full", "close"] and all(lbl for t, _, lbl in acts if t == "button"), acts)
+        check("its bar: previous, next, full screen, close; then the panel's own Back to top", [x[1] for x in acts] == ["prev", "next", "full", "close", "top"] and all(lbl for t, _, lbl in acts if t == "button") and acts[-1][2] == "Back to top", acts)
+        top = [a for t, a in hd.tags if a.get("id") == "brief-totop"]
+        check("that one is the floating button the pages already have", len(top) == 1 and top[0].get("class") == "fab", top)
+        check("an open panel moves the page's reload and Back to top beside it and hides neither", "body.brief-open #reload,body.brief-open #totop{right:calc(var(--bw) + 20px)}" in home and "body.brief-open .fab" not in home)
+        check("the page's Back to top keeps the history entry's state, which closing the panel reads", "history.replaceState(history.state,'',' ')" in home)
         scripts = [s for s in hd.scripts if "window.ssBrief={" in s]
         check("its script is there once", len(scripts) == 1, len(scripts))
         check("the live refresh leaves a page with a draft in the panel alone and tells the panel of a newer board", any("ssBrief.draft()){newer=true;return}" in s and "stackshot:newer" in s and "dispatchEvent(new CustomEvent('stackshot:newer'" in s for s in hd.scripts))
