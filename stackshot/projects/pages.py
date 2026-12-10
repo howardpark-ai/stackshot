@@ -15,7 +15,8 @@ layer any session reads before acting. This script is the mechanism behind the r
                         Only description/next/needs/status/due (and a create or complete) count — owner, project,
                         priority and subject edits are filing and owe nothing.
                         A write on another board (`board`, or an id `<board>#N`) is kept as `<board>#N` and its project is read
-                        from that board: the same number here is another item.
+                        from that board: the same number here is another item. In a script that writes on more than one board, each
+                        write reads its own part of the reply.
                         The turn's first such write also gets the end-of-turn board question as additionalContext,
                         once per turn, so the reply carries its `Board:` lines and the Stop check asks nothing. A call made inside a
                         subagent (its hook input carries `agent_id`) asks nothing and keeps no early mark (its page debt is still recorded): the open items are the calling session's. In-process teammates carry agent_id too and are skipped alike.
@@ -835,15 +836,16 @@ def own_calls(tool, inp, mcp_server=None):
     if res is None: return None
     return [(c.server or "", c.tool, c.args if isinstance(c.args, dict) else {}) for c in res.calls]
 
-def touch_mcp(payload, name=None, inp=None):
+def touch_mcp(payload, name=None, inp=None, mixed=False):
     """A stackshot connector write: create and complete always owe; update owes only when a state field was passed.
     The project comes from the tool input (create) or from the reply's `project: <key>` line (update/complete).
-    `name` and `inp` are given by cmd_touch for a call read out of a portal script; otherwise they are the hook's own."""
+    `name` and `inp` are given by cmd_touch for a call read out of a portal script; otherwise they are the hook's own.
+    `mixed`: the script's writes go to more than one board, so each reads its own part of the reply only (reply_part)."""
     name = name or str(payload.get("tool_name") or "").rsplit("__", 1)[-1]
     inp = inp if inp is not None else (payload.get("tool_input") or {})
     fields = STATE_FIELDS + (HOLD_FIELDS if writer_owes() else ())
     if name == "update" and not any(inp.get(k) for k in fields): return 0   # filing only (owner/project/priority/subject)
-    rc = _touch_mcp_record(payload, inp, name)                                       # create and complete always: "done" belongs on the timeline
+    rc = _touch_mcp_record(payload, inp, name, mixed)                                # create and complete always: "done" belongs on the timeline
     try:
         q = early_question(payload)
         if q: print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": q}}, ensure_ascii=False))
@@ -860,7 +862,8 @@ def item_facts(ids, sid):
     here = [i for i in ids if "#" not in i]
     out = {}
     if here:
-        body = _api("item-facts", sid or "unknown", timeout=3.0, ids=",".join(here))
+        wait = _lookup_wait()
+        body = _api("item-facts", sid or "unknown", timeout=wait, ids=",".join(here)) if wait else None
         try: out = json.loads(body).get("items") if body else None
         except Exception: return None
         if not isinstance(out, dict): return None
@@ -870,14 +873,21 @@ def item_facts(ids, sid):
         if row: out[ref] = row
     return out
 
+def _lookup_wait():
+    """s an item lookup may wait now: 3, cut to what is left of a touch run's one time budget (hook_left), however many items the run
+    asks about; 0 when too little is left to ask."""
+    left = hook_left()
+    return min(3.0, left) if left >= 0.5 else 0.0
+
 def _other_item_facts(ref):
     """The item `<board>#N` of another board, read from that board: {"project": …}; {} when it has no such item or this machine cannot
-    call it; None when it did not answer."""
-    if LOCAL_ONLY: return None
+    call it; None when it did not answer, or the run has no time left to ask it."""
+    wait = _lookup_wait()
+    if LOCAL_ONLY or not wait: return None
     board, num = ref.split("#", 1)
     try:
         from stackshot.fleet import client as _client
-        status, body = _client.get_of(board, "item-record", num if num[0].isalpha() else "board#" + num, timeout=3.0)
+        status, body = _client.get_of(board, "item-record", num if num[0].isalpha() else "board#" + num, timeout=wait)
         if status == 200: return {"project": str((json.loads(body)["record"].get("metadata") or {}).get("project") or "")}
     except Exception: return None
     return None if status == 0 or status >= 500 else {}
@@ -915,6 +925,15 @@ def other_board(word):
     w = str(word or "").strip().lower()
     if not w or w == "board" or w.startswith("board-tmp-") or w in _id_names(): return ""
     return "" if _is_own_name(w) else w
+
+def write_board(inp):
+    """→ (the other board a call writes on, "" for this one; whether its board cannot be told). A board is named by the call's `board`
+    or by its item id's own word; one the script computes, with no such word, cannot be told: the number alone names no item."""
+    own = inp.get("item_id") if isinstance(inp.get("item_id"), str) else ""
+    named = _QUALIFIED.fullmatch(own.strip().strip("`").lower())
+    asked = inp.get("board")
+    other = (other_board(named.group(1)) if named else "") or (other_board(asked) if isinstance(asked, str) else "")
+    return other, bool(asked) and not isinstance(asked, str) and not (named and named.group(1) != "board")
 
 def _is_own_name(word):
     """Whether `word` (lower-case) is a name of this machine's own board; False when that cannot be told."""
@@ -965,19 +984,31 @@ def reply_project(text):
     if re.fullmatch(r"[\\\"'}\]]*", text[m.end(m.lastindex):]) and _known_page(found) is False: return ""
     return found
 
-def _touch_mcp_record(payload, inp, name):
+def reply_part(text, name, own, other):
+    """The part of a script's reply that answers one of its writes: from the `created|updated|completed <id>` that names the call's item
+    to the next such words; for a call with no item_id (`own` ""), the first one on its board (`other`, "" for this one), a create's
+    being a `created` one. "" when the reply holds none: the project is then asked of the item's own board."""
+    heads = list(re.finditer(r"(?:\b|(?<=\\n))(created|updated|completed)\s+\[?(" + _bn.NAME + r"#[a-z]?\d+|" + _reply_id() + r")\b", text))   # \n as JSON writes it ends no word
+    num = re.search(r"[a-z]?[1-9]\d*$", own.strip().strip("`").lower())
+    want = (f"{other}#{num.group(0)}" if num else "") if other else debt_ref(own)
+    for i, h in enumerate(heads):
+        ref = debt_ref(h.group(2))
+        if own: hit = bool(want) and ref == want
+        else: hit = (ref.startswith(other + "#") if other else "#" not in ref) and (h.group(1) == "created") == (name == "create")
+        if hit: return text[h.start():heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+    return ""
+
+def _touch_mcp_record(payload, inp, name, mixed=False):
     text = response_text(payload)
     if board_refused(text): return 0
+    own = inp.get("item_id") if isinstance(inp.get("item_id"), str) else ""
+    # the board: the same number is another item on another board, so a write that names one (`board`, or the id's own word) keeps its name with the number
+    other, unsure = write_board(inp)
+    if mixed: text = "" if unsure else reply_part(text, name, own, other)       # the first `project:` line may be another board's
     proj = inp.get("project") if isinstance(inp.get("project"), str) else ""   # a project a portal script computes is read from the reply
     if not proj: proj = reply_project(text)
     # the item: the call's own item_id first (a portal script's one reply may speak of several items), else the reply's id
     # the id may come linked, [s1](…); the server shows an issue-numbered item as board#N, not as a store id
-    own = inp.get("item_id") if isinstance(inp.get("item_id"), str) else ""
-    # the board: the same number is another item on another board, so a write that names one (`board`, or the id's own word) keeps its name with the number
-    named = _QUALIFIED.fullmatch(own.strip().strip("`").lower())
-    asked = inp.get("board")
-    other = (other_board(named.group(1)) if named else "") or (other_board(asked) if isinstance(asked, str) else "")
-    unsure = bool(asked) and not isinstance(asked, str) and not (named and named.group(1) != "board")    # a board the script computes: the number alone names no item
     ids = _bn.NAME + r"#[a-z]?\d+" if other else _reply_id()     # another board's reply writes its own name
     m = (re.search(r"\b(?:created|updated|completed)\s+\[?(" + ids + r")\b", text)
          or re.search(r"(?<![\w#/-])\[?(" + ids + r")\]?(?:\([^)\s]*\))?\s+\[", text))
@@ -1036,12 +1067,12 @@ def still_mover_note(rows):
 # Stop check stays the fallback, in block and in note mode alike. This text once also asked the page
 # question (`Page: no change, <reason>`); the owner retired that one, and a write-up mod covers the turn's end.
 HOOK_SECONDS = 10      # the PostToolUse hook's own timeout (cli.hook_entries): past it the hook is killed and what it had to say is lost
-HOOK_BUDGET = 8.5      # s from the touch run's start by which the early question's server reads are over
+HOOK_BUDGET = 8.5      # s from the touch run's start by which its server reads are over: the item lookups (_lookup_wait) and the early question's
 _HOOK_END = None       # time.monotonic() of that point while a touch run is going
 _EARLY_OPEN = []       # the sessions whose early mark this run set; cmd_touch confirms them once its answer is out (early_done)
 
 def hook_left():
-    """s left for the early question's server reads in this touch run (outside one: no limit of its own)."""
+    """s left for server reads in this touch run (outside one: no limit of its own)."""
     return 60.0 if _HOOK_END is None else _HOOK_END - time.monotonic()
 
 def early_done(sid):
@@ -1177,7 +1208,8 @@ def _cmd_touch():
         writes = [(name, a) for srv, name, a in calls if srv == "stackshot" and name in ("create", "update", "complete")]
         if writes:
             rc = 0
-            for name, a in writes: rc = touch_mcp(payload, name, a) or rc
+            mixed = len({write_board(a) for _, a in writes}) > 1
+            for name, a in writes: rc = touch_mcp(payload, name, a, mixed) or rc
             return rc
     if other_write(payload):
         q = h = ""
@@ -1421,7 +1453,7 @@ def _is_prompt(e):
 
 def turn_activity(transcript_path):
     """What the turn now ending did: {start: epoch of its prompt, prompt: epoch of its last prompt record (_is_prompt; 0 when none is in the tail read), writes:
-    bool, inbound: bool, why: [..], final: its last message, items: {store id: wrote with sender=}}.
+    bool, inbound: bool, why: [..], final: its last message, items: {store id of this board: wrote with sender=}}; a write on another board (write_board) names none.
     `start` is the last user record that is not a tool result, which a record added inside a turn (a skill load, a compaction summary) moves forward; the open
     asks (named_asks) go by `prompt`, which such a record leaves where it is.
     A turn = everything after the last real user prompt. Writes: a stackshot write, SendMessage, any other connector write, and
@@ -1478,7 +1510,7 @@ def turn_activity(transcript_path):
                     if out["inbound"] and tool in _PAGE_TOOLS: out["writes"] = True; out["why"].append(f"gbrain {tool}")
                     continue
                 if srv == "stackshot":
-                    if tool in ("update", "complete", "confirm") and isinstance(inp.get("item_id"), str) and inp["item_id"].strip():
+                    if tool in ("update", "complete", "confirm") and isinstance(inp.get("item_id"), str) and inp["item_id"].strip() and not any(write_board(inp)):
                         # the items this turn wrote to, and whether a write named its sender (a needs session's or a non-owner's)
                         g = item_key(inp["item_id"]) or inp["item_id"].strip().lower().replace("#", "")
                         out["items"][g] = out["items"].get(g, False) or bool(str(inp.get("sender") or "").strip())
