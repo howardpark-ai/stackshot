@@ -21,6 +21,8 @@ SEEN_KEEP = 500       # mail ids remembered per query anchor as reported to it (
 CLOCK = time.time     # the reader's clock (a name, so a test can set it)
 SPLIT_GETS = 50       # messages.get calls per mailbox per poll for the header lookup (new mail outside an anchored thread that may answer it); apart from MESSAGE_GETS, the rest waits for the next poll
 SPLIT_KEEP = 2000     # mails waiting for that lookup per mailbox (saved with the cursor); past it the oldest is given up on, with a log line
+SPLIT_FAILS = 3       # failed gets in a row that end a poll's header lookup: a server that fails every call must not use up the tries of every mail waiting
+RATE_REASONS = re.compile(rb'"(?:rateLimitExceeded|userRateLimitExceeded|quotaExceeded|dailyLimitExceeded)"')      # the reasons in the body of a 403 that is Google's rate or quota
 MAIL_HEADERS = ["From", "Subject", "To", "Cc", "Auto-Submitted", "Precedence", "In-Reply-To", "References"]      # what a new mail is read for
 GPOLL = 5   # s; fallback only — used while push for that account is unavailable
 def _gmail_poll() -> int: return int(_cfg.get("anchor_hub", "gmail_poll_seconds") or 300)  # s; a mailbox whose watch Google refuses is polled for good (an account with no Pub/Sub topic
@@ -38,6 +40,10 @@ def http_status(e) -> int | None:
         try: return int(v)
         except (TypeError, ValueError): continue
     return None
+def rate_limited(e) -> bool:
+    """Whether Google refused a call for its rate or quota (a 429, or a 403 whose body gives such a reason), which says nothing about the thing asked for."""
+    status = http_status(e)
+    return status == 429 or status == 403 and bool(RATE_REASONS.search(getattr(e, "content", None) or b""))
 def saved_hist(v) -> str | None:
     """A Gmail history id from the saved state: Gmail's are strings of digits; anything else (a number, an empty string, a list, None) is no position."""
     return v if isinstance(v, str) and v.isascii() and v.isdigit() else None
@@ -331,16 +337,21 @@ def run(hub: Hub):
         def split_replies() -> bool:
             """Gmail can file a reply as a new thread. A thread anchor also hears a new mail elsewhere in this mailbox whose In-Reply-To or References names a mail of its thread; the subject plays
             no part, and a mail in spam or trash is not announced. A poll makes at most one threads.get per thread anchor and SPLIT_GETS messages.get. A mail whose lookup fails is tried again at
-            a later poll, GET_TRIES times in all; the other waiting mails are looked at meanwhile. → whether to poll again at once: the cap left mail, and not every get failed."""
+            a later poll, GET_TRIES times in all; the other waiting mails are looked at meanwhile, until SPLIT_FAILS gets in a row have failed. A rate limit ends the poll's lookup and counts
+            as no try. → whether to poll again at once: the cap left mail, some get succeeded, and neither of those two ended the lookup."""
             nonlocal waiting
             def due(e): return not (e[2] and 0 <= now - e[3] < RETRY_SPACING)
             if not any(due(e) for e in waiting): return False
+            def stop_on_limit(what, ident):
+                log.warning("gmail %s: header lookup: stopped on a rate limit at %s %s; no try is counted, a later poll goes on", a["email"], what, ident)
             mine, unread = {}, set()
             for k in thread_anchors:
                 try: mine[k] = thread_ids(k[6:])
-                except Exception as e: unread.add(k); log.warning("gmail %s: header lookup: read of thread %s failed: %s", a["email"], k[6:], str(e)[:120])
+                except Exception as e:
+                    if rate_limited(e): stop_on_limit("thread", k[6:]); return False
+                    unread.add(k); log.warning("gmail %s: header lookup: read of thread %s failed: %s", a["email"], k[6:], str(e)[:120])
             if not unread and not any(mine.values()): waiting = []; return False      # no anchored thread is in this mailbox: no mail here is worth a get
-            left, asked, answered, capped = [], 0, False, False
+            left, asked, answered, capped, in_row, halted = [], 0, False, False, 0, False      # halted: no more gets in this poll
             def done(mid):
                 if mid not in known: sent.append(mid); known.add(mid)
             def again_later(mid, tid, tries):
@@ -351,13 +362,18 @@ def run(hub: Hub):
                 if not due(e): left.append(e); continue
                 msg = read.get(mid)
                 if msg is None:
+                    if halted: left.append(e); continue
                     if asked >= SPLIT_GETS: left.append(e); capped = True; continue
                     asked += 1
                     try: msg = a["gmail"].users().messages().get(userId="me", id=mid, format="metadata", metadataHeaders=MAIL_HEADERS).execute()
                     except Exception as ex:
-                        if http_status(ex) == 404: answered = True; done(mid); continue      # deleted since
-                        log.warning("gmail %s: header lookup: get of mail %s failed: %s", a["email"], mid, str(ex)[:120]); again_later(mid, tid, tries); continue
-                    answered = True
+                        if rate_limited(ex): stop_on_limit("mail", mid); halted = True; left.append(e); continue
+                        if http_status(ex) == 404: answered, in_row = True, 0; done(mid); continue      # deleted since
+                        log.warning("gmail %s: header lookup: get of mail %s failed: %s", a["email"], mid, str(ex)[:120]); again_later(mid, tid, tries)
+                        in_row += 1
+                        if in_row == SPLIT_FAILS: halted = True; log.warning("gmail %s: header lookup: stopped after %d failed gets in a row; a later poll goes on", a["email"], in_row)
+                        continue
+                    answered, in_row = True, 0
                 labels = set(msg.get("labelIds", []))
                 if {"SENT", "DRAFT"} & labels: done(mid); continue      # self-suppression, as for a mail in the thread
                 junk = sorted({"SPAM", "TRASH"} & labels)
@@ -372,7 +388,7 @@ def run(hub: Hub):
                 if refs and unread - {f"gmail:{tid}"}: again_later(mid, tid, tries)
                 else: done(mid)
             waiting = left
-            return capped and answered
+            return capped and answered and not halted
         def backfill() -> bool:
             """A query anchor that is not known yet (it was added after the mail it should report arrived, or the service began reading Gmail for it just now) reads the mail of the last BACK_DAYS days:
             messages.list with no label filter, so a mail that skipped the inbox is there, newest first. Each mail is matched against the new anchors only and reported to each once (the anchor's seen-set,
