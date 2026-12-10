@@ -63,6 +63,9 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += _c.path_prefix_notes(cfg)
     out += _alias_notes(cfg)
     out += _kind_notes(cfg)
+    from stackshot.registry import connect as _registry
+    if off := _registry.switched_off_note(cfg):
+        out.append(off)
     if _c.behind_door_settings(cfg).members:       # the front door's list is the board's members: the keys below name nobody (behind_door.notes says so)
         pass
     elif not _c._members().build(cfg)[0].declared:

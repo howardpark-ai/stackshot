@@ -2,6 +2,7 @@
 
     read_password(path)   the password of a private regular file; PasswordError (naming the path and the reason, never the content)
     configured()          the config has a `[registry_database]` table, so the database is the registry (without one, members.json and board-addresses.json are the registry)
+    switched_off_note()   what to tell of a table that still has an old switch line set false ("" when it has none)
     settings()            the `[registry_database]` table as `Settings`, or None when the table is not set up (the password is read by `connect`, not here)
     connect(s, statement_timeout=None)
                           an open psycopg 3 connection (autocommit) as the role `registry`, with a server-side statement_timeout and lock_timeout (default: the connect timeout, in ms); the driver is imported here, so the base install needs none
@@ -85,8 +86,19 @@ def _number(v: Any, default: float, low: float) -> float:
 
 def configured(cfg: dict[str, Any] | None = None) -> bool:
     """Whether the config has a `[registry_database]` table, a half-set or empty one included. With one the database is the registry: the readers read it and its last-good copy, never a registry
-    file, and the writers write it first and rewrite both files from it. Without one the files are the registry. The table's old `read_from_database` and `write_to_database` keys are not read."""
+    file, and the writers write it first and rewrite both files from it. Without one the files are the registry. The table's old `read_from_database` and `write_to_database` keys decide nothing."""
     return isinstance(_cfg.get(TABLE, cfg=cfg), dict)
+
+
+def switched_off_note(cfg: dict[str, Any] | None = None) -> str:
+    """"" unless the table holds one of the old switch lines and it is not true. Such a config asked for the files and is on the database all the same, so the log and `doctor` say it."""
+    t = _cfg.get(TABLE, cfg=cfg)
+    off = [k for k in ("read_from_database", "write_to_database") if isinstance(t, dict) and k in t and t[k] is not True]
+    if not off:
+        return ""
+    return (f"[{TABLE}] {' and '.join(f'{k} = false' for k in off)} {'are' if len(off) > 1 else 'is'} ignored: the table is there, so the database is the registry and the registry files are not "
+            "read (a database that is not loaded refuses everyone, an old one still knows removed members). Run `stackshot registry import` (a dry run): when every entry is `same`, set both switch "
+            "lines to true. To stay on the files, remove the table")
 
 
 def settings(cfg: dict[str, Any] | None = None) -> Settings | None:

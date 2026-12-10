@@ -5,7 +5,7 @@ Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in 
 Covers: a config with no `[registry_database]` table: the files are the registry, the database is never asked, `/healthz` says source "file" and one log line says the files are the registry.
 A config with the table: sign-in reads the database, then its last-good copy, then refuses, and no registry file is opened for reading at any point (an audit hook watches every open).
 With the database empty, not loaded, or loaded over no member and no copy: refused (503), whatever the files hold. Loaded and up, with both files ABSENT: members, aliases, sign-in addresses,
-board addresses, the board server's member list and the invite read all answer. Leftover `read_from_database` / `write_to_database` lines change nothing and are no config problem. A member removed
+board addresses, the board server's member list and the invite read all answer. Leftover `read_from_database` / `write_to_database` lines change nothing; one that is false is said, in the log and in the config notes. A member removed
 in the database is gone from sign-in and from the board server although the members file on disk still lists them and has not changed. The database stopped: the last-good copy answers up to three
 days, `/healthz` is 200 "last-good, age Ns"; an older copy is refused. The database back: it answers again. Every fallback and refusal leaves a log line.
 An unreadable setup (an empty table, no host, a password file that is missing, loose, or a wrong password, a port that is no number): the copy answers, and without one sign-in is refused;
@@ -255,13 +255,26 @@ async def go(board):
         write_files()
         check("files there again: the database still answers, not the file", await sign_in("tok-db") == DB_IDENT and await sign_in("tok-known") == (200, KNOWN) and ba.stored(mf) == {"main": "db-board"})
 
-        # ------------------------------------------------ the old switch lines say nothing
-        for label, t in (("both false", table(read_from_database=False, write_to_database=False)), ("only the write line true", table(read_from_database=False)),
-                         ("only the read line true", table(write_to_database=False)), ("neither line", {k: v for k, v in table().items() if k not in ("read_from_database", "write_to_database")})):
+        # ------------------------------------------------ the old switch lines change nothing, and a false one is said: that config asked for the files
+        read, write = "read_from_database", "write_to_database"
+        for label, t, off in (("both true", table(), ()),
+                              ("neither line", {k: v for k, v in table().items() if k not in (read, write)}, ()),
+                              ("both false", table(read_from_database=False, write_to_database=False), (read, write)),
+                              ("the read line false", table(read_from_database=False), (read,)),
+                              ("the write line false", table(write_to_database=False), (write,))):
+            mark = len(LOGS.lines)
             switch(t)
             check(f"old switch lines, {label}: the database is the source", await sign_in("tok-db") == DB_IDENT and (await health())[2] == "database", await health())
+            await sign_in("tok-db")
+            lines = [l for l in LOGS.lines[mark:] if "is ignored" in l or "are ignored" in l]
             notes = [n for n in cfgmod.notes({"registry_database": t}) if "registry_database" in n]
-            check(f"old switch lines, {label}: no config note about them", notes == [], notes)
+            if not off:
+                check(f"old switch lines, {label}: nothing is said about them", lines == [] and notes == [], (lines, notes))
+                continue
+            def tells(text): return all(f"{k} = false" in text for k in off) and (read in off or read not in text) and (write in off or write not in text) \
+                and "the database is the registry" in text and "remove the table" in text and "stackshot registry import" in text
+            check(f"old switch lines, {label}: one log line says what happens and what to do", len(lines) == 1 and lines[0].startswith("registry: ") and tells(lines[0]), lines)
+            check(f"old switch lines, {label}: a config note, which doctor shows, says the same", len(notes) == 1 and tells(notes[0]), notes)
         switch(table())
 
         # ------------------------------------------------ a removed member does not live on in a cache

@@ -124,6 +124,8 @@ def read() -> Read | None:
     if not _connect.configured():
         _snapshot.say_once(logging.WARNING if _snapshot.is_serving() else logging.INFO, "registry: the config has no [registry_database] table, so the registry files are the registry")
         return None
+    if off := _connect.switched_off_note():
+        _snapshot.say_once(logging.WARNING, f"registry: {off}")
     s = _connect.settings()
     ttl = s.cache if s else _connect.DEFAULT_CACHE
     with _lock:
