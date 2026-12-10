@@ -3,13 +3,15 @@ pull request is opened when it does not show. Nothing here reaches a real site o
 GitHub is a bare repository plus a stand-in `gh`.
 
 Covers: a change that shows opens nothing; a missing color and a missing text each open exactly one revert PR (its branch undoes the
-merge, its body ends `Release: auto`, main is not moved); a color that is no color counts as missing; an unreachable page, a refused
-sign-in and a server that does not run the merge yet open nothing and say so; a second run opens nothing new; a revert that fails the
-check opens no revert of itself; a change that is not fast-lane, docs only, not on the pages read, or changed again since is left
-alone; a dry run writes nothing; the cookie is sent and never printed; release.sh calls the guard after each live check.
+merge, its body ends `Release: auto`, main is not moved); a color that is no color counts as missing; text a person wrote on the board
+never opens one, and copy outside the page's keyed table is logged as not checked; a page without the theme proves nothing about a
+color; an unreachable page, a refused sign-in and a server that does not run the merge yet open nothing and say so; a second run opens
+nothing new; the revert is built on main even when another fetch runs meanwhile; a revert that fails the check opens no revert of
+itself; a change that is not fast-lane, docs only, or changed again since is left alone; a dry run writes nothing; the cookie is sent
+and never printed; release.sh calls the guard after each live check and reports every result that needs a person.
 
     tests/run-suite release_liveguard        -> exit 0 / 1"""
-import http.server, json, os, pathlib, re, shutil, socket, subprocess, sys, threading
+import html, http.server, json, os, pathlib, re, shutil, socket, subprocess, sys, threading
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR)
@@ -70,7 +72,8 @@ def git(repo, *args):
 
 BASE_THEME = "/* colors */\n:root{--bg:#fafaf8;--acc:#ad4608}\n:root[data-theme=dark]{--bg:#161617;--acc:#f0a06a}\n"
 BASE_COPY = {"home.title": "Everything waiting on you today", "home.empty": "Nothing is waiting here yet", "rare.note": "Shown only in a corner nobody opens",
-             "count.open": "There are {n} open things to look at"}
+             "count.open": "There are {n} open things to look at", "js.saved": "Your change is saved on this board",
+             "js.left": "There are {n} open </things> to look at"}
 
 
 class World:
@@ -118,6 +121,7 @@ class Site:
 
     def __init__(self):
         self.mode, self.theme, self.copy, self.running, self.cookies, self.paths = "ok", BASE_THEME, dict(BASE_COPY), "", [], []
+        self.lang, self.items = "en", []
         site = self
 
         class H(http.server.BaseHTTPRequestHandler):
@@ -140,9 +144,12 @@ class Site:
                     return self.send(403, "this render cookie has expired")
                 if site.mode == "broken":
                     return self.send(502, "bad gateway")
-                shown = "".join(f"<p>{site.copy[k].replace('{n}', '3').replace('&', '&amp;').replace(chr(39), '&#x27;')}</p>"
-                                for k in site.copy if not k.startswith("rare."))
-                self.send(200, f"<!doctype html><html lang=en><head><style>\n{site.theme}\nbody{{margin:0}}</style></head><body>{shown}</body></html>")
+                # the keyed table the page scripts read (only the server writes it), text the server draws, and text people wrote
+                table = json.dumps({k: v for k, v in site.copy.items() if k.startswith("js.")}).replace("</", "<\\/")
+                drawn = "".join(f"<p>{html.escape(v.replace('{n}', '3'))}</p>" for k, v in site.copy.items() if not k.startswith(("rare.", "js.")))
+                items = "".join(f"<li title='{html.escape(t)}'>{html.escape(t)}</li>" for t in site.items)
+                self.send(200, f'<!doctype html><html lang="{site.lang}"><head><script>window.SSD={table};window.SSI=window.SSI||{{}};</script>'
+                               f"<style>\n{site.theme}\nbody{{margin:0}}</style></head><body>{drawn}<ul>{items}</ul></body></html>")
 
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -151,6 +158,7 @@ class Site:
     def serves(self, world, rev, running=None):
         """the server restarted at `running` (default: rev) and shows rev's theme and copy"""
         self.mode, self.theme, self.copy, self.running = "ok", world.at(rev, THEME), json.loads(world.at(rev, CATALOG)), running or rev
+        self.lang, self.items = "en", []
 
 
 cookie_file = tmp / "render-cookie"; cookie_file.write_text(SECRET + "\n")
@@ -182,16 +190,16 @@ try:
     check("the cookie's value is never printed", "not-a-real-value" not in out, out)
 
     w = World()
-    m = w.merge(copy_with(home_title="Today's list & what needs you"), 8)
+    m = w.merge(copy_with(js_saved="Saved & kept </here>"), 8)
     site.serves(w, m)
     rc, out = guard(w, m, 8, site.url)
-    check("text on the page (escaped in the HTML): passed, no pull request", rc == 0 and "passed" in out and w.prs() == [], (rc, out))
+    check("text in the page's table: passed, no pull request", rc == 0 and "passed" in out and "js.saved" in out and w.prs() == [], (rc, out))
 
     w = World()
-    m = w.merge(copy_with(count_open="You have {n} things still open"), 9)
-    site.serves(w, m)
+    m = w.merge(copy_with(js_left="You have {n} things still open"), 9)
+    site.serves(w, m); site.items = [f"Please reword: {BASE_COPY['js.left']}"]; site.lang = "ko"
     rc, out = guard(w, m, 9, site.url)
-    check("text with a placeholder: its fixed words are found, passed", rc == 0 and "passed" in out and w.prs() == [], (rc, out))
+    check("the table has the new text while an item quotes the old: passed, no pull request", rc == 0 and "passed" in out and w.prs() == [], (rc, out))
 
     # ---- a color that does not show: exactly one revert pull request
     w = World()
@@ -233,10 +241,66 @@ try:
     # ---- a text that does not show
     w = World()
     base = git(w.repo, "rev-parse", "HEAD")
-    m = w.merge(copy_with(home_empty="All caught up for now"), 13)
+    m = w.merge(copy_with(js_saved="All caught up for now"), 13)
     site.serves(w, base, running=m)
     rc, out = guard(w, m, 13, site.url)
-    check("text missing (the old text is still shown): exactly one pull request that names the key", rc == 10 and len(w.prs()) == 1 and "home.empty" in w.prs()[0]["body"], (rc, out, w.prs()))
+    check("text missing (the page's table still has the old one): exactly one pull request that names the key",
+          rc == 10 and len(w.prs()) == 1 and "js.saved" in w.prs()[0]["body"], (rc, out, w.prs()))
+
+    # ---- text a person wrote on the board never causes a revert
+    def quoted(pr, change, key, lang="en", stale=False):
+        w = World()
+        base = git(w.repo, "rev-parse", "HEAD")
+        m = w.merge(copy_with(**change), pr)
+        site.serves(w, base if stale else m, running=m)
+        old = BASE_COPY[key]
+        site.lang, site.items = lang, [f"Reword this: {old}", old, f'<script>window.SSD={json.dumps({key: old})};</script>']
+        rc, out = guard(w, m, pr, site.url)
+        return rc, out, w.prs()
+
+    rc, out, prs = quoted(31, {"rare_note": "Another text for that corner"}, "rare.note")
+    check("the changed key is on no page and an item quotes its old words: not checked, no pull request",
+          rc == 0 and prs == [] and "not checked" in out and "rare.note" in out, (rc, out, prs))
+    rc, out, prs = quoted(32, {"home_empty": "All caught up for now"}, "home.empty", lang="ko")
+    check("a page in another language and an item quoting the old English: not checked, no pull request",
+          rc == 0 and prs == [] and "not checked" in out and "home.empty" in out, (rc, out, prs))
+    rc, out, prs = quoted(33, {"js_saved": "All caught up for now"}, "js.saved")
+    check("items quoting the old words, even as a copy table, do not outvote the page's own table", rc == 0 and prs == [] and "passed" in out, (rc, out, prs))
+    rc, out, prs = quoted(34, {"home_empty": "All caught up for now"}, "home.empty", stale=True)
+    check("text outside the table cannot be told from a person's: not checked even when the old words show",
+          rc == 0 and prs == [] and "not checked" in out, (rc, out, prs))
+
+    # ---- a page that does not carry the theme proves nothing about a color
+    w = World()
+    m = w.merge(theme_with("--acc:#ad4608", "--acc:#1155cc"), 35)
+    site.serves(w, m); site.theme = ":root{--spinner:#000}"
+    rc, out = guard(w, m, 35, site.url)
+    check("a page with other custom properties and no theme: could not check, no pull request",
+          rc == 12 and w.prs() == [] and "could not check" in out and "theme" in out, (rc, out, w.prs()))
+
+    # ---- another fetch in the checkout while the revert is built
+    w = World()
+    base = git(w.repo, "rev-parse", "HEAD")
+    m = w.merge(theme_with("--acc:#ad4608", "--acc:#1155cc"), 36)
+    git(w.repo, "checkout", "-q", "-b", "other")
+    w.write({"other.txt": "someone else's work\n"}); git(w.repo, "add", "-A"); git(w.repo, "commit", "-qm", "other")
+    decoy = git(w.repo, "rev-parse", "HEAD"); git(w.repo, "checkout", "-q", "main")
+    shim = w.root / "shim"; shim.mkdir()
+    # after any fetch, FETCH_HEAD names another commit, as when a second fetch ran in between
+    (shim / "git").write_text("#!/bin/sh\n"
+                              f'"{shutil.which("git")}" "$@"; rc=$?\n'
+                              f'case " $* " in *" fetch "*) echo {decoy} > "{w.repo}/.git/FETCH_HEAD" ;; esac\n'
+                              "exit $rc\n")
+    (shim / "git").chmod(0o755)
+    site.serves(w, base, running=m)
+    plain = ENV["PATH"]; ENV["PATH"] = f"{shim}:{plain}"
+    try:
+        rc, out = guard(w, m, 36, site.url)
+    finally:
+        ENV["PATH"] = plain
+    parent = git(w.bare, "rev-parse", "fix/revert-pr-36^") if "fix/revert-pr-36" in w.branches() else ""
+    check("the revert is built on main, whatever another fetch left in FETCH_HEAD", rc == 10 and parent == m, (rc, out, parent, m, decoy))
+    check("no ref of its own is left behind", git(w.repo, "for-each-ref", "refs/live-guard") == "", git(w.repo, "for-each-ref"))
 
     # ---- a color value that no browser reads
     w = World()
@@ -288,13 +352,6 @@ try:
     check("docs only: nothing on the page to check", rc == 0 and "nothing" in out and site.paths == [] and w.prs() == [], (rc, out))
 
     w = World()
-    base = git(w.repo, "rev-parse", "HEAD")
-    m = w.merge(copy_with(rare_note="Another text for that corner"), 18)
-    site.serves(w, base, running=m)
-    rc, out = guard(w, m, 18, site.url)
-    check("a text on none of the pages read: not checked, said so, no pull request", rc == 12 and "rare.note" in out and w.prs() == [], (rc, out))
-
-    w = World()
     m = w.merge(theme_with("--acc:#ad4608", "--acc:#1155cc"), 19)
     later = w.merge({THEME: w.at(m, THEME).replace("--acc:#1155cc", "--acc:#228833")}, 20)
     site.serves(w, later)
@@ -315,6 +372,12 @@ real = live_guard.declarations(pathlib.Path(STACK, THEME).read_text(encoding="ut
 wanted = [(name, sorted(set(values))) for name, values in sorted(real.items())]
 shown, missing, untold = live_guard.judge_pages([page], wanted, [])
 check("the page the renderer draws shows every color of theme.css", len(shown) == len(wanted) > 20 and missing == [] and untold == [], (missing, untold))
+from stackshot.web import i18n
+english = json.loads(pathlib.Path(STACK, CATALOG).read_text(encoding="utf-8"))
+keyed = {k: v for k, v in english.items() if k.startswith(i18n.JS_PREFIXES)}
+table = getattr(live_guard, "copy_table", lambda p: {})(render._SST_HEAD)
+differ = [k for k, v in keyed.items() if table.get(k) != v]
+check("every catalog key of the page scripts is read back from the page head the renderer writes", len(keyed) > 20 and differ == [], (len(keyed), len(table), differ[:5]))
 
 # ---- release.sh: the block that calls the tool
 SH = pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8")
@@ -339,13 +402,17 @@ if found:
           all(s in out for s in ("--pr 7", "--merge abc1234", "--repo demo/app", "--url https://board.test/main")), out)
     check("every line of the result is logged", "SAY live guard: last line" in out, out)
     check("a pass sends no message", "TELL" not in out and "RC 0" in out, out)
-    out = sh(STUB_RC="12")
-    check("a check that could not run: logged, no message, the release does not fail", "TELL" not in out and "RC 0" in out and "SAY live guard: last line" in out, out)
-    for code, what in (("10", "a revert was opened"), ("11", "a failure with no revert")):
+    told = {}
+    for code, what in (("10", "a revert was opened"), ("11", "a failure with no revert"), ("12", "a check that could not run"), ("124", "a timeout"), ("1", "a crash")):
         out = sh(STUB_RC=code)
-        check(f"{what}: one message, the release does not fail", out.count("TELL") == 1 and "PR #7" in out and "RC 0" in out, out)
-    out = sh(STUB_RC="1")
-    check("the tool crashing is a warning, not a failed release", "WARNING" in out and "RC 0" in out, out)
+        lines = [ln for ln in out.split("\n") if ln.startswith("TELL ")]
+        told[code] = lines[0] if len(lines) == 1 else ""
+        check(f"{what}: one message of one line, the release does not fail", len(lines) == 1 and "PR #7" in lines[0] and "log /srv/demo/pr-7.log" in lines[0] and "RC 0" in out, out)
+    check("an opened revert: the message names the PR it reverts and says it still needs a review", "revert of PR #7" in told["10"] and "needs a review before it can release" in told["10"], told["10"])
+    check("could not check: the message carries the reason and says what to do", "last line" in told["12"] and "render cookie" in told["12"] and "by hand" in told["12"], told["12"])
+    for code in ("124", "1"):
+        check(f"exit {code}: the message says a branch may be left without a pull request, and what to do",
+              "fix/revert-pr-7" in told[code] and "without a pull request" in told[code] and "by hand" in told[code], told[code])
     for off in ({"RELEASE_LIVE_GUARD": "off"}, {"RELEASE_LIVE_CHECK": "off"}, {"OTHER": "/srv/demo/other"}):
         out = sh(**off)
         check(f"not run with {off}", out.strip() == "RC 0", out)

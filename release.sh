@@ -58,7 +58,7 @@
 #                                 (RELEASE_LIVE_CHECK_TIMEOUT, 240 s) or a check that cannot run, and a host whose config has no public address ([instance] board_url unset or a reserved example name): a warning in the log and in the report,
 #                                 no pause, no item. The check never fails the release. RELEASE_LIVE_CHECK=off switches it off.
 #                                 THE LIVE GUARD: after the live check, for each released PR that is a fast-lane change (copy, colors, docs), tools/live_guard.py reads the signed-in pages with the render cookie (docs/render-cookie.md) for the changed copy or color and, when it is not there, opens a revert pull request
-#                                 (`Release: auto`; it never merges it; one per merge, never a revert of a revert). A check that cannot run opens nothing. Every result is a `live guard:` log line. RELEASE_LIVE_GUARD=off switches it off (CONTRIBUTING.md, "The fast lane").
+#                                 (`Release: auto`; it never merges it; one per merge, never a revert of a revert). Of the copy, only keys in the page scripts' table can be judged; the rest is logged as not checked. A check that cannot run opens nothing. Every result is a `live guard:` log line; an opened revert, a failure with none, a check that could not run, a timeout and a crash are reported too. RELEASE_LIVE_GUARD=off switches it off (CONTRIBUTING.md, "The fast lane").
 #   ./release.sh deploy --resume  after a deploy pause (deploy.paused: a deploy failed after its merge and was rolled back), once it is dealt with: deploys go on. The pause also clears by itself when a later deploy of a green commit succeeds (not with [deploy] hold_until_resume, below). It touches nothing of the release queue
 #                                 THE DEPLOY PAUSE: a deploy that fails after the merge (deploy.sh failed or refused, or deploy_ssh's checkout could not follow) writes <paths.state>/releases/deploy.paused and never queue.paused. Before the failing release lets go of the deploy lock it goes back (DEPLOY_ROLLBACK=1) to the
 #                                 last-good commit (the live commit before the deploy when the record is not in its history) when deploy.sh moved the checkout, and resets nothing when deploy.sh refused and left it where it was; the report says "rolled back to <sha>" only when the checkout is then at that commit, and that the rollback FAILED otherwise. A release that is waiting for the lock or for main's tests when a deploy pause
@@ -2304,7 +2304,8 @@ live_check_after() {   # $1 = label (PR #N), $2 = the commit the release deploye
 # --- the live check after a release (end) ---
 # --- the live guard of a fast-lane release (begin; tests/release_liveguard_scenario.py reads this block) ---
 # After the live check, per released PR: tools/live_guard.py looks on the signed-in page for the copy or color a fast-lane change set, and opens a revert pull request when it is not there. It merges nothing,
-# changes nothing on the server and never fails the release. Exit codes: 0 passed or not its business, 10 a revert was opened, 11 failed with no revert, 12 could not check (logged only).
+# changes nothing on the server and never fails the release. Exit codes: 0 passed, not checkable or not its business (logged only), 10 a revert was opened, 11 failed with no revert, 12 the check could not run.
+# Every result but 0 is also reported: a guard that cannot run, times out or crashes must not look like one that passes.
 LIVE_GUARD_TIMEOUT="${RELEASE_LIVE_GUARD_TIMEOUT:-300}"   # seconds the whole guard may take
 live_guard_after() {   # $1 = PR number, $2 = its merge commit, $3 = the log
     trace "fn live_guard_after"
@@ -2315,11 +2316,16 @@ live_guard_after() {   # $1 = PR number, $2 = its merge commit, $3 = the log
     url="$(python3 stackshot/core/config.py get instance.board_url 2>/dev/null | tail -1)"
     out="$(timeout "$LIVE_GUARD_TIMEOUT" python3 -I tools/live_guard.py --pr "$pr" --merge "$sha" --repo "$REPO" --repo-dir "$PWD" --url "${url:-not-set}" 2>&1 9>&- 8>&- 7>&- 6>&-)" || rc=$?
     while IFS= read -r line; do [ -z "$line" ] || { say "$line"; last="$line"; }; done <<< "$out"
+    local left="check the page by hand, and look for a branch fix/revert-pr-$pr left without a pull request (open one from it, or delete it)"
     case "$rc" in
-        0|12) ;;
-        10) tell "[release] PR #$pr did not show on the live page after its release. ${last#live guard: } · log $lg" ;;
+        0) ;;
+        10) tell "[release] PR #$pr did not show on the live page after its release. A revert of PR #$pr is open and still needs a review before it can release: ${last##* } · log $lg" ;;
         11) tell "[release] PR #$pr did not show on the live page after its release, and nothing undoes it by itself. ${last#live guard: } · log $lg" ;;
-        *)  say "WARNING: live guard: did not run to a result for PR #$pr (exit $rc)" ;;
+        12) tell "[release] PR #$pr was not checked on the live page: check it by hand and fix what stopped the guard (a refused sign-in: issue a new render cookie, docs/render-cookie.md). ${last#live guard: } · log $lg" ;;
+        124) say "WARNING: live guard: timed out for PR #$pr after ${LIVE_GUARD_TIMEOUT}s"
+             tell "[release] PR #$pr: the live guard timed out after ${LIVE_GUARD_TIMEOUT}s: $left · log $lg" ;;
+        *)  say "WARNING: live guard: did not run to a result for PR #$pr (exit $rc)"
+            tell "[release] PR #$pr: the live guard crashed (exit $rc): $left · log $lg" ;;
     esac
     return 0
 }

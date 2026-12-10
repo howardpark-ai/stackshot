@@ -10,9 +10,11 @@ WHICH MERGES: the ones whose own diff (first parent to merge) passes the fast la
 WHAT IS LOOKED FOR, from that diff:
   color  each custom property of stackshot/core/theme.css whose values the merge changed: every value the running commit gives it must be
          declared in a <style> of the pages read, and a value that starts with `#` must be a hex color (a browser drops one that is not).
-  copy   each key of stackshot/web/i18n_catalog.json whose text the merge changed: its new words on a page is a pass; its OLD words still there,
-         without the new, is a failure. A key on none of the pages, or whose old words are too short or shared with another key to tell,
-         is not checked. Words are the longest part of the text with no {placeholder}.
+         Only a page that declares more than half of the theme's properties counts: without such a page the check could not run.
+  copy   each key of stackshot/web/i18n_catalog.json whose text the merge changed, looked up BY KEY in the English table the server writes
+         into every page head for the page scripts (window.SSD; i18n.JS_PREFIXES says which keys are in it). The new text there is a pass,
+         the old one a failure. Every other key is logged as not checked: its words in the rest of a page cannot be told from words a
+         person wrote on the board (an item that asks for a rewording quotes the old text), and those never cause a revert.
   A docs page is not on the board: nothing to check. A key or color that a later merge changed again is left alone.
 
 THE LIVE BOARD: /healthz?format=json at the host root must name a running commit that holds the merge (both files are read when the server
@@ -26,9 +28,10 @@ THE REVERT: branch fix/revert-pr-N, `git revert` of the merge commit, title `rev
 `Release: auto`. One per merge: a pull request from that branch in any state, or the branch itself on the remote, means no second one. A merge
 that is itself such a revert is never reverted.
 
-Every line printed starts `live guard:`. Exit: 0 passed, left alone, a revert exists already, or --dry-run; 10 a revert pull request was
-opened; 11 the change failed and no revert was opened (the line says why); 12 could not check; 64 wrong usage."""
-import argparse, contextlib, fcntl, html, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+Every line printed starts `live guard:`. Exit: 0 passed, not checked (the line names what), left alone, a revert exists already, or
+--dry-run; 10 a revert pull request was opened; 11 the change failed and no revert was opened (the line says why); 12 the check could not
+run; 64 wrong usage."""
+import argparse, contextlib, fcntl, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 import urllib.error, urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -38,7 +41,7 @@ PASSED, OPENED, NOT_REVERTED, UNCHECKED = 0, 10, 11, 12
 PAGES = ("/", "/boards", "/closed", "/projects")
 REVERT_SUBJECT = re.compile(r"revert: PR #\d+ failed the live check")
 HEX = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{4}|[0-9a-fA-F]{3})(?![0-9A-Za-z_-])")
-MIN_OLD_WORDS = 12                     # shorter old words turn up on a page for other reasons: they prove nothing
+COPY_TABLE = "<script>window.SSD="     # web/ui/render_js.py _SST_HEAD; a person's text is escaped, so it cannot write this tag
 HTTP_TIMEOUT, GIT_TIMEOUT, PAUSE = 15, 120, 3
 IDENT = ["-c", "user.name=stackshot release", "-c", "user.email=release@stackshot.invalid"]   # used only when the repo has no identity of its own
 PLACEHOLDER_HOSTS = ("example.com", "example.org", "example.net")
@@ -118,13 +121,8 @@ def catalog(text):
     return {k: v for k, v in d.items() if isinstance(v, str)} if isinstance(d, dict) else {}
 
 
-def words(text):
-    """The longest stretch of a copy string with no {placeholder} and no markup."""
-    return max((" ".join(p.split()) for p in re.split(r"\{[^{}]*\}|<[^<>]*>", text)), key=len, default="")
-
-
 def changes(repo, base, merge, running, paths):
-    """([(color name, values wanted)], [(key, new words, old words or "")], [names changed again since])."""
+    """([(color name, values wanted)], [(key, new text, old text or None)], [names changed again since])."""
     colors, copy, since = [], [], []
     if fastlane.THEME in paths:
         before, after, now = (declarations(repo.file(r, fastlane.THEME)) for r in (base, merge, running))
@@ -143,9 +141,7 @@ def changes(repo, base, merge, running, paths):
             if now.get(key) != after[key]:
                 since.append(key)
                 continue
-            new, old = words(after[key]), words(before.get(key, ""))
-            telling = len(old) >= MIN_OLD_WORDS and old != new and not any(old in " ".join(v.split()) for k, v in now.items() if k != key)
-            copy.append((key, new, old if telling else ""))
+            copy.append((key, after[key], before.get(key)))
     return colors, copy, since
 
 
@@ -198,7 +194,7 @@ def running_commit(repo, board_url, merge, remote):
         raise Unchecked(f"/healthz names no running commit (status {status})")
     full = repo.commit(short)
     if not full:
-        repo.git("fetch", "--quiet", remote, "main")
+        repo.git("fetch", "--quiet", "--no-write-fetch-head", remote, "main")
         full = repo.commit(short)
     if not full or repo.git("merge-base", "--is-ancestor", merge, full).returncode != 0:
         raise Unchecked(f"the server runs {short}, which does not hold the merge {merge[:7]}")
@@ -221,11 +217,45 @@ def read_pages(board_url, cookie):
     return got
 
 
-def judge_pages(pages, colors, copy):
-    """(what shows, what is missing, what could not be told)."""
+def copy_table(page):
+    """{key: English text} as the server wrote it into the page head; empty when the page has none."""
+    at = page.find(COPY_TABLE)
+    if at < 0:
+        return {}
+    try:
+        table, _ = json.JSONDecoder().raw_decode(page, at + len(COPY_TABLE))
+    except ValueError:
+        return {}
+    return table if isinstance(table, dict) else {}
+
+
+def theme_styles(pages, theme):
+    """The declarations of the pages that carry the theme: more than half of its properties in their <style> blocks."""
+    css = []
+    for page in pages:
+        styles = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", re.sub(r"<script\b.*?</script>", " ", page, flags=re.S), re.S))
+        if len(theme & declarations(styles).keys()) * 2 > len(theme):
+            css.append(styles)
+    return declarations("\n".join(css))
+
+
+def judge_pages(pages, colors, copy, theme=()):
+    """(what shows, what is missing, what could not be told). `theme` names every property of the theme (default: those in `colors`).
+    Raises Unchecked when a color is to be judged, no page carries the theme and nothing else is missing."""
     shown, missing, untold = [], [], []
-    served = declarations("\n".join(s for p in pages for s in re.findall(r"<style[^>]*>(.*?)</style>", p, re.S)))
+    tables = [t for t in map(copy_table, pages) if t]
+    for key, new, old in copy:
+        found = [t[key] for t in tables if key in t]
+        if new in found:
+            shown.append(key)
+        elif old is not None and old in found:
+            missing.append((key, "the page still has the old text"))
+        else:
+            untold.append(key)
+    served = theme_styles(pages, set(theme) or {name for name, _ in colors}) if colors else {}
     if colors and not served:
+        if not missing:
+            raise Unchecked("none of the pages read carries the theme's stylesheet")
         untold += [name for name, _ in colors]
         colors = []
     for name, wanted in colors:
@@ -237,17 +267,6 @@ def judge_pages(pages, colors, copy):
             missing.append((name, f"the page does not declare {absent[0]}"))
         else:
             shown.append(name)
-    text = " ".join(html.unescape("\n".join(pages)).split())
-    for key, new, old in copy:
-        # one text may hold the other ("Save" in "Save changes"): the longer one is taken out before the shorter one is looked for
-        has_new = bool(new) and new in (text.replace(old, " ") if old and new in old else text)
-        has_old = bool(old) and old in (text.replace(new, " ") if new and old in new else text)
-        if has_new:
-            shown.append(key)
-        elif has_old:
-            missing.append((key, "the page still shows the old text"))
-        else:
-            untold.append(key)
     return shown, missing, untold
 
 
@@ -257,7 +276,8 @@ def look(repo, a, base, merge, paths):
     colors, copy, since = changes(repo, base, merge, running, paths)
     if not colors and not copy:
         return [], [], [], since
-    return (*judge_pages(read_pages(a.url, read_cookie(a.cookie, a.url)), colors, copy), since)
+    theme = declarations(repo.file(running, fastlane.THEME))
+    return (*judge_pages(read_pages(a.url, read_cookie(a.cookie, a.url)), colors, copy, theme), since)
 
 
 # ---- the revert
@@ -315,11 +335,22 @@ def open_revert(repo, a, merge, parents, missing):
     if a.dry_run:
         say(f"FAILED; dry run: would open a revert pull request from {branch}")
         return PASSED
-    r = repo.git("fetch", "--quiet", a.remote, "main")
-    if r.returncode != 0:
-        return no(f"main could not be fetched ({last_line(r)})")
+    # main goes into a ref only this run writes: this is the live checkout, and a fetch beside this one rewrites FETCH_HEAD
+    ref = f"refs/live-guard/pr-{pr}-{os.getpid()}"
+    try:
+        r = repo.git("fetch", "--quiet", "--no-write-fetch-head", a.remote, f"+refs/heads/main:{ref}")
+        if r.returncode != 0:
+            return no(f"main could not be fetched ({last_line(r)})")
+        return push_revert(repo, a, merge, parents, missing, branch, ref, no)
+    finally:
+        repo.git("update-ref", "-d", ref)
+
+
+def push_revert(repo, a, merge, parents, missing, branch, ref, no):
+    """Revert the merge on top of `ref`, push it as `branch` and open the pull request."""
+    pr = a.pr
     title = f"revert: PR #{pr} failed the live check"
-    with worktree(repo, "FETCH_HEAD") as wt:
+    with worktree(repo, ref) as wt:
         r = wt.git("revert", "--no-commit", *(["-m", "1"] if len(parents) > 1 else []), merge)
         if r.returncode != 0:
             return no(f"git revert of {merge[:7]} does not apply to main ({last_line(r)}): revert it by hand")
@@ -346,7 +377,7 @@ def guard(a):
     repo = Repo(a.repo_dir)
     merge = repo.commit(a.merge)
     if not merge:
-        repo.git("fetch", "--quiet", a.remote, "main")
+        repo.git("fetch", "--quiet", "--no-write-fetch-head", a.remote, "main")
         merge = repo.commit(a.merge)
     if not merge:
         raise Unchecked(f"the merge commit {a.merge[:12]} is not in this checkout")
@@ -376,17 +407,14 @@ def guard(a):
     if since:
         say(f"changed again by a later merge, left alone: {', '.join(since)}")
     if untold:
-        say(f"not checked (not on the pages read, or no way to tell old from new there): {', '.join(untold)}")
+        say(f"not checked (not in the page's copy table, so a page cannot say whose words it shows): {', '.join(untold)}")
     for name, what in missing:
         say(f"missing: {name}: {what}")
     if not missing:
         if shown:
             say(f"PR #{a.pr} passed: on the live page: {', '.join(shown)}")
             return PASSED
-        if untold:
-            say(f"could not check PR #{a.pr}: none of its changes can be told from the pages read")
-            return UNCHECKED
-        say(f"PR #{a.pr}: nothing left to check")
+        say(f"PR #{a.pr}: {'not checked, none of its changes can be told from the pages' if untold else 'nothing left to check'}")
         return PASSED
     say(f"PR #{a.pr} FAILED the live check")
     if any(REVERT_SUBJECT.fullmatch(s) for s in repo.out("log", "--format=%s", f"{base}..{merge}").split("\n")):
