@@ -106,7 +106,7 @@ function formAnswer(f,h,src){var k=String(h&&h.item||''),F=carriedForm(f,k),has=
 function picked(f,d,src){var k=String(d&&d.item||''),F=carriedForm(f,k);if(!F)return;
 if(!F.hasAttribute('aria-busy')){var want=String(d.choice||''),radio=null;
 [].forEach.call(F.querySelectorAll('input[name=choice]'),function(i){var v=i.value,p=v.indexOf(' · ');if(want&&(v===want||(p===1&&v.slice(4)===want)))radio=i});
-var t=radio||(!want&&checkedIn(F));if(t){t.checked=!!radio;F._was=radio?radio.value:'';if(window.ssCards)ssCards.sync(F);t.dispatchEvent(new Event('change',{bubbles:true}))}}
+var t=radio||(!want&&checkedIn(F));if(t){t.checked=!!radio;F._was=F._cvPick=radio?radio.value:'';if(window.ssCards)ssCards.sync(F);t.dispatchEvent(new Event('change',{bubbles:true}))}}
 tellBlock(F,k,src,true)}
 // the same item's pick can change outside the canvas (its home row, a restored draft): the block follows the form
 ['click','change'].forEach(function(n){document.addEventListener(n,function(){setTimeout(function(){[].forEach.call(document.querySelectorAll('form.ianswer.cvadopted'),function(F){if(F._cv)tellBlock(F,F._cv.k,F._cv.src,true)})},0)})});
