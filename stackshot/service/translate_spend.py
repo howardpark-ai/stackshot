@@ -5,9 +5,11 @@ One line a call in `<state>/translate-spend.log`:
     {"t": 1795000000.0, "kind": "daily", "usd": "0.0000612"}
 
 `daily` is the server's translator: its cap is `[translate] daily_cap_usd`, summed over the calendar day in KST. `batch` is `stackshot translate --backfill`: its cap is the run's `--cap-usd`, summed over every
-batch line there is, so a second run does not start the money again. A cap that is no number above zero, or a log that cannot be read or written, means no call. A log that is not there yet is made, empty."""
+batch line there is, so a second run does not start the money again. Calls of one kind are made one at a time (`turn`), so two runs cannot both spend the last of a cap. A cap that is no number above zero, or a log that cannot be read or written, means no call. A log that is not there yet is made, empty."""
 from __future__ import annotations
 
+import contextlib
+import errno
 import fcntl
 import json
 import math
@@ -16,10 +18,12 @@ import time
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import Iterator
 
 KST = timezone(timedelta(hours=9), "KST")
 DAILY, BATCH = "daily", "batch"
 LOG_NAME = "translate-spend.log"
+ROOM = 256                      # more bytes than any line of the log
 # USD per 1M tokens (input, output), Anthropic's list price on the global endpoint. A model not listed here is charged at the dearest rate, so the cap errs on the side of stopping.
 USD_PER_MTOK = {"claude-haiku-5-5": (Decimal("0.10"), Decimal("0.50")), "claude-sonnet-5-5": (Decimal("2"), Decimal("10")), "claude-opus-5-5": (Decimal("4"), Decimal("20"))}
 DEAREST = (Decimal("10"), Decimal("50"))
@@ -43,12 +47,28 @@ def cap_of(value: object) -> Decimal | None:
     return d if d > 0 else None
 
 
+def _try_append(fd: int) -> None:
+    """OSError unless the log can grow by a line now: a full disk lets it open and fails only the write. Writes empty lines, which count for nothing, and takes them off again."""
+    room = b"\n" * ROOM
+    fcntl.flock(fd, fcntl.LOCK_EX)           # `record` takes the same lock, so no line of its is cut off
+    try:
+        size = os.fstat(fd).st_size
+        try:
+            if os.write(fd, room) != len(room):
+                raise OSError(errno.ENOSPC, "no room for another line")
+        finally:
+            os.ftruncate(fd, size)
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+
 def spent(log: str | Path, kind: str, now: float | None = None) -> Decimal:
     """The dollars of `kind`: today's for `daily`, all of them for `batch`. OSError or ValueError when the log cannot be read, is not writable or holds a line this cannot parse."""
     day = datetime.fromtimestamp(time.time() if now is None else now, KST).date()
     total = Decimal(0)
     Path(log).parent.mkdir(parents=True, exist_ok=True)
     with open(log, "a+", encoding="utf-8") as f:      # "a+": a log that could not take the next line is found before the call, not after it
+        _try_append(f.fileno())
         f.seek(0)
         for n, raw in enumerate(f, 1):
             if not raw.strip():
@@ -77,6 +97,16 @@ def reason(log: str | Path, kind: str, cap: Decimal | None) -> str:
     if total >= cap:
         return f"the {kind} cap of ${cap} is reached (${total:.4f} spent)"
     return ""
+
+
+@contextlib.contextmanager
+def turn(log: str | Path, kind: str) -> Iterator[None]:
+    """One call of `kind` at a time, in every process: hold it from `reason` to `record`, or two runs both pass the check before either has recorded. OSError when the lock file cannot be opened."""
+    path = Path(f"{log}.{kind}.lock")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def record(log: str | Path, kind: str, usd: Decimal, now: float | None = None) -> None:

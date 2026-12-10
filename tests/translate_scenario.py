@@ -9,9 +9,19 @@
   7  off: with no [translate] section nothing is called, nothing is written and no thread starts; a missing boto3 fails nothing
   8  the watcher: an item changed after it was switched on gets a cache file, item files byte-identical
   9  the backfill: open items, then closed, then earlier versions from the store's git; a second run calls nothing; no cap no call
+  10  long unbroken text is cut quickly, and a field over the length limit is not matched at all
+  11  a spend log that opens but cannot grow (a full disk): no call
+  12  an item that raises does not hold up the items after it
+  13  an error after a paid call counts as a try of that string, so it is paid for three times at most
+  14  a backfill skips an item that raises, goes on, and says how many it skipped; a disk error ends it
+  15  an answer that was paid for and cannot be saved is paid for three times at most
+  16  an item file nested too deep to load does not hold up the items after it
+  17  two runs at once under one cap make no call past it
+  18  a page link of any length is kept as written
+  19  an option label that repeats its letter ("A: ...") is translated as a screen shows it, without the letter
 
     tests/run-suite translate  -> exit 0 / 1"""
-import json, os, pathlib, re, subprocess, sys, threading, time
+import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -362,8 +372,235 @@ rc = tr.main(["--backfill", "--cap-usd", "0.9"], make_model=lambda s: dear)
 check("backfill: its cap counts every earlier run", rc != 0 and len(dear.calls) == 2, len(dear.calls))
 check("backfill: its spend is not the day's", spend.reason(LOG, spend.DAILY, Decimal("0.01")) == "", spend.reason(LOG, spend.DAILY, Decimal("0.01")))
 
+# ---------------------------------------------------------------- 10  unusual text is cut quickly
+def seconds(f, text):
+    start = time.perf_counter()
+    f(text)
+    return time.perf_counter() - start
+
+
+# the bounds are several times what a slow machine needs; matching that grows with the square of the length takes far longer
+for name, f, text in (
+    ("a dotted run", tr.prepare, "a." * 10_000),
+    ("a run of letters", tr.prepare, "a" * 20_000),
+    ("a hyphenated run", tr.prepare, "a-" * 10_000),
+    ("a dotted run after an issue number", tr.prepare, "#1" + "a." * 10_000),
+    ("a run of opening brackets", tr.prepare, "[" * 20_000),
+    ("a run of backticks in a line of text", tr.prepare, "a " + "`" * 1_200),      # a line that opens with them is a fence and is not matched
+    ("page link openings that never close", tr.prepare, "[[a" * 6_000),
+    ("one page link that never closes", tr.prepare, "[[" + "a " * 9_000),
+    ("a field over the length limit, letters", tr.wants, "a" * 100_000),
+    ("a field over the length limit, link openings", tr.wants, "](" * 50_000),
+    ("a field at the length limit, letters", tr.wants, "a" * 20_000),
+    ("a field at the length limit, link openings", tr.wants, "](" * 10_000),
+):
+    took = seconds(f, text)
+    check(f"speed: {name} ({f.__name__}) takes under 5 s", took < 5, f"{took:.1f} s")
+long_name = "a." * 300
+p = tr.prepare(f"Please open {long_name} before the release.")
+check("speed: a very long unbroken run is kept as written, not sent", long_name not in p.request() and long_name in p.restore(good(p.request())), p.request()[:200])
+
+# ---------------------------------------------------------------- 11  a spend log that opens but cannot grow
+reset(); configure(enabled=True, daily_cap_usd=1)
+one = put(1, "Write the release note for the new board")
+for _ in range(100):                      # a log bigger than any other file this writes, so the size limit below stops only the log
+    spend.record(LOG, spend.DAILY, Decimal("0.00001"))
+was = LOG.read_bytes()
+for name, room in (("no room at all", 0), ("room for part of a line", 10)):
+    fake = Fake()
+    limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (len(was) + room, limit[1]))     # as on a full disk: the log opens, a write to it fails
+    try:
+        whys = [run(translator(fake), "a1", one) for _ in range(3)]
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limit)
+    check(f"spend: a log with {name}: no call", not fake.calls and all("cannot be read or written" in w for w in whys), (len(fake.calls), whys))
+    check(f"spend: a log with {name} is left as it was", LOG.read_bytes() == was, LOG.read_bytes()[len(was) - 80:])
+    LOG.write_bytes(was)
+fake = Fake()
+why = run(translator(fake), "a1", one)
+check("spend: with room again the call is made and logged", len(fake.calls) == 1 and why == "" and len(LOG.read_text(encoding="utf-8").splitlines()) == 101, (why, LOG.read_bytes()[len(was) - 80:]))
+
+# ---------------------------------------------------------------- 12  one item that raises
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake()
+w = tr.Watcher(make_model=lambda s: fake)
+w.run_once()
+bad = put(1, "A title with half a character " + chr(0xD800) + " in the middle of it")
+later = put(2, "A later item that is perfectly fine to translate")
+os.utime(bad, (time.time() - 1, time.time() - 1))
+try:
+    pause = w.run_once()
+    raised = ""
+except Exception as e:  # noqa: BLE001
+    raised = e.__class__.__name__
+check("watcher: an item that raises does not end the pass", raised == "", raised)
+check("watcher: ... and a later item is translated", cache_of("a2") != {} and len(fake.calls) == 1, (cache_of("a2"), len(fake.calls)))
+check("watcher: ... and the one that raised is still due after a restart", float((T / "state/translations/ko/watch.since").read_text()) <= bad.stat().st_mtime)
+
+# ---------------------------------------------------------------- 13  something raises after the call was paid for
+def six_passes(fake):
+    """The calls made over six passes of a watcher, every wait between them over."""
+    reset(); configure(enabled=True, daily_cap_usd=1)
+    w = tr.Watcher(make_model=lambda s: fake)
+    w.run_once()
+    put(1, "Write the release note for the new board")
+    for _ in range(6):
+        w.run_once()
+        w.retry_at.clear()
+    return w
+
+
+def broken_restore(self, answer):
+    raise RuntimeError("boom")
+
+
+restore = tr.Prepared.restore
+for name, answer, patched in (
+    ("half a character in the answer", lambda u: good(u) + chr(0xD800), restore),
+    ("a line number of 5,000 digits", lambda u: "1" * 5000 + "| text", restore),
+    ("any other error in reading the answer", good, broken_restore),
+):
+    fake = Fake(answer=answer)
+    tr.Prepared.restore = patched
+    try:
+        w = six_passes(fake)
+    finally:
+        tr.Prepared.restore = restore
+    tries = cache_of("a1").get("tries", {})
+    check(f"paid: {name}: three calls at most, then left alone", len(fake.calls) == 3 and list(tries.values()) == [3], (len(fake.calls), tries))
+    put(1, "Write the release note for the old board")
+    fake.answer = good
+    w.run_once()
+    check(f"paid: {name}: new text is sent again", len(fake.calls) == 4 and len(cache_of("a1")["strings"]) == 1, (len(fake.calls), cache_of("a1")))
+
+# ---------------------------------------------------------------- 14  a backfill meets an item that raises
+reset(); configure(enabled=True)
+put(11, "A title with half a character " + chr(0xD800) + " in the middle of it")
+put(12, "A later item that is perfectly fine to translate")
+
+
+def backfill_run(fake):
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            rc = tr.main(["--backfill", "--cap-usd", "10"], make_model=lambda s: fake)
+    except Exception as e:  # noqa: BLE001
+        rc = e.__class__.__name__
+    return rc, out.getvalue()
+
+
+fake = Fake()
+rc, out = backfill_run(fake)
+check("backfill: an item that raises does not end the run", rc == 0 and cache_of("a12") != {}, (rc, cache_of("a12")))
+check("backfill: ... and the end says how many were skipped", "1 items skipped" in out.strip().split("\n")[-1], out)
+(T / "state/translations/ko/a12.json").unlink(missing_ok=True)
+write = tr._write
+
+
+def full_disk(path, value):
+    raise OSError(28, "No space left on device")
+
+
+tr._write = full_disk
+try:
+    rc, out = backfill_run(Fake())
+finally:
+    tr._write = write
+check("backfill: a disk error still ends the run", rc == "OSError", (rc, out))
+
+# ---------------------------------------------------------------- 15  a paid answer that cannot be saved
+def full_for(gid):
+    """A `_write` that fails for one item's cache file and works for every other."""
+    def f(path, value):
+        if path.name == f"{gid}.json":
+            raise OSError(28, "No space left on device")
+        write(path, value)
+    return f
+
+
+for name, answer in (("a good answer", good), ("a rejected answer", lambda u: "no numbers at all")):
+    reset(); configure(enabled=True, daily_cap_usd=1)
+    fake = Fake(answer=answer)
+    w = tr.Watcher(make_model=lambda s: fake)
+    w.run_once()
+    one = put(1, "Write the release note for the new board")
+    os.utime(one, (time.time() - 1, time.time() - 1))
+    put(2, "A later item that is perfectly fine to translate")
+    tr._write = full_for("a1")
+    try:
+        for _ in range(6):
+            with contextlib.suppress(OSError):          # `loop` catches it and waits
+                w.run_once()
+            w.retry_at.clear()
+    finally:
+        tr._write = write
+    paid = sum("release note" in u for _, u in fake.calls)
+    check(f"paid: {name} that cannot be saved: three calls at most", paid == 3, paid)
+    check(f"paid: {name} that cannot be saved: the items after it are then reached", any("later item" in u for _, u in fake.calls), len(fake.calls))
+    check(f"paid: {name} that cannot be saved: the item is still due after a restart", float((T / "state/translations/ko/watch.since").read_text()) <= one.stat().st_mtime)
+
+# ---------------------------------------------------------------- 16  an item file that cannot be loaded at all
+DEEP = "[" * 200_000 + "]" * 200_000          # json raises RecursionError, which is no ValueError
+reset(); configure(enabled=True, daily_cap_usd=1)
+fake = Fake()
+w = tr.Watcher(make_model=lambda s: fake)
+w.run_once()
+bad = T / "store/a/1.json"
+bad.write_text(DEEP, encoding="utf-8")
+os.utime(bad, (time.time() - 1, time.time() - 1))
+put(2, "A later item that is perfectly fine to translate")
+try:
+    w.run_once()
+    raised = ""
+except Exception as e:  # noqa: BLE001
+    raised = e.__class__.__name__
+check("watcher: a file nested too deep to load does not end the pass", raised == "" and cache_of("a2") != {}, (raised, cache_of("a2")))
+reset(); configure(enabled=True)
+(T / "store/a/1.json").write_text(DEEP, encoding="utf-8")
+put(2, "A later item that is perfectly fine to translate")
+git("add", "-A"); git("commit", "-qm", "a file nested too deep")
+rc, out = backfill_run(Fake())
+check("backfill: a file nested too deep to load does not end the run", rc == 0 and cache_of("a2") != {}, (rc, cache_of("a2")))
+
+# ---------------------------------------------------------------- 17  two runs at once under one cap
+reset(); configure(enabled=True, daily_cap_usd=1)
+one = put(1, "Write the release note for the new board")
+two = put(2, "A second item that another run is working on")
+
+
+def slow(user):
+    time.sleep(0.5)
+    return good(user)
+
+
+fake = Fake(answer=slow, tokens=(1_000_000, 1_000_000))          # one call spends the whole cap
+runs = [threading.Thread(target=run, args=(translator(fake, cap=Decimal("0.5"), kind=spend.BATCH), gid, path)) for gid, path in (("a1", one), ("a2", two))]
+for t in runs:
+    t.start()
+for t in runs:
+    t.join()
+check("spend: two runs at once make no call past the cap", len(fake.calls) == 1, len(fake.calls))
+
+# ---------------------------------------------------------------- 18  a long page link
+link = "[[projects/demo/" + "a long page name " * 20 + "notes]]"
+p = tr.prepare(f"Please read {link} before the release.")
+check("placeholder: a page link over 200 characters is not sent", "long page name" not in p.request() and link in p.restore(good(p.request())), p.request()[:200])
+
+# ---------------------------------------------------------------- 19  option labels that repeat their letter
+from stackshot.web.ui import render_state                      # noqa: E402
+reset(); configure(enabled=True, daily_cap_usd=1)
+stored = ["A: Ship the release today", "B: Wait for the next review", "C: Drop the whole change"]
+lettered = put(1, "Decide when the release goes out", options=[{"label": x, "line": f"This is what choice number {i} does", "recommended": i == 0} for i, x in enumerate(stored)])
+run(translator(Fake()), "a1", lettered)
+item = item_of(lettered)
+shown = [o["label"] for o in render_state.options_of(item)]
+have = cache_of("a1")["strings"]
+check("options: each label as a screen shows it has its Korean", shown == [x[3:] for x in stored] and [have.get(tr.key(s)) for s in shown] == [f"{KO} {s}" for s in shown], (shown, sorted(have.values())))
+check("options: the stored labels, which a pick posts, are untouched", [o["label"] for o in item["metadata"]["options"]] == stored, item["metadata"]["options"])
+
 # ---------------------------------------------------------------- the request to the service
-req = tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
+req =tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
 check("request: item text goes in the user turn, the instructions in system", req["system"] == [{"text": "sys"}] and req["messages"] == [{"role": "user", "content": [{"text": "1| text"}]}] and req["inferenceConfig"] == {"maxTokens": 500}, req)
 reply = tr.reply_of({"output": {"message": {"content": [{"reasoningContent": {}}, {"text": "1| a"}]}}, "usage": {"inputTokens": 7, "outputTokens": 3}, "stopReason": "end_turn"})
 check("reply: the text blocks and the token counts", reply == tr.Reply("1| a", 7, 3, "end_turn"), reply)
