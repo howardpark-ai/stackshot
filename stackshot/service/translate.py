@@ -31,7 +31,7 @@ from typing import Any, Callable, Iterator, NamedTuple
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
-from stackshot.model import brief_text as _bt
+from stackshot.model import brief_text as _bt, bullet_text as _bullets, steps as _steps
 from stackshot.service import translate_spend as _spend
 
 LANG = "ko"
@@ -56,6 +56,8 @@ Rules:
 
 Words used here: "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "PR" stays PR."""
 
+_ASK_SEP = " " + chr(0xB7) + " "                                  # what parts the ask line (the web's ASK_RE), and the label each part opens with
+_ASK_LABEL = re.compile(r"^\s*(?:Decide|Recommend|Stakes|By):\s*")
 _OPEN, _CLOSE = chr(0x27E6), chr(0x27E7)
 _MARK = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
 _LABEL = re.compile(f"{_OPEN}(\\d+){_CLOSE}(:\\s+)")
@@ -142,25 +144,39 @@ def wants(source: str) -> bool:
 
 
 def item_strings(item: dict[str, Any]) -> list[str]:
-    """The strings of an item that are translated, each once: the subject first. The brief is cut into its labeled parts, which is how a page draws it."""
+    """The strings of an item that are translated, each once: the subject first. The brief and the ask are also cut into their parts, and the goal the description states stands alone, which is how a page draws them."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     rows = lambda k: [x for x in meta.get(k) if isinstance(x, dict)] if isinstance(meta.get(k), list) else []
     found: list[Any] = [item.get("subject"), item.get("description")]
-    found += [meta.get(k) for k in ("goal", "next", "ask", "reason", "outcome_text", "check", "then", "wait_reason", "draft")]
+    found += [meta.get(k) for k in ("goal", "next", "step", "ask", "reason", "outcome_text", "check", "then", "wait_reason", "draft")]
+    if isinstance(item.get("description"), str):
+        found.append(_bullets.goal_of(item["description"]))
+    if isinstance(meta.get("ask"), str):
+        found += [_ASK_LABEL.sub("", part) for part in meta["ask"].split(_ASK_SEP) if _ASK_LABEL.match(part)]
     if isinstance(meta.get("brief"), str):
         found += [text for _, text in _bt.parts(meta["brief"])]
     found += [o.get(k) for o in rows("options") for k in ("label", "line")]
     for s in rows("steps"):
         found += [s.get("text"), s["tag"].get("text") if isinstance(s.get("tag"), dict) else None]
-    found += [x.get("text") for k in ("work", "answers") for x in rows(k)]
+    found += [x.get("text") for k in ("work", "answers", "timeline") for x in rows(k)]
     return list(dict.fromkeys(s.strip() for s in found if isinstance(s, str) and s.strip()))
 
 
+def short_labels(item: dict[str, Any]) -> set[str]:
+    """The labels of the item's options: a button is translated however short it is."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    opts = meta.get("options") if isinstance(meta.get("options"), list) else []
+    return {o["label"].strip() for o in opts if isinstance(o, dict) and isinstance(o.get("label"), str) and _LATIN.search(o["label"]) and not _HANGUL.search(o["label"])}
+
+
 def item_names(item: dict[str, Any]) -> list[str]:
-    """The session names the item itself carries: a hyphenated one is kept as written even where its shape alone would not say it is a name."""
+    """The names the item itself carries, kept as written: its sessions (a hyphenated one even where its shape alone would not say it is a name), and whoever a step's `<name>: ` names, which the pages read to say whose step it is."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
     found = [item.get("written_by"), item.get("owner")] + [meta.get(k) for k in ("mover", "agent", "contact", "then", "creator", "created_by")]
-    return [s for s in found if isinstance(s, str) and "-" in s and " " not in s.strip()]
+    names = [s for s in found if isinstance(s, str) and "-" in s and " " not in s.strip()]
+    steps = meta.get("steps") if isinstance(meta.get("steps"), list) else []
+    lines = [meta.get("next"), meta.get("step")] + [s.get("text") for s in steps if isinstance(s, dict)]
+    return list(dict.fromkeys(names + [who for text in lines if isinstance(text, str) for line in text.split("\n") if (who := _steps.opener(line))]))
 
 
 @dataclass
@@ -294,6 +310,11 @@ def cache_dir() -> Path:
     return _cfg.state("translations", LANG)
 
 
+def cached(gid: str) -> dict[str, str]:
+    """{key of a source string: its Korean} of one item, {} when none of it is translated or the file cannot be read."""
+    return _read(cache_dir() / f"{gid}.json")["strings"] if gid and "/" not in gid else {}
+
+
 def _read(path: Path) -> dict[str, Any]:
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
@@ -336,8 +357,9 @@ class Translator:
             return True
         done = True
         names = item_names(item)
+        labels = short_labels(item)
         for source in item_strings(item):
-            if not wants(source):
+            if not wants(source) and source not in labels:
                 continue
             k = key(source)
             have = _read(cache_dir() / f"{gid}.json")
