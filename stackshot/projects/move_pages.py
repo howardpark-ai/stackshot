@@ -34,7 +34,7 @@ outside the moved set is only listed, never changed; mirror URLs inside a moved 
 
 A brain that is a THIN CLIENT of a remote gbrain (the main brain on a client box: its CLI refuses `gbrain call <tool>` with `requires_local_engine` and forwards only the named commands) can be the SOURCE.
 The side is recognised by that refusal and its later calls go straight to the named commands: `list --slug-prefix P --sort slug --limit 100 --offset N --json` (the page list, with each page's source_id),
-`get SLUG --include-content --content-only --json` (the page), `timeline SLUG --limit N --json` (the timeline rows) and `put SLUG [--expected-revision REV]` (the stub). The client secret comes from the
+`get SLUG --include-content --content-only --json` (the page; `get SLUG --json` for one too large for one response, which the CLI then pages),`timeline SLUG --limit N --json` (the timeline rows) and `put SLUG [--expected-revision REV]` (the stub). The client secret comes from the
 `secret_file` of the configured brain ([gbrain] or [[brains]]) whose `home` is the side's `--from-home` / `--to-home`, read at each call through brains.prepare as rename_page does, and never printed; a thin
 side with no readable secret is refused. A thin client's timeline answer can be cut at 100 rows: a page that reaches it is compared by its text only (verify says so). If a list names no source_id for a page,
 the multi-source guard cannot check that page: a dry run says so, and `--apply` is refused unless `--assume-default-source` takes those pages as the default source's. `--undo-copy` deletes through
@@ -128,7 +128,8 @@ def _call(side, tool, params, named=None):
 
 def read(side, slug):
     """The page as Page(content, revision), or None when the brain has no such page. Any other failure raises Unreadable."""
-    rc, out = _call(side, "get_page", {"slug": slug, "include_content": True, "content_only": True}, ["get", slug, "--include-content", "--content-only", "--json"])
+    answer = _call(side, "get_page", {"slug": slug, "include_content": True, "content_only": True}, ["get", slug, "--include-content", "--content-only", "--json"])
+    rc, out = _rp.paged_if_too_large(slug, answer, lambda args: gb(side, args))
     d = _rp._json(out)
     if "content" in d and "revision" in d: return Page(_rp.page_text(d["content"], slug), str(d["revision"]))
     code = _rp.error_code(out)

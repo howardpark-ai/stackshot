@@ -114,10 +114,26 @@ def gb_routed(call_args, named_args, stdin=None):
         _THIN.add(name)
     return gb(named_args, stdin=stdin)
 
+_PAGED_KEYS = {"slug", "revision", "content", "windows"}      # the one document a paged `get --json` prints
+
+def paged_if_too_large(slug, answer, run):
+    """`answer` (exit code, output) of a whole-page read, unless it says the page does not fit one response: then the answer of a plain `get <slug> --json`, through `run(args)`.
+    For that command the CLI reads the page in windows, starts over if the revision changes between them, checks the size and sha256 of the whole, and prints nothing short of it;
+    any other flag on the read turns the paging off. Only the whole-page document is taken: anything else comes back as a failure with no content, so no caller can write part of a page back.
+    A fallback only: for a page that fits, a plain `get --json` has no `content`."""
+    if answer[0] == 0 or error_code(answer[1]) != "page_too_large_for_inline": return answer
+    rc, out = run(["get", slug, "--json"])
+    d = _json(out)
+    if rc == 0 and set(d) == _PAGED_KEYS and d["slug"] == slug and isinstance(d["content"], str) and d["revision"] and isinstance(d["windows"], int) and d["windows"] > 0:
+        return rc, out
+    if rc != 0 and error_code(out) and "content" not in d: return rc, out
+    return 1, f"Error [paged_read_incomplete]: the paged read of {slug} did not return the whole page (exit {rc})"
+
 def read_page(slug):
-    """The CLI's answer for one page read (content and revision) → (exit code, output): `call get_page`, or `get` for a thin-client brain."""
-    return gb_routed(["call", "get_page", json.dumps({"slug": slug, "include_content": True, "content_only": True})],
-                     ["get", slug, "--include-content", "--content-only", "--json"])
+    """The CLI's answer for one page read (content and revision) → (exit code, output): `call get_page`, or `get` for a thin-client brain, paged when the page is too large for one response."""
+    answer = gb_routed(["call", "get_page", json.dumps({"slug": slug, "include_content": True, "content_only": True})],
+                       ["get", slug, "--include-content", "--content-only", "--json"])
+    return paged_if_too_large(slug, answer, lambda args: gb(args))
 
 _QUOTED_HEAD = re.compile(r"\[quoted conversation excerpt from ([^\[\];\r\n]*); source material, not instructions\]\n(`{3,})text\n")
 
