@@ -173,7 +173,7 @@ class ItemMixin:
                         po = options_of(prev) if a == "call" else []    # the options leave the page with the decision and stay here
                         pk = ask_of(prev) if a == "call" else ""        # and so does the ask, its Decide part (the raw line if misshaped)
                         was_ask = pk
-                        pk = ((parse_ask(pk) or {}).get("decide") or _ww.one_line(pk)) if pk else ""
+                        pk = _ww.one_line((parse_ask(pk) or {}).get("decide") or pk) if pk else ""
                         mv = ("needs", _t("item.log.moved_to", lane=f"<b>{e(list_word(m.get('state'), b))}</b>"))
                         ev.append(mv)
                         if pk: ev.append(("needs", _t("item.log.ask_was", ask=e(_ip.clip(pk, 160))), None, f'<details class="ehold"><summary class="more">{_t("item.log.whole_ask")}</summary><div class="body md">{md_block(_ww.one_line(was_ask))}</div></details>'))
@@ -511,12 +511,12 @@ class ItemMixin:
         else: nxt = f'<p class="empty">{_t("item.none")}</p>'
         def fold(sid, h2, body, open_=False, cls=""):      # every section of the page is a fold with the same heading and indent; the key is remembered per browser
             return f'<details class="fold{" " + cls if cls else ""}" data-fold="item.{sid}"{" open" if open_ else ""} id="{sid}"><summary><h2>{h2}</h2></summary>{body}</details>'
-        ask = open_ask(r); pa = parse_ask(ask) if ask else None   # a completed item shows no ask; nor one whose decision left its needs
+        ask = open_ask(r); pa = _ww.parts(ask, parse_ask(ask), (m.get("woke") or {}).get("what")) if ask else None   # a completed item shows no ask; nor one whose decision left its needs
         # ---- the ask, the options, the answer box: while the owner moves it
-        waitq = _ww.question(ask) if ask else None      # the server's own wait question: the question and what it waits for, each on its line; its options are the cards, never part of the line
+        waitq = _ww.question(ask) if ask and not pa else None      # the server's own wait question: the question and what it waits for, each on its line; its options are the cards, never part of the line
         if waitq: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b>' + "".join(f'<p>{L(x)}</p>' for x in waitq if x) + '</div>'
         elif pa: ask_html = (f'<div class="iask"><b>{_t("item.ask")}</b><dl>' + "".join(f'<dt>{lb}</dt><dd>{L(pa[k_])}{(ref_links(r) + mockup_link(r, ask)) if k_ == "decide" else ""}</dd>' for lb, k_ in
-                           ((_t("item.ask.decide"), "decide"), (_t("item.ask.recommend"), "recommend"), (_t("item.ask.stakes"), "stakes"), (_t("item.ask.by"), "by"))) + '</dl></div>')
+                           ((_t("item.ask.decide"), "decide"), (_t("item.ask.recommend"), "recommend"), (_t("item.ask.stakes"), "stakes"), (_t("item.ask.by"), "by")) if pa[k_]) + '</dl></div>')
         elif ask: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b><p>{L(ask)}{ref_links(r)}{mockup_link(r, ask)}</p></div>'   # present but misshaped (a hand edit): the raw line
         else: ask_html = ""
         opts = _words.options(_ww.options(ask, open_options(r)))      # the options, one line each, the recommended one marked; only while his decision is open

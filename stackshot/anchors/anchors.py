@@ -699,8 +699,10 @@ def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] |
     return _session_roles_body(reg, live, renames)
 
 
-def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, renames: dict[str, str] | None) -> dict[str, dict[str, Any]]:
-    """The body of session_roles once `reg` already carries with_pending(made=True); split out so the public function builds that once per pass (_pending_registry) and this never does it again."""
+def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, renames: dict[str, str] | None, roster: Any = None) -> dict[str, dict[str, Any]]:
+    """The body of session_roles once `reg` already carries with_pending(made=True); split out so the public function builds that once per pass (_pending_registry) and this never does it again.
+    `roster` (core/roster.py Roster; file_roles hands it on): an agent it lists on its own board, by its name or an old one, takes front or back and the project from its memberships there, the same
+    order choosing among several. An agent it does not list keeps the pages' answer, with a `roster fallback: roles <agent>` line."""
     from stackshot.projects import projects as _prj
     ren = {str(k).casefold(): v for k, v in (renames or {}).items()}      # old names compare case-folded
     first = _cfg.page_dirs()[0] + "/"
@@ -709,8 +711,10 @@ def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, r
     claims: dict[str, tuple[tuple, str, str]] = {}      # the owed claims, ranked among themselves the same way
     retired = _prj.retired_statuses()                   # once per build, not once per offer
     dead = lambda k: _prj.page_status(reg.get(k) or {}) in retired
+    def ranked(role: str, key: str, e: dict[str, Any]) -> tuple:
+        return (_ROLE_RANK[role], dead(key), not e.get("agents"), bool(e.get("hub")), key.count("/"), not key.startswith(first), key)
     def offer(name: str, role: str, key: str, e: dict[str, Any], owed: bool = False) -> None:
-        rank = (_ROLE_RANK[role], dead(key), not e.get("agents"), bool(e.get("hub")), key.count("/"), not key.startswith(first), key)
+        rank = ranked(role, key, e)
         into = claims if owed else best
         if name and (name not in into or rank < into[name][0]):
             into[name] = (rank, role, key)
@@ -723,9 +727,29 @@ def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, r
             marked.add(str(e.get("session") or ""))
     owed_won = {n for n, c in claims.items() if n not in best or dead(best[n][2])}
     best.update({n: claims[n] for n in owed_won})
+    surfaces: dict[str, str] = {}      # the surface of an agent the roster places on a project with no registry row, where only the record names it
+    if roster is not None:
+        listed = {n: e for n, e in roster.entries.items() if e.board == roster.board and e.projects}
+        old_names = {a: e for e in listed.values() for a in e.aliases}
+        for n in sorted(set(best) | set(listed)):
+            entry = listed.get(n) or old_names.get(n)
+            if entry is None:
+                _roster_read.fell_back("roles", n, "not-listed")
+                continue
+            places = [("front" if m.front else "back", m.project, m.id) for m in entry.projects]
+            rank, role, key, pid = min((ranked(r, k, reg.get(k) or {}), r, k, i) for r, k, i in places)
+            if n not in best or best[n][1:] != (role, key):
+                owed_won.discard(n)                          # the page's claim was for another place
+            best[n] = (rank, role, key)
+            if key not in reg:
+                a = ((_pr.entries().get(pid) or {}).get("agents") or {}).get(entry.name)
+                if _kp.off_sala(a):
+                    surfaces[n] = _pr.surface_of(a)
+    def surface(n: str, k: str) -> str:
+        return surface_agents(reg.get(k) or {}).get(n) or surfaces.get(n, "")
     out = {n: {"role": r, "project": k}
                | ({"keeper": True} if n in marked else {})
-               | ({"surface": surface_agents(reg.get(k) or {})[n]} if r == "front" and n in surface_agents(reg.get(k) or {}) else {})
+               | ({"surface": surface(n, k)} if r == "front" and surface(n, k) else {})
                | ({"page_owed": True} if n in owed_won else {})
                | ({"live": n in live} if live is not None else {})
                | ({"renamed_to": ren[n.casefold()]} if n.casefold() in ren else {})
@@ -760,11 +784,12 @@ def keeper_pages(name: str, reg: dict[str, dict[str, Any]] | None = None) -> lis
         return []
 
 
-def file_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
-    """The roles as roles.json carries them: session_roles() on the registry with the project record's owed agents laid in (an owed agent is a user-facing agent of its page too).
-    Only the file reads this. `live` and `renames`: as in session_roles (sala_live's set; the fields are additive)."""
+def file_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None, roster: Any = None) -> dict[str, dict[str, Any]]:
+    """session_roles() on the registry with the project record's owed agents laid in (an owed agent is a user-facing agent of its page too). `live` and `renames`: as in session_roles (sala_live's set; the fields are additive).
+    `roster`: what the writer of roles.json hands in, so that the file's front, back and project are the board roster's (_session_roles_body). With none the answer is the pages'."""
     from stackshot.projects import projects as _prj
-    return session_roles(_prj.with_pending(registry() if reg is None else reg, made=True), live, renames)
+    reg = _prj.with_pending(registry() if reg is None else reg, made=True)
+    return session_roles(reg, live, renames) if roster is None else _session_roles_body(reg, live, renames, roster)
 
 
 # ---------- the pilot ----------
