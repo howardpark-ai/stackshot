@@ -35,7 +35,7 @@ def folder(name, toml):
 
 rc, out, err = load(STACK, home=TMP / "home")
 live = parse(out)
-check("loader: this checkout's release.toml loads (exit 0, no stderr), every key of the schema once", rc == 0 and err == "" and len(live) == len(out.splitlines()) == 28, (rc, err, out[:300]))
+check("loader: this checkout's release.toml loads (exit 0, no stderr), every key of the schema once", rc == 0 and err == "" and len(live) == len(out.splitlines()) == 37, (rc, err, out[:300]))
 
 # --- what release.sh does today: each assignment of a setting, its variable and its default, read from release.sh's own text, run by bash with and without the variable
 SETTINGS = {   # loader key -> (release.sh variable, the variables that override it); poll_s is one number in the toml and three settings in release.sh
@@ -103,6 +103,12 @@ rc, out, err = load(folder("small", '[repo]\nname = "other"\n'))
 small = parse(out)
 check("loader: defaults come from [repo] name (unit_prefix, state_dir), the rest from the schema", rc == 0 and small["repo.unit_prefix"] == "other-release-" and small["repo.state_dir"] == str(TMP / ".local/state/other/releases")
       and small["wait.checks_s"] == "3000" and small["repo.tests_check"] == "suites" and small["session.enabled"] == "false" and small["review.codex"] == "true", (rc, err, out[:400]))
+check("loader: rollback_cmd and env default to empty, main_step to the step release.sh reads for itself",
+      small.get("deploy.rollback_cmd") == "" and small.get("deploy.env") == "" and small.get("repo.main_step") == "run every suite, measured" == live.get("repo.main_step") and f'MAIN_STEP="{live.get("repo.main_step")}"' in RELEASE_SH, (small, live.get("repo.main_step")))
+check("loader: hold_until_resume is false by default and in this checkout's release.toml", small.get("deploy.hold_until_resume") == "false" == live.get("deploy.hold_until_resume"), (small.get("deploy.hold_until_resume"), live.get("deploy.hold_until_resume")))
+rc, out, err = load(folder("newkeys", '[repo]\nmain_step = ""\n[deploy]\nrollback_cmd = "./deploy.sh --rollback"\nenv = ["A=1", "B_2=x=y"]\n'))
+check('loader: main_step may be empty, env prints as words, an empty env list is allowed', rc == 0 and parse(out).get("repo.main_step") == "" and parse(out).get("deploy.env") == "A=1 B_2=x=y" and parse(out).get("deploy.rollback_cmd") == "./deploy.sh --rollback"
+      and load(folder("noenv", '[deploy]\nenv = []\n'))[0] == 0, (rc, err, out[:400]))
 rc, out, err = load(folder("nokey", '[repo]\nname = "other"\n[snapshot_mend]\npath = "tests/tool_text.snapshot.json"\n'))
 check("loader: a file without [snapshot_mend] enabled keeps the mend on (true: today's behavior), and off when the file says false", rc == 0 and small["snapshot_mend.enabled"] == parse(out)["snapshot_mend.enabled"] == "true"
       and parse(load(folder("mend-off", '[snapshot_mend]\nenabled = false\n'))[1])["snapshot_mend.enabled"] == "false", (rc, err, out[:400]))
@@ -111,6 +117,8 @@ check("loader: a list prints as words, a number as digits, a mode as it is", rc 
 for what, toml in (("a key outside the schema", '[repo]\nname = "x"\nnope = 1\n'), ("a section outside the schema", '[nope]\na = 1\n'), ("a number as a string", '[wait]\nchecks_s = "3000"\n'),
                    ("a negative number", '[wait]\nchecks_s = -1\n'), ("a boolean as a string", '[review]\ncodex = "false"\n'), ("an empty list", '[repo]\ntests_check = []\n'),
                    ("a word with a space in a list", '[repo]\ntests_check = ["a b"]\n'), ("a mode that does not exist", '[merge]\nmode = "sometimes"\n'), ("a string with a newline", '[warm]\ncmd = "a\\nb"\n'),
+                   ("an env entry with no =", '[deploy]\nenv = ["A"]\n'), ("an env name a shell cannot set", '[deploy]\nenv = ["1A=x"]\n'), ("an env value with a space", '[deploy]\nenv = ["A=b c"]\n'),
+                   ("an env name the engine sets itself", '[deploy]\nenv = ["DEPLOY_TO=abc"]\n'), ("env as a string", '[deploy]\nenv = "A=1"\n'),
                    ("TOML that does not parse", '[repo\n')):
     rc, out, err = load(folder("bad-" + re.sub(r"\W+", "-", what), toml))
     check(f"loader: {what} is refused (exit 2, nothing on stdout, one line on stderr)", rc == 2 and out == "" and len(err.splitlines()) == 1 and err.startswith("release_config: "), (rc, out, err))

@@ -54,7 +54,7 @@ _APP_HEAD += _ct.HEAD   # the color tool's library (once per page) and the scrip
 _RELOAD_JS = ("<script>document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('#reload'):null;"
               "if(b)location.reload()})</script>")
 _TOTOP_JS = ("<script>(function(){var b=document.getElementById('totop');if(!b)return;"
-             "b.addEventListener('click',function(e){e.preventDefault();window.scrollTo(0,0);history.replaceState(null,'',' ')})})();</script>")
+             "b.addEventListener('click',function(e){e.preventDefault();window.scrollTo(0,0);history.replaceState(history.state,'',' ')})})();</script>")
 # Every fold on every page of the board keeps its open state per browser (localStorage, key `stackshot.fold.<data-fold>`), whichever page it is on: the home page's
 # sections (Your move, On agent, Queued for release, Waiting) and the project groups inside them, the item and project pages' sections, the Closed and Projects pages' groups, and the side
 # panel's sections (Machines, Runners, Anchor hub, Audit, Projects). A panel section's data-fold is its section id, the same on every page that draws the panel, so one choice holds on all of them.
@@ -229,7 +229,7 @@ document.addEventListener('submit',function(ev){var F=ev.target,s=ev.submitter;i
 var E=F.querySelector('.aerr'),S=s,L=s?s.innerHTML:'',C=F.closest('[id^="task-"]')||F,d=new FormData(F);if(s&&s.name)d.append(s.name,s.value);if(F._ids){var fi=F._ids();if(fi)d.append('files',fi)}
 btns(F,false);F.setAttribute('aria-busy','true');C.setAttribute('data-sending','');if(s){s.setAttribute('aria-busy','true')}if(E)E.hidden=true;
 function replied(ok){try{F.dispatchEvent(new CustomEvent('stackshot:replied',{bubbles:true,detail:{ok:!!ok}}))}catch(e){}}      // the server answered this send: the brief's script drops its in-flight marker for the row (ui/brief_assets.py)
-function fail(t,ans){if(ans)replied();if(window.ssDecided){var m=/\/items\/([^\/]+)\/answer$/.exec(F.getAttribute('action')||'');if(m)ssDecided(m[1],false)}btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
+function fail(t,ans){if(ans)replied();btns(F,true);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');F._sent=0;if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(E){E.textContent=SST('js.answer.nothing_sent',{why:t});E.hidden=false}if(window.ssCards)ssCards.sync(F)}
 fetch(F.action,{method:'POST',body:new URLSearchParams(d),credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){
 return r.text().then(function(t){var j=null;try{j=JSON.parse(t)}catch(e){}
 if(r.ok&&j&&typeof j.sent==='string'){if(F.matches('form.hanswer')&&window.ssBrief&&ssBrief.row){if(F._att)F._att.clear();replied(1);F.removeAttribute('aria-busy');C.removeAttribute('data-sending');if(S){S.removeAttribute('aria-busy');S.innerHTML=L}if(ssBrief.row(F,j.sent))return}      // a row of a page that has the brief's script is marked sent where it stands: the address, the scroll and the open panel stay as they are

@@ -92,11 +92,12 @@ def watch_ask(gid: str, meta: dict[str, Any], what: str) -> tuple[str, list[dict
     ask, opts = str(meta.get("ask") or ""), _hooks().rmod_options_of({"metadata": meta}, raw=True)
     if _hooks().rmod_parse_ask(ask) is not None:      # a valid ask with no options is a yes/no: it comes back as written
         return ask, opts
-    ask = (f"Decide: what to do with {_gh.shown(gid)}, whose wait ended · Recommend: Take it up · Stakes: {_clip_line(what, 90)} · By: no date")
+    shaped = lambda stakes: f"Decide: {_watch.END_QUESTION.format(item=_gh.shown(gid))} · Recommend: {_watch.END_TAKE} · Stakes: {stakes} · By: {_watch.END_NO_DATE}"
+    ask = shaped(_clip_line(what, 90))
     if _hooks().rmod_parse_ask(ask) is None:
-        ask = f"Decide: what to do with {_gh.shown(gid)}, whose wait ended · Recommend: Take it up · Stakes: it was waiting · By: no date"
-    return ask, [{"label": "Take it up", "line": "The item's mover picks it up now; the sessions named in its needs are told with it.", "recommended": True},
-                 {"label": "Drop it", "line": "It is no longer wanted: its mover closes it as not planned.", "recommended": False}]
+        ask = shaped(_watch.END_PLAIN)
+    return ask, [{"label": _watch.END_TAKE, "line": _watch.END_LINE_TAKE, "recommended": True},
+                 {"label": _watch.END_DROP, "line": _watch.END_LINE_DROP, "recommended": False}]
 
 
 WATCH_BACKOFF: dict[str, float] = {}        # gid → the epoch before which the watchers leave it alone (a failed turn); in memory, so a save that fails too cannot make the loop run hot

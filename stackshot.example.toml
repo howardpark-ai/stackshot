@@ -1147,6 +1147,13 @@ owner_mover_kind = "legacy"                         # the `mover.kind` of an ite
                                                     # first name in lower case ([instance] owner; "owner" when the instance names no one). "owner" = the generic word. A reader that
                                                     # matches only the legacy word breaks when this is "owner": set "owner" once every reader of the API takes it. Live
 
+[translate]                                         # item text in Korean, translated once when saved and kept beside the original (docs/item-translation.md)
+enabled = false                                     # true = the server sends item text to a Claude model on Amazon Bedrock. Turning it on takes a restart
+# aws_profile = ""                                  # the AWS profile whose credentials make the call; unset = boto3's own default chain
+# region = ""                                       # the AWS region; unset = the profile's
+# model = "global.anthropic.claude-haiku-5-5"       # the Bedrock model id
+# daily_cap_usd = 1                                 # the most the server spends in one day (KST). Unset, or not a number above zero, means no call
+
 [keywords]                                          # extra words for the matchers that read free text. They ship with English words only; a language the instance writes in adds its own here.
 # Each list ADDS to the English words (it never replaces them), and a missing section or key is an empty list: the English behavior, exactly. A "words" list holds literal words or
 # phrases (case-insensitive where the script has case; a space inside a phrase stands for any run of white space); a "patterns" list holds regular expressions (Python `re` syntax).

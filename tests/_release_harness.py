@@ -165,6 +165,7 @@ if a[:2] == ["pr", "view"]:
                           "isCrossRepository": env("RT_CROSS") == "1", "headRefOid": (env("RT_PRHEADS") or env("RT_HEAD", "abc1234def5678abc1234def5678abc1234def56")).split(",")[min(mn, len((env("RT_PRHEADS") or "x").split(","))) - 1]})); sys.exit(0)
     if fields in ("state,mergeCommit", "state,mergeCommit,headRefOid"):   # a group release's state read with no RT_PRSTATE: every PR is open (closed between a close and a reopen call: pr_closed)
         print(json.dumps({"state": "CLOSED" if os.path.exists(f"{d}/pr_closed") else "OPEN", "mergeCommit": None, "headRefOid": "abc1234def5678abc1234def5678abc1234def56"})); sys.exit(0)
+    if fields == "isDraft": print(json.dumps({"isDraft": env("RT_DRAFT") == "1"})); sys.exit(0)
     sys.exit(3)
 if a[:2] == ["pr", "list"]:   # the open PRs based on the merged head branch (retarget_and_delete_branch): RT_STACKED, comma-separated numbers, none by default; RT_LIST=fail: the call errors
     if env("RT_LIST") == "fail": print("HTTP 502: bad gateway", file=sys.stderr); sys.exit(1)
@@ -235,6 +236,8 @@ if a[:1] == ["api"] and a[1:2] == ["graphql"]:   # GitHub's merge queue. Which q
         if r == "fail": print("HTTP 502: bad gateway", file=sys.stderr); sys.exit(1)
         nodes = [] if r == "none" else [{"reason": r or "the merge group failed its checks", "createdAt": iso(tclock() - int(env("RT_GQ_REASON_AGE", "0")))}]
         if env("RT_GQ_STALE"): nodes.append({"reason": env("RT_GQ_STALE"), "createdAt": iso(tclock() - 86400)})
+        if "beforeCommit" in q:   # the retry's read: the merge group the PR was removed from, and its parents (RT_GROUP_PARENT: the queued head by default)
+            nodes = [{**n, "beforeCommit": {"oid": GROUP_HEAD, "parents": {"nodes": [{"oid": env("RT_GROUP_PARENT", HEAD0)}]}}} for n in nodes]
         print(json.dumps({"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": nodes}}}}})); sys.exit(0)
     if "enqueuePullRequest" in q:
         kv = dict(x.split("=", 1) for x in a if "=" in x and not x.startswith("query="))
@@ -310,6 +313,11 @@ if a[:1] == ["api"] and "/check-runs" in a[1] and "status=queued" in a[1]:
     if "/commits/" + GROUP_HEAD + "/" not in a[1]: print(json.dumps({"total_count": 0, "check_runs": []})); sys.exit(0)
     jobs = json.loads(env("RT_QJOBS") or "[]")
     print(json.dumps({"total_count": len(jobs), "check_runs": [{"name": j.get("name", "suites"), "status": "queued", "started_at": iso(orphan_base() - int(j.get("age", 0)))} for j in jobs]})); sys.exit(0)
+if a[:1] == ["api"] and "/commits/" + GROUP_HEAD + "/check-runs?per_page=100" in a[1]:   # the removed merge group's jobs (the retry): one failed, unless RT_GROUPFAIL=none
+    print(json.dumps({"check_runs": [{"name": "suites", "conclusion": "success" if env("RT_GROUPFAIL") == "none" else "failure", "details_url": "https://github.com/example-owner/salamander/actions/runs/4242/job/1"}]})); sys.exit(0)
+if a[:1] == ["api"] and "/actions/runs?head_sha=" in a[1]:   # how many workflow runs a commit has (the no-checks grace): RT_HEADRUNS, 1 by default; fail: the read errors
+    if env("RT_HEADRUNS") == "fail": print("gh: HTTP 502", file=sys.stderr); sys.exit(1)
+    print(json.dumps({"total_count": int(env("RT_HEADRUNS", "1")), "workflow_runs": []})); sys.exit(0)
 if a[:1] == ["api"] and "/commits/" in a[1] and "/check-runs" in a[1]:   # the check runs of one commit (the tests job on the updated head); RT_CHECKRUNS: one answer per read, the last repeated: pass | none (not run on this commit)
     kn = int(open(f"{d}/crreads").read()) + 1 if os.path.exists(f"{d}/crreads") else 1
     open(f"{d}/crreads", "w").write(str(kn)); kseq = env("RT_CHECKRUNS", "pass").split(","); kv = kseq[min(kn, len(kseq)) - 1]
@@ -386,8 +394,10 @@ if [ -n "${RT_BG:-}" ]; then case "$1" in fetch|merge-base) setsid sh -c 'exec /
 case "$*" in
   "remote get-url origin") cat .remote 2>/dev/null || echo "git@github.com:example-owner/stackshot.git" ;;
   "rev-parse --short HEAD") echo "0106c0d" ;;
-  "rev-parse HEAD")   # the deployed checkout's HEAD, one per call, the last repeated: RT_HEADS (comma-separated); once a deploy.sh that fails after moving the checkout (RT_MOVE_ON_FAIL) has run, RT_MOVED_HEAD until a rollback ran
+  "rev-parse --git-path logs/HEAD") [ -n "${RT_NO_REFLOG:-}" ] || : >> "$RT_DIR/head.log"; echo "$RT_DIR/head.log" ;;   # HEAD's reflog: a deploy that moves HEAD adds to it; RT_NO_REFLOG: there is none to read
+  "rev-parse HEAD")   # the deployed checkout's HEAD, one per call, the last repeated: RT_HEADS (comma-separated); once a deploy.sh that fails after moving the checkout (RT_MOVE_ON_FAIL) has run, RT_MOVED_HEAD until a rollback ran; once a rollback went through, the commit it went to
     if [ -f "$RT_DIR/moved" ]; then echo "$RT_MOVED_HEAD"; exit 0; fi
+    if [ -f "$RT_DIR/rolled_to" ]; then cat "$RT_DIR/rolled_to"; exit 0; fi
     n=$(( $(cat "$RT_DIR/heads" 2>/dev/null || echo 0) + 1 )); echo $n > "$RT_DIR/heads"
     echo "${RT_HEADS:-}" | tr , '\n' | sed -n "$n{p;q};\${p}" | tail -1 ;;
   "log --first-parent --reverse --format=%H %s "*)   # a rollback asks twice, in this order: the merges the failing run covers (RT_COVERED), then everything between the last good commit and the live HEAD (RT_REMOVED); ;-separated
@@ -564,8 +574,10 @@ DEPLOY = ('#!/bin/sh\ntouch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR
           'if [ -L /proc/$$/fd/7 ]; then echo open > "$RT_DIR/fd7"; else echo closed > "$RT_DIR/fd7"; fi\n'   # the lock as every deploy saw it, in order
           'if [ -L /proc/$$/fd/9 ]; then echo open > "$RT_DIR/fd9"; else echo closed > "$RT_DIR/fd9"; fi\n'
           '[ -z "${RT_TRACE:-}" ] || { echo "start $RT_DIR" >> "$RT_TRACE"; python3 -c "import time; time.sleep(1)"; echo "end $RT_DIR" >> "$RT_TRACE"; }\n'
-          'echo "deploy: fast-forward"\necho "  restarted stackshot.service"\n'
-          '[ -z "${DEPLOY_ROLLBACK:-}" ] || rm -f "$RT_DIR/moved"\n'   # a rollback puts the checkout back
+          'echo "deploy: fast-forward"\necho "  restarted stackshot.service"\n[ -z "${RT_CHANGED:-}" ] || echo "changed: $RT_CHANGED"\n'
+          'echo "$*" >> "$RT_DIR/deploy_args"\necho "${SALA_DEPLOY_LOCK_WAIT:-unset} ${SALA_RELEASE_RUN:-unset}" >> "$RT_DIR/deploy_env"\n'   # how each deploy was called, and two of [deploy] env's names as it saw them
+          '[ -z "${DEPLOY_ROLLBACK:-}" ] || [ -n "${RT_ROLLBACK_NOOP:-}" ] || { rm -f "$RT_DIR/moved"; [ -n "${RT_ROLLBACK_FAIL:-}" ] || echo "${RT_ROLLED_HEAD:-${DEPLOY_TO:-}}" > "$RT_DIR/rolled_to"; }\n'   # a rollback puts the checkout back, at the commit it was given (RT_ROLLED_HEAD: that commit's full name); RT_ROLLBACK_NOOP: it exits 0 and moves nothing
+          '[ -z "${RT_MOVE_ON_FAIL:-}${RT_MOVE_RESTORE:-}" ] || [ -n "${DEPLOY_ROLLBACK:-}" ] || echo moved >> "$RT_DIR/head.log"\n'   # RT_MOVE_RESTORE: deploy.sh fast-forwarded, failed and put HEAD back itself: only the reflog shows it
           '[ -z "${RT_DEPLOY_FAIL:-}" ] || [ -n "${DEPLOY_ROLLBACK:-}" ] || { [ -z "${RT_MOVE_ON_FAIL:-}" ] || touch "$RT_DIR/moved"; echo "healthz did not answer"; exit 1; }\n'   # RT_MOVE_ON_FAIL: deploy.sh fast-forwarded first and failed later, so the checkout is at RT_MOVED_HEAD
           '[ -z "${RT_ROLLBACK_FAIL:-}" ] || [ -z "${DEPLOY_ROLLBACK:-}" ] || { echo "rollback: healthz did not answer"; exit 1; }\n')
 
@@ -659,8 +671,25 @@ case "$*" in "-k 2 10 systemd-run --user --quiet --collect --unit stackshot-suit
 esac
 exec /usr/bin/timeout "$@"
 """
-SYSTEMD_RUN_DEFAULT = '#!/bin/sh\n' + SYSRUN_CODEX + SYSRUN_WARM + 'echo "systemd-run stand-in: a call no scenario expects: $*" >&2\nexit 1\n'   # a scenario without `units`: only the review's unit is answered
-SYSTEMD_RUN = ('#!/bin/sh\n' + SYSRUN_CODEX + SYSRUN_WARM + 'n=$(echo "$*" | sed -E \'s/.*--unit stackshot-release-([0-9]+).*/\\1/\')\n'
+# [deploy] after_cmd's unit (release.sh after_deploy_start). Its argument line is written to sysrun-after.log. The stand-in runs the command before it returns, with the --setenv values, the unit's
+# working directory and its output file. RT_AFTER_SYSRUN=fail: no user manager (exit 1, nothing started).
+SYSRUN_AFTER = r"""case "$*" in *--unit\ after-deploy-*)
+  echo "$*" >> "$RT_DIR/sysrun-after.log"
+  [ "${RT_AFTER_SYSRUN:-ok}" != fail ] || { echo "Failed to connect to user scope bus: No medium found" >&2; exit 1; }
+  so=/dev/null; wd=.
+  while [ $# -gt 0 ]; do case "$1" in
+    -p) case "$2" in StandardOutput=append:*) so=${2#StandardOutput=append:} ;; WorkingDirectory=*) wd=${2#WorkingDirectory=} ;; esac; shift 2 ;;
+    --unit) shift 2 ;;
+    --setenv=*=*) export "${1#--setenv=}"; shift ;;
+    -*) shift ;;
+    *) break ;;
+  esac; done
+  (cd "$wd" && "$@" </dev/null >>"$so" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-)
+  exit 0 ;;
+esac
+"""
+SYSTEMD_RUN_DEFAULT = '#!/bin/sh\n' + SYSRUN_CODEX + SYSRUN_WARM + SYSRUN_AFTER + 'echo "systemd-run stand-in: a call no scenario expects: $*" >&2\nexit 1\n'   # a scenario without `units`: only the review's unit is answered
+SYSTEMD_RUN = ('#!/bin/sh\n' + SYSRUN_CODEX + SYSRUN_WARM + SYSRUN_AFTER + 'n=$(echo "$*" | sed -E \'s/.*--unit stackshot-release-([0-9]+).*/\\1/\')\n'
                '[ "$n" != "${RT_START_FAIL:-}" ] || { echo "Failed to start transient service unit: Unit stackshot-release-$n.service was already loaded" >&2; exit 1; }\n'
                'echo "$n" >> "$RT_DIR/started"\necho "start:$n" >> "$RT_DIR/order.log"\necho "$*" >> "$RT_DIR/started-args"\n')   # started-args: what each unit was asked to run (a group's PRs follow --run-group)
 
@@ -805,7 +834,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if side_thread: side_thread.join()
     if held: held.close()
     if rheld: rheld.close()
-    rd = lambda f: (d / f).read_text() if (d / f).exists() else ""
+    rd = lambda f: (d / f).read_text() if (d / f).is_file() else ""   # (releases/queue is a folder in one scenario)
     POLLS.append((name, len(rd("sleep.log").split())))
     return {"rc": r.returncode, "out": r.stdout + r.stderr, "gh": rd("gh.log"), "sal": rd("salamander.log").splitlines(), "sleeps": rd("sleep.log").split(),
             "released": rd("released.log").splitlines(), "uv": rd("uv.log").splitlines(), "msg": rd("messages.log"), "deployed": (d / "deployed").exists(), "log": rd(f"releases/pr-{pr}.log"), "dir": d,
