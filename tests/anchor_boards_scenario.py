@@ -130,10 +130,10 @@ class Srv(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0); self.rfile.read(n)
         self.server.asked.append((self.path, self.headers.get("Authorization")))
         body = json.dumps(self.server.answer).encode()
-        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
+        self.send_response(self.server.status); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 def serve(answer):
-    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Srv); s.answer = answer; s.asked = []
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Srv); s.answer = answer; s.status = 200; s.asked = []
     threading.Thread(target=s.serve_forever, daemon=True).start(); return s
 def give(root: Path, srv, token: str):
     (root / "secrets").mkdir(parents=True, exist_ok=True)
@@ -156,6 +156,11 @@ check("release: the unreadable boards are lines, not failures", "board nostore s
 dev_srv.answer = {"items": [], "pr": PR(7)}
 rc, said = run_released()
 check("release: no item on any board: the old line, and the boards it looked on", rc == 0 and f"no open item has a release step for PR {PR(7)} (looked on: main, dev)" in said, (rc, said))
+refusal = f"Refused: --pr takes a pull request URL of this repository (example-org/board-tool) or of a repository in [released.repos] (none is configured): https://github.com/<owner>/<repo>/pull/<n>, got '{PR(7)}'"
+dev_srv.status, dev_srv.answer = 400, {"error": refusal}
+rc, said = run_released()
+check("release: a board that refuses is skipped with its server's own reason, whole", rc == 0 and f"board dev skipped: [400] {refusal}" in said, (rc, said))
+dev_srv.status, dev_srv.answer = 200, {"items": [], "pr": PR(7)}
 # a board folder that holds only puller/stackshot.toml (the agents box: no stackshot.toml, no store) is asked by the release lookup and by nothing else
 from stackshot.core import boards as _boards
 (T / "boards/pullonly").mkdir(); po_srv = serve({"items": [{"ref": "PR #7", "pr": 7, "item": "s11", "kind": "pr_live", "action": "ticked", "reason": "released", "subject": "[home] pull only"}], "pr": PR(7)})
