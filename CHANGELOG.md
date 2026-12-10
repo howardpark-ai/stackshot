@@ -6,6 +6,37 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.6 - 2026-12-10
+
+### Features
+
+- feat(audit): warn when the configured front is listed on no page (#1083)
+- feat(tools): get_file returns a big image as overview plus native tiles, with region and overview_only (#1091)
+- feat(get_file): keep an answer within one SSE event and add the client file verb (#1092)
+- feat(roster): per-board roster, roster.json and a record-vs-page drift report (#1093)
+- feat(roster): per-project front reader, get roster verb and the fallback log (#1095)
+
+### Fixes
+
+- fix(question): a project with no front agent files the question under its lead (#1084)
+- fix(question): a script's question names the member it asks (#1085)
+- fix(owner_steps): a dropped step= summary line is not added again (#1087)
+- fix(ui): the item panel sends a note's attached files with the note (#1089)
+- fix(files): the downscaled-image line of get_file no longer runs into the fetch sentence (#1090)
+- fix(roster): one name for the home board in every roster (#1094)
+- fix(request-log): arrival lines off the response path, a day size ceiling, clean scheme-relative addresses (#1096)
+- fix(web): an item link no longer sets the board chip (#1097)
+- fix(steps): read the open steps in the order of their lines in every reader (#1098)
+- fix(steps): read open steps in line order in the remaining readers and close the order scan's blind spots (#1101)
+- fix(tests): make one_shell_links and neutral_install reliable (#1102)
+
+### Other
+
+- docs(changelog): v0.1.5 (#1082)
+- get_file: show a downscaled copy of an image over 1 MB (#1088)
+- roster: filing paths read the front agent from the board roster (S2b) (#1099)
+- roster: the record is authoritative for a project that lists agents; retired agents are never members (S1d) (#1100)
+
 ## v0.1.5 - 2026-12-09
 
 ### Features
