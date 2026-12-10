@@ -1,0 +1,158 @@
+"""Scenario test for the board's own agents (S3 of the board-roster migration): its front, audit agent and builder stored in the project record, published in the roster as `fields`, and read by the settings' readers when the settings name none. Fixture data, no live store, no network.
+
+Covers: core/board_fields (parse, the tolerant file read, the cached read); the verb `board-set` (set, clear, the same value again, a dry run, the refusals, the record's other sections kept, the roster file following); the roster's `fields`
+(build_roster, to_json); config_audit's audit_agent, audit_builder and audit_main (a setting still wins, a missing one asks the record, none gives the default); anchors.sole_front through the stored front; a general_<scope> page key
+serving the router's lead step; board_check not calling an empty setting a gap when the record stores it.
+
+    tests/run-suite board_fields        → exit 0 / 1"""
+import json, logging, os, pathlib, re, sys
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="boardfields-"); T = pathlib.Path(tmp)
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+for d in ("store/a", "fleet/a", "state/cache", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
+FM, FB = "home-fore-main", "home-fore-builder"          # fore: a front agent and a builder
+SB, SX = "home-solo-builder", "home-solo-extra"          # solo: two background agents, no front (the builder's mandate says build)
+AUD, BLD, FRT = "home-board-audit", "home-board-builder", "home-board-front"      # agents the board's record will name; no page lists them
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+NAMES = (FM, FB, SB, SX, AUD, BLD, FRT)
+(T / "fleet/a/sessions.json").write_text(json.dumps({f"00000000-0000-4000-8000-0000000000{i:02d}": {"name": n, "machine": "a", "url": "", "seen": "x"} for i, n in enumerate(NAMES, 1)}))
+(T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
+def page(key, agents=""):
+    (T / f"brain/{key}.md").parent.mkdir(parents=True, exist_ok=True)
+    (T / f"brain/{key}.md").write_text(f"---\ntype: project\ntitle: {key[9:].title()}\n" + (f"agents:\n{agents}\n" if agents else "") + "status: active\n---\n\n# x\n", encoding="utf-8")
+page("projects/fore", f"  {FM}: talks to the owner about fore\n  background:\n    {FB}: builds fore")
+page("projects/solo", f"  background:\n    {SB}: builds the solo parts\n    {SX}: answers questions")
+sys.path.insert(0, STACK); logging.disable(logging.INFO)
+fails = []; ran = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
+
+from stackshot.web import server, wiring  # noqa: F401  (installs the hooks)
+from stackshot.projects import pages, projects as prj, project_registry as pr, project_verbs as pv
+from stackshot.anchors import anchors
+from stackshot.core import board_fields as BF, config as C, config_audit as CA, roster as R
+from stackshot.tools import board_check as chk
+pages.cmd_registry(quiet=True)
+REC = T / "store/project-record.json"
+ROSTER = T / "state/roster.json"
+def refused(fn):
+    try:
+        fn(); return None
+    except pv.VerbError as e:
+        return e
+def record(): return json.loads(REC.read_text(encoding="utf-8"))
+def with_settings(values, fn):
+    """fn() with the settings' (section, key) values replaced by `values` ({} leaves them as the instance has them)."""
+    real = C.get
+    def get(*keys, **kw):
+        return values[keys] if keys in values else real(*keys, **kw)
+    C.get = get
+    try:
+        return fn()
+    finally:
+        C.get = real
+CLEAR = {("audit", "agent"): "", ("audit", "builder"): "", ("audit", "main"): "", ("front", "agent"): ""}
+
+# ---- 1. board_fields: parse and the tolerant read
+check("1: parse takes no section as no fields", BF.parse(None) == {})
+check("1: parse keeps the three fields", BF.parse({"front": FRT, "audit_agent": AUD, "builder": BLD}) == {"front": FRT, "audit_agent": AUD, "builder": BLD})
+for what, sec in (("a section that is no object", ["x"]), ("a field the board does not have", {"boss": FRT}), ("a value that is no text", {"front": 3}), ("an empty name", {"front": ""}), ("a name with spaces round it", {"front": " a "})):
+    try:
+        BF.parse(sec); ok = False
+    except ValueError:
+        ok = True
+    check(f"1: parse refuses {what}", ok)
+check("1: no record file reads as no fields", BF.read_file(T / "store/none.json") == {} and BF.fields() == {} and BF.get(BF.FRONT) == "")
+(T / "bad.json").write_text("{not json"); (T / "dmg.json").write_text(json.dumps({"board": {"boss": "x"}})); (T / "arr.json").write_text("[]")
+check("1: a record that does not parse, holds a damaged section or is no object reads as no fields, never an error", all(BF.read_file(T / n) == {} for n in ("bad.json", "dmg.json", "arr.json")))
+
+# ---- 2. board-set
+before = record() if REC.exists() else {}
+r = pv.board_set("audit_agent", AUD, by="cli", dry=True)
+check("2: a dry run says the change and writes nothing", r["changed"] and r["previous"] == "" and BF.get("audit_agent") == "" and "board" not in (record() if REC.exists() else {}), r)
+r = pv.board_set("audit_agent", AUD, by="cli")
+check("2: board-set stores the audit agent in the record's `board` section", r["changed"] and record()["board"] == {"audit_agent": AUD} and BF.get("audit_agent") == AUD, r)
+was = REC.read_bytes(); r = pv.board_set("audit_agent", AUD, by="cli")
+check("2: the same name again changes nothing and writes nothing", not r["changed"] and REC.read_bytes() == was, r)
+pv.board_set("builder", BLD, by="cli"); pv.board_set("front", FRT, by="cli")
+check("2: the three fields sit together", record()["board"] == {"audit_agent": AUD, "builder": BLD, "front": FRT} and BF.fields() == {"audit_agent": AUD, "builder": BLD, "front": FRT}, record().get("board"))
+check("2: the record's other sections are kept", all(k in record() for k in before if k != "board"), sorted(record()))
+r = pv.board_set("builder", "home-board-builder-2", by="cli")
+check("2: a new name replaces the old and says what it was", r["changed"] and r["previous"] == BLD and BF.get("builder") == "home-board-builder-2", r)
+pv.board_set("builder", BLD, by="cli")
+for what, fn in (("a field the board does not have", lambda: pv.board_set("boss", FRT)), ("a name with a space", lambda: pv.board_set("front", "two words")),
+                 ("a name with a slash", lambda: pv.board_set("front", "projects/fore")), ("a name of 65 characters", lambda: pv.board_set("front", "a" * 65))):
+    e = refused(fn)
+    check(f"2: board-set refuses {what} (400)", e is not None and e.status == 400, e)
+check("2: a refusal changed nothing", BF.fields() == {"audit_agent": AUD, "builder": BLD, "front": FRT})
+bad = record(); bad["board"] = {"boss": "x"}; REC.write_text(json.dumps(bad), encoding="utf-8")
+e = refused(lambda: pv.board_set("front", FRT))
+check("2: a damaged section is a 409 that says fix it by hand, and is not overwritten", e is not None and e.status == 409 and record()["board"] == {"boss": "x"}, e)
+good = record(); good["board"] = {"audit_agent": AUD, "builder": BLD, "front": FRT}; REC.write_text(json.dumps(good), encoding="utf-8")
+check("2: the cached read follows the file", BF.fields() == {"audit_agent": AUD, "builder": BLD, "front": FRT})
+
+# ---- 3. the roster publishes the fields
+pr._roster_sync_safe()
+pub = json.loads(ROSTER.read_text(encoding="utf-8")) if ROSTER.exists() else {}
+check("3: roster.json carries `fields`, sorted", pub.get("fields") == {"audit_agent": AUD, "builder": BLD, "front": FRT}, pub.get("fields"))
+check("3: the entries and the drift are as they were: an agent only the fields name is no entry", AUD not in pub.get("agents", {}) and FRT not in pub.get("agents", {}), list(pub.get("agents", {})))
+ros = R.build_roster("home", pr.entries(), prj.registry_raw(), fields={"front": FRT})
+check("3: build_roster keeps the fields it is given; to_json writes them", ros.fields == {"front": FRT} and ros.to_json()["fields"] == {"front": FRT})
+check("3: with none given the roster's fields are empty", R.build_roster("home", pr.entries(), prj.registry_raw(), fields={}).to_json()["fields"] == {})
+pv.board_set("front", "")
+check("3: an empty name takes the field off the record and the published file", "front" not in record()["board"] and "front" not in json.loads(ROSTER.read_text(encoding="utf-8"))["fields"], record().get("board"))
+pv.board_set("front", FRT)
+
+# ---- 4. config_audit: the setting wins, the record answers a missing one, the default is last
+check("4: a setting still wins over the record", with_settings({("audit", "agent"): "set-audit", ("audit", "builder"): "set-builder", ("audit", "main"): "set-main"}, lambda: (CA.audit_agent(), CA.audit_builder(), CA.audit_main())) == ("set-audit", "set-builder", "set-main"))
+check("4: a missing setting asks the record: audit agent, builder, and main falls to the builder", with_settings(CLEAR, lambda: (CA.audit_agent(), CA.audit_builder(), CA.audit_main())) == (AUD, BLD, BLD))
+check("4: a main set by the settings is kept beside a stored builder", with_settings({**CLEAR, ("audit", "main"): "set-main"}, lambda: (CA.audit_main(), CA.audit_builder())) == ("set-main", BLD))
+for f in ("audit_agent", "builder"): pv.board_set(f, "")
+check("4: with neither, the defaults answer", with_settings(CLEAR, lambda: (CA.audit_agent(), CA.audit_main())) == (CA.AUDIT_AGENT, CA.AUDIT_MAIN) and with_settings(CLEAR, CA.audit_builder) == C.AUDIT_BUILDER)
+pv.board_set("audit_agent", AUD); pv.board_set("builder", BLD)
+check("4: is_audit_sender knows the stored audit agent", with_settings(CLEAR, lambda: CA.is_audit_sender(AUD)))
+
+# ---- 5. the front
+check("5: front_value answers the setting first, then the record", with_settings({("front", "agent"): FM}, anchors.front_value) == FM and with_settings(CLEAR, anchors.front_value) == FRT)
+pv.board_set("front", FM)
+check("5: sole_front names the stored front once a page lists it as a front agent", with_settings(CLEAR, anchors.sole_front) == FM, with_settings(CLEAR, anchors.sole_front))
+pv.board_set("front", FRT)
+check("5: a stored front no page lists as a front names none, as a setting did", with_settings(CLEAR, anchors.sole_front) == "")
+pv.board_set("front", "")
+check("5: no front stored and none set: nothing changes", with_settings(CLEAR, anchors.sole_front) == "")
+
+# ---- 6. a general_<scope> page key serves the lead step
+reg = anchors.registry()
+check("6: a page key whose page lists a front agent gives it, with or without `back`", anchors._general_resolve("projects/fore", reg)[0] == FM and anchors._general_resolve("projects/fore", reg, back=True)[0] == FM)
+check("6: a page key whose page lists no front agent gives nothing to the front step", anchors._general_resolve("projects/solo", reg) == ("", ""))
+lead = anchors._general_resolve("projects/solo", reg, back=True)
+check("6: the lead step gives that page's lead (the builder by its mandate), and names the page", lead == (SB, "projects/solo"), lead)
+check("6: a page key that is no page names no one", anchors._general_resolve("projects/nowhere", reg, back=True) == ("", ""))
+
+# ---- 7. board check
+def gaps(cfg):
+    return {w for w, _, _ in chk.static_problems(cfg, T / "stackshot.toml", None, T / "units")}
+store = {"paths": {"store": str(T / "store")}}
+empty = {**store, "audit": {"agent": "", "builder": "", "project": ""}}
+g = gaps(empty)
+check("7: an empty [audit] agent and builder are no gap while the record stores them", "[audit] agent" not in g and "[audit] builder" not in g and "[audit] project" in g, g)
+pv.board_set("audit_agent", "")
+g = gaps(empty)
+check("7: with the audit agent off the record that one is a gap again, the builder still is not", "[audit] agent" in g and "[audit] builder" not in g, g)
+pv.board_set("audit_agent", AUD)
+check("7: a board whose store holds no record still gets the gap", {"[audit] agent", "[audit] builder"} <= gaps({"paths": {"store": str(T / "nowhere")}, "audit": {"agent": "", "builder": ""}}))
+
+print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")
+sys.exit(1 if fails else 0)

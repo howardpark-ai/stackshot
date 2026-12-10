@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from stackshot import paths as _paths
+from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.projects import keeper as _kp
@@ -1206,6 +1207,37 @@ def agent_role(project: str, name: str, role: str, *, by: str = "", io: Any = No
     pages = pages if pages is not None else preread(project, io)
     out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages)
     return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={"name": out["name"], "front": out["front"], "role": role, "previous": out["previous"]}, by=by, mirror_now=False)
+
+
+def board_set(field: str, name: str, *, by: str = "", dry: bool = False) -> dict:
+    """Store which agent is the board's `field` (core/board_fields.py: front, audit_agent or builder) in the section `board` of the project record; an empty `name` takes the field off. The agent need not be on a project's
+    map (the audit agent often is not). The record only, written under its lock in one atomic write, and the roster file follows at once. The same name again changes nothing. Refused: a field the board does not have, a name
+    that is no agent name (400). → {field, name, previous, changed, fields}."""
+    field = str(field or "").strip()
+    name = str(name or "").strip()
+    if field not in _bf.FIELDS:
+        raise VerbError(400, f"board field {field!r} is not known (one of {', '.join(_bf.FIELDS)})")
+    if name and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name):
+        raise VerbError(400, f"{name!r} is no agent name (letters, digits, dot, hyphen and underscore, at most 64)")
+    with prj.locked():
+        d = prj._read()
+        try:
+            cur = _bf.parse(d["extra"].get(_bf.SECTION))
+        except ValueError as e:
+            raise VerbError(409, f"the record's board section is damaged ({e}): fix it by hand first") from None
+        new = {k: v for k, v in cur.items() if k != field}
+        if name:
+            new[field] = name
+        changed = new != cur
+        if changed and not dry:
+            if new:
+                d["extra"][_bf.SECTION] = new
+            else:
+                d["extra"].pop(_bf.SECTION, None)
+            prj._write(d)
+    if changed and not dry:
+        pr._roster_sync_safe()
+    return {"field": field, "name": name, "previous": cur.get(field, ""), "changed": changed, "fields": new, "by": by}
 
 
 def _role_words(r: Any) -> str:

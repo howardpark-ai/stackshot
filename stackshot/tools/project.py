@@ -11,6 +11,7 @@
     tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] [--role lead|builder] --mandate "one line"        the agent on the project's agents map, then the page's agents: block; refused (409) when another board lists the name: retire it there first
     tools/project.py agent-mandate PROJECT NAME --mandate "one line"                      the mandate line of an agent already on the map changed (record first, then the page's agents: block)
     tools/project.py agent-role PROJECT NAME (front|lead|builder)                         the stored role of an agent already on the map (a front agent holds front, a background agent lead or builder; one lead and one builder a project); the record only
+    tools/project.py board-set (front|audit_agent|builder) NAME                           the agent the board itself names (its front, the session that runs its audit, the builder the audit's findings go to), stored in the project record and published in the roster; an empty NAME takes it off
     tools/project.py agent-background PROJECT NAME                                        a listed front agent turned background in place: its keeper mark and the project's status stay
     tools/project.py agent-retire PROJECT NAME                                            the agent off the map; the archive rule is applied (no agent and no open item archives)
     tools/project.py agent-rename PROJECT OLD NEW                                         the entry renamed in place
@@ -93,6 +94,7 @@ def _parser() -> argparse.ArgumentParser:
     am = sub.add_parser("agent-mandate"); am.add_argument("project"); am.add_argument("name"); am.add_argument("--mandate", required=True)
     ar = sub.add_parser("agent-retire"); ar.add_argument("project"); ar.add_argument("name")
     ao = sub.add_parser("agent-role"); ao.add_argument("project"); ao.add_argument("name"); ao.add_argument("role", choices=["front", "lead", "builder"])
+    bs = sub.add_parser("board-set", description="store the agent the board itself names: front, audit_agent or builder (an empty NAME takes the field off)"); bs.add_argument("field", choices=["front", "audit_agent", "builder"]); bs.add_argument("name")
     ab = sub.add_parser("agent-background"); ab.add_argument("project"); ab.add_argument("name")
     an = sub.add_parser("agent-rename"); an.add_argument("project"); an.add_argument("old"); an.add_argument("new")
     kp = sub.add_parser("keeper", description="move the project's keeper mark to another listed agent (a dry run unless --apply)"); kp.add_argument("project"); kp.add_argument("agent")
@@ -176,6 +178,8 @@ def run(a: argparse.Namespace) -> dict:
         return pv.agent_mandate(a.project, a.name, a.mandate, **kw, **dry)
     if a.cmd == "agent-role":
         return pv.agent_role(a.project, a.name, a.role, **kw, **dry)
+    if a.cmd == "board-set":
+        return pv.board_set(a.field, a.name, by=a.by, **dry)
     if a.cmd == "agent-background":
         return pv.agent_background(a.project, a.name, **kw, **dry)
     if a.cmd == "agent-retire":

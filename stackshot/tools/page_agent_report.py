@@ -49,7 +49,6 @@ from typing import Any, Callable
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.anchors import anchors as _anc  # noqa: E402
 from stackshot.core import boards as _boards  # noqa: E402
-from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.projects import project_registry as _registry  # noqa: E402
 from stackshot.projects import projects as _prj  # noqa: E402
@@ -234,7 +233,7 @@ def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict
             found.append({"page": key, "line": LINE_AGENT, "name": line, "fix": FIX_AGENTS})
         if is_display_name(e) and not _ID_RX.match(s) and not display_ok(s, names, aliases):
             found.append({"page": key, "line": LINE_DISPLAY, "name": s, "fix": FIX_DISPLAY})
-    front = str(_cfg.get("front", "agent") or "").strip()
+    front = _anc.front_value()
     if front and not _anc.sole_front({k: v for k, v in reg.items() if isinstance(v, dict) and active(v)}):     # the configured front counts only while an active page lists it as a front agent
         gaps.append({"page": PAGE_FRONT, "line": LINE_FRONT, "name": front, "fix": FIX_FRONT.format(name=front)})
     unknown = {f["name"] for f in found}

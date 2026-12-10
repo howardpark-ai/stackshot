@@ -60,6 +60,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
@@ -734,12 +735,13 @@ def _own_renames() -> dict[str, str]:
         return {}
 
 
-def roster_build(ents: dict | None = None, pages: dict | None = None, others: dict | None = None, renames: dict | None = None, board: str | None = None) -> Any:
+def roster_build(ents: dict | None = None, pages: dict | None = None, others: dict | None = None, renames: dict | None = None, board: str | None = None, fields: dict | None = None) -> Any:
     """The roster (core/roster.py Roster) of this board from what is on disk, or from the arguments given (the record's entries, the page registry as the pages alone give it, the other boards' roles by board)."""
     from stackshot.core import roster as _roster
     from stackshot.projects import projects as _prj      # projects.py imports this module
     return _roster.build_roster(board or own_board_name(), entries() if ents is None else ents, _prj.registry_raw() if pages is None else pages,
-                                _boards.other_roles_by_board() if others is None else others, _own_renames() if renames is None else renames, retired=_retired_words() | {"archived"})
+                                _boards.other_roles_by_board() if others is None else others, _own_renames() if renames is None else renames, retired=_retired_words() | {"archived"},
+                                fields=_bf.fields() if fields is None else fields)
 
 
 def _roster_sync(now: float | None = None) -> bool:
