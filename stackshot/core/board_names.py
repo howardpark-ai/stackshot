@@ -186,11 +186,23 @@ def alias_notes(cfg: dict[str, Any] | None = None, *, own: str = "") -> list[str
     return _aliases(cfg, (own or _own_name()).lower())[1]
 
 
+def _url_name() -> str:
+    """The board's name that `[instance] board_url` ends in (`https://host/north`; github/ghsync.py board_root reads it the same way), "" when it ends in none."""
+    try:
+        from stackshot.core import config as _cfg
+        head, _, last = str(_cfg.get("instance", "board_url") or "").strip().rstrip("/").rpartition("/")
+    except Exception:
+        return ""
+    return last if head.count("/") >= 2 and not valid(last) else ""
+
+
 def id_names() -> tuple[str, ...]:
     """The words an item id of this board may start with before the #: "board" always, and this board's own name when it has one
     (core/config.py path_prefix, the stored address), then its aliases (`[board] aliases`). Read at each call, so a rename or a test's config is seen at once; another
-    board's name is not in it, so `other#7` is no item id here. The own name is the second word, always (id_prefix)."""
-    name = _own_name()
+    board's name is not in it, so `other#7` is no item id here. The own name is the second word, always.
+    A machine that only calls the board has no record of the stored address (no registry database, no members file), so there the name `[instance] board_url`
+    ends in is read. It is read only: id_prefix does not take it."""
+    name = _own_name() or _url_name()
     if not name or name == "board":
         return ("board",)
     return ("board", name, *(a for a in aliases_of(name, own=name) if a != "board"))
