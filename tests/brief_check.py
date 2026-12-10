@@ -1475,7 +1475,8 @@ def timeline(br, errors):
 SEEN = """(s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
     return {r: r.right, b: r.bottom, hit: getComputedStyle(e).visibility === 'visible' && !!t && e.contains(t)} }"""
 COVERS = """() => { const a = document.querySelector('#brief-totop').getBoundingClientRect();
-    return [...document.querySelectorAll('#brief .bfoot, #brief form.ianswer:not([data-cards]), #brief [data-bact=close], #reload, #totop')].filter(e => { const r = e.getBoundingClientRect();
+    const page = innerWidth >= 800 ? ', #reload, #totop' : '';      // below that the panel is a sheet over the page's pair
+    return [...document.querySelectorAll('#brief .bfoot, #brief form.ianswer:not([data-cards]), #brief [data-bact=close]' + page)].filter(e => { const r = e.getBoundingClientRect();
         return r.width && getComputedStyle(e).visibility === 'visible' && r.left < a.right && a.left < r.right && r.top < a.bottom && a.top < r.bottom }).map(e => e.id || e.className || e.getAttribute('data-bact')) }"""
 SCROLLS = "() => [window.scrollY, document.querySelector('#brief .bbody').scrollTop]"
 
