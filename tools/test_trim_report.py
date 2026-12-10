@@ -48,7 +48,7 @@ The defaults are placeholders that never trigger: set the real values from the m
 report ends with `TRIGGER: <which>` lines (one per threshold, in the order above) and the same lines are kept in the state file. This
 tool cleans nothing up; a trigger is the cue for a cleanup pass (a deep scan for duplicate or obsolete suites), which is not part of this
 report, and the report asks for it by opening ONE builder item for the repository, through the client's `post item-open` route (the mover and
-project are the config keys `item_project` and `item_mover`, strings at the top of the config file or in the repository's table; the description names the repository, each threshold passed with its value and limit, and the
+project are the config keys `item_project` and `item_mover`, strings at the top of the config file or in the repository's table; an optional `item_board`, read the same way, names the board the item is filed on and is passed to the client as `--board`, for a project that is not on the client's default board; the description names the repository, each threshold passed with its value and limit, and the
 state file). No trigger, no call. The item's marker is `test_trim:<repo>/<short name of each trigger, in the order above, joined by />`
 (`test_trim:stackshot/suites/growth`): the same triggers give the same marker, so a weekly run that finds the item still open files nothing new
 (the route answers the open item), and a trigger that was not in the set before gives another marker, so another item. `--no-open` (and
@@ -100,6 +100,7 @@ THRESHOLD_MAX = COUNT_MAX    # a limit above this is no limit anyone set; it kee
 DEFAULTS = {"max_suites": 1_000_000, "max_serial_minutes": 1_000_000.0, "max_suite_minutes": 1_000_000.0, "max_test_line_growth": 1_000_000}
 FOLLOW_UP = "Follow-up: a deep scan for duplicate or obsolete suites (not part of this report)."
 ITEM_KEYS = ("item_project", "item_mover")   # where a trigger's item is filed and who moves it: set in the config file, never in this public code
+CONFIG_ITEM_KEYS = ITEM_KEYS + ("item_board",)   # plus the optional board; release_speed_report.py shares ITEM_KEYS and adds item_board itself
 ITEM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,79}")
 OPEN_KIND = "test_trim"
 OPEN_SENDER = "test-trim-report"
@@ -256,8 +257,8 @@ def read_config(path: str) -> dict:
 
 
 def load_thresholds(path: str, repo: str, explicit: bool, dest: dict | None = None) -> dict[str, float]:
-    """DEFAULTS, then the file's top-level keys, then its [<repo>] table. A missing default file is no error; a bad value is. The two item keys
-    (ITEM_KEYS: strings) are not thresholds: they are put into `dest` when it is given."""
+    """DEFAULTS, then the file's top-level keys, then its [<repo>] table. A missing default file is no error; a bad value is. The item keys
+    (CONFIG_ITEM_KEYS: strings) are not thresholds: they are put into `dest` when it is given."""
     t: dict = dict(DEFAULTS)
     try:
         data = read_config(path)
@@ -276,11 +277,11 @@ def load_thresholds(path: str, repo: str, explicit: bool, dest: dict | None = No
     except ValueError as e:                     # tomllib's own limit on a number with thousands of digits
         raise Fail(f"config file {path} cannot be read: {e}")
     for k, v in data.items():                   # a table is some repository's; any other key must be one of the four
-        if not isinstance(v, dict) and k not in DEFAULTS and k not in ITEM_KEYS:
+        if not isinstance(v, dict) and k not in DEFAULTS and k not in CONFIG_ITEM_KEYS:
             print(f"warning: unknown key {k} in {path}", file=sys.stderr)
         if isinstance(v, dict):
             for k2 in v:
-                if k2 not in DEFAULTS and k2 not in ITEM_KEYS:
+                if k2 not in DEFAULTS and k2 not in CONFIG_ITEM_KEYS:
                     print(f"warning: unknown key {k2} in {path} (table [{k}])", file=sys.stderr)
     for source in (data, data.get(repo) if isinstance(data.get(repo), dict) else {}):
         for k, v in source.items():
@@ -288,7 +289,7 @@ def load_thresholds(path: str, repo: str, explicit: bool, dest: dict | None = No
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= THRESHOLD_MAX:     # false for nan, inf, a negative, a huge int
                     raise Fail(f"config file {path}: {k} must be a number from 0 to {THRESHOLD_MAX}, got {str(v)[:40]!r}")
                 t[k] = v if v != 0 else type(v)(0)       # -0.0 is zero: it would otherwise print as a limit of -0
-            elif k in ITEM_KEYS:
+            elif k in CONFIG_ITEM_KEYS:
                 if not isinstance(v, str) or not ITEM_NAME.fullmatch(v):
                     raise Fail(f"config file {path}: {k} must be a name of letters, digits and . _ / - (at most 80 characters), got {str(v)[:40]!r}")
                 if dest is not None:
@@ -573,6 +574,11 @@ def item_marker(repo: str, triggers: list[dict]) -> str:
     return f"{OPEN_KIND}:{name}{tail}"
 
 
+def board_of(name: str | None) -> dict:
+    """{"board": name} for a request that names a board, nothing for one that goes to the client's default"""
+    return {"board": name} if name else {}
+
+
 def item_request(repo: str, triggers: list[dict], state_file: str, dest: dict) -> dict:
     """what the one call sends: marker, subject, step and at most 6 description lines of at most OPEN_LINE_MAX characters"""
     shown = state_file
@@ -586,7 +592,7 @@ def item_request(repo: str, triggers: list[dict], state_file: str, dest: dict) -
     return {"marker": item_marker(repo, triggers), "project": dest.get("item_project", ""), "mover": dest.get("item_mover", ""), "sender": OPEN_SENDER,
             "subject": fit(f"Deep-scan the {repo[:30]} test suites"),
             "step": f"{dest.get('item_mover', '')}: run the deep scan for duplicate or obsolete suites in {repo[:30]}, trim what it finds, report",
-            "lines": lines}
+            "lines": lines, **board_of(dest.get("item_board"))}
 
 
 def client_command(client: str | None) -> list[str]:
@@ -613,7 +619,7 @@ def request_argv(req: dict) -> list[str]:
 def file_item(req: dict, client: str | None, send: bool) -> dict:
     """the one call: {"sent": False, ...} when nothing is sent, {"sent": True, "item": id} when the client printed an id; Fail(.., 3) when it did not.
     No retry: a failed call is reported, and the next weekly run asks again."""
-    out = {"sent": False, "marker": req["marker"], "project": req["project"], "mover": req["mover"], "subject": req["subject"], "step": req["step"], "lines": req["lines"]}
+    out = {"sent": False, "marker": req["marker"], "project": req["project"], "mover": req["mover"], "subject": req["subject"], "step": req["step"], "lines": req["lines"], **board_of(req.get("board"))}
     if not send:
         return out
     if not req["project"] or not req["mover"]:
@@ -637,6 +643,7 @@ def render_item(res: dict) -> str:
     if res["sent"]:
         return f"item: {res['item']} (marker {res['marker']}; an item still open under that marker is answered, not filed again)"
     L = ["item: not sent (--no-open or --dry-run); it would be:", f"  marker:  {res['marker']}", f"  project: {res['project'] or '(item_project is not set)'}", f"  mover:   {res['mover'] or '(item_mover is not set)'}",
+         *([f"  board:   {res['board']}"] if res.get("board") else []),
          f"  subject: {res['subject']}", f"  step:    {res['step']}"]
     L.extend(f"  line:    {x}" for x in res["lines"])
     return "\n".join(L)
