@@ -175,6 +175,11 @@ jobs:
           python-version: "3.14"
       - name: the one test environment
         run: echo "UV_PROJECT_ENVIRONMENT=${XDG_CACHE_HOME:-$HOME/.cache}/stackshot/test-venv" >> "$GITHUB_ENV"
+      # As in `measure`: several suites skip their node and psql checks when the tool is missing, and a skip reads as a pass. With no condition, so a hosted image that drops one fails here too.
+      - name: the tools the suites use are on the runner
+        run: |
+          for t in git node psql; do command -v "$t" >/dev/null || { echo "missing on the runner: $t"; exit 1; }; done
+          git --version; node --version; psql --version
       - name: the stylesheet's braces balance
         if: ${{ needs.changes.outputs.css == 'true' }}
         run: python3 tools/fastlane.py css stackshot/core/theme.css
