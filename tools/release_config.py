@@ -5,7 +5,7 @@
 
 The shell never parses TOML: it reads these lines. A string prints as it is, a boolean as true or false, an integer as digits, a list as its items joined by one space,
 a path with `~` expanded. A key outside the schema, a value of the wrong type, a missing or unreadable file and a string with a newline are an error: nothing on stdout,
-one line on stderr, exit 2. Standard library only. release.sh reads this output for two decisions only, [session] enabled and [snapshot_mend] enabled (it also writes what it does to RELEASE_TRACE).
+one line on stderr, exit 2. Standard library only. release.sh reads this output for three decisions only: [session] enabled, [snapshot_mend] enabled and whether [warm] cmd is empty (it also writes what it does to RELEASE_TRACE).
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ SCHEMA = (
     ("session", "notice_cmd", STR, ""),
     ("snapshot_mend", "enabled", BOOL, True),   # read by release.sh; a file without the key keeps the mend on, as before the switch existed
     ("snapshot_mend", "path", STR, "tests/tool_text.snapshot.json"),
-    ("warm", "cmd", STR, ""),
+    ("warm", "cmd", STR, "python3 tests/suitemap.py warm"),   # release.sh reads whether it is empty ("" = no warm run); a file without the key keeps the warm run on, as before the switch existed
 )
 MODES = ("auto", "direct", "queue")
 

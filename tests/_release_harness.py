@@ -688,6 +688,8 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if env.pop("session_off", False): toml = toml.replace("[session]\nenabled = true", "[session]\nenabled = false")   # session_off: the file says enabled = false
     if env.pop("snapshot_off", False): toml = toml.replace("[snapshot_mend]\nenabled = true", "[snapshot_mend]\nenabled = false")   # snapshot_off: the snapshot mend is off
     if env.pop("snapshot_nokey", False): toml = toml.replace("[snapshot_mend]\nenabled = true", "[snapshot_mend]")   # snapshot_nokey: the key is missing from the file
+    if env.pop("warm_off", False): toml = re.sub(r'(?m)^(\[warm\]\ncmd = )"[^"]*"', r'\1""', toml)   # warm_off: [warm] cmd is empty, no suitemap warm run
+    if env.pop("warm_nokey", False): toml = re.sub(r'(?m)^(\[warm\]\n)cmd = .*\n', r'\1', toml)   # warm_nokey: the key is missing from the file
     (box / "release.toml").write_text(toml)
     for rel, text in (files or {}).items(): (d / rel).parent.mkdir(parents=True, exist_ok=True); (d / rel).write_text(text)
     if units is not None:

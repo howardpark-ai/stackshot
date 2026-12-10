@@ -434,7 +434,7 @@ suitemap_warm_start() {  # $1 = the commit this release just deployed (the live 
                          # (it sends the tree to the box that picks suites); this function and `--warm` start no test and no suitemap call themselves
     local sha="$1" unit="" wlog="$LOGDIR/suitemap-warm-${1:0:12}.log" rc=0 cmd0=""
     cmd0="$(python3 -c 'from stackshot.core import config; print((getattr(config, "release_suitemap_warm", lambda: [])() or [""])[0])' 2>/dev/null)" || cmd0=""   # a config.py without the key, or one that does not run, reads as none
-    if [ -z "$cmd0" ]; then say "suitemap warm: no [release] suitemap_warm_cmd is set, nothing started"; return 0; fi
+    if [ -z "$cmd0" ] || ! warm_enabled; then say "suitemap warm: no [release] suitemap_warm_cmd is set, nothing started"; return 0; fi
     [[ "$sha" =~ ^[0-9a-f]{7,64}$ ]] || { say "suitemap warm: no commit to build the index of: nothing started"; return 0; }
     unit="stackshot-suitemap-warm-${sha:0:12}"
     trace "call systemd-run warm"
@@ -462,7 +462,7 @@ warm_run() {  # `release.sh --warm <sha>` (what suitemap_warm_start's unit runs)
               # and removed after, one at a time (a second waits for the first for up to WARM_TIMEOUT s), stopped after WARM_TIMEOUT s. Always 0: what it says goes to the log, and nothing reads its status
     local sha="$1" rc=0; local -a cmd
     mapfile -t cmd < <(python3 -c 'from stackshot.core import config; print("\n".join(getattr(config, "release_suitemap_warm", lambda: [])()))' 2>/dev/null)
-    if [ -z "${cmd[0]:-}" ]; then say "suitemap warm ${sha:0:7}: no [release] suitemap_warm_cmd is set"; return 0; fi
+    if [ -z "${cmd[0]:-}" ] || ! warm_enabled; then say "suitemap warm ${sha:0:7}: no [release] suitemap_warm_cmd is set"; return 0; fi
     if ! command -v "${cmd[0]}" >/dev/null 2>&1; then say "suitemap warm ${sha:0:7}: ${cmd[0]} is not on PATH: nothing run"; return 0; fi
     if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then say "suitemap warm ${sha:0:7}: that commit is not in this checkout: nothing run"; return 0; fi
     exec 8>"$LOGDIR/suitemap-warm.lock" 2>/dev/null || { say "suitemap warm ${sha:0:7}: the lock file cannot be opened: nothing run"; return 0; }
@@ -495,6 +495,15 @@ snapshot_mend_enabled() {   # [snapshot_mend] enabled of release.toml, read once
         else MEND_ON=true; say "release.toml could not be read ($(printf '%s' "$out" | tail -1 | cut -c1-160)): the snapshot mend runs as before"; fi
     fi
     [ "$MEND_ON" != false ]
+}
+warm_enabled() {   # [warm] cmd of release.toml, read once through tools/release_config.py: 0 unless it is empty (a missing key and a file that cannot be read leave the warm run on, as before the switch existed). It only switches: the command that runs is the host file's [release] suitemap_warm_cmd
+    if [ -z "${WARM_ON:-}" ]; then
+        local out
+        if out="$(python3 -I "$HERE/tools/release_config.py" "$HERE" 2>&1)"; then
+            if grep -qE '^warm\.cmd=[[:space:]]*$' <<<"$out"; then WARM_ON=false; else WARM_ON=true; fi
+        else WARM_ON=true; say "release.toml could not be read ($(printf '%s' "$out" | tail -1 | cut -c1-160)): the suitemap warm runs as before"; fi
+    fi
+    [ "$WARM_ON" != false ]
 }
 idle_recycle() {  # ask the fleet tool for a recycle once the box is idle: [fleet] recycle_when_idle, the reason appended; 1 when none is set or it failed
     trace "fn idle_recycle"

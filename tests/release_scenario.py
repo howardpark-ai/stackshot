@@ -1626,6 +1626,16 @@ check("…with no command set it runs nothing and ends 0", s["rc"] == 0 and s["w
 for what, argv in (("no commit", ["--warm"]), ("a word that is not a commit", ["--warm", "main"]), ("a short word", ["--warm", "abc12"]), ("an extra argument", ["--warm", MERGE, "x"])):
     s = scenario("warm-usage-" + what.split()[-1], raw=argv, warm=WARM)
     check(f"release.sh --warm with {what}: usage, exit 2, the command is not run", s["rc"] == 2 and "usage: release.sh --warm <commit>" in s["out"] and s["warm"] == [] and s["warm_sysrun"] == [], (s["rc"], s["out"]))
+# [warm] cmd = "" (release.toml, read through tools/release_config.py): no warm run, whatever the host file's [release] suitemap_warm_cmd says. A file without the key keeps it on.
+s = scenario("warm-off", merge="ok", checks="pending,pass", warm=WARM, warm_off=True, extra={"SALA_CODEX_REVIEW": "off"})
+check('[warm] cmd = "": no warm unit and no warm call although the host file names a command, the log has the none-set line, and the release and its trace are those of a release with no command',
+      s["rc"] == 0 and s["deployed"] and s["warm_sysrun"] == [] and s["warm"] == [] and s["warm_unit_logs"] == [] and "suitemap warm: no [release] suitemap_warm_cmd is set, nothing started" in s["log"]
+      and outcome(s) == outcome(wbase) and s["trace"] == wbase["trace"] and s["trace_warm"] == [], (s["rc"], s["warm_sysrun"], s["warm"], s["log"][-400:]))
+s = scenario("warm-off-direct", raw=["--warm", MERGE], warm=WARM, warm_off=True)
+check('[warm] cmd = "": `release.sh --warm <commit>` by hand runs nothing and ends 0', s["rc"] == 0 and s["warm"] == [] and s["warm_dirs"] == [] and "no [release] suitemap_warm_cmd is set" in s["out"], (s["rc"], s["warm"], s["out"][-300:]))
+s = scenario("warm-nokey", merge="ok", checks="pending,pass", warm=WARM, warm_nokey=True, extra={"SALA_CODEX_REVIEW": "off"})
+check("release.toml without [warm] cmd: the warm run starts as it did before the switch (one unit, the host file's command once)",
+      s["rc"] == 0 and len(s["warm_sysrun"]) == 1 and len(s["warm"]) == 1 and s["warm"][0].endswith("|--git history") and outcome(s) == outcome(wbase), (s["rc"], s["warm_sysrun"], s["warm"], s["log"][-400:]))
 s = scenario("warm-pick", raw=["--pick", "23"], pickfiles="server.py", warm=WARM)
 check("--pick (a dry run) starts no index build", s["rc"] == 0 and s["warm_sysrun"] == [] and s["warm"] == [], s["warm_sysrun"])
 
