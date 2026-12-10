@@ -19,6 +19,7 @@
 #     Watch a release with `release.sh --status N`: the log's newest line says what is waited for.
 #   - With [release] deploy_ssh set, a release copies its last-good record to the server box itself; after a copy that failed, `release.sh --copy-record` does it now (4c-record). It also tells that box that it runs (4c-running).
 #   - Auto mode also refuses a loop of release.sh runs.
+#   - `release.sh --merged N` releases a PR that is merged already and stops if it is not, so it never merges one.
 #   - Another repository: `release.sh --repo <dir> <command>` (--repo first) releases the checkout in <dir> by its own release.toml, and stops, saying so in the PR's release log, when that file cannot be read
 #     or asks for a step the engine only does for its own repository (docs/development.md, Releases). Its unit runs a copy of this engine.
 #
@@ -254,6 +255,7 @@ ENGINE="$(cd "$(dirname "$0")" && pwd)"; HERE="$ENGINE"   # ENGINE: the folder t
 OTHER=""; E=""; LIVE_ENGINE="$ENGINE"; REPO_ARG=(); UNIT_ENV=(); UNIT_PREFIX="stackshot-release-"; CHECK_CMD=""; OTHER_CODEX=""; HOST_MQ=true
 # what another repository's release.toml may set about its deploy and main's run: [deploy] rollback_cmd, env and hold_until_resume, [repo] main_step
 ROLLBACK_CMD=""; DEPLOY_ENV=(); PAUSE_HOLDS=""; MAIN_STEP="run every suite, measured"
+RETRY_FAILED=false; MEND_LIST=""; AFTER_CMD=""; NO_CHECKS_GRACE=0; QUIET_UNCHANGED=false   # set for another repository only (repo_config)
 if [ "${1:-}" = --repo ]; then
     { [ -n "${2:-}" ] && HERE="$(cd "$2" 2>/dev/null && pwd)"; } || { echo "release.sh --repo <dir>: '${2:-}' is not a folder: nothing was started" >&2; exit 2; }
     shift 2
@@ -294,7 +296,7 @@ REPO="$(git remote get-url origin | sed -E 's#(git@github.com:|https://github.co
 repo_stop() {   # $1 = why, $2 = the folder of the release logs, the rest = this call's arguments: every PR they name gets the line in its release log. Ends the script
     local why="$1" dir="$2" a logs=""; shift 2
     ! own_state "$dir" || dir="$HOME/.local/state/$(basename "$HERE")-other-repo/releases"   # a folder named as the engine's own (a second clone): never into the engine's logs
-    case "${1:-}" in [0-9]*|--run|--run-group|--group|queue)
+    case "${1:-}" in [0-9]*|--run|--run-group|--group|--merged|queue)
         for a in "$@"; do
             [[ "$a" =~ ^[0-9]+$ ]] || continue
             mkdir -p "$dir" && printf '%s STOPPED: %s\n' "$(date '+%F %T')" "$why" >> "$dir/pr-$a.log" && logs="$logs $dir/pr-$a.log"
@@ -317,9 +319,12 @@ repo_config() {   # --repo, another repository: every setting is its release.tom
     # its units and its state (lock, queue, last good commit) are its own: the engine's would be shared with the engine's releases
     [ "$(cfg_of repo.unit_prefix)" != "$UNIT_PREFIX" ] || repo_stop "release.toml has repo.unit_prefix = '$UNIT_PREFIX', the unit names of the engine's own releases: nothing was released" "$LOGDIR" "$@"
     ! own_state "$LOGDIR" || repo_stop "release.toml has repo.state_dir = '$LOGDIR', the state folder of the engine's own releases: nothing was released" "$LOGDIR" "$@"
-    for want in deploy.ssh= deploy.cmd=./deploy.sh deploy.per_batch=true merge.mode=auto merge.host_mq=false report.client= session.enabled=false snapshot_mend.enabled=false warm.cmd=; do
+    for want in deploy.ssh= deploy.cmd=./deploy.sh deploy.per_batch=true merge.mode=auto merge.host_mq=false report.client= session.enabled=false warm.cmd=; do
         grep -qxF -- "$want" <<<"$CFG" || repo_stop "release.toml has ${want%%=*} = '$(cfg_of "${want%%=*}")', and another repository is released only with '${want#*=}': nothing was released" "$LOGDIR" "$@"
     done
+    MEND_LIST="$(cfg_of snapshot_mend.list)"   # another repository's mend goes by its own list; without one the mend is the engine's generators, which it does not have
+    [ "$(cfg_of snapshot_mend.enabled)" = false ] || [ -n "$MEND_LIST" ] || repo_stop "release.toml has snapshot_mend.enabled = 'true' and no snapshot_mend.list, and another repository is released only with enabled 'false' or with a list: nothing was released" "$LOGDIR" "$@"
+    RETRY_FAILED="$(cfg_of merge.retry_failed_checks)"; AFTER_CMD="$(cfg_of deploy.after_cmd)"; NO_CHECKS_GRACE="$(cfg_of wait.no_checks_grace_s)"; QUIET_UNCHANGED="$(cfg_of report.quiet_unchanged)"
     mkdir -p "$LOGDIR"
     UNIT_PREFIX="$(cfg_of repo.unit_prefix)"; REPORT_TO="$(cfg_of report.to)"; REPORT_TO="${REPORT_TO:-projects/$(cfg_of repo.name)}"
     DEPLOY_SSH=""; HOST_MQ=false; CHECK_CMD="$(cfg_of deploy.check_cmd)"
@@ -528,6 +533,31 @@ suitemap_warm_start() {  # $1 = the commit this release just deployed (the live 
         say "suitemap warm: not started for ${sha:0:7}: neither systemd-run nor setsid could start it"
     fi
     return 0
+}
+after_deploy_start() {   # $1 = the PR, $2 = the commit that is live, $3 = what the deploy said it changed. [deploy] after_cmd, started as suitemap_warm_start starts its run: a unit of its own (`release.sh --after`), else detached; never waited for, and nothing here fails the release
+    trace "fn after_deploy_start"
+    local unit alog="$LOGDIR/after-$1.log" rc=0 v script; local -a envs
+    unit="after-deploy-$UNIT_PREFIX$1-$(date +%s)"
+    script="$(engine_for_unit "$unit")" || { say "after the deploy: the engine could not be copied for $unit: [deploy] after_cmd was not run"; return 0; }
+    envs=("--setenv=RELEASE_PR=$1" "--setenv=RELEASE_COMMIT=$2" "--setenv=RELEASE_CHANGED=$3" "--setenv=PATH=$PATH")
+    for v in GH_TOKEN GH_HOST XDG_STATE_HOME; do [ -z "${!v:-}" ] || envs+=("--setenv=$v"); done   # by name: a token is never on a command line
+    trace "call systemd-run after"
+    timeout -k 2 10 systemd-run --user --quiet --collect --unit "$unit" -p WorkingDirectory="$HERE" -p "StandardOutput=append:$alog" -p "StandardError=append:$alog" \
+        "${envs[@]}" "${UNIT_ENV[@]}" "$script" "${REPO_ARG[@]}" --after </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- || rc=$?
+    if [ "$rc" = 0 ]; then say "after the deploy: started $unit (output $alog); the release does not wait for it"
+    elif [ "$rc" = 124 ] || [ "$rc" = 137 ]; then say "after the deploy: systemd-run did not answer within 10 s, so $unit may have started; not started again (output $alog)"
+    elif ( RELEASE_PR="$1" RELEASE_COMMIT="$2" RELEASE_CHANGED="$3" setsid nohup "$script" "${REPO_ARG[@]}" --after </dev/null >>"$alog" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & ) 2>/dev/null; then
+        say "after the deploy: systemd-run failed (status $rc); started detached (output $alog); the release does not wait for it"
+    else say "after the deploy: [deploy] after_cmd could not be started"; fi
+    return 0
+}
+after_run() {   # `release.sh --after`: [deploy] after_cmd in the checkout, with [deploy] env. The command goes through this verb so that systemd never reads its `$`
+    trace "fn after_run"
+    [ -n "$AFTER_CMD" ] || return 0
+    say "after the deploy of PR #${RELEASE_PR:-?}: $AFTER_CMD"
+    local rc=0
+    env "${DEPLOY_ENV[@]}" bash -c "$AFTER_CMD" </dev/null || rc=$?
+    say "after the deploy of PR #${RELEASE_PR:-?}: exit $rc"
 }
 WARM_WT=""
 warm_clean() {  # the checkout `--warm` made, removed on every way out
@@ -1125,6 +1155,10 @@ mg_stop() {   # $1 = fail|unknown, $2 = why. Before the deploy it fails the rele
     fi
     return 1
 }
+no_workflow_run() {   # 0 only when GitHub answers that no workflow run exists on commit $1
+    trace "fn no_workflow_run"
+    [ "$(gh api "repos/$REPO/actions/runs?head_sha=$1&per_page=1" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["total_count"])' 2>/dev/null)" = 0 ]
+}
 main_green() {   # $1 = pre|post, $2 = M, the merge commit of the release; the rule is in the comment above run_state
     trace "fn main_green"
     local mg_mode="${1:-pre}" m="${2:-}" steps_run="" steps_start=0 steps_waited=0 steps_gap=0 ci_line="" ci_st="" ci_what="" ci_said=0 t0 now waited=0 run_start=0 run_waited=0 fetch_since="" fetch_waited=0 cur_run="" out rid verdict rsha detail err via="" by="" cnote="" cn_said=0 pn_said=0
@@ -1159,6 +1193,13 @@ main_green() {   # $1 = pre|post, $2 = M, the merge commit of the release; the r
             [ $steps_waited -lt $WAIT_STEPS ] || { steps_gap=1; verdict=pass; detail="finished successfully, but its step results never arrived in $((steps_waited/60)) min: no conclusion for \"$MAIN_STEP\", so the suites step was not read"
                 say "WARNING: main's run $rid on ${rsha:0:7} concluded success but GitHub never filled in its step results in $((steps_waited/60)) min: counted as green (not rolled back); the suites step itself could not be read"; }
         else steps_run=""   # any other state ends the gap: a re-run keeps the run id, so a later gap on it starts a fresh wait, never from the old start
+        fi
+        # [wait] no_checks_grace_s: no run of main's tests covers M, and after the grace GitHub lists no workflow run of M at all: there is nothing to wait for, M is deployed.
+        # It is not recorded as the last good commit (no test ran on it). A count that cannot be read, or any run (one with no job yet included), keeps the wait
+        if [ "$NO_CHECKS_GRACE" -gt 0 ] && [ "$mg_mode" = pre ] && [ "$verdict" = "" ] && [ "$rid" = none ] && [ $waited -ge "$NO_CHECKS_GRACE" ] && no_workflow_run "$m"; then
+            say "no workflow run on ${m:0:7} after $((waited/60)) min: nothing to wait for, deploying it"; verified="$m"
+            merge_note="$merge_note; no workflow ran on the merge commit ${m:0:7}, so no test of main was waited for"
+            return 0
         fi
         case "$verdict" in
             pass)
@@ -1300,10 +1341,13 @@ regen_snapshot() {   # 2a: $1 = the step it is for (mergeable | removed). A PR t
     fetch_retry "refs/pull/$pr/head" || { say "$step: the generated files are not regenerated: cannot fetch main and the PR head from origin"; return 1; }
     regens=$((regens+1))
     say "$step: the PR conflicts with main; looking for a conflict in generated files alone (regeneration $regens of $REGEN_MAX): merging main into ${head:0:7} in a temporary worktree"
-    res="$(python3 "$SNAPSHOT_REGEN" --repo "$HERE" --branch="$branch" --head "$head" </dev/null)" || true   # stdout (the verdict line) captured; stderr (the helper's details) goes to the log
+    res="$(python3 "$SNAPSHOT_REGEN" --repo "$HERE" --branch="$branch" --head "$head" ${MEND_LIST:+"--list=$MEND_LIST"} </dev/null)" || true   # stdout (the verdict line) captured; stderr (the helper's details) goes to the log
     res="$(echo "$res" | tail -1)"
     case "$res" in
-        "pushed "*) say "$step: the only conflicted paths were generated files: took main's, regenerated them (each generator, then its check, passed), and pushed the merge ${res#pushed } to $branch"; return 0 ;;
+        "pushed "*) if [ -z "$MEND_LIST" ]; then say "$step: the only conflicted paths were generated files: took main's, regenerated them (each generator, then its check, passed), and pushed the merge ${res#pushed } to $branch"
+                    else say "$step: the only conflicted paths were generated files ($MEND_LIST): took main's copies and pushed the merge ${res#pushed } to $branch"
+                        merge_note="$merge_note; a merge conflict in generated files was mended: a merge of main was pushed to $branch"; fi
+                    return 0 ;;
         *) say "$step: the generated files are not regenerated: ${res:-no answer from $SNAPSHOT_REGEN}"; return 1 ;;
     esac
 }
@@ -2837,7 +2881,7 @@ run() {
         *) say "the host file's merge queue mode does not read (${mqmode#bad: }): GitHub's merge queue is used as with off" ;;
     esac
     mq_line_check
-    local view state mergeable regens=0 regen_pushed=0 headsha="" mergeoid="" removed_why="" via_queue=0 nonq_why="" resumed=0 enq_epoch=0 good="" gate_why="" fast=0 live_now=0 fast_note=""
+    local view state mergeable regens=0 regen_pushed=0 headsha="" mergeoid="" removed_why="" via_queue=0 nonq_why="" resumed=0 enq_epoch=0 queued_head="" retried=0 retry_first="" retry_run="" retry_no="" good="" gate_why="" fast=0 live_now=0 fast_note=""
     read_view() {   # the PR as GitHub says it now: $view, $title, $state, $mergeable
         view="$(gh pr view "$pr" --repo "$REPO" --json state,mergeable,title,headRefName,isCrossRepository,headRefOid 2>&1)" || fail "pr view" "$(echo "$view" | tail -1)"
         title="$(echo "$view" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["title"])')"
@@ -2861,6 +2905,7 @@ run() {
             rm -f "$LOGDIR/orphan-reopen-$pr"
         fi
         if [ "$1" = start ] && [ "$state" = MERGED ]; then resumed=1; return 0; fi   # a rerun on a merged PR (4 below)
+        [ "$1" != start ] || [ -z "$MERGED_ONLY" ] || fail "pr state" "the PR is $state, not merged (--merged is for a PR somebody already merged; release.sh $pr merges an open one)"
         if [ "$mergeable" = UNKNOWN ] && [ "$state" = OPEN ]; then
             say "GitHub says mergeable UNKNOWN (it is still computing, as it does after main moves); reading again every 10 s for up to $((MERGEABLE_WAIT/60)) min"
             while [ "$mergeable" = UNKNOWN ] && [ "$state" = OPEN ] && [ $mwaited -lt $MERGEABLE_WAIT ]; do sleep 10; mwaited=$((mwaited+10)); read_view; done
@@ -2979,6 +3024,41 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
             merge_note="$merge_note; the PR was merged before this release started: carried on from the merge ${mergeoid:0:7}"
         fi
     }
+    retry_check() {   # [merge] retry_failed_checks: may the PR, just dropped for failed checks, go into the queue again? $1 = the head that was queued. 0 yes, with the failed run in $retry_run; 1 no, with why in $retry_no. What cannot be read is a no
+        trace "fn retry_check"
+        local head="$1" group="" out tries
+        retry_no=""; retry_run=""
+        [ "$headsha" = "$head" ] || { retry_no="the PR head is now ${headsha:0:7}, not the queued ${head:0:7}"; return 1; }
+        # the removed group must be the one built from this head, and a job of a workflow run on it must have failed
+        for tries in 1 2 3; do
+            group="$(gh api graphql -f query='query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){timelineItems(last:10,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{... on RemovedFromMergeQueueEvent{reason createdAt beforeCommit{oid parents(first:10){nodes{oid}}}}}}}}}' \
+                -f o="${REPO%%/*}" -f n="${REPO##*/}" -F p="$pr" 2>/dev/null | SINCE="$enq_epoch" HEAD="$head" python3 -c '
+import datetime, json, os, sys
+def at(n): return datetime.datetime.fromisoformat(n["createdAt"].replace("Z", "+00:00")).timestamp()
+nodes = json.load(sys.stdin)["data"]["repository"]["pullRequest"]["timelineItems"]["nodes"]
+last = max((n for n in nodes if n and at(n) >= int(os.environ["SINCE"])), key=at)
+c = last["beforeCommit"]
+if last["reason"].lower() == "failed_checks" and os.environ["HEAD"] in [p["oid"] for p in c["parents"]["nodes"]]: print(c["oid"])' 2>/dev/null)"
+            [[ "$group" =~ ^[0-9a-f]{40}$ ]] && retry_run="$(gh api "repos/$REPO/commits/$group/check-runs?per_page=100" 2>/dev/null | python3 -c '
+import json, re, sys
+bad = [c for c in json.load(sys.stdin)["check_runs"] if c.get("conclusion") in ("failure", "timed_out", "startup_failure")]
+found = [(m.group(1), " ".join(c["name"].split()).replace("FAILED", "failed").replace("done:", "done")[:60]) for c in bad for m in [re.search("/actions/runs/([0-9]+)", c.get("details_url") or "")] if m]
+if not found: sys.exit(1)
+print("run %s, failed jobs: %s" % (", ".join(sorted({r for r, _ in found})), ", ".join(sorted(n for _, n in found)[:8])))' 2>/dev/null)" && break
+            retry_run=""; [ $tries = 3 ] || sleep 10
+        done
+        [ -n "$retry_run" ] || { retry_no="GitHub shows no failed job on a merge group built from the queued head ${head:0:7}, or cannot be read"; return 1; }
+        out="$(gh pr view "$pr" --repo "$REPO" --json isDraft 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["isDraft"])' 2>/dev/null)"
+        [ "$out" = False ] || { retry_no="the PR is a draft, or that cannot be read"; return 1; }
+        gh pr checks "$pr" --repo "$REPO" --json name,bucket 2>/dev/null | NEED="$TESTS_CHECK" python3 -c '
+import json, os, sys
+cs = json.load(sys.stdin)
+passed = {c["name"] for c in cs if c["bucket"] == "pass"}
+sys.exit(0 if passed and all(c["bucket"] in ("pass", "skipping") for c in cs) and not set(filter(None, os.environ["NEED"].split(","))) - passed else 1)' 2>/dev/null ||
+            { retry_no="the PR's own checks are not green now, or cannot be read"; return 1; }
+        gq_mq=""; ghq_target "$pr" || :
+        [ "$gq_mq" = 1 ] || { retry_no="main's merge queue is off, or GitHub's answer about it cannot be read"; return 1; }
+    }
     mergeable_stage start
     if [ $resumed = 1 ]; then resume_merged   # 4: merged already
     else
@@ -2997,14 +3077,25 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
         lg_out="$(locale_gap_check "$pr" "$headsha" 2>&1 9>&-)"; lg_rc=$?   # the language files again, on the head about to be enqueued (a regenerated head comes round this loop again); a gap fails as a skip, nothing is merged
         [ -z "$lg_out" ] || printf '%s\n' "$lg_out" | while IFS= read -r lg_l; do say "$lg_l"; done
         [ $lg_rc = 0 ] || fail "language files" "a language file lacks a key of the catalog PR #$pr brings; the language file must get the key, then queue the PR again (nothing was merged)"
+        queued_head="$headsha"
         enqueue_pr
         wait_merged && break
         mergeable_stage removed
         if [ $resumed = 1 ]; then resume_merged late; break; fi
-        [ "$regen_pushed" = 1 ] || fail "merge queue" "$removed_why"
-        wait_pr_checks "pr tests" progress "the PR's tests pass on the regenerated head ${headsha:0:7}"
+        if [ "$regen_pushed" = 1 ]; then
+            wait_pr_checks "pr tests" progress "the PR's tests pass on the regenerated head ${headsha:0:7}"
+            q_paused_stop
+            say "enqueueing the PR again on the regenerated head ${headsha:0:7}"
+            continue
+        fi
+        # [merge] retry_failed_checks: a drop for failed required checks is queued again, once in a release ($retried)
+        [ "$RETRY_FAILED" = true ] && [ "$removed_why" = "removed from the merge queue: the merge group failed its required checks" ] || fail "merge queue" "$removed_why"
+        [ "$retried" = 0 ] || fail "merge queue" "$removed_why twice, the second time after the one retry (first: $retry_first)"
+        retry_check "$queued_head" || fail "merge queue" "$removed_why; not queued again: $retry_no"
+        retried=1; retry_first="$retry_run"
         q_paused_stop
-        say "enqueueing the PR again on the regenerated head ${headsha:0:7}"
+        say "queuing PR #$pr again, the one retry of this release: the merge group failed its required checks ($retry_run); the head is still ${headsha:0:7} and its own checks pass"
+        merge_note="$merge_note; queued twice: the first merge group failed its required checks ($retry_run)"
     done
     fi
     q_fail=after   # from here a failure is one of a merged release: the PR leaves the release queue now, the next waiting PR starts, and a failure after this pauses nothing of the queue unless main's own run failed (before the merge it was skipped)
@@ -3054,6 +3145,8 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
     restarted="$(echo "$out" | sed -n 's/^  restarted //p' | tr '\n' ' ')"; restarted="${restarted:-nothing}"
     if [ $live_now = 1 ]; then say "done: $sha, already live, restarted nothing"; else say "done: $sha, restarted $restarted"; fi
     [ $live_now = 1 ] || suitemap_warm_start "$verified"   # what was deployed is main's tip: its picker index is built where picks are made, detached, never waited for
+    local changed=nothing; [ $live_now = 1 ] || changed="$(echo "$out" | sed -n 's/^changed: //p' | tail -1)"   # the deploy's own last `changed:` line; a release that ran no deploy changed nothing
+    [ -z "$AFTER_CMD" ] || after_deploy_start "$pr" "$verified" "$changed"
     # THE SESSION PICK: what the running sessions need, from the files the PR changed (or the override). recycle keeps its old meaning below
     # (--recycle: the recycle step runs, and the rollback report says one was flagged)
     local pk_note="" pk_files_ok=1 nt_note=""
@@ -3100,8 +3193,9 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
     [ $pk_files_ok = 1 ] || green=()                                          # nor is a pick made blind (the PR's files unreadable): the keeper looks
     [ -z "$audit_note" ] || green=()                                          # nor is a selection miss on main: the keeper looks at the rules
     local what="merged and deployed"; [ $live_now = 0 ] || what="merged and already live"
-    tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted"), healthz ok$merge_note$fast_note$audit_note$pk_note$rc_note · log $log" "${green[@]}"
-    q_handoff deployed   # deployed: from here this release only waits on main's run (4c) or is done (4d), so the next waiting PRs start now
+    if [ "$QUIET_UNCHANGED" = true ] && [ "$changed" = nothing ] && [ -z "$audit_note" ]; then say "no message: the deploy changed nothing"   # [report] quiet_unchanged; a failure is reported whatever the deploy said
+    else tell "[release] PR #$pr $what — $title — main at $sha, restarted: $([ $live_now = 1 ] && echo nothing || echo "$restarted"), healthz ok$merge_note$fast_note$audit_note$pk_note$rc_note · log $log" "${green[@]}"; fi
+    q_handoff deployed  # deployed: from here this release only waits on main's run (4c) or is done (4d), so the next waiting PRs start now
     [ $fast = 1 ] || { released "$pr" "${mergeoid:-$verified}"; live_check_after "PR #$pr" "${mergeoid:-$verified}" "$log" "${prev_good:-}"; return 0; }   # 4d deployed only after main's tests passed on the merge: it is live now
     # after a deploy at the merge: main's full run for that commit, outside the lock. A pass is a log line (the report went out with the deploy);
     # what else the run found goes to the keeper; a failure rolls back; a run that could not be read in time rolls nothing back
@@ -3130,10 +3224,17 @@ engine_for_unit() {   # $1 = the unit's name: the release.sh it runs. For anothe
     local f; for f in "$ENGINE"/stackshot*.toml; do [ ! -e "$f" ] || cp "$f" "$d/" || return 1; done   # the config reader also looks for them at the checkout root
     echo "$d/release.sh"
 }
-# Another repository has no session steps, no snapshot mend and no warm run (repo_config refuses a release.toml that asks for one): they are off here, and its file is not read again
-[ -z "$OTHER" ] || { SESSION_ON=false; MEND_ON=false; WARM_ON=false; }
+# Another repository has no session steps and no warm run (repo_config refuses a release.toml that asks for one): they are off here, and its file is not read again. Its mend goes by its own list
+[ -z "$OTHER" ] || { SESSION_ON=false; MEND_ON="$(cfg_of snapshot_mend.enabled)"; WARM_ON=false; }
+# --merged <pr>, or --run --merged <pr> in its unit: the PR must be merged already, so an open one is never merged
+MERGED_ONLY=""
+if [ "${1:-}" = --merged ]; then
+    [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "usage: release.sh --merged <pr> [--recycle | --no-recycle]" >&2; exit 2; }
+    MERGED_ONLY=1; shift
+elif [ "${1:-}" = --run ] && [ "${2:-}" = --merged ]; then MERGED_ONLY=1; set -- --run "${@:3}"; fi
 case "${1:-}" in
-    --run) [ -n "${2:-}" ] && [[ "${3:-}" =~ ^(|--recycle|--no-recycle)$ ]] || { echo "usage: release.sh --run <pr> [--recycle | --no-recycle]" >&2; exit 2; }; run "$2" "${3:-}"; exit $? ;;
+    --after) after_run; exit 0 ;;   # the unit after_deploy_start starts
+    --run)[ -n "${2:-}" ] && [[ "${3:-}" =~ ^(|--recycle|--no-recycle)$ ]] || { echo "usage: release.sh --run <pr> [--recycle | --no-recycle]" >&2; exit 2; }; run "$2" "${3:-}"; exit $? ;;
     --warm) [[ "${2:-}" =~ ^[0-9a-f]{7,64}$ ]] && [ $# -eq 2 ] || { echo "usage: release.sh --warm <commit>" >&2; exit 2; }; RELEASE_TRACE="${RELEASE_TRACE:+$RELEASE_TRACE.warm}"; warm_run "$2"; exit 0 ;;   # the unit suitemap_warm_start starts
     --pick|--pick-files)   # dry run: the session pick and each file's need, nothing else (no unit, no merge, no message)
         if [ "$1" = --pick ]; then
@@ -3175,14 +3276,16 @@ case "${1:-}" in
         SYNC_TOLD=1; record_sync; exit $? ;;   # by hand: the output is the report, no message
     ''|-h|--help) sed -n '2,/^set -uo pipefail/{/^set -uo pipefail/!p}' "$ENGINE/${0##*/}"; exit 2 ;;   # the header comment, up to the first line of code
     *)
-        pr="$1"; [[ "$pr" =~ ^[0-9]+$ ]] && [[ "${2:-}" =~ ^(|--recycle|--no-recycle)$ ]] && [ $# -le 2 ] || { echo "usage: release.sh <pr> [--recycle | --no-recycle] | --status [pr] | --run <pr> [--recycle | --no-recycle] | --pick <pr> | --pick-files <file>... | queue N [N...] | queue --list | queue --drop N | queue --resume | deploy --resume | hold --minutes N --by NAME --why TEXT | hold --status | hold --end | --group N N... | --copy-record" >&2; sed -n '/^# How to run it/,/^#   - Auto mode/p' "$ENGINE/${0##*/}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+        pr="$1"; [[ "$pr" =~ ^[0-9]+$ ]] && [[ "${2:-}" =~ ^(|--recycle|--no-recycle)$ ]] && [ $# -le 2 ] || { echo "usage: release.sh <pr> [--recycle | --no-recycle] | --merged <pr> | --status [pr] | --run <pr> [--recycle | --no-recycle] | --pick <pr> | --pick-files <file>... | queue N [N...] | queue --list | queue --drop N | queue --resume | deploy --resume | hold --minutes N --by NAME --why TEXT | hold --status | hold --end | --group N N... | --copy-record" >&2; sed -n '/^# How to run it/,/^#   - Auto mode/p' "$ENGINE/${0##*/}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
         if systemctl --user is-active --quiet "$UNIT_PREFIX$pr.service" 2>/dev/null; then echo "release of PR #$pr is already running (release.sh --status $pr)"; exit 1; fi
         run_sh="$(engine_for_unit "$UNIT_PREFIX$pr")" || { echo "could not copy the engine for $UNIT_PREFIX$pr: nothing was started" >&2; exit 1; }
         trace "call systemd-run release"
         systemd-run --user --quiet --collect --unit "$UNIT_PREFIX$pr" -p WorkingDirectory="$HERE" \
-            --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "${UNIT_ENV[@]}" "$run_sh" "${REPO_ARG[@]}" --run "$pr" ${2:+"$2"} \
+            --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "${UNIT_ENV[@]}" "$run_sh" "${REPO_ARG[@]}" --run ${MERGED_ONLY:+--merged} "$pr" ${2:+"$2"} \
             || { echo "could not start $UNIT_PREFIX$pr (systemd-run failed): nothing was started" >&2; exit 1; }     # uv, gh, python3 and the fleet tool as the shell sees them; a start that failed is said so (the queue skips it)
         hold_note
-        echo "started $UNIT_PREFIX$pr: enqueues PR #$pr in the merge queue when its checks pass, deploys what GitHub merges, picks what the sessions need (${2:-from the files it changed}), and reports to $REPORT_TO · log $LOGDIR/pr-$pr.log"; exit 0 ;;
+        will="enqueues PR #$pr in the merge queue when its checks pass, deploys what GitHub merges"
+        [ -z "$MERGED_ONLY" ] || will="deploys PR #$pr, which must be merged already (--merged)"
+        echo "started $UNIT_PREFIX$pr: $will, picks what the sessions need (${2:-from the files it changed}), and reports to $REPORT_TO · log $LOGDIR/pr-$pr.log"; exit 0 ;;
 esac
 exit 0
