@@ -186,7 +186,7 @@ class Prepared:
         for line in answer.split("\n"):
             if not line.strip():
                 continue
-            m = re.match(r"\s*(\d+)\|(.*)$", line)
+            m = re.match(r"\s*(\d{1,9})\|(.*)$", line)      # int() raises on thousands of digits
             if not m:
                 raise Rejected("a line break or other text was added")
             n = int(m.group(1))
@@ -201,6 +201,8 @@ class Prepared:
             out = got[n]
             if not out:
                 raise Rejected("a line came back empty")
+            if any("\ud800" <= ch <= "\udfff" for ch in out):
+                raise Rejected("half a character, which cannot be saved")
             if Counter(_MARK.findall(out)) != Counter(_MARK.findall(text)):
                 raise Rejected("a placeholder is missing, repeated or made up")
             if "```" in _MARK.sub("", out) and "```" not in _MARK.sub("", text):
@@ -333,6 +335,7 @@ class Translator:
     def __init__(self, model: Model, *, kind: str, cap: Callable[[], Decimal | None], model_id: str) -> None:
         self.model, self.kind, self.cap, self.model_id = model, kind, cap, model_id
         self.calls = self.stored = self.failed = 0
+        self.skipped: set[str] = set()      # the items a backfill passed over because they raised
         self.usd = Decimal(0)
 
     def item(self, gid: str, item: dict[str, Any]) -> bool:
@@ -377,11 +380,15 @@ class Translator:
             if reply.stop_reason != "end_turn":
                 raise Rejected(f"the answer stopped early ({reply.stop_reason})")
             text = prepared.restore(reply.text)
+            with _cache(gid) as c:
+                c["strings"][k] = text
+                c["tries"].pop(k, None)
         except Rejected as e:
             return self._failed(gid, k, f"answer rejected, {e}")
-        with _cache(gid) as c:
-            c["strings"][k] = text
-            c["tries"].pop(k, None)
+        except OSError:
+            raise
+        except Exception as e:  # noqa: BLE001  — the call is paid for, so whatever goes wrong now is a try, or it would be paid for without end
+            return self._failed(gid, k, e.__class__.__name__)
         self.stored += 1
         return True
 
@@ -543,13 +550,23 @@ def backfill(translator: Translator) -> None:
         if item is not None:
             items.append((item.get("status") == "completed", gid, path, item))
     items.sort(key=lambda t: t[0])         # stable: open before closed
+
+    def one(gid: str, item: dict[str, Any]) -> None:
+        try:
+            translator.item(gid, item)
+        except (Stop, OSError):
+            raise                          # no more calls may be made, or the disk: the run ends
+        except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not end the run
+            translator.skipped.add(gid)
+            print(f"translate: {gid}: {e.__class__.__name__}, skipped", file=sys.stderr, flush=True)      # never the text itself
+
     for n, (_, gid, _, item) in enumerate(items, 1):
-        translator.item(gid, item)
+        one(gid, item)
         if n % 100 == 0:
             print(f"translate: {n} of {len(items)} items, ${translator.usd:.4f}", flush=True)
     print(f"translate: {len(items)} items done, now their earlier versions", flush=True)
     for gid, item in _history([(gid, path) for _, gid, path, _ in items]):
-        translator.item(gid, item)
+        one(gid, item)
 
 
 def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = bedrock_model) -> int:
@@ -577,7 +594,7 @@ def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] 
         return 1
     except Stop as e:
         stopped = str(e)
-    print(f"translate: {translator.calls} calls, {translator.stored} strings stored, {translator.failed} failed, ${translator.usd:.4f}", flush=True)
+    print(f"translate: {translator.calls} calls, {translator.stored} strings stored, {translator.failed} failed, {len(translator.skipped)} items skipped, ${translator.usd:.4f}", flush=True)
     if stopped:
         print(f"translate: stopped: {stopped}", file=sys.stderr)
         return 1
