@@ -916,9 +916,10 @@ def background_ranked(project: str, reg: dict[str, dict[str, Any]] | None = None
     [] when it cannot be read. The one ranking behind the hand-off machinery (service/handoff.py) and front_only."""
     from stackshot.projects import projects as _prj
     try:
-        reg = _prj.with_pending(registry() if reg is None else reg, made=True)
+        live = reg is None       # the live registry: a pass shares its two readings (_pending_registry, session_roles), so asking for many projects builds them once
+        reg = _pending_registry() if live else _prj.with_pending(reg, made=True)
         hub = hub_of(project, reg)
-        front = {n for n, r in session_roles(reg).items() if r.get("role") == "front"}      # front over back, as session_roles keeps one role per name
+        front = {n for n, r in session_roles(None if live else reg).items() if r.get("role") == "front"}      # front over back, as session_roles keeps one role per name
         mand: dict[str, str] = {}
         for key, e in reg.items():
             if not isinstance(e, dict) or hub_of(key, reg) != hub:
@@ -1034,10 +1035,11 @@ def background_lead(project: str, reg: dict[str, dict[str, Any]] | None = None, 
     live = reg is None or bool(without)
     if has_front(project, reg, without):
         return ""
+    given = reg              # None goes on to session_roles and background_ranked as it came, so a pass shares what they build
     reg = registry() if reg is None else reg
     if retired is None:
         try:
-            roles = session_roles(reg)
+            roles = session_roles(given)
         except Exception:  # noqa: BLE001
             roles = {}
         retired = lambda n: bool((roles.get(n) or {}).get("retired"))
@@ -1049,7 +1051,7 @@ def background_lead(project: str, reg: dict[str, dict[str, Any]] | None = None, 
     if mark and not retired(mark):
         return mark
     def worded() -> list[str]:
-        return [n for _c, _i, n in background_ranked(project, reg) if not retired(n)][:1]
+        return [n for _c, _i, n in background_ranked(project, given) if not retired(n)][:1]
     got = _role_holder(project, "lead", worded, "background_lead", gone=retired) if live else worded()
     return got[0] if got else ""
 
