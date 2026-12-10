@@ -189,6 +189,17 @@ A board's brain spends on two meters, Claude (model steps) and Voyage (embedding
 
 Fail closed: no value, a value that is not a number above zero, or a config that cannot be read means off, and off refuses the model steps (it is not unlimited); a log that is missing, unreadable or holds a line the code cannot parse stops them too, because the spend is unknown. `stackshot board-create` writes the empty log and the text of `stackshot-spend-<name>.service` (the watcher: one loop, 60 seconds a pass); it installs and starts nothing, and the cap key is written unset. Nothing runs until the owner installs that unit and sets the key. What feeds the log: the Voyage meter is fed from gbrain's call ledger. The brain's unit text sets `GBRAIN_AI_CALL_LOG` to `brain-ai-calls.jsonl` in the board's folder; gbrain appends one line per model call to it (the tokens the provider reported, the outcome, never text), and each pass the watcher reads the lines added since the last pass and records one `voyage` event per KST day for the embedding calls that succeeded: tokens times the model's price, kept in `VOYAGE_USD_PER_MTOK` in `brain_spend.py` (voyage-4 is 0.06 dollars per million tokens; a model not listed is charged at the dearest listed rate). A call that failed or reported no token count records nothing, and a line is read once (the position is kept in `brain-ai-calls.offset`). `python -m stackshot.core.brain_spend feed --log L` does one pass by hand. A process that embeds outside the brain's unit (the autopilot's own unit, a hand-run `gbrain embed`) is counted only if it too has `GBRAIN_AI_CALL_LOG` set to that file; a unit written before this was built needs the line added by hand. The Claude meter is not fed: the cap counts only what is recorded. The board's health line does not show the spend line yet.
 
+## Item translation
+
+[Item translation](item-translation.md) says what it does. Off unless `enabled = true`.
+
+| Key | Default | What it is | Needed |
+|---|---|---|---|
+| `translate.enabled` | `false` | The server translates item text into Korean with a Claude model on Amazon Bedrock. A restart applies it. | if used |
+| `translate.aws_profile`, `.region` | boto3's default chain | The credentials and region of the call. | |
+| `translate.model` | `"global.anthropic.claude-haiku-5-5"` | The Bedrock model id. | |
+| `translate.daily_cap_usd` | none | The most spent in one KST day. Unset, or not a number above zero, means no call. | if used |
+
 ## Gmail thread anchors: the link
 
 A Gmail, Drive, Slack direct-message or repo-notifications anchor reads a person's own account, so only a personal board holds one (`[board] kind = "personal"`; see "Board kind" in `docs/configuration.md`). Personal board: its owner's agents; shared board: never. The `anchors` tool refuses the add on a shared board and for any caller who is not the owner, and the anchor hub delivers no such route to a shared board.

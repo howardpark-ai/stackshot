@@ -15,6 +15,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 
 - [Configuration](configuration.md): The config file, where it is read from, and the keys for the instance, paths, pages, subjects, descriptions, the page rule, the audit, asks, publishing, the GitHub mirror and the scopes.
 - [Configuration: project agents, runners, anchor-hub, router, auth and client](configuration-integrations.md): The config keys for project agents, steps, runners, the item model, the Machines panel, gbrain and second brains, anchor-hub, the pilot and router, the For you list, the portal, sign-in and the client.
+- [Item translation](item-translation.md): The `[translate]` section that has the server translate item text into Korean once per save (off by default), the cache it fills, its spend cap and the backfill command.
 - [Configuration: keywords for another language](configuration-keywords.md): The `keywords.*` keys that let an instance in another language list its own words, and how a words list is read.
 
 ## The board and its tools
