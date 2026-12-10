@@ -2,8 +2,8 @@
 
 Not the `brief` tool (the board at a glance, web/tools/brief.py). This is the item field `metadata.brief`, read as `item.brief`.
 
-It is one string of plain text, many lines, stored and shown as written. Its eight parts are labeled lines (LABELS): the question, the recommendation, the situation now and the situation after as a
-real scenario each, the risk, how he can check it, where he first said it, and the answer to a note of his (the mover's reply to a question or request he sent on the item, the latest one only). A mover writes it in one go and a person can read it raw; the panel (ui/brief.py) draws each labeled part under
+It is one string of plain text, many lines, stored and shown as written. Its parts are labeled lines (LABELS): the question, the recommendation, what comes next once he answers, as a
+real scenario, the risk when there is a real one, and the answer to a note of his (the mover's reply to a question or request he sent on the item, the latest one only). The parts an older brief also holds (FOLDED) are still read. A mover writes it in one go and a person can read it raw; the panel (ui/brief.py) draws each labeled part under
 its own label and any other text as it is. At most MAX characters; this module is the one place that reads, cuts and measures it.
 
 Required on a session's write that puts a decision or a step to the owner (owed, REFUSAL): a create or update through the tools that leaves an open item with a decision put to him (needs has
@@ -23,18 +23,20 @@ MAX = 2000                                    # the characters a brief may hold
 NONE = ("none", "clear", "-")                 # a whole value of these clears the field (brief="" is the default and means "not passed")
 KEY = "brief"                                 # the item's metadata key
 
-# The eight parts in the order the panel draws them: (key, the label a mover writes). Another word for a part is read as the part (ALIASES).
+# The parts of a brief: (key, the label a mover writes). A new brief has Question, Recommendation, Next, Risk (only when there is a real one) and Answer. The FOLDED three are what an older brief also
+# holds: still read, and drawn in a closed fold. Another word for a part is read as the part (ALIASES).
 LABELS: tuple[tuple[str, str], ...] = (
     ("question", "Question"),
     ("recommendation", "Recommendation"),
-    ("now", "Now"),
-    ("after", "After"),
+    ("next", "Next"),
     ("risk", "Risk"),
+    ("now", "Now"),
     ("check", "How to check"),
     ("said", "First said"),
     ("answer", "Answer"),
 )
-ALIASES = {"recommend": "recommendation", "before": "now", "today": "now", "later": "after", "how he can check": "check",
+FOLDED = ("now", "check", "said")
+ALIASES = {"recommend": "recommendation", "after": "next", "later": "next", "before": "now", "today": "now", "how he can check": "check",
            "where first said": "said", "where he first said it": "said", "first said by him": "said",
            "now and after": "now", "now / after": "now", "before and after": "now"}      # the last three are the old combined part: a stored brief that has it shows its text as the Now part
 _BY_WORD = {**{label.lower(): key for key, label in LABELS}, **ALIASES}
@@ -48,7 +50,7 @@ def answer_of(item: dict[str, Any]) -> str:
 
 _LINE = re.compile(r"^\s*([A-Za-z][A-Za-z /]{1,30}?)\s*:\s*(.*)$")      # a line that may open a part: a short label, a colon, the rest of the line
 
-HINT = ("\n(hint: this decision has no brief; pass brief=<question, recommendation, now and after, risk, how to check, where he first said it> "
+HINT = ("\n(hint: this decision has no brief; pass brief=<question, recommendation, what comes next, and the risk when there is a real one> "
         "so he can decide from its panel; this is the item's brief, not the `brief` tool)")
 
 
@@ -85,6 +87,15 @@ def parts(text: str) -> list[tuple[str, str]]:
     return [(k, v.strip()) for k, v in out if v.strip()]
 
 
+def folded_note(text: str) -> str:
+    """The reply line of a write whose brief uses a part the panel folds away (FOLDED); "" when it uses none. A note: the brief is stored as written."""
+    used = {k for k, _ in parts(text)}
+    names = [label for key, label in LABELS if key in FOLDED and key in used]
+    if not names:
+        return ""
+    return f"\n(note: the brief is stored as written, and his panel folds away {', '.join(names)}: a brief needs only Question, Recommendation, Next, Risk when there is a real one, and Answer)"
+
+
 def hint(item: dict[str, Any]) -> str:
     """The one line a write's reply adds when the item is an open decision with no brief; "" otherwise (an item that is not put to him, a closed item, an item that has one)."""
     deciding = "decision" in [x.lower() for x in _needs_of(item.get("metadata") or {})]
@@ -92,7 +103,7 @@ def hint(item: dict[str, Any]) -> str:
 
 
 REFUSAL = ("Refused: {what} needs a brief, and this write leaves none. Add brief=<text> to this same call: labeled lines Question (what he is asked to decide or do), Recommendation, "
-           "Now, After (each a real scenario with names and numbers), Risk, How to check, First said (his own words, the session or item); at most {max} characters. It is the item's own field "
+           "Next (what happens once he answers, with real names and numbers), Risk (only when there is a real one); at most {max} characters. It is the item's own field "
            "(not the `brief` tool); his panel shows it. Nothing was written. (To put nothing to him instead, clear the step or the decision in the same call.)")
 
 
@@ -126,14 +137,20 @@ def what(item: dict[str, Any]) -> str:
     return {(True, False): "a decision put to him", (False, True): "a step for him"}.get((deciding(item), stepping(item)), "a decision put to him and a step for him")
 
 
-def owed(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
-    """Does this write owe a brief? The item as the write leaves it holds a decision put to the owner or a step for him (deciding, stepping) and has no brief, and the write sets it: what it puts
-    to him was not there before, or its ask, options or step text changes. What an open item already put to him that this write leaves alone is not owed (an old item is given its brief when
-    someone next changes what it puts to him, never on an unrelated write); a decision or step this write clears, a completed or dropped step and an item that puts nothing to him are not judged."""
-    if not (deciding(item) or stepping(item)) or kept(item):
+def put_anew(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
+    """Does this write newly put something to the owner? The item as the write leaves it holds a decision put to him or a step for him (deciding, stepping), and the write sets it: it was not there
+    before, or its ask, options or step text changes. What an open item already put to him that this write leaves alone is not new; a decision or step this write clears, a completed or dropped step
+    and an item that puts nothing to him are not judged."""
+    if not (deciding(item) or stepping(item)):
         return False
     now, before = _put(item), _put(was)
     return any(n is not None and n != b for n, b in zip(now, before))
+
+
+def owed(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
+    """Does this write owe a brief? It newly puts something to the owner (put_anew) and the item has no brief (an old item is given its brief when someone next changes what it puts to him, never on an
+    unrelated write)."""
+    return not kept(item) and put_anew(item, was)
 
 
 # ----------------------------------------------------------------------------- a step that changes over a brief written for the earlier one; one language for the step, his lines and the brief

@@ -45,6 +45,7 @@ from stackshot.model import similar as _sim
 from stackshot.model import nextlines as _nl
 from stackshot.model import next_rules as _nr
 from stackshot.model import steps as _steps
+from stackshot.model import timeline as _timeline
 from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_sessions
 from stackshot.projects import pages as _pages
 from stackshot.service import admission as _admission
@@ -215,6 +216,7 @@ def create_item(
     links: Any = None,
     draft_head: Any = None,
     brief: str = "",
+    happened: str = "",
     step_proof: list[dict[str, Any]] | str | None = None,
     contact: str = "",
     extra: dict[str, Any] | None = None,
@@ -337,6 +339,7 @@ def create_item(
     if contact_v:
         meta["contact"] = contact_v
     brief_txt, _ = fc.call(_gates.gate_brief_args, brief, False, default=("", False))             # the item's brief (brief_text.py): a decision's mover writes it, a create stores it as written
+    happened_txt = fc.call(_gates.gate_happened_args, happened, default="")      # the create's timeline sentence (timeline.py)
     draft_txt, _ = fc.call(_gates.gate_draft_args, draft, False, default=("", False))             # the verbatim text the owner pastes elsewhere; a create has no state to guard it by (the guard runs when an update sets your-step)
     links_txt = fc.call(_gates.gate_links_arg, links, default=None)                               # the reference links (ref_links.py), drawn beside the ask; never in the draft
     head_txt = fc.call(_gates.gate_draft_head_arg, draft_head, default=None)                      # the draft's header facts (draft_head.py), drawn above the box; never in the draft
@@ -382,6 +385,7 @@ def create_item(
         meta["draft_head"] = head_txt
     if brief_txt:
         meta["brief"] = brief_txt
+    _timeline.add(meta, _shown_ids(happened_txt), _session_label(by or owner) or by or owner, time.time())
     fc.call(_gates.gate_metadata, meta, creating=True)
     lifted = "" if ask else h.lift_ask(meta, writer=owner, keeper=owner)   # a client without the ask parameter: the ask's form as next's first line
     if lifted and not _writes.question():                  # the ask taken from the first line of next is judged as an ask given as a parameter is (a script's question is not)
@@ -403,7 +407,7 @@ def create_item(
     fc.call(_dg._gate_mockup, meta, description)        # a mockup named or linked in the text rides on the ask too (its own fault, like the design link: no other fix of the wording changes it, so it is not held back by theirs)
     if not ask_bad:
         fc.call_family(*_faults.DECISION, _dg._gate_own_action, meta, create=True)   # his own action asked as a decision: it is a your-step
-    fc.call(_gates.gate_brief_owed, {"status": "open", "metadata": meta})          # a decision put by a session carries its brief
+    fc.call(_gates.gate_brief_owed, {"status": "open", "metadata": meta}, happened=bool(str(happened or "").strip()))          # a decision put by a session carries its brief and a timeline sentence
     fc.call(_mgates.gate_members, meta)                                           # several members: a decision or a `you:` line names which member (no check with one)
     asked += _dg._options_note(meta) + _dg._actor_note(meta)
     desc_note = fc.call(_gates.gate_model, {"status": "open", "subject": subject, "description": description, "metadata": meta}, None, creating=True, date_given=bool(until_v), end_default=not until_v, said_in=said_l, default="")    # the write guards of the item model, every field judged on a create
@@ -498,5 +502,5 @@ def create_item(
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
     return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + pr_note + offer_note + title_note
-                 + _brief_text.hint(item) + _language_mix_note(item, goal_judged, gid) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _elsewhere_address_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
+                 + _brief_text.hint(item) + (_brief_text.folded_note(brief_txt) if brief_txt else "") + _language_mix_note(item, goal_judged, gid) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _elsewhere_address_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
 

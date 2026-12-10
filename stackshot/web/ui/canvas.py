@@ -106,7 +106,7 @@ function formAnswer(f,h,src){var k=String(h&&h.item||''),F=carriedForm(f,k),has=
 function picked(f,d,src){var k=String(d&&d.item||''),F=carriedForm(f,k);if(!F)return;
 if(!F.hasAttribute('aria-busy')){var want=String(d.choice||''),radio=null;
 [].forEach.call(F.querySelectorAll('input[name=choice]'),function(i){var v=i.value,p=v.indexOf(' · ');if(want&&(v===want||(p===1&&v.slice(4)===want)))radio=i});
-var t=radio||(!want&&checkedIn(F));if(t){t.checked=!!radio;F._was=radio?radio.value:'';if(window.ssCards)ssCards.sync(F);t.dispatchEvent(new Event('change',{bubbles:true}))}}
+var t=radio||(!want&&checkedIn(F));if(t){t.checked=!!radio;F._was=F._cvPick=radio?radio.value:'';if(window.ssCards)ssCards.sync(F);t.dispatchEvent(new Event('change',{bubbles:true}))}}
 tellBlock(F,k,src,true)}
 // the same item's pick can change outside the canvas (its home row, a restored draft): the block follows the form
 ['click','change'].forEach(function(n){document.addEventListener(n,function(){setTimeout(function(){[].forEach.call(document.querySelectorAll('form.ianswer.cvadopted'),function(F){if(F._cv)tellBlock(F,F._cv.k,F._cv.src,true)})},0)})});
@@ -157,6 +157,12 @@ def _newest_page(gid: str) -> str | None:
     except Exception:      # noqa: BLE001  (a store that cannot be read: the item has no canvas to carry its decision)
         return None
     return None if raw is None else raw.decode("utf-8", "replace")
+
+
+def asks_decision(gid: str) -> bool:
+    """True when the newest canvas of the item `gid` holds a decision block for it, whatever the item asks now."""
+    text = _newest_page(gid)
+    return text is not None and _decision.live(text, _gh.href_id(gid)) is not None
 
 
 def carries(gid: str, labels: list[str]) -> bool:

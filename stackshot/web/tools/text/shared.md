@@ -363,14 +363,17 @@ A close, or an answer that takes the ask off his move, drops them.
 
 ## text BRIEF_FORM lead trail
 brief (the item's brief, a field of the item; not the `brief` tool, which lists the board): the text the mover writes when it asks for {{OWNER}}'s call or hands him a step, so he
-can decide or act from the item's panel without reading the item. Write it as these labeled lines, each on its own line, one go: Question: (what he is asked to decide or do),
-Recommendation: (what you advise and why), Now: (what happens today), After: (what happens after, each as one real scenario with real names and numbers, never a
-description of the change), Risk: (what could go wrong and how likely), How to check: (what he can open or run to see it for himself), First said: (where he first said it:
-his own words, the session or item). His note on the item is answered in one more part, Answer: (your reply to his latest question or request, in a line or a few; a new answer replaces it, and a write that leaves it alone does not settle his note); a brief that holds only this part is fine on an item that has none. At most {{BRIEF_MAX}} characters, kept as written; a longer one is refused with the limit. Give it on a create, or on an update
+can decide or act from the item's panel without reading the item. Write it as these labeled lines, each on its own line: Question: (what he is asked to decide or do),
+Recommendation: (what you advise and why), Next: (what happens once he answers, as one real scenario with real names and numbers, never a description of the change),
+Risk: (what could go wrong and how likely; only when there is a real one). The panel still reads an older brief's Now, How to check and First said and folds them away; a
+write that uses them is accepted, and the reply says so. His note on the item is answered in one more part, Answer: (your reply to his latest question or request, in a line or a few; a new answer replaces it, and a write that leaves it alone does not settle his note); a brief that holds only this part is fine on an item that has none. At most {{BRIEF_MAX}} characters, kept as written; a longer one is refused with the limit. Give it on a create, or on an update
 that puts the decision or step to him (needs="decision", with or without an ask; or step=, which makes the item his step). A create that puts a decision to him, or an update that leaves a decision put to him or a step for him, with no brief is refused, and the refusal says to add brief= to the same call; one that clears the decision or step in the same write (needs="none", step="none"), a done or dropped step and an item that waits on no one of his are not. An update that leaves an
 already open decision's ask and options or step alone is not refused (an old decision or step gets its brief when it next changes; until then a write to a decision returns a hint line). Later writes that do not
 pass brief keep it; brief="none" (or update clear_brief=true) removes it. The panel on his home page shows the brief under the item's canvas (when it has one) and no longer repeats the
 home row's line; get prints it as a `brief:` block (the `brief` tool only says it is there). An old decision or step keeps no brief until a write that changes it gives one. An update that changes the step text (or his `{{OWNER}}:` next line) of an item that holds a brief, and passes no brief and no clear, is refused: the brief was written for the earlier step, and he would read the new step over it; write a brief for the new step in the same call (brief=), or clear the old one (clear_brief=true); a write that leaves the step as it is is not judged. Write the step, his next lines and the brief in the one language he reads: when they differ (Korean or English, read from the text outside backticks, links, names and ids) the reply carries a note saying which differ, and nothing is refused.
+
+## param HAPPENED
+One sentence on what happened and why, at most {{HAPPENED_MAX}} characters, in the language he reads: happened="Switched the export to the nightly queue, because the daytime run timed out". The server adds it to the item's timeline, which his panel shows him; it is not the next step (that is next). Pass it on a done mark or a close (the reply hints when one comes without it). A write that newly puts a decision or a step to him is refused without it, as it is without a brief. The same sentence as the newest one is not added twice.
 
 ## param STEP_PROOF
 The event that finishes a step, so the server ticks it: [{step: its 1-based position or exact first line, proof:
@@ -452,7 +455,7 @@ a term that would push the subject or a description line over its limit are left
 
 ## text ASK_RULE trail
 The server takes an ask off {{OWNER}}'s move on an author's word in one case only: its author's own plain sentence. A write by the ask's
-author whose whole new text, in every text parameter of the call (description, next, subject, goal and the others; a
+author whose whole new text, in every text parameter of the call (description, next, subject, goal and the others, not happened=; a
 line sent again whole from before is not new), is exactly one sentence, "The ask is wrong.", "My question is moot." or
 "This ask is no longer needed." (also stale, void, obsolete, no longer valid; at most one "- " bullet before it, and
 only "now", "anymore" or a full stop after it) removes the ask, its options and his stored your-call, hands the item

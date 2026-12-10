@@ -79,8 +79,13 @@ if [ "${1:-} ${2:-}" = "pr checks" ]; then
     fi
     IFS=, read -ra seq <<< "${RT_CHECKS:-pass}"; i=$((cn - 1)); [ "$i" -lt "${#seq[@]}" ] || i=$((${#seq[@]} - 1)); cv="${seq[$i]}"
     # the rows carry gh's other fields too (state, link), as `--json name,state,bucket,link` returns them. Extra values for `release.sh queue`'s read of the rows: shardfail (a matrix shard row failed, the suites row
-    # still pending), timedout (state TIMED_OUT, bucket fail), skipping (a skipped row and a passing one), unreadable (gh fails with an error), nochecks (gh says no checks were reported: exit 1 and the words)
+    # still pending), timedout (state TIMED_OUT, bucket fail), skipping (a skipped row and a passing one), unreadable (gh fails with an error), nochecks (gh says no checks were reported: exit 1 and the words), matrix (a run cancelled before its matrix expanded left a row named by the template; a later run's
+    # shard row and the suites row pass), matrixplus (the same, and one more cancelled row)
+    ph='{"name": "main shard ${{ matrix.shard }}", "state": "CANCELLED", "bucket": "cancel", "link": "https://ci.example/placeholder"}'
+    ok='{"name": "main shard 0", "state": "SUCCESS", "bucket": "pass", "link": "https://ci.example/shard0"}, {"name": "suites", "state": "SUCCESS", "bucket": "pass", "link": "https://ci.example/suites"}, {"name": "lint", "state": "SUCCESS", "bucket": "pass", "link": "https://ci.example/lint"}'
     case "$cv" in
+        matrix) echo "[$ph, $ok]" ;;
+        matrixplus) echo "[$ph, $ok, {\"name\": \"tool-text\", \"state\": \"CANCELLED\", \"bucket\": \"cancel\", \"link\": \"https://ci.example/tool-text\"}]" ;;
         lint) echo '[{"name": "lint", "state": "SUCCESS", "bucket": "pass", "link": "https://ci.example/lint"}]' ;;
         toolfail) echo '[{"name": "suites", "bucket": "pending"}, {"name": "tool-text", "bucket": "fail"}]' ;;
         shardfail) echo '[{"name": "suites (shard 1/4)", "state": "SUCCESS", "bucket": "pass", "link": "https://ci.example/shard1"}, {"name": "suites (shard 3/4)", "state": "FAILURE", "bucket": "fail", "link": "https://ci.example/shard3"}, {"name": "suites", "state": "PENDING", "bucket": "pending", "link": ""}]' ;;
@@ -230,6 +235,11 @@ if a[:1] == ["api"] and a[1:2] == ["graphql"]:   # GitHub's merge queue. Which q
                       #   queued (OPEN, entry QUEUED position 1) | awaiting (OPEN, entry AWAITING_CHECKS position 1, about 12 s after queued) | unmergeable (OPEN, entry UNMERGEABLE: seen on a conflict) | open (OPEN, no entry) | merged (MERGED, the merge commit RT_MERGE_OID) | mergednocommit (MERGED, no merge commit yet)
                       #   | closed | fail (the read errors) | garbage (not JSON). RT_PARK_GQ = n: the n-th read waits until the test touches `unpark` (the test looks at --status meanwhile; `parked` says it waits).
                       #   An entry carries enqueuedAt: the second of the last enqueue the queue accepted, else RT_GQ_SINCE seconds before the start (an entry an earlier release made), else none
+    if "workflowRun" in q:   # every check run of the PR's head, not deduplicated by name: RT_ROLLUP = the nodes as JSON, served two a page; unset: the read errors
+        if not env("RT_ROLLUP"): print("HTTP 502: bad gateway", file=sys.stderr); sys.exit(1)
+        nodes = json.loads(env("RT_ROLLUP")); at = next((int(x[2:]) for x in a if x.startswith("c=")), 0)
+        page = {"pageInfo": {"hasNextPage": at + 2 < len(nodes), "endCursor": str(at + 2)}, "nodes": nodes[at:at + 2]}
+        print(json.dumps({"data": {"repository": {"pullRequest": {"commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": page}}}]}}}}})); sys.exit(0)
     if "timelineItems" in q:
         open(f"{d}/gq_reason_reads", "a").write("x")
         r = env("RT_GQ_REASON", "")
@@ -713,6 +723,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     shutil.copy(os.path.join(STACK, "release.sh"), box / "release.sh")
     (box / "stackshot/core").mkdir(parents=True, exist_ok=True); shutil.copy(os.path.join(STACK, "stackshot/core/release_running.py"), box / "stackshot/core/release_running.py")   # the real one: what a release with deploy_ssh runs on both sides
     (box / "tools").mkdir(exist_ok=True); shutil.copy(os.path.join(STACK, "tools/release_config.py"), box / "tools/release_config.py")   # the real loader and stackshot's own release.toml: release.sh reads [session] enabled through them
+    shutil.copy(os.path.join(STACK, "tools/check_rows.py"), box / "tools/check_rows.py")
     toml = pathlib.Path(STACK, "release.toml").read_text()
     if env.pop("session_off", False): toml = toml.replace("[session]\nenabled = true", "[session]\nenabled = false")   # session_off: the file says enabled = false
     if env.pop("snapshot_off", False): toml = toml.replace("[snapshot_mend]\nenabled = true", "[snapshot_mend]\nenabled = false")   # snapshot_off: the snapshot mend is off
@@ -932,6 +943,15 @@ def fast(name, **kw):   # an open deploy gate: the live checkout at BASE (an anc
     if "runs" not in kw: kw["runs"] = json.dumps([{"databaseId": 7, "headSha": MERGE}, GOOD_RUN])
     elif kw["runs"] != "not json" and not noreach: kw["runs"] = json.dumps([*json.loads(kw["runs"]), GOOD_RUN])
     return scenario(name, **{**dict(base=BASE, history=HIST, heads=BASE, lastgood=GOOD, good=GOOD), **kw})
+def check_run(name, conclusion="SUCCESS", at="13:17:07", run=200, link="", app=15368, workflow=7, event="pull_request"):   # one node of the check runs of a head, as GitHub's GraphQL gives it
+    t = f"2026-11-02T{at}Z"
+    return {"name": name, "conclusion": conclusion, "startedAt": t, "completedAt": t, "detailsUrl": link or f"https://ci.example/{run}/{name}",
+            "checkSuite": {"app": {"databaseId": app}, "workflowRun": {"databaseId": run, "event": event, "workflow": {"databaseId": workflow}}}}
+SHARD_TEMPLATE = "main shard ${{ matrix.shard }}"
+def matrix_rollup(*later):   # run 100 was cancelled before its matrix expanded; `later` are the check runs that came after it
+    return json.dumps([check_run("main shard plan", "CANCELLED", "13:04:19", 100),
+                       check_run(SHARD_TEMPLATE, "CANCELLED", "13:04:19", 100, "https://ci.example/placeholder"),
+                       check_run("main shard plan", at="13:16:55"), *later])
 def red(s): return [m for m in s["msgs"] if "FAILED" in m]
 def ssh_all(s): return (s["dir"] / "ssh.log").read_text().splitlines() if (s["dir"] / "ssh.log").exists() else []   # every ssh the release made
 def ssh_calls(s): return [l for l in ssh_all(s) if "deploy.sh" in l]   # the deploys and rollbacks

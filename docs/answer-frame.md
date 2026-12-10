@@ -23,6 +23,7 @@ answer_frame_origins = ["https://chat.example.com"]
 - `<key>` is the item as its page's own address takes it.
 - `lang` is a language the board can draw (`en`, and the one in `[ui] locale_dir`). Without it, or with another value, the frame is in the signed-in person's board language; signed out, English.
 - `theme` sets the colors. Without it, or with another value, the frame follows the device.
+- `surface=<name>` (optional) names the screen of the site that holds the frame, for the log of sends ([the request log](request-log.md#sends-from-the-pages)); without it a send from the frame is logged as `answer-frame`.
 
 The page is the answer block alone, as the home page's Your move draws it: the question, the item's draft if it has one, the option cards, the note box and Confirm. It draws no title and no link to the item; the page that holds it knows both. It is as tall as its content and fits a width of 390 px without scrolling.
 

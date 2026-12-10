@@ -218,8 +218,11 @@ GH_LOG = T / "gh.log"; GH_DIR = T / "gh.dir"
 fake_gh = f'''#!/bin/sh
 echo "$@" >> {GH_LOG}
 case "$1 $2" in
-  "run list") [ -n "$GH_FAIL" ] && {{ echo "boom" >&2; exit 1; }}; echo '[{{"databaseId": 4242}}]' ;;
+  "run list") [ -n "$GH_FAIL" ] && {{ echo "boom" >&2; exit 1; }}
+    echo '[{{"databaseId": 4244, "conclusion": "skipped"}}, {{"databaseId": 4243, "conclusion": "success"}}, {{"databaseId": 4242, "conclusion": "failure"}}]' ;;
   "run download")
+    [ -n "$GH_DOWNLOAD_FAIL" ] && {{ echo "$GH_DOWNLOAD_FAIL" >&2; exit 1; }}
+    [ "$3" = 4243 ] && {{ echo "no valid artifacts found to download" >&2; exit 1; }}
     while [ $# -gt 0 ]; do [ "$1" = "--dir" ] && dir=$2; shift; done
     echo "$dir" > {GH_DIR}
     mkdir -p "$dir/nested"; cp {MAP} "$dir/nested/map.json" ;;
@@ -232,12 +235,21 @@ CONF.write_text("")
 r = run(*base, "--fetch", "--github", "acme/widgets", env={"PATH": PATH2})
 check("--fetch: the artifact's map is used", r.returncode == 0 and "serial minutes: 22.5 (9 of 11 suites timed, 2 untimed)" in r.stdout, r.stdout + r.stderr)
 calls = GH_LOG.read_text().splitlines()
-check("--fetch: two gh calls, exactly: main's newest successful run of the scheduled map refresh (suitemap-refresh.yml, any event), then the suitemap artifact (the name is not a prefix of another)",
-      calls == ["run list --repo acme/widgets --workflow suitemap-refresh.yml --branch main --status success --limit 1 --json databaseId",
-                f"run download 4242 --repo acme/widgets --name suitemap --dir {GH_DIR.read_text().strip()}"], calls)
+got = GH_DIR.read_text().strip()
+check("--fetch: main's finished runs of the scheduled map refresh are listed, a skipped one is not tried, and a run with no artifact (a green run that measured nothing) gives way to the next older one, red or green",
+      calls == ["run list --repo acme/widgets --workflow suitemap-refresh.yml --branch main --status completed --limit 20 --json databaseId,conclusion",
+                f"run download 4243 --repo acme/widgets --name suitemap --dir {got}",
+                f"run download 4242 --repo acme/widgets --name suitemap --dir {got}"], calls)
 check("--fetch: the download folder is removed again", not pathlib.Path(GH_DIR.read_text().strip()).exists(), GH_DIR.read_text())
 r = run(*base, "--fetch", "--github", "acme/widgets", env={"PATH": PATH2, "GH_FAIL": "1"})
 check("--fetch: a failing gh gives n/a and the reason, exit 4 with the reason on stderr", r.returncode == 4 and "serial minutes: n/a" in r.stdout and "gh run list failed: boom" in r.stdout and "gh run list failed: boom" in r.stderr, (r.returncode, r.stdout + r.stderr))
+for said in ("no valid artifacts found to download", "no artifact matches any of the names or patterns provided"):
+    r = run(*base, "--fetch", "--github", "acme/widgets", env={"PATH": PATH2, "GH_DOWNLOAD_FAIL": said})
+    check(f"--fetch: no run holds the artifact ({said}): the rest is reported, the note says why, and the run passes",
+          r.returncode == 0 and r.stderr == "" and "serial minutes: n/a" in r.stdout and "note: no suite times: none of the newest 2 finished runs" in r.stdout, (r.returncode, r.stdout + r.stderr))
+GH_LOG.unlink()
+r = run(*base, "--fetch", "--github", "acme/widgets", env={"PATH": PATH2, "GH_DOWNLOAD_FAIL": "HTTP 401: Bad credentials"})
+check("--fetch: any other download failure is still exit 4, and no older run is tried", r.returncode == 4 and "Bad credentials" in r.stderr and len(GH_LOG.read_text().splitlines()) == 2, (r.returncode, r.stderr, GH_LOG.read_text()))
 r = run(*base, "--fetch")
 check("--fetch: no repository to ask is said (the fake repo has no origin)", "needs --github OWNER/REPO" in r.stdout, r.stdout + r.stderr)
 # the token for gh: a fake gh records only whether GH_TOKEN was set (never its value)
