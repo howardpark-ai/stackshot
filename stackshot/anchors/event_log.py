@@ -54,7 +54,7 @@ from stackshot.core import config as _cfg
 # The hub's event types (core.GH_TYPES) that are activity, and the kind each is filed as.
 KIND_OF = {"ci_failed": "ci_failed", "ci_passed": "ci_passed", "comment": "comment", "review": "review", "review_comment": "review", "pr_merged": "merged", "pr_opened": "opened", "pr_commit": "commit", "pr_verdict": "verdict", "pr_verdict_fail": "verdict_fail"}
 KINDS = frozenset(KIND_OF.values())
-VERDICT_LINE = re.compile(r"verify: (PASS|PASS\+NOTES|FAIL) patch-id=[0-9a-f]{40} head=[0-9a-f]{40}")
+VERDICT_LINE = re.compile(r"verify: (PASS|PASS\+NOTES|FAIL) patch-id=[0-9a-f]{40} head=([0-9a-f]{40})")
 PERSONS_ONLY = frozenset({"comment", "review"})      # the kinds a bot's login is dropped from
 MAX_REFS = _ml.MAX_REFS
 TRUSTED_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})      # GitHub's author_association values that are the repository's own side; every other value and a missing one is a stranger's
@@ -90,10 +90,15 @@ def _bot(login: str) -> bool:
     return login.strip().lower().endswith("[bot]")
 
 
-def verdict_outcome(body: Any) -> str:
-    """The outcome (PASS, PASS+NOTES or FAIL) of a comment whose first line is a verification verdict (VERDICT_LINE, the whole line; trailing white space aside), "" when it is none."""
+def verdict_of(body: Any) -> tuple[str, str]:
+    """(the outcome PASS, PASS+NOTES or FAIL, the head commit it judged) of a comment whose first line is a verification verdict (VERDICT_LINE, the whole line; trailing white space aside), ("", "") when it is none."""
     m = VERDICT_LINE.fullmatch(body.split("\n", 1)[0].rstrip()) if isinstance(body, str) else None
-    return m.group(1) if m else ""
+    return (m.group(1), m.group(2)) if m else ("", "")
+
+
+def verdict_outcome(body: Any) -> str:
+    """`verdict_of`'s outcome alone."""
+    return verdict_of(body)[0]
 
 
 def is_verdict(body: Any) -> bool:
@@ -110,6 +115,12 @@ def only_bots(who: Any) -> bool:
 def trusted_association(assoc: Any) -> bool:
     """Is a comment's or review's author_association the repository's own side (OWNER, MEMBER, COLLABORATOR)? Anything else, a missing value and a value of another type included, is not."""
     return isinstance(assoc, str) and assoc in TRUSTED_ASSOCIATIONS
+
+
+def verdict_author(comment: dict[str, Any], me: str) -> bool:
+    """Does a verdict in this comment count: its author is `me` (the login the sessions post as, "" when unknown) or the repository's own side?"""
+    who = (comment.get("user") or {}).get("login") or ""
+    return bool(me and who == me) or trusted_association(comment.get("author_association"))
 
 
 def vouched_set(vouched: Any) -> frozenset[str]:
