@@ -29,6 +29,14 @@ def flagged(problems, rule):
 env = HL.start()
 try:
     import httpx
+    from stackshot.web import i18n
+    ASKED = set()       # the keys the pages ask of the Korean catalog while they are drawn (a key the file lacks is asked for too: that is how a page falls back to English)
+
+    class _Asked(dict):
+        def get(self, k, d=None): ASKED.add(k); return dict.get(self, k, d)
+        def __contains__(self, k): ASKED.add(k); return dict.__contains__(self, k)
+    _load = i18n.load
+    i18n.load = lambda code, folder=None: (lambda g: _Asked(g) if g is not None and code != i18n.DEFAULT else g)(_load(code, folder))
     client = httpx.Client(base_url=env.base, follow_redirects=False, timeout=20)
 
     def get(path, who=HL.ADA, follow=False):
@@ -48,6 +56,12 @@ try:
         r = get(path, who, follow=True)
         check(f"{name}: {path} answers a page (200 after its redirects)", r.status_code == 200 and "<title>" in r.text, (r.status_code, r.text[:120]))
         pages[name] = (r.text, who, named)
+    i18n.load = _load
+    SHOWN = sorted(k for k in ASKED if not k.startswith("js."))      # js.*: the words a page script says after an action; the rest is what the page draws or its panel and fold labels carry
+    check("the Korean values cover every key the home page asks of the catalog in every rendering (a gap shows as English on the Korean page: count cards, headings, the search box, ages)", len(SHOWN) > 100 and not [k for k in SHOWN if k not in HL.KOR],
+          [k for k in SHOWN if k not in HL.KOR])
+    good, counts = i18n.validate(HL.KOR)
+    check("the Korean values are all accepted by the catalog's own check (no unknown key, no field the English text lacks)", counts["unknown"] == 0 and counts["refused"] == 0 and len(good) == len(HL.KOR), counts)
     check("the page is drawn in Korean (lang=ko, the Korean title and chip)", all('<html lang="ko">' in t for t, _w, _n in pages.values()) and HL.KOR["boards.all"] in pages["all"][0], pages["all"][0][:300])
     check("the pages are the real renderer's: the other board's section comes from its own server's rows", ("home-rows",) in [(o[0],) for o in env.opens] and 'data-fold="home.your-move.sidekick"' in pages["all"][0] and "sidekick#a2" in pages["all"][0], env.opens[:2])
     for name, (markup, who, named) in pages.items():
