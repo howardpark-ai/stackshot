@@ -9,10 +9,13 @@ Covers:
   * no `board`, or the own board's name (in `board` or in the id): the own board's page, the item under the own board's name, `alpha#N`;
   * a board the script computes, or one this machine does not hold: no page of the own board is charged;
   * the second board does not answer: the debt waits, naming `beta#N`, and moves to that board's page when it answers;
-  * a stored debt that names no board (the older record) still loads, is read as the own board's, and clears; `pending` lists each item with its board.
+  * a stored debt that names no board (the older record) still loads, is read as the own board's, and clears; `pending` lists each item with its board;
+  * one script that writes on both boards: each call is paired with its own part of the reply, and a call whose part is not in it is asked of its own board;
+  * the end-of-turn board check: a write on the second board is no write to the own board's item of that number;
+  * the second board never answers: the lookups of one run share one time budget under the hook's limit.
 
     tests/run-suite touch_boards        -> exit 0 / 1"""
-import contextlib, io, json, os, pathlib, sys, urllib.error, urllib.parse
+import contextlib, io, json, os, pathlib, sys, time, urllib.error, urllib.parse
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -51,6 +54,8 @@ OWN = {"41": "projects/vole", "42": "projects/otter", "43": "projects/heron", "4
 BETA = {"41": "projects/newt", "42": "projects/newt", "43": "projects/newt", "44": "projects/newt/sub"}
 down: set = set()          # hosts that do not answer
 asked: list = []           # (host, read) of every call
+hung: set = set()          # hosts that never answer: a call waits its whole timeout
+waited = [0.0]             # s those calls waited, added to the clock instead of slept
 
 
 class _Resp:
@@ -64,8 +69,11 @@ def fake_urlopen(req, timeout=None):
     u = urllib.parse.urlsplit(req.full_url); q = dict(urllib.parse.parse_qsl(u.query)); read = u.path.rsplit("/", 1)[-1]
     asked.append((u.hostname, read))
     if u.hostname in down: raise urllib.error.URLError("down")
+    if u.hostname in hung:
+        waited[0] += timeout
+        raise urllib.error.URLError("timed out")
     if u.hostname == "alpha.invalid" and read == "item-facts":
-        return _Resp(json.dumps({"items": {g: {"project": OWN[g[1:]]} for g in q["ids"].split(",") if g[1:] in OWN}}))
+        return _Resp(json.dumps({"items": {g: {"project": OWN[g[1:]], "status": "open", "mover": "another-pane"} for g in q["ids"].split(",") if g[1:] in OWN}}))
     if u.hostname == "beta.invalid" and read == "item-record":
         n = q["key"].rsplit(chr(35), 1)[-1]
         if n in BETA: return _Resp(json.dumps({"id": "s" + n, "shown": I("beta", n), "record": {"metadata": {"project": BETA[n]}}, "anchors": []}))
@@ -194,6 +202,63 @@ with contextlib.redirect_stdout(io.StringIO()):
     os.environ["CLAUDE_CODE_SESSION_ID"] = "old"
     pages.cmd_clear("projects/vole")
 check("...and clears", owed("old") == {}, owed("old"))
+
+# ---- one script, writes on both boards
+def full(board, n, page):
+    return f"updated {I(board, n)}.\n{I(board, n)} [open] a subject\nproject: {page}\nnext: x"
+
+
+OWN42 = 'await codemode.stackshot_update({item_id: "42", next: "x"})'
+BETA41 = 'await codemode.stackshot_update({board: "beta", item_id: "41", next: "x"})'
+want = {"projects/otter": "g42", "projects/newt": I("beta", 41)}
+a, b = full("alpha", 42, "projects/otter"), full("beta", 41, "projects/newt")
+script("two", f"return [{OWN42}, {BETA41}];", reply=json.dumps([a, b]))
+check("one script, both boards: each item is paired with its own board's page", owed("two") == want, owed("two"))
+script("two-rev", f"return [{BETA41}, {OWN42}];", reply=json.dumps([b, a]))
+check("...the other board's write first, the same", owed("two-rev") == want, owed("two-rev"))
+script("two-joined", f"return [{OWN42}, {BETA41}].join();", reply=json.dumps(a + "\n" + b))
+check("...both replies joined into one string, the same", owed("two-joined") == want, owed("two-joined"))
+script("two-wrapped", f"return [{OWN42}, {BETA41}];", reply=[{"type": "text", "text": json.dumps([a, b])}])
+check("...inside the portal's own wrapper, the same", owed("two-wrapped") == want, owed("two-wrapped"))
+script("two-own", f"{BETA41}; return {OWN42};", reply=json.dumps(a))
+check("only the own board's reply returned: the other item's page is read from its board", owed("two-own") == want, owed("two-own"))
+script("two-beta", f"{OWN42}; return {BETA41};", reply=json.dumps(b))
+check("only the other board's reply returned: the own item's page is read from the own board", owed("two-beta") == want, owed("two-beta"))
+script("two-loop", f'{OWN42}; for (const id of ids) await codemode.stackshot_update({{board: "beta", item_id: id, next: "x"}});', reply=json.dumps([a, b]))
+check("a computed id beside an own-board write: it is the number in that board's own reply", owed("two-loop") == want, owed("two-loop"))
+
+
+# ---- the end-of-turn board check: which items the turn wrote to
+def turn(name, code):
+    tp = T / f"{name}.jsonl"
+    recs = [{"type": "user", "timestamp": "2030-01-01T00:00:00Z", "message": {"content": "go"}},
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": PORTAL, "input": {"code": "async () => { " + code + " }"}}]}}]
+    tp.write_text("".join(json.dumps(r) + "\n" for r in recs))
+    return pages.turn_activity(str(tp))
+
+
+line = f"Board:\n- {I('board', 41)}: no change, it was not touched"
+for n, (label, args) in enumerate((("board=beta", f'board: "beta", item_id: "{I("board", 41)}"'), ("an id naming beta", f'item_id: "{I("beta", 41)}"'),
+                                   ("a computed board", f'board: b, item_id: "{I("board", 41)}"'))):
+    act = turn(f"turn{n}", "await codemode.stackshot_update({" + args + ', sender: "me", next: "x"});')
+    check(f"{label}: the write counts as work but names no item of the own board", act["writes"] and "g41" not in act["items"], act)
+    noted = pages.board_foreign("t", line, act)
+    check(f"{label}: a Board line on the own board's item of that number is still noted as another session's", [g for g, _ in noted] == ["g41"], noted)
+act = turn("turn-own", f'await codemode.stackshot_update({{board: "alpha", item_id: "{I("board", 41)}", sender: "me", next: "x"}});')
+check("a write naming the own board is that item's", act["items"] == {"g41": True} and pages.board_foreign("t", line, act) == [], act)
+
+# ---- the second board never answers: one time budget for the whole run
+real_clock = time.monotonic
+time.monotonic = lambda: real_clock() + waited[0]
+hung.add("beta.invalid")
+try:
+    began = time.monotonic()
+    script("hung", "".join(f'await codemode.stackshot_update({{board: "beta", item_id: "{n}", next: "x"}}); ' for n in (41, 42, 43, 44)))
+    took = time.monotonic() - began
+finally:
+    time.monotonic = real_clock; hung.clear()
+check("four writes against a board that never answers end inside the hook's time limit", took < pages.HOOK_SECONDS - 1, took)
+check("...and the debt waits under no project, naming that board", list(owed("hung")) == [pages.NO_PROJECT] and str(owed("hung")[pages.NO_PROJECT]).startswith(I("beta", "")), owed("hung"))
 
 print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
