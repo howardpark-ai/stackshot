@@ -16,7 +16,7 @@ Where both checkouts exist:
     python3 tools/sync_sala_composer.py [--sala ~/salamander]            # dry run: per file, does the copy match sala's working tree?
     python3 tools/sync_sala_composer.py [--sala ~/salamander] --apply    # rewrite the copy and the record from sala's working tree
 
-`--apply` refuses a sala tree with a changed tracked file, or a HEAD that is not on sala's main line (`--allow-dirty` overrides). Then run the composer suites (`composer_text`, `answer_scenario`, `item_page_scenario`, `home_scenario`, `sala_composer`) and commit the copy and the record together. If sala changed the text around an `own` block, the tool says so and the block in the record is edited by hand.
+`--apply` refuses a sala tree with a changed tracked file, or a HEAD that is not on sala's main line (`--allow-dirty` overrides). Then run the composer suites (`composer_text`, `answer`, `item_page`, `home`, `sala_composer`) and commit the copy and the record together. If sala changed the text around an `own` block, the tool says so and the block in the record is edited by hand.
 
 ## What CI checks
 
