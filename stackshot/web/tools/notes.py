@@ -66,8 +66,8 @@ def _off_map_note_to(sender: str, to: str) -> str:
 
 
 def _off_map_note(sender: str, project: str) -> str:
-    """The line a write's reply ends with when `sender` is a session the project's agents map has no line for (anchors.off_map, the rule the audit's finding uses): it says so and names the project's
-    front agent (its -main agent, while the project's page lists it as front) or, with no front on the page, its lead, so the sender can ask for a line. A note, never a refusal; "" for a session the map lists, a visitor listed on another project's map, the owner, a script or when the registry cannot be read."""
+    """The line a write's reply ends with when `sender` is a session no board's roster lists (anchors.off_map, the rule the audit's finding uses): it says the project's agents map has no line for it and names the project's
+    front agent (its -main agent, while the project's page lists it as front) or, with no front on the page, its lead, so the sender can ask for a line. A note, never a refusal; "" for a session some board lists, the owner, a script or when the roster cannot be read."""
     try:
         project = _anc.project_of({"metadata": {"project": str(project or "")}})       # a bare slug is the page in the first [pages] dir
         who = _anc.off_map(sender, project)

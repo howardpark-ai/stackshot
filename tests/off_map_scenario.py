@@ -1,7 +1,7 @@
 """Scenario test for a session the project's agents map has no line for — fixture data, no live store, no network.
 
-Covers: the rule (`anchors.off_map`): a session that no page of the project's hub lists and that is either listed on no page at all or named for the project is off the map; a session the map lists (front or
-background, by its name or an old name), a visitor listed on another project's map, the owner, a server or audit label, a cloud session, a script label no fleet knows and a session sala no longer lists are not;
+Covers: the rule (`anchors.off_map`): a session that works on a project and that no board's roster lists is off the map; a session this board lists on any project, a session another board lists (that
+board's file unreadable: it lists nobody, and the board is named in the log), the owner, a server or audit label, a cloud session, a script label no fleet knows and a session sala no longer lists are not;
 the reply of create, update and a message to a project page ends with a note naming the project's -main agent (the write goes through: a note, never a refusal), and a page with no agents map names the -main agent
 it falls to; the daily page agent lines check carries a fourth kind of line, `session off the map`, one for each project page, next to the `no agents map` line; the replay of the page that was moved and left with no
 agents map (items created by sessions named for it) is caught on both counts, its lines reach the agent the page falls to, unmarked and to the board's keeper, through the audit's own delivery (`audit_run.page_agent_groups`,
@@ -20,12 +20,16 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
 toml, n = re.subn(r'(?m)^general_home = .*$', 'general_home = "projects/delta"', toml); assert n == 1    # a page with no agents of its own and no hub falls to the -main agent of projects/delta
+toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\nmain_state = "{tmp}/third/state"\n'   # never the host's other boards
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
-for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
+for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "boards/second/store", "boards/second/state", "third/state"): (T / d).mkdir(parents=True)
+(T / "boards/second/stackshot.toml").write_text(f'[paths]\nstore = "{tmp}/boards/second/store"\nstate = "{tmp}/boards/second/state"\n')
+(T / "third/state/roles-own.json").write_text('{"sessions": {}}')                                     # the main_state board, with no agents yet
 MAIN, BUILD, LATE, EX3_ENG, EX3_DOCS, ECHO, STRAY, GUEST, GONE = "home-delta-main", "home-delta-builder", "home-delta-late", "home-example-three-eng", "home-example-three-docs", "home-echo-main", "home-stray", "home-delta-guest", "home-delta-gone"
-U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate((MAIN, BUILD, LATE, EX3_ENG, EX3_DOCS, ECHO, STRAY, GUEST), 1)}
+AWAY, AWAY_REL = "home-delta-away-builder", "home-away-releaser"                                   # agents of a second board; the first is also named for projects/delta
+U = {n: f"00000000-0000-4000-8000-{i:012d}" for i, n in enumerate((MAIN, BUILD, LATE, EX3_ENG, EX3_DOCS, ECHO, STRAY, GUEST, AWAY, AWAY_REL), 1)}
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
 page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, **kw}
@@ -62,14 +66,14 @@ NAMES = {u: n for n, u in U.items()}
 LIVE = {MAIN, BUILD, LATE, EX3_ENG, EX3_DOCS, ECHO, STRAY, GUEST}
 
 # ---- 1. the rule
-off = lambda s, p, **kw: A.off_map(s, p, REG, NAMES, **kw)
+off = lambda s, p, **kw: A.off_map(s, p, NAMES, **kw)
 check("a front agent the page lists is on its map", off(MAIN, "projects/delta") == "", off(MAIN, "projects/delta"))
 check("a background agent the page lists is on its map", off(BUILD, "projects/delta") == "")
-check("a sub-page is judged by its hub's map", off(MAIN, "projects/delta/sub") == "" and off(LATE, "projects/delta/sub") == LATE)
+check("a sub-page is judged as its project is", off(MAIN, "projects/delta/sub") == "" and off(LATE, "projects/delta/sub") == LATE)
 check("a session named for the project and listed nowhere is off the map", off(LATE, "projects/delta") == LATE, off(LATE, "projects/delta"))
 check("a session listed on no page at all is off the map, whatever its name", off(STRAY, "projects/delta") == STRAY)
 check("a visitor that another project's map lists is not off this map", off(ECHO, "projects/delta") == "" and off(MAIN, "projects/echo") == "")
-check("a session another map lists but that is named for this project is off this map (it belongs here, the map forgot it)", off(GUEST, "projects/delta") == GUEST and off(GUEST, "projects/echo") == "", off(GUEST, "projects/delta"))
+check("a session the roster lists on another project is not off this map, though it is named for this one", off(GUEST, "projects/delta") == "" and off(GUEST, "projects/echo") == "", off(GUEST, "projects/delta"))
 check("a page with no agents map: every unlisted session is off it", off(EX3_ENG, "projects/example-three") == EX3_ENG and off(STRAY, "projects/example-three") == STRAY)
 check("the owner, an audit or server label, a cloud session and a script label are never off the map", off(OWNER, "projects/example-three") == "" and off("stackshot audit", "projects/example-three") == ""
       and off("stackshot (auto)", "projects/example-three") == "" and off("cse_0123abcd", "projects/example-three") == "" and off("nightly-script", "projects/example-three") == "", (off(OWNER, "projects/example-three"), off("nightly-script", "projects/example-three")))
@@ -161,10 +165,17 @@ check("one line for each project page, nothing for a page whose items all come f
 check("sala unreadable or empty: this kind is carried with the others (none)", PAR.read(REG, lambda: None, None, time.time())["findings"] == [] and PAR.read(REG, lambda: (set(), set()), None, time.time())["findings"] == [])
 check("a session sala no longer lists adds no line", "home-stray" not in " ".join(x["name"] for x in PAR.read(REG, sess(LIVE - {STRAY}), None, time.time())["findings"] if x["line"] == "session off the map"))
 REG2 = {**REG, "projects/example-three": page(title="Example Three", name="Example Three", org="", agents={"home-example-three-main": "keeps it", EX3_ENG: "builds it", EX3_DOCS: "writes the docs"}, back_agents={EX3_ENG: "builds it", EX3_DOCS: "writes the docs"})}
-L2 = lines(PAR.read(REG2, sess(LIVE | {"home-example-three-main"}), None, time.time()))
+def read_with(reg):
+    """The check on `reg` as the store holds it (the roster is built from the store's pages), the store put back after."""
+    (T / "store/projects.json").write_text(json.dumps({"pages": reg}))
+    try:
+        return PAR.read(reg, sess(LIVE | {"home-example-three-main"}), None, time.time())
+    finally:
+        (T / "store/projects.json").write_text(json.dumps({"pages": REG}))
+L2 = lines(read_with(REG2))
 check("once the page lists the sessions the line clears (and so does the no-agents-map line)", ("projects/example-three", "session off the map") not in L2 and ("projects/example-three", "no agents map") not in L2, sorted(L2))
 REG3 = {**REG, "projects/example-three": page(title="Example Three", name="Example Three", org="", agents={"home-example-three-main": "keeps it", EX3_ENG: "builds it"}, back_agents={EX3_ENG: "builds it"})}
-L3 = lines(PAR.read(REG3, sess(LIVE | {"home-example-three-main"}), None, time.time()))
+L3 = lines(read_with(REG3))
 check("a map that lists one of the two sessions leaves a line for the other only", L3[("projects/example-three", "session off the map")]["name"] == f"{EX3_DOCS} (1 item)", L3.get(("projects/example-three", "session off the map")))
 many = [{"id": str(i), "status": "open", "updated": time.time(), "state_updated": time.time(), "metadata": {"project": "projects/example-three", "mover": f"home-example-three-{i}"}} for i in range(7)]
 fm = PAR.offmap(many, REG, ({f"home-example-three-{i}" for i in range(7)}, set()), {})
@@ -180,6 +191,39 @@ check("the mover of an open item raises a finding", [x["name"] for x in flagged(
 check("the holder of an open step raises a finding, though it is not the mover", [x["name"] for x in flagged(it(owner=MAIN, mover=MAIN, next=f"{WHO}: build it"))] == [f"{WHO} (1 item)"])
 check("a session whose only step is done raises no finding", flagged(it(owner=MAIN, mover=MAIN, next=f"{MAIN}: build it", steps=[{"text": f"{WHO}: built", "status": "done", "by": WHO, "at": 1}])) == [])
 check("a session whose only step is dropped raises no finding", flagged(it(owner=MAIN, mover=MAIN, next=f"{MAIN}: build it", steps=[{"text": f"{WHO}: built", "status": "dropped", "by": MAIN, "at": 1}])) == [])
+
+# ---- 3b. an agent belongs to one board: the check reads every board's roster
+theirs = T / "boards/second/state/roles-own.json"
+THEIRS = json.dumps({"generated": "x", "sessions": {n: {"role": "back", "project": "projects/second"} for n in (AWAY, AWAY_REL)}})
+work = [it(mover=n, next=f"{n}: build it") for n in (AWAY, AWAY_REL, STRAY)]
+def second_board():
+    with contextlib.redirect_stderr(io.StringIO()) as err:
+        got = PAR.offmap(work, REG, ({AWAY, AWAY_REL, STRAY}, set()), NAMES)
+    return [x["name"] for x in got], err.getvalue()
+theirs.write_text(THEIRS)
+names_, err_text = second_board()
+check("a session another board's roster lists is not reported, whatever its name; a session on no roster still is", names_ == [f"{STRAY} (1 item)"], names_)
+check("…and with every roster read nothing is logged about one", "roster of board" not in err_text, err_text)
+EVERY = [f"{AWAY_REL} (1 item), {AWAY} (1 item), {STRAY} (1 item)"]
+for what, break_it in (("is not JSON", lambda: theirs.write_text("{not json")),
+                       ("holds no sessions", lambda: theirs.write_text("{}")),
+                       ("holds no entry with a role", lambda: theirs.write_text(json.dumps({"sessions": {n: {"project": "projects/second"} for n in (AWAY, AWAY_REL)}}))),
+                       ("is missing", theirs.unlink),
+                       ("is over an hour old", lambda: os.utime(theirs, (time.time() - 7200,) * 2))):
+    theirs.write_text(THEIRS); break_it()
+    names_, err_text = second_board()
+    check(f"another board's roster that {what}: nobody is taken as listed by it, so its agents are reported, and the log names the board", names_ == EVERY and "roster of board second was not read" in err_text, (names_, err_text))
+theirs.write_text(json.dumps({"generated": "x", "sessions": {}}))
+names_, err_text = second_board()
+check("a board with no agents publishes an empty list: it was read, so nothing is logged about it", names_ == EVERY and "roster of board" not in err_text, (names_, err_text))
+theirs.write_text(THEIRS)
+third = T / "third/state"                                                                           # the board `[board_create] main_state` names
+(third / "roles-own.json").write_text(json.dumps({"generated": "x", "sessions": {STRAY: {"role": "back", "project": "projects/third"}}}))
+names_, err_text = second_board()
+check("a session the main_state board's roster lists is not reported", names_ == [] and "roster of board" not in err_text, (names_, err_text))
+(third / "roles-own.json").unlink(); third.rmdir()
+names_, err_text = second_board()
+check("a main_state folder that is missing: its agents are reported, and the log names the board", names_ == [f"{STRAY} (1 item)"] and "roster of board third was not read" in err_text, (names_, err_text))
 
 # ---- 4. the same line through the audit's delivery
 env = AR.Env(roles={MAIN: {"role": "front"}, BUILD: {"role": "background"}}, registry=lambda: REG, sessions=sess(), fallback=lambda p: MAIN, builder=lambda p: BUILD)
