@@ -3,6 +3,7 @@ import datetime
 import html as H
 import re
 from stackshot.anchors.anchors import KINDS as _KIND, hub_of as _hub_of
+from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor_key, badge, esc, esc_dq, linkify, md_block, md_inline, when_words
 from stackshot.core import config as _cfg, datewords as _datewords, members as _members
 from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
@@ -104,14 +105,14 @@ class LookupMixin:
             if r is None or g == own: return t
             return f'<a href="{item_href(r)}" target="_blank" rel="noopener" title="{esc(self.titled(r))}">{esc(shown(g))}</a>'
         return self._mention_rx().sub(_m, h)
-    def linkify(self, text, own=""): return self.mentions(linkify(text), own)   # free text a session wrote → HTML, mentions linked
+    def linkify(self, text, own=""): return self.mentions(linkify(_words.tr(text)), own)   # free text a session wrote → HTML, mentions linked (in Korean where the item drawn has it: item_words)
     def md_html(self, text, own=""):
         """Item text (a description, a comment in the History) → HTML as the safe markdown subset (md_block), then the mentions pass:
         an item id and a live session name become links in the text only, never inside a link, code or a tag."""
-        return self.mentions(md_block(text), own)
+        return self.mentions(md_block(_words.tr(text)), own)
     def md_line(self, text, own=""):
         """One line (a Next step) → inline HTML (md_inline), mentions linked."""
-        return self.mentions(md_inline(text), own)
+        return self.mentions(md_inline(_words.tr(text)), own)
     def cmd_step(self, x, own="", fmt=None):
         """A Next step addressed to the owner ("<owner>: in PowerShell run `ssh …`"): each backticked box (a command, or a value he is told to paste: _sc.span_kind, the one rule every step is read by; a label, a name to
         click such as `sala gate` and a lone word stay inline) leaves the line for its own block with a copy button (an inline shell command is hard to copy, so it sits in an isolated code block). fmt turns the
@@ -486,7 +487,7 @@ class LookupMixin:
         ls = _work.legacy_lines(r["metadata"])
         if not ls: return ""
         rank = {"in progress": 0, "assigned": 1, "defined": 2, "done": 3}
-        e = esc; L = lambda x: self.mentions(e(x), r["gid"])
+        e = esc; L = lambda x: self.mentions(e(_words.tr(x)), r["gid"])
         items = "".join(f'<li class="w-{e(l["state"].replace(" ", "-"))}"><span class="wtext">{L(l["text"])}</span>{badge(l["state"], "w-" + l["state"].replace(" ", "-"))}'
                         + (f'<span class="wagent">{L(l["agent"])}</span>' if l["agent"] else "") + (f'<span class="dim">· {e(self.when(l["ts"]))}</span>' if l["ts"] else "") + '</li>'
                         for l in sorted(ls, key=lambda l: rank.get(l["state"], 4)))

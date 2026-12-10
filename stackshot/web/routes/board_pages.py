@@ -32,7 +32,7 @@ from stackshot.web import legacy_redirect as _legacy
 from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.auth import admin as _admin
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
-from stackshot.web.ui import under
+from stackshot.web.ui import item_words as _item_words, under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
 
 
@@ -125,7 +125,9 @@ def _item_page(request: Request, gid: str):
                 kw["contact"] = _contact_label(_load(gid))
             except Exception:  # noqa: BLE001  — an extra; the row then reads the stored contact
                 pass
-        return HTMLResponse(board.item_html(gid, answer=box, **kw), headers={"Cache-Control": "no-store"})
+        with _item_words.reading(request.cookies):
+            page = board.item_html(gid, answer=box, **kw)
+        return HTMLResponse(page, headers={"Cache-Control": "no-store"})
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
 

@@ -18,6 +18,7 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
   20 start evidence older than the item's latest hand-off to its mover holds nothing; an untaken latest record is untaken for the balancer even with no_clock
   21 a renamed builder is a target and a mover under its current name, and its load joins its old and new name
   22 the journal: one pass line per balance_minutes (at once when something moved), a throttled line per item that stays and why, a throttled line when fewer than two builders are read
+  24 a sub-page with a builder of its own is a project of its own: its builder is no candidate for an item of the page above, nor the reverse
 
     tests/run-suite balance       -> exit 0 / 1"""
 import io, json, os, re, sys, pathlib, time, logging
@@ -39,7 +40,7 @@ toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = t
 (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: never the host's pane registry
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
-NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "team-rev", "gamma-main", "gamma-maint", "team-new")
+NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "team-rev", "gamma-main", "gamma-maint", "team-new", "side-main", "side-back")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
 now0 = float(int(time.time()))
 if min((now0 + 4 * 3600) % 86400, 86400 - (now0 + 4 * 3600) % 86400) < 4000: now0 -= 7200      # not near a local midnight: the times in the lines stay on one day
@@ -1045,6 +1046,30 @@ def probe_order():
     rows = HI.balance_all(its, now0, 10.0, None, {}, same, None, None, lambda who: "idle")
     return [g for g, r in rows if r["kind"] == "congested"] == ["a10", "a1"]
 check("23 oldest first: the item untouched longest goes first, whatever its number", probe_order() is True)
+
+# ================================================================ 24. a sub-page's builder is the sub-page's, not the page above's
+def with_side(probe):
+    """`probe` with a sub-page of alpha that lists a builder of its own; the registry as it was afterwards."""
+    was = (T / "store/projects.json").read_text(); reg = json.loads(was)
+    side = {"side-main": "the front", "side-back": "builds the side"}
+    reg["pages"]["projects/alpha/side"] = {**reg["pages"]["projects/alpha"], "session": "side-main", "agents": side, "back_agents": {"side-back": side["side-back"]}}
+    (T / "store/projects.json").write_text(json.dumps(reg))
+    try: return probe()
+    finally: (T / "store/projects.json").write_text(was)
+HUB_WIDE = [(_anc, "own_listed", lambda project, names: (names, ""))]
+def probe_side_lists():
+    def lists():
+        got = [audit_ticks_svc._balance_builders(p) for p in ("projects/alpha", "projects/alpha/side")]
+        return got == [["team-back", "team-aux"], ["side-back"]] or got
+    return with_side(lists)
+rule("24 the candidates for an item are the builders its own page lists: not a sub-page's for the page above, not the page above's for the sub-page", probe_side_lists, HUB_WIDE)
+def probe_side_never():
+    def move():
+        wipe(); on(); put(1, act=15, **ho("home-peer", 12)); busy_on("team-back", 2); dead["team-aux"] = "no pane"; panes["side-back"] = "idle"
+        got = tick()
+        return (got == [] and mover_of(1) == "home-peer" and to_builder("side-back") == []) or (got, mover_of(1))
+    return with_side(move)
+rule("24 an item of the page above is not moved to the sub-page's idle builder: it stays", probe_side_never, HUB_WIDE)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

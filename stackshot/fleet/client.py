@@ -369,8 +369,9 @@ runs on every box.
                                 --release green --pr <PR url> (release.sh after a clean deploy): to a pilot project's page, the
                                 result is logged, not delivered, and ruled merged by `stackshot (auto)`; the open items anchored
                                 to the PR get a comment, and it stays on the routing page.
-                                Only with --sender release and a PR of the server checkout's own repository; any
-                                other sender or PR, --release red, or none, is delivered as before. Exit 0 logged too.
+                                Only with --sender release and a PR of the server checkout's own repository or of one its
+                                [released.repos] lists; any other sender or PR, --release red, or none, is delivered as
+                                before. Exit 0 logged too.
   client.py recycled [--kind recycle|reboot] [--since <epoch>] [--flag-at <epoch>] [--result ok|partial] [--skipped "<names>"]
                                 the fleet tool's end-of-recycle hook, called once per cleared recycle flag: the panes on
                                 this machine were relaunched, so the server takes the waits-for-recycle field off the open items
