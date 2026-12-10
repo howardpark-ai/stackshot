@@ -1,17 +1,21 @@
-"""wait_words.py: a question the server itself put on a waiting item (waits/watchers.py: a relay's ask-by day and "stop waiting?"), drawn in the reader's language.
+"""wait_words.py: a question the server itself put on a waiting item (waits/watchers.py: a relay's ask-by day, "stop waiting?" and a wait that ended), drawn in the reader's language.
 
 The item stores it in English: a session reads it, and a button's label is the identity of a pick. Only what a page draws is translated, from the string table (the wait_ask.* keys, whose English is the
-stored wording). The event the question is about is the item's own text and is drawn as written, on a line of its own after the question. Anything that is not such a question comes back as it was, so a
-caller needs no test of its own. Pure but for the language of the request (web/i18n.current)."""
+stored wording). The event the question is about is the item's own text and is drawn as written, on a line of its own after the question. A wait-ended question also says why the wait ended: the server's
+own sentences are translated and their dates drawn in the board's form, any other words as written. Anything that is not such a question comes back as it was, so a caller needs no test of its own.
+Pure but for the language of the request (web/i18n.current) and the instance's timezone."""
 from __future__ import annotations
 
 import contextlib
 import contextvars
+import re
 from typing import Any, Iterator
 
 from stackshot.model import owner_steps as _owner_steps
 from stackshot.model import steps as _steps
+from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
 from stackshot.web import i18n as _i18n
 
@@ -38,8 +42,75 @@ _LINES = (_watch.LINE_ARRIVED, _watch.LINE_WEEK, _watch.LINE_DROP)      # the st
 _LABEL = {"arrived": "wait_ask.opt.arrived", "week": "wait_ask.opt.week", "drop": "wait_ask.opt.drop"}
 
 
+_END_LABEL = {_watch.END_TAKE: "wait_ask.end.opt.take", _watch.END_DROP: "wait_ask.end.opt.drop"}
+_END_LINE = {_watch.END_LINE_TAKE: "wait_ask.end.line.take", _watch.END_LINE_DROP: "wait_ask.end.line.drop"}
+_STAKES = re.compile(r" · Stakes: (?P<why>.*) · By: ", re.S)
+
+# why a wait ended, as the server words it (watchers.what_*, wait_list.outcome_text): pattern, key. A group named `when` is a stored date.
+_WHY = tuple((re.compile(rx, re.S), key) for rx, key in (
+    (re.escape(_watch.END_PLAIN), "wait_ask.end.why.plain"),
+    (r"its (?:until|wake|end date|date) (?P<when>\S+) came", "wait_ask.end.why.date"),
+    (r"(?P<item>\S+), the last item it waited on, closed \(done\)(?: by (?P<who>.+))?", "wait_ask.end.why.item_done"),
+    (r"(?P<item>\S+), the last item it waited on, was dropped(?: by (?P<who>.+))?", "wait_ask.end.why.item_dropped"),
+    (r"(?P<item>\S+), the last item it waited on, was superseded by (?P<other>\S+), which is closed too(?: by (?P<who>.+))?", "wait_ask.end.why.item_superseded"),
+    (r"every item it waited on has closed \((?P<items>.*)\)", "wait_ask.end.why.items_closed"),
+    (r"its backstop (?P<when>\S+) came and (?P<items>.*) (?:is|are) still open", "wait_ask.end.why.backstop"),
+    (r"the anchor stayed silent: (?P<url>\S+) had no notice by (?P<when>\S+)", "wait_ask.end.why.anchor_silent"),
+    (r"the event did not come: (?P<event>.*) was not reported by (?P<when>\S+)", "wait_ask.end.why.event_silent"),
+    (r"a notice from (?P<url>\S+) [^:]+(?P<gist>: .*)?", "wait_ask.end.why.notice"),
+    (r"all (?P<n>\d+) arrived: (?P<rest>.*)", "wait_ask.end.why.list_all"),
+    (r"any of (?P<n>\d+) arrived: (?P<rest>.*)", "wait_ask.end.why.list_any"),
+    (r"backstop day (?P<when>[^\s:]+): (?P<rest>.*)", "wait_ask.end.why.list_backstop"),
+))
+_LIST_DATE = re.compile(r"\b(the date|its date) (\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2})?)")      # a date inside the lines of a wait on a list
+
+
+def _when(stored: str) -> str:
+    """A date as a wait stores it, in the board's form and timezone; text that is no date as it was."""
+    ts = _wt.wake_epoch(stored)
+    return stored if ts is None else _i18n.fmt_date(ts, _ITEM_LANG.get() or None, clock=len(stored) > 10, tz=_cfg.tz())
+
+
+def why(what: str) -> str:
+    """Why a wait ended, in the reader's language when it is one of the server's own sentences; any other words (an event's own) as they were."""
+    for rx, key in _WHY:
+        m = rx.fullmatch(what)
+        if not m:
+            continue
+        f = {k: v or "" for k, v in m.groupdict().items()}
+        who = f.pop("who", "")
+        if "when" in f:
+            f["when"] = _when(f["when"])
+        if "rest" in f:
+            f["rest"] = _LIST_DATE.sub(lambda d: f"{d[1]} {_when(d[2])}", f["rest"])
+        said = _t(key, **f)
+        return _t("wait_ask.end.why.by", why=said, who=who) if who else said
+    return what
+
+
+def woke(ask: Any, what: str) -> str:
+    """What ended the wait, as the item's row says it: `why` while the item asks the wait-ended question, as stored otherwise."""
+    return why(what) if _watch.read_ended(ask) else what
+
+
+def parts(ask: Any, pa: dict[str, str] | None, what: Any = "") -> dict[str, str] | None:
+    """The four parts of an ask (render.parse_ask) as a page draws them: a wait-ended question in the reader's language, its By empty when it only says there is no date; any other ask as it was.
+    `what` is the whole reason the item keeps (metadata.woke), used when the ask had to cut it."""
+    item = _watch.read_ended(ask)
+    if not (item and pa):
+        return pa
+    stakes, whole = pa["stakes"], str(what or "")
+    if stakes.endswith(" …") and whole.startswith(stakes[:-2]):
+        stakes = whole
+    return {"decide": _t("wait_ask.end.q", item=item), "recommend": label(ask, pa["recommend"]), "stakes": why(stakes), "by": "" if pa["by"] == _watch.END_NO_DATE else pa["by"]}
+
+
 def question(ask: Any) -> tuple[str, str] | None:
-    """(the question, the line that says what is waited for, "" when the item names nothing) of a server's wait question, from its ask line or its Decide part; None for any other text."""
+    """(the question, the line under it) of a server's wait question, from its ask line or its Decide part; None for any other text. The line under it says what is waited for, or why the wait ended; it is "" when there is nothing to say."""
+    item = _watch.read_ended(ask)
+    if item:
+        m = _STAKES.search(str(ask))
+        return _t("wait_ask.end.q", item=item), why(m["why"]) if m else ""
     q = _watch.read_question(ask)
     if not q:
         return None
@@ -54,12 +125,16 @@ def one_line(ask: Any) -> str:
 
 def label(ask: Any, text: str) -> str:
     """A button's label of the server's wait question `ask` (or the pick an answer stored) in the reader's language; any other label, and any label of any other question, as it was."""
+    if _watch.read_ended(ask):
+        return _t(_END_LABEL[text]) if text in _END_LABEL else text
     kind = _watch.option_kind(text) if _watch.read_question(ask) else ""
     return _t(_LABEL[kind]) if kind else text
 
 
 def line(ask: Any, text: str) -> str:
-    """A button's one-line explanation: none for the server's wait question, whose label says what a pick does (and a line left in English would be the one English word on a page in another language); any other as it was."""
+    """A button's one-line explanation. The wait-ended question's is translated. A relay or "stop waiting?" question draws none: its label says what a pick does. Any other line comes back as it was."""
+    if _watch.read_ended(ask):
+        return _t(_END_LINE[text]) if text in _END_LINE else text
     return "" if _watch.read_question(ask) and text in _LINES else text
 
 
@@ -88,6 +163,6 @@ def step(text: str) -> str:
         return text
     body = _steps.without_owner(first)
     body, arrow, pick = body.rpartition(_owner_steps.ARROW) if _owner_steps.ARROW in body else (body, "", "")
-    if not _watch.read_question(body):
+    if question(body) is None:
         return text
     return f"{first.split(':', 1)[0]}: {one_line(body)}" + (arrow + label(body, pick) if arrow else "") + sep + rest

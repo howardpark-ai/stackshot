@@ -872,6 +872,58 @@ check("language: a project's mark reads from its own page and the pages below it
 _cfg.CFG["ui"].pop("locale_dir", None); _i18n._LOADED.clear(); _i18n._WARNED.clear()
 cfg(guards=False)
 
+# ================================================================ the "wait ended" question of a wait he picks up himself is drawn in the reader's language too, its date in the board's form
+from stackshot.web.ui import brief as _ui_brief
+cfg(guards=True)
+WHEN = f"{day(-1)}T09:00"
+item(345, wait_kind="time", until=WHEN, mover=OWN, needs=[], subject="[home] his own wait ended")
+wakes_svc.wake_pass()
+m345 = mt(345); stored345 = raw(345)
+LINES = [o["line"] for o in m345["options"]]
+check("ended: the stored question and labels stay English, the stored date as written", [o["label"] for o in m345["options"]] == ["Take it up", "Drop it"] and "whose wait ended" in m345["ask"] and WHEN in m345["ask"], m345)
+LOC.mkdir(exist_ok=True)
+(LOC / "ko.json").write_text(json.dumps({k: f"[x:{v}]" for k, v in _i18n.EN.items() if k.startswith("wait_ask.")}), encoding="utf-8")
+_cfg.CFG.setdefault("ui", {})["locale_dir"] = str(LOC); _i18n._LOADED.clear(); _i18n._WARNED.clear()
+bd = ui_render.Board(f"{tmp}/store"); box345 = {"action": "/items/a345/answer", "token": "TOKEN", "sent": ""}
+at345 = W.wake_epoch(WHEN)
+def drawn(lang):
+    with _i18n.use(lang):
+        parts: dict = {}
+        bd.item_html("a345", answer=box345, parts=parts)
+        when = _i18n.fmt_date(at345, clock=True, tz=_cfg.tz())
+        return when, {"the panel": plain(_ui_brief.article(bd, "a345", box345)[0]), "the item page's ask and cards": plain(bd.item_html("a345", answer=box345).split('<div class="iask">', 1)[1].split("</form>", 1)[0]),
+                      "the home row": plain(" ".join(bd.home_ask(bd.item("a345"))))}, parts
+ko_when, ko, ko_parts = drawn("ko")
+SHOWN = ref345 = watching_svc._gh.shown("a345")
+for where, h in ko.items():
+    want = ["[x:what to do with ", "[x:Take it up]", "[x:Drop it]", *[f"[x:{x}]" for x in LINES], 'value="Take it up"', 'value="Drop it"']
+    if where != "the home row": want += [f"[x:its date {ko_when} came]"]
+    left = [w for w in ("what to do with", "Take it up", "Drop it", "its until", *LINES) if w in unmarked(h)]
+    check(f"ended: {where} draws the question, the cards and the reason from the table, and posts the stored labels", not [w for w in want if w not in h] and not left, ([w for w in want if w not in h], left, unmarked(h)[:600]))
+check("ended: the panel shows no raw timestamp", WHEN not in unmarked(ko["the panel"]) and WHEN not in unmarked(ko["the item page's ask and cards"]), unmarked(ko["the panel"])[:900])
+check("ended: the recommendation is the table's, and a date that says there is none is not drawn in the panel", ko_parts["pa"]["recommend"] == "[x:Take it up]" and "no date" not in ko["the panel"], ko_parts.get("pa"))
+with _i18n.use("ko"):
+    hist = [_ww.one_line(m345["ask"]), _ww.steps(m345["next"]), json.dumps(_ww.worded(m345["ask"], m345["options"]))]
+check("ended: the History's texts and the server's step are the table's", all("[x:" in x for x in hist) and not [w for x in hist for w in ("whose wait ended", "Take it up") if w in unmarked(x)], hist)
+en_when, en, _p = drawn("en")
+check("ended: an English reader sees the stored words with the date in the board's form", "what to do with" in en["the panel"] and "Take it up" in en["the panel"] and f"its date {en_when} came" in en["the panel"] and WHEN not in en["the panel"] and "[x:" not in en["the panel"], en["the panel"][:900])
+check("ended: drawing writes nothing", raw(345) == stored345, None)
+with _i18n.use("ko"):
+    WHY = {w: _ww.why(w) for w in (
+        wk.what_until(day(-1)), wk.what_time(WHEN), wk.what_item("#5", "closed (done) by team-back"), wk.what_item("#5", "was dropped"), wk.what_item("#5", "was superseded by #6, which is closed too"),
+        "every item it waited on has closed (#5, #6)", wk.what_item_backstop(day(-1), ["#5", "#6"]), wk.what_anchor(AURL, "merged", "arrived"), wk.what_anchor_silent(AURL, day(-1)),
+        wk.what_event_silent("countersigned NDA", day(-1)), "all 2 arrived: a; b", "any of 2 arrived: a; not needed: b", f"backstop day {day(-1)}: nothing had arrived; still open: the date {day(-1)}", "it was waiting")}
+check("ended: every fixed reason a wait ends for is the table's, with no stored date left in it", all(v.startswith("[x:") and day(-1) not in v for v in WHY.values()), {k: v for k, v in WHY.items() if not (v.startswith("[x:") and day(-1) not in v)})
+check("ended: words that are not the server's fixed ones stay as written", _ww.why("PR #7 is live") == "PR #7 is live" and _ww.one_line("Decide: what to do with the lease") == "Decide: what to do with the lease", None)
+LONG_URL = "https://github.com/an-owner/a-repository-with-a-long-name/pull/12345"
+long_what = wk.what_anchor_silent(LONG_URL, day(-1))
+long_ask, _o = watching_svc.watch_ask("a345", {}, long_what)
+with _i18n.use("ko"):
+    got = _ww.parts(long_ask, render.parse_ask(long_ask), long_what)
+check("ended: a reason the stored ask had to cut is worded from the whole one the item keeps", got["stakes"].startswith("[x:the anchor stayed silent") and LONG_URL in got["stakes"] and "…" not in got["stakes"], got)
+_cfg.CFG["ui"].pop("locale_dir", None); _i18n._LOADED.clear(); _i18n._WARNED.clear()
+cfg(guards=False)
+
 # ================================================================ every question a due wait puts to the owner offers exactly the three choices, unfolded, and each does what it says
 OLD_BACK = "Decide: when should the lab report come back? I kept your answer but it holds no date it could read. Pick a day, or write a date in the box · Options: arrived / not yet, ask again on <date> / drop"
 def three_kinds(base):
