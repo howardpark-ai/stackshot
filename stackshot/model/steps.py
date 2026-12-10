@@ -268,6 +268,15 @@ def stored(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def unline(meta: dict[str, Any], steps: list[dict[str, Any]], keeper: str) -> int:
+    """Take the lines of the open steps `steps` (of view, read before they were marked; `keeper` the one view read them with) out of next, with their writer pairs: each by its place (LINE), so of two lines
+    that read the same the step's own leaves, never the other; with a step that has none (a list not made by view), all by their words (nextlines.prune). → how many were taken."""
+    places = [s.get(LINE) for s in steps]
+    if all(p is not None for p in places):
+        return _nl.prune_at(meta, places, keeper)
+    return _nl.prune(meta, [s["text"] for s in steps], keeper)
+
+
 class StepError(ValueError):
     """A write the checklist refuses; the message says what to pass instead."""
 
@@ -384,7 +393,7 @@ def retry_call(positions: list[int]) -> str:
 
 
 def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], dropped: list[int], by: str, at: float, *, written: str = "",
-          own: Callable[[str], bool] | None = None, wipe: bool = False, strict: bool = True, reworded: dict[int, str] | None = None) -> list[dict[str, Any]]:
+          own: Callable[[str], bool] | None = None, wipe: bool = False, strict: bool = True, reworded: dict[int, str] | None = None, lined: dict[int, int] | None = None) -> list[dict[str, Any]]:
     """The checklist after a write: `old` is view() of the item before it, `new_next` the item's next text as the write leaves it (None when the call leaves next alone), `done` and `dropped` the indexes
     it marks (any open step, whoever wrote it), `written` the next text the call itself wrote (its own lines, for the check below). The marked steps change in place and keep their position.
     With a new next, the open steps are lined up with its lines (any order, new steps allowed). A step whose line is no longer there and that the call did not mark is
@@ -393,7 +402,9 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
         (`strict` False: [metadata.next] require_marks = false, the way back: it reads as dropped, with nobody and no time, as view() reads a line that left next);
       * dropped with nobody for any other line (a write that knows nothing of steps took it out).
     Every open step already on the list stays in its own slot, so its number never changes: it only takes the words of the line of next it was lined up with (a reordered line changes where the page draws the step, `drawn_order`, never its stored number). A new step (a line no open step reads like, a dropped step written again included) goes at the end of the stored list, so it has a new number and no step's number changes for it; where it stands is its line's place in next, which is where the page draws it (`drawn_order` with the lines `view_rows` gives) and the order every reader of next reads (nextlines.write puts the writer's lines where its first old line stood and keeps other senders' lines in their places). A step this call marks that its own `written` text lists again is refused: next holds the open steps only.
-    Without a next, what is open stays. `reworded` is the steps this call rewords (`old` already holds their new text): one of them that next does not list is refused with its own text, since next lists the lines as they read after the reword."""
+    Without a next, what is open stays. `reworded` is the steps this call rewords (`old` already holds their new text): one of them that next does not list is refused with its own text, since next lists the lines as they read after the reword.
+    `lined` ({position in `old`: position of its line among the lines of `new_next`}) is which line each open step is, when the caller kept that through the write (step_ledger: by the step's number,
+    so two lines that read the same are never traded); without it the steps are lined up with the lines by their words."""
     both = set(done) & set(dropped)
     if both:
         i = min(both)
@@ -419,7 +430,10 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
     chunks = split(new_next)
     keys = [key(c) for c in chunks]
     open_idx = open_order(steps)      # in line order: the steps a refusal lists, and which of two steps that read alike takes a line first, follow next
-    used = {open_idx[n]: j for n, j in _line_up([steps[i] for i in open_idx], chunks).items()}
+    if lined is not None:
+        used = {i: lined[i] for i in open_idx if i in lined and 0 <= lined[i] < len(chunks)}
+    else:
+        used = {open_idx[n]: j for n, j in _line_up([steps[i] for i in open_idx], chunks).items()}
     gone = [i for i in open_idx if i not in used]
     if gone and wipe:
         for i in gone:
@@ -441,7 +455,7 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
             steps[i] = _with_of(_with_tag(_step(steps[i]["text"], DROPPED), tag_of(steps[i])), steps[i])
     tags = {key(s["text"]): tag_of(s) for s in old if s["status"] == OPEN and tag_of(s)}      # a status line follows its step's words through a reorder
     for slot, j in used.items():      # each open step keeps its slot and its settled member; only its words come from the line it was lined up with
-        steps[slot] = _with_of(_with_tag(_step(chunks[j]), tags.get(keys[j])), steps[slot])
+        steps[slot] = _with_of(_with_tag(_step(chunks[j]), tag_of(old[slot]) if lined is not None else tags.get(keys[j])), steps[slot])
     taken = set(used.values())
     steps += [_step(c) for j, c in enumerate(chunks) if j not in taken]      # a new step (a dropped one written again too) is stored last, its number new; the page draws it where its line stands in next (drawn_order)
     return steps
@@ -449,10 +463,10 @@ def apply(old: list[dict[str, Any]], new_next: str | None, done: list[int], drop
 
 def standing(steps: list[dict[str, Any]], own: Callable[[str], bool], marked: set[int], placed: dict[int, list[str]] | None = None) -> str:
     """The text of next the server writes for a session that sent none: that session's (`own(writer)`) open steps of `steps` (view(), a reworded step holding its new words), in line order, without
-    the ones the call marks done or dropped (`marked`, their positions). `placed` ({position: lines}) puts those lines where that step's line stood. A step is taken by its position, never by its
-    words: two steps may read the same, and a mark or a reword names one of them."""
+    the ones the call marks done or dropped (`marked`, their positions). `placed` ({position: lines}) puts those lines where that step's line stood, whoever wrote it (the new words of a step of his
+    that another session wrote become the sender's lines there). A step is taken by its position, never by its words: two steps may read the same, and a mark or a reword names one of them."""
     put = placed or {}
-    return join([line for i in open_order(steps) if own(str(steps[i].get("writer") or "")) for line in put.get(i, [] if i in marked else [steps[i]["text"]])])
+    return join([line for i in open_order(steps) if own(str(steps[i].get("writer") or "")) or i in put for line in put.get(i, [] if i in marked else [steps[i]["text"]])])
 
 
 def carry(written: str, old: list[dict[str, Any]], lost_ix: list[int]) -> str:

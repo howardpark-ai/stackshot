@@ -464,7 +464,7 @@ def _front_step_mark(gid: str, h: "str | None", now: float, mover: str = "") -> 
 
 def _front_step_move(gid: str, h: str, opener: str, mover: str, hours: float, now: float) -> "dict[str, Any]":
     """The front-step rule's move (front_step.py): the item's first open step, whose hash is `h`, opens with `opener` (a front agent or a retired session) and has had its clock for `hours` hours, is reworded
-    to open with `mover`, the item's mover, through the same pieces an update's reword uses (nextlines.reword, steps.apply, the step's proof), the line now the mover's own. A History line (the stall
+    to open with `mover`, the item's mover, through the same pieces an update's reword uses (nextlines.reword_at, steps.apply, the step's proof), the line now the mover's own. A History line (the stall
     log) names the original opener, so the step is put back by a reword. Read again under the lock: nothing moves when the item is closed, the step is another or reworded, or the clock is not due. The clock is
     dropped and the step's hash is kept in `metadata.stuck_moved`, so the step moves once. The server's own write (no writer). → {"moved": bool, "why": str, "line": the step's new first line}."""
     _ac, _fs = _hooks().audit_mod("audit_checks"), _hooks().audit_mod("front_step")
@@ -487,12 +487,12 @@ def _front_step_move(gid: str, h: str, opener: str, mover: str, hours: float, no
             return {"moved": False, "why": "the step's first line cannot be reopened with the mover's name"}
         keeper = str(meta.get("owner") or "")
         steps_old = _steps.view(meta, keeper=keeper)
-        i = next((k for k, st in enumerate(steps_old) if st["status"] == _steps.OPEN and st["text"] == first), None)
+        i = next((k for k in _steps.open_order(steps_old) if steps_old[k]["text"] == first), None)      # the first open step in the order of the lines, as first_open_step reads it: of two that read the same, the one whose line is first
         if i is None:
             return {"moved": False, "why": "the step is not on the checklist"}
         if any(k != i and st["status"] == _steps.OPEN and _steps.key(st["text"]) == _steps.key(new_text) for k, st in enumerate(steps_old)):
             return {"moved": False, "why": "another open step already reads the same"}
-        if not _nl.reword(meta, first, new_text, keeper, writer=steps_old[i].get("writer") or None, new_writer=_hooks().session_id(mover) or mover):
+        if not _nl.reword_at(meta, steps_old[i].get(_steps.LINE), new_text, keeper, new_writer=_hooks().session_id(mover) or mover):      # the step's own line, by its place
             return {"moved": False, "why": "the step's line is not in next"}
         _proofs.step_proof_move(meta, first, new_text)
         steps_old[i] = {**steps_old[i], "text": new_text}

@@ -106,11 +106,16 @@ def _with_lines(next_text: str, own_text: str, lines: list[str], have: set[str],
     return (base + "\n" if base else "") + "\n".join(mine)
 
 
-def _left_out(dry_meta: dict[str, Any], steps_old: list[dict[str, Any]], done_ix: list[int], drop_ix: list[int], reword_ix: dict[int, str], keeper: str) -> tuple[list[int], bool]:
+def _left_out(dry_meta: dict[str, Any], steps_old: list[dict[str, Any]], done_ix: list[int], drop_ix: list[int], reword_ix: dict[int, str], keeper: str,
+              moved: tuple[list[tuple[int, str]], list[str]] | None = None) -> tuple[list[int], bool]:
     """What a write of next (`dry_meta`: the item's metadata with the write put in) does to the open steps, lined up as steps.apply lines them (next_rules.moves): (the positions of the open steps it leaves out with no word on
-    them, whether a new line is a leaving step's text with words added: the rewrite N3 refuses). A step this call marks done or dropped or rewords is not left out, and the new words of a reword are not a new line."""
-    text = _fg._nl_text_without(dry_meta, [steps_old[i]["text"] for i in (*done_ix, *drop_ix)], keeper)
-    leaving, arriving = _nr.moves(steps_old, done_ix, drop_ix, text)
+    them, whether a new line is a leaving step's text with words added: the rewrite N3 refuses). A step this call marks done or dropped or rewords is not left out, and the new words of a reword are not a new line.
+    `moved`: those moves as the step ledger has them, by each step's number (step_ledger.Ledger.moved); without it they are read from the words of the lines."""
+    if moved is not None:
+        leaving, arriving = moved
+    else:
+        text = _fg._nl_text_without(dry_meta, [steps_old[i]["text"] for i in (*done_ix, *drop_ix)], keeper)
+        leaving, arriving = _nr.moves(steps_old, done_ix, drop_ix, text)
     skip = {*drop_ix, *reword_ix}
     worded = {_steps.key(t) for t in reword_ix.values()}
     fresh = [c for c in arriving if _steps.key(c) not in worded]

@@ -33,7 +33,6 @@ from stackshot.github import pr_state as _prs
 from stackshot.model import activity as _activity
 from stackshot.model import field_gates as _fg
 from stackshot.model import model as _model
-from stackshot.model import nextlines as _nl
 from stackshot.model import states as _states
 from stackshot.model import step_proof as _sp
 from stackshot.model import steps as _steps
@@ -398,9 +397,9 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
     if dry:
         return row
     if pure:
+        _steps.unline(meta, [cl[i] for i in pure], keeper)      # each step's own line, by its place: another line that reads the same stays
         for i in pure:
             cl[i] = {**cl[i], "status": _steps.DONE, "by": NAME, "at": now}
-        _nl.prune(meta, [cl[i]["text"] for i in pure], keeper)
         meta["steps"] = _steps.stored(cl)
         step_proof_prune(meta, cl)      # a proof whose step is no longer open goes
     due = not already and not quiet      # a notice is owed; it is recorded as told even when the item has no holder to send it to, so a later pass does not owe it again

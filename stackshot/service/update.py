@@ -50,6 +50,7 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import owner_steps as _hs
 from stackshot.model import states as _states
 from stackshot.model import step_commands as _sc
+from stackshot.model import step_ledger as _ledger
 from stackshot.model import steps as _steps
 from stackshot.model import wait_tells as _wtell
 from stackshot.model import work as _work
@@ -574,6 +575,7 @@ def update_unlocked(
         fc.add("Refused: reword changes the words of a step that stays open; " + ("a close settles the open steps itself, so reword goes with a call that keeps the item open" if closing else "clear_next=true wipes every line, so reword goes with a call that keeps them"))
     steps_old = _steps.view(item_was.get("metadata"), keeper=keeper_was) if steps_on else []          # the checklist as it stood: the stored steps lined up with the lines of next, each open one with its writer
     steps_before = list(steps_old)          # …as the write found it: a reword below replaces entries of steps_old, and the front-agent step check judges the new words against these
+    led = _ledger.Ledger(item_was.get("metadata"), steps_old, keeper_was, live=steps_on)      # each line of next and the number of the step it is, through this write: a mark, a reword and a next the server builds reach a step by its number, never by its words
     steps_by = _session_label(debtor) or debtor or "unknown"
     done_ix: list[int] = []
     drop_ix: list[int] = []
@@ -660,7 +662,8 @@ def update_unlocked(
         proofs = dict(meta["step_proof"]) if isinstance(meta.get("step_proof"), dict) else {}
         for i, text in reword_ix.items():
             old_text = steps_old[i]["text"]
-            _nl.reword(meta, old_text, text, keeper_was, writer=steps_old[i].get("writer") or None)
+            if not led.reword(meta, i, text):      # the step's own line, by its number; with no ledger, the first of its writer's lines that reads its words
+                _nl.reword(meta, old_text, text, keeper_was, writer=steps_old[i].get("writer") or None)
             if (pv := proofs.pop(_steps.key(old_text), None)) is not None:
                 proofs[_steps.key(text)] = pv                       # an event that finishes the step still finishes it
             steps_old[i] = {**steps_old[i], "text": text}
@@ -691,21 +694,25 @@ def update_unlocked(
     if next:
         for f_ in _fg.next_faults(next, has_ask=bool(ask.strip()) and ask.strip().lower() not in h.ask_none, session=_writes.session_next()):
             fc.add(f_, text=True)
+    his_in_place = False
     if his_added:
         gone_k = {_steps.key(steps_old[i]["text"]) for i in (*done_ix, *drop_ix)}
         mine = [at for at in _steps.open_order(steps_old) if own_step(str(steps_old[at].get("writer") or ""))]
-        in_place = not (next.strip() or next_drop or clear_next) and any(at in his_at for at in mine[1:]) and mine[0] not in his_at      # the call gives no next, and the old line is not the first (his step first in next is the gate's to allow, so that case stays as it was, at the end): the new words stand where the old line stood among the sender's own lines (a next the call gives has its own order, and they go at its end)
-        next = standing(his_at) if in_place else _with_lines(next, standing(), his_added, (open_keys - gone_k) | {_steps.key(x) for x in _steps.split(next)}, next_drop or clear_next)
+        his_in_place = not (next.strip() or next_drop or clear_next) and any(at in his_at for at in mine[1:]) and mine[0] not in his_at      # the call gives no next, and the old line is not the first (his step first in next is the gate's to allow, so that case stays as it was, at the end): the new words stand where the old line stood among the sender's own lines (a next the call gives has its own order, and they go at its end)
+        next = standing(his_at) if his_in_place else _with_lines(next, standing(), his_added, (open_keys - gone_k) | {_steps.key(x) for x in _steps.split(next)}, next_drop or clear_next)
         next_drop = False
     built = server_next and bool(next.strip())      # the server's next: the sender's marked steps are not in it
+    marked_ix = {*done_ix, *drop_ix}
+    line_anchors = led.anchors(steps_old, next, own_step, marked_ix, his_at if his_in_place else {}) if built else None      # each line of the server's next by the step it is: the sender's steps stay where their lines stand
     next_judged = "\n".join(x for x in (next, *reword_ix.values()) if x)       # the text this call sets, for the item model's guards: the lines of next and the new words of the steps reworded
     merged_note = ""
     next_after = meta.get("next")                # next as this write leaves it
     if next_touch:
         dry_meta = json.loads(json.dumps(meta))
-        dry_ok = fc.call(h.next_put, dry_meta, next, next_writer, keeper_was, wipe=clear_next, drop_own=next_drop, default=None) is not None      # a dry run: a refusal comes before anything is written or told
+        put_kw = led.put_kw(meta, line_anchors)
+        dry_ok = fc.call(h.next_put, dry_meta, next, next_writer, keeper_was, wipe=clear_next, drop_own=next_drop, **put_kw, default=None) is not None      # a dry run: a refusal comes before anything is written or told
         if dry_ok and steps_on and not closing and not clear_next and not built and _fg._require_marks():       # an open step of the writer's that next leaves out with no word on it stays open: its line is carried over unchanged, and the reply says so
-            left_ix, grown = _left_out(dry_meta, steps_old, done_ix, drop_ix, reword_ix, keeper_was)
+            left_ix, grown = _left_out(dry_meta, steps_old, done_ix, drop_ix, reword_ix, keeper_was, moved=led.moved(dry_meta, put_kw, steps_old, done_ix, drop_ix, not (_steps.split(next) or next_drop or clear_next)))
             if left_ix and grown and _writes.session_next():      # a line rewritten with words added is refused below as ever (N3), not carried over beside its longer twin
                 left_ix = []
             if left_ix:
@@ -938,7 +945,9 @@ def update_unlocked(
         else:
             meta.pop("contact", None)
     if next_touch:                # the sender's lines are replaced (or removed), everyone else's stay; a line stored with no writer is the creator's as it stood before this write
-        merged = h.next_put(meta, next, next_writer, keeper_was, wipe=clear_next, drop_own=next_drop)
+        put_kw = led.put_kw(meta, line_anchors)
+        merged = h.next_put(meta, next, next_writer, keeper_was, wipe=clear_next, drop_own=next_drop, **put_kw)
+        led.wrote(meta, put_kw, steps_old, marked_ix, not (_steps.split(next) or next_drop or clear_next))
         if clear_next:
             meta.pop(_hs.KEY, None)      # the wipe resets what was dropped: the server's line for the summary is made again by the save (owner_steps.ensure)
         merged_note = "".join(f"\n(next: \"{_steps.first_line(e)[:120]}\" is already an open step of {_session_label(w) or w or 'another session'}: it stays as it is, not added a second time)" for e, w in merged)
@@ -1059,15 +1068,19 @@ def update_unlocked(
     refiled = bool(project) and _pages.norm(project) != _pages.norm((item_was.get("metadata") or {}).get("project"))      # a project change: judged against the boards (an item already filed there is not)
     fc.call(_gates.gate_metadata, meta, creating=False, refile=refiled)
     lifted = "" if (ask or clear_ask or item.get("status") == "completed") else h.lift_ask(meta, refresh=bool(next), writer=next_writer, keeper=keeper_was)   # a client without the ask parameter
+    led.lifted(meta)
     if lifted and own_links and meta.get("ask") != ask_was:                  # the ask this call sets by the first line of next is judged as an ask given as a parameter is
         fc.call(_dg._gate_ask_links, meta.get("ask"), meta)
     steps_note = merged_note + reword_note
     steps_new = None                                            # the checklist this write leaves (set below when the write touches it): reads it
     if steps_on and not closing and (next_touch or marks):      # the checklist follows next, and next follows a mark: a marked line leaves next with its writer
-        marked_text = [steps_old[i]["text"] for i in (*done_ix, *drop_ix) if not (built and own_step(str(steps_old[i].get("writer") or "")))]      # the lines still to take out of next: a next the server built holds none of the sender's, and taking one out by its words again would take a line that reads the same
+        marked_again = [i for i in (*done_ix, *drop_ix) if not (built and own_step(str(steps_old[i].get("writer") or "")))]      # the marked steps whose lines may still be in next by their words: a next the server built holds none of the sender's, and taking one out by its words again would take a line that reads the same
+        fin = led.final(meta, steps_old, [*done_ix, *drop_ix], marked_again)      # next without the marked steps' lines, each line with the number of the step it is (None when the ledger lost track: then by the words, as below)
+        marked_text = [steps_old[i]["text"] for i in marked_again]
+        next_kept = _ledger.text_of(fin[0]) if fin is not None else _fg._nl_text_without(meta, marked_text, keeper_was)
         grown_bad = False
         if _writes.session_next():                 # N3: nothing leaves the list; a reworded open step is no rewrite of its text to add words to it (a session's write only)
-            leaving, arriving = _nr.moves(steps_old, done_ix, drop_ix, _fg._nl_text_without(meta, marked_text, keeper_was))
+            leaving, arriving = _ledger.moves(steps_old, done_ix, drop_ix, fin) if fin is not None else _nr.moves(steps_old, done_ix, drop_ix, next_kept)
             leaving = [(i, t) for i, t in leaving if i not in drop_ix]      # a step marked dropped stays on the list as dropped: the extended line that replaces it is a new action, not a rewrite (reviewer note d)
             if grown := _nr.growths([t for _, t in leaving], arriving):
                 grown_bad = True
@@ -1078,15 +1091,19 @@ def update_unlocked(
                                 f"so nothing leaves the list that way: the old step is left without a mark. Keep the step as it is, or mark it (done=[{pos}] when the work is finished, dropped=[{pos}] when it is no longer wanted) and write the next step as a new action; "
                                 "progress, results and what was tried go on the project page (Current state or a timeline line)")
         try:
-            steps_new = _steps.apply(steps_old, _fg._nl_text_without(meta, marked_text, keeper_was), done_ix, drop_ix, steps_by, time.time(),
-                                     written=next, own=lambda w: not w or _handoff.ho_same(w, next_writer), wipe=clear_next, strict=_fg._require_marks(), reworded=reword_ix)
+            steps_new = _steps.apply(steps_old, next_kept, done_ix, drop_ix, steps_by, time.time(),
+                                     written=next, own=lambda w: not w or _handoff.ho_same(w, next_writer), wipe=clear_next, strict=_fg._require_marks(), reworded=reword_ix,
+                                     lined=_ledger.lined(fin) if fin is not None else None)
         except _steps.StepError as e:
             if grown_bad:      # the step it names is the one refused above (its words with more added): it is judged once that is fixed
                 fc.skip("the check that next leaves none of your open steps unmarked", "it reads the step refused above")
             else:
                 fc.add(f"Refused: {e}")
         if steps_new is not None:
-            _nl.prune(meta, marked_text, keeper_was)
+            if fin is not None:
+                _ledger.store(meta, fin, steps_old, steps_new, keeper_was)      # the marked steps' lines out by their numbers, and each open step's line where steps.view reads it as that step's
+            else:
+                _nl.prune(meta, marked_text, keeper_was)
             meta["steps"] = _steps.stored(steps_new)
             steps_note += "".join(f"\n(step {i + 1} done: {_steps.first_line(steps_new[i]['text'])[:120]})" for i in done_ix) + "".join(f"\n(step {i + 1} dropped: {_steps.first_line(steps_new[i]['text'])[:120]})" for i in drop_ix)
     if work_spec is not None:      # the status of the sender's open step, one line in the reply as History says it

@@ -25,7 +25,6 @@ from stackshot.model import holders as _holders
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
-from stackshot.model import nextlines as _nl
 from stackshot.model import owner_steps as _hs
 from stackshot.model import steps as _steps
 from stackshot.model.ids import _norm_id
@@ -212,9 +211,10 @@ def _check_his_step(meta: dict[str, Any], step: str, now: float, by: str = "", m
     mine = [i for i in _steps.open_order(cl) if (whose[i] in (member, "") if member else _steps.is_his(cl[i]["text"]))]      # the open lines render.his_open_steps starts from, before it leaves out the server's summary line and repeats
     if not mine:
         return ""
+    was = [cl[i] for i in mine]
     for i in mine:
         cl[i] = {"text": cl[i]["text"], "status": _steps.DONE, "by": by or _members.first_name(), "at": now}
-    _nl.prune(meta, [cl[i]["text"] for i in mine], str(meta.get("owner") or ""))
+    _steps.unline(meta, was, str(meta.get("owner") or ""))      # each step's own line, by its place: another line that reads the same stays
     meta["steps"] = _steps.stored(cl)
     return _steps.first_line(cl[mine[0]]["text"])
 
