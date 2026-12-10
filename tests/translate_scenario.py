@@ -12,9 +12,11 @@
   10  long unbroken text is cut quickly, and a field over the length limit is not matched at all
   11  a spend log that opens but cannot grow (a full disk): no call
   12  an item that raises does not hold up the items after it
+  13  an error after a paid call counts as a try of that string, so it is paid for three times at most
+  14  a backfill skips an item that raises, goes on, and says how many it skipped; a disk error ends it
 
     tests/run-suite translate  -> exit 0 / 1"""
-import json, os, pathlib, re, resource, subprocess, sys, threading, time
+import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -427,6 +429,77 @@ except Exception as e:  # noqa: BLE001
 check("watcher: an item that raises does not end the pass", raised == "", raised)
 check("watcher: ... and a later item is translated", cache_of("a2") != {} and len(fake.calls) == 1, (cache_of("a2"), len(fake.calls)))
 check("watcher: ... and the one that raised is still due after a restart", float((T / "state/translations/ko/watch.since").read_text()) <= bad.stat().st_mtime)
+
+# ---------------------------------------------------------------- 13  something raises after the call was paid for
+def six_passes(fake):
+    """The calls made over six passes of a watcher, every wait between them over."""
+    reset(); configure(enabled=True, daily_cap_usd=1)
+    w = tr.Watcher(make_model=lambda s: fake)
+    w.run_once()
+    put(1, "Write the release note for the new board")
+    for _ in range(6):
+        w.run_once()
+        w.retry_at.clear()
+    return w
+
+
+def broken_restore(self, answer):
+    raise RuntimeError("boom")
+
+
+restore = tr.Prepared.restore
+for name, answer, patched in (
+    ("half a character in the answer", lambda u: good(u) + chr(0xD800), restore),
+    ("a line number of 5,000 digits", lambda u: "1" * 5000 + "| text", restore),
+    ("any other error in reading the answer", good, broken_restore),
+):
+    fake = Fake(answer=answer)
+    tr.Prepared.restore = patched
+    try:
+        w = six_passes(fake)
+    finally:
+        tr.Prepared.restore = restore
+    tries = cache_of("a1").get("tries", {})
+    check(f"paid: {name}: three calls at most, then left alone", len(fake.calls) == 3 and list(tries.values()) == [3], (len(fake.calls), tries))
+    put(1, "Write the release note for the old board")
+    fake.answer = good
+    w.run_once()
+    check(f"paid: {name}: new text is sent again", len(fake.calls) == 4 and len(cache_of("a1")["strings"]) == 1, (len(fake.calls), cache_of("a1")))
+
+# ---------------------------------------------------------------- 14  a backfill meets an item that raises
+reset(); configure(enabled=True)
+put(11, "A title with half a character " + chr(0xD800) + " in the middle of it")
+put(12, "A later item that is perfectly fine to translate")
+
+
+def backfill_run(fake):
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            rc = tr.main(["--backfill", "--cap-usd", "10"], make_model=lambda s: fake)
+    except Exception as e:  # noqa: BLE001
+        rc = e.__class__.__name__
+    return rc, out.getvalue()
+
+
+fake = Fake()
+rc, out = backfill_run(fake)
+check("backfill: an item that raises does not end the run", rc == 0 and cache_of("a12") != {}, (rc, cache_of("a12")))
+check("backfill: ... and the end says how many were skipped", "1 items skipped" in out.strip().split("\n")[-1], out)
+(T / "state/translations/ko/a12.json").unlink(missing_ok=True)
+write = tr._write
+
+
+def full_disk(path, value):
+    raise OSError(28, "No space left on device")
+
+
+tr._write = full_disk
+try:
+    rc, out = backfill_run(Fake())
+finally:
+    tr._write = write
+check("backfill: a disk error still ends the run", rc == "OSError", (rc, out))
 
 # ---------------------------------------------------------------- the request to the service
 req = tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
