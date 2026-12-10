@@ -3378,6 +3378,21 @@ k0 = len(wait_push(0)); _or = released_svc._OWN_REPO[:]; released_svc._OWN_REPO[
 st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN, "sender": "release", "release": "green", "pr": PRU})
 released_svc._OWN_REPO[:] = _or
 check("a checkout whose own repository cannot be read sends nothing log-only: held for the router", held47(body, k0) != "", body)
+# release.sh --repo reports another repository's release too: log-only when [released.repos] lists that repository, and for no other
+_rel47 = _cfg.CFG.get("released"); _cfg.CFG["released"] = {"repos": {"Example-Owner/Second": {"checkout": "/srv/demo/second"}}}
+PR2 = "https://github.com/example-owner/second/pull/201"
+k0 = len(wait_push(0))
+st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN.replace("PR #113", "PR #201"), "sender": "release", "release": "green", "pr": PR2})
+check("green release of a repository [released.repos] lists: logged, not delivered", st == 200 and str(body.get("result")).startswith("logged, not delivered") and len(wait_push(0)) == k0, body)
+for why, extra in (("another sender", {"sender": "size-watch"}), ("a repository the table does not list", {"pr": "https://github.com/someone/else/pull/201"}), ("an issue, not a PR", {"pr": PR2.replace("/pull/", "/issues/")})):
+    k0 = len(wait_push(0))
+    st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN, "sender": "release", "release": "green", "pr": PR2, **extra})
+    check(f"with a repository listed, green with {why}: still held for the router", st == 200 and held47(body, k0) != "", body)
+if _rel47 is None: _cfg.CFG.pop("released")
+else: _cfg.CFG["released"] = _rel47
+k0 = len(wait_push(0))
+st, body = _rt_client._client_post("testbox", "message", {"to": "projects/alpha", "text": GREEN, "sender": "release", "release": "green", "pr": PR2})
+check("green release of that repository once the table no longer lists it: held for the router", st == 200 and held47(body, k0) != "", body)
 for n in routing.read("projects/alpha"):
     if n.get("pilot") and not n.get("ruling"): routing.rule(n["id"], "dropped", reason="done with the release checks", by="work-osprey")
 
