@@ -609,6 +609,30 @@ upa(88, reword={2: "Oliver: look at the other page"})
 check("a reword of his step (done as drop plus add) puts the new words where the old line stood: the old step stays dropped with its number, the new one has a new number and is drawn in its place",
       opens(88) == [B_, "Oliver: look at the other page", D_] and st(88)[:3] == [OPEN(B_), ("dropped", OLD_O), OPEN(D_)] and st(88)[3] == OPEN("Oliver: look at the other page")
       and mt(88)["next"].split("\n") == [B_, "Oliver: look at the other page", D_], (opens(88), st(88), mt(88)["next"]))
+HIS1, HIS2, MINE = "Oliver: read the draft", "Oliver: sign the form", "home-agent: file the form"
+NEW1, NEW2, NEWM = "Oliver: read the final draft", "Oliver: sign both forms", "home-agent: send the forms"
+def reworded(i, **kw):          # → the refusal, "" when the call went through
+    aitem(i, [op(B_), op(HIS1), op(MINE), op(HIS2)], [B_, HIS1, MINE, HIS2])
+    try:
+        upa(i, **kw)
+    except Exception as e:
+        return str(e)
+    return ""
+said = reworded(76, reword={2: NEW1, 3: NEWM, 4: NEW2}, description="- Goal: the forms are filed\n- one more fact", brief="The forms go out this week.")
+check("a reword of his steps and one of the sender's own in one call, with a description and a brief and no next, rewords all of them",
+      not said and sorted(mt(76)["next"].split("\n")) == sorted([B_, NEW1, NEWM, NEW2]) and st(76)[:4] == [OPEN(B_), ("dropped", HIS1), OPEN(NEWM), ("dropped", HIS2)]
+      and st(76)[4:] == [OPEN(NEW1), OPEN(NEW2)], (said, st(76), mt(76)["next"]))
+said = reworded(77, reword={2: NEW1, 3: NEWM})
+check("…and without them, one step of his and one of the sender's: each new text stands where its old line stood",
+      not said and mt(77)["next"].split("\n") == [B_, NEW1, NEWM, HIS2], (said, st(77), mt(77)["next"]))
+LONG = ". ".join(["Choose one of the three models listed on the item", "Compare the sellers of that model and note the best price", "Pay for it by card", "Order the starter kit from that seller",
+                  "Open the setup link that comes with the kit", "Finish the setup before the end of the month", "Tell the session how it went"]) + "."
+said = reworded(78, reword={3: NEWM}, step=LONG)
+check("a reword beside a long step the server splits into lines of next, with no next, rewords the step",
+      not said and mt(78).get("step_lines") and NEWM in mt(78)["next"].split("\n") and MINE not in mt(78)["next"].split("\n") and st(78)[2] == OPEN(NEWM), (said, st(78), mt(78).get("next")))
+said = reworded(79, reword={2: NEW1, 3: NEWM}, next="\n".join([B_, MINE, HIS2]))
+check("a next the caller passes that does not list the reword's new text is still refused, and nothing is written",
+      "does not list that text" in said and mt(79)["next"].split("\n") == [B_, HIS1, MINE, HIS2], (said, mt(79)["next"]))
 aitem(89, [dr(A_), op(B_), op(C_)], [B_, C_])
 upa(89, next="\n".join([A_, B_]), done=[3])
 check("a number read before the write names the same step in that write (done=[3] is step c), and a finished step keeps its number and place",
