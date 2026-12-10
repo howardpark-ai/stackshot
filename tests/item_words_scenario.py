@@ -1,0 +1,231 @@
+"""Scenario test for item text in Korean on the item page and the side panel (ui/item_words.py): a scratch store, the server in-process, the translator with a fake model that puts two Hangul syllables
+before every line, no network.
+
+  1  Korean with no translation: the original, no gap and no button
+  2  Korean with a translation: title, goal, description, timeline, next steps, question, recommendation and option cards are in it, on the item page and in the panel
+  3  an answer button reads in Korean and posts the stored label; the answer recorded is the original option, and the note it leaves reads in Korean afterwards
+  4  the button switches the whole item to the original (the page is then the one with no translation, plus the button) and back
+  5  English: the pages are byte for byte the same with a full cache as with none
+  6  translated text is escaped as the original is
+  7  what the tools return is the same with a full cache
+  8  the text to paste stays as written; the lists stay as written
+
+    tests/run-suite item_words  -> exit 0 / 1"""
+import html, json, logging, os, pathlib, re, subprocess, sys, time
+from decimal import Decimal
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+sys.path.insert(0, STACK)
+tmp = _scratch.mkdtemp(prefix="itemwords-"); T = pathlib.Path(tmp)
+BOARD, EMAIL = "https://board.example.org", "oliver@example.org"
+
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml = _instance.set_person(toml)
+for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
+                 (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
+    toml, n = re.subn(pat, rep, toml); assert n == 1, pat
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state/site", "brain/projects", "secrets", "locale"): (T / d).mkdir(parents=True)
+
+OWNER = "00000000-0000-4000-8000-000000000001"
+now = time.time()
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({OWNER: {"name": "home-here", "machine": "a", "seen": now}}))
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project",
+                                                                                "session": "home-here", "status": "active", "board": [], "board_open": 0}}}))
+(T / "store/next-id").write_text("1000"); (T / "store/anchors.json").write_text("{}")
+(T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
+
+SUBJECT = "Release the sample application next week"
+GOAL = "every user runs the newest sample application"
+BULLET = "The release notes are already written and checked"
+DESC = f"- Goal: {GOAL}\n- {BULLET}"
+SENTENCE = "The build passed on both test machines this morning"
+STEP_DONE = "Collected the feedback from the early testers"
+NEXT = "publish the sample application to the download page"
+DECIDE, RECOMMEND, STAKES = "whether to release the application now", "release it because the build is green", "users wait another week otherwise"
+ASK = f"Decide: {DECIDE} · Recommend: {RECOMMEND} · Stakes: {STAKES} · By: no date"
+OPTS = [{"label": "Ship", "line": "Release it today as it stands", "recommended": True}, {"label": "Wait", "line": "Hold it until the following week", "recommended": False}]
+DRAFT = "Hello, the sample application is out today"
+EVIL = 'quoted "><img src=x onerror=alert(1)><script>alert(2)</script> words here'
+
+
+def item(i, status="open", subject=SUBJECT, description=DESC, **meta):
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject, "description": description, "status": status,
+                                                     "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600,
+                                                     "metadata": {"owner": OWNER, "project": "projects/alpha", **meta}}))
+
+
+item(1, goal=GOAL, needs=["decision"], ask=ASK, options=OPTS, next=f"home-here: {NEXT}", draft=DRAFT, timeline=[{"at": now - 7200, "by": "home-here", "text": SENTENCE}],
+     steps=[{"text": f"home-here: {STEP_DONE}", "status": "done", "by": "home-here", "at": now - 90000}, {"text": f"home-here: {NEXT}", "status": "open"}])
+OUTCOME, REASON = "The download page now serves the new build", "shipped to every user without trouble"
+item(2, status="completed", outcome="done", reason=REASON, outcome_text=f"- {OUTCOME}\n- Nobody reported a problem afterwards")
+STEP = "send the signed release form to the office"
+item(3, state="your-step", step=STEP, needs=["home-here"], next=f"Oliver: {STEP}")
+item(4, subject=f"Check the {EVIL}", description=f"- Look at the {EVIL}", needs=["decision"], ask=f"Decide: whether the {EVIL} · Recommend: yes the {EVIL} · Stakes: none at all here · By: no date",
+     options=[{"label": "Keep it", "line": f"keep the {EVIL}", "recommended": True}, {"label": "Remove it", "line": "remove it from the page", "recommended": False}],
+     timeline=[{"at": now - 7200, "by": "home-here", "text": f"Found the {EVIL}"}])
+
+
+def git(*a): return subprocess.run(["git", "-C", str(T / "store"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True, text=True)
+
+
+git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
+
+logging.disable(logging.INFO)
+from starlette.testclient import TestClient                          # noqa: E402
+from stackshot.core import config as cfg                             # noqa: E402
+from stackshot.web import server, i18n, uiprefs, answers as web_answers   # noqa: E402
+from stackshot.web import publish as web_publish, page_debts          # noqa: E402
+from stackshot.web.tools import anchors as wt_anchors, get as wt_get, route as wt_route   # noqa: E402
+from stackshot.web.auth import signin                                # noqa: E402
+from stackshot.web.ui import item_words                              # noqa: E402
+from stackshot.service import translate as tr, answer as answer_svc, telling   # noqa: E402
+web_publish._publish = wt_anchors._publish = wt_route._publish = lambda: None
+page_debts._owing_note = lambda debtor: ""
+telling.tell_woken = lambda *a, **k: None
+answer_svc._answer_deliver = lambda *a, **k: []
+
+FAILS = []
+
+
+def check(name, ok, got=None):
+    print(("ok   " if ok else "FAIL ") + name + ("" if ok else f"   got: {str(got)[:700]!r}"))
+    if not ok:
+        FAILS.append(name)
+
+
+KO = chr(0xBC88) + chr(0xC5ED)          # two Hangul syllables: what the fake model puts before every line
+SHOW_ORIGINAL, SHOW_TRANSLATION = chr(0xC6D0) + chr(0xBB38), chr(0xBC88) + chr(0xC5ED) + chr(0xBB38)
+ko = lambda s: f"{KO} {s}"
+LINE = re.compile(r"^(\d+)\| (.*)$")
+
+
+def model(system, user, max_tokens):
+    return tr.Reply("\n".join(f"{m.group(1)}| {KO} {m.group(2)}" for m in map(LINE.match, user.splitlines()) if m), 100, 100, "end_turn")
+
+
+def translate_all():
+    t = tr.Translator(model, kind="daily", cap=lambda: Decimal(100), model_id=tr.DEFAULT_MODEL)
+    for i in (1, 2, 3, 4):
+        t.item(f"a{i}", json.loads((T / f"store/a/{i}.json").read_text()))
+
+
+def forget():
+    for p in tr.cache_dir().glob("*.json"):
+        p.unlink()
+
+
+(T / "locale/ko.json").write_text(json.dumps({"item.show_original": SHOW_ORIGINAL, "item.show_translation": SHOW_TRANSLATION}), encoding="utf-8")
+cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
+REAL_MODE, OAUTH = signin._auth_mode, (lambda: "oauth")
+signin._auth_mode = OAUTH
+COOKIE = signin._ui_sign(json.dumps({"email": EMAIL, "exp": time.time() + 3600}))
+
+
+def stable(page):
+    """The page without what differs between two draws of the same item: the answer form's token and the second it was drawn."""
+    return re.sub(r'data-ts="\d+"', "data-ts", re.sub(r'name="token" value="[^"]*"', 'name="token"', page))
+
+
+def article(page):
+    return page[page.index('<article class="bitem"'):page.index("</article>") + 10]
+
+
+def words(markup):
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)\b.*?</\1>", " ", markup, flags=re.S))).split())
+
+
+with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
+    def get(path, original=(), fetch=False):
+        c.cookies.clear(); c.cookies.set(signin._UI_COOKIE, COOKIE)
+        if original: c.cookies.set(item_words.COOKIE, "|".join(original))
+        r = c.get(path, headers={"Sec-Fetch-Dest": "empty"} if fetch else {}, follow_redirects=False)
+        assert r.status_code == 200, (path, r.status_code, r.text[:200])
+        return r.text
+
+    def draw(i, **kw):
+        """(the item page, the panel's article) of one item."""
+        return stable(get(f"/items/a{i}", **kw)), stable(article(get(f"/items/a{i}/brief", fetch=True, **kw)))
+
+    def tools():
+        signin._auth_mode = REAL_MODE      # the tools as a local session calls them
+        try:
+            return [re.sub(r"\d+[smhd] ago", "", wt_get.stackshot_get(f"a{i}")) for i in (1, 2, 3)]
+        finally:
+            signin._auth_mode = OAUTH
+
+    uiprefs.set_lang(EMAIL, "en")
+    forget()
+    english = {i: draw(i) for i in (1, 2, 3, 4)}
+    home_en = words(get("/"))
+    tools_before = tools()
+    uiprefs.set_lang(EMAIL, "ko")
+    bare = {i: draw(i) for i in (1, 2, 3, 4)}
+    home_bare = get("/")
+    check("setup: the page is drawn in Korean", i18n.available() and 'lang="ko"' in bare[1][0], bare[1][0][:300])
+    for where, page in zip(("page", "panel"), bare[1]):
+        check(f"no translation, {where}: the original and no button", SUBJECT in page and DECIDE in page and KO not in page and "data-orig" not in page, words(page)[:500])
+
+    translate_all()
+    have = {i: tr.cached(f"a{i}") for i in (1, 2, 3, 4)}
+    check("setup: the fake translator filled the cache", all(have.values()), have)
+    korean = {i: draw(i) for i in (1, 2, 3, 4)}
+    page, panel = korean[1]
+    for name, source, where in (("title", SUBJECT, "both"), ("goal", GOAL, "both"), ("description", BULLET, "page"), ("timeline sentence", SENTENCE, "panel"), ("finished step", STEP_DONE, "page"),
+                                ("next step", NEXT, "both"), ("question", DECIDE, "both"), ("recommendation", RECOMMEND, "both"), ("stakes", STAKES, "both"),
+                                ("option line", OPTS[0]["line"], "both"), ("short option label", "Wait", "both")):
+        for label, markup in (("page", page), ("panel", panel)):
+            if where in ("both", label):
+                check(f"translated, {label}: {name}", ko(source) in words(markup), words(markup)[:900])
+    for label, markup, bare_markup in (("page", page, bare[1][0]), ("panel", panel, bare[1][1])):
+        values = lambda s: re.findall(r'name="choice" value="([^"]*)"', s)
+        check(f"translated, {label}: an answer button posts the stored label", values(markup) == values(bare_markup) == ["Ship", "Wait"], (values(markup), values(bare_markup)))
+        check(f"translated, {label}: one button to the original", markup.count(f'data-orig="a1"') == 1 and SHOW_ORIGINAL in markup, markup.count("data-orig"))
+        check(f"translated, {label}: the text to paste stays as written", DRAFT in markup and ko(DRAFT) not in words(markup), words(markup)[:900])
+    check("closed item: outcome and reason are translated", all(ko(s) in words(m) for s in (OUTCOME, REASON) for m in korean[2]), words(korean[2][1])[:900])
+    check("a step asked of a person is translated, on the page and in the panel", all(ko(STEP) in words(m) for m in korean[3]), words(korean[3][1])[:900])
+    home_ko = get("/")
+    check("the lists stay as written", SUBJECT in home_ko and ko(SUBJECT) not in home_ko, words(home_ko)[:600])
+
+    # the switch
+    for label, shown, none in zip(("page", "panel"), draw(1, original=("a1",)), bare[1]):
+        button = re.search(r'<p class="iorig">.*?</p>', shown, re.S)
+        check(f"original, {label}: a button back to the translation", bool(button) and SHOW_TRANSLATION in button.group(0) and 'data-to="translation"' in button.group(0), shown[:300])
+        cut = lambda s: re.sub(r' data-fp="[^"]*"', "", re.sub(r'<p class="iorig">.*?</p>', "", s, flags=re.S))
+        check(f"original, {label}: the whole item as written", cut(shown) == cut(none), words(shown)[:900])
+    check("another item's switch leaves this one translated", ko(SUBJECT) in words(draw(1, original=("a2",))[1]))
+
+    # escaping
+    for label, markup in zip(("page", "panel"), korean[4]):
+        check(f"escaped, {label}: translated text holds no tag of its own", "<img src=x" not in markup and "<script>alert" not in markup and KO in markup and "&lt;img src=x" in markup, words(markup)[:900])
+
+    # English
+    uiprefs.set_lang(EMAIL, "en")
+    for i in (1, 2, 3, 4):
+        again = draw(i)
+        check(f"English, a{i}: byte for byte the same with a full cache", again == english[i], next(((a[max(0, k - 80):k + 80], b[max(0, k - 80):k + 80]) for a, b in zip(english[i], again)
+                                                                                                   for k in [next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), -1)] if k >= 0), None))
+    check("tools: get returns the same with a full cache", tools() == tools_before)
+
+    # answering from the Korean page records the original option
+    uiprefs.set_lang(EMAIL, "ko")
+    page = get("/items/a1")
+    fields = {"token": re.search(r'name="token" value="([^"]*)"', page).group(1), "ref": re.search(r'name="ref" value="([^"]*)"', page).group(1),
+              "choice": re.findall(r'name="choice" value="([^"]*)"', page)[0], "act": "answer", "text": ""}
+    r = c.post("/items/a1/answer", data=fields, headers={"Origin": BOARD, "Accept": "application/json"})
+    got = [a for a in json.loads((T / "store/a/1.json").read_text())["metadata"].get("answers") or [] if a.get("kind") == "decision"]
+    check("an answer given on the Korean page records the stored option", r.status_code == 200 and [a.get("choice") for a in got] == ["Ship"] and got[0].get("choice_line") == OPTS[0]["line"], (r.status_code, r.text[:300], got))
+    translate_all()
+    after = words(get("/items/a1"))
+    check("the step the answer leaves reads in Korean once translated, its name as written", f"Oliver: {KO} {DECIDE}" in after, after[after.find("Next"):][:600])
+
+print(("ok" if not FAILS else f"FAILED {len(FAILS)}") + ": item words")
+sys.exit(1 if FAILS else 0)

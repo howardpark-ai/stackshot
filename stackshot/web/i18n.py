@@ -1,7 +1,7 @@
 """i18n.py — the board pages' one string table, in English, and the loader for a second language.
 
-What switches: the interface text of the pages (labels, buttons, headings, states, tooltips, dates and ages). What does not: item text (titles, descriptions, steps, history, asks) and the text of the
-tools, which stay as written.
+What switches: the interface text of the pages (labels, buttons, headings, states, tooltips, dates and ages). Item text is not in this catalog: the item page and the side panel show its translation
+in Korean where the server has one (ui/item_words.py, docs/item-translation.md); the lists, the History and the text of the tools stay as written.
 
 The English catalog is `EN`, a plain dict in this file, keyed by dotted names by area (`panel.*`, `home.*`, `state.*`, `date.*`, `age.*`, `js.*`). Every value is a `str.format` template: `{name}` fields are filled
 from the keyword arguments of `t`. A page asks `t(key, lang, **fields)`: the string in the person's language, else the English one (so a missing key, a missing file and a bad value are never an

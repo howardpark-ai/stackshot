@@ -10,6 +10,7 @@ board's cookie then checks that:
   - a brief that cannot be read, and an item that cannot be read again after a send, never leave the page; drafts come back after a reload, the detail view and the full screen view,
     and where the browser keeps nothing leaving is asked about; a pick or a note that no longer fits its item is named or held; in the installed app a title opens the panel;
   - each of those fails when its line is taken out of the script as the page serves it (MUTANTS);
+  - item text in Korean in the panel and on the item page, PC and phone width, with the button to the original and back, and English as written;
   - an item with a canvas shows it in the panel in a sandboxed frame whose own script runs, between the question and the choices, on a wide screen and at 390 px;
   - without the script a row leads to the item's page.
 
@@ -17,6 +18,7 @@ board's cookie then checks that:
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
     BRIEF_SHOTS=<folder> also saves screenshots there."""
 import hashlib, json, logging, os, pathlib, re, socket, ssl, subprocess, sys, threading, time
+from decimal import Decimal
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="briefchk-"); T = pathlib.Path(tmp)
@@ -82,7 +84,9 @@ git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
 
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 import uvicorn
-from stackshot.web import server, board_home
+from stackshot.web import server, board_home, uiprefs
+from stackshot.core import config as _cfg
+from stackshot.service import translate
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.service import answer as answer_svc, telling
 from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
@@ -1471,10 +1475,73 @@ def timeline(br, errors):
     git("add", "-A"); git("commit", "-q", "-m", "timeline fixtures gone"); board_home._board_home_drop()
 
 
+def korean(br, errors):
+    """Item text in Korean (ui/item_words.py), with a fake translator that puts two Hangul syllables before every line: the panel and the item page at PC and phone width, in Korean and in English; the button
+    switches the whole item to the original and back; an answer picked on its Korean card records the stored option."""
+    KO = chr(0xBC88) + chr(0xC5ED)
+    labels = {"item.show_original": chr(0xC6D0) + chr(0xBB38) + " " + chr(0xBCF4) + chr(0xAE30), "item.show_translation": chr(0xBC88) + chr(0xC5ED) + " " + chr(0xBCF4) + chr(0xAE30)}
+    subject = "release the sample application next week"
+    n = fresh(subject=subject, description="- Goal: every user runs the newest sample application\n- The release notes are already written and checked",
+              timeline=[{"at": now - 7200, "by": "home-here", "text": "The build passed on both test machines this morning"}])
+    (T / "locale").mkdir(exist_ok=True)
+    (T / "locale/ko.json").write_text(json.dumps(labels), encoding="utf-8")
+    ui_before = dict(_cfg.CFG.get("ui") or {})
+    _cfg.CFG.setdefault("ui", {})["locale_dir"] = str(T / "locale")
+    line = re.compile(r"^(\d+)\| (.*)$")
+    model = lambda system, user, max_tokens: translate.Reply("\n".join(f"{m.group(1)}| {KO} {m.group(2)}" for m in map(line.match, user.splitlines()) if m), 1, 1, "end_turn")
+    translate.Translator(model, kind="daily", cap=lambda: Decimal(100), model_id=translate.DEFAULT_MODEL).item(f"a{n}", rd(n))
+    title = lambda pg, sel: pg.inner_text(sel)
+    try:
+        for lang in ("ko", "en"):
+            uiprefs.set_lang(EMAIL, lang); board_home._board_home_drop()
+            for name, w, h, phone_ in (("desktop", 1280, 800, False), ("phone", 390, 844, True)):
+                ctx = br.new_context(ignore_https_errors=True, viewport={"width": w, "height": h}, is_mobile=phone_, has_touch=phone_)
+                ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+                pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+                tag = f"item text {lang} {name}"
+                head = "#brief article.bitem .ir-title"
+                pg.goto(BOARD + f"/?item=a{n}"); loaded(pg, n); shot(pg, f"item-text-{lang}-panel-{name}")
+                buttons = lambda root: pg.eval_on_selector_all(f"{root} [data-orig]", "l => l.length")
+                if lang == "en":
+                    check(f"{tag}: the panel is as written, with no button", KO not in pg.inner_text("#brief") and buttons("#brief") == 0, title(pg, head))
+                else:
+                    check(f"{tag}: the panel is in Korean, with one button", KO in title(pg, head) and buttons("#brief") == 1, title(pg, head))
+                    with pg.expect_navigation(): pg.click("#brief [data-orig]")
+                    loaded(pg, n); shot(pg, f"item-text-{lang}-panel-original-{name}")
+                    check(f"{tag}: the button shows the whole item as written, the panel still open", KO not in pg.inner_text("#brief .bbody") and subject in title(pg, head) and KO not in title(pg, head), pg.inner_text("#brief"))
+                    with pg.expect_navigation(): pg.click("#brief [data-orig]")
+                    loaded(pg, n)
+                    check(f"{tag}: and the translation again", KO in title(pg, head), title(pg, head))
+                fit = pg.evaluate("() => { const b = document.querySelector('#brief .bbody'); return [b.scrollWidth, b.clientWidth] }")
+                check(f"{tag}: nothing scrolls sideways in the panel", fit[0] <= fit[1], fit)
+                pg.goto(BOARD + f"/items/a{n}"); pg.wait_for_selector("main.itempage h1"); shot(pg, f"item-text-{lang}-page-{name}")
+                check(f"{tag}: the item page's title", (KO in title(pg, "main.itempage h1")) == (lang == "ko"), title(pg, "main.itempage h1"))
+                if lang == "ko":
+                    with pg.expect_navigation(): pg.click("main.itempage [data-orig]")
+                    shot(pg, f"item-text-{lang}-page-original-{name}")
+                    check(f"{tag}: the item page as written after the button", KO not in pg.inner_text("main.itempage .imain") and KO not in title(pg, "main.itempage h1"), title(pg, "main.itempage h1"))
+                    with pg.expect_navigation(): pg.click("main.itempage [data-orig]")
+                ctx.close()
+        uiprefs.set_lang(EMAIL, "ko"); board_home._board_home_drop()
+        ctx = br.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 800}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(BOARD + f"/?item=a{n}"); loaded(pg, n)
+        card = "#brief label.acard:has(input[value$='Ship'])"
+        check("item text: an answer card reads in Korean", KO in pg.inner_text(card), pg.inner_text(card))
+        pg.click(card); pg.click("#brief button[name=act]"); pg.wait_for_selector("#brief .bsent")
+        got = [a.get("choice") for a in answers(n)]
+        check("item text: the answer records the stored option", got == ["Ship"], got)
+        shot(pg, "item-text-ko-sent")
+        ctx.close()
+    finally:
+        uiprefs.set_lang(EMAIL, "en"); _cfg.CFG["ui"] = ui_before
+        (T / f"store/a/{n}.json").unlink(); git("add", "-A"); git("commit", "-q", "-m", "item text fixture gone"); board_home._board_home_drop()      # the later scenarios count the lists without it
+
+
 def run(br):
     errors = []
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
-    timeline(br, errors)
+    timeline(br, errors); korean(br, errors)
     scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); canvastime(br, errors)
     check("no script error on any page", errors == [], errors)
 

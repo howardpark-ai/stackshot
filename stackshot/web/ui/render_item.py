@@ -21,6 +21,7 @@ from stackshot.web.i18n import t as _t
 from stackshot.web.ui.render_state import (_vtime, after_of, after_open, answers_of, ask_of, confirmed_at, due_of, id_href, is_held, list_word, mockup_link, needs_kind,
     needs_of, needs_sessions, observers_of, open_ask, open_options, options_of, outcome_of, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
     shown_ref, stale_tip, wait_date_of, waits_recycle, wake_of, yesno_options)
+from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import badge, esc, esc_dq, md_block
 from stackshot.web.render import icon_href
 from urllib.parse import quote
@@ -333,7 +334,7 @@ class ItemMixin:
                             f'<div class="abtns">{_send_btn("comment")}</div>') +
                     '<p class="isent warn aerr" role="alert" hidden></p></form>')
         call = "decision" in [x.lower() for x in needs_of(r)]          # the server takes a choice only then (`_answer` of service/answer.py)
-        opts = _card_order(_ww.options(open_ask(r), options_of(r) or yesno_options(r)), _named_only(r)) if call else []     # three or more in the stored order (lettered), two with the recommended one first; the owner's stored options only, and with none, Yes and No
+        opts = _card_order(_words.options(_ww.options(open_ask(r), options_of(r) or yesno_options(r))), _named_only(r)) if call else []     # three or more in the stored order (lettered), two with the recommended one first; the owner's stored options only, and with none, Yes and No
         if opts:                  # the cards (_cards_html), an optional note and one Send, greyed by the page script (_CARDS_JS) until a card is picked or the note has text
             carried = " cvcarried" if _ui_canvas.carries(r["gid"], [o["label"] for o in opts]) else ""      # the item's canvas carries the decision (ui/canvas.py carries): the form stays for the canvas's send, drawn as its notice alone
             return (f'<form class="ianswer{carried}" data-cards method="post" action="{e(answer["action"])}"><b>{_t("answer.your_answer")}</b>'
@@ -415,7 +416,7 @@ class ItemMixin:
         return (f'<span title="{esc(_t("item.creator_tip"))}">{_t("item.creator")}</span>', val)
     def item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "") -> str:
         """The item page, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language); the routes read this signature (board_pages), so it is spelled out."""
-        with _ww.in_language(self.words_language(gid)):
+        with _ww.in_language(self.words_language(gid)), _words.drawing(self.item(gid)):
             return self._item_html(gid, answer=answer, contact=contact, parts=parts, chips=chips)
     def _item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "") -> str:
         """An item's own page at /items/<gid>, on the item model (the layout is GitHub's: a main column beside a right-hand sidebar, one
@@ -446,6 +447,7 @@ class ItemMixin:
         who_text = lambda w: (w if (not w or _members.is_member(w)) else self.mover_name(w))
         # ---- the title and the state line
         goal = _ip.clean(m.get("goal")); title = self.bare(r["subject"])      # the subject as home shows it (no leading "[project]" tag), never the goal; the goal is the line under it
+        title_shown = self.bare(_words.tr(r["subject"]))
         since = _ip.since_of(r, mod)
         oc, why, by = outcome_of(r)
         not_taken = bool(alive and _hand.awaiting_session(r, mod.mover, same_ref))      # a hand-off to a session only, never the owner's
@@ -455,7 +457,7 @@ class ItemMixin:
         wwords = {} if done else _wt.words_of(m)
         if waiting and w_:
             reason = wbasis or (wwords.get("quote") or "")
-            wtext = _ip.wait_what(w_, shown=shown, party=str(m.get("party") or ""), words=reason, mode=_ip.list_mode_words(mod))
+            wtext = _ip.wait_what(w_, shown=shown, party=str(m.get("party") or ""), words=_words.tr(reason), mode=_ip.list_mode_words(mod))
             wlab = _ip.wait_end_label(w_) if (w_.until or w_.backstop) else _t("wait.end.until")
             wend = (w_.until or w_.backstop or _ip.clean(m.get("wake"))) if (_ip.wait_shows_end(w_) or _model.server_end(m)) else ""      # (the day the server stored when the call gave none is shown even on a wait on the close of an item) a wait the fields end by a date (a relay's ask-by, an event's backstop), else the wake the item carries; none for a wait on the close of an item
         post = w_.mover if (waiting and w_) else ""
@@ -516,7 +518,7 @@ class ItemMixin:
                            ((_t("item.ask.decide"), "decide"), (_t("item.ask.recommend"), "recommend"), (_t("item.ask.stakes"), "stakes"), (_t("item.ask.by"), "by"))) + '</dl></div>')
         elif ask: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b><p>{L(ask)}{ref_links(r)}{mockup_link(r, ask)}</p></div>'   # present but misshaped (a hand edit): the raw line
         else: ask_html = ""
-        opts = _ww.options(ask, open_options(r))      # the options, one line each, the recommended one marked; only while his decision is open
+        opts = _words.options(_ww.options(ask, open_options(r)))      # the options, one line each, the recommended one marked; only while his decision is open
         ol = ""
         if opts:                                      # in the root UI the answer box's cards show each option with its whole text, so the Ask block lists them only when no box is drawn (below)
             ol = ('<ol class="iopts">' + "".join(f'<li{" class=rec" if o["recommended"] else ""}><b>{e(_ol.listed(o["shown"], i))}</b>'
@@ -588,8 +590,9 @@ class ItemMixin:
         act = self.act_parts(r) if kind_ == _ui.AGENT else None      # an item on an agent shows its last activity beside the state, as its row on the home page does: the age, the pill, what it was and when
         act_html = f'<div class="ir-actl"><span class="ir-lbl">{esc(_t("home.last_label"))}</span>{act[0]}{act[1]}</div>' if act else ""      # the label tells this age from the "since" one beside the state
         said = "" if not done else (_t("item.no_outcome") if oc == "unrecorded" else (_ip.clean(why) or (_t("item.no_outcome") if not by else "")))
-        reason_html = f'<p class="ireason">{M(said)}</p>' if said else ""
-        goal_html = f'<p class="igoal">{self.mentions(e(goal), r["gid"])}</p>' if goal and goal != title else ""
+        said_shown = _words.tr(said)
+        reason_html = f'<p class="ireason">{M(said_shown)}</p>' if said else ""
+        goal_html = f'<p class="igoal">{self.mentions(e(_words.tr(goal)), r["gid"])}</p>' if goal and goal != title else ""
         font_css = str(_cfg.get("instance", "font_css") or "")
         # Next, Background, History and Comments are folds: Next and Background open, History and Comments closed (the page's folds remember a reader's choice per browser, as the board's)
         none = _t("item.no_history")
@@ -606,18 +609,18 @@ class ItemMixin:
             until = f'<b>{e(wlab.capitalize())}</b> {e(self.wait_day(wend))}' if wend else ""      # the wait's end, in the words and the date style of the item page's wait block
             dated = bool(until) and wtext == _t("wait.a_date")      # "a date" says nothing beside the date itself
             parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
-            parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said) if said else "",
+            parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said_shown) if said else "",
                          rows=_ptl.rows(checklist, m, answers_of(r)), closed=done, ended=since if done else None, kind=kind_, since=" · ".join(bits[1:]), waiting_on="" if dated else e(wtext), oc=oc,
-                         reason=M(_ip.clean(why)) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",
+                         reason=M(_words.tr(_ip.clean(why))) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",
                          outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", then=e(who_text(mod.then)) if mod.then else "",
                          stepdraft=self.draft_alone_html(r) if sb_html and not others_draft else "",
                          r=r, mod=mod, state=sline, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
                          sent=self.sent_html(answer, who_text(mod.mover) if alive else ""))
             return ""
         return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow">'
-                f'<title>{e(rid(r))} · {e(title)}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
+                f'<title>{e(rid(r))} · {e(title_shown)}</title><link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_PANEL_BODY}<div id="layout"><main class="itempage" id="top">' + self.page_header(chips=chips) +
-                _back_to_panel(_gh.href_id(r["gid"])) + f'<h1><span class="hid">{e(rid(r))}</span> {self.mentions(e(title), r["gid"])}</h1>{goal_html}{self.sent_html(answer, who_text(mod.mover) if alive else "")}'
+                _back_to_panel(_gh.href_id(r["gid"])) + f'<h1><span class="hid">{e(rid(r))}</span> {self.mentions(e(title_shown), r["gid"])}</h1>{_words.control(r)}{goal_html}{self.sent_html(answer, who_text(mod.mover) if alive else "")}'
                 # the sidebar comes first in the source; from 768px wide the grid puts it in the right-hand column. On a phone
                 # (one column) the CSS orders it after the state line, the Ask and the answer box and before Next (the Ask first, not a screen below the fields as on GitHub's mobile page)
                 f'<div class="ilayout"><aside class="iside" aria-label="{e(_t("item.details"))}">{side}</aside><div class="imain">'
@@ -659,7 +662,7 @@ class ItemMixin:
             opn = set(after_open(r))
             what = ", ".join(f'<a href="{e(id_href(g))}">{e(shown(g))}</a> <span class="dim">{_t("wait.state_open" if (g in opn or w.queued) else "wait.state_closed")}</span>' for g in w.after) or _t("wait.item_none")
             if w.queued: what += f' <span class="dim">· {e(_t("wait.queued"))}</span> ' + _xp.explain("wait-queued", _t("wait.queued_help"), _t("wait.queued"))
-        elif w.kind == "relay": what = self.mentions(e(_wat.subject_of(m)), r["gid"]) + f' <span class="dim">{_t("wait.relay_note", who=e(_model.wait_owner(mod)))}</span>'
+        elif w.kind == "relay": what = self.mentions(e(_words.tr(_wat.subject_of(m))), r["gid"]) + f' <span class="dim">{_t("wait.relay_note", who=e(_model.wait_owner(mod)))}</span>'
         else:
             what = e(wtext) if wtext and wtext != _t("wait.a_date") else _t("wait.a_date")
         rows += [(_t("wait.waits_on"), what), (_t("wait.watched_by"), e(_ip.watched_by(w.kind)))] + self.matches_rows(r, w) + ([(e(end[0]), e(end[1]) + (f' <span class="dim">({e(_t("wait.end_by_server"))})</span>' if by_server else ""))] if end else []) + [(_t("wait.picks_up"), f'<b>{who_html(post)}</b>')] + ([(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else [])
