@@ -229,7 +229,7 @@ check("7: the audit's read() carries no roster finding (the drift is not an audi
 
 # ---- 8. no reader of membership uses it
 model = {"stackshot/core/roster.py", "stackshot/core/board_create.py", "stackshot/core/boards.py", "stackshot/projects/project_registry.py", "stackshot/tools/registry_report.py"}
-readers = {"stackshot/projects/roster_read.py", "stackshot/service/client_reads.py", "stackshot/anchors/anchors.py", "stackshot/tools/page_agent_report.py", "stackshot/service/request_item.py"}      # S2a: the loader with the fallback call, and the `get roster` verb. S2c: the front, lead and builder lookups. The audit's off-the-map check builds the roster with every board's agents. request_item: the board and project of a hand-off's recipient. A later stage that adds a reader adds it here, in the same change.
+readers = {"stackshot/projects/roster_read.py", "stackshot/service/client_reads.py", "stackshot/anchors/anchors.py", "stackshot/tools/page_agent_report.py", "stackshot/service/request_item.py", "stackshot/fleet/client.py"}      # S6a: the client's project-to-board lookup (Roster.board_of_project). S2a: the loader with the fallback call, and the `get roster` verb. S2c: the front, lead and builder lookups. The audit's off-the-map check builds the roster with every board's agents. request_item: the board and project of a hand-off's recipient. A later stage that adds a reader adds it here, in the same change.
 allowed = model | readers
 use = re.compile(r"import[^\n]*\broster\b|\broster\.(?:build_roster|empty|Roster|Entry)|\broster_build\b|\bROSTER\b|other_roles_by_board")
 users = sorted(str(p.relative_to(STACK)) for p in pathlib.Path(STACK, "stackshot").rglob("*.py") if use.search(p.read_text(encoding="utf-8")))
