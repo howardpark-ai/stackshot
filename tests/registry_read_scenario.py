@@ -18,7 +18,8 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
 import asyncio, glob, json, logging, os, pathlib, shutil, socket, subprocess, sys, threading, time, traceback
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+from types import SimpleNamespace
+SCR =os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
 import _scratch
 
@@ -67,6 +68,8 @@ LOOSE = T / "loose.password"; LOOSE.write_text(PASSWORD + "\n"); LOOSE.chmod(0o6
 from stackshot.core import behind_door_members as behind_members, board_addresses as ba, config as cfgmod, frontdoor_files as ffiles, frontdoor_signin_config as sc, invites as inv, registry_snapshot as snap
 from stackshot.frontdoor import signin
 from stackshot.registry import connect as rconn, reader as rreader
+from stackshot.tools import board_check
+import stackshot.web
 
 snap.serving()      # this suite is the serving process
 
@@ -236,6 +239,18 @@ async def go(board):
         check("files absent: the invite read answers", inv.invited(mf, DBMAIL) and not inv.invited(mf, KNOWN))
         check("files absent: the board addresses are the database's, the strict read too", ba.stored(mf) == {"main": "db-board"} and ba.read_strict(mf) == {"main": "db-board"}, ba.stored(mf))
         check("files absent: /healthz is 200 ok, source database", await health() == (200, "ok", "database"), await health())
+        asked = []
+        async def one(board, backend, email, member, own=""):
+            asked.append((board, email, member))
+            return SimpleNamespace(state="ok")
+        # a stand-in for the all-boards view (the real module needs a whole board config to import); the probe runs its own event loop, so in a thread
+        stand = SimpleNamespace(_one=one)
+        sys.modules["stackshot.web.all_boards"] = stand; stackshot.web.all_boards = stand
+        try:
+            got = await asyncio.to_thread(board_check.probe_all_boards, "side", {"frontdoor": {"members_file": mf}, "registry_database": table()})
+        finally:
+            del sys.modules["stackshot.web.all_boards"], stackshot.web.all_boards
+        check("files absent: the all-boards probe finds the board's member in the database", got == ("ok", "") and asked == [("side", DBMAIL, "dana")], (got, asked))
         check("the database's content is kept as its own last-good copy", [p.name.split("-db-")[0] for p in copies()] == ["addresses", "members"], copies())
         write_files()
         check("files there again: the database still answers, not the file", await sign_in("tok-db") == DB_IDENT and await sign_in("tok-known") == (200, KNOWN) and ba.stored(mf) == {"main": "db-board"})
