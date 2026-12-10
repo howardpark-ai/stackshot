@@ -18,7 +18,7 @@ silent and then every 6 hours; it is the server's own record of what it saw, not
 write by the mover. A `p1 alarm:` line is the stalled top-priority alarm, which is no step of the stall pass: an open p1
 item an agent moves (not one waiting on {{OWNER}}, not a parked one) that has had no real progress for 30 minutes
 (`[stall] alarm_minutes`), or whose newest work line states an `ETA HH:MM` that has passed, sends one message to its
-mover and one to {{OWNER}}'s front agent (the item's contact), at most once an hour per item, grouped when more than 3
+mover and one to {{OWNER}}'s front agent (the item's contact, when that is a front agent), at most once an hour per item, grouped when more than 3
 items alarm together. Real progress is a step marked done, a pull request opened or merged on one of the item's anchors,
 a commit on an anchored pull request or a passed verification; a confirm, a next edit, a work-line edit, a note and a
 description edit are not. The ETA is read only in the form `ETA HH:MM` (24-hour, {{OWNER}}'s time zone, any case, an
@@ -31,7 +31,7 @@ characters a message to a project returns ("notice a1b2c3"), which shows the rou
 ## description get
 Read one item by id as shown (<board name>#N, or the older letter-and-number form for an older item). It shows `needs:`
 (whose move it is: decision, external and the sessions named), `after:` (the items that must close first, each with
-its state), `observers:` and `contact:` (the front agent the person talks to about the item: the one configured front, or a front agent the project lists). `project:` is the item's
+its state), `observers:` and `contact:` (the agent the person talks to about the item: the one configured front or a front agent the project lists, else the project's lead). `project:` is the item's
 top-level project; `(filed on <page>)` is the page it is filed on, the one update(project=) takes. It leads with
 `mover:` (who moves the item now) and `then:` (who takes it after his answer or step; shown only while he moves the item or picks it up); History says who created
 it. A `times:` line under the title gives `created <time>`, `completed <time>` (a closed item) and `last progress <time>`, read from the item's History in the store's git and shown in the board's time zone. Last

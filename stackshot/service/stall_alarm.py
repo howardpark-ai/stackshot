@@ -1,7 +1,7 @@
 """stall_alarm.py: the stalled top-priority alarm, once a minute (the runner's `stall_alarm_tick`).
 
 An open p1 item an agent moves that has had no real progress for [stall] alarm_minutes (30), or whose newest work line states an `ETA HH:MM` that has passed with no real progress since, raises ONE message to its mover and ONE to the owner's front
-agent (the item's contact, `contacts._contact_of`: its stored contact while that is still a front agent, else the project's -main agent; [stall] alarm_contact when neither is there). Each message names the item, the minutes since progress and the
+agent (the item's contact, `contacts._contact_of`: its stored contact while that is still a front agent, else the project's -main agent, never its lead; [stall] alarm_contact when neither is there). Each message names the item, the minutes since progress and the
 last real progress (what it was and when, in the owner's time zone). The rules (what is in scope, what is progress, the ETA form, the limits) are in waits/stall_alarm.py.
 
 Why the minute runner and not the hourly audit: the audit line is hourly and cannot see a 30-minute stall; the stall pass's runner tick already walks every open item once a minute with the same `not_due` test, the same mover reader and the same

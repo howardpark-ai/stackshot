@@ -431,16 +431,17 @@ for mover; the exception is the project's lead (a background agent of the item's
 ## param CONTACT
 The item's contact: the front agent (a user-facing agent) that {{OWNER}} talks to about it, by its name. Leave it out
 and the contact is the creator when that is a front agent, else the project's front agent (the configured front when the
-page lists none). A background agent that creates an item may name the configured front agent, accepted for any project, or
+page lists none), else, with no front agent to name, the project's lead. A lead is the contact by that fallback only: it
+is refused here, and being the contact sends it nothing. A background agent that creates an item may name the configured front agent, accepted for any project, or
 one of the project's own front agents; any other name is refused, and the refusal lists the project's front agents with their mandates. On an update it changes the contact with the same check; an update that
-re-files the item under another project (project=) makes that project's front agent the contact, unless contact is
-passed too, the contact is a front agent of that project as well, or the contact is the item's creator and a front
-agent of any project (it stays). The same fall to the front agent happens when the contact retires or turns background.
+re-files the item under another project (project=) makes that project's front agent (else its lead) the contact, unless
+contact is passed too, the contact is a front agent of that project as well, or the contact is the item's creator and a
+front agent of any project (it stays). The contact falls the same way when it retires or turns background.
 
 ## text CONTACT_FORM lead trail
 Parameter contact (a filing field: it moves no state clock, changes no mover and sends no notice; get shows it as
-`contact:`): the front agent that {{OWNER}} talks to about the item; the parameter says how it is set and when it
-falls to the project's front agent.
+`contact:`): the front agent that {{OWNER}} talks to about the item, or the project's lead where there is none; the
+parameter says how it is set and when it changes.
 
 ## text GLOSSARY_FORM trail
 subject and description: when the instance has a glossary configured, a retired role word in either is rewritten to its

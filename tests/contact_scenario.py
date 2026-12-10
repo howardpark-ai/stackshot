@@ -321,7 +321,7 @@ _cfg.CFG["client"]["session_view"] = "https://sala.example.org/#s={name}"; _cfg.
 def side_of(h): return h.split('<aside class="iside"', 1)[1].split("</aside>", 1)[0]
 def board(): return r2.Board(str(T / "store"))
 def dts_of(h): return [re.sub(r"<[^>]+>", "", d) for d in re.findall(r"<dt>(.*?)</dt>", side_of(h))]
-TIP = "the front agent to talk to about this item"
+TIP = "the agent to talk to about this item"
 s30 = side_of(board().item_html("a30", answer=None))
 dts = re.findall(r"<dt>(.*?)</dt>", s30)
 check("item page: the Owner row is the side column's second row, right after Mover and above Creator and Project", len(dts) > 3 and dts[0] == "Mover" and dts[1].startswith("<span") and re.sub(r"<[^>]+>", "", dts[1]) == "Owner" and [re.sub(r"<[^>]+>", "", d) for d in dts][2:4] == ["Creator", "Project"], dts)

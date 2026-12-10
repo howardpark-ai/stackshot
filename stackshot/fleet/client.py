@@ -460,10 +460,11 @@ runs on every box.
                                 ticked and its mover is told once. --dry-run lists what it would do and writes nothing. One line per item.
                                 Exit 0 · 1 refused or not reached.
   client.py backfill-contact [--apply]
-                                once, by hand: every open item without a live contact (the front agent the owner talks to about it) gets one, the
-                                creator when that was a front agent, else the project's -main agent; an item whose contact is no front agent any
-                                more falls to the -main agent too. Without --apply it is a dry run: it lists what it would set and the counts by
-                                rule, and writes nothing. Exit 0 · 1 refused or not reached. (tools/backfill_contact.py is the dry run on a copy.)
+                                once, by hand: every open item without a live contact (the front agent the owner talks to about it, or the project's
+                                lead where there is none) gets one, the creator when that was a front agent, else the project's -main agent, else its
+                                lead; an item whose contact is no front agent any more falls the same way. Without --apply it is a dry run: it lists
+                                what it would set and the counts by rule, and writes nothing. Exit 0 · 1 refused or not reached.
+                                (tools/backfill_contact.py is the dry run on a copy.)
   client.py repoint <from> <to> [--apply]
                                 before a session is retired: hand what open items hold under its name to another listed session: mover, then, needs, observers, the open next lines that name it,
                                 contact, and tell_him when <to> is a front agent. It also lists the settings and project marks that name <from>, which it does not edit. A new holder that is not a

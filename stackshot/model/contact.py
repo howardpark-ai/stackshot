@@ -10,7 +10,7 @@ Who is the contact:
   - when the contact retires or turns background, or the item moves to another project, it falls to the project's -main agent, else the configured one front (service/contacts.py `_contact_fall_retired`,
     `_contact_fall_background`, `_contact_after_move` in service/update.py);
   - the configured one front (anchors.sole_front) may be named as the contact of an item of any project;
-  - where no front agent can be named (no front agent of the project, no configured or general one), every "else" above ends at the project's lead (anchors.contact_main, which asks anchors.background_lead).
+  - where no front agent can be named (no front agent of the project, no configured or general one), every "else" above ends at the project's lead (anchors.contact_main, which asks anchors.background_lead and passes over an agent that is front on another page).
     A lead is only the contact by that fallback: it cannot be named in `contact`, a stored one is read again each time (a front agent added later takes over), and nothing is sent to it for being the contact
     (anchors.contact_main `front_only`);
   - every open item without one is given one by `tools/backfill_contact.py` (the creator when that was a front agent, else the project's -main, else its lead).

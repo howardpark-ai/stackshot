@@ -828,7 +828,7 @@
   "item.mover": "Mover",
   "item.owner": "Owner",
   "item.creator": "Creator",
-  "item.owner_tip": "the front agent to talk to about this item",
+  "item.owner_tip": "the agent to talk to about this item",
   "item.creator_tip": "who created this item",
   "item.unknown": "unknown",
   "home.rendered_line": "rendered {age}",
