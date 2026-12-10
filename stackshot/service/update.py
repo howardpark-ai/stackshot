@@ -687,6 +687,8 @@ def update_unlocked(
             if (pv := proofs.pop(_steps.key(old_text), None)) is not None:
                 proofs[_steps.key(text)] = pv                       # an event that finishes the step still finishes it
             steps_old[i] = {**steps_old[i], "text": text}
+            if "next" not in given:      # a next the server built above (his step reworded, a long step split) copied the old words; the caller's own next is judged as sent
+                next = _steps.join([text if _steps.key(e) == _steps.key(old_text) else e for e in _steps.split(next)])
             reword_note += f"\n(step {i + 1} reworded: {_steps.first_line(old_text)[:120]} → {_steps.first_line(text)[:120]})"
         if proofs:
             meta["step_proof"] = proofs
