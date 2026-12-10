@@ -961,6 +961,21 @@ def background_ranked(project: str, reg: dict[str, dict[str, Any]] | None = None
         return []
 
 
+def own_listed(project: str, names: list[str]) -> tuple[list[str], str]:
+    """Which of `names` (background agents of the project's hub, under the names they answer to now) are the project's OWN: those the nearest page that lists any of them does, looking at the project's key, the
+    pages above it and then its hub. A sub-page with agents of its own is a project of its own, so its agents are not the page above's. → (those names, that page's key when it is a sub-page, else "");
+    (`names`, "") when none of those pages lists one."""
+    reg = _pending_registry()
+    renamed = {k.casefold(): v for k, v in roles_renamed().items()}
+    parts = str(project or "").strip().strip("/").split("/")
+    for key in [*("/".join(parts[:n]) for n in range(len(parts), 1, -1)), hub_of(project, reg)]:
+        listed = {(renamed_final(str(n), renamed) or str(n)).casefold() for n in (reg.get(key) or {}).get("back_agents") or {}}
+        own = [n for n in names if n.casefold() in listed]
+        if own:
+            return own, key if key.count("/") > 1 else ""
+    return names, ""
+
+
 def background_agent(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
     """The one background agent a message that is no need of the person goes to: the builder the roster stores (`reg` None, as the message tool and the router's front gate ask), else the first of
     background_ranked (the builder by mandate wording, else the first agent that maintains or merges, else the first by name), read through the project's hub, so a component page with no background agent of its
