@@ -988,14 +988,14 @@ def _balance_current(name: str, renames: dict[str, str]) -> str:
 def _balance_builders(project: str) -> list[str]:
     """The sessions the balancer may move an item of `project` to, best first: the project's own BUILDERS only (the mandate says build, maintain, merge or engineer: `_handoff.handoff_ranked` classes them 0 and 1). Never another
     project's builder: a project's code is built, reviewed and released by its own builder, and a builder of an unrelated project has a different mandate. With no other builder here the item stays where it is. A reviewer or any
-    other background agent is no candidate."""
+    other background agent is no candidate. Own is anchors.own_listed, as admission reads it: a builder only another page of the hub lists is another project's."""
     ren = _balance_renames()
     out: list[str] = []
     for c, _o, n in _handoff.handoff_ranked(project):      # a page may still list the old name of a renamed builder: the hand-off goes to the name its pane answers to now
         cur = _balance_current(n, ren)
         if c < 2 and not any(cur.casefold() == o.casefold() for o in out):
             out.append(cur)
-    return out
+    return _anc.own_listed(project, out)[0]
 
 
 def _balance_builder_names() -> list[str]:
