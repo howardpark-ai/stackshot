@@ -518,6 +518,9 @@ call, anywhere on the line: this machine's own board by its name (`<own>`; `main
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
+A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
+(`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
+`roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. A project on a board whose token is not on this machine is refused as `--board <name>` would be.
 The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml (this machine's own board; another board's is in its own client config, above).
 Who the call is from: this machine's token (<secrets>/client.token), unless $STACKSHOT_CLIENT_PASS holds a value: then that value goes as the
 Bearer of every get and post of that process instead, and the token file is not read. A caller with a key of its own (docs/client-contract.md, *A caller's

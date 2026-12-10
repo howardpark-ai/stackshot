@@ -518,6 +518,9 @@ call, anywhere on the line: this machine's own board by its name (`<own>`; `main
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
+A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
+(`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
+`roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. A project on a board whose token is not on this machine is refused as `--board <name>` would be.
 The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml (this machine's own board; another board's is in its own client config, above).
 Who the call is from: this machine's token (<secrets>/client.token), unless $STACKSHOT_CLIENT_PASS holds a value: then that value goes as the
 Bearer of every get and post of that process instead, and the token file is not read. A caller with a key of its own (docs/client-contract.md, *A caller's
@@ -716,6 +719,49 @@ def _split_item(text: str) -> tuple[str, str, str] | None:
     return name, letter, num
 
 
+PROJECT_FIRST = ("project-agent", "project-agent-mandate", "project-agent-rename", "project-agent-retire")     # the `post` kinds that take the project as their first word
+
+
+def _project_of(a: list[str]) -> str:
+    """The project a command names, "" when it names none: `job-failed`'s fourth word (`-` is none), the first word of a `post project-agent*`, else the value of `--project` in a `post` (the value of another option is never read as the option)."""
+    cmd = a[1] if len(a) > 1 else ""
+    if cmd == "job-failed": return a[5].strip() if len(a) > 5 and a[5].strip() != "-" else ""
+    if cmd != "post" or len(a) < 3: return ""
+    if a[2] in PROJECT_FIRST: return a[3].strip() if len(a) > 3 and not a[3].startswith("--") else ""
+    i = 3
+    while i < len(a):
+        if a[i] == "--project": return a[i + 1].strip() if i + 1 < len(a) else ""
+        i += 1 if a[i] in SWITCHES or not a[i].startswith("--") or "=" in a[i] else 2
+    return ""
+
+
+def _project_board(project: str):
+    """(name, Board or None for this machine's own) of the board that holds `project` when it is another board this machine keeps; None when the call stays on this machine's own board: the project is its own, or the roster (the
+    own board's `get roster`, asked through core/roster.py's `board_of_project`) is not reached, lists no such project or names a board this machine does not have, each of the last three with the one `roster fallback: client <project>` line of
+    projects/roster_read.py. No other board on this machine: no read at all."""
+    if not project: return None
+    try:
+        others = _boards()[2]
+        if not others: return None
+        from stackshot.core import roster as _ro
+        from stackshot.projects import roster_read as _rr
+    except Exception: return None
+    why = "no-roster"
+    try:
+        status, body = get("roster", timeout=3.0)
+        doc = json.loads(body) if status == 200 else None
+        if isinstance(doc, dict) and isinstance(doc.get("projects"), dict):
+            ros = _ro.Roster(str(doc.get("board") or ""), projects={str(k): (str(v.get("board") or ""), str(v.get("id") or "")) for k, v in doc["projects"].items() if isinstance(v, dict)})
+            board = ros.board_of_project(project)
+            if not board: why = "unlisted"
+            elif board == ros.board or is_own_board(board.lower()): return None
+            elif board.lower() in others: return board.lower(), others[board.lower()]
+            else: why = "no-such-board"
+    except Exception as e: why = type(e).__name__
+    _rr.fell_back("client", project, why)
+    return None
+
+
 def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
     """The board this command goes to, set before the command runs → (argv without the flag, None) or (argv, the exit code of a refusal). The order: `--board <name>` (the same on every call); else the board named by the item id of a read
     that takes one (`<own>#2325`, `<other>#795`) or the one board that has an id in a letter form (`s795`: each board is asked once, and exactly one must answer); else this machine's own board, as ever. A bare number is this machine's own board's
@@ -743,8 +789,12 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
     parts = _split_item(key) if key else None
     word = parts[0] if parts and parts[0] and parts[0] != "board" and not parts[0].startswith("board-tmp-") else ""
     letter_form = bool(parts and not parts[0] and parts[1])
-    if not (flag or word or letter_form):          # nothing names a board: this machine's own, as ever (a bare number is read as its `board#N`)
+    if not (flag or word or letter_form):          # nothing names a board: the board that holds the call's project, else this machine's own, as ever (a bare number is read as its `board#N`)
         _CALL.clear(); _CALL.update(cli=True, board="")
+        held = _project_board(_project_of(a))
+        if held:
+            why = _activate(*held)
+            if why: print(f"stackshot: {why}", file=sys.stderr); return a, 1
         if parts and not parts[0] and not parts[1]: a[pos] = f"board#{parts[2]}"      # only a bare number: `board#N` and `board-tmp-<x>#N` pass as typed
         return a, None
     main, alias, others = _boards()

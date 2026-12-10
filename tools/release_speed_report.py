@@ -41,7 +41,7 @@ apply to every repository, a table named after the repository (`[stackshot]`) ov
     max_same_commit_flakes            default 4: flagged when the count is above it (5 or more)
 
 plus `item_project` and `item_mover`, strings, where a flag's item goes and who moves it; an optional `item_board`, read the same way, names the board
-the item is filed on and is passed to the client as `--board`, for a project that is not on the client's default board. A mistyped key warns on stderr (`warning: unknown key`);
+the item is filed on and is passed to the client as `--board`; leave it out and the client takes the board from the project (the board roster), so no list of projects and boards is kept here. A mistyped key warns on stderr (`warning: unknown key`);
 a limit that is not a number from 0 to 10**12 (a boolean, a string, nan, inf, a negative), a file that is not UTF-8 text, a pipe or a device in place of
 a file and one nested too deep are config problems, exit 2. A flag is a `FLAG: <which>` line at the end of the report and in the state file, and it
 opens ONE item for the repository through the client's `post item-open` route (the same call, the same debt and the same rules as the test-trim
