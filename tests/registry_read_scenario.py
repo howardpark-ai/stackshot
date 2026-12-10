@@ -255,24 +255,30 @@ async def go(board):
         write_files()
         check("files there again: the database still answers, not the file", await sign_in("tok-db") == DB_IDENT and await sign_in("tok-known") == (200, KNOWN) and ba.stored(mf) == {"main": "db-board"})
 
-        # ------------------------------------------------ the old switch lines change nothing, and a false one is said: that config asked for the files
+        # ------------------------------------------------ the old switch lines change nothing, and one that is not true is said: that config did not ask for the database
         read, write = "read_from_database", "write_to_database"
         for label, t, off in (("both true", table(), ()),
                               ("neither line", {k: v for k, v in table().items() if k not in (read, write)}, ()),
                               ("both false", table(read_from_database=False, write_to_database=False), (read, write)),
                               ("the read line false", table(read_from_database=False), (read,)),
-                              ("the write line false", table(write_to_database=False), (write,))):
+                              ("the write line false", table(write_to_database=False), (write,)),
+                              ("the read line the text true", table(read_from_database="true"), (read,)),
+                              ("the write line 1", table(write_to_database=1), (write,)),
+                              ("the lines 0 and the text false", table(read_from_database=0, write_to_database="false"), (read, write))):
+            snap._once.clear()      # two values of one line give the same words, which a process says once
             mark = len(LOGS.lines)
             switch(t)
             check(f"old switch lines, {label}: the database is the source", await sign_in("tok-db") == DB_IDENT and (await health())[2] == "database", await health())
             await sign_in("tok-db")
-            lines = [l for l in LOGS.lines[mark:] if "is ignored" in l or "are ignored" in l]
+            lines = [l for l in LOGS.lines[mark:] if "not true, and ignored" in l]
             notes = [n for n in cfgmod.notes({"registry_database": t}) if "registry_database" in n]
             if not off:
                 check(f"old switch lines, {label}: nothing is said about them", lines == [] and notes == [], (lines, notes))
                 continue
-            def tells(text): return all(f"{k} = false" in text for k in off) and (read in off or read not in text) and (write in off or write not in text) \
-                and "the database is the registry" in text and "remove the table" in text and "stackshot registry import" in text
+            named = f"{' and '.join(off)} {'are' if len(off) > 1 else 'is'} not true"
+            def tells(text): return named in text and "= false" not in text and (read in off or read not in text) and (write in off or write not in text) \
+                and "the database is the registry" in text and "stackshot registry import" in text \
+                and "remove the table; if other configs use the database, its next write overwrites what this one writes to the files" in text
             check(f"old switch lines, {label}: one log line says what happens and what to do", len(lines) == 1 and lines[0].startswith("registry: ") and tells(lines[0]), lines)
             check(f"old switch lines, {label}: a config note, which doctor shows, says the same", len(notes) == 1 and tells(notes[0]), notes)
         switch(table())

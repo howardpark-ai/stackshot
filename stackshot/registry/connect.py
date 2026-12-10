@@ -96,9 +96,9 @@ def switched_off_note(cfg: dict[str, Any] | None = None) -> str:
     off = [k for k in ("read_from_database", "write_to_database") if isinstance(t, dict) and k in t and t[k] is not True]
     if not off:
         return ""
-    return (f"[{TABLE}] {' and '.join(f'{k} = false' for k in off)} {'are' if len(off) > 1 else 'is'} ignored: the table is there, so the database is the registry and the registry files are not "
+    return (f"[{TABLE}] {' and '.join(off)} {'are' if len(off) > 1 else 'is'} not true, and ignored: the table is there, so the database is the registry and the registry files are not "
             "read (a database that is not loaded refuses everyone, an old one still knows removed members). Run `stackshot registry import` (a dry run): when every entry is `same`, set both switch "
-            "lines to true. To stay on the files, remove the table")
+            "lines to true. To stay on the files, remove the table; if other configs use the database, its next write overwrites what this one writes to the files")
 
 
 def settings(cfg: dict[str, Any] | None = None) -> Settings | None:
