@@ -1305,8 +1305,38 @@ def part_job_alert_grace():
         finally: ja._jobalert_open_pending = real
         check("a unit whose filing raises (not a ToolError) is logged and the sweep goes on: the next unit's item opens", len(calls) == 2 and len(items()) == n2 + 1 and swept[0] == 200, (swept, calls, len(items()) - n2))
         ok("sweep-a.service", "2026-12-04T03:00:00Z"); ok("sweep-b.service", "2026-12-04T03:00:00Z")
+        # ---- 4c. with no further call at all, the minute set files it
+        from stackshot.service import runner as _rs
+        tick = next((t for t in _rs.ticks() if t.name == "jobalert_tick"), None)
+        check("the minute set has a tick for the held failures, every paced round, still while the board is held", tick is not None and tick.pace == "paced" and tick.board, [t.name for t in _rs.ticks()])
+        if tick:
+            failed("quiet.service", "2026-12-04T04:00:00Z")
+            n3 = len(items())
+            at("2026-12-04T04:09:00Z"); tick.fn()
+            check("…inside the window the tick files nothing", len(items()) == n3 and pending_of("quiet.service"))
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                at("2026-12-04T04:11:00Z"); tick.fn(); tick.fn()
+            check("…past it, with no other job calling, the tick opens ONE item (a second tick opens none) and drops the record", len(items()) == n3 + 1 and len(open_for("quiet.service")) == 1 and not pending_of("quiet.service"), (len(items()) - n3, pending_files()))
+            check("…and logs one line that names it", said.getvalue().count("job alert: filed ") == 1 and "quiet.service on host-g" in said.getvalue(), said.getvalue())
+            ok("quiet.service", "2026-12-04T05:00:00Z")
+            # a call that is filing holds the lock, in this process or another: the tick waits for it
+            import fcntl
+            failed("busy.service", "2026-12-04T06:00:00Z"); at("2026-12-04T06:11:00Z")
+            n4 = len(items())
+            lock_file = _cfg.state("job-alert.lock"); lock_file.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(lock_file, os.O_RDONLY | os.O_CREAT, 0o644)      # a descriptor of its own: what another process's hold is
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                th = threading.Thread(target=tick.fn, daemon=True); th.start(); th.join(1.0)
+                check("…while another process holds the job alert lock the tick files nothing", th.is_alive() and len(items()) == n4, len(items()) - n4)
+            finally:
+                os.close(fd)
+            th.join(30)
+            check("…and files it once the lock is free", not th.is_alive() and len(items()) == n4 + 1, len(items()) - n4)
+            ok("busy.service", "2026-12-04T07:00:00Z")
         # ---- 5. the lead the item goes to
-        live = {"lead-new", "leadpair-main", "home-sparrow-builder"}; _hp = _hf.handoff_pane
+        live ={"lead-new", "leadpair-main", "home-sparrow-builder"}; _hp = _hf.handoff_pane
         _hf.handoff_pane = lambda who, idx=None: "" if who in live else "a retired session, its pane gone"
         try:
             st, o = failed("oneshot.service", "2026-12-05T00:00:00Z", project="projects/leadpair")
