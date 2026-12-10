@@ -287,6 +287,8 @@ out = _contacts._contact_backfill(dry=False)
 check("backfill: written", out["written"] == 4 and ct(20) == SIDE and ct(21) == MAIN and ct(22) == SIDE
       and ct(23) == MAIN and ct(26) == ECHO and "contact" not in rd(27)["metadata"] and "contact" not in rd(24)["metadata"], out)
 check("backfill: where there is no front agent it writes nothing, no lead is stored", bytes_of("a25") == snap[25] and bytes_of("a28") == snap[28], (rd(25)["metadata"], rd(28)["metadata"]))
+g25, g28 = _wt_get.stackshot_get(item_id="a25"), _wt_get.stackshot_get(item_id="a28")
+check("a project with no front agent: get shows the lead, with nothing stored and with a stored name that is no front agent", f"contact: {LONE}" in g25 and f"contact: {LONE}" in g28, (g25[:300], g28[:300]))
 check("backfill: a filing write (clocks, status and the rest stay)", rd(20)["state_updated"] == now0 - 60 and rd(20)["updated"] == now0 - 60 and rd(20)["status"] == "open")
 snap2 = {i: bytes_of(f"a{i}") for i in range(20, 29)}
 out = _contacts._contact_backfill(dry=False)
@@ -316,7 +318,7 @@ for what, proj, builder in (("not on the page's list", "projects/hotel", HOTEL),
 # ---- the lead is worked out when the contact is read and is never stored, so listing it as a front agent elsewhere later changes nothing it is sent
 from stackshot.service import repoint as _repoint
 for p in (T / "store").glob("?/*.json"): p.unlink()
-golf = made(mk(project="projects/golf", sender=LONE, mover=LONE, next=f"{LONE}: build it"))
+golf = made(mk(project="projects/golf", sender=BUILD, mover=LONE, next=f"{LONE}: build it"))      # not the lead's own item: the creator may be named once it is a front agent
 put(60, contact=MAIN); _wt_update.stackshot_update(item_id="a60", sender=BUILD, project="projects/golf")
 put(61, project="projects/golf", contact="home-golf-leaver"); _contacts._contact_fall_retired("home-golf-leaver")
 put(62, project="projects/golf", contact="home-golf-turned"); _contacts._contact_fall_background("home-golf-turned")
