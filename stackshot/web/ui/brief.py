@@ -67,14 +67,15 @@ def _part(board: Any, gid: str, key: str, body: str) -> str:
 
 def _sorted_brief(text: str, closed: bool, asks: bool) -> tuple[dict[str, str], str, list[tuple[str, str]]]:
     """(the parts the now box draws, what comes next, the parts for the Background fold) of one brief. A closed item asks nothing any more, so all of its brief is background. An open one that asks the
-    viewer nothing (`asks`: no step and no decision of theirs) draws only the Answer in its box: the question there was answered, and the box says what the item holds now."""
+    viewer nothing (`asks`: no step and no decision of theirs) draws only the Answer in its box: the question there was answered, so the box says what the item holds now and Next is the item's own
+    next step, not the After that was written for that question."""
     box: dict[str, str] = {}
     after: list[str] = []
     rest = []
     for key, body in _bt.parts(text):
         if not closed and key in (_IN_BOX if asks else ("answer",)):
             box[key] = f"{box[key]}\n{body}" if key in box else body
-        elif not closed and key == "after":
+        elif not closed and asks and key == "after":
             after.append(body)
         else:
             rest.append((key, body))

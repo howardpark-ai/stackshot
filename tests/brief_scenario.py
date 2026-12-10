@@ -513,6 +513,9 @@ def part_brief():
         check("a waiting item's Now says what it waits on, with the date", "Until" in box and "Mar 28th" in box, box)
         check("…and the brief of an ask that is not open is under Background, not under Now", not any(w in box for w in ("briefq", "briefreco", "briefrisk"))
               and all(w in fold_of(a34, "Background")[1] for w in ("briefq", "briefreco", "briefrisk")), a34)
+        nx = a34.split('<li class="nx">', 1)[-1].split("</ol>", 1)[0]
+        check("…and its Next is the item's own next step, the old brief's After under Background", "look again" in nx and "40 seconds" not in nx
+              and "it ends in 40 seconds." in fold_of(a34, "Background")[1], a34)
         a35, box = now_box("a35")
         check("an item an agent holds names who has it, and draws no old question", "team-back" in box and "briefq" not in box and "briefq" in fold_of(a35, "Background")[1], a35)
         from stackshot.web import wait_words as _ww
