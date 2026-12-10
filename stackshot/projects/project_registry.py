@@ -629,12 +629,13 @@ _ROLES_LOCK = threading.Lock()
 
 def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
     """Rewrite roles.json ({"generated": <UTC ISO Z>, "sessions": anchors.file_roles()}) atomically when the roles changed or
-    the file is ROLES_EVERY old. file_roles is session_roles with the pane-named keeper of an active one-session project as
-    "front"; the server's own gates keep session_roles. Each entry also says whether sala lists the name as a session (`"live"`, one
+    the file is ROLES_EVERY old. Front, back and the project come from this board's roster, from the page lists for an agent it
+    does not list and when it cannot be built (projects/roster_read.py roster_or_none); the server's own gates keep session_roles. Each entry also says whether sala lists the name as a session (`"live"`, one
     `sala sessions --json` read per build: anchors.sala_live; the field is left out when sala cannot be read), and a change in who is listed rewrites the file. An empty registry (none yet, or unreadable) writes nothing: a stale file is the reader's cue,
     an empty one would say nobody is front. → True when written."""
     from stackshot.anchors import anchors as _anc        # anchors.py imports this module
     from stackshot.fleet import renamed_agents as _renamed      # renamed_agents.py imports projects.py
+    from stackshot.projects import roster_read as _roster_read  # roster_read.py loads its roster from this module
     now = time.time() if now is None else now
     reg = _anc.registry()
     if not reg:
@@ -648,7 +649,8 @@ def _roles_sync(now: float | None = None, rows_of: Any = None) -> bool:
     except Exception as e:  # noqa: BLE001 — a record write that failed (a full disk, a lock file): the next tick sweeps again; the roles are rebuilt now all the same
         print(f"renamed agents: the sweep failed ({e!r}); roles.json is built from the record as it stands", file=sys.stderr, flush=True)
     live = None if rows is None else set().union(*_anc.sessions_of(rows))
-    sessions = _anc.file_roles(reg, live, renames)
+    roster = _roster_read.roster_or_none("roles", lambda: roster_build(others={}, renames=renames))      # this board's own agents only: another board's entries are in the file that board wrote from its roster
+    sessions = _anc.file_roles(reg, live, renames, roster)
     ids = _anc.role_ids(sessions)          # step B: beside each name its permanent id where the registry resolves it (an extra top-level key; the keys of `sessions` stay names)
     try:
         theirs, their_ids = _boards.other_roles(now)      # an agent that sits only on another board keeps its entry (one board each): the other boards' files are read, this board's own entry wins a name both hold
