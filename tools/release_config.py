@@ -10,16 +10,19 @@ one line on stderr, exit 2. Standard library only. For another repository (`rele
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tomllib
 
-STR, INT, BOOL, LIST, PATH = "str", "int", "bool", "list", "path"
+STR, INT, BOOL, LIST, PATH, ENV = "str", "int", "bool", "list", "path", "env"
+ENGINE_ENV = ("DEPLOY_TO", "DEPLOY_ROLLBACK", "DEPLOY_LOCK_FILE")   # what release.sh itself tells the deploy command
 # (section, key, type, default); a default of None is made from [repo] name (see _default). Order is the output's order.
 SCHEMA = (
     ("repo", "name", STR, None),
     ("repo", "unit_prefix", STR, None),
     ("repo", "state_dir", PATH, None),
     ("repo", "tests_check", LIST, ["suites"]),
+    ("repo", "main_step", STR, "run every suite, measured"),   # the step of main's tests.yml run that holds the tests; "" = the run's conclusion
     ("report", "to", STR, ""),
     ("report", "client", STR, ""),
     ("wait", "checks_s", INT, 3000),
@@ -33,6 +36,8 @@ SCHEMA = (
     ("merge", "host_mq", BOOL, False),
     ("review", "codex", BOOL, True),
     ("deploy", "cmd", STR, "./deploy.sh"),
+    ("deploy", "rollback_cmd", STR, ""),   # "" = deploy.cmd with DEPLOY_ROLLBACK=1
+    ("deploy", "env", ENV, []),   # "NAME=value" words added to the deploy's and the rollback's environment
     ("deploy", "check_cmd", STR, ""),
     ("deploy", "per_batch", BOOL, True),
     ("deploy", "ssh", STR, "host:stackshot-host"),   # release.sh reads whether it is empty ("" = no server box); a file without the key keeps the server box deploy on, as before the switch existed
@@ -75,6 +80,13 @@ def _check(section: str, key: str, kind: str, v: object) -> object:
     if kind == BOOL:
         if not isinstance(v, bool):
             raise ConfigError(f"{where} must be true or false")
+        return v
+    if kind == ENV:
+        if not isinstance(v, list) or not all(isinstance(x, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\S*", x) for x in v):
+            raise ConfigError(f'{where} must be a list of "NAME=value" words, no spaces')
+        taken = [x.split("=", 1)[0] for x in v if x.split("=", 1)[0] in ENGINE_ENV]
+        if taken:
+            raise ConfigError(f"{where} cannot set {taken[0]}: release.sh sets it")
         return v
     if not isinstance(v, list) or not v or not all(isinstance(x, str) and x and not any(c.isspace() for c in x) for x in v):
         raise ConfigError(f"{where} must be a list of words, at least one")

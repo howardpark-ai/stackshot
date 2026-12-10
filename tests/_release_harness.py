@@ -386,8 +386,9 @@ if [ -n "${RT_BG:-}" ]; then case "$1" in fetch|merge-base) setsid sh -c 'exec /
 case "$*" in
   "remote get-url origin") cat .remote 2>/dev/null || echo "git@github.com:example-owner/stackshot.git" ;;
   "rev-parse --short HEAD") echo "0106c0d" ;;
-  "rev-parse HEAD")   # the deployed checkout's HEAD, one per call, the last repeated: RT_HEADS (comma-separated); once a deploy.sh that fails after moving the checkout (RT_MOVE_ON_FAIL) has run, RT_MOVED_HEAD until a rollback ran
+  "rev-parse HEAD")   # the deployed checkout's HEAD, one per call, the last repeated: RT_HEADS (comma-separated); once a deploy.sh that fails after moving the checkout (RT_MOVE_ON_FAIL) has run, RT_MOVED_HEAD until a rollback ran; once a rollback went through, the commit it went to
     if [ -f "$RT_DIR/moved" ]; then echo "$RT_MOVED_HEAD"; exit 0; fi
+    if [ -f "$RT_DIR/rolled_to" ]; then cat "$RT_DIR/rolled_to"; exit 0; fi
     n=$(( $(cat "$RT_DIR/heads" 2>/dev/null || echo 0) + 1 )); echo $n > "$RT_DIR/heads"
     echo "${RT_HEADS:-}" | tr , '\n' | sed -n "$n{p;q};\${p}" | tail -1 ;;
   "log --first-parent --reverse --format=%H %s "*)   # a rollback asks twice, in this order: the merges the failing run covers (RT_COVERED), then everything between the last good commit and the live HEAD (RT_REMOVED); ;-separated
@@ -565,7 +566,8 @@ DEPLOY = ('#!/bin/sh\ntouch "$RT_DIR/deployed"\necho "${DEPLOY_TO:-}" > "$RT_DIR
           'if [ -L /proc/$$/fd/9 ]; then echo open > "$RT_DIR/fd9"; else echo closed > "$RT_DIR/fd9"; fi\n'
           '[ -z "${RT_TRACE:-}" ] || { echo "start $RT_DIR" >> "$RT_TRACE"; python3 -c "import time; time.sleep(1)"; echo "end $RT_DIR" >> "$RT_TRACE"; }\n'
           'echo "deploy: fast-forward"\necho "  restarted stackshot.service"\n'
-          '[ -z "${DEPLOY_ROLLBACK:-}" ] || rm -f "$RT_DIR/moved"\n'   # a rollback puts the checkout back
+          'echo "$*" >> "$RT_DIR/deploy_args"\necho "${SALA_DEPLOY_LOCK_WAIT:-unset} ${SALA_RELEASE_RUN:-unset}" >> "$RT_DIR/deploy_env"\n'   # how each deploy was called, and two of [deploy] env's names as it saw them
+          '[ -z "${DEPLOY_ROLLBACK:-}" ] || [ -n "${RT_ROLLBACK_NOOP:-}" ] || { rm -f "$RT_DIR/moved"; [ -n "${RT_ROLLBACK_FAIL:-}" ] || echo "${DEPLOY_TO:-}" > "$RT_DIR/rolled_to"; }\n'   # a rollback puts the checkout back, at the commit it was given; RT_ROLLBACK_NOOP: it exits 0 and moves nothing
           '[ -z "${RT_DEPLOY_FAIL:-}" ] || [ -n "${DEPLOY_ROLLBACK:-}" ] || { [ -z "${RT_MOVE_ON_FAIL:-}" ] || touch "$RT_DIR/moved"; echo "healthz did not answer"; exit 1; }\n'   # RT_MOVE_ON_FAIL: deploy.sh fast-forwarded first and failed later, so the checkout is at RT_MOVED_HEAD
           '[ -z "${RT_ROLLBACK_FAIL:-}" ] || [ -z "${DEPLOY_ROLLBACK:-}" ] || { echo "rollback: healthz did not answer"; exit 1; }\n')
 
@@ -805,7 +807,7 @@ def _scenario(name, args=(), front=False, hold=None, extra=None, grab=False, sec
     if side_thread: side_thread.join()
     if held: held.close()
     if rheld: rheld.close()
-    rd = lambda f: (d / f).read_text() if (d / f).exists() else ""
+    rd = lambda f: (d / f).read_text() if (d / f).is_file() else ""   # (releases/queue is a folder in one scenario)
     POLLS.append((name, len(rd("sleep.log").split())))
     return {"rc": r.returncode, "out": r.stdout + r.stderr, "gh": rd("gh.log"), "sal": rd("salamander.log").splitlines(), "sleeps": rd("sleep.log").split(),
             "released": rd("released.log").splitlines(), "uv": rd("uv.log").splitlines(), "msg": rd("messages.log"), "deployed": (d / "deployed").exists(), "log": rd(f"releases/pr-{pr}.log"), "dir": d,

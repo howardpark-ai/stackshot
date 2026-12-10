@@ -420,13 +420,13 @@ check("(a) a deploy that fails after the merge: FAILED at deploy, deploy.paused 
 check("(c) a deploy.sh that moved the checkout and failed: the release takes the deploy lock again and rolls back to the last good commit before it reports; the report says rolled back to the sha",
       s["deploys"] == [MERGE, f"rollback {GOOD}"] and s["locks"] == ["held", "held"] and lock_free(s) and "rolled back to 600d000" in s["msg"], (s["deploys"], s["locks"], s["msg"]))
 s = fast("dp-d", merge="ok", deploy_fail="1", files=QF(["23", "25"], started=["23"]), units="")
-check("(d) a deploy that was refused with the checkout unchanged: no reset, no rollback deploy, the report says nothing was rolled back; deploys are paused all the same",
-      s["rc"] == 1 and s["deploys"] == [MERGE] and "nothing was rolled back" in s["msg"] and "rolled back to" not in s["msg"] and "PR #23 failed at deploy" in s["dpaused"] and s["paused"] == "" and lock_free(s), (s["deploys"], s["msg"], s["dpaused"]))
+check("(d) a deploy that was refused with the checkout unchanged: no reset, no rollback deploy, FAILED at deploy all the same and the report says nothing was rolled back; neither deploys nor the queue are paused",
+      s["rc"] == 1 and s["deploys"] == [MERGE] and "FAILED at deploy" in s["msg"] and "nothing was rolled back" in s["msg"] and "deploys are not paused" in s["msg"] and "rolled back to" not in s["msg"] and s["dpaused"] == "" and s["paused"] == "" and lock_free(s), (s["deploys"], s["msg"], s["dpaused"]))
 sa = fast("dp-a2", merge="ok", deploy_fail="1", move_on_fail="1", moved_head=MERGE, files=QF(["23", "25"], started=["23"]), units="")
 sb = fast("dp-b", merge="ok", reuse=sa, pr="25", units="")   # the PR behind it, which the queue started at the merge, runs on while deploy.paused stands
-check("(b) the next queued PR starts at the failed one's merge and goes on while deploy.paused stands: merged by the queue, not stopped before its merge, not stopped at the deploy lock (the pause was there when it merged)",
-      sb["rc"] == 0 and sb["deployed"] and "PR #25 FAILED" not in sb["msg"] and "PR #25 merged and deployed" in sb["msg"] and sb["started"] == ["25"], (sb["rc"], sb["msg"], sb["started"], sb["log"][-500:]))
-check("(f) ...and its green deploy (main's run passed) clears deploy.paused by itself, the log says so", sb["dpaused"] == "" and "the deploy pause is cleared" in sb["log"], (sb["dpaused"], sb["log"][-500:]))
+check("(b) the next queued PR starts at the failed one's merge and is merged by the queue, but does not deploy past deploy.paused: FAILED at deploy paused, merged and not deployed",
+      sb["rc"] == 1 and sb["deploys"] == sa["deploys"] and "PR #25 FAILED at deploy paused" in sb["msg"] and "merged and not deployed" in sb["msg"] and sb["started"] == ["25"] and sb["queue"] == [], (sb["rc"], sb["deploys"], sb["msg"], sb["started"], sb["queue"]))
+check("(f) ...and the pause stays, with the first failure's words, until it is lifted by hand", "PR #23 failed at deploy" in sb["dpaused"], sb["dpaused"])
 def dpause_while_waiting(d): (d / "releases/deploy.paused").write_text(DPAUSED)   # a deploy of another release failed while this one waited for the deploy lock
 s = fast("dp-e", hold="until-waiting", lockhook=dpause_while_waiting, files=QF(["25"], started=["25"]), units="25", pr="25")
 check("(e) a release that waits for the deploy lock while deploy.paused appears fails \"deploy paused\": merged, not deployed, it left the queue, queue.paused untouched; the lock is let go",
@@ -575,6 +575,10 @@ check("group of two when the live checkout is not behind the merge in the histor
       s["rc"] == 0 and s["deployed"] and s["order"][0] == "run-view" and "not deployed at the merge yet" in glog(s) and "(a) the live checkout" in glog(s) and all("done: " in prlog(s, n) for n in (23, 25)) and len(s["msgs"]) == 2, (s["order"], s["deploys"], glog(s)[-900:]))
 s = grp("on-group-paused-gate", files={**QS, "releases/queue.paused": PAUSED})
 check("a pause that is on disk before the group starts: it stops (queue paused) before anything is handed over", s["rc"] == 1 and "FAILED at queue paused" in glog(s) and not s["mq"] and not s["deployed"] and s["queue"] == ["23", "25"], (s["rc"], glog(s)[-400:], s["mq"], s["queue"]))
+DP_STANDS = "PR #22 failed at deploy after its merge, 2026-11-02T00:00:00Z\n"
+s = grp("on-group-deploy-paused", files={**QS, "releases/deploy.paused": DP_STANDS})
+check("mode on: a group does not deploy past deploy.paused either: FAILED at deploy paused, merged and not deployed, the PRs leave the release queue, the pause stays",
+      s["rc"] == 1 and not s["deploys"] and "FAILED at deploy paused" in s["msg"] and s["queue"] == [] and s["paused"] == "" and s["dpaused"] == DP_STANDS, (s["rc"], s["deploys"], s["msg"], s["queue"], s["paused"]))
 s = grp("on-group-live", heads=M2, live=M2)
 check("group whose merge is live already (a later release deployed past it): nothing is deployed, `done:` says already live in each PR's log, main's full run is still waited for and recorded",
       s["rc"] == 0 and not s["deployed"] and all("already live" in prlog(s, n) and "done: " in prlog(s, n) for n in (23, 25)) and "already live" in s["msgs"][0] and s["lastgood"] == M2, (s["rc"], s["deploys"], glog(s)[-600:], s["msgs"], s["lastgood"]))
