@@ -417,8 +417,8 @@ WAITK = dict(wait_kind="anchor", wait_anchor=ANC, wait_event="the PR merges", as
 item(40, needs=[BACK], subject="[home] waits on an anchor", **WAITK)
 item(41, needs=["decision", BACK], ask=ASK, state="your-call", subject="[home] wait beside a your-call", **WAITK)
 g41 = _wt_get.stackshot_get("a41")
-check("hint: get's model conflict (a wait beside a your-call state) ends with how to resolve it: clear_wait=true, or end the stored state with a bare hold=true",
-      any(l.startswith("model conflict: wait_kind=anchor") and "the wait wins" in l and "update clear_wait=true" in l and "end the stored state with a bare update hold=true" in l and "a new until alone leaves it" in l for l in g41.splitlines()), g41)
+check("hint: get's model conflict (a wait beside a your-call state) ends with how to resolve it: clear_wait=true, or needs=[<session>] with hold=true (a park is refused beside needs=decision)",
+      any(l.startswith("model conflict: wait_kind=anchor") and "the wait wins" in l and "update clear_wait=true" in l and "send one update with needs=[<session that waits>] and hold=true" in l and "a new until alone leaves it" in l for l in g41.splitlines()), g41)
 refused_nw("hint: wait_event=none on an anchor wait is refused 'input is missing' and names clear_wait=true", 40, lambda: upd(40, wait_event="none"), "input is missing", "clear_wait=true")
 refused_nw("hint: wait_anchor=none on an anchor wait: the same refusal and the same hint", 40, lambda: upd(40, wait_anchor="none"), "input is missing", "clear_wait=true")
 item(42, needs=[BACK], subject="[home] wait derived from the state", state="outside", party="Acme", chase=day(4))
