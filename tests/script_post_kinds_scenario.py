@@ -1264,7 +1264,9 @@ def part_job_alert_grace():
         # ---- 2b. the roster is asked once for a call's project, on the pending path (past its grace) and with a grace of zero
         from stackshot.projects import roster_read as _rd
         reads, real_fwf = [], _rd.front_with_fallback
-        def _counted(key, fallback, reader, **kw): reads.append((reader, key)); return real_fwf(key, fallback, reader, **kw)
+        def _counted(key, fallback, reader, **kw):
+            if reader == "job_alert": reads.append((reader, key))      # the open also reaches the anchor lookups, which ask under their own names
+            return real_fwf(key, fallback, reader, **kw)
         _rd.front_with_fallback = _counted
         try:
             failed("flaky.service", "2026-12-05T00:00:00Z", host="host-c"); first = list(reads); del reads[:]
