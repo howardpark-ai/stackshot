@@ -875,7 +875,6 @@
   "brief.canvas_older_one": "1 older canvas",
   "brief.canvas_older": "{n} older canvases",
   "brief.sent_next": "Next: {what}",
-  "brief.sent_state": "Now: {what}",
   "js.brief.you_said": "You answered: {what}",
   "brief.help": "This is the brief of one item, from the top: its goal, what happened, the to-do or result now, and what comes next. A canvas shows above the choices when the item needs a picture. The whole item is on its own page: select the title.",
   "brief.goal": "Goal",
