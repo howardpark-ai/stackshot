@@ -19,6 +19,8 @@
 #     Watch a release with `release.sh --status N`: the log's newest line says what is waited for.
 #   - With [release] deploy_ssh set, a release copies its last-good record to the server box itself; after a copy that failed, `release.sh --copy-record` does it now (4c-record). It also tells that box that it runs (4c-running).
 #   - Auto mode also refuses a loop of release.sh runs.
+#   - Another repository: `release.sh --repo <dir> <command>` (--repo first) releases the checkout in <dir> by its own release.toml, and stops, saying so in the PR's release log, when that file cannot be read
+#     or asks for a step the engine only does for its own repository (docs/development.md, Releases). Its unit runs a copy of this engine.
 #
 #   ./release.sh <pr> [--recycle | --no-recycle]
 #                                 start: a transient user unit (stackshot-release-<pr>) runs the steps below; prints the unit
@@ -244,7 +246,18 @@
 # The message is sent with client.py (this box's token) after the deploy, when the server is back; a deploy whose server
 # never answers again leaves the message unsent and the log tells the story (`--status`). Log: <paths.state>/releases/pr-<n>.log
 set -uo pipefail
-HERE="$(cd "$(dirname "$0")" && pwd)"; cd "$HERE"
+ENGINE="$(cd "$(dirname "$0")" && pwd)"; HERE="$ENGINE"   # ENGINE: the folder this script and its helpers are in. HERE: the checkout that is released
+# --repo <dir>: HERE is <dir>. When that is another repository (OTHER), its release.toml says how it is released (repo_config) and the engine's own files are named by their full paths (E).
+# LIVE_ENGINE is where the next release starts from: this run may itself be the copy a unit was given (engine_for_unit). Without --repo every one of these is what it was.
+OTHER=""; E=""; LIVE_ENGINE="$ENGINE"; REPO_ARG=(); UNIT_ENV=(); UNIT_PREFIX="stackshot-release-"; CHECK_CMD=""; OTHER_CODEX=""; HOST_MQ=true
+if [ "${1:-}" = --repo ]; then
+    { [ -n "${2:-}" ] && HERE="$(cd "$2" 2>/dev/null && pwd)"; } || { echo "release.sh --repo <dir>: '${2:-}' is not a folder: nothing was started" >&2; exit 2; }
+    shift 2
+    if ! [ "$HERE" -ef "$ENGINE" ]; then
+        OTHER=1; E="$ENGINE/"; LIVE_ENGINE="${RELEASE_ENGINE_LIVE:-$ENGINE}"; REPO_ARG=(--repo "$HERE"); UNIT_ENV=("--setenv=RELEASE_ENGINE_LIVE=$LIVE_ENGINE")
+    fi
+fi
+cd "$HERE"
 # RELEASE_TRACE=<file>: the decision trace. One line is appended per branch taken (a function entered, a line the release says) and per outside call (gh, git, the client, deploy, tell, notice, recycle, warm,
 # ssh, systemd-run, salamander). A line holds words only: no time, no number, no commit id, so the same scenario gives the same lines on every run (tests/_release_harness.py reads the file back as s["trace"]).
 # Unset (the default) it costs one test of the variable and nothing else; it never changes a status, an output or a decision: nothing in this script reads it back. A `--warm` unit writes <file>.warm, a file of its own
@@ -268,15 +281,46 @@ git() { [ -z "${RELEASE_TRACE:-}" ] || trace "git $(git_words "$@")"; command gi
 gh() { [ -z "${RELEASE_TRACE:-}" ] || trace "gh $(gh_words "$@")"; command gh "$@" 6>&- 7>&- 8>&- 9>&-; }
 python3() {
     if [ -n "${RELEASE_TRACE:-}" ]; then   # the client's verbs and the helper scripts; `python3 -c` (a read of the config, an inline script) is not an outside call
-        case "${1:-}" in stackshot/fleet/client.py) trace "client ${2:-}" ;; -*) ;; *.py) trace "python3 $(basename "$1")" ;; esac
+        case "${1:-}" in stackshot/fleet/client.py|*/stackshot/fleet/client.py) trace "client ${2:-}" ;; -*) ;; *.py) trace "python3 $(basename "$1")" ;; esac
     fi
     command python3 "$@" 6>&- 7>&- 8>&- 9>&-
 }
 sleep() { command sleep "$@" 6>&- 7>&- 8>&- 9>&-; }
 REPO="$(git remote get-url origin | sed -E 's#(git@github.com:|https://github.com/)##; s#\.git$##')"
+repo_stop() {   # $1 = why, $2 = the folder of the release logs, the rest = this call's arguments: every PR they name gets the line in its release log. Ends the script
+    local why="$1" dir="$2" a; shift 2
+    case "${1:-}" in [0-9]*|--run|--run-group|--group|queue)
+        for a in "$@"; do
+            [[ "$a" =~ ^[0-9]+$ ]] || continue
+            mkdir -p "$dir" && printf '%s STOPPED: %s\n' "$(date '+%F %T')" "$why" >> "$dir/pr-$a.log"
+        done ;;
+    esac
+    echo "STOPPED: $why" >&2; exit 1
+}
+cfg_of() { sed -n "s/^${1/./\\.}=//p" <<<"$CFG"; }   # one value of the other repository's release.toml, as tools/release_config.py printed it
+repo_config() {   # --repo, another repository: every setting is its release.toml's (a RELEASE_* variable still wins), and nothing falls back to what is right for the engine's own repository: a file that cannot be read stops here, and so does one that asks for a step the engine can only do for its own
+    local want
+    CFG="$(python3 -I "$ENGINE/tools/release_config.py" "$HERE" 2>&1)" ||
+        repo_stop "release.toml could not be read ($(printf '%s' "$CFG" | tail -1 | cut -c1-200)): nothing was released; another repository is released by its own release.toml only" "$HOME/.local/state/$(basename "$HERE")/releases" "$@"
+    LOGDIR="$(cfg_of repo.state_dir)"
+    for want in deploy.ssh= deploy.cmd=./deploy.sh deploy.per_batch=true merge.mode=auto merge.host_mq=false report.client= session.enabled=false snapshot_mend.enabled=false warm.cmd=; do
+        grep -qxF -- "$want" <<<"$CFG" || repo_stop "release.toml has ${want%%=*} = '$(cfg_of "${want%%=*}")', and another repository is released only with '${want#*=}': nothing was released" "$LOGDIR" "$@"
+    done
+    mkdir -p "$LOGDIR"
+    UNIT_PREFIX="$(cfg_of repo.unit_prefix)"; REPORT_TO="$(cfg_of report.to)"; REPORT_TO="${REPORT_TO:-projects/$(cfg_of repo.name)}"
+    DEPLOY_SSH=""; HOST_MQ=false; CHECK_CMD="$(cfg_of deploy.check_cmd)"
+    if [ "$(cfg_of review.codex)" = true ]; then OTHER_CODEX=on; else OTHER_CODEX=off; fi
+    RELEASE_TESTS_CHECK="${RELEASE_TESTS_CHECK:-$(cfg_of repo.tests_check | tr ' ' ',')}"
+    : "${RELEASE_WAIT_CHECKS:=$(cfg_of wait.checks_s)}" "${RELEASE_POLL_PR:=$(cfg_of wait.poll_s)}" "${RELEASE_POLL_MAIN:=$(cfg_of wait.poll_s)}" "${RELEASE_POLL_QUEUE:=$(cfg_of wait.poll_s)}"
+    : "${RELEASE_QUEUE_WAIT:=$(cfg_of wait.queue_s)}" "${RELEASE_ORPHAN_QUEUED:=$(cfg_of wait.orphan_queued_s)}" "${RELEASE_RUNNER_WAIT:=$(cfg_of wait.runner_wait_s)}" "${DEPLOY_LOCK_WAIT:=$(cfg_of wait.lock_s)}"
+    RELEASE_LIVE_CHECK=off   # the live check asks the board's own server whether a change is live
+}
+if [ -n "$OTHER" ]; then repo_config "$@"
+else
 LOGDIR="$(python3 stackshot/core/config.py state releases)"; mkdir -p "$LOGDIR"
 REPORT_TO="$(python3 -c 'from stackshot.core import config; print(config.release_report_to())' 2>/dev/null)"; REPORT_TO="${REPORT_TO:-projects/example}"   # [release] report_to: where tell() sends the report of a release; the stand-in page when unset (or when this config.py predates the key)
 DEPLOY_SSH="$(python3 -c 'from stackshot.core import config; print((getattr(config, "release_deploy_ssh", lambda: "")() or "").strip())' 2>/dev/null)" || DEPLOY_SSH=""   # [release] deploy_ssh: the host deploy.sh runs on, over ssh; "" (the default, a config.py without the key or one that does not run, and a value naming this box, which config.release_deploy_ssh() reads as "" unless its user@ part is another user) = deploy here
+fi
 deploy_switches() {   # [deploy] ssh, last_good_copy and running_notice of release.toml, through tools/release_config.py. Each is off only when the file says so (ssh = "", a boolean false): a missing key and a file that cannot be read leave it on, as before the switch existed. They only switch: the host is the host file's [release] deploy_ssh
     local out
     SSH_ON=true; RECORD_ON=true; RUNNING_ON=true
@@ -301,14 +345,15 @@ MERGEABLE_WAIT="${RELEASE_WAIT_MERGEABLE:-180}"   # seconds GitHub may say merge
 LOCK_FILE="${DEPLOY_LOCK_FILE:-$LOGDIR/deploy.lock}"      # next to the other release state; DEPLOY_LOCK_FILE / DEPLOY_LOCK_WAIT let the tests point elsewhere
 LOCK_WAIT="${DEPLOY_LOCK_WAIT:-900}"                      # seconds: a deploy takes seconds to a few minutes (healthz waits up to 180 s), so 15 min is a stuck one
 REGEN_MAX="${RELEASE_REGEN_MAX:-1}"                      # regenerations (2a) at most in one release: a second conflict after the first push may be a real one, and a loop is never the answer
-SNAPSHOT_REGEN="${RELEASE_SNAPSHOT_REGEN:-$HERE/tools/snapshot_regen.py}"   # the helper that mends a conflict on generated files alone; RELEASE_SNAPSHOT_REGEN lets the tests point at a stub
-SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE-$HERE/tools/sweep_queue_runs.py}"   # cancels the runs of merge-queue entries the queue has replaced (step 3 below); RELEASE_SWEEP_QUEUE names another program (tests), empty turns the sweep off
+SNAPSHOT_REGEN="${RELEASE_SNAPSHOT_REGEN:-$ENGINE/tools/snapshot_regen.py}"   # the helper that mends a conflict on generated files alone; RELEASE_SNAPSHOT_REGEN lets the tests point at a stub
+SWEEP_QUEUE="${RELEASE_SWEEP_QUEUE-$ENGINE/tools/sweep_queue_runs.py}"   # cancels the runs of merge-queue entries the queue has replaced (step 3 below); RELEASE_SWEEP_QUEUE names another program (tests), empty turns the sweep off
 TESTS_CHECK="${RELEASE_TESTS_CHECK:-suites}"             # the PR check (the job of tests.yml, the required one) that must be reported before a verdict of the checks counts: a quick check alone must not read as a pass
 QUEUE_WAIT="${RELEASE_QUEUE_WAIT:-10800}"   # seconds a PR may stay in GitHub's merge queue before the release gives up waiting (3 h: an entry's checks time out after 60 min, and a PR behind a failure is rebuilt and tested again)
 RUNNER_WAIT="${RELEASE_RUNNER_WAIT:-1200}"   # seconds a merge-queue entry's jobs may wait `queued` for a runner before the wait for the merge says so, once, in the log (20 min): on the GitHub Free plan only 20 jobs run at once, so an entry can wait an hour for a runner and look like a slow test run; the line changes nothing else, and the entry still waits up to QUEUE_WAIT
 POLL_QUEUE="${RELEASE_POLL_QUEUE:-60}"      # seconds between two reads of the PR's merge-queue state while wait_merged waits (every read is a GitHub call from one shared hourly budget)
 QUEUE_GRACE="${RELEASE_QUEUE_GRACE:-180}"   # seconds after the enqueue call that GitHub may take to show the entry (eventually consistent); read every 10 s meanwhile, past it a PR that never showed is a failure
 START_MAX=4                                 # queued releases running at once (release.sh queue): release.sh's own number, not a setting
+[ -z "$OTHER" ] || START_MAX="$(cfg_of merge.start_max)"   # another repository's is its release.toml's
 WAIT_MAIN="${RELEASE_WAIT_MAIN:-5400}"   # seconds a covering run of main may be going (main_green: counted from when it starts, status in_progress). 90 min: main's full run, every suite plainly in six shards, can be slow on a loaded host, so 60 min (3600) let a slow run end a release
 CAP_MAIN="${RELEASE_CAP_MAIN:-10800}"    # seconds from the merge, at most, that main_green waits for a run that covers it (3 h): a run queued behind others uses none of WAIT_MAIN, this keeps it from waiting forever
 WARM_TIMEOUT="${RELEASE_WARM_TIMEOUT:-1800}"   # seconds [release] suitemap_warm_cmd may run (warm_run), and a second warm waits for the first: a build of the index is a minute on the box that does it
@@ -378,7 +423,7 @@ say() {   # one line of the release's log; the trace keeps its words with every 
 tell() {  # one message to the project; never fails the run. Extra arguments go to client.py (--release green --pr <url>)
     trace "fn tell"
     local text="$1"; shift
-    python3 stackshot/fleet/client.py message "$REPORT_TO" "$text" --sender release "$@" >/dev/null 2>&1 9>&- 7>&- 6>&- || say "message not sent: $text"
+    python3 "${E}stackshot/fleet/client.py" message "$REPORT_TO" "$text" --sender release "$@" >/dev/null 2>&1 9>&- 7>&- 6>&- || say "message not sent: $text"
 }
 released() {  # $1 = a PR, $2 = its merge commit: main's full run passed on it and it is in $LAST_GOOD. The server settles the open items with a release step
     trace "fn released"
@@ -388,7 +433,7 @@ released() {  # $1 = a PR, $2 = its merge commit: main's full run passed on it a
     local out uv
     uv="$(command -v uv || echo "$HOME/.local/bin/uv")"   # as install.sh's server_python: the server extra's python has the registry database's driver, the bare system python3 has not (the step then read the last-good copy); a missing or failing uv is a failed call below, a log line
     record_sync   # deploy_ssh: the server reads its own copy of the record, so it has to have it before it is asked
-    if out="$("$uv" run --project "$HERE" --locked --extra server python stackshot/fleet/client.py released --pr "https://github.com/$REPO/pull/$1" --sha "$2" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then say "items of PR #$1: $(echo "$out" | sed 's/^stackshot: //' | paste -sd ';' -)"
+    if out="$("$uv" run --project "$LIVE_ENGINE" --locked --extra server python "${E}stackshot/fleet/client.py" released --pr "https://github.com/$REPO/pull/$1" --sha "$2" 2>&1 9>&- 8>&- 7>&- 6>&-)"; then say "items of PR #$1: $(echo "$out" | sed 's/^stackshot: //' | paste -sd ';' -)"
     else say "the items of PR #$1 were not settled: $(echo "$out" | tail -1 | sed 's/^stackshot: //')"; fi
     return 0
 }
@@ -411,7 +456,8 @@ codex_review_start() {  # $1 = a PR that was just read as open: start `salamande
         sal="$(command -v salamander 2>/dev/null)" || sal=""
         if [ -z "$sal" ]; then why="salamander is not on PATH"
         else
-            cfg="$(python3 -c 'from stackshot.core import config; print("on" if getattr(config, "release_codex_review", lambda: True)() else "off")' 2>/dev/null)" || cfg=""   # a config.py without the key, or one that does not run, reads as on
+            if [ -n "${OTHER_CODEX:-}" ]; then cfg="$OTHER_CODEX"   # another repository: its [review] codex
+            else cfg="$(python3 -c 'from stackshot.core import config; print("on" if getattr(config, "release_codex_review", lambda: True)() else "off")' 2>/dev/null)" || cfg=""; fi   # a config.py without the key, or one that does not run, reads as on
             [ "$cfg" != off ] || why="[release] codex_review is off"
         fi
     fi
@@ -1243,7 +1289,7 @@ tests_on_head() {   # 0 when the tests job ($TESTS_CHECK) has a completed, succe
 import json,os,sys
 try: runs = json.load(sys.stdin)["check_runs"]
 except Exception: sys.exit(1)
-sys.exit(0 if any(r.get("name") == os.environ["NEED"] and r.get("status") == "completed" and r.get("conclusion") == "success" for r in runs) else 1)'
+sys.exit(0 if all(any(r.get("name") == n and r.get("status") == "completed" and r.get("conclusion") == "success" for r in runs) for n in os.environ["NEED"].split(",")) else 1)'
 }
 gh_cached() {   # $1 = a salt (the PR head the answer is about), then gh's arguments. The answer of the last GH_TTL s (any release on this box asked it; <state>/releases/gh-cache, the folder run_state uses) is reused; only a successful, non-empty answer is kept; a failed call prints nothing on stdout (gh's error goes to stderr) and returns its status
     trace "fn gh_cached"
@@ -1478,7 +1524,7 @@ except Exception: print("unread"); sys.exit()   # the read failed, or its answer
 if not cs: print("none"); sys.exit()   # nothing reported yet
 b={c["bucket"] for c in cs}
 if "fail" in b or "cancel" in b: print("fail"); sys.exit()
-if os.environ.get("NEED") and os.environ["NEED"] not in {c["name"] for c in cs}: print("none"); sys.exit()   # the tests job not yet among the checks
+if os.environ.get("NEED") and set(os.environ["NEED"].split(",")) - {c["name"] for c in cs}: print("none"); sys.exit()   # the tests job (every one of them) not yet among the checks
 print("pending" if "pending" in b else "pass")')"
         # gh pr checks can still be reading the old head for a moment after an update: the tests job's run on this very commit must have passed (the check-runs of the commit)
         if [ "$verdict" = pass ] && [ "$mode" = progress ] && ! tests_on_head; then verdict=pending; fi
@@ -1797,6 +1843,7 @@ wait_merged() {   # after the enqueue call, in run(): reads the PR until it is M
 # ---- the salamander merge queue (THE TWO MERGE QUEUES at the top): the host file's mode, and what mode on needs. A host file that is absent, says off, says shadow (no longer run) or does not read is GitHub's merge queue.
 mq_host_mode() {   # prints off | shadow | on, or "bad: <why>". No host file is off. The file and the default folder are the ones salamander reads
     trace "fn mq_host_mode"
+    [ "${HOST_MQ:-true}" = true ] || { echo off; return 0; }   # another repository ([merge] host_mq = false)
     local f="${XDG_CONFIG_HOME:-$HOME/.config}/mergequeue/${REPO//\//__}.toml"
     [ -e "$f" ] || { echo off; return 0; }
     python3 -c '
@@ -1903,7 +1950,7 @@ q_started_pr() {   # 0 when the queue started PR $1: the started file names it, 
     q_is_started "$1" && return 0
     grep -qF "started PR #$1 (" "$QUEUE.log" 2>/dev/null
 }
-q_alive() { [ -n "${1:-}" ] && { trace "call systemctl"; true; } && systemctl --user is-active --quiet "stackshot-release-$1.service" 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&-; }   # the release unit of PR $1 is running
+q_alive() { [ -n "${1:-}" ] && { trace "call systemctl"; true; } && systemctl --user is-active --quiet "$UNIT_PREFIX$1.service" 2>/dev/null 4>&- 6>&- 7>&- 8>&- 9>&-; }   # the release unit of PR $1 is running
 q_in_queue() { local e; q_read; for e in "${q[@]}"; do [ "$e" != "${1:-}" ] || return 0; done; return 1; }
 q_unqueue() {   # under the lock: PR $1 out of the queue file, and no longer one the queue is running
     trace "fn q_unqueue"
@@ -1927,7 +1974,7 @@ q_start_next_on() {   # under the lock, mode on (THE TWO MERGE QUEUES): the rele
         lead="${waiting[0]}"
         if [ "${#waiting[@]}" -ge 2 ]; then gq=("${waiting[@]:0:$MQ_HANDOFF_MAX}"); cmd=(--group "${gq[@]}"); else gq=("$lead"); cmd=("$lead"); fi
         q_mark_started "$lead"   # before the start: the release reads it at its start to know that the queue started it
-        if out="$("$HERE/release.sh" "${cmd[@]}" 2>&1 </dev/null 4>&- 6>&- 7>&- 8>&- 9>&-)" || [[ "$out" == *"is already running"* ]]; then
+        if out="$("$LIVE_ENGINE/release.sh" "${REPO_ARG[@]}" "${cmd[@]}" 2>&1 </dev/null 4>&- 6>&- 7>&- 8>&- 9>&-)" || [[ "$out" == *"is already running"* ]]; then
             if [ "${#gq[@]}" -ge 2 ]; then
                 q_log "started PRs ${gq[*]} as one group through the salamander merge queue ($1); ${#q[@]} in the queue"
                 say "release queue: ${#waiting[@]} PRs are waiting (${waiting[*]}) and the salamander merge queue is on: started the group release of ${gq[*]}, led by PR #$lead$([ "${#waiting[@]}" -le "${#gq[@]}" ] || echo "; the others (${waiting[*]:${#gq[@]}}) wait for the next hand-off")"
@@ -1955,7 +2002,7 @@ q_start_next() {   # under the lock: the release of every waiting PR (not starte
         if [ -e "$MQ_HANDED/pr-$n" ]; then q_log "PR #$n not started ($1): the salamander merge queue holds it (marker $MQ_HANDED/pr-$n)"; say "release queue: PR #$n is held by the salamander merge queue (a group release handed it over, whatever the host file says now): not started alone; release.sh queue --drop $n takes it out of this queue"; continue; fi
         [ "$live" -lt "$START_MAX" ] || break
         q_mark_started "$n"   # before the start: the release reads it at its start to know that the queue started it
-        if out="$("$HERE/release.sh" "$n" 2>&1 </dev/null 4>&- 6>&- 7>&- 8>&- 9>&-)" || [[ "$out" == *"is already running"* ]]; then   # its own unit (systemd-run): it outlives this release
+        if out="$("$LIVE_ENGINE/release.sh" "${REPO_ARG[@]}" "$n" 2>&1 </dev/null 4>&- 6>&- 7>&- 8>&- 9>&-)" || [[ "$out" == *"is already running"* ]]; then   # its own unit (systemd-run): it outlives this release
             live=$((live+1)); started=$((started+1))
             q_log "started PR #$n ($1); ${#q[@]} in the queue"
             say "release queue: started the release of PR #$n ($live of at most $START_MAX running, ${#q[@]} queued)"
@@ -2466,7 +2513,7 @@ print(s + (" " + oid if oid else ""))' 2>/dev/null
     command -v salamander >/dev/null 2>&1 || fail "mq" "salamander is not on PATH, so the merge queue cannot take the group; nothing was merged"
     if [ "$qstart" = 1 ] && [ -f "$QUEUE.paused" ]; then q_fail=hold; fail "queue paused" "the release queue is paused ($(head -1 "$QUEUE.paused")): this group was started by the queue before the pause and nothing was merged; release.sh queue --resume starts it once main is fixed"; fi
     for m in "${prs[@]:1}"; do   # a PR with a release unit of its own running (a lone release, by hand) is not taken: that release may be mid-merge. The lead's own unit is this one
-        ! q_alive "$m" || fail "release running" "PR #$m has its own release running (stackshot-release-$m): a PR is never released by both; nothing was merged. Wait for it, or take PR #$m out of the queue (release.sh queue --drop $m)"
+        ! q_alive "$m" || fail "release running" "PR #$m has its own release running ($UNIT_PREFIX$m): a PR is never released by both; nothing was merged. Wait for it, or take PR #$m out of the queue (release.sh queue --drop $m)"
     done
     # each PR as GitHub says it now: one that is merged already (an earlier run of this group was killed after the queue merged it) is deployed with the group and not handed to the queue again, which would eject it
     local pst
@@ -2722,7 +2769,7 @@ run() {
     mq_line_check() {   # every mode: a PR the salamander merge queue holds (the marker of a group release) is never merged here, whatever the host file says now (a mode changed mid-group does not take the PR out of that queue)
         [ -e "$MQ_HANDED/pr-$pr" ] || return 0
         local ql how; ql="$(mq_marker_lead "$pr")"
-        if [ -n "$ql" ] && q_alive "$ql"; then how="its group release (PR #$ql, stackshot-release-$ql) is still running: wait for it"
+        if [ -n "$ql" ] && q_alive "$ql"; then how="its group release (PR #$ql, $UNIT_PREFIX$ql) is still running: wait for it"
         else how="its group release ${ql:+(PR #$ql) }is not running: if salamander mq status --repo $REPO no longer lists the PR, release.sh queue --drop $pr removes the stale marker (or delete $MQ_HANDED/pr-$pr); otherwise salamander mq drop $pr --repo $REPO takes it out of the queue, and release.sh queue --resume goes on with the group release"; fi
         fail "mq line" "PR #$pr was handed to the salamander merge queue ($(cut -c1-120 "$MQ_HANDED/pr-$pr")) and may still be in its line: merging it here would merge what the queue also holds; nothing was merged. $how"
     }
@@ -2885,6 +2932,10 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
     codex_review_start "$pr"   # step 1a: the PR was just read as open; the review is started here, before the wait for the checks, and never waited for
     if [ "$regen_pushed" = 1 ]; then wait_pr_checks "pr tests" progress "the PR's tests pass on the pushed head ${headsha:0:7}"   # as after a regeneration below: a quick check alone must not read as a pass on the new head
     else wait_pr_checks checks quiet "checks pass"; fi
+    if [ -n "$CHECK_CMD" ]; then   # another repository's [deploy] check_cmd, run in its checkout before the merge
+        chk="$(timeout 900 bash -c "$CHECK_CMD" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-)" || fail "deploy check" "$CHECK_CMD failed, nothing was merged: $(printf '%s' "$chk" | tail -1 | cut -c1-200)"
+        say "deploy check passed ($CHECK_CMD)"
+    fi
     q_paused_stop   # the wait for the checks can be long: a pause that came meanwhile stops this release before it enqueues the PR
     mq_line_check   # a group release may have handed this PR to the salamander merge queue while this release waited for its checks (a hand-run release races a group that includes it): looked at again just before the merge
     # 3, 3a: enqueue and wait for GitHub to merge. A PR removed from the merge queue for a conflict that is only the snapshot is mended and enqueued again (at most REGEN_MAX times in the release); any other removal fails the release before a deploy
@@ -3017,6 +3068,16 @@ for pat, name in (("something went wrong", "an error (something went wrong)"), (
     esac
 }
 
+engine_for_unit() {   # $1 = the unit's name: the release.sh it runs. For another repository it is a copy of the engine in that repository's state folder, so a deploy of the engine's checkout cannot rewrite a script bash is reading; copies older than a day (no release runs that long) go
+    [ -n "$OTHER" ] || { echo "$HERE/release.sh"; return 0; }
+    local d="$LOGDIR/engine/$1"
+    find "$LOGDIR/engine" -mindepth 1 -maxdepth 1 -mtime +0 -exec rm -rf {} + 2>/dev/null
+    rm -rf "$d" && mkdir -p "$d" && cp -R "$ENGINE/release.sh" "$ENGINE/tools" "$ENGINE/stackshot" "$d/" || return 1
+    local f; for f in "$ENGINE"/stackshot*.toml; do [ ! -e "$f" ] || cp "$f" "$d/" || return 1; done   # the config reader also looks for them at the checkout root
+    echo "$d/release.sh"
+}
+# Another repository has no session steps, no snapshot mend and no warm run (repo_config refuses a release.toml that asks for one): they are off here, and its file is not read again
+[ -z "$OTHER" ] || { SESSION_ON=false; MEND_ON=false; WARM_ON=false; }
 case "${1:-}" in
     --run) [ -n "${2:-}" ] && [[ "${3:-}" =~ ^(|--recycle|--no-recycle)$ ]] || { echo "usage: release.sh --run <pr> [--recycle | --no-recycle]" >&2; exit 2; }; run "$2" "${3:-}"; exit $? ;;
     --warm) [[ "${2:-}" =~ ^[0-9a-f]{7,64}$ ]] && [ $# -eq 2 ] || { echo "usage: release.sh --warm <commit>" >&2; exit 2; }; RELEASE_TRACE="${RELEASE_TRACE:+$RELEASE_TRACE.warm}"; warm_run "$2"; exit 0 ;;   # the unit suitemap_warm_start starts
@@ -3034,19 +3095,20 @@ case "${1:-}" in
     --status)
         pr="${2:-}"; [ -n "$pr" ] || pr="$(ls -t "$LOGDIR"/pr-*.log 2>/dev/null | head -1 | sed -E 's/.*pr-([0-9]+)\.log/\1/')"
         [ -n "$pr" ] || { echo "no release yet"; exit 0; }
-        echo "unit stackshot-release-$pr: $(systemctl --user is-active "stackshot-release-$pr.service" 2>/dev/null || echo finished)"
+        echo "unit $UNIT_PREFIX$pr: $(systemctl --user is-active "$UNIT_PREFIX$pr.service" 2>/dev/null || echo finished)"
         tail -n 15 "$LOGDIR/pr-$pr.log" 2>/dev/null; exit 0 ;;
     --run-group) shift; [ $# -ge 2 ] && ! printf '%s\n' "$@" | grep -vE '^[0-9]+$' >/dev/null && [ -z "$(printf '%s\n' "$@" | sort | uniq -d)" ] || { echo "usage: release.sh --run-group <pr> <pr> [<pr>...]  (two or more different PR numbers)" >&2; exit 2; }; run_group "$@"; exit $? ;;   # the steps themselves (what the group's unit runs; THE MERGE QUEUE, ON)
     --group)   # mode on: the PRs the release queue holds, released as one group through the merge queue (what the queue starts when two or more wait). Starts the unit and returns at once, as `release.sh N` does
         shift; [ $# -ge 2 ] && ! printf '%s\n' "$@" | grep -vE '^[0-9]+$' >/dev/null && [ -z "$(printf '%s\n' "$@" | sort | uniq -d)" ] || { echo "usage: release.sh --group <pr> <pr> [<pr>...]  (two or more different PR numbers; needs the merge queue in mode on)" >&2; exit 2; }
         [ $# -le "$MQ_HANDOFF_MAX" ] || { echo "release.sh --group: $# PRs are more than one hand-off ($MQ_HANDOFF_MAX at most, release.sh's own number): hand over $MQ_HANDOFF_MAX at most" >&2; exit 2; }
-        if systemctl --user is-active --quiet "stackshot-release-$1.service" 2>/dev/null; then echo "release of PR #$1 is already running (release.sh --status $1)"; exit 1; fi
+        if systemctl --user is-active --quiet "$UNIT_PREFIX$1.service" 2>/dev/null; then echo "release of PR #$1 is already running (release.sh --status $1)"; exit 1; fi
+        run_sh="$(engine_for_unit "$UNIT_PREFIX$1")" || { echo "could not copy the engine for $UNIT_PREFIX$1: nothing was started" >&2; exit 1; }
         trace "call systemd-run group"
-        systemd-run --user --quiet --collect --unit "stackshot-release-$1" -p WorkingDirectory="$HERE" \
-            --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$HERE/release.sh" --run-group "$@" \
-            || { echo "could not start stackshot-release-$1 (systemd-run failed): nothing was started" >&2; exit 1; }
+        systemd-run --user --quiet --collect --unit "$UNIT_PREFIX$1" -p WorkingDirectory="$HERE" \
+            --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "${UNIT_ENV[@]}" "$run_sh" "${REPO_ARG[@]}" --run-group "$@" \
+            || { echo "could not start $UNIT_PREFIX$1 (systemd-run failed): nothing was started" >&2; exit 1; }
         hold_note
-        echo "started stackshot-release-$1: hands the PRs $* to the merge queue as one group, deploys what it merges once, and reports to $REPORT_TO · log $LOGDIR/group-$1.log (and each PR's pr-N.log)"; exit 0 ;;
+        echo "started $UNIT_PREFIX$1: hands the PRs $* to the merge queue as one group, deploys what it merges once, and reports to $REPORT_TO · log $LOGDIR/group-$1.log (and each PR's pr-N.log)"; exit 0 ;;
     queue) shift; queue_cmd "$@"; exit $? ;;
     deploy) shift; deploy_cmd "$@"; exit $? ;;   # the deploy lane's pause (deploy.paused)
     hold) shift; hold_cmd "$@"; exit $? ;;   # THE HOLD (above take_lock)
@@ -3057,15 +3119,16 @@ case "${1:-}" in
         [ "$RECORD_ON" = true ] || { echo "nothing to copy: release.toml has [deploy] last_good_copy = false"; exit 0; }
         [ -s "$LAST_GOOD" ] || { echo "nothing to copy: no last-good record in $LAST_GOOD"; exit 0; }
         SYNC_TOLD=1; record_sync; exit $? ;;   # by hand: the output is the report, no message
-    ''|-h|--help) sed -n '2,/^set -uo pipefail/{/^set -uo pipefail/!p}' "$0"; exit 2 ;;   # the header comment, up to the first line of code
+    ''|-h|--help) sed -n '2,/^set -uo pipefail/{/^set -uo pipefail/!p}' "$ENGINE/${0##*/}"; exit 2 ;;   # the header comment, up to the first line of code
     *)
-        pr="$1"; [[ "$pr" =~ ^[0-9]+$ ]] && [[ "${2:-}" =~ ^(|--recycle|--no-recycle)$ ]] && [ $# -le 2 ] || { echo "usage: release.sh <pr> [--recycle | --no-recycle] | --status [pr] | --run <pr> [--recycle | --no-recycle] | --pick <pr> | --pick-files <file>... | queue N [N...] | queue --list | queue --drop N | queue --resume | deploy --resume | hold --minutes N --by NAME --why TEXT | hold --status | hold --end | --group N N... | --copy-record" >&2; sed -n '/^# How to run it/,/^#   - Auto mode/p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-        if systemctl --user is-active --quiet "stackshot-release-$pr.service" 2>/dev/null; then echo "release of PR #$pr is already running (release.sh --status $pr)"; exit 1; fi
+        pr="$1"; [[ "$pr" =~ ^[0-9]+$ ]] && [[ "${2:-}" =~ ^(|--recycle|--no-recycle)$ ]] && [ $# -le 2 ] || { echo "usage: release.sh <pr> [--recycle | --no-recycle] | --status [pr] | --run <pr> [--recycle | --no-recycle] | --pick <pr> | --pick-files <file>... | queue N [N...] | queue --list | queue --drop N | queue --resume | deploy --resume | hold --minutes N --by NAME --why TEXT | hold --status | hold --end | --group N N... | --copy-record" >&2; sed -n '/^# How to run it/,/^#   - Auto mode/p' "$ENGINE/${0##*/}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+        if systemctl --user is-active --quiet "$UNIT_PREFIX$pr.service" 2>/dev/null; then echo "release of PR #$pr is already running (release.sh --status $pr)"; exit 1; fi
+        run_sh="$(engine_for_unit "$UNIT_PREFIX$pr")" || { echo "could not copy the engine for $UNIT_PREFIX$pr: nothing was started" >&2; exit 1; }
         trace "call systemd-run release"
-        systemd-run --user --quiet --collect --unit "stackshot-release-$pr" -p WorkingDirectory="$HERE" \
-            --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "$HERE/release.sh" --run "$pr" ${2:+"$2"} \
-            || { echo "could not start stackshot-release-$pr (systemd-run failed): nothing was started" >&2; exit 1; }     # uv, gh, python3 and the fleet tool as the shell sees them; a start that failed is said so (the queue skips it)
+        systemd-run --user --quiet --collect --unit "$UNIT_PREFIX$pr" -p WorkingDirectory="$HERE" \
+            --setenv=PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" "${UNIT_ENV[@]}" "$run_sh" "${REPO_ARG[@]}" --run "$pr" ${2:+"$2"} \
+            || { echo "could not start $UNIT_PREFIX$pr (systemd-run failed): nothing was started" >&2; exit 1; }     # uv, gh, python3 and the fleet tool as the shell sees them; a start that failed is said so (the queue skips it)
         hold_note
-        echo "started stackshot-release-$pr: enqueues PR #$pr in the merge queue when its checks pass, deploys what GitHub merges, picks what the sessions need (${2:-from the files it changed}), and reports to $REPORT_TO · log $LOGDIR/pr-$pr.log"; exit 0 ;;
+        echo "started $UNIT_PREFIX$pr: enqueues PR #$pr in the merge queue when its checks pass, deploys what GitHub merges, picks what the sessions need (${2:-from the files it changed}), and reports to $REPORT_TO · log $LOGDIR/pr-$pr.log"; exit 0 ;;
 esac
 exit 0

@@ -1,0 +1,126 @@
+"""Scenario test for release.sh --repo: releasing another repository by that repository's own release.toml.
+No network, no real gh, git, systemd or deploy: release.sh is copied into a temp dir beside stubs (tests/_release_harness.py), and the other repository is a throwaway folder beside it with its own
+release.toml and deploy.sh.
+
+A release of that folder merges, runs its deploy check and its deploy there, and records the last good commit in its state folder; the unit is named by its unit_prefix and runs a copy of the engine.
+A release.toml that cannot be read, or asks for what the engine does only for its own repository, stops everything and says so in the PR's release log.
+
+    tests/run-suite release_repo        → exit 0 / 1"""
+import os, pathlib, re, subprocess, sys
+import _scratch
+from _release_harness import ENV0, MERGE, STACK, check, dirs, enqueues, fast, finish, scenario
+
+os.environ["RELEASE_SUITE_PAR"] = "1"          # nothing here is started ahead: some runs continue one folder
+
+TOML = """[repo]
+name = "salamander"
+unit_prefix = "salamander-release-"
+state_dir = "@DIR@/releases"
+tests_check = ["suites", "lint"]
+
+[report]
+to = "projects/demo-other"
+
+[wait]
+checks_s = 2700
+poll_s = 60
+queue_s = 7200
+orphan_queued_s = 1800
+lock_s = 900
+
+[merge]
+mode = "auto"
+start_max = 4
+host_mq = false
+
+[review]
+codex = false
+
+[deploy]
+cmd = "./deploy.sh"
+check_cmd = "./deploy.sh --check"
+per_batch = true
+ssh = ""
+last_good_copy = false
+running_notice = false
+
+[session]
+enabled = false
+
+[snapshot_mend]
+enabled = false
+
+[warm]
+cmd = ""
+"""
+def read(s, rel): return (s["dir"] / rel).read_text() if (s["dir"] / rel).exists() else ""
+def exists(s, rel): return (s["dir"] / rel).exists()
+def nothing(s): return not enqueues(s) and not exists(s, "deployed") and not exists(s, "started")
+
+# ---------------------------------------------------------------- one release, end to end
+s = fast("repo-run", other=TOML)
+other = str(s["dir"] / "other")
+check("repo: the release ends well", s["rc"] == 0, (s["rc"], s["out"], s["log"]))
+check("repo: it releases the folder's repository", f"release of PR #23 starts in {other} (example-owner/salamander)" in s["log"], s["log"])
+check("repo: the PR is enqueued", bool(enqueues(s)), s["gh"])
+check("repo: the folder's deploy check ran there", read(s, "checks").split() == [other], (read(s, "checks"), s["log"]))
+check("repo: the folder's deploy ran, not the engine's", exists(s, "deployed") and not exists(s, "engine-deployed"), s["log"])
+check("repo: the deploy lock was held", read(s, "lock_during").strip() == "held", s["log"])
+check("repo: the last good commit is recorded in its state folder", read(s, "releases/last-good").strip() == MERGE, (read(s, "releases/last-good"), s["log"]))
+check("repo: no server box is touched", not exists(s, "ssh.log"), read(s, "ssh.log"))
+check("repo: the report goes to its own page", s["msgs"] and all("projects/demo-other" in m for m in s["msgs"]), s["msgs"])
+check("repo: no stackshot-only step ran", not exists(s, "sala.log") and "suitemap warm: started" not in s["log"], (read(s, "sala.log"), s["log"]))
+
+s = fast("repo-check-fails", other=TOML, check_rc="1")
+check("repo: a failing deploy check stops before the merge", s["rc"] != 0 and not enqueues(s) and not exists(s, "deployed") and "FAILED at deploy check" in s["log"], (s["rc"], s["log"]))
+
+s = fast("repo-check-missing", other=TOML.replace('["suites", "lint"]', '["suites", "web"]').replace("checks_s = 2700", "checks_s = 120"))
+check("repo: every check of tests_check must be reported", s["rc"] != 0 and not enqueues(s), (s["rc"], s["log"]))
+
+# ---------------------------------------------------------------- the queue, the unit and its copy of the engine
+q = scenario("repo-queue", raw=["queue", "23"], units="", other=TOML)
+args = read(q, "started-args")
+copy = q["dir"] / "releases/engine/salamander-release-23"
+check("queue: the unit has the repository's name", "--unit salamander-release-23 " in args, (q["out"], args))
+check("queue: the unit works in the repository", f"WorkingDirectory={q['dir'] / 'other'} " in args, args)
+check("queue: the unit runs a copy of the engine, told the repository", f"{copy}/release.sh --repo {q['dir'] / 'other'} --run 23" in args, args)
+check("queue: the unit knows where the engine lives", f"--setenv=RELEASE_ENGINE_LIVE={q['dir'] / 'box'}" in args, args)
+check("queue: the copy is the engine as it was", (copy / "release.sh").exists() and (copy / "release.sh").read_text() == (q["dir"] / "box/release.sh").read_text() and (copy / "tools/release_config.py").exists(), list(copy.glob("*")))
+if (copy / "release.sh").exists():
+    s = fast("repo-queue", other=TOML, reuse=q, frozen="releases/engine/salamander-release-23", extra={"RELEASE_ENGINE_LIVE": str(q["dir"] / "box")})
+    check("queue: the copy releases the PR: deploy and last good commit", s["rc"] == 0 and exists(s, "deployed") and read(s, "releases/last-good").strip() == MERGE, (s["rc"], s["out"], s["log"]))
+
+# ---------------------------------------------------------------- what stops it
+for name, toml in (("no file", ""), ("not TOML", "[deploy\n"), ("an unknown key", TOML + "\nnope = 1\n")):
+    s = scenario("repo-unreadable", raw=["23"], units="", other=toml)
+    log = read(s, "home/.local/state/other/releases/pr-23.log")
+    check(f"unreadable ({name}): nothing starts", s["rc"] != 0 and nothing(s), (s["rc"], s["out"]))
+    check(f"unreadable ({name}): the PR's release log says why", "release.toml could not be read" in log, (log, s["out"]))
+s = scenario("repo-unreadable-run", other="")
+check("unreadable: a unit's own run stops too", s["rc"] != 0 and nothing(s) and "release.toml could not be read" in read(s, "home/.local/state/other/releases/pr-23.log"), (s["rc"], s["out"]))
+
+for name, toml, key in (("a server box", TOML.replace('ssh = ""', 'ssh = "host:somewhere"'), "deploy.ssh"),
+                        ("no ssh key", TOML.replace('ssh = ""\n', ""), "deploy.ssh"),
+                        ("the session steps", TOML.replace("[session]\nenabled = false", "[session]\nenabled = true"), "session.enabled")):
+    s = scenario("repo-refused", raw=["23"], units="", other=toml)
+    log = read(s, "releases/pr-23.log")
+    check(f"refused ({name}): nothing starts and the log names the key", s["rc"] != 0 and nothing(s) and "STOPPED" in log and key in log, (s["rc"], s["out"], log))
+
+# ---------------------------------------------------------------- the real engine's copy runs: its client and config load from the copied files alone
+real = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-repo-copy-")); dirs.append(real)
+fn = re.search(r"(?ms)^engine_for_unit\(\) \{.*?^\}\n", (pathlib.Path(STACK) / "release.sh").read_text())
+if fn:
+    r = subprocess.run(["bash", "-c", fn[0] + 'OTHER=1; ENGINE="$1"; LOGDIR="$2"; HERE=/nowhere; engine_for_unit u', "_", STACK, str(real)], capture_output=True, text=True)
+    c = real / "engine/u"
+    env = {**ENV0, "HOME": str(real)}
+    a = subprocess.run([sys.executable, str(c / "stackshot/fleet/client.py"), "--help"], cwd=str(real), env=env, capture_output=True, text=True)
+    b = subprocess.run([sys.executable, str(c / "stackshot/core/config.py"), "state", "releases"], cwd=str(real), env=env, capture_output=True, text=True)
+    check("copy: the client and the config of the copied engine load", r.returncode == 0 and "puller.py" in a.stdout and "Traceback" not in a.stderr and b.returncode == 0, (r.stderr, a.stderr[-300:], b.stderr[-300:]))   # the client exits 1 after its help
+else:
+    check("copy: release.sh has engine_for_unit", False)
+
+# ---------------------------------------------------------------- the engine's own repository
+own = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-repo-self-")); dirs.append(own)
+s = fast("repo-self", raw=["--repo", str(own / "box"), "--run", "23"], reuse={"dir": own})
+check("self: --repo naming the engine's own folder releases as without it", s["rc"] == 0 and "(example-owner/stackshot)" in s["log"] and exists(s, "deployed"), (s["rc"], s["out"], s["log"]))
+finish()

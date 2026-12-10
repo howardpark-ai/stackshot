@@ -2,6 +2,7 @@
 # tools/release_config.py reads it (python3 -I, tomllib) and prints `section.key=value` lines; the shell never parses TOML.
 # Only [session] enabled (release.sh: no pick, notice or recycle when false), [snapshot_mend] enabled (no snapshot mend when false), [warm] cmd (no warm run when "") and [deploy] ssh, last_good_copy and running_notice (no server box when ssh is "") are read for a decision; the other values are still taken from release.sh's own defaults, its RELEASE_* variables and the host's
 # stackshot.toml. tests/release_config_scenario.py holds the two to the same values, so this file is the record of what release.sh does today.
+# Another repository, released with `release.sh --repo <dir>`, is different: every key of its file is read, and a file that cannot be read stops the release.
 # The docs note is in docs/development.md (Releases).
 
 [repo]
