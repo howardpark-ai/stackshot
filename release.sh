@@ -2881,7 +2881,7 @@ run() {
         *) say "the host file's merge queue mode does not read (${mqmode#bad: }): GitHub's merge queue is used as with off" ;;
     esac
     mq_line_check
-    local view state mergeable regens=0 regen_pushed=0 headsha="" mergeoid="" removed_why="" via_queue=0 nonq_why="" resumed=0 enq_epoch=0 queued_head="" retried=0 retry_first="" retry_run="" retry_no="" good=""gate_why="" fast=0 live_now=0 fast_note=""
+    local view state mergeable regens=0 regen_pushed=0 headsha="" mergeoid="" removed_why="" via_queue=0 nonq_why="" resumed=0 enq_epoch=0 queued_head="" retried=0 retry_first="" retry_run="" retry_no="" good="" gate_why="" fast=0 live_now=0 fast_note=""
     read_view() {   # the PR as GitHub says it now: $view, $title, $state, $mergeable
         view="$(gh pr view "$pr" --repo "$REPO" --json state,mergeable,title,headRefName,isCrossRepository,headRefOid 2>&1)" || fail "pr view" "$(echo "$view" | tail -1)"
         title="$(echo "$view" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["title"])')"
