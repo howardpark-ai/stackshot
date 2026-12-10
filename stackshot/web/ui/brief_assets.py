@@ -28,6 +28,8 @@ HEAD = ("<script>(function(){var W=window.ssBW={key:'@KEY@',min:@MIN@,top:@TOP@,
 
 def panel_html() -> str:
     """The home page's panel, empty and hidden, drawn once outside the blocks the live refresh swaps; its bar's words are in the page's language."""
+    from stackshot.web.ui.render_chrome import _TOTOP_ICON
+    totop = _html.escape(_t("chrome.totop"))
     def btn(act: str, key: str, glyph: str, hint: str = "") -> str:
         word = _html.escape(_t(key))
         return f'<button type="button" class="b" data-bact="{act}" aria-label="{word}" title="{word}{hint}">{glyph}</button>'
@@ -38,7 +40,9 @@ def panel_html() -> str:
             + btn("prev", "brief.prev", "&#8249;", " (k)") + btn("next", "brief.next", "&#8250;", " (j)")
             + f'<a class="b" data-bact="full">{_html.escape(_t("brief.full"))}</a>'
             + btn("close", "brief.close", "&#215;", " (Esc)")
-            + '</div></div><div id="brief-main"></div></aside><div id="brief-toast" role="status" hidden></div>')
+            + '</div></div>'
+            + f'<button type="button" class="fab" id="brief-totop" data-bact="top" aria-label="{totop}" title="{totop}">{_TOTOP_ICON}</button>'
+            + '<div id="brief-main"></div></aside><div id="brief-toast" role="status" hidden></div>')
 
 
 CSS = """
@@ -60,6 +64,7 @@ body.brief-resizing iframe{pointer-events:none}
 .brief-bar .b{flex:none;min-height:32px;padding:3px 9px;white-space:nowrap}
 @media(pointer:coarse){.brief-bar .b{min-width:44px;min-height:44px}}
 #brief-main{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+#brief-totop{position:absolute;right:20px;bottom:20px;z-index:3}      /* the script raises it above the answer bar */
 .bload{margin:0;padding:20px 16px;color:var(--mut)}
 .bfail{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:20px 16px}
 .bfail>p{flex:1 0 100%;margin:0}
@@ -131,7 +136,8 @@ body.brief-resizing iframe{pointer-events:none}
 #brief-scrim{position:fixed;inset:0;z-index:29;background:rgba(0,0,0,.42)}
 body.brief-open::after{display:none}
 @media(min-width:800px){body.brief-open #layout,body.panel-pin.brief-open #layout{padding-right:var(--bw)}
-body.brief-open #panel,body.brief-open #panel-edge,body.brief-open #panel-scrim,body.brief-open #panel-open,body.brief-open header.top .theme,body.brief-open .fab,body.brief-open #totop{visibility:hidden}
+body.brief-open #panel,body.brief-open #panel-edge,body.brief-open #panel-scrim,body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
+body.brief-open #reload,body.brief-open #totop{right:calc(var(--bw) + 20px)}      /* the page's pair stays in use, left of the panel */
 #brief-scrim{display:none}}
 @media__NARROW__{#brief-resize{display:none}
 body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
@@ -457,9 +463,17 @@ if(SENDING[k]&&SENDING[k].row)delete SENDING[k];if(D[k])delete D[k].s;save();if(
 // the panel opens from a row's title link alone: a click on the title (not one with a modifier key, which keeps the link's own new tab) opens it; a click anywhere else on the row does nothing of its own
 document.addEventListener('click',function(e){if(e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest('a.ir-link'),li=a&&a.closest(ROW);
 var k=li&&keyOf(li);if(!k)return;e.preventDefault();open(k,cur?'step':'click')});
-P.addEventListener('click',function(e){var b=e.target.closest('[data-bact]');if(b){var a=b.getAttribute('data-bact');if(a==='prev')step(-1);else if(a==='next')step(1);else if(a==='close')close();return}
+P.addEventListener('click',function(e){var b=e.target.closest('[data-bact]');if(b){var a=b.getAttribute('data-bact');if(a==='prev')step(-1);else if(a==='next')step(1);else if(a==='close')close();else if(a==='top')$('.bbody',V).scrollTop=0;return}
 if(e.target.closest('.bnext'))nextOpen()});
 scrim.addEventListener('click',close);
+// the panel's own Back to top floats at the foot of the item's text, above an answer bar stuck there; with no item drawn, or no room above the bar, it is put away
+var T=$('#brief-totop');
+function seat(){var b=cur&&$('.bbody',V);if(!b){T.style.visibility='hidden';return}
+var s=b.getBoundingClientRect(),h=T.offsetHeight,y=s.bottom-20;
+all('#brief .bbody .bfoot,#brief .bbody form.ianswer:not([data-cards])').map(function(f){return f.getBoundingClientRect()}).sort(function(m,n){return n.top-m.top}).forEach(function(r){if(r.height&&r.top<y&&r.bottom>y-h)y=r.top-10});
+T.style.bottom=(P.getBoundingClientRect().bottom-y)+'px';T.style.visibility=y-h<s.top?'hidden':''}
+new MutationObserver(seat).observe(V,{childList:true,subtree:true,attributes:true});new ResizeObserver(seat).observe(P);
+P.addEventListener('scroll',seat,true);P.addEventListener('input',seat);
 document.addEventListener('keydown',function(e){if(!cur||e.defaultPrevented||e.isComposing||e.keyCode===229)return;var t=e.target,
 typing=!!t&&(/^(TEXTAREA|SELECT)$/.test(t.tagName)||(t.tagName==='INPUT'&&!/^(radio|checkbox|button|submit)$/.test(t.type))||t.isContentEditable);
 if(e.key==='Escape'){if(typing&&!P.contains(t))return;e.preventDefault();if(typing){t.blur();P.focus({preventScroll:true})}else close();return}

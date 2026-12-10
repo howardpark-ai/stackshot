@@ -1471,8 +1471,63 @@ def timeline(br, errors):
     git("add", "-A"); git("commit", "-q", "-m", "timeline fixtures gone"); board_home._board_home_drop()
 
 
+# The floating buttons with the panel open: the page's reload and Back to top beside it, the panel's own Back to top inside it
+SEEN = """(s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return {r: r.right, b: r.bottom, hit: getComputedStyle(e).visibility === 'visible' && !!t && e.contains(t)} }"""
+COVERS = """() => { const a = document.querySelector('#brief-totop').getBoundingClientRect();
+    return [...document.querySelectorAll('#brief .bfoot, #brief form.ianswer:not([data-cards]), #brief [data-bact=close], #reload, #totop')].filter(e => { const r = e.getBoundingClientRect();
+        return r.width && getComputedStyle(e).visibility === 'visible' && r.left < a.right && a.left < r.right && r.top < a.bottom && a.top < r.bottom }).map(e => e.id || e.className || e.getAttribute('data-bact')) }"""
+SCROLLS = "() => [window.scrollY, document.querySelector('#brief .bbody').scrollTop]"
+
+
+def tall_panel(pg, y):
+    """make the open item taller than the panel, and scroll it to `y`"""
+    pg.evaluate("""(y) => { const b = document.querySelector('#brief .bbody');
+        if (!b.querySelector('.t-tall')) { const d = document.createElement('div'); d.className = 't-tall'; d.style.height = '1500px'; b.prepend(d) }
+        b.scrollTop = y }""", y); pg.wait_for_timeout(150)
+
+
+def panel_totop(pg, tag, press):
+    for at, where in ((0, "at the item's top"), (700, "part way"), (99999, "at the item's end")):
+        tall_panel(pg, at); got = (pg.evaluate(SEEN, "#brief-totop"), pg.evaluate(COVERS))
+        check(f"{tag}: the panel's Back to top is on top {where}, over no answer bar, close or page button", got[0]["hit"] and got[1] == [], got)
+    pg.fill("#brief textarea", "\n".join(["a line of the note"] * 8)); pg.wait_for_timeout(150); got = pg.evaluate(COVERS)
+    check(f"{tag}: …nor over the answer bar once the note has grown", got == [], got); pg.fill("#brief textarea", "")
+    tall_panel(pg, 700); y = pg.evaluate("() => window.scrollY"); press("#brief-totop"); pg.wait_for_timeout(150); got = pg.evaluate(SCROLLS)
+    check(f"{tag}: it scrolls the panel to its top and leaves the page where it was", got[1] == 0 and abs(got[0] - y) < 2, (y, got))
+
+
+def floating(br, errors):
+    n = fresh()
+    ctx = br.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 800}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    home(pg, clean=True); pg.evaluate("() => window.scrollTo(0, 400)")
+    pair = [pg.evaluate(SEEN, s) for s in ("#reload", "#totop")]
+    check("panel closed: reload and Back to top sit at the window's bottom right", all(p["hit"] and 0 < 1280 - p["r"] < 40 for p in pair), pair)
+    pg.click("#totop"); pg.wait_for_timeout(150)
+    check("panel closed: Back to top scrolls the page", pg.evaluate("() => window.scrollY") == 0, pg.evaluate("() => window.scrollY"))
+    open_(pg, n); tall_panel(pg, 700); pg.evaluate("() => window.scrollTo(0, 400)")
+    left = pg.eval_on_selector("#brief", "e => e.getBoundingClientRect().left")
+    pair = [pg.evaluate(SEEN, s) for s in ("#reload", "#totop")]
+    check("panel open: reload and Back to top are on top, just left of the panel", all(p["hit"] and 0 < left - p["r"] < 40 and p["b"] <= 800 for p in pair), (left, pair))
+    was = pg.evaluate(SCROLLS); pg.click("#totop"); pg.wait_for_timeout(150); got = pg.evaluate(SCROLLS)
+    check("panel open: the page's Back to top scrolls the page and not the panel", was[0] > 0 and got == [0, was[1]], (was, got))
+    pg.evaluate("() => window.scrollTo(0, 400)"); panel_totop(pg, "panel open", pg.click); shot(pg, "floating-desktop")
+    pg.click("#totop"); pg.click("#brief [data-bact=close]"); closed(pg); pg.wait_for_function("() => location.search === ''")
+    check("after the page's Back to top the panel still closes to the page's own address", state(pg)["url"] == "/", state(pg))
+    ctx.close()
+    ctx = br.new_context(ignore_https_errors=True, viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    home(pg, clean=True); pg.tap(f"{row(n)} a.ir-link"); loaded(pg, n)
+    pair = [pg.evaluate(SEEN, s) for s in ("#reload", "#totop")]
+    check("390 px: the page's pair stays under the sheet", not any(p["hit"] for p in pair), pair)
+    panel_totop(pg, "390 px", pg.tap); shot(pg, "floating-phone")
+    ctx.close()
+
+
 def run(br):
     errors = []
+    floating(br, errors)
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
     timeline(br, errors)
     scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); canvastime(br, errors)
