@@ -114,7 +114,8 @@ class ItemMixin:
     def item_log(self, ref, *a, **k):
         """The method it wraps, `_item_log`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
         with _ww.in_language(self.words_language(ref)):
-            return self._item_log(ref, *a, **k)
+            with _words.as_written():
+                return self._item_log(ref, *a, **k)
     def _item_log(self, r, merge=True):
         """The item's history as events, newest first, at most HISTORY_CAP → ([(ts, kind, html)], n_more). Always derived from the store's git by diffing
         consecutive versions (item_versions), also with the GitHub mirror on: since an earlier change the issue carries no history comments, so the issue is no
@@ -609,6 +610,9 @@ class ItemMixin:
             until = f'<b>{e(wlab.capitalize())}</b> {e(self.wait_day(wend))}' if wend else ""      # the wait's end, in the words and the date style of the item page's wait block
             dated = bool(until) and wtext == _t("wait.a_date")      # "a date" says nothing beside the date itself
             parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
+            if sb_html:
+                with _words.as_written():      # the panel asks whether the step repeats the brief's question, both as written
+                    parts.update(step_written=self.your_step_html(r, member=member))
             parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said_shown) if said else "",
                          rows=_ptl.rows(checklist, m, answers_of(r)), closed=done, ended=since if done else None, kind=kind_, own_since=since, not_taken=not_taken, waiting_on="" if dated else e(wtext), oc=oc,
                          reason=M(_words.tr(_ip.clean(why))) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",

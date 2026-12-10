@@ -77,7 +77,18 @@ item(4, subject=f"Check the {EVIL}", description=f"- Look at the {EVIL}", needs=
 def git(*a): return subprocess.run(["git", "-C", str(T / "store"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True, text=True)
 
 
+ASKED = "bring the signed lease to the front desk"
+item(5, subject="Hand over the lease", description="", state="your-step", step=ASKED, needs=["home-here"], brief=f"Question: {ASKED}")
+
+# item 1 as it was a day ago, then as it is now, so its History holds a finished step and a new next
+as_now = (T / "store/a/1.json").read_text()
+before = json.loads(as_now)
+before.update(updated=now - 90000, state_updated=now - 90000)
+before["metadata"].update(next=f"home-here: {STEP_DONE}", steps=[{"text": f"home-here: {STEP_DONE}", "status": "open"}])
+(T / "store/a/1.json").write_text(json.dumps(before))
 git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
+(T / "store/a/1.json").write_text(as_now)
+git("add", "-A"); git("commit", "-q", "-m", "step done")
 
 logging.disable(logging.INFO)
 from starlette.testclient import TestClient                          # noqa: E402
@@ -114,7 +125,7 @@ def model(system, user, max_tokens):
 
 def translate_all():
     t = tr.Translator(model, kind="daily", cap=lambda: Decimal(100), model_id=tr.DEFAULT_MODEL)
-    for i in (1, 2, 3, 4):
+    for i in (1, 2, 3, 4, 5):
         t.item(f"a{i}", json.loads((T / f"store/a/{i}.json").read_text()))
 
 
@@ -164,20 +175,20 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     uiprefs.set_lang(EMAIL, "en")
     forget()
-    english = {i: draw(i) for i in (1, 2, 3, 4)}
+    english = {i: draw(i) for i in (1, 2, 3, 4, 5)}
     home_en = words(get("/"))
     tools_before = tools()
     uiprefs.set_lang(EMAIL, "ko")
-    bare = {i: draw(i) for i in (1, 2, 3, 4)}
+    bare = {i: draw(i) for i in (1, 2, 3, 4, 5)}
     home_bare = get("/")
     check("setup: the page is drawn in Korean", i18n.available() and 'lang="ko"' in bare[1][0], bare[1][0][:300])
     for where, page in zip(("page", "panel"), bare[1]):
         check(f"no translation, {where}: the original and no button", SUBJECT in page and DECIDE in page and KO not in page and "data-orig" not in page, words(page)[:500])
 
     translate_all()
-    have = {i: tr.cached(f"a{i}") for i in (1, 2, 3, 4)}
+    have = {i: tr.cached(f"a{i}") for i in (1, 2, 3, 4, 5)}
     check("setup: the fake translator filled the cache", all(have.values()), have)
-    korean = {i: draw(i) for i in (1, 2, 3, 4)}
+    korean = {i: draw(i) for i in (1, 2, 3, 4, 5)}
     page, panel = korean[1]
     for name, source, where in (("title", SUBJECT, "both"), ("goal", GOAL, "both"), ("description", BULLET, "page"), ("timeline sentence", SENTENCE, "panel"), ("finished step", STEP_DONE, "page"),
                                 ("next step", NEXT, "both"), ("question", DECIDE, "both"), ("recommendation", RECOMMEND, "both"), ("stakes", STAKES, "both"),
@@ -192,6 +203,10 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         check(f"translated, {label}: the text to paste stays as written", DRAFT in markup and ko(DRAFT) not in words(markup), words(markup)[:900])
     check("closed item: outcome and reason are translated", all(ko(s) in words(m) for s in (OUTCOME, REASON) for m in korean[2]), words(korean[2][1])[:900])
     check("a step asked of a person is translated, on the page and in the panel", all(ko(STEP) in words(m) for m in korean[3]), words(korean[3][1])[:900])
+    history = words(page[page.index('id="history"'):page.index('id="comments"')])
+    check("History stays as written, its finished step and next rows included", STEP_DONE in history and NEXT in history and KO not in history, history[:900])
+    said = [words(m).count(ko(ASKED)) for m in korean[5]]
+    check("a step the brief's question already says is said once in the Korean panel, as in English", words(english[5][1]).count(ASKED) == 1 and said[1] == 1, (said, words(korean[5][1])[:900]))
     home_ko = get("/")
     check("the lists stay as written", SUBJECT in home_ko and ko(SUBJECT) not in home_ko, words(home_ko)[:600])
 
@@ -209,7 +224,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 
     # English
     uiprefs.set_lang(EMAIL, "en")
-    for i in (1, 2, 3, 4):
+    for i in (1, 2, 3, 4, 5):
         again = draw(i)
         check(f"English, a{i}: byte for byte the same with a full cache", again == english[i], next(((a[max(0, k - 80):k + 80], b[max(0, k - 80):k + 80]) for a, b in zip(english[i], again)
                                                                                                    for k in [next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), -1)] if k >= 0), None))

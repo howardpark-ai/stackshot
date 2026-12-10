@@ -157,7 +157,7 @@ def _now_box(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, s
         block = block.replace(f'<b>{_t("item.your_step")}</b>', "", 1)      # the box's label says it
         form = mark + tail
         if question:      # the step's own block is how to do it, and Done is never offered without it: it goes only when it says nothing but the question again
-            body = question + reco + risk + (p["stepdraft"] if _repeats(block, mine["question"]) else block)
+            body = question + reco + risk + (p["stepdraft"] if _repeats(p["step_written"], mine["question"]) else block)
         else:
             body = block + reco + risk
         body += canvas + p["draft"]
