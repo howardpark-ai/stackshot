@@ -65,11 +65,13 @@ _FENCE = re.compile(r"^\s*(```+|~~~+)")
 _PREFIX = re.compile(r"^(\s*(?:(?:#{1,6}|[-*+>]|" + chr(0x2022) + r"|\d{1,3}[.)])\s+)*(?:\[[ xX]\]\s+)?)(.*)$")
 _EXT = "py|pyi|toml|json|jsonl|md|sh|js|ts|tsx|css|html|yml|yaml|txt|log|lock|sql|env|ini|conf|cfg|csv|png|jpg|svg|pdf|service|timer|go|rs"
 _END = r"(?![A-Za-z0-9_])"
+_RUN = 200      # the longest unbroken run that is looked into. Most patterns below read to the end of a run from each place in it, so without a limit the time grows with the square of its length
 _PROTECT = re.compile("|".join((
     f"{_OPEN}\\d+{_CLOSE}",                                              # text that already looks like a mark
     r"(`+)(?:(?!\1)[^\n])+\1",                                           # a code span
-    r"\[\[[^\]\n]+\]\]",                                                 # [[a page link]]
+    rf"\[\[[^\]\n]{{1,{_RUN}}}\]\]",                                     # [[a page link]]
     r"(?<=\])\((?:[^()\n]|\([^()\n]*\))*\)",                             # the (target) of a markdown link
+    rf"[A-Za-z0-9_.~+/-]{{{_RUN + 1},}}",                                # a longer run is no prose: kept whole, and this must stand before every pattern that reads a run
     r"[A-Za-z][A-Za-z0-9+.-]*://[^\s<>\"']*[^\s<>\"'.,;:!?)\]]",          # a URL
     r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+",               # an address
     r"(?:[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?)?#\d+",                    # tracker#12, owner/repo#12, #12
@@ -135,10 +137,13 @@ def key(source: str) -> str:
 
 
 def wants(source: str) -> bool:
-    """Is there English here to translate? Not when, code and links aside, it has fewer than 12 Latin letters or Hangul at least a sixth as many."""
-    prose = re.sub(r"```.*?(?:```|\Z)|`[^`\n]*`|\]\([^)\n]*\)|[A-Za-z][A-Za-z0-9+.-]*://\S+", " ", source, flags=re.S)
+    """Is there English here to translate? Not when it is longer than a field that is sent, or when, code and links aside, it has fewer than 12 Latin letters or Hangul at least a sixth as many."""
+    if len(source) > MAX_CHARS:
+        return False
+    # a link target and a URL scheme have a length limit, so that text full of openings that never close is still read in linear time
+    prose = re.sub(r"```.*?(?:```|\Z)|`[^`\n]*`|\]\([^)\n]{0,2000}\)|[A-Za-z][A-Za-z0-9+.-]{0,40}://\S+", " ", source, flags=re.S)
     latin = len(_LATIN.findall(prose))
-    return latin >= 12 and len(_HANGUL.findall(prose)) * 6 < latin and len(source) <= MAX_CHARS
+    return latin >= 12 and len(_HANGUL.findall(prose)) * 6 < latin
 
 
 def item_strings(item: dict[str, Any]) -> list[str]:
@@ -461,6 +466,11 @@ class Watcher:
             except Stop as e:
                 _write(mark, min(upto, mtime))
                 return self._say(str(e))
+            except OSError:
+                raise                              # the disk, not this item: end the pass, so no more calls are paid for whose answers cannot be kept
+            except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not hold up the others
+                print(f"translate: {gid}: {e.__class__.__name__}, tried again later", file=sys.stderr, flush=True)      # never the text itself
+                done = False
             if done:
                 self.seen[path] = mtime
             else:
