@@ -1,4 +1,4 @@
-"""tests/_rest_names.py: what the two last-sentences naming suites share (rest_names_one_member_scenario, rest_names_members_scenario).
+"""tests/_rest_names.py: what the two last-sentences naming suites share (rest_names_scenario, rest_names_scenario).
 
 `collect(T, who)` runs the sentences about one item that named the first member for another member's item before this change: the ask taken off a move (service/asks.py), the one-mover
 clash (agent_names.py), the hand-off notice, the relay wait in the model line, the home words and the brief, the item-sync answer, the migration's History words, the wake park refusal, and the

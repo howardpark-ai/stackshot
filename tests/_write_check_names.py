@@ -1,4 +1,4 @@
-"""tests/_write_check_names.py: what the two write-check naming suites share (write_check_names_one_member_scenario, write_check_names_members_scenario).
+"""tests/_write_check_names.py: what the two write-check naming suites share (write_check_names_scenario, write_check_names_scenario).
 
 `collect(who, other)` runs the refusal and note sentences of the write checks (service/gates.py, owner_words.py, update.py's helpers, model/decision_gates.py, draft.py, step_commands.py,
 model_guards.py, member_gates.py, field_gates.py, wait_fixes.py, mover_steps.py, proofs.py) that name the member an item is for, on an item whose member is `who`, and returns {case: text}. A case that

@@ -1,4 +1,4 @@
-"""tests/write_check_pins.py: the sentences of the write checks on a board of ONE member, as the code wrote them before it named the item's member (read by write_check_names_one_member_scenario).
+"""tests/write_check_pins.py: the sentences of the write checks on a board of ONE member, as the code wrote them before it named the item's member (read by write_check_names_scenario).
 A change to one of these texts is a change to what a one-member board shows: it takes a new pin and a reason."""
 PINS = {
     'sibling pointer, update': "to hand it to dana-main on Oliver's order, send the update again with said=[Acked-by …] quoting his words with the time",
