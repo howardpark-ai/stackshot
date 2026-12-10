@@ -338,6 +338,14 @@ class Context:
             self._builder[root] = got[0] if got else ""
         return self._builder[root]
 
+    def builder_for(self, n: dict[str, Any], root: str) -> str:
+        """builder(), for a rule that picks who gets the notice `n`. A person's message (person_notice) of a page whose builders by mandate are all gone still gets that name: live_place_line, which every
+        pass of a person's message goes through, never delivers it there and holds it for the page's live agent."""
+        got = self.builder(root)
+        if got or not person_notice(n):
+            return got
+        return next(iter(worded_builder(self.agents(root)[1])), "")
+
     def work_agent(self, key: str, root: str) -> str:
         """The agent a sub-page says does its work: the one agent of the root's agents map, front or background, other than the page's own
         front agent, that the page's lead names (the registry's `lead_agents`, which pages.cmd_registry fills from the lead, so no page is read per notice).
@@ -705,7 +713,7 @@ def build_side_target(t: dict[str, Any], n: dict[str, Any], root: str, cx: Conte
         target = cx.agent_of(mover, aroot)
         target = target if target in back else ""
     if not target:
-        target = next((b for b in (cx.agent_of(s, aroot) if s.lower() not in _NEEDS_KINDS else "" for s in item_needs(t)) if b in back), "") or item_worker(t, cx) or cx.builder(aroot)
+        target = next((b for b in (cx.agent_of(s, aroot) if s.lower() not in _NEEDS_KINDS else "" for s in item_needs(t)) if b in back), "") or item_worker(t, cx) or cx.builder_for(n, aroot)
     return "" if not target or _is_sender(n, target, cx, t) else target
 
 
@@ -774,7 +782,7 @@ def item_route(t: dict[str, Any], n: dict[str, Any], root: str, cx: Context) -> 
     w = item_worker(t, cx)
     if w:
         return go(w, f"the message names {shown}: it goes to {w}, who does the item's work (its needs or first next line), not to {owner} who only holds the item")
-    b = cx.builder(root)
+    b = cx.builder_for(n, root)
     if b:
         return go(b, f"the message names {shown}: it goes to the project's builder {b}, not to {owner} who only holds the item")
     if strong_owner(n.get("text")):
@@ -2017,7 +2025,7 @@ def _call_line(a: dict[str, Any], n: dict[str, Any], key: str, root: str, cx: Co
                 if b in back:
                     new = b
                     break
-            new = new or (item_worker(named[0], cx) if len(named) == 1 else "") or cx.builder(root)
+            new = new or (item_worker(named[0], cx) if len(named) == 1 else "") or cx.builder_for(n, root)
             rule = "clamp"
             if new:
                 target, reason = new, f"{reason} [to {new}, not to {old}: a front agent gets a notice only when it asks for an action of it or of {_cfg.owner()}]"
