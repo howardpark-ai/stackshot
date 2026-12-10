@@ -113,7 +113,7 @@ def check(name, cond, got=None):
         fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
 
 
-from stackshot.web import server
+from stackshot.web import server, all_boards as _ab
 from stackshot.core import behind_door_members as _door_members, config as _cfg, frontdoor_config as _fc
 from stackshot.service import store as _svcstore, writes as _writes
 from stackshot.web import publish as _web_publish, i18n as _i18n
@@ -122,6 +122,7 @@ from stackshot.web.routes import join as _join, my_boards as _mb
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_ab.TIMEOUT_SECONDS = 60.0      # these checks are about what the pages draw: a slow machine must not turn a board's rows into "slow" (tests/all_boards_scenario.py covers that)
 _signin._ui_client_id = lambda: "test-client"      # the sign-in's own registration at the server is a network call this suite never makes
 _signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
 with _writes.ITEM_LOCK:

@@ -198,7 +198,7 @@ token_file = "{tmp}/secrets/{OTHER}-token"
         env._stops.append(lambda: (setattr(srv, "should_exit", True), setattr(srv, "force_exit", True), th.join(5)))
 
     serve(Starlette(routes=[Route("/frontdoor/home-rows", lists)]), stand_port)
-    _ab.TIMEOUT_SECONDS = 3.0
+    _ab.TIMEOUT_SECONDS = 60.0      # the checks on this board are about what the page draws: a slow machine must not turn a board's rows into "slow" (tests/all_boards_scenario.py covers that)
     serve(server.mcp.http_app(), server_port)
     from stackshot.web import ui as _ui
     assert _ui.PREFIX == "/" + OWN_NAME, f"the board's own address is not the prefix: {_ui.PREFIX!r}"
