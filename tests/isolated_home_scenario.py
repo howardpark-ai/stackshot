@@ -44,7 +44,7 @@ check("~ expands to the isolated HOME", os.path.expanduser("~") == home, os.path
 # the code under test reads nothing of the real home
 try:
     from stackshot.core import config
-    check("the config module reads the isolated STACKSHOT_CONFIG, not a file of the real home", str(config.PATH) == cfg and not str(config.PATH).startswith(REAL_HOME + os.sep), config.PATH)
+    check("the config module reads the isolated STACKSHOT_CONFIG, not a file of the real home", str(config.PATH) == cfg and under(config.PATH, home), config.PATH)
 except Exception as e:                                       # on a tree with no isolation the file named may be missing
     check("the config module reads the isolated STACKSHOT_CONFIG, not a file of the real home", False, repr(e))
 

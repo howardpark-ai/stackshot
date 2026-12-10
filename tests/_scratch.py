@@ -132,6 +132,28 @@ def _then(prev):
     return on_signal
 
 
+def isolate_env():
+    """Point HOME, XDG_CONFIG_HOME, XDG_STATE_HOME, XDG_DATA_HOME and STACKSHOT_CONFIG at a folder of the suite's own, so no suite reads the
+    machine's real config or state (~/.config/stackshot, ~/.local/state/stackshot, its tokens and boards): a suite that passes in CI then passes
+    on a machine that has a live install, too. XDG_CACHE_HOME stays on the real cache (the uv environment tests/run-suite reuses; a nested run-suite
+    finds it there). STACKSHOT_CONFIG names an empty file (a file that is missing makes the config module raise), the config of a fresh install.
+    Runs when this module is imported, so before anything imports `stackshot`; children inherit it (the variables are in os.environ), and a child that
+    imports this module again keeps the folder it was given (STACKSHOT_TEST_HOME names it). A suite that sets its own HOME or config afterwards keeps
+    doing so. Returns the folder."""
+    held = os.environ.get("STACKSHOT_TEST_HOME")
+    if held and os.environ.get("HOME") == held:
+        return held
+    cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    home = mkdtemp(prefix="home-")
+    for var, sub in (("XDG_CONFIG_HOME", ".config"), ("XDG_STATE_HOME", ".local/state"), ("XDG_DATA_HOME", ".local/share")):
+        os.makedirs(os.path.join(home, sub))
+        os.environ[var] = os.path.join(home, sub)
+    cfg = os.path.join(home, "stackshot.toml")
+    open(cfg, "w").close()
+    os.environ.update(HOME=home, STACKSHOT_TEST_HOME=home, XDG_CACHE_HOME=cache, STACKSHOT_CONFIG=cfg)
+    return home
+
+
 atexit.register(cleanup)
 os._exit = _exit
 for _s in (signal.SIGTERM, signal.SIGHUP):
@@ -143,3 +165,5 @@ for _s in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(_s, _then(_h))
     except (ValueError, OSError):      # not the main thread
         pass
+
+isolate_env()
