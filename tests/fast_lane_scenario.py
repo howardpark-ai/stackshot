@@ -349,6 +349,13 @@ for job in ("changes", "shards"):
     for label, a in (("a fork's branch named main", artifact(2, head_repo=99)), ("a run that names no repository", unknown), ("a run whose head repository is gone", artifact(7, head_repo=None))):
         got = picked(a)
         check(f"tests.yml: `{job}` takes no map from {label}", got == "", got)
+# a suite that skips its node or psql checks reads as a pass, so fast-check fails on a runner without the tool, before it runs a suite
+TOOLS = "the tools the suites use are on the runner"
+fnames = [st.get("name") for st in fj["steps"]]
+tools_step = next((st for st in fj["steps"] if st.get("name") == TOOLS), {})
+measured_tools = next(st for st in mj["steps"] if st.get("name") == TOOLS)
+check("tests.yml: `fast-check` checks for the tools the suites use, as `measure` does, on every runner and before any suite runs",
+      tools_step.get("run") == measured_tools["run"] and "if" not in tools_step and fnames.index(TOOLS) < fnames.index("the suites that read these files"), (tools_step, fnames))
 names_ok = all(os.path.exists(os.path.join(SCR, f"{n}_scenario.py")) for names in fl.SUITES.values() for n in names)
 check("the suites fast-check runs all exist (tests/<name>_scenario.py)", names_ok, fl.SUITES)
 drives = [n for names in fl.SUITES.values() for n in names if fl.DRIVES_BROWSER.search(open(os.path.join(SCR, f"{n}_scenario.py"), encoding="utf-8").read())]
