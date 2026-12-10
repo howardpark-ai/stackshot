@@ -630,6 +630,9 @@ LONG = ". ".join(["Choose one of the three models listed on the item", "Compare 
 said = reworded(78, reword={3: NEWM}, step=LONG)
 check("a reword beside a long step the server splits into lines of next, with no next, rewords the step",
       not said and mt(78).get("step_lines") and NEWM in mt(78)["next"].split("\n") and MINE not in mt(78)["next"].split("\n") and st(78)[2] == OPEN(NEWM), (said, st(78), mt(78).get("next")))
+said = reworded(75, reword={2: NEW1}, done=[3])
+check("a reword of his step beside a done on one of the sender's own, with no next, does both",
+      not said and mt(75)["next"].split("\n") == [B_, NEW1, HIS2] and st(75)[:3] == [OPEN(B_), ("dropped", HIS1), ("done", MINE)], (said, st(75), mt(75)["next"]))
 said = reworded(79, reword={2: NEW1, 3: NEWM}, next="\n".join([B_, MINE, HIS2]))
 check("a next the caller passes that does not list the reword's new text is still refused, and nothing is written",
       "does not list that text" in said and mt(79)["next"].split("\n") == [B_, HIS1, MINE, HIS2], (said, mt(79)["next"]))
