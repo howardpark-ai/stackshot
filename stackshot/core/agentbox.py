@@ -9,7 +9,7 @@ Two ways in, both over non-interactive ssh (BatchMode, a connect timeout, no pty
 `BoxError` with a plain reason and a line in the log, never a hang (every call has a time limit and a failed host is not tried again for `retry_seconds`):
 
   Commands   `argv(cmd)` is the argv to start instead of `cmd` (cmd itself when the setting is off): hand it to `subprocess.Popen` as before. `run(cmd, input=, timeout=)` is
-             `subprocess.run` over it and raises `BoxError` when the box does not answer (ssh's own exit 255, a timeout, no ssh program).
+             `subprocess.run` over it (one shared ssh connection, at most `max_parallel` calls at once) and raises `BoxError` when the box does not answer (ssh's own exit 255, a timeout, no ssh program).
   Files      `mirror_dir(path, patterns)` / `mirror_file(path, *beside)` copy the agents' files that match to a local mirror (one ssh call for all of them, repeated at most every
              `cache_seconds`) and return the path to read: the code that read the directory reads the mirror and is otherwise unchanged. When the box stops answering the last copy
              is served; a copy of what reads as unknown when absent (pane liveness, prompt stamps) is dropped after `stale_seconds`, so the caller reads a missing file as before, while
@@ -45,6 +45,7 @@ import os
 import re
 import shlex
 import socket
+import stat
 import subprocess
 import threading
 import time
@@ -68,6 +69,9 @@ STALE_SECONDS = 120         # [agents_box] stale_seconds: how long the last copy
 REGISTRY_MAX_AGE = 86400    # [agents_box] registry_max_age: the oldest copy of the session registry and links a check of someone's words goes by; older (or none) and it refuses
 MAX_FILE_BYTES = 8 << 20    # [agents_box] max_file_bytes: a file larger than this is left out of a copy (and said)
 MAX_LINE_BYTES = 64 << 20   # the most a transcript read brings back
+CONTROL_PERSIST = 60        # [agents_box] control_persist: seconds the one shared ssh connection stays open after its last use; 0 = every call opens its own login
+MAX_PARALLEL = 6            # [agents_box] max_parallel: the most ssh clients one process runs at once (the box's sshd allows 10 sessions per connection)
+_SOCKET_MAX = 104           # a unix socket path must stay under 108 bytes, and ssh adds a 17-character suffix while it makes the socket
 DEFAULT_PATH = "~/.local/bin"            # [agents_box] path_prepend: added in front of PATH for a command run over ssh (a non-login shell has no ~/.local/bin)
 DEFAULT_PROMPTS = "~/.local/state/stackshot/prompts"     # [agents_box] prompts_dir: where the prompt hook on the agents' box writes its stamps
 _SAFE = re.compile(r"^[A-Za-z0-9_./+@:-]+$")
@@ -164,11 +168,37 @@ def enabled() -> bool:
     return bool(host())
 
 
+def _control_opts() -> list[str]:
+    """The options that make every ssh call of this server share one connection (the box's sshd drops logins past its pending-login limit): a master that stays `control_persist` seconds, its
+    socket named `%C` (40 characters) in a private folder under the mirror root. [] (every call logs in on its own, one line in the log) when `control_persist` is 0 or the folder cannot be used."""
+    try:
+        persist = int(float(_conf("control_persist", CONTROL_PERSIST)))
+    except (TypeError, ValueError):
+        persist = CONTROL_PERSIST
+    if persist <= 0:
+        return []
+    d = str(_mirror_root() / "ssh")
+    if len(d) + 1 + 40 + 17 > _SOCKET_MAX:
+        _note(f"ssh connection reuse is off: the folder {d} is too long for a socket path")
+        return []
+    if not _SAFE.match(d):
+        _note(f"ssh connection reuse is off: the folder {d} holds a character ssh would misread")
+        return []
+    try:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        if stat.S_IMODE(os.stat(d).st_mode) != 0o700:
+            os.chmod(d, 0o700)
+    except OSError as e:
+        _note(f"ssh connection reuse is off: the folder {d} cannot be made ({e.__class__.__name__}: {e})")
+        return []
+    return ["-o", "ControlMaster=auto", "-o", f"ControlPersist={persist}s", "-o", f"ControlPath={d}/%C"]
+
+
 def _ssh_base() -> list[str]:
     extra = [str(x) for x in (_cfg.get("agents_box", "ssh_options") or []) if isinstance(x, str) and x.strip()]
     ct = int(_num("connect_timeout", CONNECT_TIMEOUT))
     # ours first: ssh keeps the first value it is given for an option, so no extra option can turn BatchMode off
-    return ["ssh", "-T", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={ct}", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2", *extra]
+    return ["ssh", "-T", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={ct}", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2", *_control_opts(), *extra]
 
 
 def _path_prefix() -> str:
@@ -345,6 +375,17 @@ def _admit(limit: float) -> None:
         _DOWN[0] = now + _num("retry_seconds", RETRY_SECONDS) + limit + 5
 
 
+_SLOTS: list[Any] = [0, None]       # [size, BoundedSemaphore]: the slots of ssh clients this process may have running; made again when `max_parallel` changes
+
+
+def _slots() -> threading.BoundedSemaphore:
+    n = max(1, int(_num("max_parallel", MAX_PARALLEL)))
+    with _GATE:
+        if _SLOTS[0] != n:
+            _SLOTS[0], _SLOTS[1] = n, threading.BoundedSemaphore(n)
+        return _SLOTS[1]
+
+
 def run(cmd: Sequence[str], *, input: str | None = None, timeout: float | None = None, scratch: str = "") -> subprocess.CompletedProcess:
     """`subprocess.run(cmd, capture_output=True, text=True)` on the agents' box when one is set, here when not (then exactly that, with `timeout` and standard input from `input` or nothing).
     With the box set a call that cannot be made raises `BoxError` (a timeout, no ssh program, ssh's exit 255, or a box that is known down: then at once, nothing is started) with the reason logged
@@ -357,12 +398,17 @@ def run(cmd: Sequence[str], *, input: str | None = None, timeout: float | None =
         raise _unasked("a command")
     _admit(limit)
     full = argv(cmd, scratch=scratch, remote_timeout=limit)
+    slots = _slots()
+    if not slots.acquire(timeout=limit):       # local queueing behind this process's other calls, not a sign that the box is silent: it does not count the box as down
+        raise _err(f"no free ssh slot within {limit:g} s ({_SLOTS[0]} calls to the agents box are running)")
     try:
         r = subprocess.run(full, capture_output=True, text=True, timeout=limit + 5, input=input, stdin=None if input is not None else subprocess.DEVNULL)
     except subprocess.TimeoutExpired as e:
         raise _down_err(f"no answer from the agents box within {limit:g} s") from e
     except OSError as e:
         raise _down_err(f"ssh could not be started ({e.__class__.__name__}: {e})") from e
+    finally:
+        slots.release()
     if r.returncode == 255:
         raise _down_err(f"the agents box does not answer over ssh: {_first_line(r.stderr) or 'ssh exited 255'}")
     _mark_up()

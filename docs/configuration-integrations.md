@@ -176,6 +176,8 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `agents_box.ssh_options` | `[]` | Extra ssh arguments, one word each. | if used |
 | `agents_box.connect_timeout`, `.timeout` | `5`, `20` | Seconds ssh waits to connect, and seconds one call may take. | |
 | `agents_box.cache_seconds`, `.retry_seconds`, `.stale_seconds` | `5`, `15`, `120` | How long a copy of the box's files is trusted, how long a box that failed to connect is left alone (for every folder at once), and how long the last copy of pane liveness and prompt stamps stands in for a box that stops answering (the registry, links and lane files stay served). | |
+| `agents_box.control_persist` | `60` | Seconds the one shared ssh connection to the box stays open after its last use (calls ride it instead of each opening a login). `0` = no reuse. | |
+| `agents_box.max_parallel` | `6` | The most ssh calls one server process has running at once; a call that waits longer than its own timeout for a slot fails without counting the box as down. | |
 | `agents_box.round_seconds` | `20` | The most one round of the minute set spends on copies of the box's files; past it a folder with a good copy is served as held until the next round. | |
 | `agents_box.registry_max_age` | `86400` | The oldest copy of the session registry and links the `said` check goes by; an older one, or none, refuses the write. | |
 | `agents_box.max_file_bytes` | `8388608` | A file larger than this is left out of a copy. | |

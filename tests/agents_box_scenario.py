@@ -16,7 +16,7 @@ standard input, and each of them when the box refuses); the transcripts (found a
 stored unchecked, a box that does not answer (or a transcript it cannot open) refuses the write with the reason, the plain-text form too, the message check's transcript lookup).
 
     tests/run-suite agents_box        → exit 0 / 1"""
-import json, logging, os, pathlib, re, socket, stat, sys, time
+import json, logging, os, pathlib, re, socket, stat, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="agentbox-"); T = pathlib.Path(tmp)
@@ -93,6 +93,7 @@ def setbox(**kw):
     for k, v in kw.items():
         if v is None: sec.pop(k, None)
         else: sec[k] = v
+cfg.CFG.setdefault("agents_box", {})["control_persist"] = 0      # no shared connection in the sections below (the stub ssh ignores it, and a long scratch path would log a line); section 9b turns it on
 FAST = dict(cache_seconds=0.3, retry_seconds=0.3, timeout=4, connect_timeout=2, stale_seconds=1.0)
 import threading
 def _idle(timeout=6.0):
@@ -737,6 +738,66 @@ fresh(); mode("ok"); ab.grep_lines(locd, all_of=("refund",), any_of=(uid(10), "p
 calls_ = CALLS.read_text()
 check("a transcript read: the quote's word and the message id are not in the remote command line (ssh arguments)", "refund" not in calls_ and uid(10) not in calls_ and "paste" not in calls_ and "python3" in calls_, calls_[:600])
 fresh()
+
+# ================================================================ 9b. one shared ssh connection, and a cap on parallel calls
+MIRROR = pathlib.Path(_scratch.mkdtemp(prefix="ab-", short=True))      # a short path: the socket path must fit in 104 bytes, and the scratch folder of a run may not
+setbox(ssh="agents-box", ssh_options=["-o", "ControlMaster=no", "-o", "BatchMode=no", "-o", "ControlPath=none"], mirror_dir=str(MIRROR), control_persist=60, max_parallel=None, **FAST); fresh()
+a = ab.argv(["true"]); opts = [a[i + 1] for i in range(len(a) - 1) if a[i] == "-o"]
+cp = [o for o in opts if o.startswith("ControlPath=")]
+check("reuse: ControlMaster=auto, ControlPersist=60s and a ControlPath inside the private folder", "ControlMaster=auto" in opts and "ControlPersist=60s" in opts and cp[:1] == [f"ControlPath={MIRROR}/ssh/%C"], opts)
+check("reuse: ours come before every ssh_options word, so ssh keeps ours (BatchMode, ControlMaster, ControlPath)", opts.index("BatchMode=yes") < opts.index("BatchMode=no") and opts.index("ControlMaster=auto") < opts.index("ControlMaster=no") and opts.index(cp[0]) < opts.index("ControlPath=none"), opts)
+check("reuse: the folder is made with mode 0700", stat.S_IMODE(os.stat(MIRROR / "ssh").st_mode) == 0o700, oct(os.stat(MIRROR / "ssh").st_mode))
+os.chmod(MIRROR / "ssh", 0o755); ab.argv(["true"])
+check("reuse: a folder left with a wider mode is made 0700 again", stat.S_IMODE(os.stat(MIRROR / "ssh").st_mode) == 0o700)
+setbox(control_persist=0, ssh_options=None)
+check("control_persist = 0: no Control option at all", not any(w.startswith("Control") for w in ab.argv(["true"])), ab.argv(["true"]))
+setbox(control_persist=60, mirror_dir=str(T / ("x" * 60)))
+fresh(); a = ab.argv(["true"])
+check("a folder path too long for a socket path: no Control option, and one line in the log", not any(w.startswith("Control") for w in a) and any("connection reuse is off" in l for l in logs), (a, logs))
+blocker = MIRROR / "afile"; blocker.write_text("x")
+setbox(mirror_dir=str(blocker)); fresh(); a = ab.argv(["true"])
+check("a folder that cannot be made: no Control option, and one line in the log", not any(w.startswith("Control") for w in a) and any("connection reuse is off" in l for l in logs), (a, logs))
+setbox(mirror_dir=None, ssh_options=None, control_persist=0); shutil.rmtree(MIRROR, ignore_errors=True)
+
+_real_run = subprocess.run
+class _Fake:
+    def __init__(self, hold=0.05): self.now = 0; self.peak = 0; self.hold = hold; self.lock = threading.Lock(); self.release = threading.Event(); self.entered = threading.Semaphore(0)
+    def __call__(self, *a, **kw):
+        with self.lock:
+            self.now += 1; self.peak = max(self.peak, self.now)
+        self.entered.release()
+        try:
+            if self.hold is None: self.release.wait(10)
+            else: time.sleep(self.hold)
+        finally:
+            with self.lock: self.now -= 1
+        return subprocess.CompletedProcess(a[0], 0, "ok", "")
+setbox(ssh="agents-box", max_parallel=3, **FAST); fresh()
+fake = _Fake(); subprocess.run = fake
+try:
+    res = []
+    def _one(): res.append(ab.run(["true"], timeout=10).stdout)
+    ths = [threading.Thread(target=_one) for _ in range(20)]
+    for t in ths: t.start()
+    for t in ths: t.join(30)
+finally:
+    subprocess.run = _real_run
+check("max_parallel = 3: 20 threads never have more than 3 ssh clients running, and all 20 finish", fake.peak == 3 and res == ["ok"] * 20 and not any(t.is_alive() for t in ths), (fake.peak, len(res)))
+
+setbox(ssh="agents-box", max_parallel=1, **FAST); fresh()
+fake = _Fake(hold=None); subprocess.run = fake
+try:
+    holder = threading.Thread(target=lambda: ab.run(["true"], timeout=10)); holder.start()
+    fake.entered.acquire(timeout=5)
+    t0 = time.monotonic()
+    try: ab.run(["true"], timeout=0.4); err = ""
+    except ab.BoxError as e: err = str(e)
+    waited = time.monotonic() - t0
+    check("a call that waits past its timeout for a slot fails with a BoxError at its own limit", "no free ssh slot" in err and 0.3 < waited < 3, (err, waited))
+    check("a slot timeout is local queueing: the box is not counted as down, and the gate stays open", not ab.down() and ab._DOWN[0] == 0.0 and ab._STATE["why"] == "", (ab.down(), ab._STATE))
+finally:
+    fake.release.set(); holder.join(10); subprocess.run = _real_run
+setbox(max_parallel=None); fresh()
 
 # ================================================================ 10. the setting off again: nothing was left on
 setbox(ssh=None)
