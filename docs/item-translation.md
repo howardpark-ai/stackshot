@@ -1,6 +1,6 @@
 # Item translation
 
-Item text can be translated into Korean once, when it is saved, and kept beside the original. This is off by default. So far it fills the cache only: no page shows a translation yet, and nothing the client API or the agent tools return changes.
+Item text can be translated into Korean once, when it is saved, and kept beside the original. This is off by default. A Korean reader sees it on the item page and in the side panel; the lists, search and notifications still show the original, and nothing the client API or the agent tools return changes.
 
 ## Turning it on
 
@@ -19,11 +19,17 @@ With no `[translate]` section, or `enabled` anything but `true`, no thread start
 ## What happens
 
 - A save does not wait for a translation and cannot fail because of one. A thread of the server looks every few seconds for item files that changed, whoever wrote them, and translates the strings it does not have yet.
-- Translated: the title, the description, the goal, the next steps and their status lines, the question with its options and brief, answers, the reason, outcome, check, `then`, wait reason and draft.
-- Not sent: test items, a string over 20,000 characters, and a string that, code and links aside, has fewer than 12 Latin letters or has Hangul at least a sixth as many as its Latin letters.
+- Translated: the title, the description, the goal, the next steps and their status lines, the step asked of a person, the question with its options and brief, answers, the timeline's sentences, the reason, outcome, check, `then`, wait reason and draft.
+- Not sent: test items, a string over 20,000 characters, and a string that, code and links aside, has fewer than 12 Latin letters or has Hangul at least a sixth as many as its Latin letters. An option's label is the exception: a button is sent however short it is, unless it has Hangul.
 - Code, link targets, URLs, item and PR ids, page and session names, file names and identifiers are replaced with placeholders before the call and put back afterwards. Fenced blocks are not sent at all. Item text is sent as data, apart from the instructions.
 - One call per string, as numbered lines. The answer is thrown away if a line or placeholder is missing or repeated, a digit is lost, or a line break or code fence was added. A string gets three tries; after that its original stands.
 - When the service cannot be reached or refuses the call, or boto3 or the credentials are missing, the translator says so once on stderr and tries again a minute later. No string loses a try.
+
+## On the page
+
+When the page's language is Korean, the item page and the side panel show the translation of each piece they have one for. A piece with none, or whose translation failed, shows as written, with no gap and no notice. One button under an item that has a translation, *Show original*, switches the whole item to the original and back; the choice is kept in a cookie of that browser.
+
+It is a matter of drawing only. An answer button reads in Korean and posts the stored label. The text to paste (the draft) always shows as written, since it is copied and sent on as it is. The History and Comments folds show as written too.
 
 ## The cache
 

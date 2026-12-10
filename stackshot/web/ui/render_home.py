@@ -11,6 +11,7 @@ from stackshot.web.ui.render_chrome import (_FAB_PAIR, _PANEL_BODY, _abox, _deci
     completed_head, decide_words, new_head, state_fold)
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.core import config as _cfg, members as _members
+from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, landed_ago, link_label
 from stackshot.model import (draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
     option_labels as _ol, owner_steps as _os, queued as _queued, ref_links as _reflinks, said_wait as _saidwait, step_commands as _sc, steps as _steps)
@@ -160,7 +161,7 @@ class HomeMixin:
             try: ts = float(a.get("ts") or 0)
             except (TypeError, ValueError): ts = 0.0
             if a.get("step") and any(s["status"] == _steps.DONE and ts and abs(float(s.get("at") or 0) - ts) < 1 for s in steps): continue
-            ch, ln, tx = (" ".join(str(a.get(k) or "").split()) for k in ("choice", "choice_line", "text"))
+            ch, ln, tx = (" ".join(str(_words.tr(a.get(k) or "")).split()) for k in ("choice", "choice_line", "text"))
             ask = str(a.get("ask") or "")
             waited = bool(ch) and _ww.question(ask) is not None      # a pick on the server's own wait question reads in the reader's language
             if waited: ch, ln = _ww.label(ask, ch), _ww.line(ask, ln)

@@ -19,7 +19,7 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_guard
 from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.routes.board_pages import _answer_box
-from stackshot.web.ui import under
+from stackshot.web.ui import item_words, under
 
 
 _contact_label = None      # the server's own, set by register(); no head draws the owner now, kept so the wiring stays as it was
@@ -49,7 +49,8 @@ async def item_brief(request: Request) -> Response:
     box = _answer_box(request, _signin._ui_email(request), gid)
     try:
         bare = request.headers.get("sec-fetch-dest") == "empty"      # a script's fetch (the home panel); a page load, a frame or a client that says nothing gets the whole page
-        page = await run_in_threadpool(_draw, gid, box, bare, _my_boards.admin_chips(request))
+        with item_words.reading(request.cookies):      # the thread the page is drawn in takes the context along
+            page = await run_in_threadpool(_draw, gid, box, bare, _my_boards.admin_chips(request))
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
