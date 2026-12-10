@@ -111,5 +111,7 @@ p2 | p3, shown but not sorted. test: true for an item a proof or a live check ma
 reply may end with a line listing up to 3 similar open or recently completed items, found by the words of the titles or
 of the `Goal:` sentences (a parked item of another project too): the create always goes through, so check them for a
 duplicate before working the new item. A daily check also reports a parked item and an open one that state the same goal
-in other words. request_id: any random string of yours; a retry with the same
+in other words. A title or description that names a scheduled job (its unit name, with or without .service) with a
+pending or open failure alert, on this board or another you are a member of, gets a `(job alert: …)` reply line naming the
+alert: check it before working the same fix. request_id: any random string of yours; a retry with the same
 one returns the item already created. An argument this tool does not take is refused with its list; a near miss gets "did you mean": title is subject, step is next.
