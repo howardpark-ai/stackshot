@@ -90,12 +90,33 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$CONFIG" ] || CONFIG="$(python3 "$CHECKOUT/stackshot/core/config.py" file)"
-CONFIG="$(python3 -c 'import os,sys; print(os.path.realpath(os.path.expanduser(sys.argv[1])))' "$CONFIG")"
-PORT="$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get server.port)"
-TZNAME="$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get instance.timezone)"; TZNAME="${TZNAME:-UTC}"
-PORTAL=0; [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get portal.account_id)" ] && PORTAL=1       # the portal-sync unit and its drop-in
-HUB=0; case "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get anchor_hub.enabled | tr '[:upper:]' '[:lower:]')" in true|1|yes) HUB=1 ;; esac   # anchor-hub's user unit
-read -r AUDIT AUDIT_AT RUNNER_PROCESS AUDIT_PROJECT < <(STACKSHOT_CONFIG="$CONFIG" python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c; print(int(c.audit_enabled()), ",".join(c.audit_times()), c.runner_process(), c.audit_project())' "$CHECKOUT")   # the audit's timer pair, its HH:MM times (comma-joined: one OnCalendar line each), and [runner] process ("inline" for any value but "unit")
+# One python start reads every setting this script needs (a start of config.py costs ~0.1 s, and eight of them were most of a call): the config's real path, server.port, instance.timezone, whether [portal] account_id /
+# [anchor_hub] enabled / [standby_copy] push_to / [pages] mirror_source and mirror_checkout are set (the pages mirror needs both), and [audit] enabled, its HH:MM times (comma-joined: one OnCalendar line each), [runner] process
+# ("inline" for any value but "unit") and [audit] project, as config.py's own `get` and config.audit_*() answer them. One line, fields apart by \x1f. When it fails, the same reads run one by one as they always did, so a
+# config that is refused or unreadable ends the script with config.py's own text and status.
+read_config() {
+    python3 -c 'import json, os, sys
+cfg = os.path.realpath(os.path.expanduser(sys.argv[1])); os.environ["STACKSHOT_CONFIG"] = cfg
+sys.path.insert(0, sys.argv[2]); from stackshot.core import config as c
+def g(k):
+    v = c.get(*k.split(".")); return ("" if v is None else v if isinstance(v, str) else json.dumps(v)).rstrip("\n")
+def has(k): return any(ch not in " \t\n\r\f\v" for ch in g(k))
+hub = g("anchor_hub.enabled").translate({i: i + 32 for i in range(65, 91)})
+print("\x1f".join([cfg.rstrip("\n"), g("server.port"), g("instance.timezone"), str(int(bool(g("portal.account_id")))), str(int(hub in ("true", "1", "yes"))), str(int(has("standby_copy.push_to"))),
+                   str(int(has("pages.mirror_source") and has("pages.mirror_checkout"))),
+                   " ".join((str(int(c.audit_enabled())), ",".join(c.audit_times()), c.runner_process(), c.audit_project()))]))' "$CONFIG" "$CHECKOUT"
+}
+cfg_err="$(mktemp)"
+if CONFIG_VALS="$(read_config 2>"$cfg_err")"; then cat "$cfg_err" >&2; rm -f "$cfg_err"      # what config.py says on a good read (its notes) goes out once
+else
+    rm -f "$cfg_err"
+    CONFIG="$(python3 -c 'import os,sys; print(os.path.realpath(os.path.expanduser(sys.argv[1])))' "$CONFIG")"
+    STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get server.port >/dev/null
+    CONFIG_VALS="$(read_config)"
+fi
+IFS=$'\x1f' read -r -d '' CONFIG PORT TZNAME PORTAL HUB PUSH MIRROR AUDIT_LINE <<<"$CONFIG_VALS" || true
+TZNAME="${TZNAME:-UTC}"
+read -r AUDIT AUDIT_AT RUNNER_PROCESS AUDIT_PROJECT <<<"$AUDIT_LINE"   # the audit's timer pair, its HH:MM times, and [runner] process
 UV="$(command -v uv || echo "$HOME/.local/bin/uv")"
 server_python() {   # python as the services run it (uv run --project --locked --extra server): the one that has the registry database's driver, so a step that reads the registry (the front door check below, the splitter's board routes) reads the database and not its last-good copy
     "$UV" run --project "$CHECKOUT" --locked --extra server python "$@"
@@ -103,8 +124,6 @@ server_python() {   # python as the services run it (uv run --project --locked -
 # the front door's units: which of its tables the config has, and why there is no splitter to render ("" when there is one, "absent" with no [frontdoor_splitter] table)
 read -r DOOR SIGNIN SPLITTER_WHY < <(STACKSHOT_CONFIG="$CONFIG" server_python -c 'import sys; sys.path.insert(0, sys.argv[1]); from stackshot.core import config as c, frontdoor_splitter_config as sp; s = sp.parse()[0]; print(int(c.get("frontdoor") is not None), int(c.get("frontdoor_signin") is not None), "; ".join(sp.blocking(s)) if s.present else "absent")' "$CHECKOUT")
 CADDYFILE="$HOME/.config/stackshot/splitter.Caddyfile"
-PUSH=0; [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get standby_copy.push_to | tr -d '[:space:]')" ] && PUSH=1      # the standby push's timer pair
-MIRROR=0; [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get pages.mirror_source | tr -d '[:space:]')" ] && [ -n "$(STACKSHOT_CONFIG="$CONFIG" python3 "$CHECKOUT/stackshot/core/config.py" get pages.mirror_checkout | tr -d '[:space:]')" ] && MIRROR=1      # the pages mirror's timer pair
 . "$HERE/units/scope.sh"      # UNIT_DIR, xdg_repair, user_manager_ok (config.py refused a removed mode above, with its line)
 MEMO=1; [ "${STACKSHOT_READ_ONLY:-}" = 1 ] && MEMO=0      # the memo-box files' daily clean-up (docs/memo-files.md): not where this script runs with STACKSHOT_READ_ONLY=1 (a standby's copy of the data is the server's to change). No question to the user manager here: a standby set up by a drop-in gets the pair too, and the program itself does nothing there
 FRESH=1; [ "${STACKSHOT_READ_ONLY:-}" = 1 ] && FRESH=0      # the unit freshness check (which commit each server unit runs, against the last-good record): not where this script runs with STACKSHOT_READ_ONLY=1 (a standby keeps no last-good record)
