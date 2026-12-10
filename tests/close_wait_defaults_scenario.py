@@ -607,7 +607,7 @@ UPD_P = set(inspect.signature(_wt_update.stackshot_update).parameters)
 UNL_P = set(inspect.signature(_update_svc.update_unlocked).parameters)
 CMP_P = set(inspect.signature(_wt_complete.stackshot_complete).parameters)
 ALLOW_ = _update_svc.CLOSE_DEFAULT_ARGS
-check("rule A: the allow list is the close's own fields, his recorded words and the step marks, nothing else", ALLOW_ == {"item_id", "sender", "status", "outcome", "reason", "outcome_text", "description", "superseded_by", "said", "done", "dropped"}, sorted(ALLOW_))
+check("rule A: the allow list is the close's own fields, his recorded words and the step marks, nothing else", ALLOW_ == {"item_id", "sender", "status", "outcome", "reason", "outcome_text", "description", "superseded_by", "said", "done", "dropped", "happened"}, sorted(ALLOW_))
 check("rule A: every argument of the write is a parameter of the update tool or one the tool layer computes (SERVER_ARGS): an argument added later is outside the list until it is named there",
       UNL_P - _update_svc.SERVER_ARGS <= UPD_P and _update_svc.SERVER_ARGS <= UNL_P, sorted(UNL_P - _update_svc.SERVER_ARGS - UPD_P))
 check("rule A: ...and every update tool parameter reaches the write, but the retired rank pair (refused at the tool) and until (passed on as wake or ask_by)", UPD_P - UNL_P == {"rank", "clear_rank", "until"}, sorted(UPD_P - UNL_P))

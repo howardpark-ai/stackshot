@@ -9,7 +9,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core.instance import NAME
 from stackshot.core.lines import MSG_MAX      # re-exported: server.py and the tools read it from here
-from stackshot.model import brief_text as _brief_text, draft as _draft, draft_head as _draft_head, draft_links as _draft_links, ref_links as _ref_links, step_commands as _sc
+from stackshot.model import brief_text as _brief_text, draft as _draft, draft_head as _draft_head, draft_links as _draft_links, ref_links as _ref_links, step_commands as _sc, timeline as _timeline
 from stackshot.waits import event_waits as _ew, waiting as _wt
 from stackshot.web import render as _rmod
 from stackshot.model.decision_gates import _OPT_FORM
@@ -116,6 +116,7 @@ VALUES = {
     "LINK_LABEL_MAX": str(_ref_links.LABEL_MAX),
     "LINK_URL_MAX": str(_ref_links.URL_MAX),
     "BRIEF_MAX": str(_brief_text.MAX),
+    "HAPPENED_MAX": str(_timeline.MAX),
     "DRAFT_STEMS": str(_draft.STEMS),
 }
 _T = _tf.load("shared", VALUES, common=True)
@@ -176,4 +177,5 @@ _MOVER_PARAM = Annotated[str, Field(description=_T.param("MOVER"))]
 _THEN_PARAM = Annotated[str, Field(description=_T.param("THEN"))]
 _CONTACT_PARAM = Annotated[str, Field(description=_T.param("CONTACT"))]
 _OUTCOME_TEXT_PARAM = Annotated[str, Field(description=_T.param("OUTCOME_TEXT"))]
+_HAPPENED_PARAM = Annotated[str, Field(description=_T.param("HAPPENED"))]
 

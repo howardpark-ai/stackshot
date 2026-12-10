@@ -42,7 +42,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
-from stackshot.model import brief_text as _brief_text, draft as _draft
+from stackshot.model import brief_text as _brief_text, draft as _draft, timeline as _timeline
 from stackshot.model import faults as _faults
 from stackshot.model import draft_head as _draft_head
 from stackshot.model import draft_links as _draft_links
@@ -608,7 +608,7 @@ def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
     only its line breaks are made \\n and its blank lines before and after dropped); at most brief_text.MAX characters, and over the cap is refused with the cap in the line. brief="none"
     (or clear, or -) clears like clear_brief=true; "" is the default, not passed. A clear does not go with a new text. (The item's brief, not the `brief` tool.)"""
     if brief is not None and not isinstance(brief, str):
-        raise ToolError("Refused: brief is a string, the item's brief written as lines: question, recommendation, now, after, risk, how to check, where he first said it")
+        raise ToolError("Refused: brief is a string, the item's brief written as lines: Question, Recommendation, Next, Risk when there is a real one")
     raw = brief or ""
     if _brief_text.is_clear(raw):
         clear, raw = True, ""
@@ -623,13 +623,40 @@ def gate_brief_args(brief: Any, clear: bool) -> tuple[str, bool]:
     return (text if text.strip() else ""), bool(clear)
 
 
-def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, writer: str = "") -> None:
-    """A session's write (the create and update tools' own call) that puts a decision or a step to the owner carries its brief (brief_text.owed): refused with what to add and how, nothing written.
-    Scripts (a writer labeled "a script on ..."), the router and the server's own writes are not judged; [model] guards = false skips it as it does the other write guards."""
-    if not _writes.session_next() or not _hooks().model_guards_on() or not _cfg.model_brief_required() or _ho.is_script(writer):
+def gate_happened_args(happened: Any) -> str:
+    """create/update/complete(happened=...): the timeline sentence as it is to be stored ("" when none is passed); over timeline.MAX characters is refused with the cap in the line."""
+    if happened is not None and not isinstance(happened, str):
+        raise ToolError("Refused: happened is a string, one sentence on what happened and why")
+    text = _timeline.clean(happened)
+    if len(text) > _timeline.MAX:
+        raise ToolError(f"Refused: happened is one sentence of at most {_timeline.MAX} characters (got {len(text)}); say what happened and why in fewer words")
+    return text
+
+
+def _brief_judged(writer: str) -> bool:
+    """Is this write held to the brief and its timeline sentence? Not a script's (a writer labeled "a script on ..."), and not with [model] guards = false or brief_required = false."""
+    return _hooks().model_guards_on() and _cfg.model_brief_required() and not _ho.is_script(writer)
+
+
+def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, writer: str = "", happened: bool = False) -> None:
+    """A session's write (the create and update tools' own call) that newly puts a decision or a step to the owner carries its brief (brief_text.owed) and a timeline sentence (`happened`: the call
+    passes one): refused with what to add and how, both named in one refusal, nothing written. The router's and the server's own writes are not judged, nor those _brief_judged leaves out."""
+    if not _writes.session_next() or not _brief_judged(writer) or not _brief_text.put_anew(item, was):
         return
     if _brief_text.owed(item, was):
-        raise ToolError(_brief_text.REFUSAL.format(what=_brief_text.what(item), max=_brief_text.MAX) + (_brief_text.CLEAR_NOTE if _brief_text.clears_ask(item, was) else ""))
+        why = _brief_text.REFUSAL.format(what=_brief_text.what(item), max=_brief_text.MAX) + ("" if happened else _timeline.ALSO)
+    elif not happened:
+        why = _timeline.REFUSAL.format(what=_brief_text.what(item))
+    else:
+        return
+    raise ToolError(why + (_brief_text.CLEAR_NOTE if _brief_text.clears_ask(item, was) else ""))
+
+
+def happened_hint(writer: str, happened: str) -> str:
+    """The reply line of a session's done mark or close that passes no timeline sentence; "" otherwise. A hint, never a refusal."""
+    if happened or not (_writes.session_next() or _writes.close_tool()) or not _brief_judged(writer):
+        return ""
+    return _timeline.HINT
 
 
 def gate_brief_stale(item: dict[str, Any], was: dict[str, Any] | None, writer: str = "", touched: bool = False) -> None:
