@@ -953,9 +953,11 @@ def _released_other(board, opt: dict, dry: bool, timeout: float) -> tuple[list[s
         got = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
     except Exception as e:
         return [], f"{type(e).__name__}: {str(e)[:120]}"
-    if got.get("status") != 200 or not isinstance(got.get("d"), dict):
-        return [], f"[{got.get('status', 0)}] {str(got.get('error') or r.stderr.strip()[-120:] or 'no answer')[:160]}"
-    return _released_lines(got["d"], dry, board=board.name, none_line=False), ""
+    d = got.get("d")
+    if got.get("status") != 200 or not isinstance(d, dict):
+        why = (d.get("error") if isinstance(d, dict) else None) or got.get("error") or r.stderr.strip()[-120:] or "no answer"      # a JSON refusal is in d, any other answer in error
+        return [], f"[{got.get('status', 0)}] {str(why)[:300]}"
+    return _released_lines(d, dry, board=board.name, none_line=False), ""
 
 
 def released_one(argv: list[str], timeout: float = 60.0) -> int:
