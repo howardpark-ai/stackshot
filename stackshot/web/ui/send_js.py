@@ -1,0 +1,47 @@
+"""send_js.py: the one script that tags every send from a page with the surface it came from, and reports a send that failed with no reply from the answer route (web/send_log.py).
+
+It wraps `fetch`, so it covers whatever script sends (the home rows' and item page's, the panel's, the answer frame's) with no line in any of them: a POST to `.../items/<key>/answer`
+gets the headers X-Send-Surface, X-Send-App and X-Send-Attempt. The surface is read off where the submitted form stands in the page, so a form moved or reused elsewhere is named for where it is
+(in the answer frame, `?surface=<name>` of the frame's address names it instead).
+
+A reply with X-Send-Logged was logged by the server. Anything else the page would call a failure is POSTed to `.../items/<key>/send-report`: no network, no reply in a minute, an error status or a page
+in place of the reply, a press that sent nothing, an error thrown while sending. A report that cannot be delivered is kept in this browser (10 at most), tried again when a page loads or the network
+returns, and dropped after 5 tries. Nothing here shows anything, waits for anything or changes what the page's own script gets."""
+
+SEND_JS = r"""<script>(function(){if(!window.fetch||!window.Promise||!window.URLSearchParams||!window.Headers||!window.URL)return;
+var raw=window.fetch,RX=/\/items\/[^\/?#]+\/answer$/,STORE='ss-send-reports',LIMIT=60000,TRIES=5,FROM={},now=null;
+function path(u){try{return new URL(String(u),location.href).pathname}catch(e){return ''}}
+function framedBy(){try{var v=new URLSearchParams(location.search).get('surface')||'';return /^[a-z][a-z0-9-]{0,31}$/.test(v)?v:'answer-frame'}catch(e){return 'answer-frame'}}      // a site that frames the answer block may name its own screen
+function surface(f,d){function at(s){return !!(f.closest&&f.closest(s))}
+var s=at('#aframe')?framedBy():at('#brief')?'panel':at('#brief-page')?'brief-page':f.matches('form.hanswer')?'home-card':'item-page';
+return f._cvPick&&d&&d.get('choice')===f._cvPick?s+'-canvas':s}      // the option sent is the one picked in a canvas (ui/canvas.py FIT_JS)
+function app(){try{return (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||(window.navigator&&navigator.standalone===true)?'standalone':'browser'}catch(e){return 'browser'}}
+function facts(d){function g(k){try{return String(d.get(k)||'')}catch(e){return ''}}return {act:g('act'),picked:g('choice')?'1':'',noted:g('text').trim()||g('files')?'1':''}}      // which fields were filled, never what was in them
+function attempt(url,from,data){var a=facts(data);a.url=String(url);a.surface=from;a.app=app();a.attempt=Math.random().toString(36).slice(2,10);return a}
+function kept(){try{return JSON.parse(localStorage.getItem(STORE))||[]}catch(e){return []}}
+function keep(l){try{if(l.length)localStorage.setItem(STORE,JSON.stringify(l.slice(-10)));else localStorage.removeItem(STORE)}catch(e){}}
+function deliver(q){var b=new URLSearchParams(q.d);b.set('ago',String(Math.max(0,Math.round((Date.now()-q.t)/1000))));
+try{raw.call(window,q.u,{method:'POST',body:b,credentials:'same-origin',cache:'no-store',keepalive:true}).then(function(r){
+if(r.status===204||r.status===404||r.status===413)keep(kept().filter(function(x){return x.d.attempt!==q.d.attempt}))},function(){})}catch(e){}}
+function flush(){var l=kept().filter(function(q){return q&&q.d&&q.n<TRIES});l.forEach(function(q){q.n++});keep(l);l.forEach(deliver)}
+function report(a,reason,status){try{var q={u:a.url.replace(/\/answer$/,'/send-report'),t:Date.now(),n:1,
+d:{attempt:a.attempt,surface:a.surface,app:a.app,reason:reason,status:String(status||0),act:a.act,picked:a.picked,noted:a.noted}};keep(kept().concat([q]));deliver(q)}catch(e){}}
+function watch(a,p){var over=false,t=setTimeout(function(){end('timeout')},LIMIT);
+function end(why,status){if(over)return;over=true;clearTimeout(t);if(why)report(a,why,status)}
+p.then(function(r){if(r.headers.get('X-Send-Logged'))return end('');if(!r.ok)return end('http',r.status);
+r.clone().text().then(function(x){var ok=false;try{ok=typeof JSON.parse(x).sent==='string'}catch(e){}end(ok?'':'bad-reply',r.status)},function(){end('bad-reply',r.status)})},
+function(e){end(e&&e.name==='AbortError'?'timeout':'network')})}
+window.fetch=function(u,o){if(!o||o.method!=='POST'||!RX.test(path(u)))return raw.apply(window,arguments);
+var a=null,opts=o;
+try{a=attempt(u,FROM[path(u)]||'unknown',o.body);var h=new Headers(o.headers||{});h.set('X-Send-Surface',a.surface);h.set('X-Send-App',a.app);h.set('X-Send-Attempt',a.attempt);
+opts=Object.assign({},o,{headers:h})}catch(e){}      // a send is never lost to its own label
+if(now)now.sent=true;
+var p=raw.call(window,u,opts);if(a)watch(a,p);return p};
+// a press: its surface is noted for the send that follows. A press the page took over (preventDefault) that sends nothing, or throws, is reported, unless the page means to swallow it:
+// a send under way, files still uploading (ui/attach.py), a second press on a row within 8 s (ui/render_js.py _HOME_JS). Read here, before those handlers run
+window.addEventListener('submit',function(e){var f=e.target,to=f&&f.getAttribute&&f.getAttribute('action');if(!to||!RX.test(path(to)))return;
+var data=null;try{data=new FormData(f)}catch(x){}var from=surface(f,data);FROM[path(to)]=from;
+var me={sent:false,quiet:f.hasAttribute('aria-busy')||!!f._up||(f.matches('form.hanswer')&&!!f._sent&&Date.now()-f._sent<8000),a:attempt(to,from,data)};now=me;
+setTimeout(function(){if(now===me)now=null;if(!me.sent&&!me.quiet&&e.defaultPrevented)report(me.a,'not-sent')},0)},true);
+window.addEventListener('error',function(e){if(!now||now.sent)return;now.sent=true;var n=String(e&&e.error&&e.error.name||'').replace(/[^A-Za-z]/g,'').slice(0,40);report(now.a,n?'exception:'+n:'exception')});
+window.addEventListener('online',flush);flush()})();</script>"""

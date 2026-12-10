@@ -242,32 +242,46 @@ def other_roles(now: float | None = None) -> tuple[dict[str, dict], dict[str, st
     return sessions, ids
 
 
-def other_roles_by_board(now: float | None = None) -> dict[str, dict[str, dict]]:
+def other_roles_by_board(now: float | None = None, unreadable: list[tuple[str, str]] | None = None) -> dict[str, dict[str, dict]]:
     """{board name: {session name: roles entry}} read from the same `roles-own.json` files, under the same rules, as `other_roles`, but kept apart per board (the roster needs the board of each name; `other_roles`
     merges them and forgets it). Boards in the order of `other_roles` (the `[board_create] main_state` one named by its state folder's parent, last); a board whose file adds nothing has no key. Nothing reads this in S1
-    but the roster's publisher and report; `other_roles` itself is untouched. A board is named as the roster names it (`roster_name_of`: its address, the main board's for the `main_state` one). Never raises."""
+    but the roster's publisher and report; `other_roles` itself is untouched. A board is named as the roster names it (`roster_name_of`: its address, the main board's for the `main_state` one). Never raises.
+    Each board whose agents could not be read (a broken board folder; a `main_state` folder that is not there; a file that is missing, over `ROLES_MAX_AGE` old, malformed or lists sessions of which none has a
+    `role`) is added to `unreadable` as (board name, why) when that list is given. An empty `sessions` is what a board with no agents publishes, so it is not."""
     out: dict[str, dict[str, dict]] = {}
+    unread = [] if unreadable is None else unreadable
     try:
-        boards = listing()[0]
-    except OSError:
+        boards, skipped = listing()
+    except OSError as e:
+        unread.append(("(all)", str(e)[:160]))
         return out
+    unread.extend(skipped)
     now = time.time() if now is None else now
     extra = main_state_board()
+    raw = _cfg.get("board_create", "main_state")
+    if extra is None and isinstance(raw, str) and raw.strip():     # None also when it is this board's own folder, which is there
+        folder = Path(os.path.expanduser(raw.strip()))
+        if not folder.is_dir():
+            unread.append((Path(os.path.realpath(folder)).parent.name or "state", "[board_create] main_state names no folder"))
     for b in [x for x in boards if not x.main] + ([extra] if extra else []):
         if b.state is None:
             continue
         try:
             f = b.state / ROLES_FILE
             if now - f.stat().st_mtime > ROLES_MAX_AGE:
+                unread.append((b.name, f"{ROLES_FILE} is over {ROLES_MAX_AGE} s old"))
                 continue
             got = json.loads(f.read_text(encoding="utf-8"))["sessions"]
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            continue
-        if not isinstance(got, dict):
+            if not isinstance(got, dict):
+                raise TypeError("sessions is not an object")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            unread.append((b.name, f"{ROLES_FILE}: {e!r}"[:160]))
             continue
         mine = {n: e for n, e in got.items() if isinstance(n, str) and isinstance(e, dict) and isinstance(e.get("role"), str)}
         if mine:
             out.setdefault(roster_name_of(b, extra), {}).update(mine)
+        elif got:
+            unread.append((b.name, f"{ROLES_FILE}: no session has a role"))
     return out
 
 

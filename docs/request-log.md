@@ -27,6 +27,32 @@ The server writes one JSON line for every HTTP request it answers, plus a line w
 
 A start line is `{"kind":"start","pid":...,"head":"<short commit>","mode":"unit"}` (`mode` is where the minute runner runs, `[runner] process` as the server reads it: `unit` at the default, or `inline`); a clean stop is `{"kind":"stop","pid":...}`.
 
+## Sends from the pages
+
+Every attempt to send from a page of the board (a pick, a step's Done, a note, a comment) is one more line in the same files, whether it was recorded or not. Read them with `grep '"kind":"send"' <state>/requests/requests-*.jsonl` (a finished day: `zcat`).
+
+```
+{"ts":"2026-11-22T09:36:53.123Z","kind":"send","source":"server","surface":"panel","app":"standalone","attempt":"k3j9d0aa","action":"decision","ok":false,"status":403,"error":"refused: the form's token does not match; reload the item's page and send again","board":"north","item":"north#12","dev":"phone","who":"Oliver"}
+```
+
+| Field | Meaning |
+|---|---|
+| `source` | `server`: the answer route's own line, one for every `POST /items/{key}/answer`. `page`: the page's report of a send that failed with no reply from that route. |
+| `surface` | Where the press was: `home-card` (a row on the home, a project, Closed, search or all-boards page), `panel` (the item panel), `item-page`, `brief-page`, `answer-frame`; with `-canvas` after it when the option sent was picked in the item's canvas. `unknown` when the sender named none (an older cached page, a script, a form posted without script), and another site's own name when it gave one. |
+| `app` | `standalone` (the page runs as an installed app) or `browser`. Beside it, `dev` is `phone`, `desktop` or `bot` from the User-Agent. |
+| `action` | `decision` (an option picked), `step-done`, `step-note`, `note` (words in place of a pick), `comment`, `other`. Missing when the request was refused before its form was read. |
+| `ok`, `status`, `code` | Whether something was recorded, the HTTP status (0: no reply at all) and the answer's code (`decision`, `done`, `stale`, `closed`, `empty`, ...). |
+| `error` | Only when `ok` is false. From the server: the refusal's sentence, `nothing recorded: <code>`, or an exception's type and place. From a page: `network`, `timeout`, `http` (an error status from something in front of the server), `bad-reply`, `not-sent` (the press sent nothing), `exception:<name>`, `other`. |
+| `attempt` | The page's id of the attempt: a `server` line and a `page` line with the same one are one press. |
+| `ago_s` | On a page's report, the seconds since the failure (a report kept while offline arrives later). |
+| `board`, `item`, `who` | The board, the item and the signed-in member. `item` is missing when the address names no item the board holds. |
+
+A send line never holds the words typed, a file's name, a token or a cookie.
+
+**For another site.** A site that shows the [answer frame](answer-frame.md) adds `surface=<name>` to the frame's address. A sender that posts to the answer route itself sets the header `X-Send-Surface: <name>`. A name is `[a-z][a-z0-9-]{0,31}`; anything else is logged as `unknown`, and the send goes through the same either way.
+
+The page's report is `POST /items/{key}/send-report`, behind the same sign-in and origin check as an answer, 1 KB at most. A report that cannot be delivered is kept in the browser (10 at most), tried again when a page loads or the network returns, and dropped after 5 tries.
+
 ## What is never written
 
 The query string, a header, a cookie, an Authorization value, a token, a request or response body, an IP address and a user agent (the [arrival record](#how-a-page-request-arrived), a separate folder kept 14 days, holds a cleaned referer, redirect target, device class, member name and address). The route is built from the path alone; a sign-in link's one-time values travel in the query string and never reach the file. No text a client typed freely is written, apart from the one label above: the route is a template or a fixed word, the method one of seven or `OTHER`, the caller a validated label or `anon`. An exception's message is never written, because it can hold anything (a URL with a password, a header, a body); `err` is the type and the place only, and the full message stays in the server's own log with its traceback.
