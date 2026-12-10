@@ -4,7 +4,7 @@ disabled or offline, and a Disable / Enable button on every fleet machine.
   GET /runners        the page "CI runners": count cards (Runners, Running, Idle, Disabled, Offline) and one row per machine (every machine the runners' labels name):
                       the machine's name, its state ("on · 2 of 4 busy", "disabling · 1 job finishing", "disabled") and its button in a 168 px column, and its runners beside it. A runner on
                       a repo's own list shows the repo as a small tag when the page has more than one list (an organization's shared runners are tagged "<org> (shared)"). Running: the
-                      job's repo, its PR (linked) or branch, how long it has run. A runner disabled on purpose is "disabled" ("disabled on box-a", "held for stackshot on box-b"); offline is
+                      job's short name on one line ("<repo> · PR 7 merge queue / <workflow>", linked to the PR or the run), how long it has run. A runner disabled on purpose is "disabled" ("disabled on box-a", "held for stackshot on box-b"); offline is
                       GitHub listing the runner offline although it was not disabled, for 5 minutes or more (a red mark and a red count card); a shorter gap is a runner restarting between
                       jobs (drawn "restarting" with the idle dot, no red, counted as idle). Since when it is offline is `off_since` on its row, kept with the snapshot and cleared when it is online again. The page fetches /runners.json every 30 s and swaps its table.
   GET /runners.json   {ts, errors, runners: [...], counts, html}: the same snapshot as data, and the table as HTML (the one rendering both use).
@@ -370,7 +370,7 @@ def _job_info(repo: str, hit: dict[str, Any] | None, phase: str = "") -> dict[st
     `phase` is "" for a job GitHub lists as running, "finishing" for one it lists as completed while the runner is still closing it down; no hit at all is "lost" (the page
     says "job not found"). `run` is the run's name, `gap` when a starting or finishing gap began."""
     if not hit:
-        return {"repo": "" if repo.endswith(ORG_MARK) else repo, "full": "", "pr": 0, "branch": "", "url": "", "started": 0.0, "run": "", "phase": "lost", "gap": 0.0}
+        return {"repo": "" if repo.endswith(ORG_MARK) else repo, "full": "", "pr": 0, "branch": "", "event": "", "workflow": "", "url": "", "started": 0.0, "run": "", "phase": "lost", "gap": 0.0}
     run, job = hit["run"], hit["job"]
     repo = str(hit.get("repo") or repo)
     prs = []
@@ -381,6 +381,7 @@ def _job_info(repo: str, hit: dict[str, Any] | None, phase: str = "") -> dict[st
     rr = run.get("repository")
     full = str(rr.get("full_name") or "") if isinstance(rr, dict) else ""
     return {"repo": repo, "full": full if re.fullmatch(r"[\w.-]+/[\w.-]+", full) else "", "pr": prs[0] if prs else 0, "branch": str(run.get("head_branch") or ""),
+            "event": str(run.get("event") or ""), "workflow": _clean_text(" ".join(str(run.get("name") or "").split()), 100),
             "url": _github_url(run.get("html_url") or job.get("html_url")), "started": _epoch(job.get("started_at") or run.get("run_started_at")),
             "run": _clean_text(" ".join(str(run.get("display_title") or run.get("name") or "").split()), 100), "phase": phase, "gap": 0.0}
 
