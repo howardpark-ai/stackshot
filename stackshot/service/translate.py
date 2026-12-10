@@ -32,6 +32,7 @@ from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
 from stackshot.model import brief_text as _bt
+from stackshot.model import option_labels as _ol
 from stackshot.service import translate_spend as _spend
 
 LANG = "ko"
@@ -68,8 +69,8 @@ _END = r"(?![A-Za-z0-9_])"
 _RUN = 200      # the longest unbroken run that is looked into. Most patterns below read to the end of a run from each place in it, so without a limit the time grows with the square of its length
 _PROTECT = re.compile("|".join((
     f"{_OPEN}\\d+{_CLOSE}",                                              # text that already looks like a mark
-    r"(`+)(?:(?!\1)[^\n])+\1",                                           # a code span
-    rf"\[\[[^\]\n]{{1,{_RUN}}}\]\]",                                     # [[a page link]]
+    r"(`{1,10})(?:(?!\1)[^\n])+\1",                                      # a code span. With no limit on the opening ticks, a long run of them takes minutes
+    r"\[\[[^\[\]\n]+\]\]",                                               # [[a page link]], of any length: it holds no bracket, so a search for its end stops at the next one
     r"(?<=\])\((?:[^()\n]|\([^()\n]*\))*\)",                             # the (target) of a markdown link
     rf"[A-Za-z0-9_.~+/-]{{{_RUN + 1},}}",                                # a longer run is no prose: kept whole, and this must stand before every pattern that reads a run
     r"[A-Za-z][A-Za-z0-9+.-]*://[^\s<>\"']*[^\s<>\"'.,;:!?)\]]",          # a URL
@@ -154,7 +155,10 @@ def item_strings(item: dict[str, Any]) -> list[str]:
     found += [meta.get(k) for k in ("goal", "next", "ask", "reason", "outcome_text", "check", "then", "wait_reason", "draft")]
     if isinstance(meta.get("brief"), str):
         found += [text for _, text in _bt.parts(meta["brief"])]
-    found += [o.get(k) for o in rows("options") for k in ("label", "line")]
+    options = rows("options")
+    labels = [o["label"] if isinstance(o.get("label"), str) else "" for o in options]
+    found += _ol.strip_letters(labels)      # as a screen shows them ("A: Ship it" without its letter), which is the string it looks up
+    found += [o.get("line") for o in options]
     for s in rows("steps"):
         found += [s.get("text"), s["tag"].get("text") if isinstance(s.get("tag"), dict) else None]
     found += [x.get("text") for k in ("work", "answers") for x in rows(k)]
@@ -336,6 +340,7 @@ class Translator:
         self.model, self.kind, self.cap, self.model_id = model, kind, cap, model_id
         self.calls = self.stored = self.failed = 0
         self.skipped: set[str] = set()      # the items a backfill passed over because they raised
+        self.unsaved: Counter[tuple[str, str]] = Counter()      # (item, string): the paid answers the disk did not take. Counted here, as the cache cannot count them
         self.usd = Decimal(0)
 
     def item(self, gid: str, item: dict[str, Any]) -> bool:
@@ -351,6 +356,9 @@ class Translator:
             have = _read(cache_dir() / f"{gid}.json")
             if k in have["strings"] or have["tries"].get(k, 0) >= MAX_TRIES:
                 continue
+            if self.unsaved[gid, k] >= MAX_TRIES:
+                done = False                # not sent again by this process; after a restart the item is still due
+                continue
             prepared = prepare(source, names)
             if prepared.sent and not self._string(gid, k, prepared):
                 done = False
@@ -359,23 +367,36 @@ class Translator:
     def _string(self, gid: str, k: str, prepared: Prepared) -> bool:
         """One call for one field. True when it is settled (stored, or out of tries)."""
         log = _cfg.state(_spend.LOG_NAME)
-        why = _spend.reason(log, self.kind, self.cap())
-        if why:
-            raise Stop(why)
         request = prepared.request()
+        with contextlib.ExitStack() as held:
+            try:
+                held.enter_context(_spend.turn(log, self.kind))
+            except OSError as e:
+                raise Stop(f"the spend log cannot be locked: {e}") from None
+            why = _spend.reason(log, self.kind, self.cap())
+            if why:
+                raise Stop(why)
+            try:
+                reply = self.model(SYSTEM, request, min(16_000, 512 + 2 * len(request)))
+            except Unavailable as e:
+                raise Stop(str(e)) from None
+            except Exception as e:  # noqa: BLE001
+                return self._failed(gid, k, e.__class__.__name__)
+            self.calls += 1
+            usd = _spend.price(self.model_id, reply.input_tokens, reply.output_tokens)
+            self.usd += usd
+            try:
+                _spend.record(log, self.kind, usd)
+            except OSError as e:
+                raise Stop(f"the spend could not be recorded: {e}") from None
         try:
-            reply = self.model(SYSTEM, request, min(16_000, 512 + 2 * len(request)))
-        except Unavailable as e:
-            raise Stop(str(e)) from None
-        except Exception as e:  # noqa: BLE001
-            return self._failed(gid, k, e.__class__.__name__)
-        self.calls += 1
-        usd = _spend.price(self.model_id, reply.input_tokens, reply.output_tokens)
-        self.usd += usd
-        try:
-            _spend.record(log, self.kind, usd)
-        except OSError as e:
-            raise Stop(f"the spend could not be recorded: {e}") from None
+            return self._keep(gid, k, prepared, reply)
+        except OSError:
+            self.unsaved[gid, k] += 1
+            raise
+
+    def _keep(self, gid: str, k: str, prepared: Prepared, reply: Reply) -> bool:
+        """Save a paid answer, or count it as a failed try."""
         try:
             if reply.stop_reason != "end_turn":
                 raise Rejected(f"the answer stopped early ({reply.stop_reason})")
@@ -416,7 +437,7 @@ def _files() -> Iterator[tuple[str, Path, float]]:
 def _load(path: Path) -> dict[str, Any] | None:
     try:
         item = json.loads(path.read_bytes())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):      # RecursionError: nested too deep
         return None
     return item if isinstance(item, dict) else None
 
@@ -536,7 +557,7 @@ def _history(paths: list[tuple[str, Path]]) -> Iterator[tuple[str, dict[str, Any
                 continue
             body = out[end + 1:end + 1 + int(head[2])]
             at = end + 2 + int(head[2])
-            with contextlib.suppress(ValueError):
+            with contextlib.suppress(ValueError, RecursionError):
                 item = json.loads(body)
                 if isinstance(item, dict):
                     yield gid, item
