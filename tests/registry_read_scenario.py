@@ -1,15 +1,17 @@
-"""Scenario test for reading the registry from its database (stackshot/registry/connect.py and reader.py, the readers in core/frontdoor_files.py and core/board_addresses.py, `/healthz` of
-the sign-in service), stage 3 of the registry on Postgres.
+"""Scenario test for the registry database as the one source of sign-in (stackshot/registry/connect.py and reader.py, the readers in core/frontdoor_files.py, core/board_addresses.py and
+core/behind_door_members.py, `/healthz` of the sign-in service).
 Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in that folder and no TCP, stopped and removed when the suite ends. No other cluster is ever connected to.
 
-Covers: the switch off (no table, or `read_from_database = false`): the files answer, the database is never asked, `/healthz` says source "file"; the switch on with a database that is empty or
-not loaded, or loaded over no member: the files answer; loaded and up: the database answers (members, aliases, sign-in addresses, board addresses; the file's other members are not members) and
-`/healthz` says "database"; the database stopped after a load: the last-good copy of the database's content answers and `/healthz` is 200 "last-good, age Ns"; that copy too old or removed: the files;
-the database back: it answers again; an unreadable setup (no host, a password file that is missing, loose, or a wrong password, a port that is no number): the fallback answers, nothing crashes;
-a database that accepts the connection and then stalls (a lock held on `members`, or a statement the server never ends) is "down" within a bound, falls to the last-good copy, holds no lock of the reader's, and is asked again only after the 30 s failure window;
-the failure line names its cause once (no database driver for the python: how to run the tool; a password error: its message; any other error: its class);
-`read_strict` (the writers' reader) is the file's whatever the database holds; a read of the database is cached for `cache_seconds` and a dead one is asked once per window; no log line, answer or
-error text holds the password.
+Covers: a config with no `[registry_database]` table: the files are the registry, the database is never asked, `/healthz` says source "file" and one log line says the files are the registry.
+A config with the table: sign-in reads the database, then its last-good copy, then refuses, and no registry file is opened for reading at any point (an audit hook watches every open).
+With the database empty, not loaded, or loaded over no member and no copy: refused (503), whatever the files hold. Loaded and up, with both files ABSENT: members, aliases, sign-in addresses,
+board addresses, the board server's member list and the invite read all answer. Leftover `read_from_database` / `write_to_database` lines change nothing and are no config problem. A member removed
+in the database is gone from sign-in and from the board server although the members file on disk still lists them and has not changed. The database stopped: the last-good copy answers up to three
+days, `/healthz` is 200 "last-good, age Ns"; an older copy is refused. The database back: it answers again. Every fallback and refusal leaves a log line.
+An unreadable setup (an empty table, no host, a password file that is missing, loose, or a wrong password, a port that is no number): the copy answers, and without one sign-in is refused;
+a database that accepts the connection and then stalls (a lock held on `members`, or a statement the server never ends) is "down" within a bound, falls to the last-good copy, holds no lock of the
+reader's, and is asked again only after the 30 s failure window; the failure line names its cause once; a read of the database is cached for `cache_seconds` and a dead one is asked once per window;
+no log line, answer or error text holds the password.
 
     tests/run-suite registry_read        -> exit 0 / 1
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
@@ -62,7 +64,7 @@ BADFILE = T / "wrong.password"
 fd = os.open(BADFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, (OTHER + "\n").encode()); os.close(fd)
 LOOSE = T / "loose.password"; LOOSE.write_text(PASSWORD + "\n"); LOOSE.chmod(0o644)
 
-from stackshot.core import behind_door_members as behind_members, board_addresses as ba, config as cfgmod, frontdoor_files as ffiles, frontdoor_signin_config as sc, registry_snapshot as snap
+from stackshot.core import behind_door_members as behind_members, board_addresses as ba, config as cfgmod, frontdoor_files as ffiles, frontdoor_signin_config as sc, invites as inv, registry_snapshot as snap
 from stackshot.frontdoor import signin
 from stackshot.registry import connect as rconn, reader as rreader
 
@@ -96,20 +98,41 @@ class Board:
 def write_files():
     MEMBERS.write_text(json.dumps({KNOWN: {"boards": ["main"], "emails": [KNOWN]}}))
     ADDRESSES.write_text(json.dumps({"main": "file-board"}))
+def files_away():
+    for p in (MEMBERS, ADDRESSES): p.unlink(missing_ok=True)
+
+# every open for reading of a registry file while the config has a [registry_database] table: there must be none
+WATCH = {"on": False, "reads": []}
+def _audit(event, args):
+    if event != "open" or not WATCH["on"]: return
+    path, mode, flags = args
+    if not isinstance(path, str) or os.path.basename(path) not in ("members.json", "board-addresses.json"): return
+    reading = ("r" in mode or "+" in mode) if isinstance(mode, str) else (flags & os.O_ACCMODE) != os.O_WRONLY
+    if reading: WATCH["reads"].append("".join(traceback.format_stack(limit=5)[:-1]))
+sys.addaudithook(_audit)
 
 def table(**kw):
-    t = {"read_from_database": True, "host": str(SOCK), "port": PORT, "password_file": str(PWFILE), "cache_seconds": 0}
+    """The table as a live config writes it: the two old switch lines are still there."""
+    t = {"read_from_database": True, "write_to_database": True, "host": str(SOCK), "port": PORT, "password_file": str(PWFILE), "cache_seconds": 0}
     t.update(kw); return t
 def switch(t):
+    """`t` as the config's [registry_database] table (None: no table)."""
     if t is None: cfgmod.CFG.pop("registry_database", None)
     else: cfgmod.CFG["registry_database"] = t
+    WATCH["on"] = t is not None
     rreader.reset()
 
+def copies(): return sorted((STATE / "registry-last-good").glob("*-db-*")) if (STATE / "registry-last-good").is_dir() else []
+
 def admin(dbname="postgres"): return psycopg.connect(f"host={SOCK} port={PORT} dbname={dbname} user=postgres", autocommit=True)
-def load_database(loaded=True, members=True):
+def load_database(loaded=True, members=True, only=None):
     with admin("registry") as c, c.transaction():
         for t in ("member_boards", "member_aliases", "member_emails", "members", "board_addresses"): c.execute(f"DELETE FROM {t}")
-        if members:
+        if only:      # one other member, so the database stays loaded and `dana` is removed
+            mid = c.execute("INSERT INTO members (name, ord) VALUES (%s, 0) RETURNING id", (only,)).fetchone()[0]
+            c.execute("INSERT INTO member_boards (member_id, board, ord) VALUES (%s, 'main', 0)", (mid,))
+            c.execute("INSERT INTO member_emails (member_id, email, ord) VALUES (%s, %s, 0)", (mid, f"{only}@example.invalid"))
+        elif members:
             mid = c.execute("INSERT INTO members (name, ord) VALUES ('dana', 0) RETURNING id").fetchone()[0]
             c.execute("UPDATE members SET extra = %s::jsonb WHERE id = %s", (json.dumps({"display_name": "Dana D", "invited": "2026-01-02"}), mid))
             c.execute("INSERT INTO member_boards (member_id, board, ord) VALUES (%s, 'main', 0), (%s, 'side', 1)", (mid, mid))
@@ -126,6 +149,12 @@ def stop(): return pg_ctl("-m", "fast", "stop")
 
 def dump_logs(): return "\n".join(LOGS.lines)
 def leaks(*texts): return any(PASSWORD in t or OTHER in t for t in texts)
+def raises(kind, fn, *args):
+    try:
+        fn(*args)
+    except kind:
+        return True
+    return False
 
 async def go(board):
     settings = replace(sc.parse({})[0], present=True, port=1, board_verify_url=board.url, verify_secret_file=str(SECRET_FILE), members_file=str(MEMBERS), timeout_seconds=2.0, cache_seconds=0.0)
@@ -147,15 +176,20 @@ async def go(board):
     try:
         write_files()
         FILE_IDENT, DB_IDENT = (200, KNOWN), (200, "dana")      # a member's key when the address is hers; the address itself for one no list has
+        door_cfg = {"behind_frontdoor": {"members_file": mf, "board_name": "main"}}
+        REFUSED, DOWN = (503, None), (503, "degraded", None)
+        def said(*words): return [l for l in LOGS.lines if all(w in l for w in words)]
+        def nobody(): return raises(ffiles.FileError, ffiles.read_members, mf)
 
-        # ------------------------------------------------ the switch off: the files, as before
-        for label, t in (("no table", None), ("read_from_database = false", {"read_from_database": False, "host": str(SOCK), "port": PORT, "password_file": str(PWFILE)}),
-                         ("read_from_database = \"true\" (not the boolean)", {"read_from_database": "true", "host": str(SOCK), "port": PORT, "password_file": str(PWFILE)})):
-            switch(t)
-            check(f"switch off ({label}): the reader is not asked", rreader.read() is None)
-            check(f"switch off ({label}): the file answers", await sign_in("tok-known") == FILE_IDENT and await sign_in("tok-db") == (200, DBMAIL) and ba.stored(mf) == {"main": "file-board"})
-            check(f"switch off ({label}): /healthz is 200 ok, source file", await health() == (200, "ok", "file"), await health())
-        check("switch off: no copy of a database is kept", not any("-db-" in p.name for p in (STATE / "registry-last-good").iterdir()))
+        # ------------------------------------------------ no [registry_database] table: the files are the registry
+        switch(None)
+        check("no table: the database reader is not asked", rreader.read() is None)
+        check("no table: sign-in answers from the files", await sign_in("tok-known") == FILE_IDENT and await sign_in("tok-db") == (200, DBMAIL) and ba.stored(mf) == {"main": "file-board"}
+              and ba.read_strict(mf) == {"main": "file-board"})
+        check("no table: the board server lists the file's member, and the invite read reads the file", behind_members.listed(KNOWN, door_cfg) and not inv.invited(mf, KNOWN))
+        check("no table: /healthz is 200 ok, source file", await health() == (200, "ok", "file"), await health())
+        check("no table: one log line says the registry files are the registry", len(said("no [registry_database] table", "registry files")) == 1, said("registry"))
+        check("no table: no copy of a database is kept", not copies())
 
         # ------------------------------------------------ the cluster
         init = subprocess.run([f"{PG}/initdb", "-D", str(DATA), "-U", "postgres", "--auth-local=trust", "-E", "UTF8", "--no-instructions"], capture_output=True, text=True, env=ENV, timeout=300)
@@ -171,33 +205,63 @@ async def go(board):
         check("the stage 2 tool provisions the database and applies the migration", prov.returncode == 0 and not leaks(prov.stdout, prov.stderr), (prov.returncode, prov.stderr[-300:]))
         if prov.returncode != 0: return
 
-        # ------------------------------------------------ switch on, database empty (not loaded)
+        # ------------------------------------------------ the table, a database that is no source, no copy: refused, with both files there
         switch(table())
         r = rreader.read()
-        check("switch on, empty database: the reader says not-loaded", r is not None and r.state == "not-loaded", r)
-        check("switch on, empty database: the file answers", await sign_in("tok-known") == FILE_IDENT and ba.stored(mf) == {"main": "file-board"})
-        check("switch on, empty database: /healthz is 200 ok, source file", await health() == (200, "ok", "file"), await health())
+        check("empty database: the reader says not-loaded", r is not None and r.state == "not-loaded", r)
+        check("empty database, no copy: sign-in is refused, the file's member too", await sign_in("tok-known") == REFUSED and await sign_in("tok-db") == REFUSED and nobody(), await sign_in("tok-known"))
+        check("empty database, no copy: /healthz is 503", await health() == DOWN, await health())
+        check("empty database, no copy: no board address from the file, and the strict read refuses", ba.stored(mf) == {} and raises(ba.AddressError, ba.read_strict, mf), ba.stored(mf))
+        check("empty database, no copy: the board server lists nobody and the invite read refuses", not behind_members.listed(KNOWN, door_cfg) and raises(ffiles.FileError, inv.invited, mf, KNOWN))
+        check("empty database, no copy: the refusal is logged", said("registry:", "not loaded", "no usable last-good copy"), said("registry"))
         load_database(loaded=False)
-        check("switch on, filled but not loaded: still the file", await sign_in("tok-db") == (200, DBMAIL) and await sign_in("tok-known") == FILE_IDENT and ba.stored(mf) == {"main": "file-board"} and (await health())[2] == "file")
+        rreader.reset()
+        check("filled but not loaded: still refused", await sign_in("tok-db") == REFUSED and await sign_in("tok-known") == REFUSED and (await health()) == DOWN)
         load_database(loaded=True, members=False)
-        check("switch on, loaded over no member: not a source, the file answers", rreader.read().state == "not-loaded" and await sign_in("tok-known") == FILE_IDENT and (await health())[2] == "file")
-        check("not loaded: no copy of a database is kept", not any("-db-" in p.name for p in (STATE / "registry-last-good").iterdir()))
+        rreader.reset()
+        check("loaded over no member: not a source, refused", rreader.read().state == "not-loaded" and await sign_in("tok-known") == REFUSED and (await health()) == DOWN)
+        check("not loaded: no copy of a database is kept", not copies())
 
-        # ------------------------------------------------ loaded, up
+        # ------------------------------------------------ loaded and up, both files absent
         load_database(loaded=True)
-        check("loaded and up: the database answers for its member", await sign_in("tok-db") == DB_IDENT, await sign_in("tok-db"))
-        check("loaded and up: the file's own member is no member now", await sign_in("tok-known") == (200, KNOWN) and "pat@example.invalid" not in ffiles.read_members(mf) and list(ffiles.read_members(mf)) == ["dana"])
+        files_away(); rreader.reset()
+        check("files absent: sign-in works, from the database", await sign_in("tok-db") == DB_IDENT, await sign_in("tok-db"))
+        check("files absent: an address the database does not have is no member", await sign_in("tok-known") == (200, KNOWN) and list(ffiles.read_members(mf)) == ["dana"])
         recs = ffiles.read_member_records(mf)
-        check("loaded and up: boards, alias and address come as the database has them", list(recs) == ["dana"] and recs["dana"].boards == ("main", "side") and recs["dana"].aliases == ("DD",) and recs["dana"].emails == (DBMAIL,), recs)
+        check("files absent: boards, alias and address come as the database has them", list(recs) == ["dana"] and recs["dana"].boards == ("main", "side") and recs["dana"].aliases == ("DD",) and recs["dana"].emails == (DBMAIL,), recs)
         entry = dict(rreader.read().members)["dana"]
-        check("loaded and up: a member's other fields (display_name, invited) come through the reader", entry.get("display_name") == "Dana D" and entry.get("invited") == "2026-01-02" and recs["dana"].display_name == "Dana D", entry)
-        door_cfg = {"behind_frontdoor": {"members_file": mf, "board_name": "main"}}
-        check("loaded and up: display_name_of shows the database's display_name", behind_members.display_name_of(DBMAIL, door_cfg) == "Dana D", behind_members.display_name_of(DBMAIL, door_cfg))
-        check("loaded and up: the board addresses are the database's", ba.stored(mf) == {"main": "db-board"}, ba.stored(mf))
-        check("loaded and up: /healthz is 200 ok, source database", await health() == (200, "ok", "database"), await health())
-        check("read_strict (the writers' reader) is the file's, whatever the database holds", ba.read_strict(mf) == {"main": "file-board"})
-        names = sorted(p.name.split("-")[0] + "-" + p.name.split("-")[1] for p in (STATE / "registry-last-good").iterdir())
-        check("the database's content is kept as its own last-good copy, apart from the file's", sorted(n for n in names if n.endswith("-db")) == ["addresses-db", "members-db"] and any(p.name.startswith("members-") and "-db-" not in p.name for p in (STATE / "registry-last-good").iterdir()), names)
+        check("files absent: a member's other fields (display_name, invited) come through the reader", entry.get("display_name") == "Dana D" and entry.get("invited") == "2026-01-02" and recs["dana"].display_name == "Dana D", entry)
+        check("files absent: the board server lists her, with the database's display_name and board address", behind_members.listed(DBMAIL, door_cfg) and behind_members.display_name_of(DBMAIL, door_cfg) == "Dana D"
+              and behind_members.own_address(door_cfg) == "db-board", (behind_members.display_name_of(DBMAIL, door_cfg), behind_members.own_address(door_cfg)))
+        check("files absent: the invite read answers", inv.invited(mf, DBMAIL) and not inv.invited(mf, KNOWN))
+        check("files absent: the board addresses are the database's, the strict read too", ba.stored(mf) == {"main": "db-board"} and ba.read_strict(mf) == {"main": "db-board"}, ba.stored(mf))
+        check("files absent: /healthz is 200 ok, source database", await health() == (200, "ok", "database"), await health())
+        check("the database's content is kept as its own last-good copy", [p.name.split("-db-")[0] for p in copies()] == ["addresses", "members"], copies())
+        write_files()
+        check("files there again: the database still answers, not the file", await sign_in("tok-db") == DB_IDENT and await sign_in("tok-known") == (200, KNOWN) and ba.stored(mf) == {"main": "db-board"})
+
+        # ------------------------------------------------ the old switch lines say nothing
+        for label, t in (("both false", table(read_from_database=False, write_to_database=False)), ("only the write line true", table(read_from_database=False)),
+                         ("only the read line true", table(write_to_database=False)), ("neither line", {k: v for k, v in table().items() if k not in ("read_from_database", "write_to_database")})):
+            switch(t)
+            check(f"old switch lines, {label}: the database is the source", await sign_in("tok-db") == DB_IDENT and (await health())[2] == "database", await health())
+            notes = [n for n in cfgmod.notes({"registry_database": t}) if "registry_database" in n]
+            check(f"old switch lines, {label}: no config note about them", notes == [], notes)
+        switch(table())
+
+        # ------------------------------------------------ a removed member does not live on in a cache
+        MEMBERS.write_text(json.dumps({"dana": {"boards": ["main"], "emails": [DBMAIL]}}))      # the mirror as it was, never rewritten again below
+        old = time.time() - 3600
+        os.utime(MEMBERS, (old, old))
+        check("before the removal: the board server lists her", behind_members.listed(DBMAIL, door_cfg) and behind_members.listed(DBMAIL, door_cfg))
+        load_database(loaded=True, only="erin")
+        rreader.reset()
+        check("removed in the database, the members file unchanged: the board server no longer lists her", not behind_members.listed(DBMAIL, door_cfg) and behind_members.member_key_of(DBMAIL, door_cfg) == ""
+              and behind_members.listed("erin@example.invalid", door_cfg))
+        check("removed: sign-in knows her no more", await sign_in("tok-db") == (200, DBMAIL) and "dana" not in ffiles.read_members(mf), await sign_in("tok-db"))
+        load_database(loaded=True)
+        rreader.reset()
+        check("added back: listed again", behind_members.listed(DBMAIL, door_cfg) and await sign_in("tok-db") == DB_IDENT)
 
         # ------------------------------------------------ the cache
         connects = []
@@ -215,26 +279,46 @@ async def go(board):
         switch(table())
 
         # ------------------------------------------------ the database stopped after a load
+        clock[0] += 120
+        await sign_in("tok-db"); ba.stored(mf)      # a good read, which stamps the copy now
+        files_away()
+        read_at = clock[0]
         clock[0] += 3600
         sp = stop()
         check("the database is stopped", sp.returncode == 0, sp.stderr[-300:])
         started["on"] = False
+        rreader.reset()
+        n = len(LOGS.lines)
         check("database down: the last-good copy of the database answers", await sign_in("tok-db") == DB_IDENT and list(ffiles.read_members(mf)) == ["dana"], await sign_in("tok-db"))
         check("database down: the board addresses are the copy's", ba.stored(mf) == {"main": "db-board"}, ba.stored(mf))
+        check("database down: the board server and the invite read answer from the copy", behind_members.listed(DBMAIL, door_cfg) and inv.invited(mf, DBMAIL))
+        check("database down: the strict read refuses (a write is never planned from a copy)", raises(ba.AddressError, ba.read_strict, mf))
         check("database down: /healthz is 200 and names the copy and its age", await health() == (200, "last-good, age 3600s", "last-good, age 3600s"), await health())
-        check("database down: read_strict is still the file's", ba.read_strict(mf) == {"main": "file-board"})
-        check("the failure is logged once, as a class and no more", sum("registry database: not readable" in l for l in LOGS.lines) == 1 and not any("host=" in l or "password" in l.lower() for l in LOGS.lines if "registry database" in l), [l for l in LOGS.lines if "registry" in l])
-        clock[0] += 200000
-        check("database down, copy too old: the files answer", await sign_in("tok-known") == FILE_IDENT and await sign_in("tok-db") == (200, DBMAIL) and ba.stored(mf) == {"main": "file-board"})
-        check("database down, copy too old: /healthz is 200, source file", await health() == (200, "ok", "file"), await health())
-        clock[0] -= 200000
+        await sign_in("tok-db"); ba.stored(mf)
+        fell = [l for l in LOGS.lines[n:] if l.startswith("registry: ") and "come from its last-good copy" in l]
+        check("database down: the fall back to the copy is logged, once for the members and once for the addresses", len(fell) == 2 and sum("members" in l for l in fell) == 1 and sum("addresses" in l for l in fell) == 1, LOGS.lines[n:])
+        check("the failure is logged once, as a class and no more", sum("registry database: not readable" in l for l in LOGS.lines[n:]) == 1 and not any("host=" in l for l in LOGS.lines[n:]) and not leaks(dump_logs()), said("registry"))
+
+        clock[0] = read_at + 3 * 86400 - 60
+        check("a copy just under three days old still signs in", await sign_in("tok-db") == DB_IDENT and (await health())[0] == 200, await sign_in("tok-db"))
+        write_files()      # the files are back, and must not matter
+        clock[0] = read_at + 3 * 86400 + 60
+        n = len(LOGS.lines)
+        check("a copy older than three days: sign-in is refused", await sign_in("tok-db") == REFUSED and await sign_in("tok-known") == REFUSED and nobody(), await sign_in("tok-db"))
+        check("... /healthz is 503", await health() == DOWN, await health())
+        check("... the board server lists nobody, the invite read refuses and there is no board address", not behind_members.listed(DBMAIL, door_cfg) and not behind_members.listed(KNOWN, door_cfg)
+              and raises(ffiles.FileError, inv.invited, mf, DBMAIL) and ba.stored(mf) == {}, ba.stored(mf))
+        check("... and the refusal is logged", any(l.startswith("registry: ") and "no usable last-good copy" in l for l in LOGS.lines[n:]), LOGS.lines[n:])
+        clock[0] = read_at + 3600
 
         # ------------------------------------------------ the database back
         st = start(); started["on"] = st.returncode == 0
         check("the database is started again", st.returncode == 0, st.stderr[-300:])
         rclock[0] += 31      # a failure stands 30 s
+        n = len(LOGS.lines)
         check("database back: it answers again", await sign_in("tok-db") == DB_IDENT and (await health())[2] == "database")
-        check("the end of the failure is logged", any("readable again" in l for l in LOGS.lines))
+        check("the end of the failure is logged", any("readable again" in l for l in LOGS.lines[n:]))
+        check("database back: the return from the copy is logged", any(l.startswith("registry: ") and "from the database again" in l for l in LOGS.lines[n:]), LOGS.lines[n:])
 
         # ------------------------------------------------ the database accepts the connection and stalls
         rclock[0] += 100; switch(table(cache_seconds=0))
@@ -304,7 +388,8 @@ async def go(board):
         check("no driver: the failure is logged once, in one line that says the driver is not installed", len(lines) == 1 and no_driver in lines[0], lines)
         check("no driver: the line names the driver and the way to run the tool", len(lines) == 1 and "psycopg" in lines[0] and 'uv run --project <checkout> --extra server python <tool>' in lines[0], lines)
         check("no driver: the line is no longer the bare class name", not any("(ModuleNotFoundError)" in l for l in lines), lines)
-        check("no driver: the fallback is as before, the read is down", states == ["down"] * 3, states)
+        check("no driver: the read is down", states == ["down"] * 3, states)
+        check("the failure line says what stands in, and names no file", len(lines) == 1 and "last-good copy" in lines[0] and "the files" not in lines[0], lines)
         lines, _ = failure_lines(ImportError("cannot import name 'x'"))
         check("an ImportError with no module name is logged once, with the same words", len(lines) == 1 and no_driver in lines[0] and "(ImportError)" not in lines[0], lines)
         lines, states = failure_lines(rconn.PasswordError("password file nope is missing"))
@@ -349,8 +434,10 @@ async def go(board):
         rreader.reset()
         rclock[0] += 100
 
-        # ------------------------------------------------ an unreadable setup falls back, with no crash
-        cases = [("no host", table(host=None)), ("no password_file", table(password_file=None)), ("a password file that is missing", table(password_file=str(T / "nope.password"))),
+        # ------------------------------------------------ an unreadable setup: the copy, then refused, with no crash
+        switch(table()); await sign_in("tok-db"); ba.stored(mf)
+        write_files()
+        cases = [("an empty table", {}), ("no host", table(host=None)), ("no password_file", table(password_file=None)), ("a password file that is missing", table(password_file=str(T / "nope.password"))),
                  ("a password file a group can read", table(password_file=str(LOOSE))), ("a wrong password", table(password_file=str(BADFILE))),
                  ("a port that is no number", table(port="five")), ("a socket folder that is not there", table(host=str(T / "gone")))]
         for label, t in cases:
@@ -361,8 +448,9 @@ async def go(board):
         for label, t in cases:
             t = {k: v for k, v in t.items() if v is not None}
             switch(t)
-            check(f"setup with {label}, no copy: the files answer", await sign_in("tok-known") == FILE_IDENT and ba.stored(mf) == {"main": "file-board"} and (await health()) == (200, "ok", "file"), await health())
+            check(f"setup with {label}, no copy: refused, though the files are there", await sign_in("tok-known") == REFUSED and await sign_in("tok-db") == REFUSED and ba.stored(mf) == {} and (await health()) == DOWN, await health())
         check("the loose password file is refused in the log without its content", any("lets a group or others read it" in l for l in LOGS.lines))
+        check("with a [registry_database] table no registry file was opened for reading, in any state of the database", not WATCH["reads"], WATCH["reads"][:2])
 
         # ------------------------------------------------ the secret
         text = dump_logs()
