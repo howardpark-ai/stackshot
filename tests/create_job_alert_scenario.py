@@ -118,6 +118,38 @@ member_of("alpha", "beta")
 out = make("Fix feed-pull")
 check("not on the main board: nothing of its alert", created(out) and line(out) == "", out)
 
+# ---- the main board's filed item: its config sits beside the boards folder and names the same state folder as `main_state`
+main_dir = T / "main-board"
+(main_dir / "boards").mkdir()
+(main_dir / "store" / "g").mkdir(parents=True)
+(main_dir / "stackshot.toml").write_text(f'[paths]\nstore = "{main_dir}/store"\nstate = "{main_state}"\n[behind_frontdoor]\nboard_name = "hq"\n', encoding="utf-8")
+(main_dir / "store" / "g" / "21.json").write_text(json.dumps({"id": "21", "subject": "Fix photo-sync.service on box-c", "status": "open",
+                                                              "metadata": {"job_alert": "photo-sync.service on box-c", "job_alert_unit": "photo-sync.service", "job_alert_host": "box-c", "mover": "hq-builder"}}), encoding="utf-8")
+boards_dir_before = _cfg.CFG["board_create"]["boards_dir"]
+_cfg.CFG["board_create"]["boards_dir"] = str(main_dir / "boards")
+member_of("alpha", "hq")
+out = make("Fix photo-sync")
+check("an alert item the main board filed is named",
+      line(out) == "(job alert: photo-sync.service on box-c already has a failure alert, hq#21 on board hq, moved by hq-builder: check that alert before working the same fix)", out)
+member_of("alpha")
+out = make("Fix photo-sync")
+check("not on the main board: nothing of its item", created(out) and line(out) == "" and "hq" not in out, out)
+_cfg.CFG["board_create"]["boards_dir"] = boards_dir_before
+
+# ---- a `main_state` under a folder that cannot be read hides nothing else
+locked = T / "locked"
+(locked / "state").mkdir(parents=True)
+_cfg.CFG["board_create"]["main_state"] = str(locked / "state")
+member_of("alpha", "beta")
+locked.chmod(0)
+try:
+    out, err = attempt(lambda: make("Fix disk-sweep and mail-fetch"))
+finally:
+    locked.chmod(0o700)
+check("an unreadable main_state leaves this board's alert", created(out) and "disk-sweep.service on box-a" in line(out), err or out)
+check("an unreadable main_state leaves the other board's alert", "beta#12" in line(out), err or out)
+del _cfg.CFG["board_create"]["main_state"]
+
 # ---- a broken lookup never fails the create
 real = _boards.listing
 _boards.listing = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boards cannot be listed"))
