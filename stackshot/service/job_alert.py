@@ -522,9 +522,27 @@ def _jobalert_names(unit: str, text: str) -> bool:
     return re.search(rf"(?<![A-Za-z0-9_@:.-]){re.escape(stem)}{tail}(?![A-Za-z0-9_@-]|[.:][A-Za-z0-9])", text) is not None
 
 
+def _jobalert_main_board() -> tuple[str, "_boards.Board"] | None:
+    """(its id in the members file, the board) for the main board as another board sees it, None with no `[board_create] main_state` or one that cannot be looked at. That key gives the state folder only. The store
+    is read from the config beside the boards folder (the standard layout) when its [paths] state is that same folder; else only the pending failures can be read."""
+    try:
+        known = _boards.main_state_board()
+    except OSError as e:
+        print(f"create: job alerts of the main board not read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return None
+    if known is None:
+        return None
+    try:
+        beside = _boards._read(_boards.boards_dir().parent)
+        if os.path.realpath(beside.state) == os.path.realpath(known.state):
+            return _boards.board_name_of(beside), beside
+    except (OSError, ValueError) as e:
+        print(f"create: job alert items of the main board not read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+    return _boards.MAIN, known
+
+
 def _jobalert_boards(who: str) -> list[tuple[str, "_boards.Board"]]:
-    """(the words that say where, the board) for this board, then each other board of the machine that the front door's members file lists the caller `who` (a sign-in address) on. No such file, or no address: this board alone.
-    The board `[board_create] main_state` names is the main one; only its state folder is known, so only its pending failures are read."""
+    """(the words that say where, the board) for this board, then each other board of the machine that the front door's members file lists the caller `who` (a sign-in address) on. No such file, or no address: this board alone."""
     own = _boards.main_board()
     out = [("this board", own)]
     mine = dict(_members.board_ids_of(who) or ()) if who else {}
@@ -532,8 +550,8 @@ def _jobalert_boards(who: str) -> list[tuple[str, "_boards.Board"]]:
         return out
     here = _door.settings().board
     others = [(_boards.board_name_of(b), b) for b in _boards.listing()[0] if not b.main]
-    if extra := _boards.main_state_board():
-        others.append((_boards.MAIN, extra))
+    if main := _jobalert_main_board():
+        others.append(main)
     return out + [(f"board {mine[bid]}", b) for bid, b in others if bid in mine and bid != here]
 
 
