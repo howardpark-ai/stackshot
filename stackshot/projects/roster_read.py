@@ -8,6 +8,7 @@ drop the page lists when no line has appeared for 3 days.
     front_with_fallback(project_key, fallback, reader) front_of_project(key) when it is not empty, else fallback()'s answer and one stderr line; never raises for a roster fault
     role_with_fallback(project_key, role, fallback, reader, usable=)    the same for the lead or the builder
     fell_back(reader, project_key, why)               the line alone, for a caller that does not ask the roster (a page that reads through a hub)
+    roster_or_none(reader, load)                      the whole roster for a caller that asks it about many agents (the writer of roles.json), None and one line when there is none to ask
 
 `emit` is the one function that writes the line; a test replaces it (or passes `emit=` to the call) to count the lines. Stdlib only apart from the loader's lazy import of the registry."""
 from __future__ import annotations
@@ -34,6 +35,19 @@ def load_roster() -> Any:
     """The roster (core/roster.py Roster) of the board this process serves, built from the record, the pages and the other boards' roles. Raises what the builder raises."""
     from stackshot.projects import project_registry
     return project_registry.roster_build()
+
+
+def roster_or_none(reader: str, load: Callable[[], Any], *, emit: Callable[[str], None] | None = None) -> Any:
+    """load()'s roster when its board lists an agent; else None and one `roster fallback: <reader> *: <why>` line (`no-roster`, or the exception class when the roster path raised). Never raises for a roster fault."""
+    try:
+        ros = load()
+        if any(e.board == ros.board for e in ros.entries.values()):
+            return ros
+        why = "no-roster"
+    except Exception as e:  # noqa: BLE001 — any fault of the roster path means the roster did not answer
+        why = type(e).__name__
+    fell_back(reader, "*", why, emit)
+    return None
 
 
 def front_with_fallback(project_key: str, fallback: Callable[[], Any], reader: str, *, load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, sessions_only: bool = False) -> Any:

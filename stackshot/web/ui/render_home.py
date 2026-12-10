@@ -593,7 +593,7 @@ class HomeMixin:
         notes = []
         wk = m.get("woke")
         if which != _home.WAITING and isinstance(wk, dict) and wk.get("what"):
-            notes.append(f'<div class="hnote">{_t("home.woke", what=e(wk["what"]), who=self.home_mover(str(wk.get("to") or mod.mover)))}</div>')
+            notes.append(f'<div class="hnote">{_t("home.woke", what=e(_ww.woke(m.get("ask"), wk["what"])), who=self.home_mover(str(wk.get("to") or mod.mover)))}</div>')
         mine = self.viewer if which == _home.YOUR_MOVE else ""      # a member's own row: their part of the item, never another member's
         ask = self.home_ask(r) if which == _home.YOUR_MOVE and not self.asks_other(r, mine) else None
         pick = self.cards_form(r) if mine and not ask and _mgates.pick_of(m) == mine and open_options(r) else ""      # their question with options and no ask: the cards, in place of any step form
