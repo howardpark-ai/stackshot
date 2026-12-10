@@ -1628,11 +1628,11 @@ for what, argv in (("no commit", ["--warm"]), ("a word that is not a commit", ["
     check(f"release.sh --warm with {what}: usage, exit 2, the command is not run", s["rc"] == 2 and "usage: release.sh --warm <commit>" in s["out"] and s["warm"] == [] and s["warm_sysrun"] == [], (s["rc"], s["out"]))
 # [warm] cmd = "" (release.toml, read through tools/release_config.py): no warm run, whatever the host file's [release] suitemap_warm_cmd says. A file without the key keeps it on.
 s = scenario("warm-off", merge="ok", checks="pending,pass", warm=WARM, warm_off=True, extra={"SALA_CODEX_REVIEW": "off"})
-check('[warm] cmd = "": no warm unit and no warm call although the host file names a command, the log has the none-set line, and the release and its trace are those of a release with no command',
-      s["rc"] == 0 and s["deployed"] and s["warm_sysrun"] == [] and s["warm"] == [] and s["warm_unit_logs"] == [] and "suitemap warm: no [release] suitemap_warm_cmd is set, nothing started" in s["log"]
-      and outcome(s) == outcome(wbase) and s["trace"] == wbase["trace"] and s["trace_warm"] == [], (s["rc"], s["warm_sysrun"], s["warm"], s["log"][-400:]))
+check('[warm] cmd = "": no warm unit and no warm call although the host file names a command, the log says release.toml switched it off (not that none is set), and the release and its trace are those of a release with no command but for that line',
+      s["rc"] == 0 and s["deployed"] and s["warm_sysrun"] == [] and s["warm"] == [] and s["warm_unit_logs"] == [] and 'suitemap warm: switched off by release.toml ([warm] cmd = ""), nothing started' in s["log"] and "no [release] suitemap_warm_cmd is set" not in s["log"]
+      and outcome(s) == outcome(wbase) and [l for l in s["trace"] if "suitemap warm:" not in l] == [l for l in wbase["trace"] if "suitemap warm:" not in l] and len(s["trace"]) == len(wbase["trace"]) and s["trace_warm"] == [], (s["rc"], s["warm_sysrun"], s["warm"], s["log"][-400:]))
 s = scenario("warm-off-direct", raw=["--warm", MERGE], warm=WARM, warm_off=True)
-check('[warm] cmd = "": `release.sh --warm <commit>` by hand runs nothing and ends 0', s["rc"] == 0 and s["warm"] == [] and s["warm_dirs"] == [] and "no [release] suitemap_warm_cmd is set" in s["out"], (s["rc"], s["warm"], s["out"][-300:]))
+check('[warm] cmd = "": `release.sh --warm <commit>` by hand runs nothing and ends 0', s["rc"] == 0 and s["warm"] == [] and s["warm_dirs"] == [] and 'switched off by release.toml ([warm] cmd = "")' in s["out"] and "no [release] suitemap_warm_cmd is set" not in s["out"],(s["rc"], s["warm"], s["out"][-300:]))
 s = scenario("warm-nokey", merge="ok", checks="pending,pass", warm=WARM, warm_nokey=True, extra={"SALA_CODEX_REVIEW": "off"})
 check("release.toml without [warm] cmd: the warm run starts as it did before the switch (one unit, the host file's command once)",
       s["rc"] == 0 and len(s["warm_sysrun"]) == 1 and len(s["warm"]) == 1 and s["warm"][0].endswith("|--git history") and outcome(s) == outcome(wbase), (s["rc"], s["warm_sysrun"], s["warm"], s["log"][-400:]))
@@ -1840,6 +1840,32 @@ s = scenario("rec-byhand-norecord", raw=["--copy-record"], deploy_ssh=SSHH)
 check("--copy-record with no record yet: says so, no ssh", s["rc"] == 0 and "nothing to copy: no last-good record" in s["out"] and ssh_all(s) == [], (s["rc"], s["out"]))
 s = scenario("rec-byhand-usage", raw=["--copy-record", "now"], deploy_ssh=SSHH, lastgood=GOOD)
 check("--copy-record takes no argument: usage, exit 2, no ssh", s["rc"] == 2 and "usage: release.sh --copy-record" in s["out"] and ssh_all(s) == [], (s["rc"], s["out"]))
+
+# ---- 21. the repository's switches for the server box (release.toml [deploy] ssh, last_good_copy, running_notice, read through tools/release_config.py). Every scenario above that sets deploy_ssh runs on stackshot's own release.toml: the "on" side.
+def beats(s): return [l for l in ssh_all(s) if "release_running.py" in l]   # the words to the server box that a release runs
+QUIET = {"SALA_CODEX_REVIEW": "off"}
+one = scenario("box-onebox", merge="ok", checks="pending,pass", files=SEED, localdiff="stackshot/fleet/puller.py", extra=QUIET)
+s = scenario("box-off", merge="ok", checks="pending,pass", deploy_ssh=SSHH, ssh_off=True, files=SEED, localdiff="stackshot/fleet/puller.py", extra=QUIET)
+check('[deploy] ssh = "": although the host file names a server box, the deploy runs here with no ssh call at all (no deploy, no record copy, no running notice), this checkout is not moved after it and nothing is restarted',
+      s["rc"] == 0 and s["deploys"] == [MERGE] and ssh_all(s) == [] and s["remote_lastgood"] == STALE and "merge --ff-only" not in s["git"] and restarts(s) == [] and not (s["dir"] / "releases/running-publish.log").exists(), (s["rc"], s["deploys"], ssh_all(s), s["log"][-400:]))
+check("…and the release, its messages and its decision trace are those of a host file that names no server box",
+      outcome(s) == outcome(one) and s["trace"] == one["trace"] and bool(s["trace"]), (outcome(s), outcome(one), list(difflib.unified_diff(one["trace"], s["trace"], lineterm=""))[:20]))
+s = scenario("box-off-byhand", raw=["--copy-record"], deploy_ssh=SSHH, ssh_off=True, lastgood=GOOD, files=SEED)
+check('[deploy] ssh = "": `release.sh --copy-record` copies nothing, ends 0 and says release.toml has no server box', s["rc"] == 0 and ssh_all(s) == [] and s["remote_lastgood"] == STALE and 'nothing to copy: release.toml has [deploy] ssh = ""' in s["out"], (s["rc"], ssh_all(s), s["out"]))
+on = scenario("box-on", merge="ok", checks="pending,pass", deploy_ssh=SSHH, files=SEED, extra=QUIET)
+check("stackshot's own release.toml with a server box in the host file: the deploy goes over ssh, the record is copied and the box is told that the release runs",
+      on["rc"] == 0 and ssh_calls(on) == [SSH_FWD] and written(on) != [] and set(written(on)) == {MERGE} and on["remote_lastgood"] == MERGE and beats(on) != [] and "could not be read" not in on["out"], (on["rc"], ssh_all(on), on["log"][-400:]))
+s = scenario("box-nokeys", merge="ok", checks="pending,pass", deploy_ssh=SSHH, deploy_nokeys=True, files=SEED, extra=QUIET)
+check("release.toml without the three keys: the server box deploy, the copy and the notice run as they did before the switches",
+      s["rc"] == 0 and ssh_calls(s) == [SSH_FWD] and written(s) == written(on) and beats(s) != [] and outcome(s) == outcome(on), (s["rc"], ssh_all(s), s["log"][-400:]))
+s = scenario("box-norecord", merge="ok", checks="pending,pass", deploy_ssh=SSHH, record_off=True, files=SEED, extra=QUIET)
+check("[deploy] last_good_copy = false: the deploy still goes over ssh and the box is still told, no record is copied there and nothing is said about it",
+      s["rc"] == 0 and ssh_calls(s) == [SSH_FWD] and records(s) == [] and s["remote_lastgood"] == STALE and beats(s) != [] and not_copied(s) == [] and "NOT copied" not in s["log"], (s["rc"], ssh_all(s), s["log"][-400:]))
+s = scenario("box-norecord-byhand", raw=["--copy-record"], deploy_ssh=SSHH, record_off=True, lastgood=GOOD, files=SEED)
+check("[deploy] last_good_copy = false: `release.sh --copy-record` copies nothing and says so", s["rc"] == 0 and ssh_all(s) == [] and "nothing to copy: release.toml has [deploy] last_good_copy = false" in s["out"], (s["rc"], ssh_all(s), s["out"]))
+s = scenario("box-norunning", merge="ok", checks="pending,pass", deploy_ssh=SSHH, running_off=True, files=SEED, extra=QUIET)
+check("[deploy] running_notice = false: the deploy goes over ssh and the record is copied, and the box is never told that a release runs (no sender, no file of it)",
+      s["rc"] == 0 and ssh_calls(s) == [SSH_FWD] and written(s) == written(on) and beats(s) == [] and not (s["dir"] / "releases/running-publish.log").exists() and "was not told" not in s["log"], (s["rc"], ssh_all(s), s["log"][-400:]))
 
 long = [f"{n} ({k})" for n, k in POLLS if k > MAX_POLLS]
 check(f"no scenario polls more than {MAX_POLLS} times (one that waits main's run out to the 3 h cap: pass RELEASE_CAP_MAIN, as most do)", not long, long)

@@ -168,11 +168,13 @@
 #                                 its log and that log's age, and one marked ended as it exits (core/release_running.py). An entry counts for 300 s there, so a release that died without a word holds nothing for long. Each send is cut after
 #                                 RELEASE_RUNNING_LIMIT s (20), and the command there after that less the connect and 2 s. The sends before the end run beside the release and never delay it; a send that fails never fails it (a line in
 #                                 <state>/releases/running-publish.log, said once; a last word that fails is a line in the release log). Unset (one box): no process, no ssh, no file;
+#                                 THE REPOSITORY'S SWITCHES for 4c-ssh to 4c-running, in release.toml's [deploy] (deploy_switches): ssh = "" = this repository has no server box, whatever the host file's deploy_ssh says, so the release takes the one-box path;
+#                                 last_good_copy = false = no copy of the record (4c-record); running_notice = false = the server box is not told (4c-running). A missing key, and a file that cannot be read, leave each on;
 #                                 4e. THE PICKER'S INDEX (suitemap_warm_start, `--warm`): right after a deploy (not after a release that found its merge already live), [release] suitemap_warm_cmd is started on the deployed
 #                                 commit in a transient user unit of its own (stackshot-suitemap-warm-<sha>, output <state>/releases/suitemap-warm-<sha>.log) and never waited for: the unit runs `release.sh --warm <sha>`,
 #                                 which makes a worktree of the commit, runs the command in it (one at a time, stopped after RELEASE_WARM_TIMEOUT, 1800 s) and removes the worktree. The command is the test runner's: it sends the
 #                                 tree to the box that picks suites and runs `python3 tests/suitemap.py warm` there, so the index of main's new tip is built right after the merge and the first `select` after it loads it.
-#                                 Nothing runs on this box but the command; nothing retries; unset: the log says so and the release goes on; a command that is missing, fails or hangs is a log line and never a failed release;
+#                                 Nothing runs on this box but the command; nothing retries; unset, or switched off by release.toml ([warm] cmd = ""; a missing key leaves it on): the log says which and the release goes on; a command that is missing, fails or hangs is a log line and never a failed release;
 #                                 5. one message to [release] report_to (default projects/example): green or red, the PR, the commit, what was restarted, what the session
 #                                 pick chose and from which files, the log path.
 #                                 A green one goes with --release green (the turn rule's second build): the
@@ -275,6 +277,18 @@ REPO="$(git remote get-url origin | sed -E 's#(git@github.com:|https://github.co
 LOGDIR="$(python3 stackshot/core/config.py state releases)"; mkdir -p "$LOGDIR"
 REPORT_TO="$(python3 -c 'from stackshot.core import config; print(config.release_report_to())' 2>/dev/null)"; REPORT_TO="${REPORT_TO:-projects/example}"   # [release] report_to: where tell() sends the report of a release; the stand-in page when unset (or when this config.py predates the key)
 DEPLOY_SSH="$(python3 -c 'from stackshot.core import config; print((getattr(config, "release_deploy_ssh", lambda: "")() or "").strip())' 2>/dev/null)" || DEPLOY_SSH=""   # [release] deploy_ssh: the host deploy.sh runs on, over ssh; "" (the default, a config.py without the key or one that does not run, and a value naming this box, which config.release_deploy_ssh() reads as "" unless its user@ part is another user) = deploy here
+deploy_switches() {   # [deploy] ssh, last_good_copy and running_notice of release.toml, through tools/release_config.py. Each is off only when the file says so (ssh = "", a boolean false): a missing key and a file that cannot be read leave it on, as before the switch existed. They only switch: the host is the host file's [release] deploy_ssh
+    local out
+    SSH_ON=true; RECORD_ON=true; RUNNING_ON=true
+    if out="$(python3 -I "$HERE/tools/release_config.py" "$HERE" 2>&1)"; then
+        if grep -qE '^deploy\.ssh=[[:space:]]*$' <<<"$out"; then SSH_ON=false; fi
+        if grep -qx 'deploy\.last_good_copy=false' <<<"$out"; then RECORD_ON=false; fi
+        if grep -qx 'deploy\.running_notice=false' <<<"$out"; then RUNNING_ON=false; fi
+    else echo "release.toml could not be read ($(printf '%s' "$out" | tail -1 | cut -c1-160)): the server box steps run as before" >&2; fi
+}
+SSH_ON=true; RECORD_ON=true; RUNNING_ON=true
+[ -z "$DEPLOY_SSH" ] || deploy_switches   # a host file that names no other box has nothing to switch
+[ "$SSH_ON" = true ] || DEPLOY_SSH=""     # [deploy] ssh = "": this repository has no server box, so every step takes the one-box path
 WAIT_CHECKS="${RELEASE_WAIT_CHECKS:-3000}"   # seconds a PR's checks may stay pending (50 min); the knob lets the tests prove the give-up on a short cap, one scenario pins this default
 ORPHAN_QUEUED="${RELEASE_ORPHAN_QUEUED:-1800}"   # seconds a workflow run may stay `queued` with an empty job list before the wait for the PR's checks replaces it, or the wait for the merge queue fails on it (30 min): GitHub can leave such a run for days, and it cannot be cancelled or rerun; the knob lets the tests prove it on a short cap, one scenario pins this default
 orphan_done=" "   # ids of the runs already replaced in this release (a replaced run stays listed as queued: it never counts again, even while it is still the newest of its workflow)
@@ -434,7 +448,8 @@ suitemap_warm_start() {  # $1 = the commit this release just deployed (the live 
                          # (it sends the tree to the box that picks suites); this function and `--warm` start no test and no suitemap call themselves
     local sha="$1" unit="" wlog="$LOGDIR/suitemap-warm-${1:0:12}.log" rc=0 cmd0=""
     cmd0="$(python3 -c 'from stackshot.core import config; print((getattr(config, "release_suitemap_warm", lambda: [])() or [""])[0])' 2>/dev/null)" || cmd0=""   # a config.py without the key, or one that does not run, reads as none
-    if [ -z "$cmd0" ] || ! warm_enabled; then say "suitemap warm: no [release] suitemap_warm_cmd is set, nothing started"; return 0; fi
+    if [ -z "$cmd0" ]; then say "suitemap warm: no [release] suitemap_warm_cmd is set, nothing started"; return 0; fi
+    if ! warm_enabled; then say "suitemap warm: switched off by release.toml ([warm] cmd = \"\"), nothing started"; return 0; fi
     [[ "$sha" =~ ^[0-9a-f]{7,64}$ ]] || { say "suitemap warm: no commit to build the index of: nothing started"; return 0; }
     unit="stackshot-suitemap-warm-${sha:0:12}"
     trace "call systemd-run warm"
@@ -462,7 +477,8 @@ warm_run() {  # `release.sh --warm <sha>` (what suitemap_warm_start's unit runs)
               # and removed after, one at a time (a second waits for the first for up to WARM_TIMEOUT s), stopped after WARM_TIMEOUT s. Always 0: what it says goes to the log, and nothing reads its status
     local sha="$1" rc=0; local -a cmd
     mapfile -t cmd < <(python3 -c 'from stackshot.core import config; print("\n".join(getattr(config, "release_suitemap_warm", lambda: [])()))' 2>/dev/null)
-    if [ -z "${cmd[0]:-}" ] || ! warm_enabled; then say "suitemap warm ${sha:0:7}: no [release] suitemap_warm_cmd is set"; return 0; fi
+    if [ -z "${cmd[0]:-}" ]; then say "suitemap warm ${sha:0:7}: no [release] suitemap_warm_cmd is set"; return 0; fi
+    if ! warm_enabled; then say "suitemap warm ${sha:0:7}: switched off by release.toml ([warm] cmd = \"\")"; return 0; fi
     if ! command -v "${cmd[0]}" >/dev/null 2>&1; then say "suitemap warm ${sha:0:7}: ${cmd[0]} is not on PATH: nothing run"; return 0; fi
     if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then say "suitemap warm ${sha:0:7}: that commit is not in this checkout: nothing run"; return 0; fi
     exec 8>"$LOGDIR/suitemap-warm.lock" 2>/dev/null || { say "suitemap warm ${sha:0:7}: the lock file cannot be opened: nothing run"; return 0; }
@@ -866,7 +882,7 @@ record_good() {   # $1 = a commit main's run passed on. Read, compare and write 
 # one) stays, which counts as copied and is said in the log. The whole command there is cut 20 s before this ssh is (its 15 s connect and the 5 s of timeout -k fit), so it does not outlive a copy that was given up.
 record_sync() {
     trace "fn record_sync"
-    [ -n "$DEPLOY_SSH" ] || return 0
+    [ -n "$DEPLOY_SSH" ] && [ "$RECORD_ON" = true ] || return 0
     local out rc=0
     out="$( (
         flock -w "$((RECORD_TIMEOUT + 30))" 5 || { echo "$LAST_GOOD.sync.lock was not free"; exit 1; }
@@ -892,6 +908,7 @@ record_sync() {
 # that process and says once that the release ended. Neither fails the release, and running_start waits for nothing; running_end waits RUN_LIMIT s at most, after everything else the release does.
 running_start() {   # $1 = the PR, $2 = its release log
     trace "fn running_start"
+    [ "$RUNNING_ON" = true ] || return 0                                 # [deploy] running_notice = false
     [[ "$DEPLOY_SSH" =~ ^[A-Za-z0-9_][A-Za-z0-9._@:-]*$ ]] || return 0   # unset: one box, nothing to tell; not a host name: record_sync says so when the release ends
     RUN_PR="$1"; RUN_LOG="$2"
     trace "call running beat"
@@ -3035,7 +3052,9 @@ case "${1:-}" in
     hold) shift; hold_cmd "$@"; exit $? ;;   # THE HOLD (above take_lock)
     --copy-record)   # [release] deploy_ssh: copy the last-good record to the server box now (4c-record; a release does it on its own: this is for a copy that failed with no release coming)
         [ $# -eq 1 ] || { echo "usage: release.sh --copy-record" >&2; exit 2; }
+        [ "$SSH_ON" = true ] || { echo "nothing to copy: release.toml has [deploy] ssh = \"\", so this repository has no server box"; exit 0; }
         [ -n "$DEPLOY_SSH" ] || { echo "nothing to copy: [release] deploy_ssh names no other box (unset, or this box), so the server reads this box's record"; exit 0; }
+        [ "$RECORD_ON" = true ] || { echo "nothing to copy: release.toml has [deploy] last_good_copy = false"; exit 0; }
         [ -s "$LAST_GOOD" ] || { echo "nothing to copy: no last-good record in $LAST_GOOD"; exit 0; }
         SYNC_TOLD=1; record_sync; exit $? ;;   # by hand: the output is the report, no message
     ''|-h|--help) sed -n '2,/^set -uo pipefail/{/^set -uo pipefail/!p}' "$0"; exit 2 ;;   # the header comment, up to the first line of code

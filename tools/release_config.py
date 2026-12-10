@@ -5,7 +5,7 @@
 
 The shell never parses TOML: it reads these lines. A string prints as it is, a boolean as true or false, an integer as digits, a list as its items joined by one space,
 a path with `~` expanded. A key outside the schema, a value of the wrong type, a missing or unreadable file and a string with a newline are an error: nothing on stdout,
-one line on stderr, exit 2. Standard library only. release.sh reads this output for three decisions only: [session] enabled, [snapshot_mend] enabled and whether [warm] cmd is empty (it also writes what it does to RELEASE_TRACE).
+one line on stderr, exit 2. Standard library only. release.sh reads this output for these decisions only: [session] enabled, [snapshot_mend] enabled, whether [warm] cmd and [deploy] ssh are empty, [deploy] last_good_copy and [deploy] running_notice (it also writes what it does to RELEASE_TRACE).
 """
 from __future__ import annotations
 
@@ -35,9 +35,9 @@ SCHEMA = (
     ("deploy", "cmd", STR, "./deploy.sh"),
     ("deploy", "check_cmd", STR, ""),
     ("deploy", "per_batch", BOOL, True),
-    ("deploy", "ssh", STR, ""),
-    ("deploy", "last_good_copy", BOOL, False),
-    ("deploy", "running_notice", BOOL, False),
+    ("deploy", "ssh", STR, "host:stackshot-host"),   # release.sh reads whether it is empty ("" = no server box); a file without the key keeps the server box deploy on, as before the switch existed
+    ("deploy", "last_good_copy", BOOL, True),   # read by release.sh; a file without the key keeps the copy on
+    ("deploy", "running_notice", BOOL, True),   # read by release.sh; a file without the key keeps the notice on
     ("session", "enabled", BOOL, False),
     ("session", "recycle_cmd", STR, ""),
     ("session", "notice_cmd", STR, ""),
