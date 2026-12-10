@@ -740,9 +740,7 @@ check("a transcript read: the quote's word and the message id are not in the rem
 fresh()
 
 # ================================================================ 9b. one shared ssh connection, and a cap on parallel calls
-import atexit, tempfile, shutil
-MIRROR = pathlib.Path(tempfile.mkdtemp(prefix="ab-", dir="/tmp"))      # a short path: the socket path must fit in 104 bytes, and the scratch folder of a run may not
-atexit.register(shutil.rmtree, MIRROR, True)
+MIRROR = pathlib.Path(_scratch.mkdtemp(prefix="ab-", short=True))      # a short path: the socket path must fit in 104 bytes, and the scratch folder of a run may not
 setbox(ssh="agents-box", ssh_options=["-o", "ControlMaster=no", "-o", "BatchMode=no", "-o", "ControlPath=none"], mirror_dir=str(MIRROR), control_persist=60, max_parallel=None, **FAST); fresh()
 a = ab.argv(["true"]); opts = [a[i + 1] for i in range(len(a) - 1) if a[i] == "-o"]
 cp = [o for o in opts if o.startswith("ControlPath=")]
