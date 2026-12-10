@@ -6,8 +6,9 @@ Covers:
   * the qualifier (`decide`): the copy catalog alone, the theme stylesheet alone and a docs page alone are fast, and so are the three together; exactly 40 added plus deleted lines is fast, 41 is not (additions and deletions both count);
     one file off the list makes it not fast (a .py, a file under tests/, .github/ or tools/, pyproject.toml, uv.lock, a .sh, a .html, a .md outside docs/, a docs file that is not .md, a path with a space); a rename, a delete,
     a binary file, a mode change and a symlink are not fast; an empty diff is not; the merge base is what counts (what the base branch did since the fork is not counted);
-  * the docs rule: a page some suite opened (the map's `files`) is not fast, a new page in a folder some suite listed is not, a page a non-.md file names is not, a page no suite reads is fast; a missing, unreadable or
-    file-less map makes a docs page not fast and leaves the catalog and the stylesheet fast;
+  * the docs rule: a page is fast when every suite that opened it (the map's `files`) is one fast-check runs for docs, and so is a new page when every suite that listed its folder is one; one reader fast-check does not run
+    (a browser suite, a suite nobody knows) makes it not fast, and so does a non-.md file that names the page; no suite fast-check runs for docs needs a browser; a missing, unreadable or file-less map makes a docs page
+    not fast and leaves the catalog and the stylesheet fast;
   * fail closed: a missing base or head, an option-looking revision, no argument, a repository that is not one, garbage in place of git's output, and an environment with nothing in it all give fast=false and exit 0;
   * the diff per event (`revs`): a pull request is its head against the base branch, a merge-queue entry and a push to queue/** are against the tip of main, a push to main, a manual run and anything else have none;
   * the judge of the `suites` check, over every combination of fast (true, false, empty, garbage) with the results of fast-check and of the plan and the shards: it passes only for a kept lane or for the full path with fast-check skipped;
@@ -86,9 +87,10 @@ check("qualifier: the catalog run names its suites and the catalog flag", outs.g
 outs = (grow(CSS, 3), expect("the theme stylesheet alone", True))[1]
 check("qualifier: the stylesheet run names its suites and the css flag", outs.get("css") is True and outs.get("catalog") is False and outs["suites"] == "theme_css color_trial ui_guards", outs)
 outs = (grow("docs/free.md", 3), expect("a docs page no suite reads", True))[1]
-check("qualifier: the docs run names its suites", outs["suites"] == "until_write retired_terms" and outs.get("catalog") is False and outs.get("css") is False, outs)
+DOCS = ["until_write", "retired_terms", "browser_workflow", "color_trial", "docs_split", "locale", "suitemap", "ui_guards"]
+check("qualifier: the docs run names its suites", outs["suites"].split() == DOCS and outs.get("catalog") is False and outs.get("css") is False, outs)
 grow(CAT, 1); grow(CSS, 1); grow("docs/sub/deep.md", 1); outs = expect("the catalog, the stylesheet and a docs page together", True)
-check("qualifier: the three kinds name each suite once", outs["suites"].split() == ["i18n_catalog", "locale", "locale_pages", "theme_css", "color_trial", "ui_guards", "until_write", "retired_terms"], outs)
+check("qualifier: the three kinds name each suite once", outs["suites"].split() == ["i18n_catalog", "locale", "locale_pages", "theme_css", "color_trial", "ui_guards", "until_write", "retired_terms", "browser_workflow", "docs_split", "suitemap"], outs)
 grow("docs/free.md", 40); expect("exactly 40 lines", True)
 grow("docs/free.md", 41); expect("41 lines", False)
 grow(CAT, 20); grow(CSS, 20); expect("40 lines over two files", True)
@@ -127,6 +129,18 @@ write("docs/brand-new.md", "x\n"); expect("a new page in a folder a suite listed
 write("docs/sub/brand-new.md", "x\n"); expect("a new page in a folder no suite listed", True)
 grow("docs/named.md", 1); expect("a page a non-.md file names", False)
 grow("docs/free.md", 1); grow("docs/read.md", 1); expect("a free page beside a read one", False)
+def readers_map(files=(), dirs=()):
+    """A map where the named suites opened docs/free.md (`files`) or listed docs/sub (`dirs`)."""
+    S = {**GOOD["suites"], **{s: {"files": ["docs/free.md", "docs/named.md"], "dirs": []} for s in files}}
+    for s in dirs: S[s] = {**S.get(s, {"files": []}), "dirs": ["docs/sub"]}
+    mf = os.path.join(tmp, "readers.json"); write_map({**GOOD, "suites": S}, mf); return mf
+grow("docs/free.md", 1); outs = expect("a page read only by suites fast-check runs", True, mapfile=readers_map(files=DOCS))
+check("qualifier: every reader of that page is among the suites fast-check is told to run", set(DOCS) <= set(outs.get("suites", "").split()), outs)
+for other, label in (("board_browser", "a browser suite"), ("no_such_suite", "a suite nobody knows"), ("theme_css", "a suite fast-check runs only for the stylesheet")):
+    grow("docs/free.md", 1); expect(f"a page read by suites fast-check runs and by {label}", False, mapfile=readers_map(files=[*DOCS, other]))
+grow("docs/named.md", 1); expect("a page read only by suites fast-check runs that a non-.md file names", False, mapfile=readers_map(files=DOCS))
+write("docs/sub/brand-new.md", "x\n"); expect("a new page in a folder only suites fast-check runs listed", True, mapfile=readers_map(dirs=DOCS))
+write("docs/sub/brand-new.md", "x\n"); expect("a new page in a folder another suite listed too", False, mapfile=readers_map(dirs=[*DOCS, "board_browser"]))
 for label, m in (("no map file", os.path.join(tmp, "absent.json")), ("a map that is not JSON", "not json"), ("a map that is not an object", "[1]"), ("a map without suites", {"strace": True}),
                  ("a map without a file measurement", {**GOOD, "strace": False}), ("a map where no suite opened any file", {"strace": True, "suites": {"x": {"files": [], "dirs": []}}}),
                  ("a map whose suite entry is not an object", {"strace": True, "suites": {"x": 5}})):
@@ -262,6 +276,10 @@ check("tests.yml: the verdict step passes with fast=true and nothing run, and st
 check("tests.yml: every other job is as it was (the proof, tool-text and single-writer have no need on the fast lane)", all("changes" not in str(J[n].get("needs", "")) for n in ("proof", "tool-text", "single-writer")))
 names_ok = all(os.path.exists(os.path.join(SCR, f"{n}_scenario.py")) for names in fl.SUITES.values() for n in names)
 check("the suites fast-check runs all exist (tests/<name>_scenario.py)", names_ok, fl.SUITES)
+# fast-check installs no browser, so a suite that drives one would skip or fail there: it may never count as a reader fast-check covers
+drives = [n for n in fl.SUITES["docs"] if re.search(r"^\s*(from|import)\s+(playwright|_browser)\b|async_playwright|sync_playwright\(", open(os.path.join(SCR, f"{n}_scenario.py"), encoding="utf-8").read(), re.M)]
+check("no suite fast-check runs for docs drives a browser", not drives, drives)
+check("tests.yml: `fast-check` sets up no browser (so the check above is the one that matters)", "browser-setup" not in str(fj) and "playwright install" not in str(fj))
 
 if fails: print(f"FAILED: fast lane scenario, {len(ran)} checks, {len(fails)} failed", flush=True); os._exit(1)
 print(f"fast lane scenario: {len(ran)} checks passed", flush=True); os._exit(0)

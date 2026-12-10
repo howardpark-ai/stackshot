@@ -23,8 +23,9 @@ THE RULES. A change is fast when, in its diff, ALL of these hold:
     fast) and none is binary;
   - every file is on the allow list: the copy catalog, the theme stylesheet, or a docs page (docs/**/*.md). Nothing else: not a file under tests/ or
     .github/, not pyproject.toml or uv.lock, not any .py, .sh or .html file. A path with a character outside letters, digits and `._/-` is not on it;
-  - a docs page is read by no suite: the suite map's `files` (what each suite opened, measured) names it for none, a NEW page is in no folder a suite
-    listed, and no file other than a .md page names its path at the merge base. A map that is missing, unreadable or without a file measurement is not fast;
+  - a docs page is read only by suites fast-check runs for docs (SUITES["docs"]): every suite the map's `files` (what each suite opened, measured) names
+    for it is one of them, so is every suite that listed the folder of a NEW page, and no file other than a .md page names its path at the merge base. Any
+    other reader is not fast. A map that is missing, unreadable or without a file measurement is not fast;
   - added plus deleted lines, over all files, are at most MAX_LINES (40).
 """
 from __future__ import annotations
@@ -46,7 +47,8 @@ ABSENT = "000000"
 SUITES = {
     "catalog": ("i18n_catalog", "locale", "locale_pages"),
     "css": ("theme_css", "color_trial", "ui_guards"),
-    "docs": ("until_write", "retired_terms"),
+    # browser_workflow to ui_guards open every docs page. A suite goes here only when it runs in full with no browser, which fast-check does not install.
+    "docs": ("until_write", "retired_terms", "browser_workflow", "color_trial", "docs_split", "locale", "suitemap", "ui_guards"),
 }
 Readers = Callable[[str, str], "str | None"]   # (docs path, git status letter) -> why a suite or a file reads it, or None
 
@@ -158,19 +160,20 @@ def load_map(path: str) -> dict | None:
 
 
 def map_readers(m: dict | None, named: Callable[[str], bool]) -> Readers:
-    """Readers for the diff: `named(path)` says whether a file other than a .md page names the path."""
+    """Readers for the diff: `named(path)` says whether a file other than a .md page names the path. A suite fast-check runs for docs is no objection."""
     def readers(path: str, status: str) -> str | None:
         if m is None:
             return "the suite map cannot be read"
         S = m["suites"]
-        by = sorted(s for s, e in S.items() if path in e.get("files", ()))
+        others = {s: e for s, e in S.items() if s not in SUITES["docs"]}
+        by = sorted(s for s, e in others.items() if path in e.get("files", ()))
         if by:
-            return "suite " + ", ".join(by[:3]) + (" and others" if len(by) > 3 else "") + " reads it"
+            return "suite " + ", ".join(by[:3]) + (" and others" if len(by) > 3 else "") + " reads it, and fast-check does not run it"
         if status == "A":
             d = os.path.dirname(path)
-            lists = sorted(s for s, e in S.items() if d in e.get("dirs", ()))
+            lists = sorted(s for s, e in others.items() if d in e.get("dirs", ()))
             if lists:
-                return "a new page in a folder suite " + lists[0] + " lists"
+                return "a new page in a folder suite " + lists[0] + " lists, and fast-check does not run it"
         if named(path):
             return "a file other than a .md page names it"
         return None
