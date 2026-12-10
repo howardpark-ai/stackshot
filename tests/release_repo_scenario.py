@@ -6,9 +6,9 @@ A release of that folder merges, runs its deploy check and its deploy there, and
 A release.toml that cannot be read, or asks for what the engine does only for its own repository, stops everything and says so in the PR's release log.
 
     tests/run-suite release_repo        → exit 0 / 1"""
-import os, pathlib, re, subprocess, sys
+import os, pathlib, re, shlex, subprocess, sys
 import _scratch
-from _release_harness import ENV0, GOOD, MERGE, NEWER, STACK, check, dirs, enqueues, fast, finish, scenario
+from _release_harness import BASE, ENV0, GOOD, HEADSHA, LATER, MERGE, NEWER, STACK, check, dirs, enqueues, fast, finish, scenario
 
 os.environ["RELEASE_SUITE_PAR"] = "1"          # nothing here is started ahead: some runs continue one folder
 
@@ -175,14 +175,32 @@ check("main_step: the named step decides", s["rc"] == 1 and "FAILED at main's te
 s = fast("repo-env", other=with_deploy('env = ["SALA_DEPLOY_LOCK_WAIT=900", "SALA_RELEASE_RUN=1"]'), **BROKE)
 check("deploy env: the deploy and its rollback both see it", read(s, "deploy_env").splitlines() == ["900 1", "900 1"], read(s, "deploy_env"))
 
-# ---------------------------------------------------------------- the deploy pause
-s = fast("repo-refusal", other=TOML, merge="ok", deploy_fail="1")
-check("pause: a deploy that failed with the checkout unmoved is reported, and deploys are not paused", s["rc"] == 1 and "FAILED at deploy" in s["msg"] and "healthz did not answer" in s["msg"] and "deploys are not paused" in s["msg"] and s["dpaused"] == "", (s["rc"], s["msg"], s["dpaused"]))
+# ---------------------------------------------------------------- a rollback to a short last-good, and the by-hand command
+s = fast("repo-rb-short", other=TOML, merge="ok", main="fail", heads=NEWER, lastgood=GOOD[:7], rolled_head=GOOD,
+         history=",".join([GOOD[:7], GOOD, BASE, HEADSHA, MERGE, LATER, NEWER]))   # the stub's history is matched by name, so the short one is listed too
+check("rollback: a 7-character last-good that the checkout reaches counts as rolled back", s["rc"] == 1 and "FAILED at main's tests: rolled back to 600d000" in s["msg"], (s["msg"], s["log"][-600:]))
+QUOTED = "true 'two words'"
+s = fast("repo-rb-quote", other=with_deploy(f'rollback_cmd = "{QUOTED}"'), rollback_noop="1", **BROKE)
+by_hand = "bash -c '" + QUOTED.replace("'", "'\\''") + "'"
+check("rollback_cmd with a single quote: the by-hand command in the report pastes into a shell as written", shlex.split(by_hand) == ["bash", "-c", QUOTED] and by_hand in s["msg"], (by_hand, s["msg"]))
+
+# ---------------------------------------------------------------- the deploy pause: [deploy] hold_until_resume
+HOLD = with_deploy("hold_until_resume = true")
+s = fast("repo-refusal", other=HOLD, merge="ok", deploy_fail="1")
+check("hold: a deploy that never moved the checkout is reported, and deploys are not paused", s["rc"] == 1 and "FAILED at deploy" in s["msg"] and "healthz did not answer" in s["msg"] and "deploys are not paused" in s["msg"] and s["dpaused"] == "", (s["rc"], s["msg"], s["dpaused"]))
+s = fast("repo-move-restore", other=HOLD, merge="ok", deploy_fail="1", move_restore="1")
+check("hold: a deploy that moved the checkout and put it back itself pauses deploys", s["rc"] == 1 and "failed at deploy" in s["dpaused"] and "half done" in s["msg"] and "deploys are not paused" not in s["msg"] + s["log"], (s["rc"], s["msg"], s["dpaused"]))
+s = fast("repo-no-reflog", other=HOLD, merge="ok", deploy_fail="1", no_reflog="1")
+check("hold: with no reflog to read, an unmoved HEAD proves nothing, so deploys pause", s["rc"] == 1 and "failed at deploy" in s["dpaused"], (s["rc"], s["msg"], s["dpaused"]))
 PAUSE = "PR #22 failed at deploy after its merge, 2026-11-02T00:00:00Z\n"
-s = fast("repo-paused", other=TOML, merge="ok", files={"releases/deploy.paused": PAUSE})
-check("pause: a later release merges and does not deploy past it", s["rc"] == 1 and not s["deploys"] and bool(enqueues(s)) and "FAILED at deploy paused" in s["msg"] and "deploy --resume" in s["msg"] and s["dpaused"] == PAUSE, (s["rc"], s["deploys"], s["msg"], s["dpaused"]))
-r = scenario("repo-paused-resume", raw=["deploy", "--resume"], units="", other=TOML, reuse=s)
-check("pause: deploy --resume lifts it", r["rc"] == 0 and r["dpaused"] == "" and "deploys resumed" in r["out"], (r["rc"], r["out"]))
+s = fast("repo-paused", other=HOLD, merge="ok", files={"releases/deploy.paused": PAUSE})
+check("hold: a later release merges and does not deploy past the pause", s["rc"] == 1 and not s["deploys"] and bool(enqueues(s)) and "FAILED at deploy paused" in s["msg"] and "deploy --resume" in s["msg"] and s["dpaused"] == PAUSE, (s["rc"], s["deploys"], s["msg"], s["dpaused"]))
+r = scenario("repo-paused-resume", raw=["deploy", "--resume"], units="", other=HOLD, reuse=s)
+check("hold: deploy --resume lifts it", r["rc"] == 0 and r["dpaused"] == "" and "deploys resumed" in r["out"], (r["rc"], r["out"]))
+s = fast("repo-nohold-refusal", other=TOML, merge="ok", deploy_fail="1")
+check("no hold (the default): any failed deploy pauses, as before", s["rc"] == 1 and "failed at deploy" in s["dpaused"], (s["rc"], s["msg"], s["dpaused"]))
+s = fast("repo-nohold-paused", other=TOML, merge="ok", files={"releases/deploy.paused": PAUSE})
+check("no hold: a later release deploys past an older pause and clears it", s["rc"] == 0 and bool(s["deploys"]) and s["dpaused"] == "", (s["rc"], s["deploys"], s["msg"], s["dpaused"]))
 
 # ---------------------------------------------------------------- the engine's own repository
 own = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-repo-self-")); dirs.append(own)

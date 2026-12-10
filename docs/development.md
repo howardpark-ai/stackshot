@@ -28,7 +28,13 @@ Four things differ by repository, each with a default that is what this reposito
 - `[deploy] env` (default `[]`): `"NAME=value"` words, without spaces, added to the environment of the deploy and of the rollback (not of `check_cmd`). `DEPLOY_TO`, `DEPLOY_ROLLBACK` and `DEPLOY_LOCK_FILE` are the engine's own and are refused.
 - The release queue's list is `<state_dir>/release-queue` (this repository keeps `releases/queue`), so a folder named `queue` that an older release script left there is not in the way.
 
-**The deploy pause.** A deploy that fails and has moved the checkout (with `deploy_ssh`, any failed deploy) writes `deploy.paused` in the state folder and is rolled back. While that file stands no release deploys: each still merges, then reports `FAILED at deploy paused`. Only `release.sh deploy --resume` lifts it (`release.sh --repo <dir> deploy --resume` for another repository); the next release's deploy then carries what waited, or `release.sh N` on a merged PR deploys it. A deploy that fails and leaves the checkout where it was is reported as `FAILED at deploy` and pauses nothing.
+**The deploy pause.** A deploy that fails after the merge writes `deploy.paused` in the state folder, and a checkout it moved is rolled back. By default a release that was already waiting to deploy stops, a later one deploys, and a deploy that succeeds clears the pause; `release.sh deploy --resume` clears it by hand.
+
+A repository that wants a person to look first sets `[deploy] hold_until_resume = true` (default `false`). Then:
+
+- While `deploy.paused` stands no release deploys: each still merges, then reports `FAILED at deploy paused`.
+- Only `release.sh --repo <dir> deploy --resume` lifts it. The next release's deploy then carries what waited, or `release.sh --repo <dir> N` on a merged PR deploys it.
+- A failed deploy that never moved the checkout (HEAD's reflog is unchanged) is reported as `FAILED at deploy` and pauses nothing. A deploy script that moved HEAD, failed and put it back does pause.
 For a local server without sign-in:
 `STACKSHOT_AUTH=off uv run --extra server stackshot server`, then `curl localhost:8020/healthz`; `curl localhost:8020/healthz?format=json` also shows the release version.
 

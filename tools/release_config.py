@@ -38,6 +38,7 @@ SCHEMA = (
     ("deploy", "cmd", STR, "./deploy.sh"),
     ("deploy", "rollback_cmd", STR, ""),   # "" = deploy.cmd with DEPLOY_ROLLBACK=1
     ("deploy", "env", ENV, []),   # "NAME=value" words added to the deploy's and the rollback's environment
+    ("deploy", "hold_until_resume", BOOL, False),   # a deploy pause holds every later release until `deploy --resume`; false = it clears on the next good deploy
     ("deploy", "check_cmd", STR, ""),
     ("deploy", "per_batch", BOOL, True),
     ("deploy", "ssh", STR, "host:stackshot-host"),   # release.sh reads whether it is empty ("" = no server box); a file without the key keeps the server box deploy on, as before the switch existed

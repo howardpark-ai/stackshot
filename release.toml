@@ -36,7 +36,8 @@ codex = false                                   # [release] codex_review
 cmd = "./deploy.sh"
 rollback_cmd = ""                               # "" = ./deploy.sh with DEPLOY_ROLLBACK=1; either way a rollback counts only when the checkout is then at DEPLOY_TO
 env = []                                        # "NAME=value" words the deploy and the rollback get in their environment
-check_cmd = ""                               # none: release.sh has its own gate (deploy_gate)
+hold_until_resume = false                       # true = a deploy pause holds every later release until `release.sh --repo <dir> deploy --resume`, and a failed deploy that never moved HEAD pauses nothing
+check_cmd = ""                                  # none: release.sh has its own gate (deploy_gate)
 per_batch = true
 ssh = "host:stackshot-host"                     # "" = no server box: deploy here, whatever the host file says; a missing key keeps it on. The host is the host file's [release] deploy_ssh (read by release.sh)
 last_good_copy = true                           # record_sync: copy the last-good record to the server box; false = no copy; a missing key means true (read by release.sh)
