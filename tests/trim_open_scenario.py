@@ -81,7 +81,8 @@ def reset():
 
 
 def run(*args, now="2026-01-05T09:00:00+00:00", cwd=REPO, client=True, root=REPO, path=None):
-    e = {"PATH": path or os.environ["PATH"], "HOME": str(HOME), "TMPDIR": tmp, "LANG": "C.UTF-8"}
+    e = {"PATH": path or os.environ["PATH"], "HOME": str(HOME), "TMPDIR": tmp, "LANG": "C.UTF-8",
+         "UV_PROJECT_ENVIRONMENT": str(T / "uv-env")}      # the default client is `uv run --extra server`: a uv environment under the scratch folder, never the shared test one
     return subprocess.run([sys.executable, TOOL, "--now", now, "--root", str(root), "--map", str(MAP), "--config", str(CONF),
                            *(["--client", str(CLIENT)] if client else []), *args], capture_output=True, text=True, env=e, cwd=cwd, timeout=120)
 
