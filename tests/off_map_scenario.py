@@ -20,12 +20,13 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
 toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
 toml, n = re.subn(r'(?m)^general_home = .*$', 'general_home = "projects/delta"', toml); assert n == 1    # a page with no agents of its own and no hub falls to the -main agent of projects/delta
-toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\n'                                    # never the host's other boards
+toml += f'\n[board_create]\nboards_dir = "{tmp}/boards"\nmain_state = "{tmp}/third/state"\n'   # never the host's other boards
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
-for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "boards/second/store", "boards/second/state"): (T / d).mkdir(parents=True)
+for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "boards/second/store", "boards/second/state", "third/state"): (T / d).mkdir(parents=True)
 (T / "boards/second/stackshot.toml").write_text(f'[paths]\nstore = "{tmp}/boards/second/store"\nstate = "{tmp}/boards/second/state"\n')
+(T / "third/state/roles-own.json").write_text('{"sessions": {}}')                                     # the main_state board, with no agents yet
 MAIN, BUILD, LATE, EX3_ENG, EX3_DOCS, ECHO, STRAY, GUEST, GONE = "home-delta-main", "home-delta-builder", "home-delta-late", "home-example-three-eng", "home-example-three-docs", "home-echo-main", "home-stray", "home-delta-guest", "home-delta-gone"
 AWAY, AWAY_REL = "home-delta-away-builder", "home-away-releaser"                                   # agents of a second board; the first is also named for projects/delta
 U = {n: f"00000000-0000-4000-8000-{i:012d}" for i, n in enumerate((MAIN, BUILD, LATE, EX3_ENG, EX3_DOCS, ECHO, STRAY, GUEST, AWAY, AWAY_REL), 1)}
@@ -206,12 +207,23 @@ check("…and with every roster read nothing is logged about one", "roster of bo
 EVERY = [f"{AWAY_REL} (1 item), {AWAY} (1 item), {STRAY} (1 item)"]
 for what, break_it in (("is not JSON", lambda: theirs.write_text("{not json")),
                        ("holds no sessions", lambda: theirs.write_text("{}")),
+                       ("holds no entry with a role", lambda: theirs.write_text(json.dumps({"sessions": {n: {"project": "projects/second"} for n in (AWAY, AWAY_REL)}}))),
                        ("is missing", theirs.unlink),
                        ("is over an hour old", lambda: os.utime(theirs, (time.time() - 7200,) * 2))):
     theirs.write_text(THEIRS); break_it()
     names_, err_text = second_board()
     check(f"another board's roster that {what}: nobody is taken as listed by it, so its agents are reported, and the log names the board", names_ == EVERY and "roster of board second was not read" in err_text, (names_, err_text))
+theirs.write_text(json.dumps({"generated": "x", "sessions": {}}))
+names_, err_text = second_board()
+check("a board with no agents publishes an empty list: it was read, so nothing is logged about it", names_ == EVERY and "roster of board" not in err_text, (names_, err_text))
 theirs.write_text(THEIRS)
+third = T / "third/state"                                                                           # the board `[board_create] main_state` names
+(third / "roles-own.json").write_text(json.dumps({"generated": "x", "sessions": {STRAY: {"role": "back", "project": "projects/third"}}}))
+names_, err_text = second_board()
+check("a session the main_state board's roster lists is not reported", names_ == [] and "roster of board" not in err_text, (names_, err_text))
+(third / "roles-own.json").unlink(); third.rmdir()
+names_, err_text = second_board()
+check("a main_state folder that is missing: its agents are reported, and the log names the board", names_ == [f"{STRAY} (1 item)"] and "roster of board third was not read" in err_text, (names_, err_text))
 
 # ---- 4. the same line through the audit's delivery
 env = AR.Env(roles={MAIN: {"role": "front"}, BUILD: {"role": "background"}}, registry=lambda: REG, sessions=sess(), fallback=lambda p: MAIN, builder=lambda p: BUILD)
