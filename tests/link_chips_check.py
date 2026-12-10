@@ -5,6 +5,7 @@ title. It starts the REAL server (tests/_link_chips.py: the real app, a temporar
 
   - `a1` shows one chip per link, in the stored order, in one block beside the ask, each an outside link to its address (a new tab) with its label; the chips are visible, read at 4.5 : 1 or better, are
     at least 24 px high and lie inside the window (inside the panel, for the panel)
+  - no chip runs past the right edge of the block that holds it, and none cuts off its own text
   - each chip is what a click reaches (nothing covers its middle), and a click opens exactly its address in a new tab and leaves the page where it was
   - the page does not scroll sideways
   - `a2` still shows its ask and has no chip and no empty block for them (no `.reflinks`, no `.breflinks`), so an old card is drawn as before
@@ -37,8 +38,8 @@ CHIPS = r"""(root) => {
   for (const a of box ? box.querySelectorAll('a.reflink') : []) {
     a.scrollIntoView({block: 'center', inline: 'nearest'});
     const r = a.getBoundingClientRect(), f = lum(getComputedStyle(a).color), b = lum(bgOf(a)), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    const st = getComputedStyle(a);
-    out.push({text: a.textContent, href: a.getAttribute('href'), target: a.target, h: Math.round(r.height), w: Math.round(r.width), left: Math.round(r.left), right: Math.round(r.right),
+    const st = getComputedStyle(a), edge = a.closest('dd, p, div, li').getBoundingClientRect().right;
+    out.push({text: a.textContent, href: a.getAttribute('href'), target: a.target, h: Math.round(r.height), w: Math.round(r.width), left: Math.round(r.left), right: Math.round(r.right), edge: Math.round(edge), cut: a.scrollWidth > a.clientWidth || a.scrollHeight > a.clientHeight,
               shown: a.checkVisibility() && st.visibility === 'visible' && r.width > 0 && r.height > 0, reached: !!hit && (hit === a || a.contains(hit)), ratio: (Math.max(f, b) + .05) / (Math.min(f, b) + .05),
               blocks: new Set([...box.querySelectorAll('.reflinks')].filter(x => x.contains(a))).size});
   }
@@ -94,6 +95,7 @@ try:
                     check(f"{tag}: every chip is shown, reads at 4.5:1 or better and is a tap target of at least 24 px", bool(got) and all(c["shown"] and c["ratio"] >= 4.5 and c["h"] >= 24 for c in got), got)
                     inner_w = pg.evaluate("() => { const b = document.querySelector('#brief'); return b && !b.hidden ? Math.round(b.getBoundingClientRect().left) : 0 }") if place == "side panel" else 0
                     check(f"{tag}: every chip lies inside the window{' and the panel' if inner_w else ''}", bool(got) and all(max(0, inner_w) <= c["left"] and c["right"] <= width for c in got), (inner_w, got))
+                    check(f"{tag}: no chip runs past its box or cuts off its text", bool(got) and all(c["right"] <= c["edge"] and not c["cut"] for c in got), got)
                     check(f"{tag}: a click on the middle of each chip reaches it", bool(got) and all(c["reached"] for c in got), got)
                     s = pg.evaluate(SIDEWAYS)
                     check(f"{tag}: no sideways scroll", s["sw"] <= s["cw"], s)
