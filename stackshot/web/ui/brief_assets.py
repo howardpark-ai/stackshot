@@ -298,7 +298,8 @@ if(rec){if(d.t===snap.t)d.t='';if(d.c===snap.c)d.c='';delete d.e;delete d.x;if(!
 save();
 load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){delete SENDING[k];guard();
 var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?($('.isent',s)||s).textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
-if(ok&&here)yours(s,[snap.l||snap.c,snap.t.trim()].filter(Boolean).join(': '));      // the panel stays on the item: the notice names his answer, then what happens next (drawn by the server under it)if(ok){if(!!form(a)&&rowFor(k))rowAgain(k,said);else{ANSWERED[k]=1;rowSent(k,said)}}else if(rec)rowReset(k);      // an item that still asks keeps its row usable (the row is drawn again from the page); one that does not is dimmed as Sent
+if(ok&&here)yours(s,[snap.l||snap.c,snap.t.trim()].filter(Boolean).join(': '));      // the panel stays on the item: the notice names his answer, then what happens next (drawn by the server under it)
+if(ok){if(!!form(a)&&rowFor(k))rowAgain(k,said);else{ANSWERED[k]=1;rowSent(k,said)}}else if(rec)rowReset(k);      // an item that still asks keeps its row usable (the row is drawn again from the page); one that does not is dimmed as Sent
 lockAll();
 if(here&&snap.quiet.indexOf(code)>=0)failure(k,said);
 else if(here){cur.n++;cur.sent=ok?s.cloneNode(true):null;cur.sentFp=a.getAttribute('data-fp')||'';render(a);show()}
