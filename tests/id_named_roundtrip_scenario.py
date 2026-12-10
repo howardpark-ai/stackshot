@@ -348,6 +348,7 @@ CENSUS = {
     **{("stackshot/" + f, o): GRAMMAR for f, o in (
         ("model/field_gates.py", "_NOT_WORDS"), ("model/migration.py", "resolve"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"))},
     ("stackshot/projects/pages.py", "_ITEM_TOKEN_TMP"): TMP,
+    ("stackshot/service/translate.py", "_PROTECT"): "keeps <anything>#N untranslated: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows, other boards' and repositories' too",
     ("stackshot/anchors/merge_log.py", "BOARD_REF"): "the fallback when model/ids.py cannot be imported (refs): the board word alone, the form refs stores every id in",
     ("stackshot/anchors/merge_log.py", "refs"): f"stores <this board's name>#N as {BW}#N, so a later rename does not strand the ref; read back through ghsync.norm",
     ("stackshot/audit/audit_overview.py", "SHOWN"): "matched whole; item_path compares the word before the # with id_names() and the temporary prefix",
