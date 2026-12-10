@@ -3,6 +3,7 @@ head constants (_THEME_HEAD, _SST_HEAD, _APP_HEAD, _FOLD_HEAD), with the three v
 render.py imports every name below back, so `render._LIVE_JS` and the rest keep working. This module never imports render.py."""
 import json
 from stackshot.web.ui import PREFIX
+from stackshot.web.ui.send_js import SEND_JS   # names the surface of every send and reports a failed one; it rides in front of _CARDS_JS, which every page with an answer form carries
 from stackshot.web.ui import colortool as _ct   # the shared color tool's settings and script blocks (ui/colortool.py, shared/colortool.js)
 from stackshot.web import i18n as _i18n   # the string table: a page's words in the person's language, the English ones when it has none (i18n.py)
 from stackshot.web import uiprefs as _up   # the signed-in person's panel order (uiprefs.py): the default order, normalized
@@ -237,7 +238,7 @@ var bb=F.getAttribute('data-board'),m2=/\/items\/([^\/]+)\/answer$/.exec(F.getAt
 t=String(t||'').replace(/\s+/g,' ').trim();if(!r.ok&&t&&t.length<400&&!/^</.test(t))return fail(t,1);
 fail(SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status}),1)})
 },function(){fail(SST('js.answer.no_answer'))})})})();</script>"""
-_CARDS_JS = r"""<script>(function(){
+_CARDS_JS = SEND_JS + r"""<script>(function(){
 function pick(f){return f.querySelector('input[name=choice]:checked')}
 function step(f){var t=f.querySelector('textarea'),ok=(!!t&&t.value.trim()!=='')||f._nf>0;[].forEach.call(f.querySelectorAll('button[data-needs-text]:not([data-spent])'),function(b){b.disabled=!ok||!!f._up;if(b.hasAttribute('data-hint')){if(ok)b.removeAttribute('title');else b.title=b.getAttribute('data-hint')}});
 if(f._att)[].forEach.call(f.querySelectorAll('button[name=act]:not([data-needs-text]):not([data-spent])'),function(b){b.disabled=!!f._up})}

@@ -24,7 +24,7 @@ os.environ["STACKSHOT_CONFIG"] = _cfg
 from stackshot.web.ui.canvas import FIT_JS
 from stackshot.web.ui.render_js import _CARDS_JS
 
-CARDS = _CARDS_JS.split("<script>", 1)[1].rsplit("</script>", 1)[0]
+CARDS = _CARDS_JS.rsplit("<script>", 1)[1].rsplit("</script>", 1)[0]      # the card script alone: the send script rides in front of it
 WINDOW = r"""
 var L={},told=[],changes=0,busy=false;
 function Event(t){this.type=t}
@@ -46,8 +46,8 @@ function post(data,from){L.message.forEach(function(f){f({source:from||src,data:
 function state(){var c=checked();return {pick:c?c.value:'',off:send.disabled,changes:changes}}
 var out={drawn:state()};
 post({canvasDecisionHello:{item:'1'}});out.hello=told[told.length-1];
-post({canvasPick:{item:'1',choice:'Ship'}});out.picked=state();out.echo=told[told.length-1];
-post({canvasPick:{item:'1',choice:''}});out.cleared=state();
+post({canvasPick:{item:'1',choice:'Ship'}});out.picked=state();out.echo=told[told.length-1];out.mark=F._cvPick;
+post({canvasPick:{item:'1',choice:''}});out.cleared=state();out.unmark=F._cvPick;
 post({canvasPick:{item:'1',choice:'Drop'}},{postMessage:function(){}});out.stranger=state();
 busy=true;post({canvasPick:{item:'1',choice:'Drop'}});out.busy=state();
 busy=false;post({canvasDecision:{item:'1',choice:'Wait',text:'x'}});out.old=state();
@@ -70,6 +70,7 @@ if o:
     told = (o.get("hello") or {}).get("canvasDecisionForm") or {}
     check("the block is told the form is there, with the board's own selection color", told.get("has") is True and told.get("accent") == "#c60" and told.get("pick") == "", told)
     check("a tap in the canvas picks that option on the form and turns its Send on", o["picked"] == {"pick": "B · Ship", "off": False, "changes": 1}, o["picked"])
+    check("the form keeps which option the canvas picked, so its send is logged as one from the canvas (ui/send_js.py)", o.get("mark") == "B · Ship" and o.get("unmark") == "", (o.get("mark"), o.get("unmark")))
     check("the block is told which option the form holds", ((o.get("echo") or {}).get("canvasDecisionForm") or {}).get("pick") == "B · Ship", o.get("echo"))
     check("a second tap clears the pick and Send goes off", o["cleared"] == {"pick": "", "off": True, "changes": 2}, o["cleared"])
     check("a window the page does not frame picks nothing", o["stranger"]["pick"] == "", o["stranger"])
