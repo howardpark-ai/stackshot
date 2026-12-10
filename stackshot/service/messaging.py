@@ -496,7 +496,10 @@ class _Pass:
 
 
 class _Turn:
-    """What _gate_front returns for a message that starts the front agent's turn as the result of work the agent handed over (`result_turn`): `_message` pushes it with the kind `exempt` (so the pane's digest never files it as an fyi) and logs the row with `"result_turn": true`."""
+    """What _gate_front returns for a message that starts the front agent's turn as the result of work the agent handed over (`result_turn`): `_message` pushes it with the kind `exempt` (so the pane's digest never files it as an fyi) and logs the row with `"result_turn": true`.
+    `script` is the other case, a listed script's message (`script_turn`, `[front] turn_senders`): pushed the same way, logged with `"script_turn": true` instead, and the sender's reply says it started a turn."""
+    def __init__(self, script: bool = False) -> None:
+        self.script = script
 
 
 # What the relay tells the sender of a message it handled where it once refused (`_handled`): the reply of the call carries these lines at its end (`_message` wraps `_message_body`). Per call, in the caller's context, so a
@@ -670,6 +673,47 @@ def _result_turns_in_hour(front: str, sender: str, idx: dict[str, dict[str, Any]
     if not complete:      # the last 800 KB of the log do not reach back an hour (a flood of rows): the count cannot be known, so it is taken as the cap, never as 0
         return 10**9
     return sum(1 for d in rows if d.get("result_turn") is True and _reached(d) and str(d.get("from") or "").strip().casefold() in me and str(d.get("to") or "").strip().casefold() in peers)
+
+
+def _script_turns_in_hour(front: str, script_name: str, idx: dict[str, dict[str, Any]], now: float | None = None) -> int:
+    """How many messages of the script `script_name` to the front agent `front` started a turn in the last hour: the rows of the message log that carry `"script_turn": true` and reached it. Read and failed closed as `_result_turns_in_hour` is
+    (the last 800 KB of the log do not reach back an hour: counted as past any cap)."""
+    peers = _idset(front, idx)
+    me = script_name.strip().casefold()
+    floor = (time.time() if now is None else now) - 3600
+    rows, complete = _read_log(floor)
+    if not complete:
+        return 10**9
+    return sum(1 for d in rows if d.get("script_turn") is True and _reached(d) and str(d.get("from") or "").strip().casefold() == me and str(d.get("to") or "").strip().casefold() in peers)
+
+
+def _script_bare_name(script: str) -> str:
+    """The name a script sends as, from the label `_message_body` builds for it, `<name> (a script on <machine>)`; "" for anything that is no such label (a session, the person, a blank)."""
+    script = script.strip()
+    if not script.endswith(")") or " (a script on " not in script:
+        return ""
+    return script[:script.rindex(" (a script on ")].strip()
+
+
+def script_turn(name: str, script: str, idx: dict[str, dict[str, Any]], fyi: bool = False) -> bool:
+    """Does a message of the script labelled `script` (`<name> (a script on <machine>)`, as `_gate_front` is given it) to the front agent `name` start its turn: `[front] turn_senders` lists the script's bare name (case-insensitive), the message is no fyi, and the script has started
+    fewer than `[front] turn_sender_cap_per_hour` (6) turns in this agent in the last hour (past it the message is handled as without the key, held or passed, and a stderr line says so). Only a script has that label: `_message_body` makes it from `origin`, which only
+    POST /client/message (a machine's token) sets; the message tool never does, so a session that names itself like the script gets none. False on any doubt."""
+    try:
+        listed = _front_turn.turn_senders()
+        bare = _script_bare_name(script)
+        if fyi or not bare or bare.casefold() not in listed:
+            return False
+        cap = _front_turn.turn_sender_cap_per_hour()
+        started = _script_turns_in_hour(name, bare, idx)
+        if started >= cap:
+            why = f"{started} turns started in the last hour" if started < 10**9 else f"the last {_LOG_TAIL_BYTES // 1000} KB of the message log do not reach back an hour, so the turns started in it cannot be counted"
+            print(f"script turn: message from {bare} to {name} held, not a turn: {why} ([front] turn_sender_cap_per_hour = {cap})", file=sys.stderr, flush=True)
+            return False
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"script turn: message to {name} not checked, handled as before: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return False
 
 
 def result_turn(name: str, sender: str, text: str, idx: dict[str, dict[str, Any]], roles: dict[str, Any], fyi: bool = False) -> bool:
@@ -953,6 +997,8 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
     project (the router rules it) and never reaches this gate. What the gate cannot give a turn it handles another way and tells the sender (`_handled`), and it refuses only what nothing can carry. In order:
       before everything else, from a front agent that `[front] to_background_senders` lists (none by default), to any front agent, marked or not, fyi or not: passed to the target project's background agent (_Pass, a reroute), else held for the
         target's next turn (_Hold); a decision or step for him that names no open item of his is refused first (`_refuse_unseen_decision`); when neither can carry it (no live background agent, and nothing can be held for the target, `_holdable`) the call is handled as with the switch off (_AsSwitchedOff);
+      next, a message from a script that `[front] turn_senders` lists (none by default; the script's bare name, case-insensitive, and only a message that came in as a script's, never a session's, whatever it calls itself; not an fyi; at most `[front] turn_sender_cap_per_hour` an hour per script and
+        agent, the rest handled by the rules below): a turn whether or not the person is there (`script_turn`): `_Turn(script=True)`, pushed as a line of kind exempt, the log row carrying `"script_turn": true` and the sender's reply saying it started a turn;
       next, for a front agent that `[front] result_turn_agents` lists (none by default): a message from a session it handed work to (`handed_to`: it wrote to that session within `[front] result_turn_hours`, or the message names an open item the session moves that the agent itself handed it, by the item's hand-off record)
         is a turn, whether or not it carries the mark and whether or not the person is there (`result_turn`: not an fyi, not a script's, not the person's, not a peer front agent's; at most `[front] result_turn_cap_per_hour` turns per sender, the rest handled by the rules below): `_Turn`, delivered
         past the builder-report, status-shape and item-of-his tests below, as a line of kind `exempt` the pane's digest never files. The loop it could make (the agent's reply starts the sender, whose reply starts the agent) is stopped by that cap and by the sender's `fyi=true`;
@@ -968,7 +1014,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
       unmarked, from any other sender, a done, taken or no-ask note (a fixed phrase as its own statement, or a plain status report): held for the agent's next turn (_Hold; refused when the hold is off);
       a front agent's message to a peer front agent, or the project's background agent's own: held for the agent's next turn (_Hold), the channel between front agents and the way a builder reaches the front agent;
       any other unmarked message: passed to the project's background agent (_Pass: `_message` sends it there and tells the sender); a project with none holds it for the agent's next turn (_Hold: telling.front_fyi).
-    → the sender's reply (item-written), a _Hold, a _Pass, a _Turn (deliver it as a turn of kind exempt: a result of work the agent handed over) or None (deliver it). Raises Refused for a refusal. `sender` is blank for a script (no session); `script` is its label, `name (a script on <machine>)`, for the History line a marked message of its writes."""
+    → the sender's reply (item-written), a _Hold, a _Pass, a _Turn (deliver it as a turn of kind exempt: a result of work the agent handed over, or a listed script's message) or None (deliver it). Raises Refused for a refusal. `sender` is blank for a script (no session); `script` is its label, `name (a script on <machine>)`, for the History line a marked message of its writes."""
     roles = _anc.session_roles()
     name = _sr._role_name(roles, to, str((idx.get(to) or {}).get("name") or ""))
     if not name or roles[name]["role"] != "front":
@@ -989,6 +1035,8 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
     mine = bool(sname and roles.get(sname, {}).get("role") == "back" and roles[sname].get("project") == project)          # a background agent of this project, whichever of them
     same = bool(sname and back and (sname.casefold() == back.casefold() or mine))          # the sender is the background agent itself, or one beside it: it is not sent back to itself or across to its sibling
     goes = (f"the project's background agent, {back} (message(to={back!r}, …))" if back and not same else f"the project, where the router rules it (to={project!r})")
+    if script.strip() and not sender.strip() and script_turn(name, script, idx, fyi):          # a named script's message starts the turn (`[front] turn_senders`, none by default): `script` is set only for a message that came in as a script's (a machine's token), never for a session
+        return _Turn(script=True)
     if sender.strip() and result_turn(name, sender, text, idx, roles, fyi):          # the work the agent handed over comes back: a turn, however late (off unless the agent is listed in [front] result_turn_agents)
         return _Turn()
     mark = _members.mark_in(first) or _FOR_OWNER      # any member's mark counts: the one this message carries, the first member's when none
@@ -1433,6 +1481,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if no_self and (sender == to or _sr.same(sender, to) is True):          # the tool's own entry only: `same` reads an old name or a permanent id as the session it names; a script, a pass-on and the server's own sends keep their path
         raise Refused("message-to-self", f"Refused: this message would go to the sender itself ({to!r} is {sender!r}): check `sender` (your own session name) and `to` (the session you mean to reach)")
     fyi = bool(fyi) and not _members.is_member(sender)
+    script_turn_ = False            # the front gate found the message a listed script's (`[front] turn_senders`): pushed as a line of kind exempt, logged with `"script_turn": true`, and the reply says it started a turn
     result_turn_ = False            # the front gate found the message the result of work the front agent handed over: pushed as a line of kind exempt, logged with the mark
     hold_say = False          # a message that could not be rerouted: the reply says why (_Hold.say_why)
     reported: "str | _Hold | _Pass | _Turn | None" = None
@@ -1442,8 +1491,8 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         _want_for_front(to, idx, sender, auth, bool(origin))      # a want for a background agent when its front agent's project has none, whatever the gate or the fyi path then does with the message
         skip_ = front_fyi and not (not origin and _to_background_sender(sender, idx))          # an fyi of a sender that sends nothing to front agents is rerouted by the gate like any other message
         reported = None if skip_ else _gate_front(to, raw, idx, "" if origin else sender, f"{sender} (a script on {origin})" if origin else "", fyi)     # a front agent is given a turn only by what needs the person: the rest is passed to its builder, written onto an item, held, or refused (_gate_front)
-        if isinstance(reported, _Turn):          # the result of work the front agent handed over: delivered below as a turn, past every hold
-            result_turn_, reported = True, None
+        if isinstance(reported, _Turn):          # the result of work the front agent handed over, or a listed script's message: delivered below as a turn, past every hold
+            result_turn_, script_turn_, reported = not reported.script, reported.script, None
     elif not origin:
         m_for = _router._FOR_AGENT.match(next((ln.strip() for ln in raw.splitlines() if ln.strip()), ""))      # "For <front agent>, …" to a project is the same message (the router's for-agent rule would pass it to that pane)
         if m_for:
@@ -1628,7 +1677,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             _router_live.stash(nid, envelope); outcome, err = "held for the router", ""
         else:
             r = subprocess.run([*_interp.resilient(_telling.PUSH), "--from", who, ref, envelope], capture_output=True, text=True, timeout=110,
-                               env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", **({"ANCHOR_PUSH_KIND": "exempt"} if result_turn_ else {})})      # its own queue and pause (the reboot hook); `ref` = a permanent id stays one, push.py turns it into the address and the inbox keeps the id
+                               env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", **({"ANCHOR_PUSH_KIND": "exempt"} if result_turn_ or script_turn_ else {})})      # its own queue and pause (the reboot hook); `ref` = a permanent id stays one, push.py turns it into the address and the inbox keeps the id
             outcome = (r.stdout.strip().splitlines() or [""])[-1]
             err = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ""
     except subprocess.TimeoutExpired:
@@ -1639,7 +1688,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         MSG_LOG.parent.mkdir(parents=True, exist_ok=True)
         with open(MSG_LOG, "a", encoding="utf-8") as f:
             # a notice held for the router reached no session: log the page key it was addressed to, never the retired name-line session's name
-            f.write(json.dumps({"t": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "from": sender, "auth": auth, "to": key if held else to, "outcome": outcome, "error": err, "text": text, **({"fyi": True} if fyi else {}), **({"question": True} if question else {}), **({"result_turn": True} if result_turn_ else {}), **_id_fields()}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"t": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "from": sender, "auth": auth, "to": key if held else to, "outcome": outcome, "error": err, "text": text, **({"fyi": True} if fyi else {}), **({"question": True} if question else {}), **({"result_turn": True} if result_turn_ else {}), **({"script_turn": True} if script_turn_ else {}), **_id_fields()}, ensure_ascii=False) + "\n")
     except Exception:
         pass
     if not origin and not held:
@@ -1650,6 +1699,8 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
             named = _agent_names._name_on_handover(to, raw, sender, idx)   # the sender's own words, as before the rewrite above
         except Exception as e:  # noqa: BLE001  — the message went; a naming that fails is a stderr line, never a failed delivery
             print(f"handover: {to} not named: {e}", file=sys.stderr, flush=True)
+    if script_turn_ and outcome.startswith(("delivered", "queued", "inbox")):
+        named += f". This started a turn of {to}: the script is listed in [front] turn_senders, so its message is a turn whether or not the person is there (at most [front] turn_sender_cap_per_hour an hour)"
     if result_turn_ and outcome.startswith(("delivered", "queued", "inbox")):
         _keep_result_on_items(to, sender, raw, idx, _anc.session_roles())      # the History line a status report got before it was a turn
     if outcome == "held for the router":

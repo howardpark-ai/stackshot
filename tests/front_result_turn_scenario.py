@@ -19,6 +19,7 @@ Covers:
   9. What counts toward the cap (reached rows with the mark, to this agent, from this sender), who is never handed work, the failure paths, a mixed-case list, a boolean or an overflowing number in the keys, the note for entries that are no names.
  10. The router: a handed result that names an open item of his (he away) is a turn that keeps the mark; the notices that are no result pass (his words, a hand-back, a board line, fyi, page-owed, audit, watch, fallback, a board notice).
  11. The message tool's reply tells a front agent that a message with a question mark and no question=true is no ask to the router (a note line): shown to a session, absent when marked, fyi, no question mark, a front or non-front sender and recipient, a page key or slug, an answer, nobody.
+ 12. A named script sender starts a front agent's turn (`[front] turn_senders`, `turn_sender_cap_per_hour`): listed (without case), kind exempt, a log row with `script_turn` and a reply that says it started a turn; an unlisted script, a session of the same name (or one that types the label), an fyi, the cap and the empty default start none.
 
     tests/run-suite front_result_turn   -> exit 0 / 1"""
 import asyncio, datetime, importlib, inspect, json, logging, os, pathlib, re, sys, threading, time
@@ -566,6 +567,48 @@ check("11j2: reply_to names a row that is no marked question: the note shows", n
 fresh(); no_log(); out = msg("no-such-pane", ASK, FRONT); settle()
 check("11k: a recipient that is nobody: refused, no note", out.startswith("Refused") and unnoted(out), out)
 check("11l: a recipient retired after the check (outcome queued (retired…): no note, a live one shows it", line_for(BACK, FRONT, out="queued (retired work-osprey-old) \u2192 x") == "" and line_for(BACK, FRONT, out="queued (offline)") != "", None)
+listed()
+
+# ---- 12. a named script sender starts a front agent's turn (`[front] turn_senders`)
+SCRIPT = "scheduled-turn"; DIGEST = "[scheduled-turn]\nGood morning: the digest of the day."
+def senders(*names, **kw): _cfg.CFG["front"] = {"turn_senders": list(names), **kw}
+def script_rows(): return [d for d in mlog() if d.get("script_turn") is True]
+listed()
+check("12a: the keys read: no script listed, a cap of 6", _front_turn_mod.turn_senders() == [] and _front_turn_mod.turn_sender_cap_per_hour() == 6, None)
+senders("Scheduled-Turn", " ", 5); check("12a2: a list reads its names case-folded and drops what is no name", _front_turn_mod.turn_senders() == ["scheduled-turn"], _front_turn_mod.turn_senders())
+senders(); _cfg.CFG["front"]["turn_senders"] = "scheduled-turn"; check("12a3: a string, not a list, reads as none", _front_turn_mod.turn_senders() == [], None)
+_cfg.CFG["front"]["turn_sender_cap_per_hour"] = True; check("12a4: a boolean cap reads as 6", _front_turn_mod.turn_sender_cap_per_hour() == 6, None)
+bad_ = [x for x in _config.notes({**_cfg.CFG, "front": {"turn_senders": "x", "turn_sender_cap_per_hour": -1}}) if x.startswith("[front] ")]
+check("12a5: config notes name a wrong kind of either key", len(bad_) == 2 and any("turn_senders" in x for x in bad_) and any("turn_sender_cap_per_hour" in x for x in bad_), bad_)
+check("12b: the bare name comes from the label a script's message gets, and from nothing else", _messaging._script_bare_name(f"{SCRIPT} (a script on {MACH})") == SCRIPT and _messaging._script_bare_name(SCRIPT) == "" and _messaging._script_bare_name("") == "" and _messaging._script_bare_name(f"{SCRIPT} (a script on") == "", None)
+fresh(); no_log(); unstamp(A); senders(SCRIPT); n0 = len(pushes()); out = msg(FRONT, DIGEST, SCRIPT, origin=MACH); settle()
+check("12c: a listed script's unmarked message starts the turn (kind exempt), with the owner away; the log row is marked, the reply says it started a turn", delivered_turn(out, n0) and len(script_rows()) == 1 and result_rows() == [] and "This started a turn of work-osprey-main" in out, (out, pushes()[n0:], mlog()[-1:]))
+fresh(); no_log(); unstamp(A); senders("SCHEDULED-TURN"); n0 = len(pushes()); out = msg(FRONT, DIGEST, "Scheduled-turn", origin=MACH); settle()
+check("12d: the name is matched without case", delivered_turn(out, n0) and len(script_rows()) == 1, (out, pushes()[n0:]))
+fresh(); no_log(); unstamp(A); senders("another-script"); n0 = len(pushes()); out = msg(FRONT, DIGEST, SCRIPT, origin=MACH); settle()
+check("12e: a script that is not listed is handled as before: not a turn, passed on to the background agent", not_a_turn(n0) and len(reach(X, n0)) == 1 and script_rows() == [], (out, pushes()[n0:]))
+fresh(); no_log(); unstamp(A); listed(); n0 = len(pushes()); out = msg(FRONT, DIGEST, SCRIPT, origin=MACH); settle()
+check("12f: no `[front]` table at all (the default): nothing changes", not_a_turn(n0) and len(reach(X, n0)) == 1 and script_rows() == [], (out, pushes()[n0:]))
+fresh(); no_log(); unstamp(A); senders(SCRIPT); n0 = len(pushes()); out = msg(FRONT, DIGEST, SCRIPT); settle()
+check("12g: a session that names itself like the listed script (no machine behind it) is no script: not a turn", not_a_turn(n0) and script_rows() == [], (out, pushes()[n0:]))
+fresh(); no_log(); unstamp(A); senders(SCRIPT); n0 = len(pushes()); out = msg(FRONT, DIGEST, f"{SCRIPT} (a script on {MACH})"); settle()
+check("12h: …nor one that types the label into its name: the label is made by the server from the machine, never read from the name", not_a_turn(n0) and script_rows() == [], (out, pushes()[n0:]))
+fresh(); no_log(); unstamp(A); senders(SCRIPT); n0 = len(pushes()); out = msg(FRONT, DIGEST, BACK); settle()
+check("12i: a session of the project is no script either", not_a_turn(n0) and script_rows() == [], (out, pushes()[n0:]))
+fresh(); no_log(); unstamp(A); senders(SCRIPT); n0 = len(pushes()); out = msg(FRONT, DIGEST, SCRIPT, origin=MACH, fyi=True); settle()
+check("12j: a listed script's fyi=true starts no turn", not_a_turn(n0) and script_rows() == [], (out, pushes()[n0:]))
+fresh(); no_log(); unstamp(A); senders(SCRIPT, turn_sender_cap_per_hour=2); outs = []
+for _ in range(3): n0 = len(pushes()); outs.append((msg(FRONT, DIGEST, SCRIPT, origin=MACH), len(reach(A, n0)))); settle()
+check("12k: the cap holds: two turns in the hour, the third is no turn", [o[1] for o in outs] == [1, 1, 0] and len(script_rows()) == 2, (outs, script_rows()))
+fresh(); no_log(); unstamp(A); senders(SCRIPT, "other-script", turn_sender_cap_per_hour=1); n0 = len(pushes()); msg(FRONT, DIGEST, SCRIPT, origin=MACH); settle(); n1 = len(pushes()); out = msg(FRONT, DIGEST, "other-script", origin=MACH); settle()
+check("12l: the cap is per script: another listed script still starts its turn", len(reach(A, n1)) == 1 and len(script_rows()) == 2, (out, pushes()[n0:]))
+fresh(); no_log(); unstamp(A); senders(SCRIPT, turn_sender_cap_per_hour=1)
+_messaging.MSG_LOG.parent.mkdir(parents=True, exist_ok=True)
+_messaging.MSG_LOG.write_text(json.dumps({"t": (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=90)).isoformat(timespec="seconds"), "from": SCRIPT, "to": FRONT, "outcome": "delivered", "script_turn": True}) + "\n")
+n0 = len(pushes()); out = msg(FRONT, DIGEST, SCRIPT, origin=MACH); settle()
+check("12m: a turn older than an hour no longer counts toward the cap", len(reach(A, n0)) == 1 and len(script_rows()) == 2, (out, pushes()[n0:]))
+fresh(); no_log(); unstamp(A); senders(SCRIPT, turn_sender_cap_per_hour=0); n0 = len(pushes()); out = msg(FRONT, DIGEST, SCRIPT, origin=MACH); settle()
+check("12n: a cap of 0 turns the case off", not_a_turn(n0) and script_rows() == [], (out, pushes()[n0:]))
 listed()
 
 fresh(); no_log()
