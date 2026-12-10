@@ -159,6 +159,12 @@ def _newest_page(gid: str) -> str | None:
     return None if raw is None else raw.decode("utf-8", "replace")
 
 
+def asks_decision(gid: str) -> bool:
+    """True when the newest canvas of the item `gid` holds a decision block for it, whatever the item asks now."""
+    text = _newest_page(gid)
+    return text is not None and _decision.live(text, _gh.href_id(gid)) is not None
+
+
 def carries(gid: str, labels: list[str]) -> bool:
     """True when the newest canvas of the item `gid` carries its decision: its current page holds a decision block for this item whose options are exactly the item's option `labels` (compared as
     words, service/decision_block.py flat). Then the canvas is the one place the question and the options are read, and the item's panel and page do not draw them again; with any option the block lacks,
