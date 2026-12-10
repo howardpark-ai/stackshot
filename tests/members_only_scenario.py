@@ -170,6 +170,27 @@ def refused_statuses(port, headers, n=60):
     return seen
 
 
+def refused_waiting_for_continue(port, headers, size=1_000_000):
+    """The status lines a client got, in order, for a POST to /mcp that says `Expect: 100-continue` and `Connection: close` and holds its large body until it is told to continue; an error's
+    name ends the list. A server that asks for the body of a request it is refusing reads part of it, closes on the rest, and the client can lose the refusal."""
+    import socket
+    head = f"POST /mcp HTTP/1.1\r\nHost: t\r\nConnection: close\r\nExpect: 100-continue\r\nContent-Type: application/json\r\nContent-Length: {size}\r\n"
+    head += "".join(f"{k}: {v}\r\n" for k, v in headers.items()) + "\r\n"
+    got = b""
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=10) as s:
+            s.sendall(head.encode("latin-1"))
+            got = s.recv(4096)
+            if got.startswith(b"HTTP/1.1 100"):
+                try: s.sendall(b"x" * size)
+                except OSError: pass
+            while chunk := s.recv(4096): got += chunk
+        error = []
+    except OSError as e:
+        error = [type(e).__name__]
+    return [int(line.split(b" ", 2)[1]) for line in got.split(b"\r\n") if line.startswith(b"HTTP/1.1 ")] + error
+
+
 # ================================================================ part google: the board's own sign-in
 def part_google():
     import asyncio, re
@@ -239,6 +260,8 @@ def part_google():
         for label, headers in (("no token", {}), ("an unknown token", bearer("token-nobody"))):
             seen = refused_statuses(port, headers)
             check(f"{label}: 60 times the 401 reaches a client whose body arrives after the headers", seen == {401}, seen)
+            seen = refused_waiting_for_continue(port, headers)
+            check(f"{label}: a client that waits for 100 Continue gets the 401 and is never told to send its body", seen == [401], seen)
             st, body, h = exchange(B.url, headers)
             check(f"{label}: HTTP 401 and nothing of the board", st == 401 and len(h) == 1 and '"instructions"' not in body and RULE not in body, (st, body[:200], h))
             for mode in MODES:

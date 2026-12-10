@@ -425,6 +425,11 @@ def part_on():
         seen = refusals_whole(port, {ident.HEADER: sig(ALICE, OTHER)})
         check("board: a refusal reaches a client whose body arrives after the answer, 60 times and with a body of 40 KB too", seen == {(403, door.BAD_IDENTITY)}
               and refusals_whole(port, {ident.HEADER: sig(ALICE, OTHER)}, n=5, body_size=40_000) == {(403, door.BAD_IDENTITY)}, seen)
+        import socket
+        with socket.create_connection(("127.0.0.1", port), timeout=15) as s:
+            s.sendall(b"POST /mcp HTTP/1.1\r\nHost: t\r\nConnection: close\r\nContent-Length: 200\r\n\r\n")
+            began = time.monotonic(); first = s.recv(4096); took = time.monotonic() - began
+        check("board: a refusal of a body that never comes waits for it once (2 s), not once in each layer", first.startswith(b"HTTP/1.1 403") and 1.5 < took < 3.5, (took, first[:40]))
         st, body = post(URL, {ident.HEADER: sig(ALICE, now=time.time() - 100)})
         check("board: an identity signed 100 s ago is inside the window and is let through to the MCP endpoint", st == 200 and "serverInfo" in body, (st, body[:200]))
         st, body = post(BASE + "/healthz", method="GET")
