@@ -17,6 +17,7 @@ def check(name, cond, got=None):
         fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""), flush=True)
 
 
+check("the check's own Closed word wins over the shared Korean table (which may carry its own word for the key)", HL.KOR["state.closed"] == MU.CLOSED_KO, HL.KOR["state.closed"])
 env = MU.start()
 try:
     cookie = env.cookie(HL.ADA)
