@@ -187,7 +187,6 @@ function $(s,r){return (r||document).querySelector(s)}
 function all(s,r){return [].slice.call((r||document).querySelectorAll(s))}
 // An item is keyed by its number on this page's own board (a2) and by board and number on any other (other/a2), so two boards that both have a2 are two items. `page` is where the key's item is served: another board's under
 // its name (`/other/items/a2`, the address its row links), this board's at this page's own prefix.
-function idOf(k){return k.slice(k.lastIndexOf('/')+1)}
 function page(k){var i=k.indexOf('/');return i<0?'@ROOT@/items/'+k:['',k.slice(0,i),'items',k.slice(i+1)].join('/')}
 // the key of an item address `<prefix><number>` (a row's link, a canvas frame's items address plus a number), '' for any other shape: the address is matched whole, so `/x/y/items/5` is nothing and a board's name is never read off a longer path
 function keyAt(p,k){var m=ADDR.exec(p+k);if(!m||!ID.test(m[2]))return '';return m[1]&&m[1]!==OWN?m[1]+'/'+m[2]:m[2]}
@@ -286,7 +285,7 @@ if(r.ok&&j&&typeof j.sent==='string'&&j.sent)return end(done,j.sent);
 if(r.status>=500)return end(fail,SST('js.brief.unsure'));
 x=String(x||'').replace(/\s+/g,' ').trim();end(fail,SST('js.answer.nothing_sent',{why:!r.ok&&x&&x.length<400&&x.charAt(0)!=='<'?x:SST('js.answer.bad_reply',{what:r.ok?SST('js.answer.unexpected_page'):r.status})}))})})
 .catch(function(){end(fail,SST('js.brief.unsure'))})}
-function failure(k,why){if(window.ssDecided)ssDecided(idOf(k),false);var d=entry(k);d.e=why;delete d.s;save();notes();rowNote(k);if(P&&!(cur&&cur.k===k))tell(k,why)}
+function failure(k,why){var d=entry(k);d.e=why;delete d.s;save();notes();rowNote(k);if(P&&!(cur&&cur.k===k))tell(k,why)}
 function send(f,b){var k=cur.k,art=f.closest('article.bitem');if(SENDING[k])return;
 var data=new URLSearchParams(new FormData(f));if(b&&b.name)data.append(b.name,b.value);if(f._ids){var fi=f._ids();if(fi)data.append('files',fi)}      // the files of the note (the attach glue, ui/attach.py); the panel is drawn anew from the server's page after a recorded send, so its chips go with it, and a refused send keeps them
 var p=chosen(f),snap={c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:(art.getAttribute('data-recorded')||'').split(' '),quiet:(art.getAttribute('data-keep')||'').split(' ')};
@@ -300,7 +299,6 @@ save();
 load(page(k)+'/brief?sent='+encodeURIComponent(code)).then(function(a){delete SENDING[k];guard();
 var s=$('.bsent',a),ok=!!s&&s.getAttribute('data-ok')==='1',said=s?($('.isent',s)||s).textContent:noticeOf(code,1),here=!!cur&&cur.k===k;
 if(ok&&here)yours(s,[snap.l||snap.c,snap.t.trim()].filter(Boolean).join(': '));      // the panel stays on the item: the notice names his answer, then what happens next (drawn by the server under it)
-if(window.ssDecided)ssDecided(idOf(k),ok);      // a canvas's decision block that asked for this send is told whether it was recorded
 if(ok){if(!!form(a)&&rowFor(k))rowAgain(k,said);else{ANSWERED[k]=1;rowSent(k,said)}}else if(rec)rowReset(k);      // an item that still asks keeps its row usable (the row is drawn again from the page); one that does not is dimmed as Sent
 lockAll();
 if(here&&snap.quiet.indexOf(code)>=0)failure(k,said);
