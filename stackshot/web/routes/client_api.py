@@ -65,6 +65,7 @@ from stackshot.service.projects import _new_project, _project_agent, _project_ag
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
 from stackshot.web import client_item as _client_item
+from stackshot.web import client_search as _client_search
 from stackshot.web.routes import canvas as _rt_canvas
 from stackshot.web import requestlog as _requestlog
 from stackshot.web.publish import _publish
@@ -647,6 +648,12 @@ async def client_api(request: Request):
 
 
 async def _client_api_read(request: Request, machine: str, what: str):
+    if what == "search":   # a script's search of the board's items by words (client.py get search <words>; web/client_search.py)
+        from starlette.concurrency import run_in_threadpool
+        status, out = await run_in_threadpool(_client_search.payload, dict(request.query_params))
+        if status != 200:
+            return PlainTextResponse(str(out), status_code=status, headers={"Cache-Control": "no-store"})
+        return JSONResponse(out, headers={"Cache-Control": "no-store"})
     if what == "whoami":
         return JSONResponse({"machine": machine}, headers={"Cache-Control": "no-store"})
     if what == "config":

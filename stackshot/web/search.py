@@ -206,11 +206,16 @@ def _item_sig(r: dict[str, Any]) -> str:
     return f"{st.st_mtime_ns}:{st.st_size}" + "".join(":" + n for n in _bn.id_names()[1:])
 
 
+def _id_words(gid: str) -> str:
+    """The ids an item's title is indexed with, after its subject: found by its id in every form, <board name>#N, board#N and g7 (an older item is all of them)."""
+    from stackshot.github import ghsync as _gh
+    return " ".join(dict.fromkeys((*_gh.id_forms(_gh.shown(gid)), gid)))
+
+
 def _prepare_item(board: Any, r: dict[str, Any], history: bool) -> dict[str, Any]:
     """What one item's rows will be: no database and no lock (the History is a git read). → {gid, sig, title, body, events, full}.
     `full` is False when the History is not there: not asked for (the results page never waits on git), or empty, which is what a git timeout or error looks like
     (Board.item_events draws at least the item's first version when git answers); the item's own text is written either way and the stamp says the History is owed."""
-    from stackshot.github import ghsync as _gh
     gid = r["gid"]
     sig = _item_sig(r)                                               # taken before the file is read: a write that lands after it is a later stamp, indexed next time
     try:                                                              # the file as it is now, not the Board's copy (a first build outlives the Board it started with)
@@ -221,7 +226,7 @@ def _prepare_item(board: Any, r: dict[str, Any], history: bool) -> dict[str, Any
         pass
     m = r.get("metadata") or {}
     body = "\n".join(_clean(x, CAP["item"]) for x in (m.get("goal"), r.get("description"), m.get("outcome_text"), m.get("next"), m.get("ask")) if x and str(x).strip())
-    ids = " ".join(dict.fromkeys((*_gh.id_forms(_gh.shown(gid)), gid)))     # found by its id in every form: <board name>#N, board#N and g7 (an older item is all of them)
+    ids = _id_words(gid)
     events: list[tuple[float, str, str]] = []
     if history:
         try:
@@ -639,6 +644,25 @@ def snippets(ws: list[str], rowids: list[int]) -> dict[int, str]:
         a = max(0, (m.start() if m else 0) - 40)
         sn = ("…" if a else "") + text[a:a + 120] + ("…" if a + 120 < len(text) else "")
         out[i] = rx.sub(lambda mm: "\x02" + mm.group(0) + "\x03", sn)
+    return out
+
+
+def item_texts(rows: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    """(gid, subject, body) of each of `rows` ({"gid", "_path"}), for the client's word search: the index's text, the subject without the id words its title is indexed with. An item the index has not caught
+    up with (not there yet, written since, or touched by a save) is read from its file, so a search never waits for a build and never misses a write. Writes no row: the thread keeps the index."""
+    with _LOCK:
+        con = _con()
+        stamps = dict(con.execute("select key, sig from stamp where kind='item'").fetchall())
+        kept = {k: (t, b) for k, t, b in con.execute("select key, title, body from doc where kind='item'").fetchall()}
+    out = []
+    for r in rows:
+        gid = r["gid"]
+        if gid in kept and gid not in _FORCE and stamps.get(gid, "").removesuffix("!") == _item_sig(r):
+            title, body = kept[gid]
+        else:
+            p = _prepare_item(None, r, history=False)
+            title, body = p["title"], p["body"]
+        out.append((gid, str(title).removesuffix(_id_words(gid)).strip(), str(body)))
     return out
 
 
