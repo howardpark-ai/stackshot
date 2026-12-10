@@ -208,5 +208,40 @@ for nm in ("", "zebra"):
         check(f"wait_end name={nm!r}: the audit's index finds {BW}#2 and {pre}#2", idx.get(f"{BW}#2") == "a2" and idx.get(f"{pre}#2") == "a2", idx)
         check(f"wait_end name={nm!r}: …and no other board's name, no unknown number", idx.get("other#2") is None and idx.get(f"{BW}#9") is None, idx)
 
+# ---------------------------------------------------------------- a machine that does not host the board: no registry database, no members file, only [instance] board_url
+from stackshot.registry import reader as RD
+def client_box(url):
+    """Run a block as a machine that only calls the board: the registry database is switched on and nothing answers it, the members file is not here,
+    no [web] path_prefix; the board's name is only the last part of board_url, and `zb` is its alias."""
+    class _C:
+        def __enter__(self):
+            _cfg.CFG = {**REAL, "instance": {**REAL.get("instance", {}), "board_url": url}, "web": {}, "board": {"aliases": ["zb"]},
+                        "behind_frontdoor": {"members_file": f"{tmp}/absent/members.json", "board_name": "main"},
+                        "registry_database": {"read_from_database": True, "host": "127.0.0.1", "port": 1, "dbname": "registry", "user": "registry"}}
+            RD.reset()
+        def __exit__(self, *a):
+            _cfg.CFG = REAL; RD.reset()
+    return _C()
+def verdict(ids, gids=("g7", "g8", "g9")):
+    rej = []; got, _ = PG.board_verdicts(f"Board:\n- {ids}: no change, nothing moved since the last look", list(gids), rej)
+    return sorted(got), [why for _, why in rej]
+NOT_IDS = "the part before the colon is not a list of item ids"
+with client_box("https://board.example.org/zebra"):
+    check("client: the database gives no name here", _cfg.path_prefix() == "", _cfg.path_prefix())
+    for form in ("zebra#7", "zb#7", f"{BW}#7", "ZEBRA#7"):
+        check(f"client: a Board line naming {form} is accepted", verdict(form) == (["g7"], []), verdict(form))
+    check("client: several ids in one line", verdict(f"zebra#7, zb#8 and {BW}#9") == (["g7", "g8", "g9"], []), verdict(f"zebra#7, zb#8 and {BW}#9"))
+    check("client: a made-up prefix is refused", verdict("quokka#7") == ([], [NOT_IDS]), verdict("quokka#7"))
+    check("client: a made-up prefix refuses the whole line", verdict("zebra#7, quokka#8") == ([], [NOT_IDS]), verdict("zebra#7, quokka#8"))
+    al = PG.item_aliases([{"gid": "g7", "shown": "zebra#7"}])
+    check("client: the name the server shows also gives #N", al.get("#7") == "g7", al)
+    check("client: ids are still written as before", G.id_prefix() == BW, G.id_prefix())
+for url in ("https://board.example.org/", "https://board.example.org", "https://board.example.org/items", ""):
+    with client_box(url):
+        check(f"client: board_url {url!r} names no board", G.id_names() == (BW,) and verdict("zebra#7") == ([], [NOT_IDS]), (G.id_names(), verdict("zebra#7")))
+with named("zebra"):
+    _cfg.CFG = {**_cfg.CFG, "instance": {**REAL.get("instance", {}), "board_url": "https://board.example.org/quokka"}}
+    check("a board that knows its own name does not also take the one in board_url", G.id_names() == (BW, "zebra"), G.id_names())
+
 if fails: print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
 print(f"ok: id_forms, {len(ran)} checks"); sys.exit(0)
