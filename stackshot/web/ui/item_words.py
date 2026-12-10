@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import functools
 import re
 from typing import Any, Iterator, Mapping
 
@@ -45,9 +46,15 @@ def _cached(item: dict[str, Any]) -> dict[str, str]:
     return {s: have[k] for s in _translate.item_strings(item) if isinstance(have.get(k := _translate.key(s)), str)} if have else {}
 
 
-def _index(item: dict[str, Any]) -> dict[str, str]:
+def _index(item: dict[str, Any]) -> Mapping[str, str]:
+    """{a source string of the item, or a piece of one as a page draws it: its Korean}."""
     meta = item.get("metadata") or {}
-    stepped = {str(s).strip() for s in [meta.get("next"), meta.get("step")] + [x.get("text") for x in meta.get("steps") or [] if isinstance(x, dict)] if s}
+    stepped = frozenset(str(s).strip() for s in [meta.get("next"), meta.get("step")] + [x.get("text") for x in meta.get("steps") or [] if isinstance(x, dict)] if s)
+    return _forms(tuple(_cached(item).items()), stepped)
+
+
+@functools.lru_cache(maxsize=512)      # a list draws many items, and cutting their text into pieces is most of what a Korean draw adds
+def _forms(translated: tuple[tuple[str, str], ...], stepped: frozenset[str]) -> Mapping[str, str]:
     whole: dict[str, str] = {}
     pieces: dict[str, str] = {}
 
@@ -56,7 +63,7 @@ def _index(item: dict[str, Any]) -> dict[str, str]:
         if a and b:
             pieces.setdefault(a, b)
 
-    for source, out in _cached(item).items():
+    for source, out in translated:
         whole[source] = out
         add(" ".join(source.split()), " ".join(out.split()))      # as a page that joins its lines says it
         a, b = source.split("\n"), out.split("\n")
