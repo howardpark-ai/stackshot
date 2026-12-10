@@ -403,7 +403,7 @@ class HomeMixin:
     def _cards_form(self, r, token=""):
         """The answer form of a row for an open decision (home_ask), and for a member's own question that stores options and no ask (home_row)."""
         stored = open_options(r)
-        opts = _card_order(_ww.options(open_ask(r), stored or yesno_options(r)), _named_only(r))      # with no stored options, Yes and No
+        opts = _card_order(_words.options(_ww.options(open_ask(r), stored or yesno_options(r))), _named_only(r))      # with no stored options, Yes and No
         cards = _cards_html(opts, _named_only(r)) if opts else ""
         hint = esc(_t("home.note_optional" if cards else "home.write_answer"))
         send = _send_btn("answer", " disabled")
@@ -544,6 +544,10 @@ class HomeMixin:
             line += f'<span class="ir-lwhat ir-lconf"> · {esc(_t("home.confirmed", time=f"{cc:%H:%M}" if cc.date() == self.now.date() else self.when(ct)))}</span>'
         return age, line
     def home_row(self, r, mod, which, flags=False, named=False):
+        """`_home_row` with the item's own words in the reader's language (ui/item_words.py)."""
+        with _words.drawing(r):
+            return self._home_row(r, mod, which, flags, named)
+    def _home_row(self, r, mod, which, flags, named):
         """One row of Your move (which = home.YOUR_MOVE), On agent or Waiting: the one row (ui/kit.py). Line one: `#id title` (wrapping, never cut) and the age since the row's state began at the right (a stamp the page
         script keeps current; on Your move amber past two days and red past five; on Waiting, which is sorted by end date, the end date in its place: "until Wed Mar 4th" or "no end date", plain text, the age on hover; wait_end_slot). The who line, small and gray, only when it says something: On agent the mover, or "handed to X, not yet taken";
         Waiting "then X · watched by Y · set by Z"; Your move none (it is always the owner), except on a project page. The detail behind its guide line: Your move the ask's question or the step (a command or link in a block to copy,
@@ -612,7 +616,7 @@ class HomeMixin:
             detail = f'<span class="hnext"><a href="{e(item_href(r))}">{e(_t("home.shared_step"))}</a></span>'
         elif stp: detail, actions = f'<span class="hnext">{stp[0]}</span>', stp[1]      # a your-step item: the step itself in place of the next line, with the note box, its arrow and the Done chip
         else: detail = f'<span class="hnext">{nxt}</span>{dr}'
-        return _ui.row(href=item_href(r), rid=rid(r), title=self.bare(r["subject"]), age_html=age, who_html=" · ".join(x for x in who if x),
+        return _ui.row(href=item_href(r), rid=rid(r), title=self.bare(_words.tr(r["subject"])), age_html=age, who_html=" · ".join(x for x in who if x),
                        detail_html=detail + "".join(notes), actions_html=actions, li_id=anchor(r), li_class="hrow",
                        project_html=self.project_line(r) if named else "", edge=RELEASE_LIST if which == RELEASE_LIST else _ui.kind_of_list(which),
                        act_html=act[1] if act else "")
@@ -709,7 +713,9 @@ class HomeMixin:
         behind the guide line. `sub` (a project page's row for an item on a sub-page) names the sub-page on the who line; `named=True` (the Closed page's Last 14 days) draws the project's name above the title (project_line); a project page's rows draw no such line.
         Its card keeps the plain edge."""
         oc, why, _by = outcome_of(r)
-        return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=self.bare(r["subject"]), age_html=self.stamp(r["_updated"], "ir-age"),
+        with _words.drawing(r):
+            title, why = self.bare(_words.tr(r["subject"])), _words.tr(why)
+        return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=title, age_html=self.stamp(r["_updated"], "ir-age"),
                        who_html=who_html if who_html is not None else (esc(sub) if sub else ""), detail_html=esc(why) if why else (f'<span class="dim">{esc(_t("item.no_outcome"))}</span>' if oc in ("", "unrecorded") else ""), li_id=anchor(r),
                        project_html=self.project_line(r) if named else "")
     def completed_page(self, page):
@@ -764,12 +770,14 @@ class HomeMixin:
         The Closed page draws it, and so does the row list the board sends the all-boards page (home_rows.py), whose Clear form posts to this board's own `/landed/clear`."""
         e = esc
         oc, why, _sup = outcome_of(r)
+        with _words.drawing(r):
+            title, why = self.bare(_words.tr(r["subject"])), _words.tr(why)
         key = _ld.key(rec["gid"], rec["ts"])
         clear = (f'<form class="lclear" method="post" action="{under("/landed/clear")}"><input type="hidden" name="keys" value="{e(key)}">'
                  f'<button type="submit" class="b" aria-label="{e(_t("js.closed.aria", label=_t("js.closed.clear"), id=rid(r)))}">{_t("js.closed.clear")}</button></form>') if mark else ""
         when = (f'<span class="tip ir-age lago" data-ts="{int(rec["ts"])}" data-tip="{e(self.when(rec["ts"]))} {e(_cfg.tz_abbr(datetime.datetime.fromtimestamp(rec["ts"], self.now.tzinfo)))}" title="">'
                 f'{e(landed_ago(self.now.timestamp() - rec["ts"]))}</span>')
-        return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=self.bare(r["subject"]), age_html=when, detail_html=e(why) if why else "",
+        return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=title, age_html=when, detail_html=e(why) if why else "",
                        actions_html=clear, li_class="lrow", data=f'data-key="{e(key)}"', project_html=self.project_line(r), edge=_ui.NEW)
     def landed_html(self, mark=True, page=None) -> str:
         """The Closed page (GET /closed, the Landed page renamed, behind the board's sign-in; /landed redirects here): two sections, New (one entry per close that the owner has not cleared) and Last 14 days (completed_html). Both draw their rows the way home's lists do (scope_sections, ui/groups.py): one foldable subsection per scope (work, home, ops as sala's sidebar has them, from the project's scope in projects.py) in [project_scopes] order, the scope's name and its row count in the summary, open by default; the entries of a scope newest first. A row names its project in a small line above the title (project_line), as home's rows do, and its card has the green New edge.

@@ -1,6 +1,6 @@
 # Item translation
 
-Item text can be translated into Korean once, when it is saved, and kept beside the original. This is off by default. A Korean reader sees it on the item page and in the side panel; the lists, search and notifications still show the original, and nothing the client API or the agent tools return changes.
+Item text can be translated into Korean once, when it is saved, and kept beside the original. This is off by default. A Korean reader sees it on the item page, in the side panel and in the lists (home, the all-boards page, Closed, a project page and search results); notifications still show the original, and nothing the client API or the agent tools return changes.
 
 ## Turning it on
 
@@ -28,6 +28,8 @@ With no `[translate]` section, or `enabled` anything but `true`, no thread start
 ## On the page
 
 When the page's language is Korean, the item page and the side panel show the translation of each piece they have one for. A piece with none, or whose translation failed, shows as written, with no gap and no notice. One button under an item that has a translation, *Show original*, switches the whole item to the original and back; the choice is kept in a cookie of that browser.
+
+The lists show the same translations: titles, the question and its options, the next step and a close reason. Search still matches the original words, so its excerpt is the original too. The button's choice applies to the item page and the side panel, not to the lists. A translation stored since the home page was last drawn redraws it at the next load.
 
 It is a matter of drawing only. An answer button reads in Korean and posts the stored label. The text to paste (the draft) always shows as written, since it is copied and sent on as it is. The History and Comments folds show as written too.
 
