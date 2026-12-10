@@ -1,4 +1,4 @@
-"""Scenario test for item text in Korean on the item page and the side panel (ui/item_words.py): a scratch store, the server in-process, the translator with a fake model that puts two Hangul syllables
+"""Scenario test for item text in Korean on the item page, the side panel and the lists (ui/item_words.py): a scratch store, the server in-process, the translator with a fake model that puts two Hangul syllables
 before every line, no network.
 
   1  Korean with no translation: the original, no gap and no button
@@ -8,7 +8,10 @@ before every line, no network.
   5  English: the pages are byte for byte the same with a full cache as with none
   6  translated text is escaped as the original is
   7  what the tools return is the same with a full cache
-  8  the text to paste stays as written; the lists stay as written
+  8  the text to paste stays as written
+  9  each list (home, the rows sent to the all-boards page, the Closed page's two sections, a project page, search) is in Korean, in the original where nothing is stored, and in English as before
+  10 a new translation redraws the kept Korean home at once; search still matches the original
+  11 the History, on the item page and in a search hit, stays as written; the Korean panel and lists say a step as often as the English ones
 
     tests/run-suite item_words  -> exit 0 / 1"""
 import html, json, logging, os, pathlib, re, subprocess, sys, time
@@ -72,6 +75,10 @@ item(3, state="your-step", step=STEP, needs=["home-here"], next=f"Oliver: {STEP}
 item(4, subject=f"Check the {EVIL}", description=f"- Look at the {EVIL}", needs=["decision"], ask=f"Decide: whether the {EVIL} · Recommend: yes the {EVIL} · Stakes: none at all here · By: no date",
      options=[{"label": "Keep it", "line": f"keep the {EVIL}", "recommended": True}, {"label": "Remove it", "line": "remove it from the page", "recommended": False}],
      timeline=[{"at": now - 7200, "by": "home-here", "text": f"Found the {EVIL}"}])
+AGENT_SUBJECT, AGENT_NEXT = "Move the old archive onto the larger disk", "copy the remaining folders across tonight"
+WAIT_SUBJECT, WAIT_NEXT = "Announce the archive move to everyone", "write the short announcement for the team"
+item(6, subject=AGENT_SUBJECT, description="- The disk is nearly full", next=f"home-here: {AGENT_NEXT}")
+item(7, subject=WAIT_SUBJECT, description="- Everyone should know where the files went", next=f"home-here: {WAIT_NEXT}", after=["a6"])
 
 
 def git(*a): return subprocess.run(["git", "-C", str(T / "store"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True, text=True)
@@ -98,7 +105,8 @@ from stackshot.web import publish as web_publish, page_debts          # noqa: E4
 from stackshot.web.tools import anchors as wt_anchors, get as wt_get, route as wt_route   # noqa: E402
 from stackshot.web.auth import signin                                # noqa: E402
 from stackshot.web.ui import item_words                              # noqa: E402
-from stackshot.service import translate as tr, answer as answer_svc, telling   # noqa: E402
+from stackshot.service import translate as tr, answer as answer_svc, telling, landed as landed_svc   # noqa: E402
+from stackshot.web import board_home, home_rows, search, render as web_render   # noqa: E402
 web_publish._publish = wt_anchors._publish = wt_route._publish = lambda: None
 page_debts._owing_note = lambda debtor: ""
 telling.tell_woken = lambda *a, **k: None
@@ -125,7 +133,7 @@ def model(system, user, max_tokens):
 
 def translate_all():
     t = tr.Translator(model, kind="daily", cap=lambda: Decimal(100), model_id=tr.DEFAULT_MODEL)
-    for i in (1, 2, 3, 4, 5):
+    for i in (1, 2, 3, 4, 5, 6, 7):
         t.item(f"a{i}", json.loads((T / f"store/a/{i}.json").read_text()))
 
 
@@ -154,6 +162,23 @@ def words(markup):
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)\b.*?</\1>", " ", markup, flags=re.S))).split())
 
 
+landed_svc.record("a2", now - 3600, "done")
+
+
+def steady(markup):
+    """A list page without what differs between two draws of the same board: tokens, clock readings and the fingerprints made of them."""
+    markup = re.sub(r'(<meta name="stackshot-(?:rendered|shell|blocks)" content=")[^"]*', r"\1", stable(markup))
+    markup = re.sub(r'data-at="\d+"|data-tip="[^"]*"', "", markup)
+    return re.sub(r"\b\d{1,2}:\d{2}\b|\b\d+[smhd]\b", "", markup)
+
+
+def section(page, sid):
+    """The markup of one top-level section of a page, by its id."""
+    start = page.index(f'id="{sid}"')
+    ends = [k for k in (page.find(f'id="{x}"', start + 1) for x in ("your-move", "agents-at-work", "queued-release", "waiting-list", "new", "completed")) if k > start]
+    return page[start:min(ends, default=page.index("</main>", start))]
+
+
 with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     def get(path, original=(), fetch=False):
         c.cookies.clear(); c.cookies.set(signin._UI_COOKIE, COOKIE)
@@ -173,19 +198,48 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         finally:
             signin._auth_mode = OAUTH
 
+    SEARCH = "/search?q=archive+sample&f=1&when=all&kind=item&state=open&state=closed"
+
+    def lists(lang):
+        """Every list as {name: markup}, drawn now."""
+        board_home._board_home_drop(); home_rows.clear()
+        with i18n.use(lang):
+            rows = home_rows.read("")
+        assert home_rows.valid(rows), "the rows sent to the all-boards page pass its check"
+        return {"home": get("/"), "closed": get("/closed"), "project": get("/projects/alpha"),
+                "search": get("/search?q=application&f=1&when=all&kind=item&state=open&state=closed"),
+                "search, other words": get("/search?q=archive&f=1&when=all&kind=item&state=open"),
+                **{f"all boards {k}": "".join(v) for k, v in rows["lists"].items()}}
+
+    # (which list, the part of it, the sources it must show in Korean)
+    SHOWN = (("home", "your-move", (SUBJECT, DECIDE, OPTS[0]["line"], "Wait", STEP)), ("home", "agents-at-work", (AGENT_SUBJECT, AGENT_NEXT)), ("home", "waiting-list", (WAIT_SUBJECT, WAIT_NEXT)),
+             ("closed", "new", (SUBJECT, REASON)), ("closed", "completed", (SUBJECT, REASON)), ("project", "", (SUBJECT, DECIDE, AGENT_SUBJECT, AGENT_NEXT, WAIT_SUBJECT, REASON)),
+             ("search", "", (SUBJECT,)), ("search, other words", "", (AGENT_SUBJECT, WAIT_SUBJECT)),
+             ("all boards your-move", "", (SUBJECT, DECIDE, OPTS[0]["line"], STEP)), ("all boards agents", "", (AGENT_SUBJECT, AGENT_NEXT)), ("all boards waiting", "", (WAIT_SUBJECT, WAIT_NEXT)),
+             ("all boards closed", "", (SUBJECT, REASON)), ("all boards landed", "", (SUBJECT, REASON)))
+    part = lambda drawn, name, sid: section(drawn[name], sid) if sid else drawn[name]
+
     uiprefs.set_lang(EMAIL, "en")
     forget()
+    search.sync(web_render.Board(str(T / "store")))      # the History is indexed by the server's thread; here, now
+    lists_en = lists("en")
     english = {i: draw(i) for i in (1, 2, 3, 4, 5)}
-    home_en = words(get("/"))
     tools_before = tools()
     uiprefs.set_lang(EMAIL, "ko")
     bare = {i: draw(i) for i in (1, 2, 3, 4, 5)}
-    home_bare = get("/")
+    lists_bare = lists("ko")
+    for name, sid, sources in SHOWN:
+        got = words(part(lists_bare, name, sid))
+        check(f"no translation, {name} {sid}: the original", all(s in got for s in sources) and KO not in got, ([s for s in sources if s not in got], got[:500]))
+    board_home._board_home_drop()
+    get("/")      # a Korean home is now kept, with nothing translated
     check("setup: the page is drawn in Korean", i18n.available() and 'lang="ko"' in bare[1][0], bare[1][0][:300])
     for where, page in zip(("page", "panel"), bare[1]):
         check(f"no translation, {where}: the original and no button", SUBJECT in page and DECIDE in page and KO not in page and "data-orig" not in page, words(page)[:500])
 
     translate_all()
+    kept = words(get("/"))
+    check("a new translation redraws the kept Korean home at once", ko(AGENT_SUBJECT) in kept, kept[:600])
     have = {i: tr.cached(f"a{i}") for i in (1, 2, 3, 4, 5)}
     check("setup: the fake translator filled the cache", all(have.values()), have)
     korean = {i: draw(i) for i in (1, 2, 3, 4, 5)}
@@ -207,8 +261,20 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("History stays as written, its finished step and next rows included", STEP_DONE in history and NEXT in history and KO not in history, history[:900])
     said = [words(m).count(ko(ASKED)) for m in korean[5]]
     check("a step the brief's question already says is said once in the Korean panel, as in English", words(english[5][1]).count(ASKED) == 1 and said[1] == 1, (said, words(korean[5][1])[:900]))
-    home_ko = get("/")
-    check("the lists stay as written", SUBJECT in home_ko and ko(SUBJECT) not in home_ko, words(home_ko)[:600])
+    # the lists
+    lists_ko = lists("ko")
+    for name, sid, sources in SHOWN:
+        got = words(part(lists_ko, name, sid))
+        check(f"translated, {name} {sid}", all(ko(s) in got for s in sources), ([s for s in sources if ko(s) not in got], got[:900]))
+    posted = lambda s: re.findall(r'name="choice" value="([^"]*)"', s)
+    for name in ("home", "project", "all boards your-move"):
+        check(f"translated, {name}: an answer button posts the stored label", posted(lists_ko[name]) == posted(lists_bare[name]) and "Ship" in posted(lists_ko[name]), (posted(lists_ko[name]), posted(lists_bare[name])))
+    for name in ("home", "project", "all boards your-move"):
+        en, korean_n = words(lists_en[name]).count(ASKED), words(lists_ko[name]).count(ko(ASKED))
+        check(f"translated, {name}: a step the brief's question already says is said as often as in English", en >= 1 and korean_n == en, (en, korean_n))
+    hits = words(get(f"/search?q=feedback&f=1&when=all&kind=history&state=open&state=closed"))
+    check("translated search, a History hit: the item's title in Korean, what History holds as written", ko(SUBJECT) in hits and STEP_DONE in hits and ko(STEP_DONE) not in hits, hits[:900])
+    check("translated search: the typed English words find the item by its original", all(f'href="/items/a{i}"' in lists_ko["search, other words"] for i in (6, 7)), words(lists_ko["search, other words"])[:900])
 
     # the switch
     for label, shown, none in zip(("page", "panel"), draw(1, original=("a1",)), bare[1]):
@@ -229,6 +295,11 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         check(f"English, a{i}: byte for byte the same with a full cache", again == english[i], next(((a[max(0, k - 80):k + 80], b[max(0, k - 80):k + 80]) for a, b in zip(english[i], again)
                                                                                                    for k in [next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), -1)] if k >= 0), None))
     check("tools: get returns the same with a full cache", tools() == tools_before)
+    again = lists("en")
+    for name in lists_en:
+        a, b = steady(lists_en[name]), steady(again[name])
+        k = next((k for k, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+        check(f"English, {name}: the same with a full cache", a == b, (a[max(0, k - 80):k + 80], b[max(0, k - 80):k + 80]))
 
     # answering from the Korean page records the original option
     uiprefs.set_lang(EMAIL, "ko")

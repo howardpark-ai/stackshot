@@ -1,15 +1,16 @@
-"""item_words.py: an item's own words in Korean on the item page and in the side panel (docs/item-translation.md).
+"""item_words.py: an item's own words in Korean on the item page, in the side panel and in the lists (docs/item-translation.md).
 
 The translator (service/translate.py) keeps each field's Korean beside the item; this module only reads it. Inside `drawing(item)`, on a page drawn in Korean, `tr(text)` gives the Korean of a piece of that
 item's text, or the text itself when there is none, so a field not translated yet stands as written. It is asked at the last step, where a piece becomes HTML (Board.linkify, md_line, md_html and the few
 places that escape by hand): everything that reads the text (who a step is for, what an option posts, the question's parts) reads the original. A page draws pieces of a field as often as whole fields (one
 line, a step without its `<name>: ` opener, a line without its commands), so those forms of a translated field are looked up too.
 
-`control(item)` is the one button that switches the whole item to the original and back. It keeps the ids of the items shown in the original in the cookie COOKIE, which the item's two routes pass to `reading`."""
+`control(item)` is the one button that switches the whole item to the original and back. It keeps the ids of the items shown in the original in the cookie COOKIE, which the item's two routes pass to `reading`; the lists do not read it."""
 from __future__ import annotations
 
 import contextlib
 import contextvars
+import functools
 import re
 from typing import Any, Iterator, Mapping
 
@@ -45,9 +46,15 @@ def _cached(item: dict[str, Any]) -> dict[str, str]:
     return {s: have[k] for s in _translate.item_strings(item) if isinstance(have.get(k := _translate.key(s)), str)} if have else {}
 
 
-def _index(item: dict[str, Any]) -> dict[str, str]:
+def _index(item: dict[str, Any]) -> Mapping[str, str]:
+    """{a source string of the item, or a piece of one as a page draws it: its Korean}."""
     meta = item.get("metadata") or {}
-    stepped = {str(s).strip() for s in [meta.get("next"), meta.get("step")] + [x.get("text") for x in meta.get("steps") or [] if isinstance(x, dict)] if s}
+    stepped = frozenset(str(s).strip() for s in [meta.get("next"), meta.get("step")] + [x.get("text") for x in meta.get("steps") or [] if isinstance(x, dict)] if s)
+    return _forms(tuple(_cached(item).items()), stepped)
+
+
+@functools.lru_cache(maxsize=512)      # a list draws many items, and cutting their text into pieces is most of what a Korean draw adds
+def _forms(translated: tuple[tuple[str, str], ...], stepped: frozenset[str]) -> Mapping[str, str]:
     whole: dict[str, str] = {}
     pieces: dict[str, str] = {}
 
@@ -56,7 +63,7 @@ def _index(item: dict[str, Any]) -> dict[str, str]:
         if a and b:
             pieces.setdefault(a, b)
 
-    for source, out in _cached(item).items():
+    for source, out in translated:
         whole[source] = out
         add(" ".join(source.split()), " ".join(out.split()))      # as a page that joins its lines says it
         a, b = source.split("\n"), out.split("\n")

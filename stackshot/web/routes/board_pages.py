@@ -23,6 +23,7 @@ from stackshot.anchors import receiver_health as _rh
 from stackshot.core import config as _cfg, readonly as _ro, store as _store, interp as _interp, behind_door_members as _bdm
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_PATH, _item_gid
+from stackshot.service import translate as _translate
 from stackshot.service.store import _load
 from stackshot.web import i18n as _i18n, render as _rmod
 from stackshot.web.answers import _answer_token
@@ -232,8 +233,8 @@ _BOARD_FAIL_BACKOFF_S = 10.0               # after a failed draw no other is tri
 
 
 def _home_sig() -> tuple:
-    """What a kept draw of the home depends on besides its age: the words (a catalog added, removed or edited) and the board's name in the header (a rename); a change makes the held draws stale at once."""
-    return (_i18n.signature(), _bdm.site_title())
+    """What a kept draw of the home depends on besides its age: the words (a catalog added, removed or edited), the board's name in the header (a rename) and, for a Korean draw, the stored translations of item text; a change makes the held draws stale at once."""
+    return (_i18n.signature(), _bdm.site_title(), _translate.stamp() if _i18n.current() == _translate.LANG else 0)
 
 
 def _board_home_draw_locked() -> dict[str, Any]:

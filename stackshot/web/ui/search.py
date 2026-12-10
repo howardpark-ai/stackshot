@@ -32,6 +32,7 @@ from stackshot.web import search as _s
 from stackshot.web.search import (KINDS, LIMIT, MAX_Q, MIN_CHARS, REQUEST_ITEMS, TITLES, _corrupt, building, query, rebuild, standby_index, sync, terms)   # noqa: F401  — query and terms stay importable from here
 from stackshot.web.ui import under
 from stackshot.web.ui import kit as _ui
+from stackshot.web.ui import item_words as _words
 
 PAGE = 25                  # rows shown first, and added by each "Show more"
 CAP = 200                  # rows a search shows at most (the rest is said, not drawn)
@@ -364,7 +365,8 @@ def _row(board: Any, R: Any, h: dict[str, Any], snip: str, ws: list[str], state_
             by = r.get("written_by")
             by = (_sr.display_name(str(by)) or by) if by else by
             bits = [esc(_i18n.t("search.updated_by", who=by)) if by else "", esc(board.when(h["t"])) if h["t"] else "", proj]
-        subj = board.bare(r.get("subject") or "")
+        with _words.drawing(r):      # the title in the reader's language; the match and the excerpt are of the original
+            subj = board.bare(_words.tr(r.get("subject") or ""))
         return _ui.row(tag_html=kt + " " + _ui.tag(state_of[r["gid"]]), href=R.item_href(r), rid=R.rid(r), title=subj, title_html=_hl(subj, ws), age_html=age,
                        who_html=" · ".join(b for b in bits if b), detail_html=detail, li_class="srow", li_id=li_id, new_tab=False)
     idat = f' id="{li_id}"' if li_id else ""

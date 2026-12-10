@@ -324,6 +324,14 @@ def cache_dir() -> Path:
     return _cfg.state("translations", LANG)
 
 
+def stamp() -> int:
+    """A number that changes whenever a translation is stored, by this process or another; 0 before the first."""
+    try:
+        return (cache_dir() / "changed").stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
 def cached(gid: str) -> dict[str, str]:
     """{key of a source string: its Korean} of one item, {} when none of it is translated or the file cannot be read."""
     return _read(cache_dir() / f"{gid}.json")["strings"] if gid and "/" not in gid else {}
@@ -353,6 +361,7 @@ def _cache(gid: str) -> Iterator[dict[str, Any]]:
         value = _read(d / f"{gid}.json")
         yield value
         _write(d / f"{gid}.json", value)
+        (d / "changed").touch()
 
 
 # ---------------------------------------------------------------- the work
