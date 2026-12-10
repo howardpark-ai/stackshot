@@ -1002,13 +1002,20 @@ def front_only(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bo
     return not builder_of(project, reg)
 
 
+def front_value() -> str:
+    """The board's one front agent as sole_front reads it: `[front] agent` while the settings still name one, else the front the board's record stores (core/board_fields.py, `project.py board-set front NAME`). "" when neither."""
+    from stackshot.core import board_fields as _bf
+    return str(_cfg.get("front", "agent") or "").strip() or _bf.get(_bf.FRONT)
+
+
 def _general_value(scope: str) -> str:
+    """`[router] general_<scope>`, else the scope's default. A value is a page key where the settings name no agent (its -main agent, or with `back` its lead), or an agent's name as before."""
     v = str(_cfg.get("router", f"general_{scope}") or "").strip()
     return v or GENERAL_DEFAULTS.get(scope, "")
 
 
 def _general_resolve(value: str, reg: dict[str, dict[str, Any]], back: bool = False) -> tuple[str, str]:
-    """A general_<scope> value → (the agent, the page that lists it); ("", "") when no page lists such an agent. With `back`, an agent only listed as a background agent resolves too (a general_<scope> may name a project's lead: general_main); `[front] agent` never does. A page key whose page lists no
+    """A general_<scope> value → (the agent, the page that lists it); ("", "") when no page lists such an agent. With `back`, a page key whose page lists no front agent gives its lead (background_lead), and an agent only listed as a background agent resolves too (a general_<scope> may name a project's lead: general_main); `[front] agent` never does. A page key whose page lists no
     front agent resolves to nothing: a name line keeps no one."""
     if not value:
         return "", ""
@@ -1016,6 +1023,8 @@ def _general_resolve(value: str, reg: dict[str, dict[str, Any]], back: bool = Fa
         value = value.strip("/")
         e = reg.get(value) or {}
         main = main_of(e)
+        if not main and back and e:
+            main = background_lead(value)      # the lead step names a page where it used to name the lead: the page's keeper, else the lead the roster stores, else its builder by wording
         return (main, value) if main else ("", "")
     hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in front_agents(e))
     if not hits and back:
@@ -1095,10 +1104,10 @@ def chore_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots
 
 
 def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
-    """`[front] agent`: the one front agent that stands for a project whose page, top-level page and hub (front_pages) list no front agent of their own: a question or a script's item is filed under it, it is the contact of such a
+    """The board's one front agent (front_value: `[front] agent`, else the front the board's record stores): the one front agent that stands for a project whose page, top-level page and hub (front_pages) list no front agent of their own: a question or a script's item is filed under it, it is the contact of such a
     project's items, it can be named as one, and it ends the fallback chain of fallback_main. An agent's name or a page key (as general_<scope>); it counts only while some page lists it as a front
     agent. "" when the key is not set or names none: nothing changes for the instance."""
-    value = str(_cfg.get("front", "agent") or "").strip()
+    value = front_value()
     return _general_resolve(value, registry() if reg is None else reg)[0] if value else ""
 
 

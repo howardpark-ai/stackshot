@@ -81,6 +81,7 @@ class Roster:
     entries: Mapping[str, Entry] = field(default_factory=dict)
     projects: Mapping[str, tuple[str, str]] = field(default_factory=dict)      # project key or id → (board, permanent id or "")
     drift: tuple[Drift, ...] = ()
+    fields: Mapping[str, str] = field(default_factory=dict)                  # the agents the board itself names: front, audit_agent, builder (core/board_fields.py)
 
     # ---- the readers: every one answers from what is stored, None or () when nothing is
     def front_of(self, board: str) -> tuple[str, ...]:
@@ -141,6 +142,7 @@ class Roster:
                        for n, e in sorted(self.entries.items())},
             "projects": {k: {"board": b, "id": i} for k, (b, i) in sorted(self.projects.items())},
             "drift": [{"kind": d.kind, "agent": d.agent, "board": d.board, "detail": d.detail} for d in self.drift],
+            "fields": dict(sorted(self.fields.items())),
         }
 
 
@@ -182,11 +184,11 @@ class _Acc:
 
 def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Mapping[str, Mapping[str, Any]],
                  others: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
-                 renames: Mapping[str, str] | None = None, retired: Iterable[str] = ("archived",)) -> Roster:
+                 renames: Mapping[str, str] | None = None, retired: Iterable[str] = ("archived",), fields: Mapping[str, str] | None = None) -> Roster:
     """The roster of `board` from its project record (`record`: permanent id → entry, as project_registry.entries() holds it), the page registry as the pages alone give it (`pages`: page key → row, with
     `agents`, `back_agents`, and the keeper mark's `role` and `session`; projects.registry_raw()) and the other boards' own roles (`others`: board name → {agent name: roles entry}, boards.py
     other_roles_by_board). The page and the record are merged, the other boards' sessions added: where the record's entry lists agents it alone gives the members and each one's front flag, and the page's differences are reported as drift (see Drift and the membership rule in the module text); elsewhere the page and the record are unioned, and every disagreement is a drift line. `renames` = {old agent name: its name now}: the old name is an
-    alias of the new one's entry. `retired` = the status words that leave a project out. Nothing is read from a file, a session list or a clock."""
+    alias of the new one's entry. `retired` = the status words that leave a project out. `fields` = the board's own named agents (core/board_fields.py), carried as they are. Nothing is read from a file, a session list or a clock."""
     gone = {str(s).casefold() for s in retired}
     drift: list[Drift] = []
     acc: dict[str, _Acc] = {}
@@ -285,4 +287,4 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
         if e is not None and old != new and old not in e.aliases:
             entries[new] = Entry(e.name, e.board, e.kind, e.front, e.projects, tuple(sorted({*e.aliases, old})))
 
-    return Roster(board, entries, projects, tuple(drift))
+    return Roster(board, entries, projects, tuple(drift), dict(fields or {}))
