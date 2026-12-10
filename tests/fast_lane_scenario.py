@@ -150,7 +150,7 @@ def pair(label, want, suites=PAIR, files=None):
     r = subprocess.run([sys.executable, "-B", "tools/docs_parts.py", "item-model"], cwd=repo, env=ENV, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stderr
     for rel, text in (files or {}).items(): write(rel, text)
-    h = head(); mf = os.path.join(tmp, "pair.json"); write_map({**GOOD, "suites": suites}, mf)
+    h = head(); mf = os.path.join(tmp, "pair.json"); write_map({**GOOD, "commit": PAIRBASE, "suites": suites}, mf)
     base = PAIRBASE
     if files:   # the extra suite files are on the base branch too: only the pages are the change
         git(repo, "checkout", "-q", "-f", PAIRBASE)
@@ -180,6 +180,14 @@ run = pair("a suite that failed in the map's run", True, {**PAIR, "failed": {**e
 check("pair: a suite with no clean measurement runs too", "failed" in run, run)
 pair("a suite newer than the map that drives a browser", False, files={"tests/newer_scenario.py": BROWSER})
 pair("more unmeasured suites than the limit", False, files={f"tests/newer{i}_scenario.py": "pass\n" for i in range(fl.MAX_UNMEASURED + 1)})
+# the map's reads of a suite hold only for the file it measured: `y` reads no page in it, and what its edited file reads is not known
+run = pair("a suite edited after the map was measured", True, {**PAIR, "y": entry()}, {"tests/y_scenario.py": "pass  # now builds a page's path\n"})
+check("pair: a suite edited after the map was measured runs too", "y" in run, run)
+run = pair("a suite added after the map's commit under a name the map has", True, {**PAIR, "again": entry()}, {"tests/again_scenario.py": "pass\n"})
+check("pair: a suite added after the map's commit runs even when the map has its name", "again" in run, run)
+pair("a suite edited after the map that now drives a browser", False, {**PAIR, "y": entry()}, {"tests/y_scenario.py": BROWSER})
+many = [f"newer{i}" for i in range(fl.MAX_UNMEASURED + 1)]
+pair("more suites changed since the map than the limit", False, {**PAIR, **{n: entry() for n in many}}, {f"tests/{n}_scenario.py": "pass\n" for n in many})
 check("the browser check does not match this suite's own file (it reads real pages, so it is one of their readers)", not fl.DRIVES_BROWSER.search(open(__file__, encoding="utf-8").read()))
 reset()
 for label, m in (("no map file", os.path.join(tmp, "absent.json")), ("a map that is not JSON", "not json"), ("a map that is not an object", "[1]"), ("a map without suites", {"strace": True}),
@@ -190,6 +198,15 @@ for label, m in (("no map file", os.path.join(tmp, "absent.json")), ("a map that
     grow("docs/free.md", 1); expect(f"a docs page with {label}", False, mapfile=mf)
     grow(CAT, 1); expect(f"the catalog with {label} (it needs no map)", True, mapfile=mf)
     grow(CSS, 1); expect(f"the stylesheet with {label} (it needs no map)", True, mapfile=mf)
+
+for label, commit in (("no commit", None), ("a commit that is not in the checkout", "1" * 40), ("an option for a commit", "--help")):
+    write_map({**GOOD, "commit": commit}, os.path.join(tmp, "bad.json"))
+    grow("docs/free.md", 1)
+    try: fast = decide(mapfile=os.path.join(tmp, "bad.json"))[0]
+    except subprocess.CalledProcessError: fast = False   # the command line turns this into fast=false
+    check(f"qualifier: a docs page with a map that names {label} -> not fast", fast is False)
+    reset()
+    grow(CAT, 1); expect(f"the catalog with a map that names {label} (it needs no map)", True, mapfile=os.path.join(tmp, "bad.json"))
 
 # ---- fail closed
 h = head(); cwd = os.getcwd(); os.chdir(repo)
@@ -316,6 +333,22 @@ def verdict_rc(**env):
     return subprocess.run(["bash", "-e", "-c", verdict["run"]], capture_output=True, text=True, env=e).returncode
 check("tests.yml: the verdict step passes with fast=true and nothing run, and still fails the same nothing-run state when fast is not true", verdict_rc(FAST="true") == 0 and verdict_rc(FAST="") == 1 and verdict_rc(FAST="false") == 1 and verdict_rc(FAST="yes") == 1)
 check("tests.yml: every other job is as it was (the proof, tool-text and single-writer have no need on the fast lane)", all("changes" not in str(J[n].get("needs", "")) for n in ("proof", "tool-text", "single-writer")))
+# the map's artifact is taken from this repository's own main only: a fork's branch may be called main too. The filter of each step, run on the shape the artifacts API answers with
+def artifact(run, branch="main", head_repo=1, expired=False):
+    return {"name": "suitemap", "expired": expired, "workflow_run": {"id": run, "repository_id": 1, "head_repository_id": head_repo, "head_branch": branch, "head_sha": "0" * 40}}
+unknown = artifact(6); del unknown["workflow_run"]["head_repository_id"], unknown["workflow_run"]["repository_id"]
+for job in ("changes", "shards"):
+    dl = next(st for st in J[job]["steps"] if st.get("name") == "the suite map, from main's newest refresh")
+    query = re.search(r"--jq '([^']+)'", dl["run"]).group(1)
+    def picked(*artifacts):
+        r = subprocess.run(["jq", "-r", query], input=json.dumps({"total_count": len(artifacts), "artifacts": list(artifacts)}), capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, r.stderr
+        return r.stdout.strip()
+    got = picked(artifact(2, head_repo=99), artifact(3, branch="feature"), artifact(4, expired=True), artifact(5))
+    check(f"tests.yml: `{job}` skips a newer map from a fork's branch named main and takes this repository's", got == "5", got)
+    for label, a in (("a fork's branch named main", artifact(2, head_repo=99)), ("a run that names no repository", unknown), ("a run whose head repository is gone", artifact(7, head_repo=None))):
+        got = picked(a)
+        check(f"tests.yml: `{job}` takes no map from {label}", got == "", got)
 names_ok = all(os.path.exists(os.path.join(SCR, f"{n}_scenario.py")) for names in fl.SUITES.values() for n in names)
 check("the suites fast-check runs all exist (tests/<name>_scenario.py)", names_ok, fl.SUITES)
 drives = [n for names in fl.SUITES.values() for n in names if fl.DRIVES_BROWSER.search(open(os.path.join(SCR, f"{n}_scenario.py"), encoding="utf-8").read())]
