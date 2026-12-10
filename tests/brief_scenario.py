@@ -142,7 +142,15 @@ def part_brief():
          next="Oliver: press the stepword button\nhome-here: agentline checks it")
     item("a", 30, status="completed", description="- nothing more", next="")                       # no steps, no outcome
     item("a", 31, brief="plainbriefword with no labels", needs=["decision"], ask=ASK, options=OPTS, goal="metagoalword", next="")
-    (T / "store/next-id").write_text("32"); (T / "store/anchors.json").write_text("{}")
+    HOWTO_STEPS = ["Oliver: open Settings, then Network", "Oliver: choose Reset and confirm"]
+    item("a", 32, state="your-step", step="reset the network", needs=["home-here"], brief="Question: Reset the network once?", description="- Click Settings → Network → howtoword",
+         steps=[{"text": x, "status": "open"} for x in HOWTO_STEPS], next="\n".join(HOWTO_STEPS))      # instructions the question does not hold
+    item("a", 33, state="your-step", step="press the repeatword button once", needs=["home-here"], brief="Question: Press the repeatword button once?", description="- nothing more",
+         steps=[{"text": "Oliver: press the repeatword button once", "status": "open"}], next="Oliver: press the repeatword button once")      # the step only says the question again
+    item("a", 34, wait_kind="time", until="2099-03-28", mover="team-back", brief=BRIEFTXT, next="team-back: look again")      # a date wait that still holds the brief of an ask long answered
+    item("a", 35, state="doing", mover="team-back", needs=["team-back"], brief=BRIEFTXT, next="team-back: build it")      # an agent holds it
+    item("a", 36, steps=[{"text": "Oliver: Has what this item is waiting for happened? Waiting for: zebranews", "status": "done", "at": now - 7200}], next="home-here: go on")      # the server's own wait step
+    (T / "store/next-id").write_text("37"); (T / "store/anchors.json").write_text("{}")
     (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
     git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
     git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
@@ -353,7 +361,7 @@ def part_brief():
               and 'name="choice"' in article(brief("a18")[0].text), (asked("a18"), article(brief("a18")[0].text)[:1500]))
         check("with no options stored its line keeps all it says", asked("a19") == "has relayword arrived? · Options: tailword or drop", asked("a19"))
         r3, d3 = brief("a3"); a3 = article(r3.text)
-        check("an item on its agent has the Now box with its state line, and the comment box at the foot, outside it", re.search(r'<div class="nbox"><b class="nl">Now</b><p class="bstate">.+?</p></div>', a3) and a3.find("</ol>") < a3.find("<form")
+        check("an item on its agent has the Now box with who has it and since when, and the comment box at the foot, outside it", re.search(r'<div class="nbox"><b class="nl">Now</b><p class="nq"><b>Mover</b> .+?</p><p class="bstate">.+?</p></div>', a3) and a3.find("</ol>") < a3.find("<form")
               and set(d3.tips) == {"xp-brief-help-a3"} and 'class="iask"' not in a3, a3)
         r4, d4 = brief("a4"); a4 = article(r4.text)
         check("a closed item shows its goal and its result box, no other background and no answer box", 'class="nbox ok"' in a4 and not d4.forms and "zebraword" not in a4 and "pointone" not in a4 and set(d4.tips) == {"xp-brief-help-a4"}, a4)
@@ -491,6 +499,30 @@ def part_brief():
             t_ = article(brief(k)[0].text)
             check(f"no empty ask box: {k}", not re.search(r'<div class="iask[^"]*">\s*</div>', t_), t_)
         check("the header carries the state tag beside the project", re.search(r'<div class="ir-proj"><a class="pjl"[^>]*>[^<]*</a> <span class="tag t-done">', a28), a28)
+
+        # ---- 4e. the box says enough on its own
+        def now_box(key):
+            t_ = article(brief(key)[0].text)
+            return t_, t_.split('<li class="now">', 1)[-1].split('<li class="nx">', 1)[0].split("</ol></article>", 1)[0].split('<details class="bmore bback-old"', 1)[0]
+        a32, box = now_box("a32")
+        check("a to-do with a brief question keeps its instructions in view above Done: the numbered steps and the how-to fold",
+              at(box, "Reset the network once?", "open Settings, then Network", "choose Reset and confirm", 'value="done"') and "howtoword" in box, box)
+        a33, box = now_box("a33")
+        check("a step that only says the question again is not drawn twice", "istepbody" not in box and box.count("repeatword") == 1 and 'value="done"' in box, box)
+        a34, box = now_box("a34")
+        check("a waiting item's Now says what it waits on, with the date", "Until" in box and "Mar 28th" in box, box)
+        check("…and the brief of an ask that is not open is under Background, not under Now", not any(w in box for w in ("briefq", "briefreco", "briefrisk"))
+              and all(w in fold_of(a34, "Background")[1] for w in ("briefq", "briefreco", "briefrisk")), a34)
+        a35, box = now_box("a35")
+        check("an item an agent holds names who has it, and draws no old question", "team-back" in box and "briefq" not in box and "briefq" in fold_of(a35, "Background")[1], a35)
+        from stackshot.web import wait_words as _ww
+        said_ = _ww._t
+        _ww._t = lambda key, **fields: "XL-" + key
+        try:
+            a36 = ui_brief.article(ui_render.Board(str(STORE)), "a36", None)[0]
+        finally:
+            _ww._t = said_
+        check("the server's own wait step is a timeline row in the reader's language", "XL-wait_ask.q.relay" in a36 and "Has what this item is waiting for" not in a36, a36)
 
         # ---- 5. the answer box in the brief
         foot = art.split('<div class="bfoot">', 1)

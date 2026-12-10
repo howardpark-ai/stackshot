@@ -7,6 +7,7 @@ import datetime
 from typing import Any
 
 from stackshot.model import steps as _steps
+from stackshot.web import wait_words as _ww
 
 LAST = 3      # a closed item shows its first row and this many at the end
 
@@ -15,7 +16,7 @@ def rows(checklist: list[dict[str, Any]]) -> list[tuple[str, float | None]]:
     """(the words, when) of each thing that happened, oldest first. `checklist` is steps.drawn_order's."""
     out = []
     for x in checklist:
-        if x["status"] in (_steps.DONE, "decided") and (words := _steps.first_line(x["text"])):
+        if x["status"] in (_steps.DONE, "decided") and (words := _steps.first_line(_ww.step(x["text"]))):      # the server's own wait step in the reader's language, as the item page words it
             out.append((words, float(x["at"]) if x.get("at") else None))
     return out
 

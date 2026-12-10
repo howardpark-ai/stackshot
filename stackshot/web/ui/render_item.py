@@ -603,8 +603,11 @@ class ItemMixin:
         if parts is not None:      # what the brief draws (ui/brief.py): the goal, what happened, what the item holds now and what comes next
             gline = (_bt.goal_of(desc) if desc != r["subject"] else None) or goal      # the goal the description states, else the stored one
             nline = next((_steps.first_line(x["text"]) for x in opens if not _steps.is_his(x["text"])), "")      # the first open step that is not his (a line that names nobody counts as his)
+            until = f'<b>{e(wlab.capitalize())}</b> {e(self.wait_day(wend))}' if wend else ""      # the wait's end, in the words and the date style of the item page's wait block
+            dated = bool(until) and wtext == _t("wait.a_date")      # "a date" says nothing beside the date itself
+            parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
             parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said) if said else "",
-                         rows=_ptl.rows(checklist), closed=done, ended=since if done else None, kind=kind_, since=" · ".join(bits[1:]), waiting_on=e(wtext), oc=oc,
+                         rows=_ptl.rows(checklist), closed=done, ended=since if done else None, kind=kind_, since=" · ".join(bits[1:]), waiting_on="" if dated else e(wtext), oc=oc,
                          reason=M(_ip.clean(why)) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",
                          outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", then=e(who_text(mod.then)) if mod.then else "",
                          stepdraft=self.draft_alone_html(r) if sb_html and not others_draft else "",
