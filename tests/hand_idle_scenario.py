@@ -236,7 +236,7 @@ check("2 the server logs it on stderr", "idle, handed from home-peer to team-bac
 def probe_handed():
     wipe(); on(); put(1, act=90); panes["team-back"] = "idle"
     return tick() == ["a1"] and mover_of(1) == "team-back"
-rule("2 an idle item is handed on", probe_handed, [(HI, "due_all", lambda items, now, front=None: [])])
+rule("2 an idle item is handed on", probe_handed, [(HI, "due_all", lambda items, now, front=None, *a: [])])
 def probe_history():
     wipe(); on(); put(1, act=90); panes["team-back"] = "idle"; tick()
     return history(1) == ["handed to team-back: no activity for an hour, nothing verified (it was with home-peer)"]
@@ -366,7 +366,7 @@ def probe_stale_view():
     d = rd(1); d["activity"] = now0 - 1 * MIN; (T / "store/a/1.json").write_text(json.dumps(d))      # its mover wrote to it since
     return tick(items=view) == [] and mover_of(1) == "home-peer" and sent == []
 rule("4 an item its mover wrote to after the pass read it is read again under the lock and left where it is", probe_stale_view,
-     [(HI, "due", lambda items, gid, now, front=None: {"mover": "home-peer", "project": "projects/alpha", "line_at": 0, "told_none": False})])
+     [(HI, "due", lambda items, gid, now, front=None, *a: {"mover": "home-peer", "project": "projects/alpha", "line_at": 0, "told_none": False})])
 
 # ================================================================ 5. which builder is free
 def first_pick(**setup):
@@ -745,6 +745,26 @@ finally:
     audit_ticks_svc._hourly_tick, audit_ticks_svc._hand_idle_tick, audit_ticks_svc._mover_tell_tick = real_h, real_hd, real_mt
 check("10 `_silence_tick` runs the mover's tell after the hand-over", order10[:3] == ["hourly", "hand", "tell"], order10)
 check("10 a failure in the mover's tell is a stderr line and stops the rest", "idle movers not told: OSError" in err10.text and order10[3:] == ["hourly", "hand"], (err10.text, order10))
+
+# ================================================================ 10b. an item its mover STARTED stays with it
+STEPS_IP = [{"text": "home-peer: do the thing", "status": "open", "by": "", "at": 0, "tag": {"text": "coding", "state": "in progress", "ts": now0 - 95 * MIN}}]
+def probe_started_stays():
+    wipe(); on(); put(1, act=90, steps=STEPS_IP); put(2, act=90); panes["team-back"] = "idle"
+    got = tick(); mover_got = mtick()
+    return (got == ["a2"] and mover_of(2) == "team-back" and mover_of(1) == "home-peer" and "hand_idle" not in mt(1) | {} or "handed_at" not in mt(1).get("hand_idle", {})) and mover_got == ["a1"] \
+        and len(to_builder("team-back")) == 1 and "a1" not in str(to_main()) and len(to_mover()) == 1 and "no update for over an hour" in to_mover()[0][2]
+rule("10b with a mover's started item and an unstarted one idle, only the unstarted one goes to the free builder; the started one stays and its mover is told", probe_started_stays, [(HI, "started_reason", lambda *a, **k: "")])
+def probe_started_history():
+    wipe(); on(); put(1, act=90, steps=STEPS_IP); all_busy(); tick(); mtick()
+    h = history(1)
+    return len(h) == 1 and "has started it, so it stays with home-peer" in h[0] and "no builder was free" not in h[0] and len(to_main()) == 0
+rule("10b a started item with no builder free gets its own one History line (not 'no builder was free'), and -main is told nothing", probe_started_history, [(HI, "started_reason", lambda *a, **k: "")])
+def probe_started_once():
+    wipe(); on(); put(1, act=90, steps=STEPS_IP); panes["team-back"] = "idle"
+    tick(); mtick(); mtick(now0 + 56 * MIN); tick(now0 + 56 * MIN)
+    return len(history(1)) == 1 and len(to_mover()) == 2 and mover_of(1) == "home-peer"
+check("10b the History line is once per stretch; the hourly tell repeats", probe_started_once() is True)
+off()
 
 # ================================================================ 11. a failed job's item that nobody progresses
 from stackshot.service import job_alert as _job_alert_svc
