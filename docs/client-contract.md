@@ -104,7 +104,7 @@ Underneath it is one authenticated write:
 - `POST /client/question`, `Authorization: Bearer <machine token>`, body `{"project", "ask", "text", "subject", "request_id", "sender"?, "options"?, "test"?}`
   (`options`: `[{"label", "line", "recommended"}]`). `project` is an id, a page key or a bare slug of a page in the registry (404
   unknown, 400 ambiguous). The item is open, `needs` = `decision`, with the ask and the options, filed under the project's page,
-  and owned by the project's front agent as the roster of the project's own board lists it (`stackshot/projects/roster_read.py`; a name ending `-main` first, else the first front agent by name; the page lists answer only where the roster does not, and each such use writes `roster fallback: <reader> <key>` to stderr). A project the roster lists no front
+  and owned by the project's front agent as the roster of the project's own board lists it (`stackshot/projects/roster_read.py`; a name ending `-main` first, else the first front agent by name; the page lists answer only where the roster does not, and such a use writes `roster fallback: <reader> <key>` to stderr, at most once an hour each). A project the roster lists no front
   agent for is filed under the configured one front while a page lists it as front (`[front] agent`), else under its lead
   (`anchors.background_lead`, as `post item-open` does), who is the owner and the next mover; the description then gets one more line before
   the attribution (`<key> lists no front agent, so this is kept by <agent>, its lead`; one fewer line is left for the text). 409 when the
