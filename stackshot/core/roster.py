@@ -3,7 +3,7 @@
 Today agent membership sits in two stores that disagree: the project record (`projects.<prj_id>.agents` of `<store>/project-record.json`) and each page's `agents:` / `background:` lines. There is no
 per-board list. This module reads both, and the other boards' `roles-own.json` (core/boards.py other_roles), and merges them (the union of the page and the record, except where the record rules: see the membership rule below): where the
 stores differ the roster says so (a `Drift` line) instead of choosing one silently. It is S1 of the board-roster migration: the read side only. The readers named in the migration plan will move onto it, stage by stage; so far `projects/roster_read.py` (the loader and the
-front-with-fallback call) and the `get roster` client verb read it, and no lookup of front, lead or builder does yet. It is published as `<state>/roster.json` (projects/project_registry.py `_roster_sync`) and reported (tools/registry_report.py `--roster-drift`).
+with-fallback calls), the `get roster` client verb and the front, lead and builder lookups of `anchors/anchors.py` read it. It is published as `<state>/roster.json` (projects/project_registry.py `_roster_sync`) and reported (tools/registry_report.py `--roster-drift`).
 
 The data shape:
 

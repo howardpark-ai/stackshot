@@ -130,9 +130,11 @@ check("7: …the old wording is gone", "under `agents:`" not in txt and "lists i
 check("7: …the fallback line was written for the reader `question`", "roster fallback: question projects/gamma" in take())
 with_roster(roster(REC_DELTA)); take()
 st, e = q("delta")
-check("1: a question on a project whose page lists lab-delta-docs is filed under the roster's lab-delta-main", st == 200 and e.get("owner") == "lab-delta-main" and take() == [], (st, e))
+said = take()      # this roster stores no builder, so the filing's builder lookups fall back and say so; no lookup of the front does
+check("1: a question on a project whose page lists lab-delta-docs is filed under the roster's lab-delta-main", st == 200 and e.get("owner") == "lab-delta-main" and set(said) <= {"roster fallback: router_builder projects/delta"}, (st, e, said))
 st, e = q("alpha")
-check("2: a question on a project the roster is silent on is filed under the page's -main agent", st == 200 and e.get("owner") == "lab-alpha-main" and take() == ["roster fallback: question projects/alpha"], (st, e))
+said = take()      # the filing reaches other roster readers too (the contact, the front), each with its own line
+check("2: a question on a project the roster is silent on is filed under the page's -main agent", st == 200 and e.get("owner") == "lab-alpha-main" and said.count("roster fallback: question projects/alpha") == 1 and all(x.startswith("roster fallback: ") and x.endswith(" projects/alpha") for x in said), (st, e, said))
 
 # ---- 8. item-sync's front agents and owner
 with_roster(roster(REC_DELTA)); take()

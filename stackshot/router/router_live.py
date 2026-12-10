@@ -217,12 +217,16 @@ def _agents_of(project: str, reg: dict[str, dict[str, Any]], roots: list[str] | 
 
 
 def builder(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
-    """The builder of a live project: the first background agent whose mandate line says build (first choice), maintain, merge or
-    engineer; "" for a project that is not live and when there is none. As router.Context.builder."""
+    """The builder of a live project: the one the roster stores (`reg` None), else the first background agent whose mandate line says build (first choice), maintain, merge or
+    engineer; "" for a project that is not live and when there is none. A registry passed in is read by mandate wording alone, as router.Context.builder reads its own."""
     try:
         if not is_live(project):
             return ""
-        return _builder_in(project, _anc.registry() if reg is None else reg)
+        def worded() -> list[str]:
+            b = _builder_in(project, _anc.registry() if reg is None else reg)
+            return [b] if b else []
+        got = _anc.stored_builder(project, worded, "router_builder") if reg is None else worded()
+        return got[0] if got else ""
     except Exception:  # noqa: BLE001
         return ""
 
@@ -255,18 +259,18 @@ def stand_in_of(project: str, reg: dict[str, dict[str, Any]]) -> str:
 def stand_in(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
     """The project's STAND-IN, the agent the router's passes go to for it: the agent its page marks as its keeper (keeper.py), else its builder (builder()), else its -main agent (its own page's, else
     its hub's, else the scope's general one: anchors.fallback_main). "" for a key that names no page, and when no session can be named. The
-    page's name line decides nothing here; a one-session page's items keep their keeper (telling.project_keeper), not this agent."""
+    page's name line decides nothing here; a one-session page's items keep their keeper (telling.project_keeper), not this agent. With `reg` None the builder and the -main agent are asked of the roster first."""
     try:
-        reg = _anc.registry() if reg is None else reg
+        pages = _anc.registry() if reg is None else reg
         if not is_live(project):
             return ""
-        m = marked_in(project, reg)
+        m = marked_in(project, pages)
         if m:
             return m
         b = builder(project, reg)
         if b:
             return b
-        return _anc.fallback_main(project, reg)      # the page's own -main, else its hub's, else the scope's general one: the same chain the router's call uses (a page with background agents only has no -main of its own)
+        return _anc.fallback_main(project, reg)      #the page's own -main, else its hub's, else the scope's general one: the same chain the router's call uses (a page with background agents only has no -main of its own)
     except Exception:  # noqa: BLE001
         return ""
 
@@ -665,7 +669,7 @@ def _front_route(n: dict[str, Any], ln: dict[str, Any], target: str, root: str, 
         sender = _sender_name(n)
         if sender and sender.casefold() != str(target).casefold() and _front_anywhere(sender, root, cx):      # a front agent's word to a peer front agent: the channel between them, held for that peer's next turn
             return "hold", f"{sender} is a front agent, so its message to {target} rides {target}'s next turn"
-        back = _anc.background_agent(root, cx.reg)       # the one lookup the message tool uses too: the builder, else the first background agent, a hub's for a component page with none
+        back = _anc.background_agent(root)       # asked as the message tool asks it (the roster first): the builder, else the first background agent, a hub's for a component page with none
         if back and sender and sender.casefold() == back.casefold():      # the background agent's own word to the front agent can never go back to it
             return "hold", f"{back} is the project's background agent, so it cannot go back to it"
         return ("background", back) if back else ("archived", "the project has no background agent")

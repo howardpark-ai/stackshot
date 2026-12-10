@@ -651,7 +651,7 @@ def orphan_handover(apply: bool = False, now: float | None = None) -> dict[str, 
         if not mine and partial and why == "no pane of it is in the heartbeat":
             return ""                                                          # no row, while a machine's view is partial: it may be on that machine
         return why
-    rows = _succ.plan(items, reg, ho_derive, gone, _session_label, back_of=handoff_background)
+    rows = _succ.plan(items, reg, ho_derive, gone, _session_label, back_of=handoff_background, front_only=_anc.front_only)
     out.update(checked=True, read=len(items), found=len(rows))
     if len(rows) > ORPHAN_CEILING or len(rows) > len(items) // 4:
         out.update(ceiling=True, moved=[{"id": _gh.shown(r["gid"]), "project": r["project"], "from": _session_label(r["from"]) if r["from"] else "", "to": r["to"], "tier": r["tier"], "why": r["why"]} for r in rows if r["to"]][:ORPHAN_MAX],
@@ -676,7 +676,7 @@ def orphan_handover(apply: bool = False, now: float | None = None) -> dict[str, 
         state, who = _succ.record_of(item, ho_derive)
         return state == r["state"] and (ho_same(who, r["from"]) if r["from"] else not who)
 
-    done = handoff_exec(steps, now, verify=False, recheck=still)
+    done = handoff_exec(steps, now, verify=False, recheck=still, told={r["gid"] for r in todo if r["told"]})
     out.update(applied=True, moved=[row(by_gid[g]) for g in done], skipped=len(todo) - len(done))
     return out
 
@@ -721,8 +721,9 @@ def handoff_write_move(item: dict[str, Any], st: "_ho.Step", now: float) -> None
 
 
 def handoff_exec(steps: "list[_ho.Step]", now: float, verify: bool = True, env: "_ho.Env | None" = None,
-                  recheck: "Callable[[dict[str, Any], _ho.Step], bool] | None" = None) -> list[str]:
-    """Do the steps of a pass, each under the item lock on a fresh read (verify: the plan must still hold on it), then tell, one message per recipient listing its items.
+                  recheck: "Callable[[dict[str, Any], _ho.Step], bool] | None" = None, told: "set[str] | frozenset[str]" = frozenset()) -> list[str]:
+    """`told`: the gids successor.pick decided to send a front holder the one hand-off notice for (an orphan hand-over; its History line already says so).
+    Do the steps of a pass, each under the item lock on a fresh read (verify: the plan must still hold on it), then tell, one message per recipient listing its items.
     `env`: the pass's own (the tick passes the one it planned with), else a new one. `recheck(item, step)`: the caller's own look at the fresh item, under the lock; False skips the step (the audit's hand-over
     checks that the item still has the mover it found)."""
     env = env or handoff_env(now)
@@ -803,7 +804,7 @@ def handoff_exec(steps: "list[_ho.Step]", now: float, verify: bool = True, env: 
                     _writes.save(st.gid, item, note=f"handed to {_session_label(st.to)}: {st.why}")
                     subject, project = _anc.notice_title(item), str((item.get("metadata") or {}).get("project") or "")
                     to_new.append((st.to, st.gid, f"{_gh.shown(st.gid)} {subject} ({project}): {st.why}" + ("; it comes back to you as its sender" if st.via == "return" else "")))
-                    if st.via == "orphan" and (_ho.record_of(item) or {}).get("at") == now and _anc.front_only(project):      # an alive item (this move wrote its hand-off record) of a front-only project: successor.pick says "sent the one hand-off notice" in the History line
+                    if st.gid in told and (_ho.record_of(item) or {}).get("at") == now:      # successor.pick wrote "sent the one hand-off notice" in the History line, and this move wrote the hand-off record: send what it says
                         told_front.add(st.gid)
                     if st.sender and not ho_same(st.sender, st.to):
                         to_sender.append((st.sender, st.gid, f"{_gh.shown(st.gid)} {subject}: {st.why}; it went to {_session_label(st.to)}"))

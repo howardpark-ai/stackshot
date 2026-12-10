@@ -144,7 +144,7 @@ def _look(project: str) -> dict[str, Any] | None:
     front = str(_prj.main_of(fronts) or sorted(fronts)[0])
     if not all(_pv.NAME_RE.fullmatch(w) for w in (*key.split("/"), prefix, front)):
         return None
-    return {"id": rec["id"], "key": key, "prefix": prefix, "front": front, "agent": _anc.background_agent(key, reg)}
+    return {"id": rec["id"], "key": key, "prefix": prefix, "front": front, "agent": _anc.background_agent(key)}      # asked as the message tool asks it (the roster first)
 
 
 def _open(wants: dict[str, Any], looks: dict[str, Any] | None = None) -> list[tuple[str, dict[str, Any], dict[str, Any]]]:

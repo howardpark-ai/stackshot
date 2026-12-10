@@ -665,7 +665,8 @@ def one_outage(label, read, down, up):
     u_lines = [l for l in err_up.getvalue().splitlines() if "second brain 'second'" in l]
     check(f"17 {label}: several failed reads give one warning", len(d_lines) == 1 and "is back" not in d_lines[0], err_down.getvalue())
     check(f"17 {label}: the first good read gives exactly one line saying the brain is back", len(u_lines) == 1 and u_lines[0].endswith("is back"), err_up.getvalue())
-    check(f"17 {label}: no warning after the recovery", err_again.getvalue() == "", err_again.getvalue())
+    after = [l for l in err_again.getvalue().splitlines() if not l.startswith("roster fallback: ")]      # a read that asks who keeps a page logs its own line
+    check(f"17 {label}: no warning after the recovery", not after, err_again.getvalue())
 
 away = lambda: shutil.move(str(T / "second"), str(T / "second-away"))
 back = lambda: shutil.move(str(T / "second-away"), str(T / "second"))

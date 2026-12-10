@@ -216,16 +216,16 @@ def page_keeper(project: str, reg: dict[str, Any] | None = None) -> str:
     """The keeper an item's project answers to. A project that marks its keeper: that agent. A project whose page or hub lists a user-facing agent: its stand-in (builder, else -main).
     A page with no agent of its own that carries a keeper on its row: that session, not the general -main agent,
     which is for the router's passes alone (the owner). "" when the project has
-    none (its mover then hears what a keeper would)."""
+    none (its mover then hears what a keeper would). With `reg` None, "lists a user-facing agent" and the stand-in are asked of the roster first."""
     try:
-        reg = _anc.registry() if reg is None else reg
-        marked = _router_live.marked_in(project, reg)      # a project that marks its keeper answers that agent, builder or not (stand_in_keeper reads the same mark first)
+        pages = _anc.registry() if reg is None else reg
+        marked = _router_live.marked_in(project, pages)      # a project that marks its keeper answers that agent, builder or not (stand_in_keeper reads the same mark first)
         if marked:
             return marked
         if _anc.has_front(project, reg):
             return stand_in_keeper(project, reg)
         root = _anc.pilot_root(project)
-        return _anc.keeper_session(root, reg) if root else ""
+        return _anc.keeper_session(root, pages) if root else ""
     except Exception:
         return ""
 
@@ -1119,9 +1119,9 @@ def tell_owner_change(gid: str, item: dict[str, Any], before: dict[str, Any], wr
     key = project.strip().rstrip("/")
     try:
         reg = _anc.registry()
-        stew = (_anc.notice_name(key, reg) or _anc.keeper_session(key, reg)) if key in reg else ""
-        kept = stand_in_keeper(key, reg) if key in reg else ""
-        keepers = {h.session_id(x) for x in (stew, kept, page_keeper(key, reg), front_keeper(owner, key)[1], project_keeper(key)) if x}
+        stew = (_anc.notice_name(key) or _anc.keeper_session(key, reg)) if key in reg else ""      # the names the router will hold the notice by (router_live.holds), so asked as it asks them
+        kept = stand_in_keeper(key) if key in reg else ""
+        keepers = {h.session_id(x) for x in (stew, kept, page_keeper(key), front_keeper(owner, key)[1], project_keeper(key)) if x}
     except Exception:  # noqa: BLE001
         return ""
     if not (stew or kept) or wid in keepers:
