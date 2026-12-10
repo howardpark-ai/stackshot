@@ -293,6 +293,28 @@ check("queue: skipped and passing rows queue the PR", s3["rc"] == 0 and s3["queu
 s3 = q("q-check-pass", "25", "35", checks="pass")
 check("queue: all rows passing queues the PRs (the read asks for the name, state, bucket and link of the rows)",
       s3["rc"] == 0 and s3["queue"] == ["25", "35"] and "queued PR #25" in s3["out"] and "pr checks 25 --repo example-owner/stackshot --json name,state,bucket,link" in s3["gh"], (s3["rc"], s3["out"], s3["queue"], s3["gh"]))
+# a run cancelled before its matrix expanded leaves a row named by the template, which no later run's row replaces by name: it is ignored only when a later check run of the same app, workflow and event is an expansion of it
+s3 = q("q-matrix", "25", checks="matrix", rollup=matrix_rollup(check_run("main shard 0")))
+check("queue: a cancelled unexpanded matrix row that a later run's shard replaced does not refuse", s3["rc"] == 0 and s3["queue"] == ["25"] and "refused" not in s3["out"], (s3["rc"], s3["out"]))
+s3 = q("q-matrix-rerun", "25", checks="matrix", rollup=matrix_rollup(check_run("main shard 0", run=100)))
+check("queue: ...nor one that a re-run of the same workflow run replaced", s3["rc"] == 0 and s3["queue"] == ["25"], (s3["rc"], s3["out"]))
+PH = "main shard ${{ matrix.shard }}  CANCELLED  https://ci.example/placeholder"
+for nm, why, rollup in (
+        ("none", "no later shard (`main shard plan` is a job of the cancelled run, not an expansion)", matrix_rollup()),
+        ("older", "the shard is from before the cancelled run", matrix_rollup(check_run("main shard 0", at="13:00:00", run=50))),
+        ("app", "the shard is another app's", matrix_rollup(check_run("main shard 0", app=99))),
+        ("workflow", "the shard is another workflow's", matrix_rollup(check_run("main shard 0", workflow=8))),
+        ("event", "the shard is another event's", matrix_rollup(check_run("main shard 0", event="push"))),
+        ("name", "the later name is not an expansion of the template", matrix_rollup(check_run("browser shard 0"))),
+        ("unread", "the check runs cannot be read", "")):
+    s3 = q(f"q-matrix-{nm}", "25", checks="matrix", rollup=rollup)
+    check(f"queue: the unexpanded matrix row still refuses when {why}", s3["rc"] == 1 and PH in s3["out"] and not s3["queue"], (s3["rc"], s3["out"]))
+s3 = q("q-matrix-other", "25", checks="matrixplus", rollup=matrix_rollup(check_run("main shard 0")))
+check("queue: another cancelled row beside a replaced one still refuses, and only it is printed", s3["rc"] == 1 and "tool-text  CANCELLED" in s3["out"] and "matrix.shard" not in s3["out"] and not s3["queue"], (s3["rc"], s3["out"]))
+s3 = fast("matrix-wait", merge="ok", checks="matrix", rollup=matrix_rollup(check_run("main shard 0")))
+check("release: the wait for the PR's checks ignores a replaced unexpanded matrix row", s3["rc"] == 0 and "checks pass" in s3["log"], (s3["rc"], s3["log"][-900:]))
+s3 = fast("matrix-wait-none", merge="ok", checks="matrix", rollup=matrix_rollup())
+check("release: ...and fails on one nothing replaced, naming it", s3["rc"] == 1 and "a check failed: main shard ${{ matrix.shard }}=cancel" in s3["msg"], (s3["rc"], s3["msg"]))
 s3 = q("q-check-unreadable", "25", "35", checks="unreadable")
 check("queue: a PR whose rows cannot be read (gh fails) is refused with gh's error, never queued blindly: exit 1, nothing queued or started",
       s3["rc"] == 1 and "refused: PR 25: its check rows could not be read, so it is not queued: GraphQL: Could not resolve to a PullRequest with the number of 25. (HTTP 502)" in s3["out"]
