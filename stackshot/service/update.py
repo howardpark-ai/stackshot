@@ -674,7 +674,7 @@ def update_unlocked(
             _calls.fixed("step-reworded", f"the reword of {_model.item_name(meta)}'s step {i + 1} was done as drop plus add: the old step is dropped and shows as dropped, and the new words are a new step with a new number, drawn where the old line stood (at the end when the call gives next) "
                          f"(\"{_clip_line(_steps.first_line(steps_old[i]['text']), 70)}\" → \"{_clip_line(_steps.first_line(new_lines), 70)}\")", fields=["reword"])
         if his_added:
-            gone_k = {_steps.key(steps_old[i]["text"]) for i in drop_ix}
+            gone_k = {_steps.key(steps_old[i]["text"]) for i in (*done_ix, *drop_ix)}
             own_all = _steps.split(_nl.text_of(meta, next_writer, keeper_was, _handoff.ho_same))
             in_place = not (next.strip() or next_drop or clear_next) and any(_steps.key(e) in his_at for e in own_all[1:]) and _steps.key(own_all[0]) not in his_at      # the call gives no next, and the old line is not the first (his step first in next is the gate's to allow, so that case stays as it was, at the end): the new words stand where the old line stood among the sender's own lines (a next the call gives has its own order, and they go at its end)
             own_kept = "\n".join(x for e in own_all for x in (his_at[_steps.key(e)] if in_place and _steps.key(e) in his_at else ([] if _steps.key(e) in gone_k else [e])))
