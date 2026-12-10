@@ -8,7 +8,8 @@ network, no server. The real client is only used for what it checks by itself (i
      118 characters naming the repository, the threshold with its value and its limit, and the state file; the item's id is printed after the report
   3  the marker: stable for a repository and a trigger set (a repeat run sends the same one), another trigger set or repository gives another, the short names come in the
      order suites, serial, slowest, growth; odd repository names stay inside the marker's characters and length
-  4  --no-open and --dry-run: what would be sent is printed, nothing is called, the state is written (or not, for a dry run), status 0
+  4  --no-open and --dry-run: what would be sent is printed, nothing is called, the state is written (or not, for a dry run), status 0; where the item goes comes from the
+     config file, and `item_board`, when set, is passed to the client as `--board` (and shown by a dry run); without it the call is as it always was
   5  a failed call: the refusal text on stderr, status 3, the report still printed and the state written, ONE call (no retry); an empty answer, a client that cannot be run and a
      client that does not answer in time are the same; a client that prints more than an id is a failure
   6  --json: the record carries item_open (sent or not); a failed call still prints it
@@ -211,13 +212,41 @@ CONF.write_text(OVER + 'item_project = "projects/top"\nitem_mover = "top-builder
 r = run("--state-dir", str(T / "st4b"))
 d = parsed(calls()[-1]) if calls() else {}
 check("the repository's table overrides a top-level item key", r.returncode == 0 and d.get("project") == "projects/top" and d.get("mover") == "table-builder" and d.get("step", "").startswith("table-builder: "), (r.stderr, d))
-for bad in ('item_mover = 5\n', 'item_mover = "a b"\n', 'item_project = ""\n', 'item_project = "x:y"\n', 'item_mover = "' + "a" * 81 + '"\n'):
+for bad in ('item_mover = 5\n', 'item_mover = "a b"\n', 'item_project = ""\n', 'item_project = "x:y"\n', 'item_mover = "' + "a" * 81 + '"\n', 'item_board = "a b"\n'):
     reset(); CONF.write_text(OVER + bad)
     r = run("--state-dir", str(T / "st4b"))
     check(f"a bad item key ({bad[:22].strip()}): config problem, status 2, no call", r.returncode == 2 and "must be a name" in r.stderr and calls() == [], (r.returncode, r.stderr))
 reset(); CONF.write_text(ITEMS + OVER)
 r = run("--state-dir", str(T / "st4b"))
 check("the item keys are known keys: no unknown-key warning", r.returncode == 0 and "unknown key" not in r.stderr, r.stderr)
+
+# ------------------------------------------------------------------ 4c item_board: the board the item is filed on, when it is not the client's default
+BOARD = 'item_board = "other-board"\n'
+reset(); CONF.write_text(ITEMS + OVER)
+r = run("--state-dir", str(T / "st4c"))
+plain = calls()[-1] if calls() else []
+check("no item_board: the call has the route's options only, no --board", r.returncode == 0 and [x for x in plain if x.startswith("--")] == ["--project", "--subject", "--mover", "--step", "--sender", "--line", "--line", "--line"], (r.stderr, plain))
+reset(); CONF.write_text(ITEMS + BOARD + OVER)
+r = run("--state-dir", str(T / "st4c"))
+c = calls()
+check("item_board set: one call, the same arguments plus `--board <it>`", r.returncode == 0 and c == [plain + ["--board", "other-board"]], (r.returncode, r.stderr, c))
+check("item_board is a known key: no unknown-key warning", "unknown key" not in r.stderr, r.stderr)
+reset(); CONF.write_text(ITEMS + BOARD + OVER + '[fakerepo]\nitem_board = "table-board"\n')
+r = run("--state-dir", str(T / "st4c"))
+d = parsed(calls()[-1]) if calls() else {}
+check("the repository's table overrides a top-level item_board", r.returncode == 0 and d.get("board") == "table-board", (r.stderr, d))
+reset(); CONF.write_text(ITEMS + BOARD + OVER)
+r = run("--state-dir", str(T / "st4c"), "--dry-run")
+check("--dry-run shows the board the item would go to, and calls nothing", r.returncode == 0 and "  board:   other-board\n" in r.stdout and calls() == [], (r.stdout, r.stderr))
+r = run("--state-dir", str(T / "st4c"), "--dry-run", "--json")
+check("--dry-run --json: item_open holds the board", r.returncode == 0 and json.loads(r.stdout)["item_open"].get("board") == "other-board", r.stdout[:400])
+CONF.write_text(ITEMS + OVER)
+r = run("--state-dir", str(T / "st4c"), "--dry-run")
+check("--dry-run with no item_board: no board line", r.returncode == 0 and "item: not sent" in r.stdout and "board:" not in r.stdout, r.stdout)
+reset(); CONF.write_text(ITEMS + 'item_board = "no-such-board"\n' + OVER)
+NO_UV = T / "no-uv"; NO_UV.mkdir()                                       # an empty PATH folder; HOME (the fake one) holds no ~/.local/bin/uv
+r = run("--state-dir", str(T / "st4c"), client=False, path=str(NO_UV))      # no uv for this one: a sync of the project environment would need the network
+check("the real client reads the --board the report passes: a board this machine does not have is refused by name, status 3", r.returncode == 3 and "no board named 'no-such-board' on this machine" in r.stderr, (r.returncode, r.stderr[:400]))
 
 # ------------------------------------------------------------------ 5 a failed call: the text, status 3, one call, no retry
 reset(); mode("refuse")
@@ -379,7 +408,6 @@ check("…marker, sender, step, lines: each passes the route's own rule", MARKER
       and len(b["description"]) <= 7 and all(len("- " + x) <= 120 for x in b["description"]) and len(b["subject"]) <= 60, b)
 check("…the arguments of the real call match what the fake client was handed (same builder)", TR.request_argv(req)[:2] == ["post", "item-open"] and TR.request_argv(req).count("--line") == len(req["lines"]))
 CLIENT_PY = os.path.join(STACK, "stackshot", "fleet", "client.py")
-NO_UV = T / "no-uv"; NO_UV.mkdir()                                       # an empty PATH folder; HOME (the fake one) holds no ~/.local/bin/uv
 FAKE_UV = T / "uv-bin" / "uv"; FAKE_UV.parent.mkdir(); UV_LOG = T / "uv.log"
 FAKE_UV.write_text(f"#!{sys.executable}\nimport json, sys\nprint(json.dumps(sys.argv[1:]), file=open({str(UV_LOG)!r}, 'a'))\nprint('item-77')\n"); FAKE_UV.chmod(0o755)
 before = {k: os.environ[k] for k in ("PATH", "HOME")}

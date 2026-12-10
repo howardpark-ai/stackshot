@@ -207,6 +207,12 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     elif isinstance(ft, list) and any(not isinstance(x, str) or not x.strip() for x in ft):
         bad_ = [x for x in ft if not isinstance(x, str) or not x.strip()]
         out.append(f"[front] to_background_senders has {len(bad_)} entr{'y' if len(bad_) == 1 else 'ies'} that {'is' if len(bad_) == 1 else 'are'} no front agent name ({', '.join(repr(x)[:40] for x in bad_[:5])}), ignored: the names that are valid stay listed")
+    ri = _c.get("front", "request_item_senders", cfg=cfg)
+    if ri is not None and not isinstance(ri, list):
+        out.append(f"[front] request_item_senders = {repr(ri)[:60]} is not a list of agent names, so no agent is listed and no message files an item: write request_item_senders = [\"my-front-agent\"]")
+    elif isinstance(ri, list) and any(not isinstance(x, str) or not x.strip() for x in ri):
+        bad_ = [x for x in ri if not isinstance(x, str) or not x.strip()]
+        out.append(f"[front] request_item_senders has {len(bad_)} entr{'y' if len(bad_) == 1 else 'ies'} that {'is' if len(bad_) == 1 else 'are'} no agent name ({', '.join(repr(x)[:40] for x in bad_[:5])}), ignored: the names that are valid stay listed")
     ts = _c.get("front", "turn_senders", cfg=cfg)
     if ts is not None and not isinstance(ts, list):
         out.append(f"[front] turn_senders = {repr(ts)[:60]} is not a list of script names, so no script is listed and nothing changes: write turn_senders = [\"my-script\"]")
