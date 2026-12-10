@@ -91,30 +91,32 @@ def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> s
             f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" data-items="{_esc(under(_gh.item_page("")))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
 
 
-FIT_JS = r"""var FIT={},ASKED={};
+FIT_JS = r"""var FIT={};
 function fitKey(f){return (f.getAttribute('src')||'').replace(/&theme=[a-z]*/,'')}
 function fitIn(r){var t=document.documentElement.getAttribute('data-theme');t=t==='dark'||t==='light'?t:'';
 [].slice.call((r||document).querySelectorAll('.bcanvas>iframe')).forEach(function(f){var s=f.getAttribute('src')||'',u=fitKey(f)+(t?'&theme='+t:'');if(u!==s)f.setAttribute('src',u);var h=FIT[fitKey(f)];if(h)f.style.height=h+'px'})}
-// a decision block in a canvas page: its up-arrow asks this window to send the item's own answer form (the one `form.ianswer.cvcarried` the page keeps; it is hidden but for its notice only once the script has adopted its block and asked for it, class `cvadopted`, so a page whose block the script did not adopt leaves the viewer the item's own form), with the pick and the memo, so the answer is
-// recorded by the one answer route exactly as a pick from the item's page is. The reply (ssDecided) tells the page whether it was sent.
+// a decision block in a canvas page only picks. The send is the item's own answer form (the one `form.ianswer.cvcarried` the page keeps), with the composer and Send every decision has: once the script has adopted a block and
+// asked for it (class `cvadopted`) only that form's own option cards are hidden, since the canvas draws them. A tap in the canvas checks the form's radio; the block is told which one the form holds and the board's selection color. `canvasDecision`, which a saved page's own send button may still post, is taken as a pick.
 // the page sends the item's STORED label (the server matched the page's words to it, service/decision_block.py stored_labels), so a radio is found by that label as it is, with no comparison of its own
 function carriedForm(f,k){var scope=f.closest('article.bitem')||document,F=null,end='/'+k+'/answer';
 if(/^[A-Za-z0-9_.-]+$/.test(k))[].slice.call(scope.querySelectorAll('form.ianswer.cvcarried')).forEach(function(x){var a=x.getAttribute('action')||'';if(a.slice(-end.length)===end)F=x});return F}
-window.ssDecided=function(k,ok){var w=ASKED[k];if(!w)return;delete ASKED[k];try{w.postMessage({canvasDecided:{item:k,ok:!!ok}},'*')}catch(x){}};
-function formAnswer(f,h,src){var k=String(h&&h.item||''),F=carriedForm(f,k),has=!!(F&&F.querySelector('input[name=choice]')&&F.querySelector('button[name=act][value=answer]'));if(has)F.classList.add('cvadopted');try{src.postMessage({canvasDecisionForm:{item:k,has:has}},'*')}catch(x){}}
-function decide(f,d,src){var k=String(d&&d.item||''),ok=false,F=carriedForm(f,k);
-if(F&&!F.hasAttribute('aria-busy')){var want=String(d.choice||''),radio=null;
-[].forEach.call(F.querySelectorAll('input[name=choice]'),function(i){var v=i.value,p=v.indexOf(' · ');if(v===want||(p===1&&v.slice(4)===want))radio=i});
-var b=F.querySelector('button[name=act][value=answer]'),t=F.querySelector('textarea');
-if(radio&&b&&!b.disabled&&F.requestSubmit){radio.checked=true;F._was=radio.value;if(t)t.value=String(d.text||'').slice(0,4000);if(window.ssCards)ssCards.sync(F);if(b.disabled){radio.checked=false}else{ASKED[k]=src;try{F.requestSubmit(b);ok=true}catch(x){}}}}
-if(!ok)try{src.postMessage({canvasDecided:{item:k,ok:false}},'*')}catch(x){}}
-window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='object'?d.canvasHeight:0,c=d&&typeof d==='object'?d.canvasDecision:null,q=d&&typeof d==='object'?d.canvasDecisionHello:null;
+function checkedIn(F){return F.querySelector('input[name=choice]:checked')}
+function tellBlock(F,k,src,has){var c=has&&checkedIn(F),a='';try{a=getComputedStyle(F||document.documentElement).getPropertyValue('--acc').trim()}catch(x){}try{src.postMessage({canvasDecisionForm:{item:k,has:has,pick:c?c.value:'',accent:a}},'*')}catch(x){}}
+function formAnswer(f,h,src){var k=String(h&&h.item||''),F=carriedForm(f,k),has=!!(F&&F.querySelector('input[name=choice]')&&F.querySelector('button[name=act][value=answer]'));if(has){F.classList.add('cvadopted');F._cv={k:k,src:src}}tellBlock(F,k,src,has)}
+function picked(f,d,src){var k=String(d&&d.item||''),F=carriedForm(f,k);if(!F)return;
+if(!F.hasAttribute('aria-busy')){var want=String(d.choice||''),radio=null;
+[].forEach.call(F.querySelectorAll('input[name=choice]'),function(i){var v=i.value,p=v.indexOf(' · ');if(want&&(v===want||(p===1&&v.slice(4)===want)))radio=i});
+var t=radio||(!want&&checkedIn(F));if(t){t.checked=!!radio;F._was=radio?radio.value:'';if(window.ssCards)ssCards.sync(F);t.dispatchEvent(new Event('change',{bubbles:true}))}}
+tellBlock(F,k,src,true)}
+// the same item's pick can change outside the canvas (its home row, a restored draft): the block follows the form
+['click','change'].forEach(function(n){document.addEventListener(n,function(){setTimeout(function(){[].forEach.call(document.querySelectorAll('form.ianswer.cvadopted'),function(F){if(F._cv)tellBlock(F,F._cv.k,F._cv.src,true)})},0)})});
+window.addEventListener('message',function(e){var d=e.data,h=d&&typeof d==='object'?d.canvasHeight:0,c=d&&typeof d==='object'?d.canvasPick||d.canvasDecision:null,q=d&&typeof d==='object'?d.canvasDecisionHello:null;
 var f=[].slice.call(document.querySelectorAll('.bcanvas>iframe')).filter(function(x){return x.contentWindow===e.source})[0];if(!f)return;
 if(q&&typeof q==='object')return formAnswer(f,q,e.source);
-if(c&&typeof c==='object')return decide(f,c,e.source);
+if(c&&typeof c==='object')return picked(f,c,e.source);
 if(typeof h!=='number'||!isFinite(h))return;
 h=Math.max(120,Math.min(20000,Math.ceil(h)));FIT[fitKey(f)]=h;f.style.height=h+'px'});
-"""      # the script that sizes a canvas frame to its page, tells it the theme and relays a decision block's send, shared by the board's panel (brief_assets.py) and the item page
+"""      # the script that sizes a canvas frame to its page, tells it the theme and takes a decision block's pick, shared by the board's panel (brief_assets.py) and the item page
 LINKS_JS = _bar.LINK_FN + "window.addEventListener('message',function(e){canvasLink(e,ssToItem)});"      # a link clicked in a canvas frame is opened here, never in the frame (canvas_bar.py LINK_FN); the page defines ssToItem(key, prefix)
 ITEM_FIT = "<script>(function(){" + FIT_JS + LINKS_JS + "function ssToItem(k,p){location.href=p+k}function t(){fitIn(document)}t();if(window.MutationObserver)new MutationObserver(t).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})})()</script>"
 
@@ -144,8 +146,7 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
     return out, True
 
 
-CARRIED_CSS = ("form.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopted label,form.ianswer.cvcarried.cvadopted .acards,form.ianswer.cvcarried.cvadopted .abox,form.ianswer.cvcarried.cvadopted .abtns-send,form.ianswer.cvcarried.cvadopted .xp{display:none!important}"
-               ".bitem form.ianswer.cvcarried.cvadopted .bfoot{display:block;position:static;margin:0;padding:0;border:0;background:none}")      # a canvas whose script adopted the block: the answer form stays in the page for the canvas's send and shows only its notice; until then (or when no block is adopted) the item's own form shows in full
+CARRIED_CSS = "form.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopted .acards{display:none!important}"      # a canvas whose script adopted the block draws the options, so the form's own cards are not drawn again; its note box, Send and notices stay as on every decision
 
 
 def _newest_page(gid: str) -> str | None:
@@ -199,8 +200,7 @@ def decision_for(rec: dict[str, Any], text: str) -> dict[str, Any] | None:
     needs = needs if isinstance(needs, list) else [needs]
     is_open = item.get("status") not in (None, "completed") and "decision" in [str(x).strip().lower() for x in needs]
     t = _i18n.t
-    words = {"memo": t("canvas.decide.memo"), "send": t("canvas.decide.send"), "help": t("canvas.decide.help"), "tip": t("canvas.decide.tip"),
-             "sent": t("canvas.decide.sent"), "failed": t("canvas.decide.failed"), "closed": t("canvas.decide.closed")}
+    words = {"closed": t("canvas.decide.closed")}
     from stackshot.web.render import options_of, yesno_options
     stored = [o["label"] for o in (options_of(item) or yesno_options(item))]      # the labels the item's own form posts (carries compares the page with the same ones)
     answered = "" if is_open else _decision.flat(_answered(item))

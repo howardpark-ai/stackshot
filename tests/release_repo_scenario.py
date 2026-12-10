@@ -6,9 +6,9 @@ A release of that folder merges, runs its deploy check and its deploy there, and
 A release.toml that cannot be read, or asks for what the engine does only for its own repository, stops everything and says so in the PR's release log.
 
     tests/run-suite release_repo        → exit 0 / 1"""
-import os, pathlib, re, subprocess, sys
+import os, pathlib, re, shlex, subprocess, sys
 import _scratch
-from _release_harness import ENV0, MERGE, STACK, check, dirs, enqueues, fast, finish, scenario
+from _release_harness import BASE, ENV0, GOOD, HEADSHA, LATER, MERGE, NEWER, STACK, check, dirs, enqueues, fast, finish, scenario
 
 os.environ["RELEASE_SUITE_PAR"] = "1"          # nothing here is started ahead: some runs continue one folder
 
@@ -142,6 +142,65 @@ if fn:
     check("copy: the client and the config of the copied engine load", r.returncode == 0 and "puller.py" in a.stdout and "Traceback" not in a.stderr and b.returncode == 0, (r.stderr, a.stderr[-300:], b.stderr[-300:]))   # the client exits 1 after its help
 else:
     check("copy: release.sh has engine_for_unit", False)
+
+# ---------------------------------------------------------------- a rollback is reported only when the checkout moved there; [deploy] rollback_cmd
+def with_deploy(line): return TOML.replace('cmd = "./deploy.sh"\n', f'cmd = "./deploy.sh"\n{line}\n', 1)
+def with_repo(line): return TOML.replace('[repo]\n', f'[repo]\n{line}\n', 1)
+BROKE = dict(merge="ok", deploy_fail="1", move_on_fail="1", moved_head=MERGE)   # the deploy moves the checkout, then fails
+RB = with_deploy('rollback_cmd = "./deploy.sh --rollback"')
+s = fast("repo-rb-cmd", other=RB, **BROKE)
+check("rollback_cmd: a failed deploy is rolled back with it, told the target", s["rc"] == 1 and read(s, "deploy_args").splitlines() == ["", "--rollback"] and s["deploys"] == [MERGE, f"rollback {GOOD}"] and "rolled back to 600d000" in s["msg"], (read(s, "deploy_args"), s["deploys"], s["msg"]))
+s = fast("repo-rb-noop", other=TOML, rollback_noop="1", **BROKE)
+check("rollback after a failed deploy: a command that exits 0 and moves nothing is reported as failed", s["rc"] == 1 and "the rollback to 600d000 FAILED" in s["msg"] and "rolled back to" not in s["msg"] + s["log"], (s["msg"], s["log"][-600:]))
+s = fast("repo-rb-main-noop", other=RB, merge="ok", main="fail", heads=NEWER, rollback_noop="1")
+check("rollback after main's tests failed: the same, FAILED at rollback with the command to run by hand", s["rc"] == 1 and "FAILED at rollback" in s["msg"] and "rolled back to" not in s["msg"] + s["log"] and "./deploy.sh --rollback" in s["msg"], (s["msg"], s["log"][-600:]))
+s = fast("repo-rb-main-cmd", other=RB, merge="ok", main="fail", heads=NEWER)
+check("rollback after main's tests failed: rollback_cmd runs and the move is reported", s["rc"] == 1 and read(s, "deploy_args").splitlines() == ["--rollback"] and "FAILED at main's tests: rolled back to 600d000" in s["msg"], (read(s, "deploy_args"), s["msg"]))
+
+# ---------------------------------------------------------------- the queue file is not the `queue` folder another release script left
+s = scenario("repo-queue-olddir", raw=["queue", "23"], units="", other=TOML, files={"releases/queue/pr-9": ""})
+check("queue: with an old `queue` folder in the state folder, the PR is queued and its release starts", s["rc"] == 0 and "--run 23" in read(s, "started-args") and read(s, "releases/release-queue").split() == ["23"], (s["rc"], s["out"], read(s, "started-args")))
+check("queue: the old folder is left as it was", sorted(p.name for p in (s["dir"] / "releases/queue").iterdir()) == ["pr-9"], sorted(p.name for p in (s["dir"] / "releases/queue").iterdir()))
+
+# ---------------------------------------------------------------- [repo] main_step
+NOSTEP = with_repo('main_step = ""')
+s = fast("repo-nostep", other=NOSTEP, merge="ok", main="lateabsent")   # a green run of main with no step results
+check('main_step = "": a green run of main passes on its conclusion, with no wait for a step', s["rc"] == 0 and read(s, "releases/last-good").strip() == MERGE and "step results" not in s["log"], (s["rc"], s["log"][-600:]))
+s = fast("repo-nostep-red", other=NOSTEP, merge="ok", main="fail", heads=NEWER)
+check('main_step = "": a failed run of main still rolls back', s["rc"] == 1 and "FAILED at main's tests: rolled back to 600d000" in s["msg"], s["msg"])
+s = fast("repo-step-named", other=with_repo('main_step = "save the map"'), merge="ok", main="savefail", heads=NEWER)
+check("main_step: the named step decides", s["rc"] == 1 and "FAILED at main's tests: rolled back to 600d000" in s["msg"], s["msg"])
+
+# ---------------------------------------------------------------- [deploy] env
+s = fast("repo-env", other=with_deploy('env = ["SALA_DEPLOY_LOCK_WAIT=900", "SALA_RELEASE_RUN=1"]'), **BROKE)
+check("deploy env: the deploy and its rollback both see it", read(s, "deploy_env").splitlines() == ["900 1", "900 1"], read(s, "deploy_env"))
+
+# ---------------------------------------------------------------- a rollback to a short last-good, and the by-hand command
+s = fast("repo-rb-short", other=TOML, merge="ok", main="fail", heads=NEWER, lastgood=GOOD[:7], rolled_head=GOOD,
+         history=",".join([GOOD[:7], GOOD, BASE, HEADSHA, MERGE, LATER, NEWER]))   # the stub's history is matched by name, so the short one is listed too
+check("rollback: a 7-character last-good that the checkout reaches counts as rolled back", s["rc"] == 1 and "FAILED at main's tests: rolled back to 600d000" in s["msg"], (s["msg"], s["log"][-600:]))
+QUOTED = "true 'two words'"
+s = fast("repo-rb-quote", other=with_deploy(f'rollback_cmd = "{QUOTED}"'), rollback_noop="1", **BROKE)
+by_hand = "bash -c '" + QUOTED.replace("'", "'\\''") + "'"
+check("rollback_cmd with a single quote: the by-hand command in the report pastes into a shell as written", shlex.split(by_hand) == ["bash", "-c", QUOTED] and by_hand in s["msg"], (by_hand, s["msg"]))
+
+# ---------------------------------------------------------------- the deploy pause: [deploy] hold_until_resume
+HOLD = with_deploy("hold_until_resume = true")
+s = fast("repo-refusal", other=HOLD, merge="ok", deploy_fail="1")
+check("hold: a deploy that never moved the checkout is reported, and deploys are not paused", s["rc"] == 1 and "FAILED at deploy" in s["msg"] and "healthz did not answer" in s["msg"] and "deploys are not paused" in s["msg"] and s["dpaused"] == "", (s["rc"], s["msg"], s["dpaused"]))
+s = fast("repo-move-restore", other=HOLD, merge="ok", deploy_fail="1", move_restore="1")
+check("hold: a deploy that moved the checkout and put it back itself pauses deploys", s["rc"] == 1 and "failed at deploy" in s["dpaused"] and "half done" in s["msg"] and "deploys are not paused" not in s["msg"] + s["log"], (s["rc"], s["msg"], s["dpaused"]))
+s = fast("repo-no-reflog", other=HOLD, merge="ok", deploy_fail="1", no_reflog="1")
+check("hold: with no reflog to read, an unmoved HEAD proves nothing, so deploys pause", s["rc"] == 1 and "failed at deploy" in s["dpaused"], (s["rc"], s["msg"], s["dpaused"]))
+PAUSE = "PR #22 failed at deploy after its merge, 2026-11-02T00:00:00Z\n"
+s = fast("repo-paused", other=HOLD, merge="ok", files={"releases/deploy.paused": PAUSE})
+check("hold: a later release merges and does not deploy past the pause", s["rc"] == 1 and not s["deploys"] and bool(enqueues(s)) and "FAILED at deploy paused" in s["msg"] and "deploy --resume" in s["msg"] and s["dpaused"] == PAUSE, (s["rc"], s["deploys"], s["msg"], s["dpaused"]))
+r = scenario("repo-paused-resume", raw=["deploy", "--resume"], units="", other=HOLD, reuse=s)
+check("hold: deploy --resume lifts it", r["rc"] == 0 and r["dpaused"] == "" and "deploys resumed" in r["out"], (r["rc"], r["out"]))
+s = fast("repo-nohold-refusal", other=TOML, merge="ok", deploy_fail="1")
+check("no hold (the default): any failed deploy pauses, as before", s["rc"] == 1 and "failed at deploy" in s["dpaused"], (s["rc"], s["msg"], s["dpaused"]))
+s = fast("repo-nohold-paused", other=TOML, merge="ok", files={"releases/deploy.paused": PAUSE})
+check("no hold: a later release deploys past an older pause and clears it", s["rc"] == 0 and bool(s["deploys"]) and s["dpaused"] == "", (s["rc"], s["deploys"], s["msg"], s["dpaused"]))
 
 # ---------------------------------------------------------------- the engine's own repository
 own = pathlib.Path(_scratch.mkdtemp(prefix="releasetest-repo-self-")); dirs.append(own)
