@@ -84,7 +84,7 @@ def waits_after(i, dep):
 
 class Hub:
     """GitHub as the pass sees it: the open list, the detail of each pull request, a down switch."""
-    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_by = {}; self.queue_mode = "ok"; self.gql = []; self.runs = {}
+    def __init__(self): self.prs = {}; self.down = False; self.reads = []; self.queue = []; self.queue_by = {}; self.queue_mode = "ok"; self.gql = []; self.runs = {}; self.comments = {}; self.comments_down = False
     def pr(self, n, ref, sha="s1", state="clean", draft=False, auto=None, merged=False, tail="", mergeable=None, base="main"):
         self.prs[n] = {"number": n, "body": f"Why\n\nSee board#{ref}.{tail}", "head": {"sha": sha}, "draft": draft, "state": "closed" if merged else "open", "merged": merged, "mergeable_state": state, "auto_merge": auto, "mergeable": mergeable, "base": {"ref": base}}
     repo_id = 0
@@ -105,6 +105,12 @@ class Hub:
             v_ = body["variables"]; q_ = self.queue_by.get(v_["branch"], self.queue if v_["branch"] == "main" else []); off_ = int(v_.get("after") or 0)      # the queue of the asked branch, 100 entries a page, the cursor is the offset
             return {"data": {"repository": {"mergeQueue": {"entries": {"pageInfo": {"hasNextPage": off_ + 100 < len(q_), "endCursor": str(off_ + 100)}, "nodes": [{"pullRequest": {"number": n}} for n in q_[off_:off_ + 100]]}}}}}
         if path.endswith("/check-runs"): return {"check_runs": [{"name": "suite", "conclusion": c} for c in self.runs.get(path.split("/")[-2], [])]}
+        if path.endswith("/comments"):
+            if self.comments_down:
+                from stackshot.github import ghsync as G
+                raise G.GitHubError(502, "bad gateway")
+            at_ = (int(params.get("page", 1)) - 1) * int(params["per_page"])
+            return self.comments.get(int(path.split("/")[-2]), [])[at_:at_ + int(params["per_page"])]
         if path.endswith("/pulls"): return [p for p in self.prs.values() if p["state"] == "open"]
         return self.prs[int(path.rsplit("/", 1)[1])]
 HUB = Hub()
@@ -357,6 +363,51 @@ try:
     check("a pull request that closed is dropped: no notice, no record", not skip_msgs(68) and KEY + "68" not in skips(), (skip_msgs(68), skips()))
     put(308); HUB.pr(69, 308, state="dirty", mergeable=False, sha="old"); tick(T2 + 1600 * MIN); HUB.pr(69, 308, state="dirty", mergeable=False, sha="new"); tick(T2 + 1625 * MIN); tick(T2 + 1640 * MIN)
     check("a new head commit restarts the clock", not skip_msgs(69) and skips()[KEY + "69"]["since"] == T2 + 1625 * MIN, (skip_msgs(69), skips()[KEY + "69"]))
+
+    # ================================================================ 6  a green pull request whose verification verdict is FAIL
+    T3 = now0 + 6000 * MIN
+    HUB.prs.clear(); _cfg.CFG.setdefault("anchor_hub", {})["github_login"] = "app-bot[bot]"
+    HEAD, OLD = "a" * 40, "b" * 40
+    def said(outcome, head=HEAD, who="app-bot[bot]", assoc="CONTRIBUTOR"): return {"body": f"verify: {outcome} patch-id={'c' * 40} head={head}\n\nnotes", "user": {"login": who}, "author_association": assoc}
+    def comment_reads(n): return [r for r in HUB.reads if r.endswith(f"/issues/{n}/comments")]
+    def green_for_31(n, t, *comments):
+        put(400 + n); HUB.pr(n, 400 + n, sha=HEAD); HUB.comments[n] = list(comments)
+        tick(t); tick(t + 31 * MIN)
+        got = (len(green_msgs(needle=f"PR {KEY}{n} has been green")), len(history(400 + n)))
+        HUB.prs.pop(n)
+        return got
+    got_ = green_for_31(70, T3, said("FAIL"))
+    check("a green, unqueued pull request whose verdict for its current head is FAIL is not told, and its item gets no History line", got_ == (0, 0), got_)
+    for n_, outcome_ in ((71, "PASS"), (72, "PASS+NOTES")):
+        got_ = green_for_31(n_, T3 + (n_ - 70) * 100 * MIN, said(outcome_))
+        check(f"…one whose verdict is {outcome_} is told", got_ == (1, 1), got_)
+    got_ = green_for_31(73, T3 + 300 * MIN, said("FAIL", head=OLD))
+    check("a FAIL for an older head does not silence a newer head", got_ == (1, 1), got_)
+    got_ = green_for_31(74, T3 + 400 * MIN, said("FAIL"), said("PASS"))
+    check("a PASS newer than a FAIL on the same head is told", got_ == (1, 1), got_)
+    got_ = green_for_31(75, T3 + 500 * MIN, said("PASS"), said("FAIL"))
+    check("a FAIL newer than a PASS on the same head is not", got_ == (0, 0), got_)
+    got_ = green_for_31(76, T3 + 600 * MIN, said("FAIL", who="stranger", assoc="NONE"))
+    check("a stranger's FAIL line silences nothing", got_ == (1, 1), got_)
+    got_ = green_for_31(77, T3 + 700 * MIN, said("FAIL", who="a-maintainer", assoc="MEMBER"))
+    check("a FAIL by the repository's own side counts", got_ == (0, 0), got_)
+    got_ = green_for_31(78, T3 + 800 * MIN, *([{"body": "talk", "user": {"login": "x"}}] * 100), said("FAIL"))
+    check("a FAIL past the first page of comments is read", got_ == (0, 0), got_)
+    HUB.comments_down = True
+    got_ = green_for_31(79, T3 + 900 * MIN, said("FAIL"))
+    HUB.comments_down = False
+    check("a comment list that cannot be read changes nothing: the pull request is told", got_ == (1, 1), got_)
+    put(480); HUB.pr(80, 480, sha=HEAD); HUB.comments[80] = [said("FAIL")]; t_ = T3 + 1000 * MIN
+    tick(t_); tick(t_ + 20 * MIN); early_ = len(comment_reads(80))
+    check("the comments are not read before a notice is due", early_ == 0, early_)
+    tick(t_ + 31 * MIN); tick(t_ + 32 * MIN); tick(t_ + 39 * MIN)
+    check("…and after a FAIL they are read at most every ten minutes", len(comment_reads(80)) == 1, comment_reads(80))
+    HUB.comments[80].append(said("PASS")); tick(t_ + 42 * MIN)
+    check("…so a later PASS on the same head is told", len(green_msgs(needle=f"PR {KEY}80 has been green")) == 1, green_msgs(needle=f"{KEY}80"))
+    _cfg.CFG["ladder"] = {"enabled": True}
+    HUB.comments[80].append(said("FAIL")); tick(t_ + 75 * MIN)
+    check("a FAIL posted after the first notice keeps the item off the ladder", stall_svc.stall_load().get("a480") is None, stall_svc.stall_load().get("a480"))
+    _cfg.CFG["ladder"] = {}; HUB.prs.pop(80)
 finally:
     checks_svc.check_gh = _orig_gh; gt.time = time
 

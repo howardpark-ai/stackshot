@@ -485,8 +485,8 @@ def run(hub: Hub):
         activity. record_only: written to the event log and told to no one (Hub.emit); the comment's own notice, when there is one, goes as before. No request of its own."""
         kind = {"": "", "FAIL": "verdict_fail"}.get(_events.verdict_outcome(c.get("body")), "verdict")      # a FAIL is its own kind: it is no verified work
         if not kind: return
+        if not _events.verdict_author(c, me): return
         who = (c.get("user") or {}).get("login") or ""
-        if not ((me and who == me) or _events.trusted_association(c.get("author_association"))): return
         hub.event(a_id, {"title": title, "who": who, "text": "verification verdict", "url": c.get("html_url") or "", "ts": c.get("created_at"), "etype": f"pr_{kind}", "repo_id": rid(repo), "vouched": kind, "record_only": True}, kind="github-state")
     def ci(a_id, repo, n, key=None, title=None):
         """CI on a watched pull request (a failed run can otherwise go unnoticed). One notice per head
