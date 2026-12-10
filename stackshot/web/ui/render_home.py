@@ -165,7 +165,7 @@ class HomeMixin:
             waited = bool(ch) and _ww.question(ask) is not None      # a pick on the server's own wait question reads in the reader's language
             if waited: ch, ln = _ww.label(ask, ch), _ww.line(ask, ln)
             if ch and a.get("letter"): ch = _ol.pick_words(ch, a["letter"])
-            if ch: body = (_t("wait_ask.picked", choice=ch) if waited else f"picked {ch}") + (f" ({ln})" if ln else "")
+            if ch: body = _t("wait_ask.picked", choice=ch) + (f" ({ln})" if ln else "")
             elif tx: body = tx if len(tx) <= 160 else tx[:159].rstrip() + "…"
             else: continue
             who = _members.recorded_by(a)      # the person who answered: the answer's `by`, else the first person
