@@ -32,6 +32,8 @@ with HOME and the XDG folders pointed into the scratch folder, a fake `gh` on PA
      note of ignored times); a config is a file: a pipe (a FIFO with no writer, one with a writer, /dev/stdin) is refused within 15 s instead of
      hanging, a terminal is refused, a folder gives its old message, no descriptor is left open; a limit of 0, 0.0 or -0.0 is stored as zero
      (never -0); a config with a UTF-8 byte order mark or in UTF-16 is a clear status 2, never a traceback
+  18 the suite time is the map's `plain_seconds` (0 included); an entry with only `seconds` (an older map) is timed by it; an unusable
+     `plain_seconds` is noted like any bad time and the entry falls back to a good `seconds`
 
     tests/run-suite test_trim_report        -> exit 0 / 1"""
 import contextlib, hashlib, io, json, os, pathlib, shutil, signal, stat, subprocess, sys, tempfile, time
@@ -919,6 +921,32 @@ for label, raw, want in (("a UTF-8 byte order mark", b"\xef\xbb\xbfmax_suites = 
     r = run("--map", str(MAP), "--dry-run", "--state-dir", str(T / "st27"), "--config", str(bom))
     check(f"a config in {label}: exit 2, '{want}', the file named, nothing on stdout, no traceback",
           r.returncode == 2 and r.stdout == "" and want in r.stderr and str(bom) in r.stderr and "Traceback" not in r.stderr and not (T / "st27").exists(), (r.returncode, r.stdout[:100], r.stderr[-300:]))
+
+# ------------------------------------------------------------------ 18 the map's plain seconds are the suite time; `seconds` (the traced run) is the fallback
+PLAIN_NOTE = "suite times ignored (negative, not a finite number or above a year), counted as untimed: "
+(T / "plain-map.json").write_text(json.dumps({"format": 1, "suites": {
+    "s01": {"seconds": 3000, "plain_seconds": 60},        # both: the plain one is the time
+    "s02": {"seconds": 120},                              # an older map: only the traced time
+    "s03": {"seconds": 600, "plain_seconds": 0},          # a plain time of 0 is a time, not a missing one
+    "s04": {"seconds": 90, "plain_seconds": -1},          # a bad plain time, a good traced one: the traced one is used
+    "s05": {"seconds": 90, "plain_seconds": float("nan")},
+    "s06": {"seconds": 90, "plain_seconds": "7"},
+    "s07": {"seconds": 90, "plain_seconds": 31622401},
+    "s08": {"seconds": 90, "plain_seconds": True},
+    "s09": {"seconds": -1, "plain_seconds": -1},          # both bad: untimed
+    "n01": {"plain_seconds": 30},                         # plain only
+}}))
+r = run("--map", str(T / "plain-map.json"), "--state-dir", str(T / "st28"), "--dry-run", "--json")
+j = json.loads(r.stdout) if r.returncode == 0 else {}
+got = dict(j.get("timed", []))
+check("plain_seconds is the suite time when the entry has both (60 s, not 3000 s)", got.get("s01") == 1.0, got)
+check("an entry with only seconds (an older map) is timed by seconds", got.get("s02") == 2.0, got)
+check("a plain time of 0 wins over a large traced time", got.get("s03") == 0.0, got)
+check("a bad plain_seconds (negative, nan, string, above a year, boolean) falls back to a good seconds", all(got.get(n) == 1.5 for n in ("s04", "s05", "s06", "s07", "s08")), got)
+check("an entry with only plain_seconds is timed by it", got.get("n01") == 0.5, got)
+check("an entry with both times bad is untimed", "s09" not in got, got)
+check("serial minutes add the plain times (1 + 2 + 0 + 5 x 1.5 + 0.5 = 11.0), not the traced ones", j.get("serial_minutes") == 11.0, j.get("serial_minutes"))
+check("the note names every suite whose plain_seconds was unusable, and the suite with both bad", j.get("notes") == [PLAIN_NOTE + "s04, s05, s06, s07, s08, s09"], j.get("notes"))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()
