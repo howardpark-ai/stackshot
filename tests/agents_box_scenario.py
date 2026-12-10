@@ -93,6 +93,7 @@ def setbox(**kw):
     for k, v in kw.items():
         if v is None: sec.pop(k, None)
         else: sec[k] = v
+cfg.CFG.setdefault("agents_box", {})["control_persist"] = 0      # no shared connection in the sections below (the stub ssh ignores it, and a long scratch path would log a line); section 9b turns it on
 FAST = dict(cache_seconds=0.3, retry_seconds=0.3, timeout=4, connect_timeout=2, stale_seconds=1.0)
 import threading
 def _idle(timeout=6.0):
@@ -739,8 +740,10 @@ check("a transcript read: the quote's word and the message id are not in the rem
 fresh()
 
 # ================================================================ 9b. one shared ssh connection, and a cap on parallel calls
-MIRROR = T / "m"
-setbox(ssh="agents-box", ssh_options=["-o", "ControlMaster=no", "-o", "BatchMode=no", "-o", "ControlPath=none"], mirror_dir=str(MIRROR), control_persist=None, max_parallel=None, **FAST); fresh()
+import atexit, tempfile, shutil
+MIRROR = pathlib.Path(tempfile.mkdtemp(prefix="ab-", dir="/tmp"))      # a short path: the socket path must fit in 104 bytes, and the scratch folder of a run may not
+atexit.register(shutil.rmtree, MIRROR, True)
+setbox(ssh="agents-box", ssh_options=["-o", "ControlMaster=no", "-o", "BatchMode=no", "-o", "ControlPath=none"], mirror_dir=str(MIRROR), control_persist=60, max_parallel=None, **FAST); fresh()
 a = ab.argv(["true"]); opts = [a[i + 1] for i in range(len(a) - 1) if a[i] == "-o"]
 cp = [o for o in opts if o.startswith("ControlPath=")]
 check("reuse: ControlMaster=auto, ControlPersist=60s and a ControlPath inside the private folder", "ControlMaster=auto" in opts and "ControlPersist=60s" in opts and cp[:1] == [f"ControlPath={MIRROR}/ssh/%C"], opts)
@@ -748,15 +751,15 @@ check("reuse: ours come before every ssh_options word, so ssh keeps ours (BatchM
 check("reuse: the folder is made with mode 0700", stat.S_IMODE(os.stat(MIRROR / "ssh").st_mode) == 0o700, oct(os.stat(MIRROR / "ssh").st_mode))
 os.chmod(MIRROR / "ssh", 0o755); ab.argv(["true"])
 check("reuse: a folder left with a wider mode is made 0700 again", stat.S_IMODE(os.stat(MIRROR / "ssh").st_mode) == 0o700)
-setbox(control_persist=0)
+setbox(control_persist=0, ssh_options=None)
 check("control_persist = 0: no Control option at all", not any(w.startswith("Control") for w in ab.argv(["true"])), ab.argv(["true"]))
-setbox(control_persist=None, mirror_dir=str(T / ("x" * 60)))
+setbox(control_persist=60, mirror_dir=str(T / ("x" * 60)))
 fresh(); a = ab.argv(["true"])
 check("a folder path too long for a socket path: no Control option, and one line in the log", not any(w.startswith("Control") for w in a) and any("connection reuse is off" in l for l in logs), (a, logs))
-blocker = T / "afile"; blocker.write_text("x")
+blocker = MIRROR / "afile"; blocker.write_text("x")
 setbox(mirror_dir=str(blocker)); fresh(); a = ab.argv(["true"])
 check("a folder that cannot be made: no Control option, and one line in the log", not any(w.startswith("Control") for w in a) and any("connection reuse is off" in l for l in logs), (a, logs))
-setbox(mirror_dir=None, ssh_options=None)
+setbox(mirror_dir=None, ssh_options=None, control_persist=0); shutil.rmtree(MIRROR, ignore_errors=True)
 
 _real_run = subprocess.run
 class _Fake:
