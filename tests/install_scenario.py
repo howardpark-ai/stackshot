@@ -500,10 +500,10 @@ rc, mdefl, _ = render(mc, env=UENV)
 after = {n: render_out(mc, n, env=UENV)[1] for n in EXISTING + ["stackshot.service.d-portal-sync.conf"]}
 check("unit: the default render is the inline one plus the minute unit, last", mdefl == defl + [MIN], mdefl)
 check("unit: every other unit renders to the very bytes it has at inline", before == after and all(before.values()), {n: (before[n] == after[n]) for n in before})
-mt = render_out(mc, MIN, env=UENV)[1]      # the one render of the minute unit at "unit" (mc, UENV) the checks below read
 check("unit: the default render is the inline text, then the minute unit after its separator line",
-      after_default == before_default + f"# ---------------- {MIN}\n" + mt and after_default.startswith(before_default), after_default[-300:])
-MP, SP = parse_unit(mt), parse_unit(after["stackshot.service"])      # `after` rendered every unit once at this config and environment
+      after_default == before_default + f"# ---------------- {MIN}\n" + render_out(mc, MIN, env=UENV)[1] and after_default.startswith(before_default), after_default[-300:])
+mt = render_out(mc, MIN, env=UENV)[1]
+MP, SP = parse_unit(mt), parse_unit(render_out(mc, "stackshot.service", env=UENV)[1])
 mu, ms = MP.get("Unit", {}), MP.get("Service", {})
 check("minute unit: the plain substitution of its template, under the plain header", render_out(mc, MIN, env={**UENV, "HOME": os.environ["HOME"]})[1] == reference(MIN, os.path.realpath(mc)) and mt.split("\n", 1)[0] == f"# Rendered by install.sh from units/{MIN}.in — edit the template, not this file.", mt[:300])
 check("minute unit: ExecStart is the server's command line with `stackshot minute` in place of `stackshot server` (the locked project environment, the server extra)",
@@ -531,7 +531,7 @@ check("minute unit: a start limit in [Unit] that exit 5 at the restart pace reac
       and "StartLimitIntervalSec" not in ms and "StartLimitBurst" not in ms, (sl_i, sl_b, ms.get("RestartSec")))
 check("minute unit: ReloadPropagatedFrom=stackshot.service in [Unit]: the server's config reload reaches it (SIGHUP by ExecReload), while the reload service itself is untouched",
       mu.get("ReloadPropagatedFrom") == ["stackshot.service"] and ms.get("ExecReload") == ["/bin/kill -HUP $MAINPID"], mu)
-rl = after["stackshot-reload.service"]      # rendered once above, same config and environment
+rl = render_out(mc, "stackshot-reload.service", env=UENV)[1]
 check("the reload service still reloads the server and anchor-hub and names no minute unit (at unit as at inline)",
       re.findall(r"(?m)^ExecStart=.*systemctl.*", rl) == ["ExecStart=/usr/bin/systemctl --user reload stackshot.service", "ExecStart=-/usr/bin/systemctl --user reload anchor-hub.service"]
       and "minute" not in rl and rl == before["stackshot-reload.service"], rl)

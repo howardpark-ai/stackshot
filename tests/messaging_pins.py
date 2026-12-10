@@ -1,4 +1,4 @@
-"""tests/messaging_pins.py: the sentences of service/messaging.py as a board of ONE member read them before the refusals named the front agent's member (read by messaging_one_member_scenario).
+"""tests/messaging_pins.py: the sentences of service/messaging.py as a board of ONE member read them before the refusals named the front agent's member (read by messaging_names_scenario).
 
 The text is the old wording, kept byte for byte; `<now>` stands for the time of a relay."""
 PINS = {

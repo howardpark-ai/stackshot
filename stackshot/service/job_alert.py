@@ -47,7 +47,6 @@ from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import admission as _admission
 from stackshot.service import create as _create_svc
-from stackshot.service import gates as _gates
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import job_gap as _job_gap
@@ -169,8 +168,8 @@ def _jobalert_check(body: dict[str, Any], keys: tuple[str, ...]) -> tuple[dict[s
 
 
 def _jobalert_page(key: str, reg: dict[str, Any]) -> dict[str, Any] | None:
-    """The record of the page whose full key is `key` (None when the registry has no such page, or the page is not active: an archived, retired, done or moved stub is no place to file under)."""
-    return next((r for r in _prj.refs(key, reg) if r["key"] == key), None) if isinstance(reg.get(key), dict) and _prj.page_active(reg[key]) else None
+    """The record of the page whose full key is `key` (None when the registry has no such page)."""
+    return next((r for r in _prj.refs(key, reg) if r["key"] == key), None) if key in reg else None
 
 
 def _jobalert_resolve(project: str, reg: dict[str, Any]) -> tuple[dict[str, Any] | None, tuple[int, dict[str, Any]] | None]:
@@ -183,7 +182,7 @@ def _jobalert_resolve(project: str, reg: dict[str, Any]) -> tuple[dict[str, Any]
     target = str(mapped.get(project) or "").strip().strip("/") if isinstance(mapped, dict) else ""
     if target and (rec := _jobalert_page(target, reg)):
         return {**rec, "via": f"{project} is mapped to {rec['key']} by [job_alert.projects]"}, None
-    recs = [r for r in _prj.refs(project, reg) if isinstance(reg.get(r["key"]), dict) and _prj.page_active(reg[r["key"]])]
+    recs = _prj.refs(project, reg)
     if len(recs) > 1:
         return None, (409, {"error": f"{project} names several project pages ({', '.join(r['key'] for r in recs)}), so the item would go to a guess; send the full key of the one that owns the job, or pin it with the `[job_alert.projects]` map"})
     if recs:
@@ -199,14 +198,6 @@ def _jobalert_resolve(project: str, reg: dict[str, Any]) -> tuple[dict[str, Any]
     return ({**recs[0], "via": f"{project} is the project name of {recs[0]['key']}"}, None) if recs else (None, None)
 
 
-def _jobalert_holder(project: str) -> tuple[str, str] | None:
-    """(board name, project key) of the other board whose live page the project text names (the text itself, and the page the instance's `[job_alert.projects]` map sends it to), else None.
-    Asked only for a text that names no active page here (`other_board_hit`: a page this board holds live wins), and again at every filing, so the board is never stored."""
-    mapped = _cfg.get("job_alert", "projects")
-    target = str(mapped.get(project) or "").strip().strip("/") if isinstance(mapped, dict) else ""
-    return next((hit for name in (target, project) if name and (hit := _gates.other_board_hit(name))), None)
-
-
 def _jobalert_project(project: str) -> tuple[dict[str, Any] | None, str, tuple[int, dict[str, Any]] | None]:
     """The project the item is filed under -> (its record, why it is the general project's instead or "", None), or (None, "", the refusal). A project text names its page by the instance's label map, a page key or a
     `scope/project` label (`_jobalert_resolve`). A `-` or a project this server has no page for is the general project's: the page [job_alert] fallback_project names (none by default: an instance sets it); with that missing,
@@ -219,8 +210,6 @@ def _jobalert_project(project: str) -> tuple[dict[str, Any] | None, str, tuple[i
             return None, "", bad
         if rec:
             return rec, "", None
-        if project != "-" and (hit := _jobalert_holder(project)):      # the live page is another board's: nothing can be filed here, and the client sends the call there
-            return None, "", (409, {"error": f'project {hit[1]} is on board {hit[0]}, not here: send the call to that board (client.py --board {hit[0]} job-failed ...)', "board": hit[0]})
         why = f"{project} is no project page here" if project != "-" else "the job names no project"
         general = str(_cfg.get("job_alert", "fallback_project") or "").strip()
         recs = _prj.refs(general, reg) if general else []
@@ -376,7 +365,7 @@ def _jobalert_failed_post(machine: str, body: dict[str, Any]) -> tuple[int, dict
     retry or a call that came late opens nothing. The time is kept as one spelling (UTC, the fraction only when not zero) and may not be later than now plus 5 minutes (400). The row owes no page. The creator reads `job alert (a script on <machine>)`.
     The grace period (`_jobalert_grace`): with no item open, a failure of a unit whose grace is over zero is only noted (a small file per unit and host in the state folder, `_jobalert_pending_note`) and answers
     `action: pending` with no item; the item opens at the first failure that comes once the unit has stayed failed for its grace, counted from the first failure, or at the next minute tick (or call of any other unit) once
-    that time has passed (`_jobalert_sweep`), with every failed run the record holds. A project whose live page is another board's (`_jobalert_holder`) is refused at once, 409 with `board` set: the client posts it to that board. A good run (`job-ok`) clears the record. A unit with a grace of zero (a one-shot, or one that runs less often than every 30 minutes) opens at once.
+    that time has passed (`_jobalert_sweep`), with every failed run the record holds. A good run (`job-ok`) clears the record. A unit with a grace of zero (a one-shot, or one that runs less often than every 30 minutes) opens at once.
     The mover is the project's lead with a pane (`_jobalert_lead`), else its stand-in (marked keeper, else -main agent), never a member.
     -> (200, {item, unit, host, project, mover, owner, action: opened | added | seen | pending, failures, fallback}); 400 a check, 409 no front agent is listed (the board's roster, else the page) and the page no background agent, no project to file under or a key or label of several pages, 503 the project record cannot be read."""
     got, bad = _jobalert_check(body, ("unit", "host", "time", "project"))
