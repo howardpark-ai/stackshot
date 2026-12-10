@@ -240,6 +240,20 @@ def fields(key: str, reg: dict, _seen: tuple = ()) -> dict:
 
 
 # ----------------------------------------------------------------------------- what the verbs and the debts need
+def builder_in(agents) -> str:
+    """The first background agent of `agents` ({name: {front, mandate_line}}) whose mandate says it builds (anchors.BUILDER, class 0 "build" before class 1), in the map's order; "" when none. The record-side
+    lookup of a project's builder, the first step of `successor`. Never raises."""
+    try:
+        if not isinstance(agents, dict):
+            return ""
+        from stackshot.anchors import anchors as _anc
+        back = {str(n): str(a.get("mandate_line") or "") for n, a in agents.items() if isinstance(a, dict) and not a.get("front", True)}
+        hits = [(0 if re.search(r"\bbuild", m, re.I) else 1, i, k) for i, (k, m) in enumerate(back.items()) if _anc.BUILDER.search(m)]
+        return min(hits)[2] if hits else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def successor(agents) -> str:
     """The agent a keeper mark moves to when its agent leaves `agents` ({name: {front, mandate_line}}, the record's map as it is without the leaver): the project's builder (the first background agent whose mandate says
     it builds, anchors.BUILDER, class 0 "build" before class 1), else its -main agent (the front agent whose name ends in -main, else the first front agent: anchors.main_of); "" when neither exists (no agent, or
@@ -247,11 +261,9 @@ def successor(agents) -> str:
     try:
         if not isinstance(agents, dict):
             return ""
-        from stackshot.anchors import anchors as _anc
-        back = {str(n): str(a.get("mandate_line") or "") for n, a in agents.items() if isinstance(a, dict) and not a.get("front", True)}
-        hits = [(0 if re.search(r"\bbuild", m, re.I) else 1, i, k) for i, (k, m) in enumerate(back.items()) if _anc.BUILDER.search(m)]
-        if hits:
-            return min(hits)[2]
+        b = builder_in(agents)
+        if b:
+            return b
         front = [str(n) for n, a in agents.items() if isinstance(a, dict) and a.get("front", True) and not off_sala(a)]      # an agent that is not a sala session never takes the mark
         return next((n for n in front if n.endswith("-main")), front[0] if front else "")
     except Exception:  # noqa: BLE001

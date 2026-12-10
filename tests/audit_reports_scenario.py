@@ -790,7 +790,7 @@ def part_registry_report():
     check("agents: an alias counts as known", "home-pl-gone" not in {f["name"] for f in by(res_a, rr.LINE_AGENT)})
     res_s = run(sessions=None); res_e = run(sessions=(set(), set()))
     check("agents: sala's list unreadable or empty: no agent is checked, the note says so, the other checks still run", not by(res_s, rr.LINE_AGENT) and "not readable" in res_s["note"] and not by(res_e, rr.LINE_AGENT) and "lists no session" in res_e["note"] and by(res_s, rr.LINE_NO_PROJECT))
-    big = {f"home-pl-agent{i}": {"front": False, "mandate_line": "x", "role": "x"} for i in range(12)}
+    big = {f"home-pl-agent{i}": {"front": False, "mandate_line": "x"} for i in range(12)}
     pr.update(lambda E: E[PL]["agents"].update(big))
     res_p = run(sessions=({"home-pl-main", "home-pl-gone", "home-sparrow-main"}, set()))
     check("agents: a session list that does not know most names is cut short: no agent is flagged and the note says so (page_agent_report's guard)", not by(res_p, rr.LINE_AGENT) and "looks partial" in res_p["note"], (res_p["note"], len(by(res_p, rr.LINE_AGENT))))

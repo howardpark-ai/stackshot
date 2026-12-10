@@ -112,7 +112,7 @@ def _decide(pid: str, e: dict, ents: dict, raw: dict, taken: set, by: str, now: 
         if who.casefold() in taken:
             return {**out, "action": "skip", "why": f"its name line {who} is an agent of another project already: list the session where it belongs, then mark it"}
         taken.add(who.casefold())                           # at once: the next project of this pass with the same name is refused, not promoted a second time
-        e["agents"] = {who: {"front": True, "mandate_line": MANDATE, "by": by, "at": now, _kp.KEY: True}}
+        e["agents"] = {who: {"front": True, "role": "front", "mandate_line": MANDATE, "by": by, "at": now, _kp.KEY: True}}
         out.update(action="promote", agent=who, kind="one-session", front=True, why="a one-session project: its name-line session is listed as its one front agent, keeps its name and is marked")
         ag = e["agents"]
     nm = str(e.get("name") or "")

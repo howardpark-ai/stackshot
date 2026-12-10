@@ -13,8 +13,8 @@ The data shape:
                 "user"     a front agent on some project: the one a person talks to
                 "project"  every other agent: background on every project it is listed on
     front       the agent is front on at least one project, whichever store says so (front over back, as anchors.session_roles keeps one role per name)
-    roles       `keeper` is the record's keeper flag or the page's keeper mark. `lead` and `builder` are read ONLY from a stored `lead` / `builder` flag on the record's agent entry (none is stored
-                today, so every lead_of and builder_of answers None until a later stage stores them); they are never derived from mandate wording or from the order of the map
+    roles       `keeper` is the record's keeper flag or the page's keeper mark. `lead` and `builder` are read ONLY from the stored `role` of the record's agent entry (`front`, `lead` or `builder`, written by the record's own verbs and the
+                one-time migration, tools/roles_migrate.py); an agent with no stored role has none and lead_of and builder_of pass over it. `lead_of` answers the stored `lead`, else the stored `builder` (a project's lead is its builder: the old lookups named one agent for both); the entry's roles stay as stored. They are never derived from mandate wording or from the order of the map
 
 Drift kinds (each line names the agent, the board and what differs):
 
@@ -22,6 +22,7 @@ Drift kinds (each line names the agent, the board and what differs):
     record-only       the record lists the agent on a project whose page exists and does not list it
     front-differs     both list the agent and disagree on front or background; where the record's entry lists agents the record's flag stands, elsewhere the entry takes front
     keeper-differs    the record flags one agent as the keeper and the page marks another
+    role-missing      the record's entry for the project lists the agent and stores no `role` for it (never guessed: the migration or `agent-role` stores it)
     board-conflict    the agent is on this board and on another board (each other board's `roles-own.json`); this board's entry stands, the first other board's otherwise
 
 Membership rule (the one project_registry._overlay lays on the page rows, so the old lookup of a project's agents and the roster agree): a record entry that has an `agents` map (an empty one too, as when every
@@ -41,7 +42,8 @@ SALA = "sala"
 LEAD, BUILDER, KEEPER = "lead", "builder", "keeper"
 USER, PROJECT, SURFACE = "user", "project", "surface"
 
-PAGE_ONLY, RECORD_ONLY, FRONT_DIFFERS, KEEPER_DIFFERS, BOARD_CONFLICT = "page-only", "record-only", "front-differs", "keeper-differs", "board-conflict"
+PAGE_ONLY, RECORD_ONLY, FRONT_DIFFERS, KEEPER_DIFFERS, BOARD_CONFLICT, ROLE_MISSING = "page-only", "record-only", "front-differs", "keeper-differs", "board-conflict", "role-missing"
+ROLES = ("front", LEAD, BUILDER)
 
 
 @dataclass(frozen=True)
@@ -107,7 +109,8 @@ class Roster:
         return got[0] if got else None
 
     def lead_of(self, project: str) -> str | None:
-        return self._holder(project, LEAD)
+        """The stored `lead`, else the stored `builder`: a project's lead is its builder (the old lookups named one agent for both)."""
+        return self._holder(project, LEAD) or self._holder(project, BUILDER)
 
     def builder_of(self, project: str) -> str | None:
         return self._holder(project, BUILDER)
@@ -232,7 +235,10 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
             if front_r is not None and front_p is not None and front_r != front_p:
                 drift.append(Drift(FRONT_DIFFERS, n, board, f"{proj}: the record says {'front' if front_r else 'background'}, the page says {'front' if front_p else 'background'}"))
             front = front_r if (listed and front_r is not None) else (bool(front_r) or bool(front_p))      # the record rules where the entry lists agents: its front flag alone says front; the page's mark still shows as front-differs drift
-            roles = tuple(r for r, on in ((LEAD, isinstance(a, Mapping) and a.get("lead") is True), (BUILDER, isinstance(a, Mapping) and a.get("builder") is True),
+            stored = a.get("role") if isinstance(a, Mapping) else None
+            if in_rec and stored not in ROLES:
+                drift.append(Drift(ROLE_MISSING, n, board, f"{proj}: the record lists it and stores no role (front, lead or builder) for it"))
+            roles = tuple(r for r, on in ((LEAD, stored == LEAD), (BUILDER, stored == BUILDER),
                                           (KEEPER, n in (rec_keeper, pg_keeper) and n != "")) if on)
             member(n, Membership(proj, pid, front, roles), _surface(a))
 
