@@ -38,6 +38,7 @@ if not __package__:   # started as a script: the checkout must be importable
     sys.path[:] = [os.path.dirname(os.path.dirname(_here))] + [p for p in sys.path if os.path.abspath(p or ".") != _here]
 
 from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import passmemo as _passmemo  # noqa: E402
 
 LOG_NAME = "queue-msg-retired.jsonl"
 ARCHIVE_DIR = "archive"
@@ -102,7 +103,8 @@ def gone_why(name: str, age: float = 0.0, now: float | None = None, view: tuple[
 
 
 # ----------------------------------------------------------------------------- the project of a name
-def project_of_name(name: str, roles: dict[str, Any], reaches: Callable[[str, dict[str, Any]], Any] | None = None) -> str:
+@_passmemo.scope()          # one read of the roster for the whole search
+def project_of_name(name: str, roles: dict[str, Any], reaches: Callable[[str], Any] | None = None) -> str:
     """The page key a session name belongs to and whose page would get the message to someone else: the page that lists the name (roles), else
     the page whose project name the session's name starts with (`<project>-<role>`, projects._name_prefixes), the longer name first. Several
     pages can share one display name (projects/hub, projects/example, projects/example-portal and a sub-page all answer to `my-project`),
@@ -118,7 +120,7 @@ def project_of_name(name: str, roles: dict[str, Any], reaches: Callable[[str, di
     reg = _anc.registry()
     take = reaches or _rl.stand_in
     def ok(k: str) -> bool:
-        return bool(take(k, reg))
+        return bool(take(k))          # asked as the router asks it: with no registry handed in, so the roster answers
     k = str((roles.get(_sr._role_name(roles, name)) or {}).get("project") or "")
     if k in reg and ok(k):
         return k
@@ -142,18 +144,16 @@ def project_of_name(name: str, roles: dict[str, Any], reaches: Callable[[str, di
     return next((t[-1] for t in sorted(best) if ok(t[-1])), "")
 
 
+@_passmemo.scope()
 def takes_other(project: str, name: str) -> bool:
-    """Can the project's router pass a message meant for `name` to someone else: its stand-in is another session, or the page (or its hub) lists another agent. A page whose only agent is the retired name has
+    """Can the project's router pass a message meant for `name` to someone else: its stand-in is another session, or the project has another agent the router passes to (router_live.agents_serving). A project whose only agent is the retired name has
     no receiver: a message sent to it would be ruled back onto the name."""
     try:
-        from stackshot.anchors import anchors as _anc
         from stackshot.router import router_live as _rl
-        reg = _anc.registry()
-        keeper = _rl.stand_in(project, reg)
+        keeper = _rl.stand_in(project)
         if keeper and keeper != name:
             return True
-        front, back = _rl._agents_of(project, reg)
-        return any(a != name for a in (*front, *back))
+        return any(a != name for a in _rl.agents_serving(project))
     except Exception:  # noqa: BLE001
         return False
 

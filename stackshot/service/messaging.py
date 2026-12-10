@@ -235,7 +235,7 @@ def _pane_dead(rec: Any, now: float | None = None) -> str:
 def _project_of_name(name: str, roles: dict[str, Any], idx: dict[str, Any]) -> str:
     """The page key a session name belongs to and whose page would get the message to someone else (retired_recipient.project_of_name holds the rule, which the queue's sweep asks too): the page that
     lists the name, else the page whose project name the session's name starts with, and only a page that has a keeper to pass the message to (the stand-in, `_telling.stand_in_keeper`). "" when no page can be told."""
-    return _rr.project_of_name(name, roles, lambda k, reg: _telling.stand_in_keeper(k, reg))
+    return _rr.project_of_name(name, roles, lambda k: _telling.stand_in_keeper(k))
 
 
 class Refused(ToolError):
