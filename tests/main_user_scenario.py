@@ -27,8 +27,8 @@ try:
         def redirect_request(self, *a, **k): return None
     op = urllib.request.build_opener(NoRedirect)
 
-    def call(path, data=None, accept=None):
-        h = dict(hdr)
+    def call(path, data=None, accept=None, extra=None):
+        h = dict(hdr, **(extra or {}))
         if accept: h["Accept"] = accept
         if data is not None: h["Origin"] = env.base      # a send comes from the board's own page
         req = urllib.request.Request(env.base + path, data=urllib.parse.urlencode(data).encode() if data is not None else None, headers=h)
@@ -60,6 +60,25 @@ try:
         if st not in (301, 302, 303, 307, 308) or not seen.get("location"): break
         st, review = call(urllib.parse.urljoin(env.base + cl, seen["location"])[len(env.base):])
     check("the Closed card's address answers a page", st == 200 and "<main" in review, st)
+
+    # the Korean board's Closed page and old-link sheet hold no English of the closed.* / item.ask.* / brief.* families (the live words come from the owner's locale file; the shared table here stands for them)
+    from stackshot.web import i18n as _i18n
+    def words(page):
+        page = re.sub(r"<script.*?</script>|<style.*?</style>", "", page, flags=re.S)
+        return {html.unescape(w.strip()) for w in re.sub(r"<[^>]+>", "\n", page).split("\n") if w.strip()}
+    def english(keys, seen_words):
+        return sorted(k for k in keys if _i18n.EN[k] != HL.KOR.get(k, "") and any(_i18n.EN[k] == w or w.startswith(_i18n.EN[k] + ":") for w in seen_words))
+    shown = words(review)
+    for k in ("closed.new", "closed.new_none", "closed.last14", "state.done"):
+        check(f"the Closed page says {k} in Korean", HL.KOR.get(k, "") in shown, sorted(shown)[:60])
+    check("the Closed page shows no English for the closed.* keys and the sidekick's Done", not english(("closed.new", "closed.new_none", "closed.new_help", "closed.last14", "closed.last14_note", "state.done"), shown), english(("closed.new", "closed.new_none", "closed.new_help", "closed.last14", "closed.last14_note", "state.done"), shown))
+    st, sheet = call(f"/{MU.OLD_LINK['board']}/items/{MU.OLD_LINK['gid']}/brief", extra={"Sec-Fetch-Dest": "empty"})      # the panel's own fetch of the sheet
+    sheet_words = words(sheet)
+    check("the old-link sheet answers", st == 200 and len(sheet_words) > 5, st)
+    sheet_keys = ("brief.box.decide", "item.ask.recommend", "item.ask.stakes", "item.ask.by")
+    check("the old-link sheet shows no English for its box title and ask labels", not english(sheet_keys, sheet_words), (english(sheet_keys, sheet_words), sorted(sheet_words)[:60]))
+    for k in sheet_keys[:2]:
+        check(f"the old-link sheet says {k} in Korean", HL.KOR.get(k, "") in sheet_words or any(w.startswith(HL.KOR.get(k, "")) for w in sheet_words), sorted(sheet_words)[:60])
 
     st, body = call("/answer-tokens?ids=" + ",".join(a["gid"] for a in MU.ACTIONS), accept="application/json")
     tokens = json.loads(body) if st == 200 else {}

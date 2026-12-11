@@ -188,6 +188,44 @@ KOR = {
     "sent.toolong": "\ubcf4\ub0b4\uc9c0 \ubabb\ud588\uc5b4\uc694: \uae00\uc774 \ub108\ubb34 \uae38\uc5b4\uc694.",   # Nothing sent: the text is too long.
     "state.agent": "agent \uc791\uc5c5 \uc911",   # On agent
     "state.closed": "\ub2eb\ud798",   # Closed
+    # the Closed page and the item brief (the review page, the panel and an old item link's sheet): the live file's wording, so a Korean screenshot of them holds no English
+    "closed.new": "\uc2e0\uaddc",   # New
+    "closed.new_none": "\uc5d0\uc774\uc804\ud2b8\uac00 \uc644\ub8cc\ud55c \ud56d\ubaa9 \uc911 \ud655\uc778\ud560 \uac83\uc774 \uc5c6\uc5b4\uc694.",   # Nothing an agent closed is waiting here.
+    "closed.new_help": "\uc5d0\uc774\uc804\ud2b8\uac00 \uc644\ub8cc\ud55c \ud56d\ubaa9\uc774\uc5d0\uc694. \ucd5c\uc2e0\uc21c\uc774\uace0, \uc9c0\uc6b8 \ub54c\uae4c\uc9c0 \uc774 \ud398\uc774\uc9c0\uc5d0 \ub0a8\uc544\uc694.",   # What agents closed, newest first. An entry stays on this page until you clear it.
+    "closed.last14": "\ucd5c\uadfc 14\uc77c",   # Last 14 days
+    "closed.last14_note": "\ucd5c\uadfc 14\uc77c \ub3d9\uc548 \uc644\ub8cc\ub41c \ud56d\ubaa9\uc774\uc5d0\uc694. \ucd5c\uc2e0\uc21c\uc774\uc5d0\uc694.",   # Items closed in the last 14 days, newest first.
+    "closed.clear_all": "\ubaa8\ub450 \uc9c0\uc6b0\uae30",   # Clear all
+    "closed.showing": "\uc804\uccb4 {n}\uac74 \uc911 {first}~{last}\ubc88\uc9f8\ub97c \ubcf4\uc5ec\uc918\uc694.",   # Showing {first} to {last} of {n}.
+    "closed.pager": "\ucd5c\uadfc 14\uc77c \ud398\uc774\uc9c0",   # Last 14 days pages
+    "closed.newer": "\ucd5c\uc2e0",   # Newer
+    "closed.older": "\uc774\uc804",   # Older
+    "closed.page_of": "{pages}\ucabd \uc911 {page}\ucabd",   # Page {page} of {pages}
+    "boards.closed.title": "\uc644\ub8cc",   # Closed
+    "boards.closed.open": "\uc774 \ubcf4\ub4dc\uc758 \uc644\ub8cc \ud398\uc774\uc9c0\ub97c \uc5f4\uc5b4 \ud655\uc778\ud558\uace0 \ube44\uc6c1\ub2c8\ub2e4",   # Open this board's Closed page to review and clear
+    "boards.closed.older": "\ub354 \uc774\uc804\uc5d0 \uc644\ub8cc\ub41c \ud56d\ubaa9\uc740 \uc774 \ubcf4\ub4dc\uc758 \uc644\ub8cc \ud398\uc774\uc9c0\uc5d0\uc11c \ubcfc \uc218 \uc788\uc2b5\ub2c8\ub2e4",   # Older closes are on this board's Closed page
+    "page.none": "\uc5c6\uc74c",   # none
+    "item.no_outcome": "\uacb0\uacfc \uae30\ub85d \uc5c6\uc74c",   # no outcome recorded
+    "state.dropped": "\ucde8\uc18c",   # Dropped
+    "state.superseded": "\ub300\uccb4\ub428",   # Superseded
+    "item.ask.decide": "\uacb0\uc815",   # Decide
+    "item.ask.recommend": "\ucd94\ucc9c",   # Recommend
+    "item.ask.stakes": "\uc601\ud5a5",   # Stakes
+    "item.ask.by": "\uae30\ud55c",   # By
+    "brief.box.todo": "\ud574 \uc8fc\uc2e4 \uc77c",   # Your to-do
+    "brief.box.decide": "\uacb0\uc815\ud574 \uc8fc\uc138\uc694",   # Please decide
+    "brief.box.now": "\uc9c0\uae08",   # Now
+    "brief.part.question": "\uc9c8\ubb38",   # Question
+    "brief.part.recommendation": "\ucd94\ucc9c",   # Recommendation
+    "brief.part.next": "\ub2e4\uc74c",   # Next
+    "brief.part.risk": "\uc704\ud5d8",   # Risk
+    "brief.part.now": "\uc9c0\uae08",   # Now
+    "brief.part.check": "\ud655\uc778",   # How to check
+    "brief.part.said": "\ucc98\uc74c \ub9d0\ud55c \uacf3",   # First said
+    "brief.part.answer": "\ub2f5",   # Answer
+    "brief.result": "\uacb0\uacfc",   # Result
+    "brief.result.done": "\uacb0\uacfc \u00b7 \ud574\uacb0\ub428",   # Result · Resolved
+    "brief.result.dropped": "\uacb0\uacfc \u00b7 \ucde8\uc18c",   # Result · Dropped
+    "brief.result.superseded": "\uacb0\uacfc \u00b7 \ud569\uccd0\uc9d0",   # Result · Merged
     "state.done": "\uc644\ub8cc",   # Done
     "state.release": "\ub9b4\ub9ac\uc2a4 \ub300\uae30",   # Queued for release
     "state.wait": "\ub300\uae30 \uc911",   # Waiting
@@ -335,9 +373,11 @@ token_file = "{tmp}/secrets/{OTHER}-token"
         for k in ("1", "2", "3", "4", "5", "6", "7", "8"):
             _writes.save(f"a{k}", _svcstore._load(f"a{k}"))
 
-    def other_board_rows() -> dict:
-        """The rows as the other board's own server draws them: the same renderer's rows, its own words in them."""
-        d = json.loads(json.dumps(_rows.read(_rows.viewer_of(ADA))).replace("harbor ", OTHER_NAME + " "))
+    def other_board_rows(lang: str = "") -> dict:
+        """The rows as the other board's own server draws them: the same renderer's rows, its own words in them, in the language asked for (as web/routes/door_home.py does)."""
+        from stackshot.web import i18n as _i18n
+        with _i18n.use(_i18n.norm(lang)):
+            d = json.loads(json.dumps(_rows.read(_rows.viewer_of(ADA))).replace("harbor ", OTHER_NAME + " "))
         return d
 
     async def lists(request):
@@ -345,7 +385,7 @@ token_file = "{tmp}/secrets/{OTHER}-token"
         if not who or request.headers.get("authorization") != "Bearer token-beta-" + "t" * 40:
             return PlainTextResponse("refused", status_code=403)
         env.opens.append(("home-rows", who))
-        return JSONResponse(other_board_rows())
+        return JSONResponse(other_board_rows(request.query_params.get("lang", "")))
 
     def serve(app, port):
         srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="critical", lifespan="auto"))

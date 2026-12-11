@@ -102,6 +102,12 @@ def one(width: int, scheme: str) -> int:
         if not cond:
             fails.append(name); print(f"FAIL {tag}: {name}" + (f": {str(got)[:1200]}" if got is not None else ""), flush=True)
 
+    def english_left(keys, text):
+        """The keys whose English text still shows in `text` (a page's visible text) while the Korean table has another word for them."""
+        from stackshot.web import i18n
+        lines = [w.strip() for w in text.splitlines() if w.strip()]
+        return sorted(k for k in keys if i18n.EN[k] != HL.KOR.get(k) and any(w == i18n.EN[k] or w.startswith(i18n.EN[k] + ":") for w in lines))
+
     env = MU.start()
     try:
         from playwright.sync_api import sync_playwright
@@ -220,6 +226,7 @@ def one(width: int, scheme: str) -> int:
                 check(f"{old} lands on the shell: / with the item open (the board named in the item) and no board chip set, no per-board page", resp is not None and resp.status == 200 and at["path"] == "/" and at["board"] is None and at["item"] == f"{MU.OLD_LINK['board']}/{MU.OLD_LINK['gid']}", (resp.status if resp else None, at))
                 check(f"{old}: the panel is open and its brief loaded (the item's title, not an error)", at["shown"] and "old link" in at["title"] and len(at["body"]) > 40, at)
                 check(f"{old}: no script error on the landing", not errs, errs); shot("old-link")
+                check(f"{old}: the sheet's box title and ask labels are Korean (no English)", not english_left(("brief.box.decide", "item.ask.recommend", "item.ask.stakes", "item.ask.by"), at["body"]), (english_left(("brief.box.decide", "item.ask.recommend", "item.ask.stakes", "item.ask.by"), at["body"]), at["body"][:300]))
                 form = pg.locator("#brief-main form:has(label.acard)").first
                 before = MU.stored(MU.OLD_LINK["gid"])
                 form.locator("label.acard").nth(0).click()
@@ -282,6 +289,9 @@ def one(width: int, scheme: str) -> int:
                     pg.wait_for_timeout(700)
                     check("the Closed card opens the review page", nav.value.status == 200 and "/closed" in pg.url and pg.locator("main").count() > 0, (nav.value.status, pg.url))
                     check("no script error on the review page", not errs, errs); shot("closed")
+                    closed_keys = ("closed.new", "closed.new_none", "closed.last14", "closed.last14_note", "state.done")
+                    closed_text = pg.inner_text("main")
+                    check("the review page shows the closed.* words and the sidekick's Done in Korean (no English)", not english_left(closed_keys, closed_text), (english_left(closed_keys, closed_text), closed_text[:400]))
                 except Exception as e:
                     check("the Closed card opens the review page", False, str(e).splitlines()[0]); shot("closed")
             ctx.close(); br.close()
