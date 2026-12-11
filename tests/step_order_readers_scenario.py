@@ -42,7 +42,7 @@ ORDER_FREE: dict[str, tuple[int, str]] = {
     "stackshot/model/step_ledger.py:_reads": (1, "checks with all() that view reads each step with the line it names: every step is tested, in no order"),
     "stackshot/service/step_settle.py:settle": (1, "finds one step by its first line"),
     "stackshot/service/terminal_prompt.py:_terminal_open": (1, "marks every open line that is a terminal question"),
-    "stackshot/service/released.py:sweep_released": (1, "the open steps' text scanned as a bag for references"),
+    "stackshot/service/released.py:named_prs": (1, "the open steps' text scanned as a bag for references"),
     "stackshot/service/proofs.py:proof_events": (1, "builds a set of (kind, number, key) the open steps wait on"),
     "stackshot/audit/audit_run.py:already_satisfied": (1, "a test that some step cites an item"),
     "stackshot/audit/busy_hold.py:work_prs": (1, "a set of numbers"),

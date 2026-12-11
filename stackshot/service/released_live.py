@@ -18,6 +18,7 @@ import secrets
 import shlex
 import socket
 import subprocess
+import sys
 import time
 from typing import Any, Callable, Iterator
 
@@ -26,6 +27,7 @@ from fastmcp.exceptions import ToolError
 from stackshot import paths as _paths
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import ghbudget as _gb
 from stackshot.model import member_gates as _mgates
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.model.ids import _norm_id
@@ -376,6 +378,42 @@ def _merges(out: str) -> dict[int, tuple[str, float]]:
         if m and int(m.group(1)) not in found:
             found[int(m.group(1))] = (parts[0], float(parts[1] or 0))
     return found
+
+
+MERGED_AT: dict[str, float] = {}      # "owner/repo#n" → GitHub's merge time of that pull request: a merge never moves, so one read is kept
+MERGED_AT_SAID: set[str] = set()      # the pull requests whose merge time could not be read, said once in the log (until a read succeeds)
+
+
+def merged_time(repo: str, n: int, commit_time: float, read: bool = True, caller: str = "release") -> float:
+    """The time a release notice gives for pull request `n` of `repo` ("merged at <sha> on <time>"): GitHub's mergedAt, the one source. The merge commit's time (`commit_time`, what merged_prs gives) is
+    not it: the merge queue makes that commit when it starts to build a group, up to an hour before the pull request merges. Read through the one reader of a pull request's state (checks.pr_merged:
+    its pace, its backoff, its ledger, under the ledger tag `caller`), kept by pull request here. When GitHub cannot be read, or its answer has no time (or `read` is False and nothing is kept: a caller that holds the item lock),
+    `commit_time` is given and one log line says so; the notice is never refused for it."""
+    from stackshot.service import checks as _checks  # noqa: PLC0415  — checks imports the services beside this one
+    ref = _checks.check_ref(f"{repo}#{n}")
+    kept = MERGED_AT.get(ref)
+    if kept:
+        return kept
+    err = "no read here"
+    if read:
+        gh_st: dict[str, Any] = {}
+        try:
+            with _gb.tag(caller):
+                ok, err = _checks.pr_merged(ref, time.time(), gh_st)
+        except Exception as e:  # noqa: BLE001  — never the notice
+            ok, err = False, f"{type(e).__name__}: {e}"
+        at = gh_st.get(ref, {}).get("merged_at") if isinstance(gh_st.get(ref), dict) else None
+        if ok and isinstance(at, (int, float)) and at > 0:
+            if len(MERGED_AT) > 6000:
+                MERGED_AT.clear()
+            MERGED_AT[ref] = float(at)
+            MERGED_AT_SAID.discard(ref)
+            return float(at)
+        err = err or "its answer has no merge time"
+    if read and ref not in MERGED_AT_SAID:
+        MERGED_AT_SAID.add(ref)
+        print(f"merge time: GitHub's merge time of {ref} was not read ({err}); the notice gives the time of its merge commit", file=sys.stderr, flush=True)
+    return commit_time
 
 
 def released_skip(it: dict[str, Any], meta: dict[str, Any], mover: str) -> str:

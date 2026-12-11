@@ -99,6 +99,7 @@ def released(pr: str, sha: str = "", dry: bool = False) -> dict[str, Any]:
     if n not in merged:
         raise ToolError(f"Refused: {shown} is not merged: {full[:7]} holds no merge commit for it (\"Merge pull request #{n} from …\"); nothing written")
     msha, mct = merged[n]
+    mct = _live.merged_time(repo, n, mct)      # GitHub's merge time, not the time of the merge commit (the merge queue makes that one earlier)
     if foreign:
         not_live = _live.foreign_live(repo, msha)
         good = head
@@ -142,26 +143,38 @@ def sweep_released(dry: bool = False) -> dict[str, Any]:
     merged = {n: v for n, v in _live.merged_prs(good).items() if not _live.released_is_live(v[0], good, head)}
     anchors = _live.released_anchors()
     rx = re.compile(r"\brelease\s+(?:(?:PR|pull request)\s*)?#(\d+)(?!\d)|\brelease\s+(?:(?:PR|pull request)\s+)?(https?://github\.com/\S+)", re.I)
+
+    def named_prs(gid: str) -> set[int]:
+        """The pull requests of this repository the open release steps of item `gid` name."""
+        it = _load(gid)
+        if it.get("status") != "open":
+            return set()
+        meta = it.get("metadata") or {}
+        text = "\n".join(s["text"] for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN)
+        named = set()
+        for m in rx.finditer(text):
+            if m.group(1):
+                named.add(int(m.group(1)))
+            elif (k := _hooks().pr_key(m.group(2))) and k.rsplit("#", 1)[0] == own:
+                named.add(int(k.rsplit("#", 1)[1]))
+        return named
+
+    for gid, _p in _item_files():      # GitHub's merge time of each named pull request is read here, before the item lock (merged_time keeps it; a failed read leaves the commit's time)
+        try:
+            for n in sorted(x for x in named_prs(gid) if x in merged):
+                _live.merged_time(own, n, merged[n][1])
+        except Exception as e:  # noqa: BLE001
+            print(f"sweep-released: {gid} merge time not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     now = time.time()
     rows = []
     sends: list[Any] = []                 # the notices of the loop, sent when the item lock is let go
     with _writes.ITEM_LOCK:
         for gid, _p in _item_files():
             try:
-                it = _load(gid)
-                if it.get("status") != "open":
-                    continue
-                meta = it.get("metadata") or {}
-                text = "\n".join(s["text"] for s in _steps.view(meta, keeper=str(meta.get("owner") or "")) if s["status"] == _steps.OPEN)
-                named = set()
-                for m in rx.finditer(text):
-                    if m.group(1):
-                        named.add(int(m.group(1)))
-                    elif (k := _hooks().pr_key(m.group(2))) and k.rsplit("#", 1)[0] == own:
-                        named.add(int(k.rsplit("#", 1)[1]))
+                named = named_prs(gid)
                 for n in sorted(x for x in named if x in merged):
                     sha, ct = merged[n]
-                    live = f"merged at {sha[:7]} on {_stallsvc.stall_when(ct)}, in the last-good commit {good[:7]}"
+                    live = f"merged at {sha[:7]} on {_stallsvc.stall_when(_live.merged_time(own, n, ct, read=False))}, in the last-good commit {good[:7]}"      # read before the lock, kept
                     r = released_item(gid, n, f"{own}#{n}", live, anchors.get(gid, set()), dry, now, sends)
                     if r:
                         rows.append({**r, "pr": n})

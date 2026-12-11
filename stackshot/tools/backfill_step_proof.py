@@ -125,6 +125,7 @@ def run(a: argparse.Namespace) -> dict:
                 unread.add(_checks.check_ref(ref))
                 return False, "not read (no --github)"
             _checks.pr_merged = _offline
+            _live.merged_time = lambda repo, n, commit_time, read=True, caller="": commit_time      # offline: no read of GitHub's merge time either, the merge commit's time stands
         out = _proofs.sweep_proofs(dry=True)
         out["unread"] = sorted(unread)
         return out

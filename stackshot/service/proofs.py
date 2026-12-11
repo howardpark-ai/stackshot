@@ -567,14 +567,16 @@ def sweep_proofs(dry: bool = False, only: set[str] | None = None, tick: bool = F
         if kind == _sp.PR_RELEASED:
             if repo == own and good and head and n in prs(good):
                 sha, ct = prs(good)[n]
+                ct = _live.merged_time(repo, n, ct, caller="step_proof")      # GitHub's merge time, not the merge commit's
                 if not _live.proof_git(("live", good, head, sha), lambda: _live.released_is_live(sha, good, head)):
                     res = ("yes", f"merged at {sha[:7]} on {_stallsvc.stall_when(ct)}, in the last-good commit {good[:7]}")
             elif repo != own and _live.released_foreign(repo) is not None:      # a [released.repos] repository: a merge in its checkout's HEAD is live
                 fhead, fprs = _live.foreign_prs(repo)
                 if n in fprs:
-                    res = ("yes", f"merged at {fprs[n][0][:7]} on {_stallsvc.stall_when(fprs[n][1])}, in the checkout at {fhead[:7]}")
+                    res = ("yes", f"merged at {fprs[n][0][:7]} on {_stallsvc.stall_when(_live.merged_time(repo, n, fprs[n][1], caller='step_proof'))}, in the checkout at {fhead[:7]}")
         elif repo == own and (n in prs(head) or (om and n in prs(om))):
             sha, ct = prs(head).get(n) or prs(om)[n]
+            ct = _live.merged_time(repo, n, ct, caller="step_proof")
             res = ("yes", f"merged at {sha[:7]} on {_stallsvc.stall_when(ct)}")
         else:
             ref = _checks.check_ref(key)

@@ -481,8 +481,8 @@ finally:
     checks_svc.check_gh = _cg9; checks_svc.pr_merged = fake_pr_merged; _prs.reset(); evwaits_svc.EVW_GH.clear(); evwaits_svc.EVW_POLLED.clear()
     (T / "store/a/80.json").unlink(missing_ok=True)
 
-check("every PR an event wait read on GitHub (the write gate's early read and the catch-up pass) was read under the 'event_wait' ledger tag, and the tag is gone afterwards",
-      GH_TAGS and set(GH_TAGS) == {"event_wait"} and _gbud.current() == "", (len(GH_TAGS), set(GH_TAGS), _gbud.current()))
+check("every PR an event wait read on GitHub (the write gate's early read and the catch-up pass) was read under the 'event_wait' ledger tag (the release call's own read of a merge time is tagged 'release'), and the tag is gone afterwards",
+      GH_TAGS and set(GH_TAGS) == {"event_wait", "release"} and _gbud.current() == "", (len(GH_TAGS), set(GH_TAGS), _gbud.current()))
 
 # ================================================================ a [released.repos] repository: a PR is live when its merge is in the sibling checkout's HEAD (real git, a scratch repo)
 import subprocess, types
