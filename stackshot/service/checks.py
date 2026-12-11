@@ -64,7 +64,7 @@ from stackshot.waits import watchers as _watch
 #                                  any other lane's old code and its current one (sala's lane-names file lists the aliases); shown as the current code
 #   unit_active <unit>             the systemd user unit is loaded and active on the server box (one `systemctl --user show`)
 #   delivered <session> <m-id>     an item that came from a request (metadata.request: the sending front agent and the id of its message) and whose reply, the one that carried the result, is drawn on the owner's
-#                                  screen: sala's read-only call `sala chat delivered --session <session> --json <m-id>` says `drawn` (anchors.sala_delivered; unknown, waiting and answered keep the item open).
+#                                  screen: sala's read-only call `sala chat delivered --session <session> --json <m-id>` says `drawn` (anchors.sala_delivered; unknown, waiting, answered and held keep the item open; held is a reply kept back on purpose: no notice, and the wait counts from the end of the hold).
 #                                  The server sets it itself: the mover's close (outcome done) of such an item does not close it, it keeps the item open with this check and the mover's words (metadata.delivered),
 #                                  and the pass closes it with those words once the reply is drawn (delivered_hold). A close by the sending agent or by a person, a dropped or superseded close, a close with a check of its
 #                                  own and any close while no fleet tool is configured are as for every item. Not drawn after DELIVERED_AGAIN_S, the sending front agent is told again (delivered_again: the notice path
@@ -318,7 +318,7 @@ DELIVERED_SEEN: dict[str, str] = {}      # "<session> <m-id>" → the state sala
 
 def delivered_drawn(arg: str) -> tuple[bool, str]:
     """→ (the reply that carried the result is drawn on the person's screen, the error), for a delivered check's argument "<session> <m-id>". One read of sala's call per pass and item. Only `drawn` passes: unknown (a
-    send sala cannot find, or one older than the part of a large transcript it reads), waiting and answered leave the item open with no error; a call sala cannot answer is an error, tried again next pass."""
+    send sala cannot find, or one older than the part of a large transcript it reads), waiting, answered and held (kept back on purpose) leave the item open with no error; a call sala cannot answer is an error, tried again next pass."""
     parts = str(arg or "").split()
     if len(parts) != 2:
         return False, "delivered needs a session and a message id"
@@ -326,7 +326,7 @@ def delivered_drawn(arg: str) -> tuple[bool, str]:
     if rows is None:
         return False, err or "sala did not answer"
     state = str((rows.get(parts[1]) or {}).get("state") or "")
-    if state not in ("unknown", "waiting", "answered", "drawn"):
+    if state not in ("unknown", "waiting", "answered", "held", "drawn"):
         return False, f"sala gave the state {state!r} for {parts[1]}"
     DELIVERED_SEEN[" ".join(parts)] = state
     return state == "drawn", ""
@@ -365,6 +365,8 @@ def delivered_tick(gid: str, it: dict[str, Any], check: str, now: float, prev: d
     arg = check.partition(" ")[2]
     n, last = int(prev.get("told_n") or 0), float(prev.get("told_at") or 0)
     state = DELIVERED_SEEN.get(arg, "") if not err else str(prev.get("state") or "")
+    if not err and state == "held":      # kept back on purpose, the sender can do nothing: no notice, and the wait restarts from the last held pass
+        return {"state": state, "told_n": n, "told_at": now}
     if not err and n < DELIVERED_AGAIN_MAX:
         held = float(((it.get("metadata") or {}).get("delivered") or {}).get("at") or it.get("state_updated") or it.get("updated") or now)
         if now >= (last or held) + DELIVERED_AGAIN_S:

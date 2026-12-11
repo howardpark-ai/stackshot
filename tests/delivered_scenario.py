@@ -6,7 +6,7 @@ Covers:
   1. The form `delivered <session> <message id>`: stored as written on a request item, refused on an item with no request, on a pair that is not the request's, on a bad id, on a create; the other kinds still parse as before.
   2. The mover's close of a request item (complete, outcome done) leaves the item open with the check, the mover's words kept for the close; the reply says so. The close of a non-request item, a dropped close, a close by the
      sending front agent, a close while the fleet's tool is not configured, and a close that passes its own check are as before.
-  3. The pass: unknown, waiting and answered stay open; a sala that cannot be read stays open and is logged; drawn closes it (outcome done, the mover's words, the reason naming the check), once.
+  3. The pass: unknown, waiting, answered and held stay open; a sala that cannot be read stays open and is logged; drawn closes it (outcome done, the mover's words, the reason naming the check), once.
   4. The re-notice: after the wait the sending front agent is told again through the existing notice path, at most a few times, never before the wait, never once drawn; the notice is no message to the person.
   5. The existing checks (item_closed, pr_merged form, unit_active form) behave as before.
   6. The tool text names the kind (complete, get, the check forms), and a get shows what the pass last read.
@@ -42,7 +42,7 @@ def item(i, status="open", request=True, by="home-front", mid=None, **meta):
     if request: base["request"] = {"by": by, "asked_at": int(now0 - 600), "message": mid or MID[i], "to": "team-back", "hash": f"h{i}"}
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": DESC, "status": status, "updated": now0 - 60, "state_updated": now0 - 60,
                                                        "confirmed": now0 - 60, "metadata": {**base, **meta}}))
-for i in range(1, 31): item(i)
+for i in range(1, 34): item(i)
 item(20, request=False)                          # no request behind it
 item(30, status="completed", outcome="done", reason="before", check=f"delivered home-front {MID[30]}")   # a closed item with the check left on it
 (T / "store/next-id").write_text("60"); (T / "store/anchors.json").write_text("{}")
@@ -180,6 +180,36 @@ close(12); told.clear(); state(MID[12], "drawn", "2026-12-10T22:00:00+09:00")
 clock[0] += checks_svc.DELIVERED_AGAIN_S * 2
 tick()
 check("4 a drawn reply is never told again", not [t for t in told if t[1] == "a12" and t[0] != "check"] and rd(12)["status"] == "completed" and len([t for t in told if t[1] == "a12"]) == 1, told)
+
+# ---- 4b. a reply held on purpose is pending by design
+def heard(g): return len([t for t in told if t[1] == g])
+close(31); told.clear(); state(MID[31], "held")
+for _ in range(5):
+    clock[0] += checks_svc.DELIVERED_AGAIN_S * 2; tick()
+check("4b held is a state sala may give: no error", not (st()["items"].get("a31") or {}).get("err"), st()["items"].get("a31"))
+check("4b held is read and kept for get", (st()["items"].get("a31") or {}).get("state") == "held", st()["items"].get("a31"))
+check("4b no notice while held, far past the wait and past the cap", heard("a31") == 0, told)
+check("4b the notices counted stay unchanged while held", int((st()["items"].get("a31") or {}).get("told_n") or 0) == 0, st()["items"].get("a31"))
+check("4b held keeps the item open", rd(31)["status"] == "open", rd(31)["status"])
+state(MID[31], "waiting"); tick(29)
+check("4b after the hold ends, no notice before the wait counted from its last pass", heard("a31") == 0, told)
+tick()
+check("4b after the hold ends, one notice once the wait has passed since the last held pass", heard("a31") == 1, told)
+close(32); told.clear(); state(MID[32], "answered")
+for _ in range(2):
+    clock[0] += checks_svc.DELIVERED_AGAIN_S; tick()
+n32 = heard("a32")
+state(MID[32], "held")
+for _ in range(4):
+    clock[0] += checks_svc.DELIVERED_AGAIN_S; tick()
+check("4b notices told before a hold stay as they were", n32 == 2 and heard("a32") == 2 and int((st()["items"].get("a32") or {}).get("told_n") or 0) == 2, (n32, heard("a32"), st()["items"].get("a32")))
+state(MID[32], "waiting")
+for _ in range(6):
+    clock[0] += checks_svc.DELIVERED_AGAIN_S; tick()
+check("4b notices told before a hold still count toward the cap", heard("a32") == checks_svc.DELIVERED_AGAIN_MAX, heard("a32"))
+close(33); told.clear(); state(MID[33], "held"); clock[0] += checks_svc.DELIVERED_AGAIN_S * 3; tick()
+state(MID[33], "drawn", "2026-12-10T22:00:00+09:00"); tick()
+check("4b a drawn reply after a hold closes the item", rd(33)["status"] == "completed" and heard("a33") == 1 and told[-1][0] == "check", (rd(33)["status"], told))
 
 # ---- 5. the existing checks
 item(13, next="x", request=False); item(14, next="x", request=False)
