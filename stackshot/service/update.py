@@ -1047,6 +1047,7 @@ def update_unlocked(
             meta.pop("mover", None)      # an item that waits on his answer is his move, whoever picked it up: the agent stored as the picker goes with the wait, so it is no second mover beside him
     if "wait_kind" in model_drop:
         h.wait_end_sent_back(meta, (_we.PR, _we.BOX, _we.URL, _we.STORED))      # clear_wait on a wait the server set from the line's words
+        _sf.send_back(meta, _sf.OUTSIDE_PARK)      # clear_wait on the wait the server parked for an outsider's steps: the server leaves those steps' words alone
         if was_until and not (wake or hold):
             for k_ in _uw.LEGACY_FIELDS:                # clear_wait drops the stored until (model.WAIT_GROUP); the old working fields it stood as go with it
                 meta.pop(k_, None)
