@@ -285,6 +285,46 @@ def other_roles_by_board(now: float | None = None, unreadable: list[tuple[str, s
     return out
 
 
+def other_records_by_board(unreadable: list[tuple[str, str]] | None = None) -> dict[str, dict[str, dict]]:
+    """{board name: {permanent id: {"page": page key, "status": word}}} read from the `project-record.json` of each other board of `listing()` and of the `[board_create] main_state` board (its state folder
+    names it; its store is read from the config beside the boards folder when that config's [paths] state is the same folder, as the job alert's lookup does; else its records are not read). Only the `page` and
+    `status` of each entry are kept: the roster needs which board holds a live record of which page, nothing else of the record. A board is named as the roster names it (`roster_name_of`). A board with no
+    store or no record file adds nothing; one whose file cannot be read is added to `unreadable` as (board name, why) when that list is given. Never raises."""
+    out: dict[str, dict[str, dict]] = {}
+    try:
+        boards = listing()[0]
+        extra = main_state_board()
+    except OSError:
+        return out
+    todo: list[tuple[str, Path | None]] = [(roster_name_of(b, extra), b.store) for b in boards if not b.main]
+    if extra is not None:
+        store = None
+        try:
+            beside = _read(boards_dir().parent)
+            if beside.state is not None and extra.state is not None and os.path.realpath(beside.state) == os.path.realpath(extra.state):
+                store = beside.store
+        except (OSError, ValueError):
+            pass
+        todo.append((roster_name_of(extra, extra), store))
+    for name, store in todo:
+        if store is None:
+            continue
+        try:
+            sec = json.loads((store / RECORD_FILE).read_text(encoding="utf-8")).get(RECORD_SECTION, {})
+            if not isinstance(sec, dict):
+                raise ValueError(f"{RECORD_SECTION} is not an object")
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, AttributeError) as e:
+            if unreadable is not None:
+                unreadable.append((name, f"{RECORD_FILE}: {getattr(e, 'strerror', None) or str(e) or type(e).__name__}"[:160]))
+            continue
+        got = {str(k): {"page": str(e.get("page") or ""), "status": str(e.get("status") or "")} for k, e in sec.items() if isinstance(e, dict)}
+        if got:
+            out.setdefault(name, {}).update(got)
+    return out
+
+
 PROJECTS_FILE = "projects-own.json"   # projects/projects.py sync(): this board's own published entries, none merged in (the same reason as ROLES_FILE)
 
 

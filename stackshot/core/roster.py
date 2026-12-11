@@ -30,6 +30,9 @@ agent was retired and sits under `former_agents`) gives the project's members al
 and a project with no entry, take the page's agents.
 
 A project with a record entry and no page (the page is "no page file") is not drift: there is nothing to differ from. A record entry whose status is archived, and the page of one, is left out.
+Page-key rule (`Roster.projects`): the roster lists every non-retired page key of the page registry it is given, sub-pages and agentless pages included, each with exactly one board: this board for a page that lists this board's agents and has no record of its own, whatever another board's record says; else the board that holds the live (not retired) record of the key's top-level
+project (the first two parts of the key: `projects/alpha` for `projects/alpha/notes`); where no board holds one, the board whose agent names the key or its top-level project in that board's own roles else this board. A key two boards hold live records of goes to this board, else to the first other board by name; a record that is retired is no board's. A key whose top-level project is retired (its record
+on any board, or its page's status, with no live record anywhere), or whose own page is retired, is not listed (a page that lists this board's agents is kept even when another board's record of it or of its project is retired). A caller asking which board holds a page key looks it up exactly and walks no ancestors. The other boards' records come in as `other_records` (core/boards.py `other_records_by_board`).
 Pure: the functions here read no file, no clock and no config; the caller hands the data over. Stdlib only."""
 from __future__ import annotations
 
@@ -175,6 +178,28 @@ def _page_keeper(row: Mapping[str, Any], agents: Iterable[str]) -> str:
     return s if row.get("role") == "mark" and s in set(agents) else ""
 
 
+def _top(key: str) -> str:
+    """The page key of the top-level project a page key belongs to: its first two parts (`projects/alpha` for `projects/alpha/design/notes`); a key of one part is its own."""
+    return "/".join(key.split("/")[:2])
+
+
+def _holders(board: str, record: Mapping[str, Mapping[str, Any]], others: Mapping[str, Mapping[str, Mapping[str, Any]]], gone: set[str]) -> tuple[dict[str, tuple[str, str]], set[str]]:
+    """({page key: (board, permanent id)} of every page that has a live record, {page key} of every page whose record is retired) over this board's record and the other boards'. A page two boards hold live
+    goes to this board, else to the first of the others by name: one board per key. A retired record is no board's; the key is left out of `live` for that board only."""
+    live: dict[str, tuple[str, str]] = {}
+    dead: set[str] = set()
+    for b, recs in [(board, record), *((b, others[b]) for b in sorted(others) if b != board)]:
+        for pid, e in sorted(recs.items()):
+            key = _page_key(e.get("page")) if isinstance(e, Mapping) else ""
+            if not key:
+                continue
+            if str(e.get("status") or "active").casefold() in gone:
+                dead.add(key)
+            else:
+                live.setdefault(key, (b, str(pid)))
+    return live, dead
+
+
 class _Acc:
     """What the stores say of one agent, before it is an Entry."""
     def __init__(self) -> None:
@@ -184,12 +209,15 @@ class _Acc:
 
 def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Mapping[str, Mapping[str, Any]],
                  others: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
-                 renames: Mapping[str, str] | None = None, retired: Iterable[str] = ("archived",), fields: Mapping[str, str] | None = None) -> Roster:
+                 renames: Mapping[str, str] | None = None, retired: Iterable[str] = ("archived",), fields: Mapping[str, str] | None = None,
+                 other_records: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None) -> Roster:
     """The roster of `board` from its project record (`record`: permanent id → entry, as project_registry.entries() holds it), the page registry as the pages alone give it (`pages`: page key → row, with
     `agents`, `back_agents`, and the keeper mark's `role` and `session`; projects.registry_raw()) and the other boards' own roles (`others`: board name → {agent name: roles entry}, boards.py
     other_roles_by_board). The page and the record are merged, the other boards' sessions added: where the record's entry lists agents it alone gives the members and each one's front flag, and the page's differences are reported as drift (see Drift and the membership rule in the module text); elsewhere the page and the record are unioned, and every disagreement is a drift line. `renames` = {old agent name: its name now}: the old name is an
-    alias of the new one's entry. `retired` = the status words that leave a project out. `fields` = the board's own named agents (core/board_fields.py), carried as they are. Nothing is read from a file, a session list or a clock."""
+    alias of the new one's entry. `retired` = the status words that leave a project out. `fields` = the board's own named agents (core/board_fields.py), carried as they are. `other_records` = the other boards' project records (board name → {permanent id: entry with `page` and `status`}, boards.py
+    other_records_by_board): with `record` they say which board holds the live record of each top-level project, and so which board each page key answers to (see the page-key rule in the module text). Nothing is read from a file, a session list or a clock."""
     gone = {str(s).casefold() for s in retired}
+    live, dead = _holders(board, record, other_records or {}, gone)
     drift: list[Drift] = []
     acc: dict[str, _Acc] = {}
     projects: dict[str, tuple[str, str]] = {}
@@ -244,17 +272,41 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
                                           (KEEPER, n in (rec_keeper, pg_keeper) and n != "")) if on)
             member(n, Membership(proj, pid, front, roles), _surface(a))
 
+    own_pages: set[str] = set()                           # pages with agents and no record entry: this board's own
     for key, row in sorted(pages.items()):
         if key in keys_seen or not isinstance(row, Mapping) or str(row.get("status") or "").casefold() in gone:
             continue
         pg = _page_agents(row)
         if not pg:
             continue
-        projects.setdefault(key, (board, ""))
         keeper = _page_keeper(row, pg)
+        own_pages.add(key)
         for n, front in pg.items():
             drift.append(Drift(PAGE_ONLY, n, board, f"{key}: the page lists it, the project has no record entry"))
             member(n, Membership(key, "", front, (KEEPER,) if n == keeper else ()), "")
+
+    claimed: dict[str, str] = {}                          # a project another board's agent names, where no record is live anywhere: that board holds it (the agent's own roles-own.json is the evidence)
+    for b in sorted(others or {}):
+        for n, r in sorted(((others or {})[b] if isinstance((others or {})[b], Mapping) else {}).items()):
+            if isinstance(r, Mapping) and r.get("project"):
+                claimed.setdefault(str(r["project"]), b)
+    for key, row in sorted(pages.items()):                # every non-retired page key answers to the board of its top-level project; the own record's key is already listed, with its id
+        key = _page_key(key)
+        top = _top(key)
+        if not key or key in projects or (isinstance(row, Mapping) and str(row.get("status") or "").casefold() in gone):
+            continue
+        if key in own_pages:
+            projects[key] = (board, "")                    # a page that lists this board's agents stays on this board, whatever another board's record of it or of its project says
+            continue
+        toprow = pages.get(top)
+        if key not in live and (key in dead or (top not in live and (top in dead or (isinstance(toprow, Mapping) and str(toprow.get("status") or "").casefold() in gone)))):
+            continue                                       # a retired project's pages are not listed, unless a board holds a live record of the page itself
+        if key in live:
+            projects[key] = live[key]
+        elif top in live:
+            projects[key] = (live[top][0], "")
+        else:
+            projects[key] = (claimed.get(key) or claimed.get(top) or board, "")
 
     entries: dict[str, Entry] = {}
     for n, a in sorted(acc.items()):
