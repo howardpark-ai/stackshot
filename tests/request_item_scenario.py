@@ -120,6 +120,17 @@ check("0 a string is no list: nobody is listed and the config notes name it", _f
 listed("My-Front")
 check("0 names are read case-folded and a good list leaves no note", _front_turn.request_item_senders() == ["my-front"] and not any("request_item_senders" in x for x in _cfg.notes()), _cfg.notes())
 
+# ---- 0b. the empty key is one plain config note (a note, never a failure)
+NOFILE = "no hand-off request items are filed on this board"
+_cfg.CFG.pop("front", None)
+check("0b no line: one note says no hand-off items are filed", sum(NOFILE in x for x in _cfg.notes()) == 1, _cfg.notes())
+_cfg.CFG["front"] = {"request_item_senders": []}
+check("0b an empty list: the same one note", sum(NOFILE in x for x in _cfg.notes()) == 1, _cfg.notes())
+_cfg.CFG["front"] = {"request_item_senders": "my-front"}
+check("0b a string gets its own note and not this one", not any(NOFILE in x for x in _cfg.notes()), _cfg.notes())
+listed("my-front")
+check("0b a non-empty list: no such note", not any(NOFILE in x for x in _cfg.notes()), _cfg.notes())
+
 # ---- 1. the key empty
 listed()
 off_out, off_push, off_err = send("my-builder", ASK)
