@@ -2312,7 +2312,7 @@ live_check_after() {   # $1 = label (PR #N), $2 = the commit the release deploye
     return 0
 }
 # --- the live check after a release (end) ---
-# --- the live guard of a fast-lane release (begin; tests/release_liveguard_scenario.py reads this block) ---
+# --- the live guard of a fast-lane release (begin; tests/release_modes_scenario.py reads this block) ---
 # After the live check, per released PR: tools/live_guard.py looks on the signed-in page for the copy or color a fast-lane change set, and opens a revert pull request when it is not there. It merges nothing,
 # changes nothing on the server and never fails the release. Exit codes: 0 passed, not checkable or not its business (logged only), 10 a revert was opened, 11 failed with no revert, 12 the check could not run.
 # Every result but 0 is also reported: a guard that cannot run, times out or crashes must not look like one that passes.
