@@ -19,7 +19,7 @@ than in the list of members and the list of marks:
   * a next line "starts with a member's name and a colon" (never "starts `<first member>:`"), and a next that opens with "a member's name: or you:";
   * the rulebook and the sessions are the board's, not the first member's.
 
-A board of one member reads as before: tools/tool_text.py check (the snapshot is rendered from the one-member example) and tests/two_members_model_scenario.py cover it.
+A board of one member reads as before: tools/tool_text.py check (the snapshot is rendered from the one-member example) and tests/members_rules_scenario.py cover it.
 
     tests/run-suite member_reads  → exit 0 / 1"""
     import asyncio, logging, os, pathlib, re, sys

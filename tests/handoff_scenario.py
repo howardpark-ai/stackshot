@@ -14,7 +14,7 @@ An alive item has one mover. A write that changes it to a session other than the
   6  [model] pause holds the clock and the gone-mover pass, and what is due fires in one batch; one pass that fires several items for one recipient sends one message
   7  the send-time guard: a hand-off to a session with no pane is refused, the background agent named
   8  display: get shows handed to X, not yet taken (since HH:MM) | taken HH:MM | returned to Y: X did not take it in 10 min, in the instance's timezone; the brief carries one line;
-     a closed item shows its last hand-off as handed to X at HH:MM, taken HH:MM | not taken, live HH:MM (handoff_closed_scenario.py)
+     a closed item shows its last hand-off as handed to X at HH:MM, taken HH:MM | not taken, live HH:MM (handover_rules_scenario.py)
   9  [model] handoff = false: nothing is recorded, nothing is clocked
  10  the hand-off path from the router's side: the background agent a hand-off falls to is the router's builder
  12  a hand-off to Oliver: his board answer, a session relaying it, his GitHub comment, or the item leaving his hands (a save of the server's own) ends the record; nothing else does

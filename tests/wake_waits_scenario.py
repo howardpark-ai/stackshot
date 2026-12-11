@@ -271,7 +271,7 @@ wake moves the item (watching.watch_fire, the one place every watched wait turns
   * the project has no builder (none at all, or only background agents with another mandate): the front agent keeps the item and is told as before, but without the mark a front agent takes, which a wake
     carries only for an item that waits on his decision;
   * a step only the front agent can take (the first open step or the ask opens with its name) keeps the item with it, told, and not marked: the move is the agent's, he has nothing to do (the notice is pushed to
-    a front agent all the same, tests/watch_notice_delivery_scenario.py);
+    a front agent all the same, tests/watch_rules_scenario.py);
   * unchanged: a post-wake mover that is a background agent or a session no page lists, the person himself as the post-wake mover (a ready question, nobody told), a front agent that is the keeper of the
     item's own project, and a wake whose end is his decision (the mark stays).
 
