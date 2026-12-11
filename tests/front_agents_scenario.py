@@ -612,4 +612,105 @@ moves can never fire. The create and update tools refuse a NEW or reworded open 
     os._exit(1 if fails else 0)
 
 
-_parts.main(__file__, "front_agents", [("front_pick", part_front_pick, []), ("front_roster", part_front_roster, []), ("front_step_refuse", part_front_step_refuse, [])])
+def part_live_registry():
+    """Scenario test: a front lookup handed the live registry (anchors.registry()) asks the roster for a project's front agent as one handed None does (S4 of the board-boundaries migration: the page lists
+    no longer name the front agent); a registry that is not the live one keeps the answer of its own pages. Fixture data, no sala, no network, no server process.
+
+  1  roster only      a project whose roster lists a front agent and whose page lists none: has_front, fallback_main, background_lead, the page-agents audit (agentless) and the item keeper
+                      (telling.page_keeper) answer "has a front" for the live registry, with no fallback line
+  2  not the live one a copy of the registry (as a pending change or a fixture is) gets its pages' answer, the roster not asked; so does the keeper-mark pass's own before/after pair
+  3  roster silent    the roster lists no front for the project: the page lists answer, with the one `roster fallback: has_front <key>` line
+  4  they agree       roster and page list name the same front: the same answer for both kinds of registry, no line
+
+    tests/run-suite front_agents            → exit 0 / 1"""
+    import logging, os, pathlib, re, sys
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="livereg-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
+    toml = _instance.apply(_instance.base_toml())
+    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+    for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
+    (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
+
+    def page(key, front=(), back=()):
+        q = T / "brain" / (key + ".md"); q.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["type: project", f"title: {key}", "status: active", "agents:"] + [f"  {n}: talks to the member" for n in front]
+        if back:
+            lines += ["  background:"] + [f"    {n}: {m}" for n, m in back]
+        q.write_text("---\n" + "\n".join(lines) + "\n---\n\n# x\n", encoding="utf-8")
+
+    page("projects/oak", back=[("lab-oak-hand", "builds it")])          # the page lists no front agent: the roster does
+    page("projects/fir", back=[("lab-fir-hand", "builds it")])          # neither lists one
+    page("projects/elm", front=["lab-elm-main"], back=[("lab-elm-hand", "builds it")])      # both list the same one
+
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+
+    from stackshot.projects import pages as p
+    p.cmd_registry(quiet=True)
+    from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
+    from stackshot.anchors import anchors as A
+    from stackshot.core import roster as R
+    from stackshot.projects import keeper_mark as KM
+    from stackshot.projects import roster_read as RD
+    from stackshot.service import telling as TL
+    from stackshot.tools import page_agent_report as PAR
+
+    def front(): return {"front": True, "mandate_line": "talks to the member", "role": "front"}
+    def back(): return {"front": False, "mandate_line": "builds it", "role": "builder"}
+    def entry(n, key, agents): return ("prj_%08x" % (0x2e000000 + n), {"name": key.split("/")[-1], "page": key, "agents": agents})
+    keys = ("projects/oak", "projects/fir", "projects/elm")
+    rec = dict([entry(1, "projects/oak", {"lab-oak-desk": front(), "lab-oak-hand": back()}),
+                entry(2, "projects/fir", {"lab-fir-hand": back()}),
+                entry(3, "projects/elm", {"lab-elm-main": front(), "lab-elm-hand": back()})])
+    RD.load_roster = lambda: R.build_roster("lab-home", rec, {k: {"agents": {}, "back_agents": {}} for k in keys}, {}, renames=None)
+    lines = []
+    RD.emit = lines.append
+    def take(): got = list(lines); del lines[:]; return got
+
+    live = A.registry()
+    plain = dict(live)
+    check("0: registry() is the live one, its copy is not", isinstance(live, A.LiveRegistry) and not isinstance(plain, A.LiveRegistry))
+    counts = {k: {"open": 2, "recent": 2} for k in keys}
+    def audit(key, reg): return PAR.agentless(key, reg[key], reg, counts, set())
+
+    # ---- 1. the roster lists a front agent, the page lists none
+    take()
+    got = {"has_front": A.has_front("projects/oak", live), "fallback_main": A.fallback_main("projects/oak", live), "background_lead": A.background_lead("projects/oak", live),
+           "agentless": audit("projects/oak", live), "page_keeper": TL.page_keeper("projects/oak", live)}
+    check("1: the live registry answers the roster's front: a front, named, no lead needed, no audit finding, a keeper", got["has_front"] is True and got["fallback_main"] == "lab-oak-desk" and got["background_lead"] == ""
+          and got["agentless"] is None and got["page_keeper"], got)
+    check("1: …with no fallback line", take() == [])
+
+    # ---- 2. a registry that is not the live one keeps its own answer
+    got = {"has_front": A.has_front("projects/oak", plain), "fallback_main": A.fallback_main("projects/oak", plain), "background_lead": A.background_lead("projects/oak", plain), "page_keeper": TL.page_keeper("projects/oak", plain)}
+    check("2: a copy gets its pages' answer: no front, the page's builder is the lead, no front's keeper", got["has_front"] is False and got["fallback_main"] != "lab-oak-desk" and got["background_lead"] == "lab-oak-hand"
+          and got["page_keeper"] != TL.page_keeper("projects/oak", live), got)
+    check("2: …and the roster was not asked", take() == [])
+    check("2: the keeper-mark pass reads its before/after pair by their pages", KM._class("projects/oak", plain) == "background agents only", KM._class("projects/oak", plain))
+
+    # ---- 3. the roster lists no front for the project: the page lists answer, with the fallback line
+    take()
+    got = A.has_front("projects/fir", live)
+    check("3: no front in the roster nor on the page: no front, one `roster fallback: has_front` line", got is False and take() == ["roster fallback: has_front projects/fir"], got)
+
+    # ---- 4. roster and page list agree
+    got = (A.has_front("projects/elm", live), A.has_front("projects/elm", plain), A.fallback_main("projects/elm", live), A.fallback_main("projects/elm", plain))
+    check("4: the same answer for the live registry and a copy", got == (True, True, "lab-elm-main", "lab-elm-main"), got)
+    check("4: …and no fallback line", take() == [])
+
+    print(f"live_registry: {len(ran) - len(fails)}/{len(ran)} checks passed")
+    sys.exit(1 if fails else 0)
+
+
+_parts.main(__file__, "front_agents", [("front_pick", part_front_pick, []), ("front_roster", part_front_roster, []), ("front_step_refuse", part_front_step_refuse, []), ("live_registry", part_live_registry, [])])
