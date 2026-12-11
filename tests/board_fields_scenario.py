@@ -107,10 +107,25 @@ check("2: the cached read follows the file", BF.fields() == {"audit_agent": AUD,
 pr._roster_sync_safe()
 pub = json.loads(ROSTER.read_text(encoding="utf-8")) if ROSTER.exists() else {}
 check("3: roster.json carries `fields`, sorted", pub.get("fields") == {"audit_agent": AUD, "builder": BLD, "front": FRT}, pub.get("fields"))
-check("3: the entries and the drift are as they were: an agent only the fields name is no entry", AUD not in pub.get("agents", {}) and FRT not in pub.get("agents", {}), list(pub.get("agents", {})))
+check("3: the audit agent and the builder the fields name are no entry; the board's front is one (front, a user agent, on no project)", AUD not in pub.get("agents", {}) and BLD not in pub.get("agents", {}) and pub.get("agents", {}).get(FRT, {}).get("front") is True and pub["agents"][FRT]["kind"] == "user" and pub["agents"][FRT]["projects"] == [], list(pub.get("agents", {})))
 ros = R.build_roster("home", pr.entries(), prj.registry_raw(), fields={"front": FRT})
 check("3: build_roster keeps the fields it is given; to_json writes them", ros.fields == {"front": FRT} and ros.to_json()["fields"] == {"front": FRT})
 check("3: with none given the roster's fields are empty", R.build_roster("home", pr.entries(), prj.registry_raw(), fields={}).to_json()["fields"] == {})
+# the board-membership rule: the record's front is a member of the board whichever list names it
+PG = {"projects/hub": {"agents": {FM: {}, "home-hub-front": {}}, "back_agents": {}}}
+REC1 = {"hubrec": {"page": "projects/hub", "status": "active", "agents": {"home-hub-back": {"front": False, "role": "builder"}}}}
+REC0 = {"hubrec": {"page": "projects/hub", "status": "active", "agents": {"home-hub-front": {"front": True, "role": "front"}, "home-hub-back": {"front": False, "role": "builder"}}}}
+named = R.build_roster("home", REC1, PG, fields={"front": "home-hub-front"})
+plain = R.build_roster("home", REC1, PG, fields={})
+check("3: the page line of the board's front counts where the record's list omits it: a front member of that project", named.entries["home-hub-front"].front and named.front_of_project("projects/hub") == ("home-hub-front",), named.front_of_project("projects/hub"))
+check("3: a front the record's list omits and the board does not name is no member (the membership rule stands)", "home-hub-front" not in plain.entries and plain.front_of_project("projects/hub") == ())
+check("3: another page agent the list omits is still no member", FM not in named.entries)
+check("3: emptying the list changes nothing for the board's front: the entry equals the listed one", named.entries["home-hub-front"] == R.build_roster("home", REC0, PG, fields={"front": "home-hub-front"}).entries["home-hub-front"], named.entries["home-hub-front"])
+alone = R.build_roster("home", {}, {}, fields={"front": "home-lone-front"}).entries.get("home-lone-front")
+check("3: a front no list names gets its own entry: front, user, this board, no project", alone is not None and alone.front and alone.kind == "user" and alone.board == "home" and alone.projects == (), alone)
+check("3: that entry lists no project and the roster has no front for any", R.build_roster("home", {}, {}, fields={"front": "home-lone-front"}).front_of("home") == ("home-lone-front",))
+other = R.build_roster("home", {}, {}, {"away": {"home-lone-front": {"role": "front", "project": "x/y"}}}, fields={"front": "home-lone-front"})
+check("3: a front also on another board's roles is this board's entry, with the conflict reported", other.entries["home-lone-front"].board == "home" and any(d.kind == R.BOARD_CONFLICT for d in other.drift))
 pv.board_set("front", "")
 check("3: an empty name takes the field off the record and the published file", "front" not in record()["board"] and "front" not in json.loads(ROSTER.read_text(encoding="utf-8"))["fields"], record().get("board"))
 pv.board_set("front", FRT)
@@ -129,7 +144,7 @@ check("5: front_value answers the setting first, then the record", with_settings
 pv.board_set("front", FM)
 check("5: sole_front names the stored front once a page lists it as a front agent", with_settings(CLEAR, anchors.sole_front) == FM, with_settings(CLEAR, anchors.sole_front))
 pv.board_set("front", FRT)
-check("5: a stored front no page lists as a front names none, as a setting did, while the roster has no entry for it", with_settings(CLEAR, anchors.sole_front) == "")
+check("5: a stored front no page lists is a member of the board all the same: the roster has its entry and sole_front names it", with_settings(CLEAR, anchors.sole_front) == FRT, with_settings(CLEAR, anchors.sole_front))
 # the roster knows an agent no page row lists: the live registry asks it (the roster is built by hand and put in place of the board's own), a copy of the registry keeps its pages' answer
 def roster_of(**agents):
     rec = {"recd-record": {"name": "recd", "agents": {n: {"front": f, "role": "front" if f else "builder", **({"surface": "slack"} if sf else {})} for n, (f, sf) in agents.items()}}}
@@ -176,6 +191,29 @@ g = gaps(empty)
 check("7: with the audit agent off the record that one is a gap again, the builder still is not", "[audit] agent" in g and "[audit] builder" not in g, g)
 pv.board_set("audit_agent", AUD)
 check("7: a board whose store holds no record still gets the gap", {"[audit] agent", "[audit] builder"} <= gaps({"paths": {"store": str(T / "nowhere")}, "audit": {"agent": "", "builder": ""}}))
+
+# ---- 8. the board's front needs no list on the record: emptying the record's agents map of its project changes none of what the readers answer
+(T / "brain/projects/hubp.md").write_text("---\ntype: project\ntitle: Hubp\nkeeper: home-hubp-front\nagents:\n  home-hubp-front: talks to the owner\n  background:\n    home-hubp-back: builds\nstatus: active\n---\n\n# x\n", encoding="utf-8")
+pages.cmd_registry(quiet=True)
+pv.agent_role("projects/hubp", "home-hubp-back", "builder")
+pv.board_set("front", "home-hubp-front")
+def reads():
+    ros = pr.roster_build(others={}); reg = anchors.registry()
+    roles = anchors.file_roles(reg, None, {}, ros)
+    pr._roster_sync_safe()
+    pub = json.loads(ROSTER.read_text(encoding="utf-8"))
+    return {"roles": roles.get("home-hubp-front"), "entry": ros.entries.get("home-hubp-front"), "fronts": ros.front_of_project("projects/hubp"), "fields": dict(ros.fields), "projects": sorted(k for k in ros.projects if k.startswith("projects/hubp")),
+            "published": pub["agents"].get("home-hubp-front"), "main": (anchors.fallback_main("projects/hubp"), anchors.has_front("projects/hubp"), anchors.contact_main("projects/hubp"))}
+listed_reads = reads()
+check("8: with the list, the front is front on its project, keeper, and the board's front is the one named", listed_reads["roles"] == {"role": "front", "project": "projects/hubp", "keeper": True} and listed_reads["fronts"] == ("home-hubp-front",) and listed_reads["main"] == ("home-hubp-front", True, "home-hubp-front"), listed_reads)
+d = record()
+for v in d["projects"].values():
+    if v.get("page") == "projects/hubp": v["agents"] = {}
+REC.write_text(json.dumps(d))
+empty_reads = reads()
+check("8: the roles file entry (role front, keeper, project) is the same with the record's list empty", empty_reads["roles"] == listed_reads["roles"], empty_reads["roles"])
+check("8: the roster entry, the project's fronts, the board's fields and the project keys are the same with the list empty", all(empty_reads[k] == listed_reads[k] for k in ("entry", "fronts", "fields", "projects", "published")), empty_reads)
+check("8: fallback_main, has_front and contact_main are the same with the list empty", empty_reads["main"] == listed_reads["main"], empty_reads["main"])
 
 print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)
