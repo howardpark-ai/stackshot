@@ -465,6 +465,10 @@ saying `slack agent`.
     pv.agent_add(PL, "demo-pl-main", True, "the project's agent", io=IO)
     check("page-less project: pageless_rec keeps the surface of a slack agent and no other agent has one", pv.agent_add(PL, "demo-pl-chat", True, "answers", surface="slack", io=IO)["changed"] and pv.pageless_rec(PL)["agents"]["demo-pl-chat"].get("surface") == "slack"
           and "surface" not in pv.pageless_rec(PL)["agents"]["demo-pl-main"], pv.pageless_rec(PL)["agents"])
+    pv.agent_add(PL, "demo-pl-desk", False, "builds, under a name that does not end in -builder", role="builder", io=IO); pv.agent_add(PL, "demo-pl-notes", False, "no stored role", io=IO)
+    check("page-less project: a stored `builder` is that agent's role in pageless_rec and in the lookup (what the name alone would cut is `desk`); one with no stored role keeps the name's",
+          pv.pageless_rec(PL)["agents"]["demo-pl-desk"]["role"] == "builder" and prj.ref(PL)["agents"]["demo-pl-desk"]["role"] == "builder"
+          and pv.pageless_rec(PL)["agents"]["demo-pl-notes"]["role"] == "notes" and pv.pageless_rec(PL)["agents"]["demo-pl-main"]["role"] == "main", pv.pageless_rec(PL)["agents"])
 
     # ---- 5. a record that names no surface reads exactly as before
     check("before: a project that lists no slack agent has no surface field anywhere (row, roles.json, projects.json)", "surface_agents" not in row("projects/mixed") and all("surface" not in v for k, v in FR.items() if v["project"] == "projects/mixed")

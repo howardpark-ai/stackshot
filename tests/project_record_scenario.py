@@ -735,7 +735,7 @@ for slug, nm in (("rnpre", "rn-pre"), ("rnbare", "rn-bare")):
 p.cmd_registry(quiet=True)
 RN = {s: reg()[f"projects/{s}"]["id"] for s in ("rnpre", "rnbare")}
 def _agents(prefix):
-    return {f"{prefix}-main": {"front": True, "mandate_line": "talks"},
+    return {f"{prefix}-main": {"front": True, "role": "front", "mandate_line": "talks"},
             "ember-desk": {"front": False, "role": "builder", "mandate_line": "builds, renamed so its name no longer ends in -builder"},
             "ember-notes": {"front": False, "mandate_line": "no stored role, and a name that starts with no prefix"},
             f"{prefix}-docs": {"front": False, "mandate_line": "no stored role at all"}}
@@ -746,7 +746,7 @@ _pr.update(_put)
 _projects_registry._projects_sync(now=time.time() + 9500, force=True)
 pre_rec, bare_rec = (pj()["projects"][RN[s]] for s in ("rnpre", "rnbare"))
 check("rename: a stored `builder` role is published as `builder` although the agent's name does not end in -builder", pre_rec["agents"]["ember-desk"]["role"] == "builder" and bare_rec["agents"]["ember-desk"]["role"] == "builder", (pre_rec["agents"], bare_rec["agents"]))
-check("rename: with no stored role the published role is the one cut from the name, as before", [pre_rec["agents"][n]["role"] for n in ("rn-pre-main", "rn-pre-docs", "ember-notes")] == ["main", "docs", "notes"], pre_rec["agents"])
+check("rename: with no stored role, or a stored `front` (it only marks a front agent), the published role is the one cut from the name, as before", [pre_rec["agents"][n]["role"] for n in ("rn-pre-main", "rn-pre-docs", "ember-notes")] == ["main", "docs", "notes"], pre_rec["agents"])
 check("rename: the lookup answers what the published file does", prj.ref(RN["rnpre"])["agents"] == pre_rec["agents"] and prj.fields(RN["rnpre"])["agents"]["ember-desk"]["role"] == "builder", prj.ref(RN["rnpre"])["agents"])
 check("agent_prefix: a project whose record holds one publishes it", pre_rec.get("agent_prefix") == "rn-pre", pre_rec)
 check("agent_prefix: a project with none publishes no such key (its record is as it was)", "agent_prefix" not in bare_rec and "agent_prefix" not in pj()["projects"][A_ID] and set(pj()["projects"][A_ID]) == RECORD_FIELDS, bare_rec)
