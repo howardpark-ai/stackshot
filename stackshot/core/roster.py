@@ -29,6 +29,9 @@ Membership rule (the one project_registry._overlay lays on the page rows, so the
 agent was retired and sits under `former_agents`) gives the project's members alone and each one's front or background flag, and the page's `agents:` line adds nobody and makes nobody front, whoever it names; it is still reported as `page-only` or `front-differs` drift. An entry with no `agents` map,
 and a project with no entry, take the page's agents.
 
+Board-membership rule: the agent the board's record names as its front (`fields["front"]`, core/board_fields.py) is a member of the board whatever the lists say. A record entry that lists agents does not shut it out where a page lists it (it is a member of that project with the page's front flag and keeper mark,
+and the drift line still shows the record's entry lacks it), and with no list naming it anywhere it gets an entry of its own: front, a user agent, on no project.
+
 A project with a record entry and no page (the page is "no page file") is not drift: there is nothing to differ from. A record entry whose status is archived, and the page of one, is left out.
 Page-key rule (`Roster.projects`): the roster lists every non-retired page key of the page registry it is given, sub-pages and agentless pages included, each with exactly one board: this board for a page that lists this board's agents and has no record of its own, whatever another board's record says; else the board that holds the live (not retired) record of the key's top-level
 project (the first two parts of the key: `projects/alpha` for `projects/alpha/notes`); where no board holds one, the board whose agent names the key or its top-level project in that board's own roles else this board. A key two boards hold live records of goes to this board, else to the first other board by name; a record that is retired is no board's. A key whose top-level project is retired (its record
@@ -217,6 +220,7 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
     alias of the new one's entry. `retired` = the status words that leave a project out. `fields` = the board's own named agents (core/board_fields.py), carried as they are. `other_records` = the other boards' project records (board name → {permanent id: entry with `page` and `status`}, boards.py
     other_records_by_board): with `record` they say which board holds the live record of each top-level project, and so which board each page key answers to (see the page-key rule in the module text). Nothing is read from a file, a session list or a clock."""
     gone = {str(s).casefold() for s in retired}
+    named = str((fields or {}).get("front") or "")      # the board's own front agent: a member of this board whichever list names it (see the board-membership rule in the module text)
     live, dead = _holders(board, record, other_records or {}, gone)
     drift: list[Drift] = []
     acc: dict[str, _Acc] = {}
@@ -252,7 +256,7 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
         for n in [*rec, *(n for n in pg if n not in rec)]:
             a = rec.get(n)
             in_rec, in_pg = n in rec, n in pg
-            if in_pg and not in_rec and listed:        # the record lists the project's agents: it alone says who is a member; the page's extra line is drift only
+            if in_pg and not in_rec and listed and n != named:        # the record lists the project's agents: it alone says who is a member, except the board's named front; the page's extra line is drift only
                 if row:
                     drift.append(Drift(PAGE_ONLY, n, board, f"{proj}: the page lists it, the record's entry {pid} does not (the record rules: not a member)"))
                 continue
@@ -308,9 +312,11 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
         else:
             projects[key] = (claimed.get(key) or claimed.get(top) or board, "")
 
+    if named and named not in acc:                        # the board's record names a front agent no list names: it is a member of the board all the same, on no project yet
+        acc[named] = _Acc()
     entries: dict[str, Entry] = {}
     for n, a in sorted(acc.items()):
-        front = any(m.front for m in a.members)
+        front = any(m.front for m in a.members) or (n == named and not a.members)
         kind = SURFACE if a.surface else (USER if front else PROJECT)
         entries[n] = Entry(n, board, kind, front, tuple(a.members))
 

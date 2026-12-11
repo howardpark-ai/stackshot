@@ -358,12 +358,13 @@ def _overlay(cur: dict, e: dict, retired: set) -> dict:
     mark, problems = _kp.record_mark(e.get("agents")) if "agents" in e else ("", [])
     listed = e["agents"] if "agents" in e else (cur.get("agents") or {})
     page_mark = _kp.row_mark(cur)
-    if page_mark and page_mark not in listed:                    # the record removed the agent the page marks: the visible `keeper:` line is not read, and the row says why
+    board_front = _bf.get(_bf.FRONT)                             # the board's own front is a member wherever a page lists it (core/roster.py, the board-membership rule): its page mark stands though the record's list omits it
+    if page_mark and page_mark not in listed and page_mark != board_front:   # the record removed the agent the page marks: the visible `keeper:` line is not read, and the row says why
         problems = [*problems, f"`keeper: {page_mark}` on the page names an agent the project record does not list; the record's agents rule, so the line is ignored"]
     elif page_mark and _kp.off_sala(listed.get(page_mark)):      # a Slack agent is never the keeper: the line is read as a name the record does not list is
         problems = [*problems, f"`keeper: {page_mark}` on the page names a {surface_of(listed[page_mark])} agent, and the keeper is a sala session; the line is ignored"]
         page_mark = ""
-    mark = mark or (page_mark if page_mark in listed else "")    # the record's flag first, else the mark the page's own `keeper:` line gave
+    mark = mark or (page_mark if page_mark in listed or page_mark == board_front else "")    # the record's flag first, else the mark the page's own `keeper:` line gave
     if mark:                                                     # the marked agent is the row's keeper; the name line stays beside it
         new["session"] = mark; new["role"] = _kp.MARK
     elif cur.get("role") == _kp.MARK:                            # a page mark whose agent the record no longer lists: the page keeps no one by it
