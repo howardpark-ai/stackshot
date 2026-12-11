@@ -317,7 +317,7 @@ check("6.5 the pass does not call the park for a front agent's item", not parked
 fs_, _f = AC.filing_findings({"a9210": rd(9210)}, {}, now, env())
 check("6.5 …and the finding for it is still raised", any(f["category"] == "why-not-now" for f in fs_), fs_)
 
-# 6.7 the wait-end fix is one of the server's fixes (wait_end_scenario holds its cases); a send-back unmarks and declines only the kinds it names
+# 6.7 the wait-end fix is one of the server's fixes (wait_passes_scenario holds its cases); a send-back unmarks and declines only the kinds it names
 check("6.7 wait_end is one of the fixes", SF.WAIT_END == "wait_end" and SF.WAIT_END in SF.FIXES)
 meta_ = {}
 SF.mark(meta_, SF.WAIT_END, "item:board#" "1|aaaaaaaa"); SF.mark(meta_, SF.WAIT_END, "pr:o/r#7|bbbbbbbb")

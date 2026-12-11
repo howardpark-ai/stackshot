@@ -1,0 +1,556 @@
+"""What an agent's row and surface show: the live view, a board of one and the surface.
+
+Each part below was a suite of its own; tests/_parts.py runs each in a child process of its own (a fresh interpreter, scratch folder and config), so no part sees another's state.
+
+    tests/run-suite agent_views  -> exit 0 / 1"""
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _parts
+
+
+def part_agent_live_view():
+    """Scenario test for the board's session lists on roles.json's live flag — fixture data, no live store, no network, no server process (the render
+module is imported and called in-process, on a temporary config).
+
+Covers: an agent whose live flag is false is not drawn in a project page's Sessions section (a hub's agents and background agents, and a project's
+single session) nor on the index; one whose flag is true is; a name roles.json does not know, and a roles.json written while sala could not be read
+(no flag anywhere), hide nothing; an agent that owns an open item stays on the index whatever its flag; the agents of an archived project (its page
+status is one of retired_statuses) are drawn inside a `<details>` group titled "Archived" that starts closed, on the project page, and on the index as the foldable Archived group (home's heading, count and fold);
+and the project listing the picker reads is unchanged by the flag.
+
+    tests/run-suite agent_views        → exit 0 / 1"""
+    import json, os, re, sys, pathlib, logging, time
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="livetest-"); T = pathlib.Path(tmp)
+    toml = _instance.apply(_instance.base_toml())
+    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
+    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+    for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
+    (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+    NAMES = ("work-live-main", "work-live-docs", "work-live-idle", "work-live-bot", "work-live-gone", "work-solo", "work-done-main", "work-done-docs")
+    U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
+    (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
+    (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
+    def page(rel, front):
+        q = T / "brain" / rel; q.parent.mkdir(parents=True, exist_ok=True); q.write_text("---\n" + front + "\n---\n\n# x\n", encoding="utf-8")
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
+
+    page("projects/live.md", "type: project\ntitle: Live proj\ndisplay-name: work-live\nagents:\n  work-live-main: talks to the owner\n  work-live-docs: keeps the docs\n  work-live-idle: has no session\n"
+                             "  background:\n    work-live-bot: sweeps\n    work-live-gone: has no session either\nstatus: active")
+    page("projects/solo.md", "type: project\ntitle: Solo proj\ndisplay-name: work-solo\nagents:\n  work-solo: the only session\nstatus: active")
+    page("projects/done.md", "type: project\ntitle: Done proj\ndisplay-name: work-done\nagents:\n  work-done-main: was the contact\n  work-done-docs: kept the docs\nstatus: archived")
+    from stackshot.projects import pages as p; from stackshot.anchors import anchors as _A; from stackshot.projects import projects as prj
+    from stackshot.web.ui import render as ui_render
+    p.cmd_registry(quiet=True)
+    now = time.time()
+    def item(n, proj, owner):
+        (T / f"store/a/{n}.json").write_text(json.dumps({"id": n, "subject": f"[home] item {n}", "status": "open", "description": "x", "created": now, "updated": now,
+                                                         "metadata": {"project": proj, "owner": U[owner], "mover": U[owner]}}))
+    item(901, "projects/live", "work-live-main"); item(902, "projects/live", "work-live-gone")      # work-live-gone owns an open item although it has no session
+    item(903, "projects/solo", "work-solo"); item(904, "projects/done", "work-done-main")
+    ROLES = T / "state/roles.json"
+    def roles(flags):
+        """roles.json as the server writes it, `live` as given ({name: bool or None for no flag}); None = no file."""
+        if flags is None:
+            ROLES.unlink(missing_ok=True); return
+        ROLES.write_text(json.dumps({"generated": "2026-11-01T00:00:00Z", "sessions": {n: {"role": "front", "project": "x"} | ({} if v is None else {"live": v}) for n, v in flags.items()}}))
+    def board(): return ui_render.Board(f"{tmp}/store")
+    def text(h): return re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", h))
+    def index_of(bd):
+        return bd.projects_table()
+
+    # ---- the flag's reader
+    roles({"a": True, "b": False, "c": None}); check("roles_live: a boolean per name, a name with no flag left out", _A.roles_live() == {"a": True, "b": False}, _A.roles_live())
+    roles(None); check("roles_live: no file gives {}", _A.roles_live() == {})
+    ROLES.write_text("not json"); check("roles_live: a damaged file gives {}", _A.roles_live() == {})
+
+    # ---- a hub project page
+    LIVE = {"work-live-main": True, "work-live-docs": True, "work-live-idle": False, "work-live-bot": True, "work-live-gone": False}
+    roles(LIVE); bd = board(); n, h = bd.sessions_html("projects/live")
+    check("project page: an agent whose live flag is false is not drawn (a front and a background one)", "work-live-idle" not in h and "work-live-gone" not in h, text(h))
+    check("project page: an agent whose live flag is true is drawn", all(x in h for x in ("work-live-main", "work-live-docs", "work-live-bot")), text(h))
+    check("project page: the Sessions count is the drawn ones", n == 3, n)
+    check("project page: an active project has no Archived group", "Archived" not in h and "<details" not in h, h)
+    check("picker listing: still carries every agent of the project (the flag hides nothing there)", set(prj.ref("projects/live")["agents"]) == set(LIVE), prj.ref("projects/live")["agents"])
+    roles({**LIVE, "work-live-idle": True}); h2 = board().sessions_html("projects/live")[1]
+    check("project page: the same agent is drawn once its flag turns true", "work-live-idle" in h2, text(h2))
+    roles(None); n3, h3 = board().sessions_html("projects/live")
+    check("no roles.json: nothing is hidden", n3 == 5 and all(x in h3 for x in LIVE), (n3, text(h3)))
+    roles({k: None for k in LIVE}); n4, h4 = board().sessions_html("projects/live")
+    check("a roles.json written while sala could not be read (no flag anywhere): nothing is hidden", n4 == 5 and all(x in h4 for x in LIVE), (n4, text(h4)))
+    roles({"work-live-main": True}); n5, h5 = board().sessions_html("projects/live")
+    check("a name roles.json does not know is shown", n5 == 5, (n5, text(h5)))
+
+    # ---- a project without an agents map
+    roles({"work-solo": False}); n6, h6 = board().sessions_html("projects/solo")
+    check("single-session project: a session whose live flag is false is not drawn", n6 == 0 and "work-solo" not in h6, (n6, text(h6)))
+    roles({"work-solo": True}); n7, h7 = board().sessions_html("projects/solo")
+    check("single-session project: a session whose live flag is true is drawn", n7 == 1 and "work-solo" in h7, (n7, text(h7)))
+
+    # ---- an archived project: its agents sit in a closed "Archived" group
+    roles({"work-done-main": True, "work-done-docs": False}); n8, h8 = board().sessions_html("projects/done")
+    check("archived project page: the live agents sit inside a details group titled Archived, closed by default", n8 == 1 and h8.startswith('<details class="archived"><summary>Archived') and h8.endswith("</details>")
+          and "open" not in re.match(r"<details[^>]*>", h8).group(0) and "work-done-main" in h8, text(h8))
+    check("archived project page: its agent with no live session is not drawn either", "work-done-docs" not in h8, text(h8))
+    roles(None); n9, h9 = board().sessions_html("projects/done")
+    check("archived project page: with no flags both agents are in the one group", n9 == 2 and h9.count("<details") == 1 and "work-done-docs" in h9 and h9.index("<summary>Archived") < h9.index("work-done-main"), text(h9))
+    roles({"work-done-main": False, "work-done-docs": False}); n10, h10 = board().sessions_html("projects/done")
+    check("archived project page: with no live agent there is no empty group", n10 == 0 and "<details" not in h10, h10)
+
+    # ---- the Projects page table
+    roles({**LIVE, "work-done-main": True, "work-done-docs": False}); bd = board(); sec = index_of(bd)
+    names = {x[0].split("/", 1)[-1] for x in bd.index_lines("projects/live", bd.by_proj.get("projects/live", []))}
+    check("index_lines: live agents and the owner of an open item are kept, a not-live agent that owns nothing is dropped", "work-live-main" in names and "work-live-gone" in names and "work-live-idle" not in names, names)
+    check("index: a not-live agent that owns nothing is absent", "work-live-idle" not in sec, text(sec)[:500])
+    AH = '<details class="fold sfold" data-fold="projects.archived"><summary><h3 class="iscope">Archived <span class="count">1</span></h3></summary>'
+    def at(nm):     # where an agent's name is drawn; a "?" may follow it after a space
+        return re.search(">" + re.escape(nm) + "[ <]", sec).start()
+    check("index: the archived project sits in one closed Archived fold (home's heading and count), after the active projects", sec.count(AH) == 1
+          and sec.index(AH) < at("work-done-main") and at("work-live-main") < sec.index(AH) and at("work-solo") < sec.index(AH), text(sec)[:600])
+    check("index: the group is not open", not re.search(r'<details class="fold sfold" data-fold="projects.archived"[^>]*\bopen', sec))
+    check("index: the markup stays balanced (details and tables)", sec.count("<details") == sec.count("</details>") and sec.count("<table") == sec.count("</table>"), (sec.count("<details"), sec.count("</details>"), sec.count("<table"), sec.count("</table>")))
+    roles(None); sec2 = index_of(board())
+    check("index: with no flags the unlisted-live agents show as before, and the Archived group is still there", "work-live-idle" in sec2 and sec2.count(AH) == 1, text(sec2)[:400])
+    (T / "store/a/904.json").unlink(); (T / "brain/projects/done.md").unlink(); p.cmd_registry(quiet=True)      # the archived project goes: its item and its page
+    sec3 = index_of(board())
+    check("index: with no archived project on it there is no Archived group", "Archived" not in sec3, text(sec3)[:300])
+
+    print(("ok" if not fails else "FAILED") + f": agent live view scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
+
+
+def part_agent_one_board():
+    """Scenario test: an agent belongs to exactly one board, refused at write time by agent_add.
+
+Same two real boards as roles_all_boards (this board and a second one in its boards_dir); the second board's project record stands for the agents it lists.
+
+  1  same board   adding an agent to a project of this board, and the same agent again, works
+  2  other board  adding an agent that is listed on a project of another board is refused (409) with a message that names the agent, that board, and the fix (agent-retire there, or another name);
+                  the name is matched without case, and nothing is written to this board's record
+  3  not a clash  an agent retired on the other board (gone from its map), one on an archived project there, and one whose roles entry there carries renamed_to, are each added
+  4  padded name   a name with spaces round it is the same agent: refused when the other board lists it, and the same entry (not a second one) when this board does
+  5  roles file    the other board's roles-own.json missing, not JSON, or with `sessions` not an object says nothing of a rename, so the project record's listing stands: refused (409)
+  6  record file   the other board's project record missing or not JSON lists nobody (a board that cannot be read lists nobody): the agent is added
+
+    tests/run-suite agent_views        -> exit 0 / 1"""
+    import json, os, re, sys, pathlib, logging, time
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="rolesboards-"); T = pathlib.Path(tmp)       # removed, and locked while this runs, by _scratch (on a pass, a failing check or an exception)
+    os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()                  # nothing of the host's boards folder
+    base = _instance.apply(_instance.base_toml(), owner=True)
+    base = base.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in base
+
+
+    def toml_of(root, extra=""):
+        t = base
+        for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"),
+                         ("state", f"{root}/state"), ("secrets", f"{root}/secrets"), ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Dubai")):
+            t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
+        t, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', t); assert n == 1
+        return t + extra
+
+
+    main = T / "main"; dev = T / "boards/dev"
+    for root in (main, dev):
+        for d in ("store/a", "state", "brain/projects", "secrets", "touch"): (root / d).mkdir(parents=True)
+        (root / "store/next-id").write_text("10"); (root / "store/anchors.json").write_text("{}")
+    (main / "stackshot.toml").write_text(toml_of(main, f'\n[board_create]\nboards_dir = "{T / "boards"}"\n'), encoding="utf-8")
+    (dev / "stackshot.toml").write_text(toml_of(dev), encoding="utf-8")
+    (main / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    (T / "fleet/a").mkdir(parents=True); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
+    os.environ.update(STACKSHOT_CONFIG=str(main / "stackshot.toml"), STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=str(T / "fleet"), STACKSHOT_SALA=str(T / "no-such-sala")); os.environ.pop("STACKSHOT_URL", None)
+
+
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+
+    from stackshot.core import boards
+    from stackshot.projects import pages as p
+    from stackshot.projects import project_verbs as pv
+    p.cmd_registry(quiet=True)
+    RECORD = main / "store/project-record.json"; DREC = dev / "store/project-record.json"
+    def err(fn):
+        try: fn(); return None, ""
+        except pv.VerbError as e: return e.status, str(e)
+    def put_dev(agents, status="active"): DREC.write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "name": "dev", "status": status, "agents": agents}}}))
+
+    pv.create("home-mine", "home", io=None)
+    pv.agent_add("home-mine", "home-mine-main", True, "talks")
+    put_dev({"infra-eng": {"front": True, "mandate_line": "builds"}})
+
+    # ---- 1. same board
+    check("1: an agent of no other board is added", pv.agent_add("home-mine", "home-mine-doc", False, "writes")["changed"] is True)
+    check("1: the same agent again changes nothing", pv.agent_add("home-mine", "home-mine-doc", False, "writes")["changed"] is False)
+
+    # ---- 2. other board
+    before = RECORD.read_bytes()
+    for nm in ("infra-eng", "INFRA-ENG"):
+        st, msg = err(lambda: pv.agent_add("home-mine", nm, True, "builds too"))
+        check(f"2: {nm} (listed on the other board) is refused with 409", st == 409, (st, msg))
+        check(f"2: …the message names the agent, the board, the project and the fix", nm.lower() in msg.lower() and "dev" in msg and "projects/dev" in msg and "agent-retire" in msg and "another name" in msg, msg)
+    check("2: …and nothing was written", RECORD.read_bytes() == before)
+
+    # ---- 3. not a clash
+    put_dev({})
+    check("3: an agent retired on the other board is added", pv.agent_add("home-mine", "infra-eng", True, "builds")["changed"] is True)
+    pv.agent_retire("home-mine", "infra-eng")
+    put_dev({"old-eng": {"front": True, "mandate_line": "x"}}, status="archived")
+    check("3: an agent on an archived project of the other board is added", pv.agent_add("home-mine", "old-eng", True, "x")["changed"] is True)
+    pv.agent_retire("home-mine", "old-eng")
+    put_dev({"was-eng": {"front": True, "mandate_line": "x"}})
+    (dev / "state" / boards.ROLES_FILE).write_text(json.dumps({"sessions": {"was-eng": {"role": "front", "renamed_to": "now-eng"}}}))
+    check("3: an agent the other board renamed (renamed_to) is added", pv.agent_add("home-mine", "was-eng", True, "x")["changed"] is True)
+
+    # ---- 4. a padded name
+    put_dev({"pad-eng": {"front": True, "mandate_line": "builds"}})
+    before = RECORD.read_bytes()
+    st, msg = err(lambda: pv.agent_add("home-mine", " pad-eng ", True, "builds too"))
+    check("4: a padded name listed on the other board is refused with 409", st == 409, (st, msg))
+    check("4: …and nothing was written", RECORD.read_bytes() == before)
+    r1 = pv.agent_add("home-mine", " home-mine-pad ", False, "pads")
+    check("4: a padded name is listed stripped", r1["name"] == "home-mine-pad" and r1["changed"] is True, r1)
+    check("4: the same name unpadded is the same entry", pv.agent_add("home-mine", "home-mine-pad", False, "pads")["changed"] is False)
+    check("4: …and so is another padding", pv.agent_add("home-mine", "  home-mine-pad", False, "pads")["changed"] is False)
+    pv.agent_retire("home-mine", "home-mine-pad")
+    # the other verbs that take an agent name, given it padded
+    pv.agent_add("home-mine", "home-mine-pad", False, "pads")
+    check("4: agent_mandate finds a padded name", err(lambda: pv.agent_mandate("home-mine", " home-mine-pad ", "pads more"))[0] is None)
+    check("4: agent_rename finds a padded old name", err(lambda: pv.agent_rename("home-mine", " home-mine-pad ", "home-mine-pad2"))[0] is None)
+    check("4: agent_retire finds a padded name", pv.agent_retire("home-mine", " home-mine-pad2 ")["result"] == "line removed")
+
+
+    def err_any(fn):
+        try: fn(); return None, ""
+        except pv.VerbError as e: return e.status, str(e)
+        except Exception as e: return type(e).__name__, str(e)       # a swallow that no longer swallows shows as a failing check, not a crash of the suite
+
+
+    # ---- 5. the other board's roles-own.json cannot be read: its record still lists the agent, so the agent is refused
+    put_dev({"keep-eng": {"front": True, "mandate_line": "builds"}})
+    RO = dev / "state" / boards.ROLES_FILE
+    for label, setup in (("missing", lambda: RO.unlink(missing_ok=True)),
+                         ("not JSON", lambda: RO.write_text("{not json")),
+                         ("empty", lambda: RO.write_text("")),
+                         ("no sessions key", lambda: RO.write_text("{}")),
+                         ("sessions a list", lambda: RO.write_text('{"sessions": ["keep-eng"]}')),
+                         ("sessions null", lambda: RO.write_text('{"sessions": null}')),
+                         ("document a list", lambda: RO.write_text("[]")),
+                         ("entry not an object", lambda: RO.write_text('{"sessions": {"keep-eng": "renamed"}}'))):
+        setup(); before = RECORD.read_bytes()
+        st, msg = err_any(lambda: pv.agent_add("home-mine", "keep-eng", True, "builds too"))
+        check(f"5: roles file {label}: the agent is refused with 409", st == 409 and "dev" in msg, (st, msg))
+        check(f"5: roles file {label}: …and nothing was written", RECORD.read_bytes() == before)
+
+    # ---- 6. the other board's project record cannot be read: it lists nobody
+    for label, setup in (("missing", lambda: DREC.unlink(missing_ok=True)), ("not JSON", lambda: DREC.write_text("{not json")), ("not an object", lambda: DREC.write_text("[]"))):
+        setup()
+        st, msg = err_any(lambda: pv.agent_add("home-mine", "rec-eng", True, "builds"))
+        check(f"6: record {label}: the agent is added", st is None, (st, msg))
+        pv.agent_retire("home-mine", "rec-eng")
+
+    print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+    sys.exit(1 if fails else 0)
+
+
+def part_agent_surface():
+    """Scenario test for the surface of a project's agent (project_registry.py `surface`, project_verbs.agent_add, the `post project-agent` verb and client, anchors.front_agents / session_roles, the router's
+and the audit's recipient pickers, keeper.successor, waits/successor.py): fixture data (fake names such as demo-slack), no live store, no network, no server process (the page store is the plain markdown
+folder of a temporary config).
+
+Covers: the record's agent entry with and without a surface (absent, "sala", "slack", a value that is none of them refused in words by the reader and by the writer); a stored "sala" written as absent, so a
+sala agent's entry is what it always was; a slack agent refused as the keeper (the first agent of a project, the `keeper` verb), as a mover (a background agent), as -main (listing it, renaming one to it);
+roles.json and projects.json (and the registry's rows) carrying the surface for a slack agent only; front_agents, main_of, the keeper's and the successor's pickers, the router's agents and the audit's
+-main skipping a slack agent while another front agent of the same project is still found, and a slack agent still a front agent for the gates (roles.json says `front`); a record that names no
+surface reading exactly as before; the `post project-agent` call end to end (the service on a temporary store, and the client's argument handling), with the role word `slack`; the sessions tool
+saying `slack agent`.
+
+    tests/run-suite agent_views        → exit 0 / 1"""
+    import json, logging, os, pathlib, re, sys
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance, _form_pass
+    tmp = _scratch.mkdtemp(prefix="agentsurf-"); T = pathlib.Path(tmp)
+    toml = _instance.apply(_instance.base_toml())
+    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
+    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+    for d in ("store/a", "fleet/a", "state/demo-one", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
+    (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+    (T / "fleet/a/sessions.json").write_text("{}")
+    (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
+    BRAIN = T / "brain"
+    def page(rel, front, body="# x\n"):
+        q = BRAIN / rel; q.parent.mkdir(parents=True, exist_ok=True); q.write_text("---\n" + front + "\n---\n\n" + body, encoding="utf-8")
+    def text(rel): return (BRAIN / (rel + ".md")).read_text(encoding="utf-8")
+    page("projects/demo.md", "type: project\ntitle: Demo\ndisplay-name: demo\nagents:\n  demo-main: talks to the user\n  demo-docs: keeps the docs\n  background:\n    demo-builder: builds and merges\nstatus: active")
+    page("projects/empty.md", "type: project\ntitle: Empty\ndisplay-name: demo-empty\nstatus: active")
+    page("projects/mixed.md", "type: project\ntitle: Mixed\ndisplay-name: demo-mixed\nagents:\n  demo-mixed-docs: keeps the docs\n  background:\n    demo-mixed-builder: builds and merges\nstatus: active")
+    page("projects/wm.md", "type: project\ntitle: Wm\ndisplay-name: wm\nagents:\n  wm-main: talks to the user\n  wm-docs: keeps the docs\n  background:\n    wm-builder: builds and merges\nstatus: active")
+    page("projects/wm/notes.md", "type: note\ntitle: Notes\nagent: wm-chat")
+    page("projects/wm/log.md", "type: note\ntitle: Log")
+    page("projects/rb.md", "type: project\ntitle: Rb\ndisplay-name: rb\nstatus: active")
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+
+    from stackshot.core import config as _cfg
+    from stackshot.projects import pages as p; from stackshot.projects import projects as prj; from stackshot.projects import project_registry as pr; from stackshot.projects import project_verbs as pv
+    from stackshot.projects import keeper as _kp; from stackshot.router import page_debt
+    from stackshot.anchors import anchors; from stackshot.router import router, router_live; from stackshot.waits import successor as wsucc
+    from stackshot.audit import audit_run
+    from stackshot.web import server
+    from stackshot.web.tools import sessions as sessions_tool
+    from stackshot.service import projects as _psvc; from stackshot.web.routes import client_api as _rt_client
+    from stackshot.fleet import client
+    p.cmd_registry(quiet=True)
+    IO = page_debt.PlainIO(); _psvc.PAGE_IO = IO
+    def reg(): return json.loads((T / "store/projects.json").read_text())["pages"]
+    ids = {k: e["id"] for k, e in reg().items()}
+    D, E, M = ids["projects/demo"], ids["projects/empty"], ids["projects/mixed"]
+    WM, RB = ids["projects/wm"], ids["projects/rb"]
+    REC = T / "store/project-record.json"
+    def recfile(): return json.loads(REC.read_text())
+    def entry(pid): return pr.entries()[pid]
+    def row(key="projects/demo"): return anchors.registry()[key]
+    def pv_err(fn):
+        try: fn(); return 0
+        except pv.VerbError as e: return e.status
+    def pv_msg(fn):
+        try: fn(); return ""
+        except pv.VerbError as e: return e.message
+    def prec(key="projects/demo"): return prj.build()["projects"][ids[key]]
+
+    # ---- 1. the record: an agent entry with and without a surface
+    GOOD = {"name": "demo", "agents": {"demo-main": {"front": True, "mandate_line": "m", "keeper": True}, "demo-docs": {"front": True, "mandate_line": "d"}}}
+    X = "".join(["pr", "j", chr(95), format(0xfade, "08x")])  # built from parts: the id shape is fixed, the value is made up
+    def parse_err(agents):
+        try: pr.parse({"projects": {X: {**GOOD, "agents": agents}}}); return ""
+        except ValueError as e: return str(e)
+    base = {"demo-main": {"front": True, "mandate_line": "m", "keeper": True}}
+    check("record: an entry with no surface, with the surface sala and with the surface slack is valid", all(parse_err({**base, "demo-chat": {"front": True, "mandate_line": "c", **s}}) == "" for s in ({}, {"surface": "sala"}, {"surface": "slack"})))
+    msg = parse_err({**base, "demo-chat": {"front": True, "mandate_line": "c", "surface": "carrier-pigeon"}})
+    check("record: a surface that is none of sala and slack is refused, in words, naming the agent and the two surfaces", "demo-chat" in msg and "carrier-pigeon" in msg and "a surface is sala or slack" in msg, msg)
+    check("record: a slack agent that is a background agent is refused (a mover is never a slack agent)", "background agent" in parse_err({**base, "demo-chat": {"front": False, "mandate_line": "c", "surface": "slack"}}))
+    check("record: a slack agent that is the keeper is refused", "keeper" in parse_err({"demo-chat": {"front": True, "mandate_line": "c", "surface": "slack", "keeper": True}}))
+    check("record: a slack agent named -main is refused", "-main" in parse_err({**base, "demo-x-main": {"front": True, "mandate_line": "c", "surface": "slack"}}))
+    check("record: a surface that is no text is refused too", parse_err({**base, "demo-chat": {"front": True, "mandate_line": "c", "surface": ["slack"]}}) != "")
+    check("record: surface_of reads absent as sala, and off_sala is true for slack only", pr.surface_of({"front": True}) == "sala" and pr.surface_of({"surface": "slack"}) == "slack" and pr.off_sala({"surface": "slack"}) and not pr.off_sala({"surface": "sala"}) and not pr.off_sala({}) and not pr.off_sala(None))
+
+    # ---- 2. the verb: a slack agent is listed, a sala one is what it always was
+    check("verb: the first listing creates the project's entry from its page, with no surface on any agent", pv.agent_add(D, "demo-plain", True, "a sala agent", io=IO)["changed"] and all("surface" not in a for a in entry(D)["agents"].values()), entry(D)["agents"])
+    r_sala = pv.agent_add(D, "demo-explicit", True, "says sala", surface="sala", io=IO, by="demo-main")
+    r_none = pv.agent_add(D, "demo-implicit", True, "says nothing", io=IO, by="demo-main")
+    check("verb: surface sala is written as absent: the entry has the keys an agent listed with no surface has", set(entry(D)["agents"]["demo-explicit"]) == set(entry(D)["agents"]["demo-implicit"]) == {"front", "mandate_line", "by", "at", "role"}, entry(D)["agents"])
+    check("verb: …and the answer does not say a surface", "surface" not in r_sala and "surface" not in r_none)
+    before = REC.read_bytes()
+    r = pv.agent_add(D, "demo-slack", True, "answers his Slack messages", surface="slack", io=IO, by="demo-main")
+    check("verb: a slack agent is listed with its surface on its entry, front, and not the keeper", entry(D)["agents"]["demo-slack"]["surface"] == "slack" and entry(D)["agents"]["demo-slack"]["front"] is True
+          and "keeper" not in entry(D)["agents"]["demo-slack"] and r["surface"] == "slack" and r["changed"], entry(D)["agents"]["demo-slack"])
+    check("verb: …the page's agents block lists it as a front agent (the page has no surface line)", r["mirror"]["state"] == "written" and "demo-slack" in text("projects/demo") and "surface" not in text("projects/demo"), text("projects/demo"))
+    check("verb: said again as it is, it changes nothing", not pv.agent_add(D, "demo-slack", True, "answers his Slack messages", surface="slack", io=IO)["changed"])
+    check("verb: the same name listed with another surface (sala) is a 409 that names the surface", pv_err(lambda: pv.agent_add(D, "demo-slack", True, "answers his Slack messages", io=IO)) == 409
+          and "slack" in pv_msg(lambda: pv.agent_add(D, "demo-slack", True, "answers his Slack messages", io=IO)))
+    rec0 = REC.read_bytes()
+    check("verb: a surface that is none of them is a 400 in words, nothing written", pv_err(lambda: pv.agent_add(D, "demo-pigeon", True, "x", surface="carrier-pigeon", io=IO)) == 400
+          and pv_msg(lambda: pv.agent_add(D, "demo-pigeon", True, "x", surface="carrier-pigeon", io=IO)).startswith("surface 'carrier-pigeon' is not known; a surface is sala or slack") and REC.read_bytes() == rec0)
+    check("verb: a slack agent as a background agent (a mover) is refused", pv_err(lambda: pv.agent_add(D, "demo-slack-bg", False, "x", surface="slack", io=IO)) == 400 and "front agent" in pv_msg(lambda: pv.agent_add(D, "demo-slack-bg", False, "x", surface="slack", io=IO)) and REC.read_bytes() == rec0)
+    check("verb: a slack agent named -main is refused", pv_err(lambda: pv.agent_add(D, "demo-x-main", True, "x", surface="slack", io=IO)) == 400 and "-main" in pv_msg(lambda: pv.agent_add(D, "demo-x-main", True, "x", surface="slack", io=IO)) and REC.read_bytes() == rec0)
+    check("verb: a slack agent as the first agent of a project (it would be the keeper) is refused, and the project stays without agents", pv_err(lambda: pv.agent_add(E, "demo-empty-slack", True, "x", surface="slack", io=IO)) == 400
+          and "keeper" in pv_msg(lambda: pv.agent_add(E, "demo-empty-slack", True, "x", surface="slack", io=IO)) and not (entry(E).get("agents") if E in pr.entries() else {}) and REC.read_bytes() == rec0)
+    check("verb: a sala agent first, then a slack one: the keeper is the sala agent", pv.agent_add(E, "demo-empty-main", True, "the project's agent", io=IO)["keeper_marked"] == "demo-empty-main"
+          and pv.agent_add(E, "demo-empty-slack", True, "answers", surface="slack", io=IO)["changed"] and entry(E)["agents"]["demo-empty-main"].get("keeper") is True and "keeper" not in entry(E)["agents"]["demo-empty-slack"])
+    rec0 = REC.read_bytes()
+    check("verb: the keeper mark is never moved to a slack agent (the keeper verb, a dry run or not)", pv_err(lambda: pv.keeper(D, "demo-slack", apply=True, io=IO)) == 400 and "keeper is a sala session" in pv_msg(lambda: pv.keeper(D, "demo-slack", apply=True, io=IO)) and REC.read_bytes() == rec0)
+    check("verb: a slack agent is not renamed -main (400), and another name keeps the surface", pv_err(lambda: pv.agent_rename(D, "demo-slack", "demo-z-main", io=IO)) == 400
+          and pv.agent_rename(D, "demo-slack", "demo-chat", io=IO)["result"] == "renamed" and entry(D)["agents"]["demo-chat"]["surface"] == "slack" and "demo-slack" not in entry(D)["agents"])
+    check("verb: the mandate of a slack agent changes and its surface stays", pv.agent_mandate(D, "demo-chat", "answers his Slack app messages", io=IO)["changed"] and entry(D)["agents"]["demo-chat"]["surface"] == "slack")
+
+    # ---- 3. the derived files and the registry's rows
+    check("rows: the registry row names its non-sala agents, and only them", row()["surface_agents"] == {"demo-chat": "slack"} and "surface_agents" not in row("projects/mixed"), row().get("surface_agents"))
+    PR = prec()
+    check("projects.json: a slack agent's record carries the surface, a sala agent's has none", PR["agents"]["demo-chat"]["surface"] == "slack" and PR["agents"]["demo-chat"]["front"] is True
+          and all("surface" not in a for n, a in PR["agents"].items() if n != "demo-chat"), PR["agents"])
+    check("projects.json: the keeper and the main of the project are the sala agents", PR["keeper"] != "demo-chat" and prj.main_of(PR["agents"]) == "demo-main", (PR["keeper"], prj.main_of(PR["agents"])))
+    FR = anchors.file_roles(anchors.registry(), set())
+    check("roles.json: a slack agent is a front agent with the surface slack", {k: v for k, v in FR["demo-chat"].items() if k != "live"} == {"role": "front", "project": "projects/demo", "surface": "slack"}, FR["demo-chat"])
+    check("roles.json: a sala agent has no surface field, as before", "surface" not in FR["demo-main"] and "surface" not in FR["demo-docs"] and "surface" not in FR["demo-builder"] and FR["demo-main"]["role"] == "front", FR["demo-main"])
+    check("roles.json: the same through session_roles (the server's own gates)", anchors.session_roles(anchors.registry(), set())["demo-chat"]["surface"] == "slack" and anchors.session_roles(anchors.registry(), set())["demo-chat"]["role"] == "front")
+    check("roles.json: written to the file with the surface for the slack agent only", (pr._roles_sync(now=1.0e9) or True) and json.loads((T / "state/roles.json").read_text())["sessions"]["demo-chat"].get("surface") == "slack"
+          and "surface" not in json.loads((T / "state/roles.json").read_text())["sessions"]["demo-main"])
+    prj.sync(force=True); PJ = json.loads(pr.PROJECTS.read_text())["projects"][D]
+    check("projects.json: the published file has it too", PJ["agents"]["demo-chat"]["surface"] == "slack" and "surface" not in PJ["agents"]["demo-main"], PJ["agents"])
+
+    # ---- 4. the pickers skip a slack agent, and another front agent of the project is still found
+    R = row()
+    check("front_agents: leaves a slack agent out, the other front agents stay in the page's order", anchors.front_agents(R) == ["demo-main", "demo-docs", "demo-plain", "demo-explicit", "demo-implicit"], anchors.front_agents(R))
+    check("main_of: the -main agent, not a slack agent", anchors.main_of(R) == "demo-main" and anchors.main_of({"agents": {"demo-chat": "c", "demo-docs": "d"}, "surface_agents": {"demo-chat": "slack"}}) == "demo-docs")
+    check("main_of: a project whose only front agent is a slack agent has none (the page's hub or the scope's general one answers)", anchors.main_of({"agents": {"demo-chat": "c"}, "surface_agents": {"demo-chat": "slack"}}) == ""
+          and anchors.front_agents({"agents": {"demo-chat": "c"}, "surface_agents": {"demo-chat": "slack"}}) == [])
+    check("keeper.successor: a slack agent never takes the mark; the -main agent, else the first sala front agent, does", _kp.successor({"demo-chat": {"front": True, "mandate_line": "c", "surface": "slack"}, "demo-docs": {"front": True, "mandate_line": "d"}}) == "demo-docs"
+          and _kp.successor({"demo-chat": {"front": True, "mandate_line": "c", "surface": "slack"}}) == "" and _kp.successor({"demo-chat": {"front": True, "mandate_line": "c", "surface": "slack"}, "demo-x-main": {"front": True, "mandate_line": "m"}}) == "demo-x-main")
+    check("successor: the hand-over list of the page names the slack agent nowhere, the sala front agents stay, in order", [n for n, _k in wsucc.agents_of(R)] == ["demo-main", "demo-docs", "demo-plain", "demo-explicit", "demo-implicit", "demo-builder"], wsucc.agents_of(R))
+    check("successor: a page whose only listed front agent is a slack agent lists no front agent", wsucc.agents_of({"agents": {"demo-chat": "c", "demo-b": "builds"}, "back_agents": {"demo-b": "builds"}, "surface_agents": {"demo-chat": "slack"}}) == [("demo-b", "back")])
+    cx = router.Context(); fr, bk = cx.agents("projects/demo")
+    check("router: the recipients of a notice are the sala front agents and the background agents, never the slack agent", "demo-chat" not in fr and set(fr) >= {"demo-main", "demo-docs"} and set(bk) == {"demo-builder"} and cx.main_agent("projects/demo") == "demo-main", (fr, bk))
+    fl, bl = router_live._agents_of("projects/demo", anchors.registry())
+    check("router_live: the same for the live router's agents of a project", "demo-chat" not in fl and "demo-main" in fl and set(bl) == {"demo-builder"}, (fl, bl))
+    genv = audit_run.Env(); genv.fallback = None
+    check("audit: the project's -main agent (the recipient of a finding) is a sala agent, and so is the fallback of a project", genv.main_of("projects/demo") == "demo-main" and anchors.fallback_main("projects/demo") == "demo-main", genv.main_of("projects/demo"))
+    check("audit: an item's contact and its front agents never offer the slack agent", "demo-chat" not in __import__("stackshot.model.contact", fromlist=["fronts"]).fronts("projects/demo") and "demo-main" in __import__("stackshot.model.contact", fromlist=["fronts"]).fronts("projects/demo"))
+    check("gates: a slack agent is still a front agent for the gates that guard one (roles.json says front, retired is not set)", FR["demo-chat"]["role"] == "front" and not FR["demo-chat"].get("retired"))
+    # a project whose only front agent besides its slack agent is gone: the project falls to its hub's or the scope's -main agent, as one with no front agent does
+    check("a project with a slack agent and a builder only: the front agents of its page are empty and nobody is the slack agent's -main", (lambda e: anchors.front_agents(e) == [] and anchors.main_of(e) == "")(
+          {"agents": {"demo-mixed-chat": "c", "demo-mixed-builder": "builds"}, "back_agents": {"demo-mixed-builder": "builds"}, "surface_agents": {"demo-mixed-chat": "slack"}}))
+
+    # ---- 4b. a page line never makes a slack agent the keeper (the page's `keeper:` line, a sub-page's `agent:` line, a sub-page mark in the record)
+    from stackshot.tools import registry_report as rreport
+    check("page keeper: setup: the slack agent is listed through the verb", pv.agent_add(WM, "wm-chat", True, "answers", surface="slack", io=IO)["changed"] and entry(WM)["agents"]["wm-chat"]["surface"] == "slack")
+    pt = text("projects/wm"); page("projects/wm.md", pt.split("---\n")[1].rstrip("\n") + "\nkeeper: wm-chat", pt.split("---\n", 2)[2].lstrip("\n"))
+    pr.update(lambda e: [a.pop("keeper", None) for a in e[WM]["agents"].values()])       # the page's line alone names the keeper: no flag in the record
+    p.cmd_registry(quiet=True)
+    WR = anchors.registry()["projects/wm"]; WRAW = prj.registry_raw()["projects/wm"]
+    check("page keeper: setup: the page's own line names the agent the record lists as a slack agent, and no record flag is left", WRAW.get("role") == "mark" and WRAW.get("session") == "wm-chat" and not _kp.record_mark(entry(WM)["agents"])[0], (WRAW.get("role"), WRAW.get("session")))
+    check("page keeper: effective_mark skips the slack agent as it skips a name the record does not list", _kp.effective_mark(entry(WM)["agents"], WRAW) == "", _kp.effective_mark(entry(WM)["agents"], WRAW))
+    check("page keeper: the registry row is not marked, and its keeper_problems say a slack agent cannot be the keeper", WR.get("role") != "mark" and WR.get("session") != "wm-chat" and any("slack agent" in x and "wm-chat" in x for x in WR.get("keeper_problems") or []), (WR.get("role"), WR.get("session"), WR.get("keeper_problems")))
+    check("page keeper: keeper.fields, the notice name and the router's stand-in are not the slack agent", _kp.fields("projects/wm", anchors.registry())["keeper_agent"] != "wm-chat" and anchors.notice_name("projects/wm") != "wm-chat"
+          and router_live.stand_in_of("projects/wm", anchors.registry()) != "wm-chat", (_kp.fields("projects/wm", anchors.registry()), anchors.notice_name("projects/wm"), router_live.stand_in_of("projects/wm", anchors.registry())))
+    WFR = anchors.file_roles(anchors.registry(), set())["wm-chat"]
+    check("page keeper: roles.json never gives the slack agent keeper true, and it stays a front agent", "keeper" not in WFR and WFR["role"] == "front" and "keeper" not in anchors.session_roles(anchors.registry(), set())["wm-chat"], WFR)
+    check("page keeper: the published record does not name it as the keeper either", prec("projects/wm")["keeper"] != "wm-chat" and not prec("projects/wm")["agents"]["wm-chat"].get("keeper"), prec("projects/wm")["keeper"])
+    check("page keeper: the registry check's debts say so in the line the existing skip uses (keeper-not-listed)", any(k == "keeper-not-listed" and "wm-chat" in t for k, t in _kp.problems_of(entry(WM)["agents"], WRAW)), _kp.problems_of(entry(WM)["agents"], WRAW))
+    SUBK = "projects/wm/notes"
+    check("sub-page agent line: a page's `agent:` line is no longer read, so it never makes the slack agent a keeper", anchors.registry()[SUBK].get("session") != "wm-chat" and anchors.registry()[SUBK].get("role") != "agent", {k: v for k, v in anchors.registry()[SUBK].items() if k in ("session", "role", "keeper_agent", "keeper_source")})
+    pr.update(lambda e: e[WM].setdefault(_kp.PAGES, {}).update({"projects/wm/log": "wm-chat"}))
+    LG = anchors.registry()["projects/wm/log"]
+    check("sub-page mark: a page_keepers mark naming the slack agent is ignored and said on the project's row; the sub-page's keeper is not the slack agent", LG.get("session") != "wm-chat" and not LG.get(_kp.PAGE_MARK)
+          and any("projects/wm/log" in x and "Slack agent" in x for x in anchors.registry()["projects/wm"].get("keeper_problems") or []), (LG.get("session"), anchors.registry()["projects/wm"].get("keeper_problems")))
+    pr.update(lambda e: e[WM].pop(_kp.PAGES, None))
+
+    # ---- 4c. the registry check's recipient, the hub sessions, project.main_of and the roles file's "real" test; a project with no page
+    pv.agent_add(RB, "rb-builder", False, "builds and merges", io=IO); pv.agent_add(RB, "rb-chat", True, "answers", surface="slack", io=IO); pv.agent_add(RB, "rb-ui", True, "the ui", io=IO)
+    LIVE = {"rb-builder", "rb-chat", "rb-ui"}; FND = {"project": RB, "page": "projects/rb"}
+    check("registry check: the recipient of a finding is the project's sala front agent, not the slack agent listed before it", rreport.recipient(FND, pr.entries(), anchors.registry(), LIVE) == "rb-ui", rreport.recipient(FND, pr.entries(), anchors.registry(), LIVE))
+    pv.agent_retire(RB, "rb-ui", io=IO)
+    check("registry check: with the sala front agent retired the slack agent is still nobody's recipient (the page's recipient answers)", rreport.recipient(FND, pr.entries(), anchors.registry(), LIVE) != "rb-chat", rreport.recipient(FND, pr.entries(), anchors.registry(), LIVE))
+    from stackshot.service import item_read as _item_read
+    _hub = _item_read._hub_sessions("projects/demo")
+    check("hub sessions: an item's front agents leave out the slack agent and keep the sala ones", "demo-chat" not in _hub[3] and "demo-main" in _hub[3] and "demo-builder" in _hub[2], _hub)
+    check("projects.main_of: a slack agent is skipped, the project's -main agent is the answer", prj.main_of({"demo-a-main": {"front": True, "surface": "slack"}, "demo-main": {"front": True}}) == "demo-main"
+          and prj.main_of({"demo-a-main": {"front": True, "surface": "slack"}}) == "", prj.main_of({"demo-a-main": {"front": True, "surface": "slack"}, "demo-main": {"front": True}}))
+    ONLY = {"projects/solo": {"session": "", "role": "inherited", "status": "active", "agents": {"solo-chat": "answers"}, "back_agents": {}, "surface_agents": {"solo-chat": "slack"}}}
+    check("roles file: a page whose only listed front agent is a slack agent has no user-facing agent, and its name line makes no session of the roles file", "solo" not in anchors.file_roles(ONLY, set()), anchors.file_roles(ONLY, set()))
+    PL = pv.create("demo-pl", "home", by="demo-form", io=IO)["project"]
+    pv.agent_add(PL, "demo-pl-main", True, "the project's agent", io=IO)
+    check("page-less project: pageless_rec keeps the surface of a slack agent and no other agent has one", pv.agent_add(PL, "demo-pl-chat", True, "answers", surface="slack", io=IO)["changed"] and pv.pageless_rec(PL)["agents"]["demo-pl-chat"].get("surface") == "slack"
+          and "surface" not in pv.pageless_rec(PL)["agents"]["demo-pl-main"], pv.pageless_rec(PL)["agents"])
+
+    # ---- 5. a record that names no surface reads exactly as before
+    check("before: a project that lists no slack agent has no surface field anywhere (row, roles.json, projects.json)", "surface_agents" not in row("projects/mixed") and all("surface" not in v for k, v in FR.items() if v["project"] == "projects/mixed")
+          and all("surface" not in a for a in prec("projects/mixed")["agents"].values()))
+    pv.agent_add(M, "demo-mixed-extra", True, "one more", io=IO)
+    check("before: a record with sala agents only has entries of the old shape and the old rows", all(set(a) <= {"front", "mandate_line", "by", "at", "keeper", "role"} for a in entry(M)["agents"].values()) and "surface_agents" not in row("projects/mixed")
+          and anchors.front_agents(row("projects/mixed")) == ["demo-mixed-docs", "demo-mixed-extra"] and anchors.main_of(row("projects/mixed")) == "demo-mixed-docs")
+    # a hand-written old record: no surface anywhere, written by an earlier version
+    old = {"agents": {"demo-main": {"front": True, "mandate_line": "m", "keeper": True}, "demo-docs": {"front": False, "mandate_line": "d"}}}
+    check("before: an old record parses, and its keeper and main are what they were", pr.parse({"projects": {X: {**GOOD, **old}}})[X]["agents"]["demo-main"] == old["agents"]["demo-main"] and _kp.successor(old["agents"]) == "demo-main")
+    check("before: a stored sala is read as no surface", row("projects/demo") is not None and _kp.off_sala({"front": True, "surface": "sala"}) is False)
+
+    # ---- 6. the call: `post project-agent` on a temporary store
+    FORM_PASS = _form_pass.issue("demo-form")[1]      # the form route wants the pass of an approved key
+    def call(project, name, role, front, mandate="answers", **extra): return _rt_client._client_post(FORM_PASS, "project-agent", {"project": project, "name": name, "role": role, "front": front, "mandate": mandate, "sender": "demo-form", **extra})
+    st, out = call("projects/mixed", "demo-mixed-slack", "slack", True)
+    check("call: the role slack lists a front agent with the surface slack (no surface needed)", st == 200 and out["agent"]["demo-mixed-slack"]["surface"] == "slack" and entry(M)["agents"]["demo-mixed-slack"]["surface"] == "slack", (st, out))
+    st, out = call("projects/mixed", "demo-mixed-chat2", "dm", True, surface="slack")
+    check("call: any role with the surface slack lists one", st == 200 and entry(M)["agents"]["demo-mixed-chat2"]["surface"] == "slack" and "surface slack" in out["note"], (st, out))
+    st, out = call("projects/mixed", "demo-mixed-same", "docs", True, surface="sala")
+    check("call: the surface sala is the default, never stored", st == 200 and "surface" not in entry(M)["agents"]["demo-mixed-same"] and "surface" not in out["agent"]["demo-mixed-same"], (st, out))
+    rec1 = REC.read_bytes()
+    for label, args, want in (("a surface that is none of them", ("demo-mixed-p", "p", True, "x"), "carrier-pigeon"), ):
+        st, out = call("projects/mixed", args[0], args[1], args[2], surface=want)
+        check(f"call: {label} is a 400 in words", st == 400 and out["error"].startswith("surface 'carrier-pigeon' is not known; a surface is sala or slack") and REC.read_bytes() == rec1, (st, out))
+    st, out = call("projects/mixed", "demo-mixed-slack2", "slack", False)
+    check("call: the role slack as a background agent is a 400", st == 400 and "front agent" in out["error"] and REC.read_bytes() == rec1, (st, out))
+    st, out = call("projects/mixed", "demo-mixed-slack3", "slack", True, surface="sala")
+    check("call: the role slack with the surface sala is a 400 (they say two things)", st == 400 and REC.read_bytes() == rec1, (st, out))
+    st, out = call("projects/mixed", "demo-mixed-main", "main", True, surface="slack")
+    check("call: a slack agent named -main is a 400", st == 400 and "-main" in out["error"] and REC.read_bytes() == rec1, (st, out))
+    st, out = call("projects/mixed", "demo-mixed-slack", "slack", True)
+    check("call: said again as it stands it changes nothing (200)", st == 200 and "nothing changed" in out["note"], (st, out))
+    st, out = call("projects/mixed", "demo-mixed-slack", "docs", True, mandate="answers", surface="sala")
+    check("call: the same name with another surface is a 409", st == 409 and "slack" in out["error"], (st, out))
+    st, out = call("projects/mixed", "demo-mixed-up", "Slack", True)
+    check("call: the role `Slack` is the role word too (never a sala agent that is merely called Slack)", st == 200 and entry(M)["agents"]["demo-mixed-up"].get("surface") == "slack", (st, out))
+    st, out = call("projects/mixed", "demo-mixed-up2", "slack", False)
+    check("call: …and with the side back it is refused as the role slack is", st == 400 and "demo-mixed-up2" not in entry(M)["agents"], (st, out))
+    st, out = call(PL, "demo-pl-chat2", "slack", True)
+    st2, out2 = call(PL, "demo-pl-chat2", "slack", True)
+    check("call: on a project with no page the same slack agent listed twice is a 200 the second time, nothing changed (a lost answer retried does not fail)", st == 200 and st2 == 200 and "nothing changed" in out2["note"] and entry(PL)["agents"]["demo-pl-chat2"]["surface"] == "slack", (st, out, st2, out2))
+    st, out = call("projects/mixed", "demo-mixed-surf", "surf", True, surface=3)
+    check("call: a surface that is no text is a 400", st == 400, (st, out))
+    # the client: its arguments become the body
+    sent = []
+    client.post = lambda what, body, timeout=20.0: (sent.append((what, body)) or _rt_client._client_post(FORM_PASS, what, body))
+    os.environ["CLAUDE_CODE_SESSION_ID"] = "demo-form"
+    rc = client.project_agent(["projects/mixed", "demo-mixed-cli", "--role", "slack", "--front", "--surface", "slack", "--mandate", "answers from the client"])
+    check("client: --surface slack goes in the body, and the agent is listed", rc == 0 and sent[-1][1]["surface"] == "slack" and sent[-1][1]["front"] is True and entry(M)["agents"]["demo-mixed-cli"]["surface"] == "slack", (rc, sent[-1:]))
+    rc = client.project_agent(["projects/mixed", "demo-mixed-cli2", "--role", "slack", "--mandate", "answers, side left out"])
+    check("client: the role slack alone is a front agent on the surface slack", rc == 0 and sent[-1][1]["front"] is True and "surface" not in sent[-1][1] and entry(M)["agents"]["demo-mixed-cli2"]["surface"] == "slack", (rc, sent[-1:]))
+    rc = client.project_agent(["projects/mixed", "demo-mixed-cli3", "--role", "docs", "--front", "--mandate", "no surface asked"])
+    check("client: no --surface sends none, as before", rc == 0 and "surface" not in sent[-1][1] and "surface" not in entry(M)["agents"]["demo-mixed-cli3"], (rc, sent[-1:]))
+    rc = client.project_agent(["projects/mixed", "demo-mixed-cli4", "--role", "slack", "--back", "--surface", "slack", "--mandate", "wrong"])
+    check("client: a slack agent with --back is refused by the server (exit 1)", rc == 1 and "demo-mixed-cli4" not in entry(M)["agents"], rc)
+    rc = client.project_agent(["projects/mixed", "demo-mixed-cli5", "--role", "slack", "--front", "--surface", "carrier-pigeon", "--mandate", "wrong"])
+    check("client: a surface that is unknown is refused by the server (exit 1)", rc == 1 and "demo-mixed-cli5" not in entry(M)["agents"], rc)
+    rc = client.project_agent(["projects/mixed", "demo-mixed-cli6", "--role", "docs", "--mandate", "no side"])
+    check("client: another role with no --front or --back is still the usage (exit 1)", rc == 1)
+    rc = client.project_agent(["projects/mixed", "demo-mixed-cli7", "--role", "slack", "--front", "--surface"])
+    check("client: --surface with no value is refused (exit 1)", rc == 1)
+    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+    check("client: the usage text names --surface", "--surface" in client.PROJECT_AGENT_USAGE)
+
+    # ---- 7. what he sees: the sessions tool says slack
+    FR = anchors.file_roles(anchors.registry(), set())
+    _idx = {"s1": {"name": "demo-chat", "machine": "a", "url": "https://link.test/n/a12", "seen": "x"}, "s2": {"name": "demo-docs", "machine": "a", "url": "", "seen": "x"}}
+    sessions_tool._sessions_index = lambda: _idx
+    sessions_tool._lv.running = lambda v: True
+    sessions_tool._machine_states = lambda: {"a": "live"}
+    sessions_tool._fleet_names = lambda: {"a": "box-a"}
+    listing = sessions_tool._sessions_listing()
+    check("sessions tool: a slack agent's role reads `slack agent`, a sala front agent's `front agent`", "demo-chat — https://link.test/n/a12 · box-a · slack agent of projects/demo" in listing and "demo-docs —" in listing and "· front agent of projects/demo" in listing, listing)
+
+    check("tool text: the sessions tool's text lists the role `slack agent` it returns", "slack agent" in open(f"{STACK}/stackshot/web/tools/text/sessions.md", encoding="utf-8").read())
+
+    # ---- 8. the CLI shows the surface
+    import subprocess
+    r = subprocess.run([sys.executable, f"{STACK}/stackshot/tools/project.py", "show", "projects/demo"], capture_output=True, text=True, env=os.environ, cwd=str(T))
+    check("project.py show: a slack agent's line starts with slack, the others with front and back", re.search(r"(?m)^  slack  demo-chat:", r.stdout) and re.search(r"(?m)^  front  demo-main:", r.stdout) and re.search(r"(?m)^  back   demo-builder:", r.stdout), (r.stdout, r.stderr))
+    r = subprocess.run([sys.executable, f"{STACK}/stackshot/tools/project.py", "agent-add", "projects/mixed", "demo-mixed-tool", "--front", "--surface", "slack", "--mandate", "from the tool"], capture_output=True, text=True, env=os.environ, cwd=str(T))
+    check("project.py agent-add: --surface slack lists a slack agent", r.returncode == 0 and entry(M)["agents"]["demo-mixed-tool"]["surface"] == "slack", (r.stdout, r.stderr))
+
+    print(f"{len(ran) - len(fails)}/{len(ran)} passed")
+    sys.exit(1 if fails else 0)
+
+
+_parts.main(__file__, "agent_views", [("agent_live_view", part_agent_live_view, []), ("agent_one_board", part_agent_one_board, []), ("agent_surface", part_agent_surface, [])])
