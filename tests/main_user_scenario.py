@@ -67,7 +67,7 @@ try:
         page = re.sub(r"<script.*?</script>|<style.*?</style>", "", page, flags=re.S)
         return {html.unescape(w.strip()) for w in re.sub(r"<[^>]+>", "\n", page).split("\n") if w.strip()}
     def english(keys, seen_words):
-        return sorted(k for k in keys if _i18n.EN[k] != HL.KOR.get(k, "") and any(_i18n.EN[k] == w or w.startswith(_i18n.EN[k] + ":") for w in seen_words))
+        return sorted(k for k in keys if _i18n.EN[k] != HL.KOR.get(k, "") and any(_i18n.EN[k] == w or w.startswith(_i18n.EN[k] + ":") or f" · {_i18n.EN[k]}:" in w for w in seen_words))
     shown = words(review)
     for k in ("closed.new", "closed.new_none", "closed.last14", "state.done"):
         check(f"the Closed page says {k} in Korean", HL.KOR.get(k, "") in shown, sorted(shown)[:60])
@@ -75,9 +75,10 @@ try:
     st, sheet = call(f"/{MU.OLD_LINK['board']}/items/{MU.OLD_LINK['gid']}/brief", extra={"Sec-Fetch-Dest": "empty"})      # the panel's own fetch of the sheet
     sheet_words = words(sheet)
     check("the old-link sheet answers", st == 200 and len(sheet_words) > 5, st)
-    sheet_keys = ("brief.box.decide", "item.ask.recommend", "item.ask.stakes", "item.ask.by")
+    sheet_keys = ("brief.box.decide", "item.ask.recommend", "item.ask.stakes", "item.ask.by", "home.pick_hint", "brief.help")
     check("the old-link sheet shows no English for its box title and ask labels", not english(sheet_keys, sheet_words), (english(sheet_keys, sheet_words), sorted(sheet_words)[:60]))
-    for k in sheet_keys[:2]:
+    check("the old-link sheet's facts line says the Stakes and By labels in Korean", any(w.startswith(HL.KOR["item.ask.stakes"] + ": ") and f" \u00b7 {HL.KOR['item.ask.by']}: " in w for w in sheet_words), sorted(sheet_words)[:60])
+    for k in ("brief.box.decide", "item.ask.recommend", "home.pick_hint"):
         check(f"the old-link sheet says {k} in Korean", HL.KOR.get(k, "") in sheet_words or any(w.startswith(HL.KOR.get(k, "")) for w in sheet_words), sorted(sheet_words)[:60])
 
     st, body = call("/answer-tokens?ids=" + ",".join(a["gid"] for a in MU.ACTIONS), accept="application/json")

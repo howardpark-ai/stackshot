@@ -106,7 +106,7 @@ def one(width: int, scheme: str) -> int:
         """The keys whose English text still shows in `text` (a page's visible text) while the Korean table has another word for them."""
         from stackshot.web import i18n
         lines = [w.strip() for w in text.splitlines() if w.strip()]
-        return sorted(k for k in keys if i18n.EN[k] != HL.KOR.get(k) and any(w == i18n.EN[k] or w.startswith(i18n.EN[k] + ":") for w in lines))
+        return sorted(k for k in keys if i18n.EN[k] != HL.KOR.get(k) and any(w == i18n.EN[k] or w.startswith(i18n.EN[k] + ":") or f" · {i18n.EN[k]}:" in w for w in lines))
 
     env = MU.start()
     try:
@@ -226,7 +226,10 @@ def one(width: int, scheme: str) -> int:
                 check(f"{old} lands on the shell: / with the item open (the board named in the item) and no board chip set, no per-board page", resp is not None and resp.status == 200 and at["path"] == "/" and at["board"] is None and at["item"] == f"{MU.OLD_LINK['board']}/{MU.OLD_LINK['gid']}", (resp.status if resp else None, at))
                 check(f"{old}: the panel is open and its brief loaded (the item's title, not an error)", at["shown"] and "old link" in at["title"] and len(at["body"]) > 40, at)
                 check(f"{old}: no script error on the landing", not errs, errs); shot("old-link")
-                check(f"{old}: the sheet's box title and ask labels are Korean (no English)", not english_left(("brief.box.decide", "item.ask.recommend", "item.ask.stakes", "item.ask.by"), at["body"]), (english_left(("brief.box.decide", "item.ask.recommend", "item.ask.stakes", "item.ask.by"), at["body"]), at["body"][:300]))
+                sheet_keys = ("brief.box.decide", "item.ask.recommend", "item.ask.stakes", "item.ask.by")
+                check(f"{old}: the sheet's box title and ask labels are Korean (no English)", not english_left(sheet_keys, at["body"]), (english_left(sheet_keys, at["body"]), at["body"][:300]))
+                korean = [HL.KOR["brief.box.decide"], HL.KOR["item.ask.recommend"], HL.KOR["item.ask.stakes"] + ": ", " \u00b7 " + HL.KOR["item.ask.by"] + ": "]
+                check(f"{old}: the sheet shows its Korean box title and ask labels", all(w in at["body"] for w in korean), ([w for w in korean if w not in at["body"]], at["body"][:300]))
                 form = pg.locator("#brief-main form:has(label.acard)").first
                 before = MU.stored(MU.OLD_LINK["gid"])
                 form.locator("label.acard").nth(0).click()
