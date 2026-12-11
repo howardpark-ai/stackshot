@@ -499,6 +499,7 @@ runs on every box.
   client.py get anchors-record  the anchors map as the board's file holds it: {"anchors": {<project key>: [{url, items, added, by}]}, "truncated": true when a very large map was cut}; {} without a file, 503 when it does not read. Reads only.
   client.py get projects-record the project record alone, the value `get state-files` carries as `projects` (projects.json as the server publishes it, one JSON object), without that read's other files. 503 when it is not there or does not read. Reads only.
   client.py get roster          the board's roster of agents, roster.json as the server publishes it: {"schema": 1, "generated": <UTC>, "board": <this board's name>, "agents": {name: {board, kind, front, aliases, projects: [{project, id, front, roles}]}}, "projects": {key or id: {board, id}}, "drift": [{kind, agent, board, detail}]}.
+                                `projects` lists every non-retired page key, sub-pages included, each with the one board that holds its top-level project: look a key up exactly.
                                 503 when it is not there or does not read. Reads only.
   client.py get inbox-holds [<key>]
                                 what is held: {"holds": [{kind, key, origin (api | file | resume: which file holds it), since, expires}], "now"}, since and expires (epoch, null for none) only for a hold
