@@ -211,6 +211,8 @@ KOR = {
     "item.ask.recommend": "\ucd94\ucc9c",   # Recommend
     "item.ask.stakes": "\uc601\ud5a5",   # Stakes
     "item.ask.by": "\uae30\ud55c",   # By
+    "home.pick_hint": "\uc120\ud0dd\uc9c0\ub97c \uace0\ub974\uac70\ub098 \uba54\ubaa8\ub97c \uc4f0\uc138\uc694",   # Pick an option or write a note
+    "brief.help": "\uc704\uc5d0\uc11c\ubd80\ud130 \ubaa9\ud45c, \uc9c0\ub09c \uc77c, \uc9c0\uae08 \ud560 \uc77c\uc774\ub098 \uacb0\uacfc, \ub2e4\uc74c \uc21c\uc11c\uc785\ub2c8\ub2e4. \uadf8\ub9bc\uc774 \ud544\uc694\ud55c \ud56d\ubaa9\uc774\uba74 \uc120\ud0dd\uc9c0 \uc704\uc5d0 canvas\uac00 \ub098\uc635\ub2c8\ub2e4. \uc804\uccb4 \uae30\ub85d\uc740 \uc81c\ubaa9\uc744 \ub204\ub974\uba74 \ub098\uc635\ub2c8\ub2e4.",   # This is the brief of one item, from the top...
     "brief.box.todo": "\ud574 \uc8fc\uc2e4 \uc77c",   # Your to-do
     "brief.box.decide": "\uacb0\uc815\ud574 \uc8fc\uc138\uc694",   # Please decide
     "brief.box.now": "\uc9c0\uae08",   # Now
