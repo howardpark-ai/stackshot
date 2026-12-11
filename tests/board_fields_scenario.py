@@ -129,7 +129,30 @@ check("5: front_value answers the setting first, then the record", with_settings
 pv.board_set("front", FM)
 check("5: sole_front names the stored front once a page lists it as a front agent", with_settings(CLEAR, anchors.sole_front) == FM, with_settings(CLEAR, anchors.sole_front))
 pv.board_set("front", FRT)
-check("5: a stored front no page lists as a front names none, as a setting did", with_settings(CLEAR, anchors.sole_front) == "")
+check("5: a stored front no page lists as a front names none, as a setting did, while the roster has no entry for it", with_settings(CLEAR, anchors.sole_front) == "")
+# the roster knows an agent no page row lists: the live registry asks it (the roster is built by hand and put in place of the board's own), a copy of the registry keeps its pages' answer
+def roster_of(**agents):
+    rec = {"recd-record": {"name": "recd", "agents": {n: {"front": f, "role": "front" if f else "builder", **({"surface": "slack"} if sf else {})} for n, (f, sf) in agents.items()}}}
+    return R.build_roster("home", rec, {}, others={"away": {AWAY: {"role": "front", "project": "projects/away"}}})
+AWAY, SURF, GHOST, BACK = "away-front-main", "home-recd-slack", "home-recd-ghost", "home-recd-builder"
+real_roster = anchors._roster
+anchors._roster = lambda: roster_of(**{FRT: (True, False), SURF: (True, True), BACK: (False, False)})
+try:
+    GEN = {("router", f"general_{sc}"): FRT for sc in dict.fromkeys([prj.derive_scope("projects/solo", anchors.registry().get("projects/solo") or {}, anchors.registry()), prj.default_scope()])}
+    def asked(reg=None):
+        live = anchors.registry() if reg is None else reg
+        return (anchors.sole_front(live), anchors.general_main("projects/solo", live)[0], anchors.fallback_main("projects/solo", live), anchors.contact_main("projects/solo", live))
+    live_ask = with_settings({**CLEAR, **GEN}, asked); copy_ask = with_settings({**CLEAR, **GEN}, lambda: asked(dict(anchors.registry())))
+    check("5: the board's front the roster lists and no page does answers from sole_front, general_main, fallback_main and contact_main on the live registry", live_ask == (FRT,) * 4, live_ask)
+    check("5: a plain copy of the registry keeps its pages' answer: nobody", copy_ask == ("",) * 4, copy_ask)
+    check("5: the page it names is the project the roster lists it on", anchors._general_resolve(FRT, anchors.registry()) == (FRT, "recd-record"), anchors._general_resolve(FRT, anchors.registry()))
+    for what, name in (("a surface (Slack) agent", SURF), ("an agent of another board", AWAY), ("a name the roster has no entry for", GHOST)):
+        check(f"5: {what} named as the front does not resolve on the live registry, front or back", anchors._general_resolve(name, anchors.registry()) == ("", "") and anchors._general_resolve(name, anchors.registry(), back=True) == ("", ""), (name, anchors._general_resolve(name, anchors.registry(), back=True)))
+        check(f"5: …nor as the one `[front] agent`: {what}", with_settings({**CLEAR, ("front", "agent"): name}, anchors.sole_front) == "")
+    check("5: a background session of this board resolves for the lead step only", anchors._general_resolve(BACK, anchors.registry()) == ("", "") and anchors._general_resolve(BACK, anchors.registry(), back=True)[0] == BACK)
+    check("5: a plain dict registry keeps the page answer for every one of them", all(anchors._general_resolve(n, dict(anchors.registry()), back=b) == ("", "") for n in (FRT, SURF, AWAY, GHOST, BACK) for b in (False, True)))
+finally:
+    anchors._roster = real_roster
 pv.board_set("front", "")
 check("5: no front stored and none set: nothing changes", with_settings(CLEAR, anchors.sole_front) == "")
 

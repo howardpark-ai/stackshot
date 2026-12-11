@@ -1065,8 +1065,10 @@ def _general_value(scope: str) -> str:
 
 
 def _general_resolve(value: str, reg: dict[str, dict[str, Any]], back: bool = False) -> tuple[str, str]:
-    """A general_<scope> value → (the agent, the page that lists it); ("", "") when no page lists such an agent. With `back`, a page key whose page lists no front agent gives its lead (background_lead), and an agent only listed as a background agent resolves too (a general_<scope> may name a project's lead: general_main); `[front] agent` never does. A page key whose page lists no
-    front agent resolves to nothing: a name line keeps no one."""
+    """A general_<scope> value → (the agent, the page that lists it, "" when none does); ("", "") when it names no such agent. An agent's name counts when a page lists it as a front agent. Where `reg` is the live registry
+    (a LiveRegistry) it also counts when the roster has an entry for it on this board marked front (not a surface agent), with the project the roster lists it on as the page; a name the roster has no entry for does not.
+    With `back`, a page key whose page lists no front agent gives its lead (background_lead), and an agent only listed as a background agent resolves too (a general_<scope> may name a project's lead: general_main);
+    `[front] agent` never does. A page key whose page lists no front agent resolves to nothing: a name line keeps no one."""
     if not value:
         return "", ""
     if "/" in value:
@@ -1079,7 +1081,27 @@ def _general_resolve(value: str, reg: dict[str, dict[str, Any]], back: bool = Fa
     hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in front_agents(e))
     if not hits and back:
         hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in (e.get("back_agents") or {}) and value not in surface_agents(e))
-    return (value, hits[0][2]) if hits else ("", "")
+    if hits:
+        return value, hits[0][2]
+    if isinstance(reg, LiveRegistry):
+        return _board_agent(value, reg, back)
+    return "", ""
+
+
+def _board_agent(name: str, reg: dict[str, dict[str, Any]], back: bool) -> tuple[str, str]:
+    """(the agent, the project the roster lists it on or "") for an agent that belongs to this board and that no page lists: an entry of this board the roster marks front, and with `back` any session of this board it lists. A
+    name the roster has no entry for (a setting's misspelling), an agent of another board and a surface agent (a Slack agent is never the main agent nor a notice's recipient, as front_agents has it) give ("", ""),
+    and so does a roster that cannot be read: a fault of the roster never costs the caller its answer."""
+    try:
+        ros = _roster()
+        e = ros.entries.get(name)
+        if e is None or e.board != ros.board or e.kind == "surface" or not (e.front or back):
+            return "", ""
+        keys = sorted((bool((reg.get(m.project) or {}).get("hub")), m.project.count("/"), m.project) for m in e.projects if m.front or back)
+        return name, keys[0][2] if keys else ""
+    except Exception as exc:  # noqa: BLE001
+        _roster_read.fell_back("general_main", name, type(exc).__name__)
+        return "", ""
 
 
 def general_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None, back: bool = False) -> tuple[str, str]:
@@ -1155,8 +1177,8 @@ def chore_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots
 
 def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
     """The board's one front agent (front_value: `[front] agent`, else the front the board's record stores): the one front agent that stands for a project whose page, top-level page and hub (front_pages) list no front agent of their own: a question or a script's item is filed under it, it is the contact of such a
-    project's items, it can be named as one, and it ends the fallback chain of fallback_main. An agent's name or a page key (as general_<scope>); it counts only while some page lists it as a front
-    agent. "" when the key is not set or names none: nothing changes for the instance."""
+    project's items, it can be named as one, and it ends the fallback chain of fallback_main. An agent's name or a page key (as general_<scope>); it counts while the board's record names it as the front or some page lists it as a front
+    agent (a lookup handed a copy of the registry keeps the page answer). "" when the key is not set or names none: nothing changes for the instance."""
     value = front_value()
     return _general_resolve(value, registry() if reg is None else reg)[0] if value else ""
 
