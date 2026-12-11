@@ -1209,16 +1209,23 @@ def agent_role(project: str, name: str, role: str, *, by: str = "", io: Any = No
     return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={"name": out["name"], "front": out["front"], "role": role, "previous": out["previous"]}, by=by, mirror_now=False)
 
 
-def board_set(field: str, name: str, *, by: str = "", dry: bool = False) -> dict:
+def board_set(field: str, name: str, *, by: str = "", dry: bool = False, mandate_line: str = "", keeper: bool = False) -> dict:
     """Store which agent is the board's `field` (core/board_fields.py: front, audit_agent or builder) in the section `board` of the project record; an empty `name` takes the field off. The agent need not be on a project's
-    map (the audit agent often is not). The record only, written under its lock in one atomic write, and the roster file follows at once. The same name again changes nothing. Refused: a field the board does not have, a name
-    that is no agent name (400). → {field, name, previous, changed, fields}."""
+    map (the audit agent often is not). The field `front_agent` stores the front's own entry, {name, mandate_line, keeper}: `name` is the board's front (set it first) and `mandate_line` is required; it stands in for the
+    front's line on the map of the project it serves (board_fields.lay_front_agent); taking the front off, or giving it another name, while `front_agent` is stored is refused (409). The record only, written under its lock in one atomic
+    write, and the roster file follows at once. The same value again changes nothing. Refused: a field the board does not have, a name that is no agent name, a front_agent with no mandate line (400).
+    → {field, name, previous, changed, fields}."""
     field = str(field or "").strip()
     name = str(name or "").strip()
-    if field not in _bf.FIELDS:
-        raise VerbError(400, f"board field {field!r} is not known (one of {', '.join(_bf.FIELDS)})")
+    mandate_line = str(mandate_line or "").strip()
+    if field not in (*_bf.FIELDS, _bf.FRONT_AGENT):
+        raise VerbError(400, f"board field {field!r} is not known (one of {', '.join((*_bf.FIELDS, _bf.FRONT_AGENT))})")
     if name and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name):
         raise VerbError(400, f"{name!r} is no agent name (letters, digits, dot, hyphen and underscore, at most 64)")
+    if (mandate_line or keeper) and field != _bf.FRONT_AGENT:
+        raise VerbError(400, f"a mandate line and a keeper flag belong to the field {_bf.FRONT_AGENT}")
+    if field == _bf.FRONT_AGENT and name and not mandate_line:
+        raise VerbError(400, f"{_bf.FRONT_AGENT} needs a mandate line (the front's line, as its project's map would hold it)")
     with prj.locked():
         d = prj._read()
         try:
@@ -1227,7 +1234,11 @@ def board_set(field: str, name: str, *, by: str = "", dry: bool = False) -> dict
             raise VerbError(409, f"the record's board section is damaged ({e}): fix it by hand first") from None
         new = {k: v for k, v in cur.items() if k != field}
         if name:
-            new[field] = name
+            new[field] = {"name": name, "mandate_line": mandate_line, "keeper": bool(keeper)} if field == _bf.FRONT_AGENT else name
+        try:
+            new = _bf.parse(new)
+        except ValueError as e:
+            raise VerbError(409, f"{field} cannot be stored: {e}") from None
         changed = new != cur
         if changed and not dry:
             if new:
@@ -1237,7 +1248,8 @@ def board_set(field: str, name: str, *, by: str = "", dry: bool = False) -> dict
             prj._write(d)
     if changed and not dry:
         pr._roster_sync_safe()
-    return {"field": field, "name": name, "previous": cur.get(field, ""), "changed": changed, "fields": new, "by": by}
+    prev = cur.get(field, "")
+    return {"field": field, "name": name, "previous": prev["name"] if isinstance(prev, dict) else prev, "changed": changed, "fields": new, "by": by}
 
 
 def _role_words(r: Any) -> str:

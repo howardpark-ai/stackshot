@@ -1,4 +1,4 @@
-"""board_fields.py: the three agents a board itself names, stored in its project record and published in its roster.
+"""board_fields.py: the agents a board itself names, stored in its project record and published in its roster.
 
 The settings file used to name them (`[front] agent`, `[audit] agent`, `[audit] builder` and `main`). A board owns them now: the section `board` of `<store>/project-record.json`, written by
 `project.py board-set` (projects/project_verbs.py `board_set`), read by the roster (core/roster.py `fields`, published as `fields` in roster.json) and by the readers that used to ask the settings.
@@ -6,6 +6,9 @@ The settings file used to name them (`[front] agent`, `[audit] agent`, `[audit] 
     front          the board's one front agent: the contact of a project that lists no front, the agent a script's question or item is filed under
     audit_agent    the session that runs the board's audit and writes its run record
     builder        who the audit's build findings go to, and its unmoved findings for a project with no builder
+
+    front_agent    the front's own entry, one object {name, mandate_line, keeper} beside `front` (`name` is the front's name). It stands in for the front's line on the `agents` map of the project the front serves
+                   (lay_front_agent) when that map does not list it, so the front's mandate text, keeper mark and membership of the project do not depend on a line of the project's entry
 
 A setting left in the file still wins (`[front] agent`, `[audit] agent`, `[audit] builder`, `[audit] main`) until it is deleted; with none, a reader asks here. Stdlib and core only: nothing here
 imports a higher layer, so the settings readers of core/ can ask it. A record that is missing, does not parse or holds no such section answers "" for every field, never an error.
@@ -19,27 +22,87 @@ from typing import Any, Mapping
 
 SECTION = "board"
 FRONT, AUDIT_AGENT, BUILDER = "front", "audit_agent", "builder"
-FIELDS = (FRONT, AUDIT_AGENT, BUILDER)
+FRONT_AGENT = "front_agent"
+FIELDS = (FRONT, AUDIT_AGENT, BUILDER)              # the fields that hold one agent name
+_AGENT_KEYS = ("name", "mandate_line", "keeper")
 _CACHE: dict[str, Any] = {"sig": None, "fields": {}}
 
 
-def parse(section: Any) -> dict[str, str]:
-    """The fields of a record's `board` section, validated: {field: agent name}. Raises ValueError for a section that is no object, a field this module does not know or a name that is not text."""
+def _name_ok(v: Any) -> bool:
+    return isinstance(v, str) and bool(v.strip()) and v == v.strip()
+
+
+def parse_front_agent(obj: Any, front: str) -> dict[str, Any]:
+    """The `front_agent` object validated: {name, mandate_line, keeper}; `name` is `front` (the board's front, which must be set), `mandate_line` a non-empty line of text, `keeper` a boolean (default false). Raises ValueError."""
+    if not isinstance(obj, Mapping):
+        raise ValueError("board field front_agent is not an object")
+    extra = [k for k in obj if k not in _AGENT_KEYS]
+    if extra:
+        raise ValueError(f"board field front_agent has {extra[0]!r} (one of {', '.join(_AGENT_KEYS)})")
+    if not _name_ok(obj.get("name")) or obj["name"] != front:
+        raise ValueError("board field front_agent.name is not the board's front" if front else "board field front_agent needs the board's front to be set")
+    line = obj.get("mandate_line")
+    if not isinstance(line, str) or not line.strip() or "\n" in line:
+        raise ValueError("board field front_agent.mandate_line is not a line of text")
+    keeper = obj.get("keeper", False)
+    if not isinstance(keeper, bool):
+        raise ValueError("board field front_agent.keeper is not true or false")
+    return {"name": front, "mandate_line": line.strip(), "keeper": keeper}
+
+
+def parse(section: Any) -> dict[str, Any]:
+    """The fields of a record's `board` section, validated: {field: agent name}, and `front_agent` as its object. Raises ValueError for a section that is no object, a field this module does not know, a name that is not text or a front_agent that is not valid (parse_front_agent)."""
     if section is None:
         return {}
     if not isinstance(section, Mapping):
         raise ValueError("board is not an object")
-    out: dict[str, str] = {}
+    out: dict[str, Any] = {}
     for k, v in section.items():
+        if k == FRONT_AGENT:
+            continue
         if k not in FIELDS:
-            raise ValueError(f"board field {k!r} (one of {', '.join(FIELDS)})")
+            raise ValueError(f"board field {k!r} (one of {', '.join((*FIELDS, FRONT_AGENT))})")
         if not isinstance(v, str) or not v.strip() or v != v.strip():
             raise ValueError(f"board field {k} is not a name")
         out[k] = v
+    if FRONT_AGENT in section:
+        out[FRONT_AGENT] = parse_front_agent(section[FRONT_AGENT], out.get(FRONT, ""))
     return out
 
 
-def read_file(path: Path) -> dict[str, str]:
+def lay_front_agent(ents: Mapping[str, Any], flds: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The record's entries (id -> entry) with the board's `front_agent` laid as the front's row on the `agents` map of the project it serves, when no entry lists the front: {front: true, role: front, mandate_line, keeper?}.
+    The project it serves, the same answer every time: the non-archived entries that have an `agents` map, the one whose prefix (its `agent_prefix`, its `name`, its page key with `/` read as `-`) the front's name starts with
+    (`<prefix>-`), the longest prefix first, then the lower page key, then the lower id. No match, or an entry that already lists the front (a name is compared without case), lays nothing. `keeper` is laid only where no agent of the map
+    is flagged keeper already. `ents` itself is not changed: the answer is the same object when nothing is laid."""
+    fa = flds.get(FRONT_AGENT) if isinstance(flds, Mapping) else None
+    if not isinstance(fa, Mapping) or not _name_ok(fa.get("name")):
+        return ents
+    name = fa["name"]; fold = name.casefold()
+    if any(isinstance(e, Mapping) and isinstance(e.get("agents"), Mapping) and any(str(n).casefold() == fold for n in e["agents"]) for e in ents.values()):
+        return ents                                       # the record lists the front already: nothing to lay
+    best: tuple[int, str, str] | None = None
+    for pid, e in sorted(ents.items()):
+        ag = e.get("agents") if isinstance(e, Mapping) else None
+        if not isinstance(ag, Mapping) or str(e.get("status") or "active").casefold() == "archived":
+            continue
+        page = str(e.get("page") or "").strip().strip("/")
+        for pre in {str(e.get("agent_prefix") or "").strip(), str(e.get("name") or "").strip(), page.replace("/", "-")}:
+            if pre and fold.startswith(pre.casefold() + "-"):
+                cand = (-len(pre), page, pid)
+                if best is None or cand < best:
+                    best = cand
+    if best is None:
+        return ents
+    pid = best[2]; e = ents[pid]; ag = dict(e["agents"])
+    row: dict[str, Any] = {"front": True, "role": "front", "mandate_line": str(fa.get("mandate_line") or "")}
+    if fa.get("keeper") is True and not any(isinstance(a, Mapping) and a.get("keeper") for a in ag.values()):
+        row["keeper"] = True
+    ag[name] = row
+    return {**ents, pid: {**e, "agents": ag}}
+
+
+def read_file(path: Path) -> dict[str, Any]:
     """The fields stored in the record file `path`; {} when it is missing, unreadable or holds none (a damaged section reads as none: the readers fall back as they always did)."""
     try:
         d = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -53,7 +116,7 @@ def _record_path() -> Path:
     return _c.path("paths", "store") / "project-record.json"
 
 
-def fields() -> dict[str, str]:
+def fields() -> dict[str, Any]:
     """This board's stored fields, read again only when the record file changed."""
     p = _record_path()
     try:
@@ -72,3 +135,11 @@ def get(name: str) -> str:
         return fields().get(name, "")
     except Exception:  # noqa: BLE001 — a config without a store path leaves every field unset
         return ""
+
+
+def laid(ents: Mapping[str, Any]) -> Mapping[str, Any]:
+    """`ents` with this board's stored front_agent laid (lay_front_agent); `ents` itself when the board stores none or its fields cannot be read."""
+    try:
+        return lay_front_agent(ents, fields())
+    except Exception:  # noqa: BLE001 — a config without a store path leaves every entry as it is
+        return ents

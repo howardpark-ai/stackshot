@@ -215,5 +215,77 @@ check("8: the roles file entry (role front, keeper, project) is the same with th
 check("8: the roster entry, the project's fronts, the board's fields and the project keys are the same with the list empty", all(empty_reads[k] == listed_reads[k] for k in ("entry", "fronts", "fields", "projects", "published")), empty_reads)
 check("8: fallback_main, has_front and contact_main are the same with the list empty", empty_reads["main"] == listed_reads["main"], empty_reads["main"])
 
+# ---- 9. the front's own entry lives on the board record (front_agent): removing the front's line from its project's entry changes no answer
+FRC, BCK, MAN = "home-cosp-front", "home-cosp-back", "talks to the owner about cosp"
+(T / "brain/projects/cosp.md").write_text("---\ntype: project\ntitle: Cosp\nstatus: active\n---\n\n# x\n", encoding="utf-8")      # no `agents:` and no `keeper:` line: the record is the only place the front is listed
+pages.cmd_registry(quiet=True)
+pv.adopt("projects/cosp", name="home-cosp", by="cli")
+COSID = pr.by_page().get("projects/cosp")
+FROW = {"front": True, "role": "front", "mandate_line": MAN, "keeper": True}
+BROW = {"front": False, "role": "builder", "mandate_line": "builds cosp"}
+def set_record(agents, board):
+    d = record()
+    d["projects"][COSID]["agents"] = agents; d["projects"][COSID]["agent_prefix"] = "home-cosp"
+    d["board"] = board
+    REC.write_text(json.dumps(d), encoding="utf-8")
+FA = {"name": FRC, "mandate_line": MAN, "keeper": True}
+def reads9():
+    from stackshot.router import router as RT
+    from stackshot.tools import registry_report as rreport, page_agent_report as PAR
+    ros = pr.roster_build(others={}); reg = anchors.registry(); roles = anchors.file_roles(reg, None, {}, ros)
+    pr._roster_sync_safe(); pub = json.loads(ROSTER.read_text(encoding="utf-8"))
+    row = reg["projects/cosp"]; cx = RT.Context()
+    return {"has_front": anchors.has_front("projects/cosp"), "fronts": ros.front_of_project("projects/cosp"), "entry": ros.entries.get(FRC), "roles": roles.get(FRC), "published": pub["agents"].get(FRC),
+            "mark": {k: row.get(k) for k in ("session", "role", "keeper_agent", "keeper_source")}, "mandates": dict(row.get("agents") or {}),
+            "projects": sorted(k for k in ros.projects if k.startswith("projects/cosp")), "front_field": ros.fields.get("front"),
+            "router": (cx.agents("projects/cosp"), cx.agents("projects/fore"), cx._mandate(FRC, False)),
+            "recipients": (rreport.recipient({"project": COSID, "page": "projects/cosp"}, pr.entries(), reg, {FRC}), PAR.recipient("projects/cosp", reg, {FRC})),
+            "listed": pages.agent_listed(FRC)}
+set_record({FRC: FROW, BCK: BROW}, {"front": FRC})
+with_line = reads9()
+check("9: with the line on the entry the front is front and keeper of its project", with_line["has_front"] and with_line["fronts"] == (FRC,) and (with_line["roles"] or {}).get("keeper") is True and with_line["mandates"].get(FRC) == MAN, with_line)
+set_record({BCK: BROW}, {"front": FRC, "front_agent": FA})
+no_line = reads9()
+for k in with_line:
+    check(f"9: with the front's line removed and front_agent stored, `{k}` is as with the line", no_line[k] == with_line[k], (k, no_line[k], with_line[k]))
+set_record({FRC: FROW, BCK: BROW}, {"front": FRC, "front_agent": FA})
+check("9: front_agent stored beside the line changes no answer", reads9() == with_line)
+set_record({BCK: BROW}, {"front": FRC})
+bare = reads9()
+check("9: without front_agent the removed line still removes the front's keeper mark and its mandate (the behavior before)", (bare["roles"] or {}).get("keeper") is not True and FRC not in bare["mandates"], bare["roles"])
+check("9: lay_front_agent with no front_agent hands the entries back as they are", BF.lay_front_agent(pr.entries(), {"front": FRC}) is pr.entries())
+# the project it serves: the longest prefix wins, the same every time, nothing when none matches
+E9 = {"b1": {"page": "x/one", "agent_prefix": "ab", "agents": {}}, "b2": {"page": "x/two", "name": "ab-cd", "agents": {}}, "b3": {"page": "x/three", "agent_prefix": "ab", "status": "archived", "agents": {}}, "b4": {"page": "x/four", "agent_prefix": "ab-cd"}}
+laid = BF.lay_front_agent(E9, {"front_agent": {"name": "ab-cd-ef", "mandate_line": "m", "keeper": False}})
+check("9: the project served is the one with the longest matching prefix that has an agents map and is not archived", list(laid["b2"]["agents"]) == ["ab-cd-ef"] and laid["b1"] == E9["b1"] and laid["b3"] == E9["b3"] and laid["b4"] == E9["b4"], laid)
+check("9: a name no prefix matches lays nothing", BF.lay_front_agent(E9, {"front_agent": {"name": "zz-front", "mandate_line": "m", "keeper": False}}) is E9)
+check("9: a front already listed on any entry lays nothing", BF.lay_front_agent({**E9, "b4": {"page": "x/four", "agents": {"AB-cd-ef": {}}}}, {"front_agent": {"name": "ab-cd-ef", "mandate_line": "m", "keeper": False}})["b2"] == E9["b2"])
+two = BF.lay_front_agent({"b1": {"page": "x/one", "agent_prefix": "ab", "agents": {"ab-k": {"keeper": True}}}}, {"front_agent": {"name": "ab-f", "mandate_line": "m", "keeper": True}})
+check("9: the keeper flag is not laid where another agent of the map holds it", "keeper" not in two["b1"]["agents"]["ab-f"] and two["b1"]["agents"]["ab-f"]["front"] is True, two)
+# board-set: the object, its refusals
+set_record({BCK: BROW}, {})
+pv.board_set("front", FRC)
+r = pv.board_set("front_agent", FRC, mandate_line=MAN, keeper=True)
+check("9: board-set front_agent stores the object beside front", r["changed"] and record()["board"] == {"front": FRC, "front_agent": FA} and BF.fields() == {"front": FRC, "front_agent": FA}, record().get("board"))
+was = REC.read_bytes(); r = pv.board_set("front_agent", FRC, mandate_line=MAN, keeper=True)
+check("9: the same object again changes nothing", not r["changed"] and REC.read_bytes() == was, r)
+for what, fn, code in (("no mandate line", lambda: pv.board_set("front_agent", FRC), 400), ("a name that is not the front", lambda: pv.board_set("front_agent", FM, mandate_line=MAN), 409),
+                       ("taking the front off while front_agent is stored", lambda: pv.board_set("front", ""), 409), ("a mandate line on another field", lambda: pv.board_set("builder", BLD, mandate_line=MAN), 400)):
+    e = refused(fn)
+    check(f"9: board-set refuses {what} ({code})", e is not None and e.status == code and REC.read_bytes() == was, e)
+for what, fa in (("an unknown key", {**FA, "role": "x"}), ("a name that differs from front", {**FA, "name": FM}), ("a keeper that is no boolean", {**FA, "keeper": "yes"}), ("an empty mandate line", {**FA, "mandate_line": " "}), ("no object", FRC)):
+    try:
+        BF.parse({"front": FRC, "front_agent": fa}); ok = False
+    except ValueError:
+        ok = True
+    check(f"9: parse refuses front_agent with {what}", ok)
+try:
+    BF.parse({"front_agent": FA}); ok = False
+except ValueError:
+    ok = True
+check("9: parse refuses front_agent with no front", ok)
+r = pv.board_set("front_agent", "")
+check("9: an empty name takes front_agent off and keeps front", r["changed"] and record()["board"] == {"front": FRC}, record().get("board"))
+
 print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)

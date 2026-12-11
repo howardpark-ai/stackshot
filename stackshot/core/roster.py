@@ -43,6 +43,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 
+from stackshot.core import board_fields as _bf
+
 SCHEMA = 1
 SALA = "sala"
 LEAD, BUILDER, KEEPER = "lead", "builder", "keeper"
@@ -220,6 +222,7 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
     alias of the new one's entry. `retired` = the status words that leave a project out. `fields` = the board's own named agents (core/board_fields.py), carried as they are. `other_records` = the other boards' project records (board name → {permanent id: entry with `page` and `status`}, boards.py
     other_records_by_board): with `record` they say which board holds the live record of each top-level project, and so which board each page key answers to (see the page-key rule in the module text). Nothing is read from a file, a session list or a clock."""
     gone = {str(s).casefold() for s in retired}
+    record = _bf.lay_front_agent(record, fields or {})   # the front_agent object is the front's row on the project it serves, where that project's map omits it
     named = str((fields or {}).get("front") or "")      # the board's own front agent: a member of this board whichever list names it (see the board-membership rule in the module text)
     live, dead = _holders(board, record, other_records or {}, gone)
     drift: list[Drift] = []

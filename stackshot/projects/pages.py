@@ -88,6 +88,7 @@ from stackshot.core import filecache as _fc   # what the server works out from t
 from stackshot.core import xlock as _xlock   # the owed list's lock, which the server holds while it rewrites that file
 from stackshot.core import store as _cstore   # is_test: a test item counts toward no page
 from stackshot.core import config as _cfg   # stackshot.toml through the repo checkout: the same paths on every machine (stdlib tomllib)
+from stackshot.core import board_fields as _bf   # the board's front_agent: the front listed where the project's map omits it
 from stackshot.core import board_names as _bn   # the grammar of a board's name
 from stackshot.core.lines import newline_lines
 from stackshot.projects import project_registry as _pr   # the project record's entries, laid over the registry's page lines (stdlib only)
@@ -583,7 +584,7 @@ def agent_listed(name, fms=None):
     from stackshot.projects import project_verbs as _v, projects as _prj
     if fms is None: fms = read_pages()[0]
     rows = {k: page_row(k, fm, fms) for k, fm in fms.items()}
-    ents = _pr.entries()
+    ents = _bf.laid(_pr.entries())                    # with the board's front_agent as the front's row where its project's map omits it
     reg = _pr.apply(rows, ents)                       # the record laid over the pages' lines, as the server reads the registry
     held = {*_pr.by_page(ents), *_pr.by_former_key(ents)}
     projects = [(pid, e) for pid, e in sorted(ents.items()) if (e.get("status") or "active") != "archived"]
