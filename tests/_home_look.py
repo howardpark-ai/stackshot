@@ -1,4 +1,4 @@
-"""tests/_home_look.py: the real board home on a loopback port, for the look check (tests/home_look_check.py) and the scenario that proves its rules (tests/home_look_rules_scenario.py).
+"""tests/_home_look.py: the real board home on a loopback port, for the look check (tests/home_look_check.py) and the scenario that proves its rules (tests/home_rows_scenario.py).
 
 Nothing here is a stub of the page. The server is the real app (`stackshot.web.server`, wrapped by the board's own address check, `BoardAddress`), started from a temporary config and store, with the front door's members
 file behind it: two boards, `alpha` (this server's own, served at /harbor/ and shown as `harbor`) and `beta` (another server's: the stand-in below answers its home-rows read, the page draws its section from that). Two people:
@@ -33,7 +33,7 @@ KOR = {
     "age.dur_hour": "{n}\uc2dc\uac04",                            # {n}h
     "age.dur_day": "{n}\uc77c",                                   # {n}d
     "home.confirmed": "\ud655\uc778 {time}",                       # Confirmed {time} (the Last activity row, when a confirm is newer than the last progress)
-    # the rest of the keys the home page asks of the catalog (the scenario in tests/home_look_rules_scenario.py lists them from a real draw), so a Korean screenshot holds no English. Not the js.* words (a script says them after an action)
+    # the rest of the keys the home page asks of the catalog (the scenario in tests/home_rows_scenario.py lists them from a real draw), so a Korean screenshot holds no English. Not the js.* words (a script says them after an action)
     "age.day": "{n}\uc77c \uc804",   # {n}d ago
     "age.hour": "{n}\uc2dc\uac04 \uc804",   # {n}h ago
     "age.label.agent": "\ub9c8\uc9c0\ub9c9 \ud65c\ub3d9 {age} \uc804",   # last activity {age} ago

@@ -577,7 +577,7 @@ try:
                 sender=BACK, mover=BACK, next="team-back: nothing", goal="Done when it is live.", wait_kind="event", wait_event=f"pr_released {SIB}#7", ask_by=day(5), request_id="evw-remote-live"), "already merged and live")
         item(98, mover=BACK, subject="[home] says it waits for a release there"); ssh.clear(); UNDER_LOCK.clear()
         real_gaps = wait_fixes_svc._we.item_gaps
-        wait_fixes_svc._we.item_gaps = lambda *a, **k: [types.SimpleNamespace(token="stand-in", plan={"op": "event"}, pos=1, line="")]      # finding the gap in an item's words is the wait_end suite's matter
+        wait_fixes_svc._we.item_gaps = lambda *a, **k: [types.SimpleNamespace(token="stand-in", plan={"op": "event"}, pos=1, line="")]      # finding the gap in an item's words is the wait_passes suite's matter (its wait_end part)
         try: fix = wait_fixes_svc._wait_end_fix("a98", {"token": "stand-in", "op": "event", "phrase": f"pr_released {SIB}#7"}, now0)
         finally: wait_fixes_svc._we.item_gaps = real_gaps
         check("remote write: the filing pass's own wait write is refused for a PR already live there, from its read before the lock", fix["fixed"] is False and "already merged and live" in fix["why"]
