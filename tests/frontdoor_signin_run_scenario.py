@@ -278,7 +278,7 @@ def part_frontdoor_run():
         if behind_name:
             write_secret(root / "identity.key", SECRET)
             toml += (f'\n[behind_frontdoor]\nidentity_secret_file = "{root}/identity.key"\nmembers_file = "{MEMBERS}"\nboard_name = "{behind_name}"\n')
-            toml += '\n[registry_snapshot]\nmax_age_seconds = 0\n'      # no last-good copy: this suite is about a members file that is gone and nobody let in (tests/registry_snapshot_scenario.py is the one with the copy)
+            toml += '\n[registry_snapshot]\nmax_age_seconds = 0\n'      # no last-good copy: this suite is about a members file that is gone and nobody let in (tests/registry_reads_scenario.py is the one with the copy)
         (root / "stackshot.toml").write_text(toml, encoding="utf-8")
         (root / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
         (root / "fleet/a/sessions.json").write_text("{}"); (root / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))

@@ -43,7 +43,7 @@ item's mover at that time, nobody is told; the server logs it and drops the pend
 existed keeps its "Park until <day>" button, which the server still applies itself (the park and its wake, a YYYY-MM-DD written in the box changes the day; `[idle] park_days` is only its
 fallback). The older `[idle] hours` key is no longer read.
 
-**A question in place of an answer** (`stackshot/model/note_read.py` `is_question`, `service/answer.py` `_question_fields`; `tests/answer_question_scenario.py`). Words typed with no button, off a step (an
+**A question in place of an answer** (`stackshot/model/note_read.py` `is_question`, `service/answer.py` `_question_fields`; `tests/answer_records_scenario.py`). Words typed with no button, off a step (an
 answer in the box, a comment from the board or from GitHub), that are nothing but a question are marked on their record: `kind: comment`, `question: true`, and `description_at`, a digest of the item's
 description as it stood. They are nothing but a question when every sentence ends in a question mark (`?` or its full-width form); a sentence ends at a full stop, an exclamation or question mark or an
 ellipsis before a space, at an East Asian mark or a line end, and, with no space, at an ellipsis before a letter, at a full stop between two lower-case letters and a capital, or at a full stop before a letter outside ASCII. They are not when they open with a yes or a no (the words a Recommend part
