@@ -413,8 +413,8 @@ class Context:
         return next((a for a in self.agents(root)[0] if not self.gone(a)), "")      # the main front agent is retired: any other front agent that is live
 
     def has_front(self, root: str) -> bool:
-        """Has the project a user-facing agent of its own (anchors.has_front): one the roster lists, else one the pages do?"""
-        return bool(_anc.roster_fronts(root, self.reg, lambda: [root] if _anc.has_front(root, self.reg) else [], "has_front"))
+        """Has the project a user-facing agent of its own (anchors.has_front): one the roster lists, else one the pages do? The page answer reads a copy of the registry: the live one would ask the roster a second time and write a second fallback line."""
+        return bool(_anc.roster_fronts(root, self.reg, lambda: [root] if _anc.has_front(root, dict(self.reg)) else [], "has_front"))
 
     def contact(self, root: str) -> str:
         """The page's contact front agent (_live_front) a held line may go to; when the page has none that is live, the configured front (anchors.sole_front) if it is live; "" when none, since nobody would read the line. A person's message with neither a live background agent nor a contact is held by no one: it stays unruled."""

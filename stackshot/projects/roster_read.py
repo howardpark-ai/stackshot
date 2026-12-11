@@ -13,6 +13,8 @@ drop the page lists when no line has appeared for 3 days.
 `emit` is the one function that writes the line; a test replaces it (or passes `emit=` to the call) to count the lines. Stdlib only apart from the loader's lazy import of the registry."""
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import sys
 import time
 from typing import Any, Callable
@@ -20,6 +22,17 @@ from typing import Any, Callable
 EVERY_S = 3600.0      # a line is printed at most this often: a project the roster does not cover is looked up for every item on every tick
 clock: Callable[[], float] = time.monotonic
 _printed: dict[str, float] = {}      # line -> when it was last printed; one entry for each (reader, project, reason) this process has met
+_muted: contextvars.ContextVar[bool] = contextvars.ContextVar("roster_read_muted", default=False)
+
+
+@contextlib.contextmanager
+def muted():
+    """Inside the block a use of the fallback writes no line: a read that only simulates (a dry run) is no use of it by the server, so it must not count toward the 3 quiet days that retire the page lists."""
+    tok = _muted.set(True)
+    try:
+        yield
+    finally:
+        _muted.reset(tok)
 
 
 def emit(line: str) -> None:
@@ -74,6 +87,8 @@ def role_with_fallback(project_key: str, role: str, fallback: Callable[[], Any],
 
 def fell_back(reader: str, project_key: str, why: str = "", emit: Callable[[str], None] | None = None) -> None:
     """Write the one line of a use of the fallback. `why` follows the key (`other-board`, `hub`, an exception class); "" for a roster with no answer."""
+    if _muted.get():
+        return
     try:
         (emit or globals()["emit"])(f"roster fallback: {reader} {project_key}" + (f": {why}" if why else ""))
     except Exception:  # noqa: BLE001 — a log line that cannot be written never costs the caller its answer

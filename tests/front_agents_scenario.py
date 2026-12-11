@@ -618,9 +618,13 @@ def part_live_registry():
 
   1  roster only      a project whose roster lists a front agent and whose page lists none: has_front, fallback_main, background_lead, the page-agents audit (agentless) and the item keeper
                       (telling.page_keeper) answer "has a front" for the live registry, with no fallback line
-  2  not the live one a copy of the registry (as a pending change or a fixture is) gets its pages' answer, the roster not asked; so does the keeper-mark pass's own before/after pair
+  2  not the live one a copy of the registry (as a pending change or a fixture is) gets its pages' answer, the roster not asked
   3  roster silent    the roster lists no front for the project: the page lists answer, with the one `roster fallback: has_front <key>` line
   4  they agree       roster and page list name the same front: the same answer for both kinds of registry, no line
+  5  they differ      roster and page list name different fronts for one project: the live registry gets the roster's, a copy its page's
+  6  keeper-mark      the dry run's before/after pair (plain dicts) is read for "has a front, and who" by the roster, as the server does, with no fallback line; a front the pending change lists still counts
+  7  audit pass       the page-agents read of several gap pages builds the roster once
+  8  router           Context.has_front of a project the roster lists no front for writes one fallback line
 
     tests/run-suite front_agents            → exit 0 / 1"""
     import logging, os, pathlib, re, sys
@@ -649,6 +653,9 @@ def part_live_registry():
     page("projects/oak", back=[("lab-oak-hand", "builds it")])          # the page lists no front agent: the roster does
     page("projects/fir", back=[("lab-fir-hand", "builds it")])          # neither lists one
     page("projects/elm", front=["lab-elm-main"], back=[("lab-elm-hand", "builds it")])      # both list the same one
+    page("projects/yew", front=["lab-yew-page"], back=[("lab-yew-hand", "builds it")])      # the roster lists another front agent than the page
+    for k in ("fir2", "fir3"):
+        page("projects/" + k, back=[(f"lab-{k}-hand", "builds it")])                        # more pages with no front agent: the audit's gap pages
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []
@@ -662,6 +669,7 @@ def part_live_registry():
     from stackshot.anchors import anchors as A
     from stackshot.core import roster as R
     from stackshot.projects import keeper_mark as KM
+    from stackshot.router import router_live as RL
     from stackshot.projects import roster_read as RD
     from stackshot.service import telling as TL
     from stackshot.tools import page_agent_report as PAR
@@ -669,11 +677,18 @@ def part_live_registry():
     def front(): return {"front": True, "mandate_line": "talks to the member", "role": "front"}
     def back(): return {"front": False, "mandate_line": "builds it", "role": "builder"}
     def entry(n, key, agents): return ("prj_%08x" % (0x2e000000 + n), {"name": key.split("/")[-1], "page": key, "agents": agents})
-    keys = ("projects/oak", "projects/fir", "projects/elm")
+    keys = ("projects/oak", "projects/fir", "projects/elm", "projects/yew", "projects/fir2", "projects/fir3")
     rec = dict([entry(1, "projects/oak", {"lab-oak-desk": front(), "lab-oak-hand": back()}),
                 entry(2, "projects/fir", {"lab-fir-hand": back()}),
-                entry(3, "projects/elm", {"lab-elm-main": front(), "lab-elm-hand": back()})])
-    RD.load_roster = lambda: R.build_roster("lab-home", rec, {k: {"agents": {}, "back_agents": {}} for k in keys}, {}, renames=None)
+                entry(3, "projects/elm", {"lab-elm-main": front(), "lab-elm-hand": back()}),
+                entry(4, "projects/yew", {"lab-yew-desk": front(), "lab-yew-hand": back()}),
+                entry(5, "projects/fir2", {"lab-fir2-hand": back()}),
+                entry(6, "projects/fir3", {"lab-fir3-hand": back()})])
+    builds = []
+    def load_roster():
+        builds.append(1)
+        return R.build_roster("lab-home", rec, {k: {"agents": {}, "back_agents": {}} for k in keys}, {}, renames=None)
+    RD.load_roster = load_roster
     lines = []
     RD.emit = lines.append
     def take(): got = list(lines); del lines[:]; return got
@@ -697,7 +712,6 @@ def part_live_registry():
     check("2: a copy gets its pages' answer: no front, the page's builder is the lead, no front's keeper", got["has_front"] is False and got["fallback_main"] != "lab-oak-desk" and got["background_lead"] == "lab-oak-hand"
           and got["page_keeper"] != TL.page_keeper("projects/oak", live), got)
     check("2: …and the roster was not asked", take() == [])
-    check("2: the keeper-mark pass reads its before/after pair by their pages", KM._class("projects/oak", plain) == "background agents only", KM._class("projects/oak", plain))
 
     # ---- 3. the roster lists no front for the project: the page lists answer, with the fallback line
     take()
@@ -708,6 +722,35 @@ def part_live_registry():
     got = (A.has_front("projects/elm", live), A.has_front("projects/elm", plain), A.fallback_main("projects/elm", live), A.fallback_main("projects/elm", plain))
     check("4: the same answer for the live registry and a copy", got == (True, True, "lab-elm-main", "lab-elm-main"), got)
     check("4: …and no fallback line", take() == [])
+
+    # ---- 5. the roster and the page list name different fronts for one project
+    take()
+    got = (A.has_front("projects/yew", live), A.has_front("projects/yew", plain), A.fallback_main("projects/yew", live), A.fallback_main("projects/yew", plain))
+    check("5: roster and page name different fronts: the live registry gets the roster's, a copy its page's", got == (True, True, "lab-yew-desk", "lab-yew-page"), got)
+    check("5: …and no fallback line", take() == [])
+
+    # ---- 6. the keeper-mark dry run reads the front from the roster, what the change moves from its own registries
+    got = (KM._class("projects/oak", plain), KM._class("projects/fir", plain), KM._recipient("projects/oak", plain), KM._stand_in("projects/yew", plain))
+    check("6: a project the roster gives a front is a front in the dry run, though its page lists none; one with no front in either is not",
+          got[:2] == ("front agents", "background agents only") and got[2] == TL.page_keeper("projects/oak", live) and got[3] == RL.stand_in("projects/yew"), (got, TL.page_keeper("projects/oak", live)))
+    check("6: …and the dry run writes no fallback line", take() == [])
+    pending = dict(plain); pending["projects/fir"] = {**plain["projects/fir"], "agents": {"lab-fir-new": "talks to the member"}, "back_agents": {}}
+    check("6: a front the pending change lists on the page still counts where the roster lists none", KM._class("projects/fir", pending) == "front agents", KM._class("projects/fir", pending))
+
+    # ---- 7. one roster build for the audit's pass, however many gap pages it holds
+    import time
+    now = time.time()
+    its = [{"metadata": {"project": k}, "status": "open", "updated": now} for k in ("projects/fir", "projects/fir2", "projects/fir3")]
+    del builds[:]
+    res = PAR.read(live, lambda: ({"lab-oak-desk", "lab-oak-hand", "lab-elm-main", "lab-elm-hand", "lab-yew-page", "lab-yew-desk", "lab-yew-hand"}, set()), its, now)
+    gaps = [f["page"] for f in res["findings"] if f["line"] != PAR.LINE_AGENTS and f["page"] in ("projects/fir", "projects/fir2", "projects/fir3")]
+    check("7: the audit's read of three gap pages finds each and builds the roster once", sorted(gaps) == ["projects/fir", "projects/fir2", "projects/fir3"] and len(builds) == 1, (len(builds), res["findings"]))
+
+    # ---- 8. the router's has_front writes one fallback line
+    from stackshot.router import router as RT
+    take()
+    got = RT.Context().has_front("projects/fir")
+    check("8: the router's has_front of a project with no front writes one fallback line, not two", got is False and take() == ["roster fallback: has_front projects/fir"], got)
 
     print(f"live_registry: {len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
