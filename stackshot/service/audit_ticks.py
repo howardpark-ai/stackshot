@@ -27,6 +27,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import readonly as _ro
+from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import queued as _queued
@@ -305,6 +306,38 @@ def _state_word(who: str, now: float, snap: Any = None) -> str:
     (audit/hand_idle.py `pick_free`: free only when it says idle; `pick_least`: an idle one wins a tie). It is the snapshot's, never a pane registry's, which this server does not hold for an agent on another box."""
     st = _agent_state(who, now, snap)
     return st.state if st.state in ("busy", "idle") else ""
+
+
+def _sleep_since(who: str, idx: "dict[str, Any] | None" = None) -> float:
+    """The epoch second the session `who` went to sleep (the fleet tool's mark, `liveness.sleeping` on its rows), 0.0 when it is awake: asleep means it has a running row and every running row is a sleeper (as `inbox.asleep` reads it). A sleeper
+    reads nothing until it is woken. The mark is read from the fleet's session index; a read that fails is awake (today's behavior) with a one-line note."""
+    try:
+        w = str(who or "").strip()
+        if not w or _members.is_member(w):
+            return 0.0
+        idx = _sr._sessions_index() if idx is None else idx
+        names = {x for x in (w, _sr._session_label(w)) if x}
+        rows = [r for r in idx.values() if isinstance(r, dict) and r.get("name") in names]
+        byid = idx.get(w)
+        if isinstance(byid, dict) and not any(byid is r for r in rows):
+            rows.append(byid)
+        run = [r for r in rows if _lv.running(r)]
+        if not run or not all(_lv.sleeping(r) for r in run):
+            return 0.0
+        return max(_lv.ts(_lv.sleeping(r)) for r in run)
+    except Exception as e:  # noqa: BLE001  — the sleep mark is an extra reading: unread, the session is taken as awake
+        print(f"audit: sleep mark of {who} not read, taken as awake: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return 0.0
+
+
+def _hi_asleep() -> str:
+    return _hooks().audit_mod("hand_idle").ASLEEP
+
+
+def _builder_dead(who: str, idx: "dict[str, Any] | None" = None) -> str:
+    """The `dead` test of the builder picks (`hand_idle.pick_free`, `pick_least`, `pick_free_why`): "" when the name may have a pane and is awake, else why not. A builder that is asleep takes no work until it is woken, so it is no free builder."""
+    why = _handoff.handoff_pane(who, idx)
+    return why or (_hi_asleep() if _sleep_since(who, idx) else "")
 
 
 def _mover_subagents(who: str, now: float | None = None, snap: Any = None) -> "list[dict[str, Any]]":
@@ -740,7 +773,7 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
     try:
         if dead is None:
             idx = _sr._sessions_index()
-            dead = lambda who: _handoff.handoff_pane(who, idx)      # noqa: E731
+            dead = lambda who: _builder_dead(who, idx)      # noqa: E731
     except Exception as e:  # noqa: BLE001  — whether a name may have a pane is not known: nothing is handed on
         print(f"audit: front hand-on stands still, the fleet's index was not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return []
@@ -820,7 +853,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
         idx = _sr._sessions_index()
         snap = _hooks().audit_mod("agent_state").snapshot() or {}      # the fleet's last agent-state push, read once for the pass: none is {}, which reads every agent unknown
         status = status or (lambda who: _state_word(who, now, snap))
-        dead = dead or (lambda who: _handoff.handoff_pane(who, idx))
+        dead = dead or (lambda who: _builder_dead(who, idx))
     busy = _hi.busy_movers(items, now)
     handed: list[str] = []
     told: dict[str, list[tuple[str, str]]] = {}      # -main agent -> (item, line) of its message
@@ -869,6 +902,10 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
                     if cur is None or not _handoff.ho_same(cur["mover"], row["mover"]):
                         continue
                     first_none, tell_mover = not cur["told_none"], cur["mover_due"] and not _members.is_member(cur["mover"])      # under the lock, on the fresh read: what is still owed
+                    if tell_mover:
+                        slept = _sleep_since(cur["mover"])      # a mover asleep is told once per sleep: the tell it already got since it went to sleep is not repeated
+                        if slept and _hi.told_since(item.get("metadata"), slept, now):
+                            tell_mover = False
                     if not first_none and not tell_mover:
                         continue
                     meta = item.setdefault("metadata", {})
@@ -937,6 +974,9 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
                 item = _svcstore._load(gid)
                 cur = _hi.tell_due({**items, gid: item}, gid, now, front, queue.get(gid, ""), same, anchored)      # read again under the lock: the item may have been written, held, handed back or told of since
                 if cur is None or not _handoff.ho_same(cur["mover"], mover):
+                    continue
+                slept = _sleep_since(mover)      # a mover asleep is told once per sleep: the tell it already got since it went to sleep is not repeated
+                if slept and _hi.told_since(item.get("metadata"), slept, now):
                     continue
                 meta = item.setdefault("metadata", {})
                 _hi.mark_mover_told(meta, now)
@@ -1088,10 +1128,12 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
     if not rows:
         pass_line(0)
         return []
+    pane_dead = dead      # the former mover's notice is skipped only for a pane that is gone, never for a sleeper (a line to it wakes it)
     if status is None or dead is None:
         idx = _sr._sessions_index()
         status = status or state_of
-        dead = dead or (lambda who: _handoff.handoff_pane(who, idx))
+        pane_dead = dead or (lambda who: _handoff.handoff_pane(who, idx))
+        dead = dead or (lambda who: _builder_dead(who, idx))
     load = _hi.load_counts(_hi.busy_movers(items, now), same)
     moved: list[str] = []
     gone: list[tuple[str, str, str]] = []      # (the mover it left, the item, who has it now): the former mover's notice
@@ -1172,7 +1214,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             print(f"balance: {gid} not balanced: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     for frm in dict.fromkeys(f for f, _g, _t in gone):      # the former mover is told once per item it left, in one message however many: only for an item this pass moved
         try:
-            if _telling.front_keeper(frm, "")[0] or _members.is_member(frm) or not _ho.is_session_name(frm) or dead(frm):
+            if _telling.front_keeper(frm, "")[0] or _members.is_member(frm) or not _ho.is_session_name(frm) or pane_dead(frm):
                 continue      # a front agent is never sent it unmarked; a pane that is gone cannot take it (and a failed send would leave an `undelivered` note on the item that just moved)
             mine = [(g, t) for f, g, t in gone if f == frm]
             if len(mine) == 1:
