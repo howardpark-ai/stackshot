@@ -528,7 +528,7 @@ def apply(reg: dict, ents: dict | None = None) -> dict:
     sub-pages under it inherit it; `keeper_agent` and `keeper_source` are read again for the pages an entry changes (and, when it changes a project's agents or marks one,
     for the whole project). `ents` = the entries to lay (default: the record's own, `entries()`): a verb's dry run lays the entries a change would write, to read what it would do. Never raises."""
     try:
-        ents = entries() if ents is None else ents
+        ents = _bf.laid(entries() if ents is None else ents)      # the board's front_agent stands for the front's line where the project's map omits it
         if not ents or not isinstance(reg, dict) or not reg:
             return reg
         retired = _retired_words()
