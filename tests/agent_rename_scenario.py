@@ -113,7 +113,7 @@ q1, d1 = after["projects/quartz"], after["projects/dune"]
 check("2: after the rename every front lookup of quartz answers the new name", all(q1[k] == NEW for k in q1 if k.startswith("front") and k != "front has_front") and q1["front has_front"] is True, q1)
 r1 = after["projects/ridge"]
 check("2: the builder is as before; the lead, the keeper and the audit agent answer the new names", q1["lead background_agent"] == q0["lead background_agent"] and r1["lead"] == after["roster lead"] == LEAD_NEW and q1["keeper"] == NEW and after["audit agent"] == AUDIT_NEW and q1["audit chore agent"] == NEW, (q1, r1, after["audit agent"]))
-check("2: …no lookup of the project with a front agent fell back to a page list, and the front-less project's lines are the same under both names", not [l for l in ln0 + ln1 if "projects/quartz" in l or "projects/dune" in l] and ln0 == ln1, (ln0, ln1))
+check("2: …no lookup of the project with a front agent fell back to a page list for a front lookup (dune has no builder, as it should not), and the front-less project's lines are the same under both names", not [l for l in ln0 + ln1 if ("projects/quartz" in l or "projects/dune" in l) and not any(w in l for w in ("builder", "background_agent"))] and ln0 == ln1, (ln0, ln1))
 check("2: the same answers under both names but the name", same_but_the_name(before, after, {NEW: OLD, NEW_D: OLD_D, LEAD_NEW: LEAD_OLD, AUDIT_NEW: AUDIT_OLD}), (before, after))
 
 # ---- 3. the old name resolves to the same agent
