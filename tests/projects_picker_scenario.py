@@ -473,6 +473,17 @@ check("agent mandate: a later mirror write (the next agent added) does not undo 
 n_puts = len(gio.puts)
 st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"])
 check("agent mandate: the same line again -> 200 'nothing changed', no page write", st == 200 and "nothing changed" in out["note"] and len(gio.puts) == n_puts, (st, out))
+def _rename_in_record(old, new):                    # what a rename leaves in the record: the entry under the new name, its stored role kept
+    def f(ents):
+        ents[MD]["agents"] = {(new if n == old else n): a for n, a in ents[MD]["agents"].items()}
+    pverbs.pr.update(f)
+pverbs.agent_role("projects/mand", "home-mand-builder", "builder", by="fleet-web", io=gio)        # the stored role (the agent as the verbs add it holds none)
+_rename_in_record("home-mand-builder", "home-mand-desk")
+st, out = pam("projects/mand", "home-mand-desk", U["home-mand-main"], "a third line")
+check("agent mandate: a stored `builder` under a name that does not end in -builder answers role `builder`", st == 200 and out["agent"]["home-mand-desk"]["role"] == "builder", (st, out))
+st, out = pam("projects/mand", "home-mand-main", U["home-mand-main"], "talks, a new line")
+check("agent mandate: an agent with no stored role (or a stored `front`) answers the role cut from its name, as before", st == 200 and out["agent"]["home-mand-main"]["role"] == "main", (st, out))
+_rename_in_record("home-mand-desk", "home-mand-builder")
 gio.pages["projects/mand"] = gio.pages["projects/mand"].replace(NEW_B, "edited on the page by hand")
 st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"])
 check("agent mandate: the same line again while the page is out of step -> 200, the page is written from the record, and the note does not say nothing changed", st == 200 and out["mirror"]["state"] == "written" and "nothing changed" not in out["note"]
@@ -849,6 +860,21 @@ check("rename: a background entry → 200 'renamed', front false, and it stays u
 st, out = rn("projects/ren", "HOME-REN-MAIN", "home-ren-lead")
 check("rename: OLD is matched case-folded, and the record's own spelling is renamed", st == 200 and out["old"] == "home-ren-main" and agents_of("projects/ren")[0][0] == ("home-ren-lead", "talks to Oliver"), (st, out))
 check("rename: the project may be named by its id, its page key or its bare slug", rn(REN, "home-ren-lead", "home-ren-boss")[0] == 200 and rn("ren", "home-ren-boss", "home-ren-main")[0] == 200 and agents_of("projects/ren")[0][0][0] == "home-ren-main")
+# the role word of the answer is the agent's role: the one the record stores for it, else the name's (a renamed `builder` stays a `builder`)
+def _store_role(name, role):
+    def f(ents):
+        e = ents[REN]["agents"][name]
+        if role: e["role"] = role
+        else: e.pop("role", None)
+    pverbs.pr.update(f)
+_store_role("home-ren-builder", "builder")
+st, out = rn("projects/ren", "home-ren-builder", "home-ren-desk")
+st2, out2 = rn("projects/ren", "home-ren-builder", "home-ren-desk")
+check("rename: a stored `builder` renamed to a name that does not end in -builder answers role `builder` (renamed, and again as 'already renamed')",
+      st == st2 == 200 and (out["result"], out2["result"]) == ("renamed", "already renamed") and out["role"] == out2["role"] == "builder", (out, out2))
+_store_role("home-ren-desk", None)
+st3, out3 = rn("projects/ren", "home-ren-desk", "home-ren-berth"); st4, out4 = rn("projects/ren", "home-ren-berth", "home-ren-builder")
+check("rename: with no stored role the answer's role is still the one cut from the name", st3 == st4 == 200 and out3["role"] == "berth" and out4["role"] == "builder", (out3, out4))
 text3 = rio.pages["projects/ren"]; rec3 = rec_agents(REN); nputs = len(rio.puts)
 
 # refusals: each changes nothing

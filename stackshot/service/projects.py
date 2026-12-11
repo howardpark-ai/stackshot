@@ -170,7 +170,7 @@ def _project_agent_mandate(machine: str, body: dict[str, Any]) -> tuple[int, dic
             return 503, {"error": _verbs.unwritable(e)}
     _projects_sync_safe(force=True)
     m = _verbs.mirror(rec["id"], _page_io()) if key else {"state": "none", "key": "", "note": ""}
-    role = _prj.role_of(res["name"], _verbs.project_prefixes(rec, entry, reg))
+    role = _prj.agent_role(res["name"], _prj.stored_role(_pr.entries().get(rec["id"]), res["name"]), _verbs.project_prefixes(rec, entry, reg))
     return _verbs.mandate_answer(rec, key, where, res, m, role)
 
 
