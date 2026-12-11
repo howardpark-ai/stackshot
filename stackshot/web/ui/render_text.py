@@ -130,6 +130,11 @@ def _update_word(latest):
     """A machine row's update notice: `→ <latest version>`, and nothing at all while the latest version is not known (no arrow pointing nowhere)."""
     v = str(latest or "").strip()
     return "" if v in ("", "?") else "→ " + esc(v)
+def box_words(kind, n, total):
+    """What a step line says where a command or a paste value was lifted into a copy box, in the page's language (the catalog's home.cmd_below, home.cmd_n_below, home.value_below, home.value_n_below): "the command below"
+    for the only box of the line, "command 2 below" for the second of several (n counts every box of the line). Drawn, never stored, so the item's text stays as written; the model's own box_words is the English one for the callers that are no page."""
+    one = total == 1
+    return (_t("home.value_below") if one else _t("home.value_n_below", n=n)) if kind == "value" else (_t("home.cmd_below") if one else _t("home.cmd_n_below", n=n))
 def _cmd_block(text, link=True, label=None, context=""):
     """A command to copy (a step's command or fenced block): its text escaped in a code block, with a Copy button beside it. The one place a command box is drawn. With [steps] owner_shell set, a line
     above the box names where the command runs ("Runs on <machine>", "In PowerShell"); in sala's Shell (owner_shell = "sala-shell") with a valid [steps] shell_url, an "Open shell" link to that page in a new tab

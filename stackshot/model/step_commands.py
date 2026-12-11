@@ -30,7 +30,7 @@ from __future__ import annotations
 import re
 import textwrap
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from stackshot.core import members as _members
 from stackshot.core import config as _cfg
@@ -269,27 +269,30 @@ def is_boxed(span: str, before: str = "") -> bool:
     return span_kind(span, before) in ("command", "value")
 
 
-def split_spans(text: str) -> tuple[str, list[str]]:
+def split_spans(text: str, words: Callable[[str, int, int], str] | None = None) -> tuple[str, list[str]]:
     """(the line with each boxed span out of it, the boxed texts). A span is boxed by span_kind: a command (_is_span_command: a flag, an assignment, a path separator, a cmdlet or a known command name) or a paste value (a URL,
     an e-mail address, a path, a token he is told to paste or type); a label, a name to click or a lone word stays inline. The line says "the command below" / "the value below" ("command 1 below", "value 2 below" …) where a box was,
-    except where the span ended the line after a colon (it is dropped: "In PowerShell:" then the block) and when nothing but boxes was on the line (no text at all)."""
+    except where the span ended the line after a colon (it is dropped: "In PowerShell:" then the block) and when nothing but boxes was on the line (no text at all).
+    `words(kind, n, total)` says what the line holds where a box was (default box_words, English): a page passes its own so the line reads in the page's language; the stored text is never touched."""
+    words = words or box_words
     spans = [(m, k) for m in SPAN_RX.finditer(text) if (k := span_kind(m.group(1), text[:m.start()])) in ("command", "value")]
     if not spans:
         return text, []
     cmds = [m.group(1).strip() for m, _k in spans]
     out: list[str] = []
+    bare: list[str] = []      # the same line with no box word in it: all that is left of a line that held nothing but boxes is joiners (_SEP_ONLY), in any language
     pos = 0
     for k, (m, kind) in enumerate(spans):
-        out.append(text[pos:m.start()])
+        out.append(text[pos:m.start()]); bare.append(text[pos:m.start()])
         last = k == len(spans) - 1
         if last and text[m.end():].strip() == "" and re.search(r":\s*$", "".join(out)):
             pass                                              # "In PowerShell:" + the block: no placeholder after the colon
         else:
-            out.append(box_words(kind, k + 1, len(cmds)))
+            out.append(words(kind, k + 1, len(cmds)))
         pos = m.end()
-    out.append(text[pos:])
+    out.append(text[pos:]); bare.append(text[pos:])
     line = "".join(out)
-    if _SEP_ONLY.match(re.sub(r"(?:the (?:command|value)|(?:command|value) \d+) below", "", line)):
+    if _SEP_ONLY.match("".join(bare)):
         return "", cmds
     return " ".join(line.split()), cmds
 

@@ -4,7 +4,7 @@ import html as H
 import re
 from stackshot.anchors.anchors import KINDS as _KIND, hub_of as _hub_of
 from stackshot.web.ui import item_words as _words
-from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor_key, badge, esc, esc_dq, linkify, md_block, md_inline, when_words
+from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor_key, badge, box_words as _box_words, esc, esc_dq, linkify, md_block, md_inline, when_words
 from stackshot.core import config as _cfg, datewords as _datewords, members as _members
 from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
 from stackshot.github import ghsync as _gh
@@ -126,10 +126,7 @@ class LookupMixin:
         boxes = [(m, k) for m, k in boxes if k in ("command", "value")]
         if not boxes: return fmt(x, own)
         marks = {m.start(): (k, n) for n, (m, k) in enumerate(boxes, 1)}
-        def word(k, n):
-            one = len(boxes) == 1
-            return (_t("home.value_below") if one else _t("home.value_n_below", n=n)) if k == "value" else (_t("home.cmd_below") if one else _t("home.cmd_n_below", n=n))
-        line = _LINK_OR_CODE.sub(lambda m: word(*marks[m.start()]) if m.start() in marks else m.group(0), x)
+        line = _LINK_OR_CODE.sub(lambda m: _box_words(*marks[m.start()], len(boxes)) if m.start() in marks else m.group(0), x)
         what = "home.value" if all(k == "value" for _m, k in boxes) else "home.command"
         return fmt(line, own) + _cmd_blocks([m.group(3).strip() for m, _k in boxes], context=x, label=_t("home.copy_the", label=_t(what)))
     def due_badge(self, r):
