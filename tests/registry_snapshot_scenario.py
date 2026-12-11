@@ -143,13 +143,14 @@ async def go(board):
         check("read_strict stays strict on a file it cannot read", strict)
 
         # too old, or no snapshot, or snapshots off: closed
-        clock[0] += 86400 - 3600
+        check("the maximum age is three days unless the config says otherwise", snap.max_age() == snap.DEFAULT_MAX_AGE == 3 * 86400, snap.max_age())
+        clock[0] += 3 * 86400 - 3600
         check("a snapshot as old as the maximum age is still used", (await health())[0] == 200, await health())
         clock[0] += 1
         h = await health()
         check("a snapshot older than the maximum age: /healthz is 503 degraded and sign-in is an outage", h == (503, "degraded") and (await sign_in("tok-known"))[0] == 503, h)
         check("a snapshot older than the maximum age: the addresses are not used", ba.stored(str(MEMBERS)) == {})
-        clock[0] -= 86401 - 3600
+        clock[0] -= 3 * 86400 + 1 - 3600
         check("the time back inside the age: used again", (await health())[0] == 200)
         for p in d.iterdir():
             p.unlink()
@@ -181,9 +182,9 @@ async def go(board):
         check("the last-good copy of the last read stands in again", (await health())[0] == 200)
         cfgmod.CFG["registry_snapshot"] = {"max_age_seconds": 0}
         check("max_age_seconds = 0: no fallback, /healthz 503", snap.max_age() == 0 and await health() == (503, "degraded"))
-        cfgmod.CFG["registry_snapshot"] = {"max_age_seconds": 200000}
-        clock[0] += 150000
-        check("max_age_seconds = 200000: a snapshot 150000 s old is used", snap.max_age() == 200000 and (await health())[0] == 200)
+        cfgmod.CFG["registry_snapshot"] = {"max_age_seconds": 400000}
+        clock[0] += 300000
+        check("max_age_seconds = 400000: a snapshot 300000 s old is used", snap.max_age() == 400000 and (await health())[0] == 200)
         cfgmod.CFG["registry_snapshot"] = {"max_age_seconds": "soon"}
         check("a setting that is no number reads as the default", snap.max_age() == snap.DEFAULT_MAX_AGE)
     finally:

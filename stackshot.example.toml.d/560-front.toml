@@ -60,20 +60,22 @@ request_item_senders = []                           # the agents whose hand-off 
 # accept_portal_token = false                       # true: the board's own machine token ([auth] portal_identity) is passed on as that person's sign-in. Off: 403. It belongs to
 #                                                   # one board, and as an identity at the front door it reaches every board that person is a member of
 
-# [registry_snapshot]                               # the last-good copy of the front door's members file and board-addresses file (docs/front-door.md, "The last-good copy of the registry"), kept in paths.state/registry-last-good/ by the processes that serve
-# max_age_seconds = 86400                           # how old the copy may be and still stand in for a file that is missing or unreadable (a number from 0; 0 = no copies). The sign-in service's /healthz is 503 when there is none or it is older
+# [registry_snapshot]                               # the last-good copy of the registry (docs/front-door.md, "The last-good copy of the registry"), kept in paths.state/registry-last-good/ by the processes that serve
+# max_age_seconds = 259200                          # how old the copy may be and still stand in for a database or a file that cannot be read (a number from 0; 0 = no copies). The sign-in service's /healthz is 503 when there is none or it is older
 
-# [registry_database]                               # the registry in Postgres (docs/front-door.md, "The registry database"): off by default, the registry files are read as before
-# read_from_database = false                        # true: sign-in and the board addresses read the database when it is reachable and loaded, then its last-good copy, then the files. The way back: false, restart the sign-in service
-# write_to_database = false                         # true: the writers (invite and remove, board-create's members, a first sign-in's record, board-rename, board-addresses --yes) write the database first and rewrite members.json and board-addresses.json from it; needs the database loaded (`stackshot registry import --write`). Set it together with read_from_database: exactly one on is an ERROR in the config notes
-# host = "/var/run/postgresql"                      # a socket folder or a host name (required with read_from_database)
+# [registry_database]                               # the registry in Postgres (docs/front-door.md, "The registry database"). No table = the members file and board-addresses.json are the registry.
+#                                                   # With the table the database IS the registry: sign-in reads it, then its last-good copy, then refuses, never a file. Writes go to it first and rewrite both
+#                                                   # files from it. Give every config of this registry the table. Load the database first (`stackshot registry import --write`)
+# host = "/var/run/postgresql"                      # a socket folder or a host name (required)
 # port = 5432
 # dbname = "registry"
 # user = "registry"
+# read_from_database = true                       # these two lines change nothing in this release; they matter only for rolling back to an earlier release, which uses the database only where both are true
+# write_to_database = true
 # password_file = "~/.config/stackshot/registry.password"   # a regular file only its owner can read (mode 600); the password is never in this file, a URL or a log
 # connect_timeout_seconds = 2                       # whole seconds, at least 1: also the server-side statement and lock timeout; twice it bounds one whole read, so a database that accepts the connection and stalls holds no sign-in longer
 # cache_seconds = 5                                 # a good read of the database stands for this long (one connection per window). A failed read stands for at least 30 s, whatever this is
-#                                                   # a table without a usable host or password_file is no database: logged once, naming the keys, and the files stand in. Keep both switches false until `stackshot registry import --write` has loaded the database
+#                                                   # a table without a usable host or password_file cannot be read: logged once, naming the keys, and only the last-good copy answers
 
 # [frontdoor_splitter]                              # the splitter: a Caddy on 127.0.0.1 that takes the port the board listened on before it moved behind the front door (docs/front-door.md, "The splitter").
 #                                                   # `./install.sh units` renders its unit and Caddyfile; no script enables or starts it. Needs [frontdoor] and [frontdoor_signin]. Restart-only

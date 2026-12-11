@@ -211,13 +211,13 @@ for nm in ("", "zebra"):
 # ---------------------------------------------------------------- a machine that does not host the board: no registry database, no members file, only [instance] board_url
 from stackshot.registry import reader as RD
 def client_box(url):
-    """Run a block as a machine that only calls the board: the registry database is switched on and nothing answers it, the members file is not here,
+    """Run a block as a machine that only calls the board: the config names a registry database and nothing answers it, the members file is not here,
     no [web] path_prefix; the board's name is only the last part of board_url, and `zb` is its alias."""
     class _C:
         def __enter__(self):
             _cfg.CFG = {**REAL, "instance": {**REAL.get("instance", {}), "board_url": url}, "web": {}, "board": {"aliases": ["zb"]},
                         "behind_frontdoor": {"members_file": f"{tmp}/absent/members.json", "board_name": "main"},
-                        "registry_database": {"read_from_database": True, "host": "127.0.0.1", "port": 1, "dbname": "registry", "user": "registry"}}
+                        "registry_database": {"host": "127.0.0.1", "port": 1, "dbname": "registry", "user": "registry"}}
             RD.reset()
         def __exit__(self, *a):
             _cfg.CFG = REAL; RD.reset()
