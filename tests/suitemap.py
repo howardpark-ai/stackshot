@@ -160,7 +160,7 @@ The rules, per changed file F (git diff --name-status -M), the first that applie
      a fragment of a data file written in parts (DATA_PARTS: stackshot.example.toml.d/) → the suites that opened it, and the file's own change in the same diff picks the
      rest: when the file is not in the diff, the file counts as changed in a way that reaches its fixture readers too
   A suite the map has no clean measurement for (new since, or `ok: false`) always runs. When the union is every suite: all.
-  INNER names the suites that run other suites as their own checks (scratch runs rename, redact, lead and migration to see
+  INNER names the suites that run other suites as their own checks (scratch runs rename, server_wraps, lead and migration to see
   that they leave no folder behind): they pass or fail with them, but the code those inner runs ran is not in the outer
   suite's measurement when the inner suite runs it in a child that coverage does not follow, and a change to that code (a
   scenario that now runs a module in process) shows up in the outer suite's measurement only after the merge. So
@@ -462,7 +462,7 @@ CI_ARTIFACT, CI_WORKFLOW = "suitemap", ".github/workflows/suitemap-refresh.yml" 
 TRACE_MAX_AGE = 24   # hours
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.realpath(os.environ.get("SUITEMAP_ROOT") or os.path.dirname(HERE))
-INNER = {"scratch": ("rename", "redact", "lead", "migration")}   # outer suite -> the suites it runs itself (rule above)
+INNER = {"scratch": ("rename", "server_wraps", "lead", "migration")}   # outer suite -> the suites it runs itself (rule above)
 HARNESS = (".github/", "tests/run-suite", "pyproject.toml", "uv.lock", "tests/suitemap.py")
 # data files the selection reads by what they hold (see *The example config* above): file -> the tracked link the fixture suites read it through.
 # Another data file joins by a line here; a change to a link selects everything (the link is what the fixture readers' map entries name).

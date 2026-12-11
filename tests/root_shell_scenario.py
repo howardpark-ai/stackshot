@@ -1146,7 +1146,7 @@ def part_one_shell_frame():
 address (`[web] path_prefix`, the prefix is `/main`), its one member, a temp folder, the routes through Starlette's test client, no live store, no network.
 
 The canvas page opens inside the `/` shell: `/?board=<board>&canvas=<n>` (`&v=<version id>` for a version) draws the canvas bar and ONE frame whose address is the existing raw path, `/<board>/canvas/<n>/raw`, sandboxed with
-`allow-scripts` and nothing else. The old shell address `/<board>/canvas/<n>` (and `/versions/<id>`) is one 302 to it. The isolation is the one tests/canvas_scenario.py holds: this suite adds the shell view and the hop.
+`allow-scripts` and nothing else. The old shell address `/<board>/canvas/<n>` (and `/versions/<id>`) is one 302 to it. The isolation is the one tests/shared_pages_scenario.py holds: this suite adds the shell view and the hop.
 
 Covers:
   * the old address is one 302 to `/?board=<board>&canvas=<n>`, which answers 200 and moves no further (no loop); a version's address goes to `&v=<id>`; the board name is url-encoded in the target;
@@ -1362,7 +1362,7 @@ token_file = "{tmp}/secrets/main-token"
             r = req("/main/canvas/7", None, headers=NAV)
             check("the old address signed out in a browser is the sign-in", r.status_code == 302 and r.headers.get("location", "").startswith("/ui/login"), (r.status_code, r.headers.get("location")))
 
-            # (d) the raw page keeps the isolation of tests/canvas_scenario.py
+            # (d) the raw page keeps the isolation of tests/shared_pages_scenario.py
             raw = req("/main/canvas/7/raw")
             got = {k: raw.headers.get_list(k) for k in ("content-security-policy", "x-frame-options", "x-content-type-options", "referrer-policy", "cache-control")}
             want = {"content-security-policy": [_guard.PAGE_CSP], "x-frame-options": ["SAMEORIGIN"], "x-content-type-options": ["nosniff"], "referrer-policy": ["no-referrer"], "cache-control": ["no-store"]}

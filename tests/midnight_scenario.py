@@ -99,8 +99,20 @@ check("4 …nested (an `if`, a function) it fails", all("top-level" in wiring(su
 check("4 …called twice it fails", "2 times" in wiring(suite(before='_midnight.wait_out("Asia/Dubai")')), None)
 check("4 …with no pin, or two, it fails", "0 times" in wiring(suite(pin='("tz", "Asia/Dubai")')) and "2 times" in wiring(suite(before='x = [("timezone", "UTC")]')), None)
 check("4 …with no clock read it can see it fails (a guard with nothing to guard is a guard nobody checks)", "no clock" in wiring(suite(clock="now0 = 1")), None)
+# a suite merged into another (tests/_parts.py) lives on as a part function of the merged file: its guard is then a top-level statement of that function's body
+PARTS = {"members_migrate": ("members_rules", "members_migrate")}
+def part_source(src, part):
+    """the body of `part_<part>` in a merged suite's source, as the source of a module of its own (the part runs in a process of its own, so its body is its top level)"""
+    fns = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == f"part_{part}"]
+    return ast.unparse(ast.Module(body=fns[0].body, type_ignores=[])) if len(fns) == 1 else f"raise SystemExit({len(fns)} part_{part} functions)"
+def suite_source(name):
+    file, part = PARTS.get(name, (name, None))
+    src = open(os.path.join(SCR, f"{file}_scenario.py"), encoding="utf-8").read()
+    return part_source(src, part) if part else src
+merged = "import _parts\ndef part_a():\n    import _midnight\n    for k in (('timezone', 'UTC'),): pass\n    _midnight.wait_out('UTC')\n    t = time.time()\ndef part_b():\n    t = time.time()\n"
+check("4 …a part of a merged suite is checked on its own body (the wired one passes, the one without the guard fails)", wiring(part_source(merged, "a")) == "" and "0 times" in wiring(part_source(merged, "b")), None)
 for name in GUARDED:
-    why = wiring(open(os.path.join(SCR, f"{name}_scenario.py"), encoding="utf-8").read())
+    why = wiring(suite_source(name))
     check(f"4 {name}: waits out a midnight before its first clock read, with the zone it pins", why == "", why)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed" + ("" if not fails else f"; FAILED: {len(fails)}"))
