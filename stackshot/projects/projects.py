@@ -50,6 +50,7 @@ import datetime, errno, fcntl, json, os, re, secrets, shutil, sys, tempfile, thr
 from pathlib import Path
 
 from stackshot.core import config as _cfg
+from stackshot.core import front_pick as _fp      # which front agent is THE front agent
 from stackshot.core import filecache as _fc      # what is worked out from files is dropped when this module writes one
 from stackshot.projects import project_registry as _pr      # the project entries of the record: the registry reads them first, the page lines are the fallback
 from stackshot.projects import keeper as _kp      # the keeper as a mark on one agent (readers only: nothing here writes a mark)
@@ -278,13 +279,16 @@ def pending_entry(pid: str, name: str) -> dict:
 
 # ---------------------------------------------------------------------------- the record
 def _name_prefixes(key: str, entry: dict, reg: dict) -> list:
-    """The project's name, the prefix of its agents' names (`<project>-<role>`): the `display-name:` line of the page, and of its hub's;
+    """The project's name, the prefix of its agents' names (`<project>-<role>`): the project record's `agent_prefix` when it holds one (a page's row carries it), else the `display-name:` line of the page, and of its hub's;
     a name line naming one of the page's own agents is a session, so the name comes from its `-main` agent (else that name minus its last part).
     The prefix is the name line, never the keeper agent a page marks: a one-session project's session need not start with the page's slug."""
     out = []
     parts = key.split("/")
     for k in dict.fromkeys([key, str(entry.get("hub") or ""), "/".join(parts[:2])]):
         e = reg.get(k) if k != key else entry
+        said = str((e or {}).get("agent_prefix") or "").strip() if isinstance(e, dict) else ""
+        if said:                                    # the record names the prefix: no agent's name is read for it, so renaming an agent changes nothing here
+            out.append(said); continue
         sess = _kp.name_line(e)                     # the page's own name line
         if sess:
             name = str(sess); agents = [str(a) for a in (e.get("agents") if isinstance(e.get("agents"), dict) else {})]
@@ -305,7 +309,7 @@ def agent_prefixes(key: str, entry: dict, reg: dict, agents: dict | None = None)
         return named
     fronts = {n: a for n, a in (agents or {}).items() if isinstance(a, dict) and a.get("front") and not a.get("page_owed") and not _kp.off_sala(a)}
     main = main_of(fronts)
-    stem = main[:-len("-main")] if main else (next(iter(fronts)) if len(fronts) == 1 else "")
+    stem = main[:-len("-main")] if main.endswith("-main") else (next(iter(fronts)) if len(fronts) == 1 else "")
     return [x for x in dict.fromkeys([stem, key.split("/")[-1]]) if x]
 
 
@@ -475,7 +479,7 @@ def fields(x, reg: dict | None = None) -> dict | None:
     if not v or v.get("via") == "sub_page":
         return None
     e = _pr.entries().get(v["id"]) or {}
-    pre = [str(v["name"])] if v.get("name") else []
+    pre = [str(v.get("agent_prefix") or v["name"])] if (v.get("agent_prefix") or v.get("name")) else []
     agents = {n: {"front": bool(a.get("front")), "role": role_of(n, pre), "mandate_line": str(a.get("mandate_line", "")), **({"surface": str(a["surface"])} if _kp.off_sala(a) else {})} for n, a in (v.get("agents") or {}).items()}
     out = {"id": v["id"], "key": "", "owner_key": "", "sub_page": False, "source": "record", "display_name": str(v.get("name") or ""), "status": v.get("status") or "active",
            "retired": bool(v.get("archived")), "hub": str(v.get("hub") or ""), "agents": agents, "main": main_of(agents),
@@ -774,10 +778,13 @@ def listing_fields(key: str, entry: dict, reg: dict, agents: dict, mark: dict | 
 
 
 def main_of(agents: dict) -> str:
-    """The project's main agent: the front entry whose name ends in -main ("" when none). One the page lists wins over one only registered here
-    (page_owed): a pending entry is the main agent only when the page has none."""
-    mains = [(bool(a.get("page_owed")), n) for n, a in sorted(agents.items()) if a.get("front") and not _kp.off_sala(a) and n.endswith("-main")]
-    return min(mains)[1] if mains else ""
+    """The project's main agent: its front agent as the record lists it, picked by the one rule every reader shares (core/front_pick.py: a -main name only breaks a tie, the name order otherwise), "" when it has none.
+    One the page lists wins over one only registered here (page_owed): a pending entry is the main agent only when the page has none. A non-sala (slack) agent never is."""
+    for owed in (False, True):
+        group = [n for n, a in sorted(agents.items()) if a.get("front") and not _kp.off_sala(a) and bool(a.get("page_owed")) == owed]
+        if group:
+            return _fp.pick_front(group, order=group)
+    return ""
 
 
 def list_projects(scope: str = "", q: str = "", reg: dict | None = None, now: float | None = None) -> list:

@@ -1818,10 +1818,10 @@ def pageless_rec(x: Any) -> dict | None:
     v = pr.pageless(x)
     if not v:
         return None
-    pre = [v["name"]] if v["name"] else []
+    pre = [v["agent_prefix"] or v["name"]] if (v["agent_prefix"] or v["name"]) else []
     ag = {n: {"front": bool(a.get("front")), "role": prj.role_of(n, pre), "mandate_line": str(a.get("mandate_line") or ""), **({"surface": str(a["surface"])} if pr.off_sala(a) else {})} for n, a in v["agents"].items()}
     return {"id": v["id"], "key": "", "keeper": v["name"], "agents": ag, "title": v["title"] or v["name"], "type": v["type"], "hub": v["hub"], "scope": v["scope"] or prj.default_scope(),
-            "listed": not v["archived"], "listed_by": "on_purpose", "sub_page": False, "items_30d": 0, "status": v["status"], "retired": v["archived"], "pageless": True}
+            "listed": not v["archived"], "listed_by": "on_purpose", "sub_page": False, "items_30d": 0, "status": v["status"], "retired": v["archived"], "pageless": True, "agent_prefix": v["agent_prefix"]}
 
 
 def pid_of(project: Any) -> str:
@@ -1892,10 +1892,10 @@ def hub_refusal(rec: dict[str, Any], entry: dict[str, Any], how: str) -> _Refusa
 
 
 def project_prefixes(rec: dict[str, Any], entry: dict[str, Any], reg: dict[str, Any]) -> list[str]:
-    """The names an agent of the project may start with, the preferred one first: the keeper's name for a project with no page, else the page's name, else the name of its front agents, then the page's
+    """The names an agent of the project may start with, the preferred one first: the record's `agent_prefix`, else the keeper's name, for a project with no page, else the page's name, else the name of its front agents, then the page's
     slug, which stays accepted on purpose (an agent already named after it is not refused; an agent is always <project>-<role>). projects.agent_prefixes."""
     key = rec["key"]
-    return [rec["keeper"]] if rec.get("pageless") else prj.agent_prefixes(key, entry, reg, rec.get("agents"))
+    return [rec.get("agent_prefix") or rec["keeper"]] if rec.get("pageless") else prj.agent_prefixes(key, entry, reg, rec.get("agents"))
 
 
 def prefix_refusal(name: str, prefixes: list[str], where: str) -> _Refusal | None:
