@@ -431,9 +431,9 @@ def part_anchor_roster():
     got, ln = ask(A.builder_of, "projects/alpha")
     check("6: a stored builder that is a front agent of some project is no builder: the old answer, with the line", got == ["lab-alpha-old"] and ln == ["roster fallback: builder_of projects/alpha"], (got, ln))
     with_roster(build())
-    reg = dict(A.registry())          # a copy is no longer the live registry: the live one asks the roster for the front (front_agents, live_registry)
+    reg = dict(A.registry())          # a copy is not the live registry: the live one (registry() itself) asks the roster for the front (front_agents, live_registry); only a copy keeps its pages' answer
     got, ln = ask(lambda: (A.fallback_main("projects/alpha", reg), A.builder_of("projects/alpha", reg), A.background_agent("projects/alpha", reg)))
-    check("6: a caller that hands in its own registry (router, audit) gets that registry's answer and no line", got == ("lab-alpha-docs", ["lab-alpha-old"], "lab-alpha-old") and not ln, (got, ln))
+    check("6: a caller that hands in a copy of the registry (a pending change, a fixture) gets the copy's answer and no line", got == ("lab-alpha-docs", ["lab-alpha-old"], "lab-alpha-old") and not ln, (got, ln))
 
     # ---- 7. the contact an item falls to when an agent leaves
     with_roster(build(record=dict([entry(1, "projects/alpha", {"lab-alpha-main": front(), "lab-alpha-two": front()})])))

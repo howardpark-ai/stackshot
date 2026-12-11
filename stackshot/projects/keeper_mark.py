@@ -38,7 +38,9 @@ import sys
 from typing import Any
 
 from stackshot.projects import keeper as _kp
+from stackshot.core import passmemo as _pm
 from stackshot.projects import project_registry as pr
+from stackshot.projects import roster_read as _rr
 from stackshot.projects import project_verbs as pv
 from stackshot.projects import projects as prj
 
@@ -147,28 +149,45 @@ def _shown(r: dict | None) -> str:
     return f"{r.get('role')}" + (" (retired)" if r.get("retired") else "") + (" +keeper" if r.get("keeper") else "") + (f" of {r['project']}" if r.get("project") else "")
 
 
-def _class(key: str, reg: dict) -> str:
+def _front(key: str, reg: dict) -> bool:
+    """Has the project a front agent: the roster's answer, as the server gives it (anchors.has_front on the live registry), and where the roster lists none the pages of `reg`, the registry the pending change is
+    laid over (a promotion lists an agent there, which the roster does not know yet). `reg` is a plain dict, so the lookup is handed a LiveRegistry copy of it to ask the roster; muted, since a dry run is no use of the fallback."""
     from stackshot.anchors import anchors as anc
-    if not anc.has_front(key, reg):
+    with _rr.muted():
+        return anc.has_front(key, anc.LiveRegistry(reg))
+
+
+def _stand_in(key: str, reg: dict, live_page: bool = False) -> str:
+    """The router's stand-in of the project read from `reg` (router_live.stand_in_of; `live_page`: router_live.stand_in, which also asks whether the key is a live page), with the project's -main agent asked of the
+    roster first, as _front does."""
+    from stackshot.anchors import anchors as anc
+    from stackshot.router import router_live as rl
+    with _rr.muted():
+        return (rl.stand_in if live_page else rl.stand_in_of)(key, anc.LiveRegistry(reg))
+
+
+def _class(key: str, reg: dict) -> str:
+    if not _front(key, reg):
         return "one-session" if not (reg.get(key) or {}).get("agents") else "background agents only"
     return "front agents"
 
 
 def _recipient(key: str, reg: dict) -> str:
     """Who an item's notices fall to for the project, read from `reg`: the same walk the telling's page keeper makes (a marked agent; else the stand-in of a project that lists a user-facing agent; else the
-    keeper its pilot root's row names, "" when none), written here from the anchors and the router's own readers so this domain module imports nothing from the service layer."""
+    keeper its pilot root's row names, "" when none), written here from the anchors and the router's own readers so this domain module imports nothing from the service layer. Whether the project has a
+    front, and who its -main agent is, are the roster's to say (_front, _stand_in); the marks and the page lists are `reg`'s, which is what the pending change moves."""
     from stackshot.anchors import anchors as anc
     from stackshot.router import router_live as rl
     try:
         marked = rl.marked_in(key, reg)
         if marked:
             return str(marked)
-        if anc.has_front(key, reg):
-            return str(rl.stand_in(key, reg) or "")
+        if _front(key, reg):
+            return str(_stand_in(key, reg, True) or "")
         root = anc.pilot_root(key)
         return str(anc.keeper_session(root, reg) if root else "")
     except Exception:  # noqa: BLE001
-        return rl.stand_in_of(key, reg)
+        return _stand_in(key, reg)
 
 
 def effects(raw: dict, before: dict, after: dict, rows: list[dict], live: set | None = None) -> dict:
@@ -181,7 +200,6 @@ def effects(raw: dict, before: dict, after: dict, rows: list[dict], live: set | 
       derived_moved  the marks that are not the keeper the project derived before (so its notices change hands)
       non_builders   the marked agents that are not builders (a front agent: held notices reach it later than they reached a builder)"""
     from stackshot.anchors import anchors as anc
-    from stackshot.router import router_live as rl
     reg0, reg1 = pr.apply(raw, before), pr.apply(raw, after)
     r0, r1 = anc.file_roles(reg0), anc.file_roles(reg1)
     roles = []
@@ -208,7 +226,7 @@ def effects(raw: dict, before: dict, after: dict, rows: list[dict], live: set | 
             gating.append({"key": k, "from": c0, "to": c1, "agent": r["agent"]})
         n0, n1 = anc.notice_name(k, reg0, [k]), anc.notice_name(k, reg1, [k])
         p0, p1 = _recipient(k, reg0), _recipient(k, reg1)
-        s0, s1 = rl.stand_in_of(k, reg0), rl.stand_in_of(k, reg1)
+        s0, s1 = _stand_in(k, reg0), _stand_in(k, reg1)
         if (n0, p0, s0) != (n1, p1, s1):
             notices.append({"key": k, "notice_name": [n0, n1], "item_keeper": [p0, p1], "stand_in": [s0, s1], "hands": (p0, s0) != (p1, s1)})
         f0 = _kp.fields(k, reg0)      # `k` is a project's own page (it lists agents or names itself), which never follows a `split_from:` line (keeper.split_target): its source is never "split", only "derived" can move here
@@ -243,7 +261,8 @@ def plan(*, live: set | None = None, by: str = BY, now: str = "") -> dict:
 
 def summarize(ents: dict, raw: dict, *, live: set | None = None, by: str = BY, now: str = "") -> dict:
     new, rows = build(ents, raw, by=by, now=now or pv.now_iso())
-    eff = effects(raw, ents, new, rows, live)
+    with _pm.scope():      # the roster the front lookups ask is built once for the run, not for each project
+        eff = effects(raw, ents, new, rows, live)
     counts = {a: sum(1 for r in rows if r["action"] == a) for a in ("mark", "promote", "marked", "archived", "skip")}
     counts["builder"] = sum(1 for r in rows if r["action"] == "mark" and r["kind"] == "builder")
     counts["main"] = sum(1 for r in rows if r["action"] == "mark" and r["kind"] == "main")
