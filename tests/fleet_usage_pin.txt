@@ -266,6 +266,7 @@ runs on every box.
                                 closed", and for a token that filed nothing "no question for that token; nothing closed", both exit 0.
                                 Exit 1 and the reason on stderr: no --request-id, a reason too long, a server that does not answer, or
                                 another session that still owes a step on the item (the item stays open; retry once that step is done).
+                                On a machine that keeps more than one board, a token this machine's own board does not know ("no question for that token") is asked of each other board kept here too, in name order, and the first answer that names the item is printed (a refusal or an error of the own board is not retried elsewhere; --board <name> asks that board only).
   client.py post terminal-prompt open --session <name|id> --question "<one line>" --sender <label>
   client.py post terminal-prompt clear --session <name|id> --sender <label>
                                 for sala: a pane waits in its terminal for an answer (a question to Oliver, a guarded file, plan mode) that no hook can give.
@@ -311,7 +312,8 @@ runs on every box.
                                 stdin: {"project": "<key|slug>", "add": ["<pull request or issue URL>", ...], "items": ["<item id>", ...] (optional: with none the anchors are project-wide), "sender": "<the session or script>"}; project, add and sender are required.
                                 The anchors tool's own checks all apply: a project that names no page, an item that is completed or belongs to another project is refused with the tool's text, and a URL that is not https://github.com/<owner>/<repo>/pull/<n> or /issues/<n> is refused (no other anchor shape is taken here). At most 10 URLs of 300 characters and 20 item ids a call; the sender is made one plain line of at most 80 characters. Adding only: the
                                 route takes no removal (a `remove` key is refused). The anchor records "<sender> via a script on <machine>". Prints the server's text (the project's anchors, as the tool lists them) and exits 0; 1 and the reason on stderr
-                                when refused (400), not reached ([0]) or misused (usage).
+                                when refused (400), not reached ([0]) or misused (usage). On a machine that keeps more than one board, the call goes to the board that holds the JSON's project, as this board's roster (`get roster`) says; --board <name> wins, and a roster that is not reached or does
+                                not list the project leaves the call on this machine's own board, as ever.
   client.py post agent-state --file <path>
                                 for the fleet's session manager: push which registered agents are busy and which idle, the whole fleet in one JSON file that REPLACES the server's last snapshot
                                 (`POST /client/agent-state`, machine token; the body is {"schema": 1, "written": <epoch s>, "agents": {<name>: {...}}}). The file's bytes go to the server exactly as they are

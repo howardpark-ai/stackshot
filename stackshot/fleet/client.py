@@ -266,6 +266,7 @@ runs on every box.
                                 closed", and for a token that filed nothing "no question for that token; nothing closed", both exit 0.
                                 Exit 1 and the reason on stderr: no --request-id, a reason too long, a server that does not answer, or
                                 another session that still owes a step on the item (the item stays open; retry once that step is done).
+                                On a machine that keeps more than one board, a token this machine's own board does not know ("no question for that token") is asked of each other board kept here too, in name order, and the first answer that names the item is printed (a refusal or an error of the own board is not retried elsewhere; --board <name> asks that board only).
   client.py post terminal-prompt open --session <name|id> --question "<one line>" --sender <label>
   client.py post terminal-prompt clear --session <name|id> --sender <label>
                                 for sala: a pane waits in its terminal for an answer (a question to @MEMBER@, a guarded file, plan mode) that no hook can give.
@@ -311,7 +312,8 @@ runs on every box.
                                 stdin: {"project": "<key|slug>", "add": ["<pull request or issue URL>", ...], "items": ["<item id>", ...] (optional: with none the anchors are project-wide), "sender": "<the session or script>"}; project, add and sender are required.
                                 The anchors tool's own checks all apply: a project that names no page, an item that is completed or belongs to another project is refused with the tool's text, and a URL that is not https://github.com/<owner>/<repo>/pull/<n> or /issues/<n> is refused (no other anchor shape is taken here). At most 10 URLs of 300 characters and 20 item ids a call; the sender is made one plain line of at most 80 characters. Adding only: the
                                 route takes no removal (a `remove` key is refused). The anchor records "<sender> via a script on <machine>". Prints the server's text (the project's anchors, as the tool lists them) and exits 0; 1 and the reason on stderr
-                                when refused (400), not reached ([0]) or misused (usage).
+                                when refused (400), not reached ([0]) or misused (usage). On a machine that keeps more than one board, the call goes to the board that holds the JSON's project, as this board's roster (`get roster`) says; --board <name> wins, and a roster that is not reached or does
+                                not list the project leaves the call on this machine's own board, as ever.
   client.py post agent-state --file <path>
                                 for the fleet's session manager: push which registered agents are busy and which idle, the whole fleet in one JSON file that REPLACES the server's last snapshot
                                 (`POST /client/agent-state`, machine token; the body is {"schema": 1, "written": <epoch s>, "agents": {<name>: {...}}}). The file's bytes go to the server exactly as they are
@@ -1452,6 +1454,7 @@ def question_close(argv: list[str], timeout: float = 60.0) -> int:
     if reason: body["reason"] = reason
     if sender: body["sender"] = sender
     status, d = post("question-close", body, timeout)
+    if _CALL.get("cli") and not _CALL.get("board") and status == 200 and isinstance(d, dict) and not d.get("item"): status, d = _question_elsewhere(body, timeout, status, d)      # the board answered "no question for that token": it may have been filed on another board
     if status != 200 or not isinstance(d, dict) or not d.get("note"):
         print(f"stackshot: question not closed [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
     print(d["note"]); return 0
@@ -1564,6 +1567,10 @@ def anchor_add(argv: list[str], timeout: float = 20.0, text: str | None = None) 
     add = body.get("add")
     if not all(isinstance(body.get(k), str) and body[k].strip() for k in ("project", "sender")) or not (isinstance(add, list) and add):
         print("project and sender are required, as text, and add as a non-empty list\n" + ANCHOR_ADD_USAGE, file=sys.stderr); return 1
+    if _CALL.get("cli") and not _CALL.get("board"):      # no --board: the board that holds the JSON's project (the command line cannot name it: it is read from stdin here), else this machine's own, as ever
+        held = _project_board(body["project"].strip())
+        why = _activate(*held) if held else ""
+        if why: print(f"stackshot: {why}", file=sys.stderr); return 1
     status, d = post("anchor-add", body, timeout)
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: anchors not added [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
@@ -1664,6 +1671,17 @@ def _ok_elsewhere(body: dict, timeout: float, status: int, d, what: str = "job-o
         if st == 200 and isinstance(got, dict): closed += [str(x) for x in got.get(key) or []]
         elif st != 200: print(f"stackshot: {what} not sent to board {name} [{st}] {got.get('error') if isinstance(got, dict) else got}"[:400], file=sys.stderr)
     return (200, {key: closed}) if closed else (status, d)
+
+
+def _question_elsewhere(body: dict, timeout: float, status: int, d) -> tuple:
+    """A question-close that the own board answered "no question for that token" (a 200 with no item: the one answer that says the token is unknown there; a refusal, an unreached board or an item already closed is never tried elsewhere)
+    is sent to each other board kept here, in name order → the first answer that names an item (closed now or already closed), else the own board's (status, answer). A board that cannot be called, or answers an error, is said on stderr and skipped."""
+    for name in sorted(_boards()[2]):
+        st, got = _on_board(name, "question-close", body, timeout, None)
+        if st == 200 and isinstance(got, dict):
+            if got.get("item") and got.get("note"): return st, got
+        elif st != 200: print(f"stackshot: question-close not sent to board {name} [{st}] {got.get('error') if isinstance(got, dict) else got}"[:400], file=sys.stderr)
+    return status, d
 
 
 def _job_alert(what: str, argv: list[str], keys: tuple[str, ...], usage: str, timeout: float) -> int:
