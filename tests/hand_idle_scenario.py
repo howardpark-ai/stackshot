@@ -803,5 +803,62 @@ check("11 a project with one builder has nobody to hand to: the item stays and t
 for p_ in (T / "store/s").glob("*.json"): p_.unlink()
 off(); _cfg.CFG.pop("job_alert", None)
 
+# ================================================================ 12. a sleeping session: the mover is told once per sleep, a sleeping builder is never free
+SLEEP_IDX = {}
+_real_index = _fleet_sessions_registry._sessions_index
+_fleet_sessions_registry._sessions_index = lambda: SLEEP_IDX
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+def sleep(name, since):
+    if since is None: SLEEP_IDX.pop(U[name], None)
+    else: SLEEP_IDX[U[name]] = {"name": name, "machine": "a", "sleeping": iso(since)}
+def sleep_reset(): SLEEP_IDX.clear()
+def probe_sleeping_told_once():
+    wipe(); sleep_reset(); on(); put(1, act=90); all_busy(); sleep("home-peer", now0 - 30 * MIN)
+    tick(); n0 = len(to_mover()); tick(now0 + 56 * MIN); n1 = len(to_mover()); tick(now0 + 112 * MIN); n2 = len(to_mover()); tick(now0 + 300 * MIN)
+    sleep_reset(); return [n0, n1, n2, len(to_mover())] == [1, 1, 1, 1] and len(to_main()) == 1 and to_mover()[0][3] == "stall"
+rule("12 a sleeping mover is told once, and not again after MOVER_EVERY passes while the same sleep lasts (-main still told once)", probe_sleeping_told_once, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_sleep_again():
+    wipe(); sleep_reset(); on(); put(1, act=90); all_busy(); sleep("home-peer", now0 - 30 * MIN)
+    tick(); tick(now0 + 56 * MIN); n1 = len(to_mover())
+    sleep("home-peer", None); sleep("home-peer", now0 + 60 * MIN)      # woke, then slept again: a newer sleep
+    tick(now0 + 120 * MIN); n2 = len(to_mover()); tick(now0 + 180 * MIN); n3 = len(to_mover())
+    sleep_reset(); return [n1, n2, n3] == [1, 2, 2]
+rule("12 a mover that woke and slept again gets one new tell for the new sleep, and no more while that sleep lasts", probe_sleep_again, [(HI, "told_since", lambda meta, since, now: False)])
+def probe_awake_every():
+    wipe(); sleep_reset(); on(); put(1, act=90); all_busy()
+    tick(); tick(now0 + 10 * MIN); tick(now0 + 56 * MIN); tick(now0 + 112 * MIN)
+    return len(to_mover()) == 3
+check("12 an awake mover is told every MOVER_EVERY as before", probe_awake_every() is True)
+def probe_sleeper_not_free():
+    wipe(); sleep_reset(); on(); put(1, act=90); panes["team-back"] = "idle"; panes["team-aux"] = "idle"; sleep("team-back", now0 - 10 * MIN)
+    got = tick(); a = (got, mover_of(1))
+    wipe(); sleep_reset(); on(); put(1, act=90); panes["team-back"] = "idle"; sleep("team-back", now0 - 10 * MIN)
+    got = tick(); b = (got, mover_of(1), len(to_main()))
+    wipe(); sleep_reset(); on(); put(1, act=90); panes["team-back"] = "idle"; panes["team-aux"] = "idle"
+    c = (tick(), mover_of(1))
+    return a == (["a1"], "team-aux") and b == ([], "home-peer", 1) and c == (["a1"], "team-back")
+rule("12 a sleeping builder is skipped by the free test (the next idle one takes the item, none free keeps it), an awake one is picked", probe_sleeper_not_free, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_balancer_skips_sleeper():
+    load = {}; same = HO.ho_same if hasattr(HO, "ho_same") else (lambda a, b: a == b)
+    sleep_reset(); sleep("team-back", now0 - 10 * MIN)
+    dead_ = lambda who: audit_ticks_svc._builder_dead(who, SLEEP_IDX)
+    got = HI.pick_least(["team-back", "team-aux"], load, lambda w: "idle", dead_, same, "home-peer")
+    sleep_reset(); return got == "team-aux"
+rule("12 the balancer's least-loaded pick does not pick a sleeping builder", probe_balancer_skips_sleeper, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_read_fails_open():
+    wipe(); sleep_reset(); on(); put(1, act=90); all_busy(); sleep("home-peer", now0 - 30 * MIN)
+    def boom(*a, **k): raise OSError("sleep marks unreadable")
+    real = audit_ticks_svc._lv.sleeping; audit_ticks_svc._lv.sleeping = boom
+    try:
+        with _Err() as e_:
+            tick(); tick(now0 + 56 * MIN)
+            wipe_sent = len(to_mover())
+            bld = audit_ticks_svc._builder_dead("team-back", SLEEP_IDX)
+    finally: audit_ticks_svc._lv.sleeping = real
+    sleep_reset(); return wipe_sent == 2 and bld == "" and "sleep" in e_.text
+rule("12 a failing sleep read acts as awake (the mover is told every hour, a builder is not skipped) and prints one stderr note", probe_read_fails_open, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+_fleet_sessions_registry._sessions_index = _real_index
+sleep_reset()
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
