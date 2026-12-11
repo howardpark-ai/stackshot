@@ -358,12 +358,17 @@ def _registry_token() -> Any:
     return (str(REGISTRY), str(_pr.record_path()), repr((_cfg.get("project_scopes"), general, _cfg.get("pages"), sorted(GENERAL_DEFAULTS.items()), _prj._SCOPES, _prj._BY_PREFIX, _prj._BY_TAG, _prj._RETIRED)))
 
 
+class LiveRegistry(dict):
+    """The registry `registry()` returns: a dict that says it is the live one. A front lookup that is handed one asks the roster as one handed None does (_front_main); a copy, a registry with a pending
+    change (`with_pending`, `project_registry.apply` of other entries), a fixture and a registry with an agent `without` are plain dicts, and keep the answer of their own pages."""
+
+
 def registry() -> dict[str, dict[str, Any]]:
     """The page registry with the project record's entries laid over it (project_registry.apply); {} when the file cannot be read. Built again only when projects.json or project-record.json was written or a setting
     it reads changed (core/filecache.py `derived`, which does not keep a file written a moment ago and which a writer here `drop`s). Each caller gets its own dict (a key added or replaced in it is no other caller's),
     but the entries are shared by every caller: one that changes an entry takes a copy of it first."""
     try:
-        return dict(_fc.derived("anchors.registry", (REGISTRY, _pr.record_path()), _registry_token(), _registry_built))
+        return LiveRegistry(_fc.derived("anchors.registry", (REGISTRY, _pr.record_path()), _registry_token(), _registry_built))
     except Exception:
         return {}
 
@@ -914,7 +919,8 @@ def main_of(e: dict[str, Any]) -> str:
 # ---------- the front, lead and builder of a project, from the board roster ----------
 # A lookup that reads the live registry (its `reg` is None) asks the roster first (core/roster.py, built from this board's own record; a project the roster places on another board is not answered
 # from it). The page lists and the mandate wording answer only where the roster does not, and such a use writes a `roster fallback: <reader> <key>` line, at most once an hour each (projects/roster_read.py).
-# A caller that hands in its own registry gets that registry's answer: the roster is not asked.
+# A caller that hands in its own registry gets that registry's answer: the roster is not asked. The live registry (registry(), a LiveRegistry) is no caller's own: a front lookup handed it asks the roster
+# as one handed None does (_front_main).
 def _roster() -> Any:
     """The roster of this board, built once per pass (core/passmemo.py)."""
     return _pm.once("roster", _roster_read.load_roster, _roles_stamp)
@@ -936,9 +942,9 @@ def roster_fronts(project: str, reg: dict[str, dict[str, Any]], pages: Callable[
 
 
 def _front_main(project: str, reg: dict[str, dict[str, Any]] | None, reader: str, roots: list[str] | None = None, without: str = "") -> str:
-    """The -main agent among a project's own front agents, "" when it has none. With `reg` None, or with `without` (then `reg` is the live registry with that agent taken off), among the roster's
+    """The -main agent among a project's own front agents, "" when it has none. With `reg` None or the live registry itself (a LiveRegistry), or with `without` (then `reg` is the live registry with that agent taken off), among the roster's
     (roster_fronts): the one whose name ends in -main, else the first in the order the pages list them. Else the main_of of the first front_pages page that has one."""
-    live = reg is None or bool(without)
+    live = reg is None or bool(without) or isinstance(reg, LiveRegistry)
     reg = registry() if reg is None else reg
     keys = front_pages(project, reg, roots)
     def pages() -> list[str]:
