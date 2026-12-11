@@ -12,7 +12,7 @@ from stackshot.web.ui.render_chrome import (_FAB_PAIR, _PANEL_BODY, _abox, _deci
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.core import config as _cfg, members as _members
 from stackshot.web.ui import item_words as _words
-from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, landed_ago, link_label
+from stackshot.web.ui.render_text import _cmd_blocks, badge, box_words as _box_words, esc, landed_ago, link_label
 from stackshot.model import (draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
     option_labels as _ol, owner_steps as _os, queued as _queued, ref_links as _reflinks, said_wait as _saidwait, step_commands as _sc, steps as _steps)
 from stackshot.waits import event_waits as _ew, handoff as _ho, watchers as _watch, waiting as _wt
@@ -326,7 +326,7 @@ class HomeMixin:
             if p.kind == "cmd":
                 out.append(_cmd_blocks([p.text], flat, context=prev))
             elif p.kind == "text":
-                text, cmds = _sc.split_spans(p.text)
+                text, cmds = _sc.split_spans(p.text, _box_words)
                 n += 1
                 prev = text
                 out.append((f'<p class="sp">{self.md_line(text, gid)}</p>' if text else "") + _cmd_blocks(cmds, flat, context=text) + inside.get(n, ""))
@@ -334,7 +334,7 @@ class HomeMixin:
                 lis = []
                 for it in p.items:
                     n += 1
-                    text, cmds = _sc.split_spans(it.text)
+                    text, cmds = _sc.split_spans(it.text, _box_words)
                     link = [False]      # one Open shell link for the item and its sub-items together
                     own = f"{self.md_line(text, gid) if text else ''}{_cmd_blocks(cmds + it.fences, link, context=text)}"
                     lis.append(f"<li>{own}{self.step_subs_html(it.subs, gid, link)}{inside.get(n, '')}</li>")
@@ -345,7 +345,7 @@ class HomeMixin:
         under that line, as for the item itself (`link`: the one-item list that says the Open shell link is drawn already). "" for an item with none."""
         out = []
         for x in subs:
-            text, cmds = _sc.split_spans(x.text)
+            text, cmds = _sc.split_spans(x.text, _box_words)
             out.append(f"<li>{self.md_line(text, gid) if text else ''}{_cmd_blocks(cmds + x.fences, link, context=text)}</li>")
         return f'<ul class="stepsub">{"".join(out)}</ul>' if out else ""
     def draft_label(self, *texts):

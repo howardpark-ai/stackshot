@@ -908,6 +908,11 @@ check("16 kind: span_kind says command, value, name or text, the one answer ever
 check("16 home.copyables: the same decision (the item page's step field and the home row), with the catalog's words",
       _home16.copyables(f"Paste `{URL16}` into the console") == ("Paste the value below into the console", [URL16]) and _home16.copyables("click the client named `sala gate`") == ("click the client named `sala gate`", [])
       and _home16.copyables("run `git a b` then `git c d`") == ("run command 1 below then command 2 below", ["git a b", "git c d"]), _home16.copyables(f"Paste `{URL16}` into the console"))
+_w16 = lambda kind, n, total: f"<{kind}{n}/{total}>"
+check("16 span: a page hands split_spans its own box words (kind, n, total); the default stays English; a line of boxes alone is still dropped with them, whatever they say",
+      SC.split_spans("run `git a b`, then paste `https://x.example/a`", words=_w16) == ("run <command1/2>, then paste <value2/2>", ["git a b", "https://x.example/a"])
+      and SC.split_spans("paste `a1b2c3`", words=_w16)[0] == "paste <value1/1>" and SC.split_spans("`git a` and `git c`", words=_w16) == ("", ["git a", "git c"])
+      and SC.split_spans("In PowerShell: `git a`", words=_w16) == ("In PowerShell:", ["git a"]) and SC.split_spans("run `git a b` now") == ("run the command below now", ["git a b"]), SC.split_spans("`git a` and `git c`", words=_w16))
 check("16 commands_of: a value box counts as a box of the step, a name does not", SC.commands_of(f"paste `{URL16}`") == [URL16] and SC.commands_of(SALA16) == [] and SC.commands_of(f"1. paste `{URL16}`\n2. click the client named `sala gate`") == [URL16], None)
 # the stored 795 step and the sala-gate step, drawn on the item page (Next list: cmd_step) and in the Your step block (step_parts_html)
 item(165, needs=["team-back"], next=f"Oliver: {L795}\nOliver: {SALA16}\nteam-back: check it", state="your-step", step="Set up the redirect URI")
