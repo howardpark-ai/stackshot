@@ -39,6 +39,7 @@ from stackshot.core import store as _cstore  # noqa: E402  (is_test: a test item
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.core import filecache as _fc  # noqa: E402  (a file's stamp, and its parse kept while the file is as it was)
 from stackshot.core import passmemo as _pm  # noqa: E402  (what one pass works out once)
+from stackshot.core import front_pick as _fp  # noqa: E402  (pick_front: the one rule for which of a project's front agents is the front)
 from stackshot.anchors import gmail_query as _gq  # noqa: E402  (the terms of a Gmail query anchor: the grammar an add checks)
 from stackshot.projects import project_registry as _pr  # noqa: E402  (the project record's entries: read first, the page lines are the fallback)
 from stackshot.projects import keeper as _kp  # noqa: E402  (the keeper as a mark on one agent: a marked page keeps its name line for the roles)
@@ -906,9 +907,8 @@ def front_agents(e: dict[str, Any]) -> list[str]:
 
 
 def main_of(e: dict[str, Any]) -> str:
-    """The -main agent of a registry entry: the user-facing agent whose name ends in -main, else the first one, else ""."""
-    front = front_agents(e)
-    return next((n for n in front if n.endswith("-main")), front[0] if front else "")
+    """The front agent of a registry entry (front_pick.pick_front of its front_agents: with several, a -main one first, else the first listed), else ""."""
+    return _fp.pick_front(front_agents(e))
 
 
 # ---------- the front, lead and builder of a project, from the board roster ----------
@@ -946,7 +946,7 @@ def _front_main(project: str, reg: dict[str, dict[str, Any]] | None, reader: str
         return [m] if m else []
     names = roster_fronts(project, reg, pages, reader, without) if live else pages()
     listed = [n for k in keys for n in front_agents(reg.get(k) or {})]
-    return min(names, key=lambda n: (not n.endswith("-main"), listed.index(n) if n in listed else len(listed), n), default="")
+    return _fp.pick_front(sorted(names), listed)
 
 
 def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:

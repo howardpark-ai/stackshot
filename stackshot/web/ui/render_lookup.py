@@ -5,7 +5,7 @@ import re
 from stackshot.anchors.anchors import KINDS as _KIND, hub_of as _hub_of
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor_key, badge, box_words as _box_words, esc, esc_dq, linkify, md_block, md_inline, when_words
-from stackshot.core import config as _cfg, datewords as _datewords, members as _members
+from stackshot.core import config as _cfg, datewords as _datewords, members as _members, front_pick as _fp
 from stackshot.fleet import fleet as _fleet, sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n
@@ -250,7 +250,7 @@ class LookupMixin:
         if not ls and ls0: return [("", "", "", False, [], "", "", "")]      # every line was hidden: the project's row still renders
         if not self.is_hub(k): return [(*x, "") for x in ls]
         _front, back = self.agent_roles(k)
-        front = sorted([x for x in ls if x[0].split("/", 1)[-1] not in back], key=lambda x: not x[0].endswith("-main"))   # the -main agent leads: the owner's point of contact
+        front = _fp.front_sorted([x for x in ls if x[0].split("/", 1)[-1] not in back], name=lambda x: x[0])   # the -main agent leads: the owner's point of contact
         out = [(*x, "") for x in front] + [(*x, "background") for x in ls if x[0].split("/", 1)[-1] in back and x[4]]
         if not out: return [("", "", "", False, [], "", "", "")]
         lead_st = has_st and out[0][:2] == ls[0][:2]            # the suffixes are the keeper's: they read right only under its own line
@@ -418,7 +418,7 @@ class LookupMixin:
                     + (f'<span class="mand">{self.mentions(e(tip))}</span>' if tip else "") + '</li>')   # the page's mandate words: mentions linked
         if self.is_hub(k):
             _front, back = self.agent_roles(k)
-            groups = [(_t("sessions.agents"), sorted([x for x in ls if x[0].split("/", 1)[-1] not in back], key=lambda x: not x[0].endswith("-main"))),
+            groups = [(_t("sessions.agents"), _fp.front_sorted([x for x in ls if x[0].split("/", 1)[-1] not in back], name=lambda x: x[0])),
                       (_t("sessions.background"), [x for x in ls if x[0].split("/", 1)[-1] in back])]
         else:
             groups = [(_t("sessions.session"), ls)]

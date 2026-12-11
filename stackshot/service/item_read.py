@@ -14,6 +14,7 @@ import json
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import front_pick as _fp
 from stackshot.model import model as _model
 from stackshot.core import members as _members
 from stackshot.model.ids import _GID, _norm_id
@@ -111,7 +112,7 @@ def _front_agents(project: str, reader: str) -> list[str]:
 
 def _front_keepers(project: str, reader: str = "front_keepers") -> list[str]:
     """Who keeps an item the server files on `project`: its front agents (_front_agents: the roster's), a -main one first, else the configured one front (anchors.sole_front); [] with neither. `reader` names the caller in the fallback line."""
-    return sorted(_front_agents(project, reader), key=lambda n: (not n.endswith("-main"), n)) or [n for n in (_anc.sole_front(),) if n]
+    return _fp.front_sorted(sorted(_front_agents(project, reader)), _hub_sessions(project)[3]) or [n for n in (_anc.sole_front(),) if n]
 
 
 def _open_item_named(ref: str) -> str:

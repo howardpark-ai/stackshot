@@ -93,10 +93,9 @@ def _decide(pid: str, e: dict, ents: dict, raw: dict, taken: set, by: str, now: 
         if not target:
             return {**out, "action": "skip", "why": "it lists agents but none can take the mark (no builder and no front agent): mark one with `project.py keeper`"}
         front = bool(ag[target].get("front", True))
-        main = next((n for n in ag if str(n).endswith("-main") and ag[n].get("front", True)), "")
         kind = "builder" if not front else "main"
         why = ("its builder (the first background agent whose mandate builds)" if not front else
-               ("no builder: its -main agent" if target == main else "no builder and no -main agent: its first front agent"))
+               "no builder: its front agent")
         agents = copy.deepcopy(ag)
         pv._set_mark(agents, target)
         e["agents"] = agents
