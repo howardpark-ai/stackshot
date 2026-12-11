@@ -328,5 +328,145 @@ check("6.7 a send-back of the item kind unmarks and declines only that kind", SF
 # 6.6 nothing left of the dead pieces
 check("6.6 the unused front-mover gate is gone", not hasattr(server, "_gate_front_mover"), None)
 
+# ================================================================ 7. outside_park: an idle item that waits only on an outsider
+from stackshot.audit import outside_park as OP; from stackshot.audit import silence as _SIL
+from stackshot.anchors import anchors as _ANC; from stackshot.fleet import sessions_registry as _sr_mod
+OUT = "Vendor Corp"; OUT2 = "Acme Legal"
+def mutated(patches, probe):
+    """Run `probe` with each (object, name, value) of `patches` replaced, restoring them after."""
+    old = [(o, n, getattr(o, n)) for o, n, _v in patches]
+    for o, n, v in patches: setattr(o, n, v)
+    try: return probe()
+    finally:
+        for o, n, v in old: setattr(o, n, v)
+def rule(name, probe, patches):
+    """The rule holds as the code is, and fails once `patches` revert it (a check that cannot fail proves nothing)."""
+    for o_, n_, _v in patches: getattr(o_, n_)
+    try: held = probe()
+    except Exception as e_: held = f"raised {e_!r}"
+    check(name, held is True, held)
+    try: broke = mutated(patches, probe)
+    except Exception as e_: broke = f"raised {e_!r}"
+    check(name + " [reverted: the check fails]", broke is not True, broke)
+IDLE_AT = now - 0.5 * H
+def oput(i, nxt=None, mover=BACK, line="audit_idle", moved=3.0, stored=None, **kw):
+    """An open item an agent moves, idle past the hour: the hourly audit's newest line on it says `idle, nothing verified` (`line`), nothing has moved it since (`moved`: hours ago)."""
+    meta = {"owner": U["home-front"], "project": "projects/alpha", "needs": [mover], "next": f"{OUT}: send the signed contract back" if nxt is None else nxt, **kw}
+    if stored: meta["mover"] = stored
+    if line: meta["hourly_audit"] = {"log": [{"at": IDLE_AT, "text": "Audit 10:00: idle, nothing verified", "kind": line}]}
+    (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item o{i}", "description": "- A thing, finished when it works", "status": "open", "updated": now - moved * H,
+        "written_at": now - moved * H, "written_by": mover, "state_updated": now - moved * H, "confirmed": now - moved * H, "activity": now - moved * H, "metadata": meta}))
+    return f"a{i}"
+OPARK = _wait_fixes_svc._outside_park
+AC.session_names = lambda: {n.casefold() for n in NAMES}      # the scratch board has no session registry file: the names a session goes by are the fleet's above
+def opass(i, at=None):
+    """One ten-minute filing pass over item i alone, with the server's park as the env gives it; what it sent to anyone is in `sent`."""
+    sent.clear(); (T / "state/audit/filing.json").unlink(missing_ok=True)
+    return AR.filing_pass(now=now if at is None else at, items={f"a{i}": rd(i)}, anchors={}, env=env(outside_park=OPARK))
+parked_ = lambda i: mt(i).get("wait_kind") == "relay" and SF.mark_tokens(mt(i), SF.OUTSIDE_PARK) != []
+NOPASS = [(AR, "outside_park_pass", lambda items, now_, env_: {"parked": [], "errors": []})]
+AGENT = lambda *a, **k: "agent"
+NEVER = lambda *a, **k: False
+
+# 7.1 the shape: parked as a relay wait, by the server's own save
+oput(9300, needs=[BACK, "home-other"])
+d_ = rd(9300); d_["written_by"] = "someone-else"; (T / "store/a/9300.json").write_text(json.dumps(d_)); before_ = rd(9300)
+r7 = opass(9300)
+m7 =mt(9300); until7 = local_day(now + 7 * DAY)
+check("7.1 the pass parks an idle item whose only open step names an outsider: needs gets external, the others stay", m7.get("needs") == [BACK, "home-other", "external"], m7.get("needs"))
+check("7.1 …stored as a relay wait on that outsider, until a day inside the cap (7 days by default), the mover kept as the picker, no hold", m7.get("wait_kind") == "relay" and m7.get("wait_event") == OUT and m7.get("until") == until7
+      and m7.get("mover") == BACK and not m7.get("hold"), (m7, until7))
+check("7.1 …one History line says it waits on the outsider and that clear_wait sends it back, and the fix is recorded", len(log(9300)) == 1 and OUT in log(9300)[0] and "clear_wait" in log(9300)[0] and "parked" in log(9300)[0]
+      and len(SF.mark_tokens(m7, SF.OUTSIDE_PARK)) == 1, (log(9300), m7.get(SF.MARK)))
+check("7.1 …the record says what the pass did, and nothing was sent to anyone", r7.get("outside_park", {}).get("parked") == ["a9300"] and not sent, (r7, sent))
+check("7.1 …the server's own save: the author and the activity clock are as they were; the item is open and asks nothing", rd(9300).get("written_by") == "someone-else" and rd(9300).get("activity") == before_.get("activity") and rd(9300)["status"] == "open" and not m7.get("ask"), rd(9300))
+check("7.1 …and the board now shows it waiting, not on an agent", _SIL.reading(rd(9300), BACK, lambda x: [], now) == "", _SIL.reading(rd(9300), BACK, lambda x: [], now))
+r7b = opass(9300, now + 600)
+check("7.1 the next pass finds nothing to do", not r7b.get("outside_park", {}).get("parked") and len(log(9300)) == 1, (r7b, log(9300)))
+rule("7.1 the pass parks the idle outsider-only item", lambda: (oput(9301), opass(9301), parked_(9301))[-1], NOPASS)
+rule("7.1 two outsiders are both named as the wait", lambda: (oput(9302, nxt=f"{OUT}: send the contract\n{OUT2}: sign it"), opass(9302), mt(9302).get("wait_event") == f"{OUT}, {OUT2}")[-1], NOPASS)
+
+# 7.2 never parked
+def stays(i, nxt=None, **kw):
+    """The probe of a no-park rule: the item is built, the pass runs, and it is as it was (no wait, no mark, no needs added)."""
+    def probe():
+        oput(i, nxt=nxt, **kw); raw = (T / f"store/a/{i}.json").read_bytes(); opass(i)
+        return (T / f"store/a/{i}.json").read_bytes() == raw and not SF.mark_tokens(mt(i), SF.OUTSIDE_PARK)
+    return probe
+def stays_anchored(i):
+    def probe():
+        store_ = {}; _ANC.add(store_, "projects/alpha", ["https://github.com/o/r/pull/7"], [f"a{i}"], by="t"); _ANC.save(store_)
+        try: return stays(i)()
+        finally: _ANC.save({})
+    return probe
+ONLY_OUT = [(OP, "_outsider", lambda n, names: True), (OP, "_known_session", lambda n, f: False)]
+IDLE_REVERT = [(OP, "_idle_since_line", lambda *a: True), (OP._hourly, "idle_marked", lambda *a, **k: True)]      # both the pass's cheap pre-read and the park's own
+rule("7.2 a step a session has is no outsider's: no park", stays(9310, nxt=f"{OUT}: send the contract\n{OTHER}: check it when it comes"), ONLY_OUT)
+rule("7.2 …a step of the owner's open beside the outsider's: no park", stays(9311, nxt=f"{OUT}: send the contract\n{OWN}: sign it"), ONLY_OUT)
+rule("7.2 …a step that names nobody: no park", stays(9312, nxt=f"{OUT}: send the contract\nthen look at it"), ONLY_OUT)
+rule("7.2 …a label is no actor (Status:): no park", stays(9313, nxt="Status: waiting for the vendor"), ONLY_OUT)
+rule("7.2 …a decision asked: no park", stays(9314, stored=BACK, needs=[BACK, "decision"], ask="Decide: a or b - Recommend: a - Stakes: none - By: no date"), [(OP, "_asks_decision", NEVER), (_SIL, "reading", AGENT)])
+rule("7.2 …a pull request or anchor scoped to the item (a build in flight): no park", stays_anchored(9315), [(_wait_fixes_svc, "_pr_in_flight", NEVER)])
+STEP_IP = lambda: [{"text": f"{OUT}: send the signed contract back", "status": "open", "by": "", "at": 0, "tag": {"text": "chasing", "state": "in progress", "ts": now - 600}}]
+rule("7.2 …a subagent running on it (a step in progress): no park", stays(9316, steps=STEP_IP()), [(OP, "_subagent", NEVER)])
+rule("7.2 …the newest audit line is not `idle, nothing verified`: no park", stays(9317, line="audit"), IDLE_REVERT)
+rule("7.2 …no audit line at all: no park", stays(9318, line=""), IDLE_REVERT)
+rule("7.2 …something moved the item after the idle line: no park", stays(9319, moved=0.1), [(OP, "_idle_since_line", lambda *a: True)])
+rule("7.2 …already on hold: no park", stays(9320, hold=True), [(OP, "_waits_already", NEVER), (_SIL, "reading", AGENT)])
+rule("7.2 …already has a date to wait for (until): no park", stays(9321, until=local_day(now + 3 * DAY)), [(OP, "_waits_already", NEVER), (_SIL, "reading", AGENT)])
+rule("7.2 …already has a wait kind: no park", stays(9322, wait_kind="event", wait_event="the vendor ships", until=local_day(now + 3 * DAY)), [(OP, "_waits_already", NEVER), (_SIL, "reading", AGENT)])
+rule("7.2 …a mover no session goes by: no park", stays(9323, mover="ghost-session"), [(OP._ac, "check_mover_no_session", NEVER)])
+check("7.2 …a registry that cannot be read (no names) parks nothing", OP.plan({"a9324": rd(int(oput(9324)[1:]))}, "a9324", now, None, lambda g, i: False) is None)
+check("7.2 …an anchor store that cannot be read counts as a build in flight", OP.plan({"a9325": rd(int(oput(9325)[1:]))}, "a9325", now, {BACK}, lambda g, i: 1 / 0) is None)
+check("7.2 …and the pass never closes an item or writes an ask", all(rd(i)["status"] == "open" for i in (9300, 9310, 9311, 9314)) and not mt(9310).get("ask"), None)
+
+# 7.3 the mover sends it back
+_update_svc._update("a9300", sender=BACK, clear_wait=True, needs=[BACK, "home-other"])
+tok9300 = SF.declined_tokens(mt(9300), SF.OUTSIDE_PARK)
+check("7.3 clear_wait by the mover releases the wait and records the steps' words as declined, the mark gone", not mt(9300).get("wait_kind") and len(tok9300) == 1 and not SF.mark_tokens(mt(9300), SF.OUTSIDE_PARK), mt(9300))
+def idle_again(i, **kw):
+    d = rd(i); d["updated"] = d["state_updated"] = d["confirmed"] = d["activity"] = now - 3 * H
+    d["metadata"]["hourly_audit"] = {"log": [{"at": IDLE_AT, "text": "Audit 10:00: idle, nothing verified", "kind": "audit_idle"}]}
+    d["metadata"].update(kw); (T / f"store/a/{i}.json").write_text(json.dumps(d))
+def reparks():
+    idle_again(9300); opass(9300, now + 1200); return not parked_(9300) and not mt(9300).get("wait_kind")
+rule("7.3 …the same steps are not parked again", reparks, [(OP, "_declined", NEVER)])
+rule("7.3 …the update path records the send-back (clear_wait on the server's park)", lambda: (oput(9330), opass(9330), _update_svc._update("a9330", sender=BACK, clear_wait=True, needs=[BACK]), idle_again(9330), opass(9330, now + 1200), not parked_(9330))[-1], [(SF, "send_back", lambda *a: None)])
+idle_again(9300, next=f"{OUT}: still waiting for the countersigned contract")
+r73 = opass(9300, now + 1800)
+check("7.3 a changed step is a new fact: parked again", parked_(9300) and mt(9300).get("wait_event") == OUT, (r73, mt(9300)))
+
+# 7.4 the day never exceeds the cap
+_cfg.CFG.setdefault("waiting", {}); had_cap = _cfg.CFG["waiting"].get("cap_days", "none")
+def until_with(cap, i):
+    _cfg.CFG["waiting"]["cap_days"] = cap
+    try: oput(i); opass(i); return mt(i).get("until")
+    finally:
+        if had_cap == "none": _cfg.CFG["waiting"].pop("cap_days", None)
+        else: _cfg.CFG["waiting"]["cap_days"] = had_cap
+check("7.4 with the board's cap at 3 days the wait ends in 3 days", until_with(3, 9340) == local_day(now + 3 * DAY), mt(9340))
+rule("7.4 with the cap at 30 days the wait ends in 14, never past the lower of the two", lambda: until_with(30, 9341) == local_day(now + 14 * DAY), [(OP, "MAX_DAYS", 1000.0)])
+
+# 7.5 left alone
+check("7.5 a wait a session words in its own step is no outsider's: not parked", stays(9350, nxt=f"{BACK}: carry on after upstream replies")(), None)
+
+# 7.6 whatever the rest of the code treats as a session is no outsider (role pages, permanent ids, short ids), though the registry's names lack it
+ROLE_ONLY = "Quartz-Lead"; PERM = "3f2b8c1e-5a47-4d0e-9b61-7c2d4e8f0a13"; SHORT = "3f2b8c1e"
+def stays_in(world, i, who):
+    """The probe: the item whose only open step opens with `who` is left alone while `world` (patches) holds."""
+    return lambda: mutated(world, stays(i, nxt=f"{who}: send the contract back"))
+WORLD_ROLES = [(_ANC, "session_roles", lambda *a, **k: {ROLE_ONLY: {"role": "back", "project": "projects/alpha"}})]
+WORLD_REG = [(_sr_mod, "resolve", lambda x, _r=_sr_mod.resolve: "perm-1" if str(x).lower() in (PERM, SHORT, "quartz") else _r(x)), (_sr_mod, "display_name", lambda x, _d=_sr_mod.display_name: None if str(x).lower() in (PERM, SHORT, "quartz") else _d(x))]      # a registry that knows one session by three references
+check("7.6 a step opened by a session only a role page names is no outsider's: no park", stays_in(WORLD_ROLES, 9360, ROLE_ONLY)() is True, None)
+check("7.6 …a step opened by the permanent id of a session: no park", stays_in(WORLD_REG, 9361, PERM)() is True, None)
+check("7.6 …a step opened by the short id of a session: no park", stays_in(WORLD_REG, 9362, SHORT)() is True, None)
+check("7.6 …a step opened by a name the registry resolves (a short form of a session name): no park", stays_in(WORLD_REG, 9363, "Quartz")() is True, None)
+NOT_SESSION = [(_wait_fixes_svc, "_is_session", lambda n: False)]
+rule("7.6 …the reading of a session beyond the registry's names is what stops the park (role page)", lambda: stays_in(WORLD_ROLES, 9365, ROLE_ONLY)() is True, NOT_SESSION)
+rule("7.6 …the same for a permanent id", lambda: stays_in(WORLD_REG, 9366, PERM)() is True, NOT_SESSION)
+rule("7.6 …and a short id", lambda: stays_in(WORLD_REG, 9367, SHORT)() is True, NOT_SESSION)
+check("7.6 …a real outsider is still parked in those worlds", mutated(WORLD_ROLES + WORLD_REG, lambda: (oput(9364), opass(9364), parked_(9364))[-1]) is True, mt(9364))
+check("7.5 the fix is one of the fixes", SF.OUTSIDE_PARK == "outside_park" and SF.OUTSIDE_PARK in SF.FIXES, SF.FIXES)
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": server fixes scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

@@ -1,7 +1,7 @@
 """wait_fixes.py: the server's own corrections of a wait, and the window of the old wait parameters.
 
 A wake that is the whole of a wait is parked by the write itself (`_date_only_wait`) or, for what is already stored, by the ten-minute filing pass (`_wake_park`); a next line that states a wait in words is turned
-into the wait by the same pass (`_wait_end_fix`, with the facts it reads in `_wait_end_facts`; `_wait_end_sent_back` is the mover's own refusal of one). The two notes a wake with no hold draws on the reply
+into the wait by the same pass (`_wait_end_fix`, with the facts it reads in `_wait_end_facts`; `_wait_end_sent_back` is the mover's own refusal of one); an idle item that waits only on an outsider is stored as a relay wait by the same pass (`_outside_park`). The two notes a wake with no hold draws on the reply
 (`_wake_window_note`, `_wake_step_note`) and what they read (`_wake_alone_on_agent`, `_wake_step_found`) are here too, with the readers of what holds an item on hold (`_hold_held_by`, `_hold_set`: the update and the
 until pass share them), the note a hold on an anchored thread owes (`_anchored_wait`), the date a wait that came with a kind and no date gets (`_fallback_wait_date`), the mark of a fix on the item
 (`_record_fixes`) and the window in which the old parameters wake, ask_by and hold are still accepted as aliases of `until` (`_wait_alias_until`, `_wait_alias_check`, `_wait_alias_gate`).
@@ -52,6 +52,7 @@ from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import dated_wait as _dw
+from stackshot.waits import handover as _hv
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import until_write as _uw
 from stackshot.waits import wait_end as _we
@@ -176,6 +177,56 @@ def _wake_park(gid: str, now: float) -> "dict[str, Any]":
         _sf.record(meta, _sf.WAKE_PARK, wake, _wake_park_line(wake, basis_ok), now)
         _writes.save(gid, item, note="wake parked")
         return {"parked": True, "wake": wake, "why": ""}
+
+
+def _pr_in_flight(gid: str, item: dict[str, Any]) -> bool:
+    """Is an anchor scoped to the item, or a pull request anchored to it for a release: a build or a review may be in flight, so no outside park. A store that cannot be read says true."""
+    try:
+        store = _anc.load()
+        return bool(_item_read._scoped_anchors(str((item.get("metadata") or {}).get("project") or ""), gid, store)) or bool(_rlive.released_anchors().get(gid))
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def _outside_park_line(who: str, until: str) -> str:
+    """The History line of a park the server made for an outsider's wait (server_fixes.OUTSIDE_PARK): what it did, whom the item waits on, and how the mover sends it back."""
+    return (f"parked: the only open steps wait on {_clip_line(who, 60)} (no session has a step), so the item waits for them until {until} (a relay wait). "
+            "clear_wait=true sends it back and the server leaves those steps alone")
+
+
+def _is_session(name: str) -> bool:
+    """Does the code elsewhere take `name` for a session: an id (a permanent, transcript or cse_ one), a reference the fleet registry resolves (a name, an alias, a short id), or what the hand-over reads as one
+    (a role page's agent, the roster)? The outside park's outsider is none of these."""
+    return _anc.is_id(name) or bool(_sr.resolve(name)) or _proofs.handover_kind(name) != _hv.OTHER
+
+
+def _outside_park(gid: str, now: float, items: "dict[str, dict[str, Any]]") -> "dict[str, Any]":
+    """The ten-minute filing pass's park of an idle item that waits only on an outsider (audit_run.outside_park_pass; audit/outside_park.py decides; server_fixes.OUTSIDE_PARK): the item is read again under the lock
+    (with the other items as the pass read them, for the board's own reading of it) and judged again, then stored as a relay wait on the outsider: `external` added to its needs (the others kept), wait_kind relay,
+    wait_event the outsider's name, until the day `min(14, [waiting] cap_days)` days from now, the mover stored as the picker (who takes the item when the wait ends), a History line and the fix mark.
+    The server's own save, as `_wake_park`: no writer, so the item's author, its activity clock and a pending answer are untouched; nothing is sent to anyone and nothing is closed or asked.
+    -> {"parked": bool, "who": str, "until": str, "why": str}."""
+    with _writes.ITEM_LOCK:
+        item = _svcstore._load(gid)
+        meta = item.get("metadata")
+        if not isinstance(meta, dict) or item.get("status") != "open":
+            return {"parked": False, "why": "not an open item"}
+        _op = _hooks().audit_mod("outside_park")
+        got = _op.plan({**items, gid: item}, gid, now, _hooks().audit_mod("audit_checks").session_names(), _pr_in_flight, _is_session)
+        if not got:
+            return {"parked": False, "why": "not an idle item that waits only on an outsider"}
+        was = json.loads(json.dumps(item))
+        until = _we.backstop_day(now, min(_op.MAX_DAYS, _wt.cap_days()), _hooks().zone())
+        meta["needs"] = [*_wt.needs_of(meta), *([] if "external" in [x.lower() for x in _wt.needs_of(meta)] else ["external"])]
+        meta["mover"] = got["mover"]      # the picker: with no stored mover a relay's end turns the item to the owner
+        meta["wait_kind"] = "relay"
+        meta["wait_event"] = _clip_line(got["who"], _model.LINE_MAX)
+        meta["until"] = until
+        _holders._state_end(meta)
+        _wait_gates._watch_on_write(gid, was, meta, {}, set(), "", False)
+        _sf.record(meta, _sf.OUTSIDE_PARK, got["token"], _outside_park_line(got["who"], until), now)
+        _writes.save(gid, item, note="outside wait parked")
+        return {"parked": True, "who": got["who"], "until": until, "why": ""}
 
 
 def _wait_end_facts() -> "_we.Facts":
