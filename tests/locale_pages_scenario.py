@@ -573,6 +573,16 @@ def locale_audits_part():
               and not re.search(r"(?<!\[x:)\b(?:the (?:command|value)|(?:command|value) \d+) below", bx_ko), re.sub(r"<[^>]*>", " ", bx_ko)[:700])
         check("step boxes: a line of boxes alone (only 'and' / 'then' between them) draws no words in the test locale either, and the boxes are the same in both languages",
               all(re.sub(r"<[^>]*>", " ", h).count(" and ") == 1 and not re.search(r"\bthen\b", re.sub(r"<[^>]*>", " ", h)) for h in (bx_en, bx_ko)) and bx_ko.count('<div class="cmd">') == bx_en.count('<div class="cmd">') and re.findall(r"<code>([^<]*)</code>", bx_ko) == re.findall(r"<code>([^<]*)</code>", bx_en), (bx_ko.count('<div class="cmd">'), bx_en.count('<div class="cmd">')))
+        # the item page's step field (cmd_step) reads the same page words, not the model's English ones
+        def step_field(lang, text):
+            with i18n.use(lang): return r2.Board(f"{tmp}/store").cmd_step(f"{r2._OWNER}: {text}")
+        cs_one_en, cs_two_en = step_field("en", "run `git a b` now"), step_field("en", "run `git a b` then `git c d`")
+        cs_one_ko, cs_two_ko = step_field("ko", "run `git a b` now"), step_field("ko", "run `git a b` then `git c d`")
+        check("item page step field: in English one command says the command below and two say command 1 / command 2 below",
+              "the command below" in cs_one_en and "command 1 below" in cs_two_en and "command 2 below" in cs_two_en, (cs_one_en[:300], cs_two_en[:300]))
+        check("item page step field: in the test locale one command reads the catalog's home.cmd_below and two read home.cmd_n_below with n, never the English words",
+              MARK(EN["home.cmd_below"]) in cs_one_ko and all(MARK(EN["home.cmd_n_below"].format(n=n)) in cs_two_ko for n in (1, 2))
+              and not re.search(r"(?<!\[x:)\b(?:the command|command \d+) below", cs_one_ko + cs_two_ko), re.sub(r"<[^>]*>", " ", cs_one_ko + cs_two_ko)[:500])
 
         # ---- 8. a translation with a double quote or an angle bracket in a hover text cannot break the attribute that holds it
         from html.parser import HTMLParser
