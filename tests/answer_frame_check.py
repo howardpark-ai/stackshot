@@ -1,4 +1,4 @@
-"""Answer-frame check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The routes and what the pages say are tests/answer_frame_scenario.py; this is what only a
+"""Answer-frame check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The routes and what the pages say are tests/answer_routes_scenario.py; this is what only a
 browser shows. It starts the server in-process over HTTPS on localhost with a temporary config and fixture data (no live store, no network beyond this machine), and two parent pages on other
 origins (two more ports): one the config lists, one it does not. A browser signed in with the board's cookie then checks that:
 

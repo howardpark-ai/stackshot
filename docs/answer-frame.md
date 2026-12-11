@@ -2,7 +2,7 @@
 
 What this page covers: one item's answer block that another site of yours shows in a frame: how to turn it on, the address, what each caller sees, the messages between the frame and the page that holds it, how an answer is sent, and what protects it. Back to the [README](../README.md).
 
-The code is `stackshot/web/routes/answer_frame.py` (who asks, the headers) and `stackshot/web/ui/answer_frame.py` (the page, its states and its script). The tests are `tests/answer_frame_scenario.py` (the routes) and `tests/answer_frame_check.py` (a browser; CI runs it).
+The code is `stackshot/web/routes/answer_frame.py` (who asks, the headers) and `stackshot/web/ui/answer_frame.py` (the page, its states and its script). The tests are `tests/answer_routes_scenario.py` (the routes) and `tests/answer_frame_check.py` (a browser; CI runs it).
 
 ## Turning it on
 
