@@ -136,12 +136,12 @@ def isolate_env():
     """Point HOME, XDG_CONFIG_HOME, XDG_STATE_HOME, XDG_DATA_HOME and STACKSHOT_CONFIG at a folder of the suite's own, so no suite reads the
     machine's real config or state (~/.config/stackshot, ~/.local/state/stackshot, its tokens and boards): a suite that passes in CI then passes
     on a machine that has a live install, too. XDG_CACHE_HOME stays on the real cache (the uv environment tests/run-suite reuses; a nested run-suite
-    finds it there). STACKSHOT_CONFIG names an empty file (a file that is missing makes the config module raise), the config of a fresh install.
+    finds it there). STACKSHOT_CONFIG names a copy of stackshot.example.toml, the config a checkout with no config of its own reads (and CI reads): a missing file makes the config module raise, and an empty one lacks the paths the code under test asks for.
     Runs when this module is imported, so before anything imports `stackshot`; children inherit it (the variables are in os.environ), and a child that
-    imports this module again keeps the folder it was given (STACKSHOT_TEST_HOME names it). A suite that sets its own HOME or config afterwards keeps
+    imports this module again keeps what it inherited (STACKSHOT_TEST_HOME names the folder). A suite that sets its own HOME or config afterwards keeps
     doing so. Returns the folder."""
     held = os.environ.get("STACKSHOT_TEST_HOME")
-    if held and os.environ.get("HOME") == held:
+    if held:                           # a child of a suite that did this: it keeps what it inherited (a suite that set its own HOME or config passed that on)
         return held
     cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
     home = mkdtemp(prefix="home-")
@@ -149,7 +149,7 @@ def isolate_env():
         os.makedirs(os.path.join(home, sub))
         os.environ[var] = os.path.join(home, sub)
     cfg = os.path.join(home, "stackshot.toml")
-    open(cfg, "w").close()
+    shutil.copyfile(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "stackshot.example.toml"), cfg)
     os.environ.update(HOME=home, STACKSHOT_TEST_HOME=home, XDG_CACHE_HOME=cache, STACKSHOT_CONFIG=cfg)
     return home
 

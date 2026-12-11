@@ -4,7 +4,7 @@ Every suite imports tests/_scratch.py before the code under test. That import po
 STACKSHOT_CONFIG at a folder of the suite's own scratch, so a suite never reads the machine's real config, tokens, boards or state (a machine with a
 live install failed suites that pass in CI). Covers, asserting the variables rather than the symptoms (so it fails on a machine with a clean home too):
   * after `import _scratch`, in this process: HOME, the XDG config, state and data folders and STACKSHOT_CONFIG are under the scratch folder, none is
-    the real home, the config file is empty, and the stackshot config module reads no file from the real home
+    the real home, the config file is a copy of stackshot.example.toml, and the stackshot config module reads no file from the real home
   * XDG_CACHE_HOME stays where it was (the uv environment is reused)
   * a child process sees the same values, and a child that imports _scratch again keeps the folder it was given (makes no second one)
   * the folder is removed when the process ends, and a suite that sets its own HOME afterwards keeps it
@@ -37,7 +37,7 @@ for var in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME"):
     check(f"{var} is a folder under the isolated HOME", bool(v) and under(v, home) and os.path.isdir(v), (var, v, home))
 cfg = os.environ.get("STACKSHOT_CONFIG", "")
 check("STACKSHOT_CONFIG is set to a file under the isolated HOME", bool(cfg) and under(cfg, home), cfg)
-check("…and that file is empty (the config of a fresh install)", bool(cfg) and os.path.isfile(cfg) and os.path.getsize(cfg) == 0, cfg)
+check("…and that file is a copy of stackshot.example.toml (what a checkout with no config of its own, and CI, reads)", bool(cfg) and os.path.isfile(cfg) and open(cfg, "rb").read() == open(os.path.join(STACK, "stackshot.example.toml"), "rb").read(), cfg)
 check("the cache stays where it was (the uv environment is reused)", os.environ.get("XDG_CACHE_HOME") == "/nonexistent/cache-home", os.environ.get("XDG_CACHE_HOME"))
 check("~ expands to the isolated HOME", os.path.expanduser("~") == home, os.path.expanduser("~"))
 
