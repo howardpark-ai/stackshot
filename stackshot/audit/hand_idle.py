@@ -135,6 +135,9 @@ def mover_due(meta: dict[str, Any] | None, now: float) -> bool:
     return not (isinstance(at, (int, float)) and not isinstance(at, bool) and 0 <= now - at < MOVER_EVERY)
 
 
+ASLEEP = "asleep"      # what the audit's `dead` test says of a builder whose session is asleep
+
+
 def told_since(meta: dict[str, Any] | None, since: float, now: float) -> bool:
     """Was the mover last told at or after `since` (the time its present sleep began)? A sleeper reads nothing until it is woken, so one tell per sleep is all it gets; a torn stamp (not a number, a bool, one dated ahead of now) counts as never."""
     at = _record(meta).get("mover_told_at")
@@ -567,7 +570,7 @@ def pick_free_why(candidates: list[str], load: dict[str, int], status: Callable[
                 continue
             n = load_of(load, c, same)
             if dead(c):
-                why = "no pane"
+                why = "asleep" if dead(c) == ASLEEP else "no pane"
             elif n > 0:
                 why = f"holds {n} open item{'' if n == 1 else 's'}"
             else:

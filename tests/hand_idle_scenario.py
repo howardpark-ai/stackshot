@@ -857,6 +857,35 @@ def probe_read_fails_open():
     finally: audit_ticks_svc._lv.sleeping = real
     sleep_reset(); return wipe_sent == 2 and bld == "" and "sleep" in e_.text
 rule("12 a failing sleep read acts as awake (the mover is told every hour, a builder is not skipped) and prints one stderr note", probe_read_fails_open, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_started_sleeper_told_once():
+    wipe(); sleep_reset(); off(); put(1, act=90); sleep("home-peer", now0 - 30 * MIN)
+    mtick(); n0 = len(to_mover()); mtick(now0 + 56 * MIN); n1 = len(to_mover()); mtick(now0 + 112 * MIN); n2 = len(to_mover())
+    sleep_reset(); return [n0, n1, n2] == [1, 1, 1] and len(history(1)) == 1
+rule("12 the mover tell (hand_idle off) tells a sleeping mover once, not again every hour of the same sleep", probe_started_sleeper_told_once, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_tell_sleep_again():
+    wipe(); sleep_reset(); off(); put(1, act=90); sleep("home-peer", now0 - 30 * MIN)
+    mtick(); mtick(now0 + 56 * MIN); n1 = len(to_mover())
+    sleep("home-peer", None); sleep("home-peer", now0 + 60 * MIN)
+    mtick(now0 + 120 * MIN); n2 = len(to_mover()); mtick(now0 + 180 * MIN); n3 = len(to_mover())
+    sleep_reset(); return [n1, n2, n3] == [1, 2, 2]
+rule("12 the mover tell: a mover that woke and slept again gets one new tell", probe_tell_sleep_again, [(HI, "told_since", lambda meta, since, now: False)])
+def probe_tell_awake_hourly():
+    wipe(); sleep_reset(); off(); put(1, act=90); mtick(); mtick(now0 + 10 * MIN); mtick(now0 + 56 * MIN); mtick(now0 + 112 * MIN)
+    return len(to_mover()) == 3
+check("12 the mover tell: an awake mover is told every hour as before", probe_tell_awake_hourly() is True)
+def probe_tell_fails_open():
+    wipe(); sleep_reset(); off(); put(1, act=90); sleep("home-peer", now0 - 30 * MIN)
+    def boom(*a, **k): raise OSError("sleep marks unreadable")
+    real = audit_ticks_svc._lv.sleeping; audit_ticks_svc._lv.sleeping = boom
+    try:
+        with _Err() as e_: mtick(); mtick(now0 + 56 * MIN); n = len(to_mover())
+    finally: audit_ticks_svc._lv.sleeping = real
+    sleep_reset(); return n == 2 and "sleep" in e_.text
+rule("12 the mover tell: a failing sleep read acts as awake", probe_tell_fails_open, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_why_asleep():
+    got = HI.pick_free_why(["team-back", "team-aux"], {}, lambda w: "idle", lambda w: "asleep" if w == "team-back" else "", lambda a, b: a == b, "home-peer")
+    return got == ("team-aux", ["team-back (asleep)"])
+rule("12 the skipped-builder reason of the congested rule says asleep, not no pane", probe_why_asleep, [(HI, "ASLEEP", "x")])
 _fleet_sessions_registry._sessions_index = _real_index
 sleep_reset()
 

@@ -330,10 +330,14 @@ def _sleep_since(who: str, idx: "dict[str, Any] | None" = None) -> float:
         return 0.0
 
 
+def _hi_asleep() -> str:
+    return _hooks().audit_mod("hand_idle").ASLEEP
+
+
 def _builder_dead(who: str, idx: "dict[str, Any] | None" = None) -> str:
     """The `dead` test of the builder picks (`hand_idle.pick_free`, `pick_least`, `pick_free_why`): "" when the name may have a pane and is awake, else why not. A builder that is asleep takes no work until it is woken, so it is no free builder."""
     why = _handoff.handoff_pane(who, idx)
-    return why or ("asleep" if _sleep_since(who, idx) else "")
+    return why or (_hi_asleep() if _sleep_since(who, idx) else "")
 
 
 def _mover_subagents(who: str, now: float | None = None, snap: Any = None) -> "list[dict[str, Any]]":
@@ -970,6 +974,9 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
                 item = _svcstore._load(gid)
                 cur = _hi.tell_due({**items, gid: item}, gid, now, front, queue.get(gid, ""), same, anchored)      # read again under the lock: the item may have been written, held, handed back or told of since
                 if cur is None or not _handoff.ho_same(cur["mover"], mover):
+                    continue
+                slept = _sleep_since(mover)      # a mover asleep is told once per sleep: the tell it already got since it went to sleep is not repeated
+                if slept and _hi.told_since(item.get("metadata"), slept, now):
                     continue
                 meta = item.setdefault("metadata", {})
                 _hi.mark_mover_told(meta, now)
