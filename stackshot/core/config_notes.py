@@ -213,6 +213,8 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     elif isinstance(ri, list) and any(not isinstance(x, str) or not x.strip() for x in ri):
         bad_ = [x for x in ri if not isinstance(x, str) or not x.strip()]
         out.append(f"[front] request_item_senders has {len(bad_)} entr{'y' if len(bad_) == 1 else 'ies'} that {'is' if len(bad_) == 1 else 'are'} no agent name ({', '.join(repr(x)[:40] for x in bad_[:5])}), ignored: the names that are valid stay listed")
+    elif ri is None or ri == []:
+        out.append("no hand-off request items are filed on this board: [front] request_item_senders is empty (see docs/handoffs.md); list the agents whose hand-off messages should file an item, or leave it empty if this board should file none")
     ts = _c.get("front", "turn_senders", cfg=cfg)
     if ts is not None and not isinstance(ts, list):
         out.append(f"[front] turn_senders = {repr(ts)[:60]} is not a list of script names, so no script is listed and nothing changes: write turn_senders = [\"my-script\"]")

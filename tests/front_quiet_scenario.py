@@ -491,11 +491,11 @@ cli_row("home-front")
 
 # (5) [presence] minutes that is no number above 0 is said at load, and still reads as 30
 for bad in (0, -5, 0.0, "soon", True, [1]):
-    nn = _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"keeper_currency": "keepers"}, "presence": {"minutes": bad}}); set_presence(minutes=bad)
+    nn = _config.notes({"members": [{"name": "Oliver"}], "front": {"request_item_senders": ["my-front"]}, "page_gate": {"keeper_currency": "keepers"}, "presence": {"minutes": bad}}); set_presence(minutes=bad)
     check(f"10 presence minutes: {bad!r} is named in config.notes() and still reads as 30", len(nn) == 1 and "[presence] minutes" in nn[0] and "30" in nn[0] and telling.presence_minutes() == 30.0, (nn, telling.presence_minutes()))
 for good in (1, 5, 30, 60, 0.5):
-    check(f"10 presence minutes: {good!r} says nothing", _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"keeper_currency": "keepers"}, "presence": {"minutes": good}}) == [], good)
-check("10 presence minutes: no [presence] section says nothing", _config.notes({"members": [{"name": "Oliver"}], "page_gate": {"keeper_currency": "keepers"}}) == [])
+    check(f"10 presence minutes: {good!r} says nothing", _config.notes({"members": [{"name": "Oliver"}], "front": {"request_item_senders": ["my-front"]}, "page_gate": {"keeper_currency": "keepers"}, "presence": {"minutes": good}}) == [], good)
+check("10 presence minutes: no [presence] section says nothing", _config.notes({"members": [{"name": "Oliver"}], "front": {"request_item_senders": ["my-front"]}, "page_gate": {"keeper_currency": "keepers"}}) == [])
 set_presence()
 
 # ================================================================ 11. a stall summary to -main asks nothing: news, never a turn of its own

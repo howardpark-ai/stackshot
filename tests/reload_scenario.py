@@ -47,7 +47,8 @@ def part_reload():
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
     for pat, rep in ((r"(?m)^git = true", "git = false"), (r"(?m)^latest_lookups = true", "latest_lookups = false"),
                      (r"(?m)^debounce_seconds = 5", "debounce_seconds = 1"),
-                     (r"(?m)^panel = true", "panel = false")):      # a server this suite starts never reads GitHub for the Runners panel
+                     (r"(?m)^panel = true", "panel = false"),
+                     (r"(?m)^request_item_senders = \[\]", 'request_item_senders = ["my-front"]')):      # a list is set, so a clean reload has no "no hand-off items" note to log
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
     BASE = toml
     CONF.write_text(BASE, encoding="utf-8")
