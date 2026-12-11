@@ -431,7 +431,7 @@ def part_anchor_roster():
     got, ln = ask(A.builder_of, "projects/alpha")
     check("6: a stored builder that is a front agent of some project is no builder: the old answer, with the line", got == ["lab-alpha-old"] and ln == ["roster fallback: builder_of projects/alpha"], (got, ln))
     with_roster(build())
-    reg = A.registry()
+    reg = dict(A.registry())          # a copy is no longer the live registry: the live one asks the roster for the front (front_agents, live_registry)
     got, ln = ask(lambda: (A.fallback_main("projects/alpha", reg), A.builder_of("projects/alpha", reg), A.background_agent("projects/alpha", reg)))
     check("6: a caller that hands in its own registry (router, audit) gets that registry's answer and no line", got == ("lab-alpha-docs", ["lab-alpha-old"], "lab-alpha-old") and not ln, (got, ln))
 
