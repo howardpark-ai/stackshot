@@ -1071,5 +1071,21 @@ def probe_side_never():
     return with_side(move)
 rule("24 an item of the page above is not moved to the sub-page's idle builder: it stays", probe_side_never, HUB_WIDE)
 
+# ================================================================ 25. a sleeping former mover is still told to disregard; a gone pane is not
+SLEEP_IDX = {}
+_real_index = _fleet_sessions_registry._sessions_index
+_fleet_sessions_registry._sessions_index = lambda: SLEEP_IDX
+def probe_sleeping_former_told():
+    base2(); SLEEP_IDX.clear(); SLEEP_IDX[U["home-peer"]] = {"name": "home-peer", "machine": "a", "sleeping": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now0 - 600))}
+    try: got = tick()
+    finally: SLEEP_IDX.clear()
+    return got == ["a1"] and len(told("balance", "home-peer")) == 1 and told("balance", "home-peer")[0][2] == disregard(1, "team-aux")
+check("25 a SLEEPING former mover is sent the disregard notice, once (a line to a sleeper wakes it)", probe_sleeping_former_told() is True)
+def probe_gone_former_not_told():
+    base2(); dead["home-peer"] = "no pane"
+    return tick() == ["a1"] and told("balance", "home-peer") == []
+check("25 a former mover whose pane is gone is not sent it", probe_gone_former_not_told() is True)
+_fleet_sessions_registry._sessions_index = _real_index
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

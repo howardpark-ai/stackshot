@@ -886,6 +886,12 @@ def probe_why_asleep():
     got = HI.pick_free_why(["team-back", "team-aux"], {}, lambda w: "idle", lambda w: "asleep" if w == "team-back" else "", lambda a, b: a == b, "home-peer")
     return got == ("team-aux", ["team-back (asleep)"])
 rule("12 the skipped-builder reason of the congested rule says asleep, not no pane", probe_why_asleep, [(HI, "ASLEEP", "x")])
+def probe_why_reads_once():
+    calls = []
+    def dead_(w): calls.append(w); return HI.ASLEEP
+    got = HI.pick_free_why(["team-back"], {}, lambda w: "idle", dead_, lambda a, b: a == b, "home-peer")
+    return calls == ["team-back"] and got == ("", ["team-back (asleep)"])
+check("12 pick_free_why asks `dead` once per candidate, so a failing sleep read prints one line", probe_why_reads_once() is True)
 _fleet_sessions_registry._sessions_index = _real_index
 sleep_reset()
 

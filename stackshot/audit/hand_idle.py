@@ -569,8 +569,9 @@ def pick_free_why(candidates: list[str], load: dict[str, int], status: Callable[
             if front is not None and front(c, project):
                 continue
             n = load_of(load, c, same)
-            if dead(c):
-                why = "asleep" if dead(c) == ASLEEP else "no pane"
+            gone = dead(c)
+            if gone:
+                why = "asleep" if gone == ASLEEP else "no pane"
             elif n > 0:
                 why = f"holds {n} open item{'' if n == 1 else 's'}"
             else:

@@ -1128,9 +1128,11 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
     if not rows:
         pass_line(0)
         return []
+    pane_dead = dead      # the former mover's notice is skipped only for a pane that is gone, never for a sleeper (a line to it wakes it)
     if status is None or dead is None:
         idx = _sr._sessions_index()
         status = status or state_of
+        pane_dead = dead or (lambda who: _handoff.handoff_pane(who, idx))
         dead = dead or (lambda who: _builder_dead(who, idx))
     load = _hi.load_counts(_hi.busy_movers(items, now), same)
     moved: list[str] = []
@@ -1212,7 +1214,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             print(f"balance: {gid} not balanced: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     for frm in dict.fromkeys(f for f, _g, _t in gone):      # the former mover is told once per item it left, in one message however many: only for an item this pass moved
         try:
-            if _telling.front_keeper(frm, "")[0] or _members.is_member(frm) or not _ho.is_session_name(frm) or dead(frm):
+            if _telling.front_keeper(frm, "")[0] or _members.is_member(frm) or not _ho.is_session_name(frm) or pane_dead(frm):
                 continue      # a front agent is never sent it unmarked; a pane that is gone cannot take it (and a failed send would leave an `undelivered` note on the item that just moved)
             mine = [(g, t) for f, g, t in gone if f == frm]
             if len(mine) == 1:
