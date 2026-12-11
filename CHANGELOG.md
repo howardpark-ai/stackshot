@@ -6,6 +6,90 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.7 - 2026-12-11
+
+### Features
+
+- feat(roster): store each agent's role in the project record (#1104)
+- feat(call-log): tag a create or update whose reply got the language note (#1109)
+- feat(roster): contact and anchor lookups read the roster (#1111)
+- feat(release): [warm] cmd switches the suitemap warm run (#1114)
+- feat(roster): an item's fallback keeper reads the roster (#1119)
+- feat(release): [deploy] switches the server box deploy in release.toml (#1120)
+- feat(panel): read an item in time order: goal, timeline, now, next (#1124)
+- feat(router): read front, lead and builder from the board roster (#1128)
+- feat(client): search a board's items by words (#1129)
+- feat(release): release another repository with --repo (#1130)
+- feat(web): keep the floating buttons in use while the item panel is open (#1133)
+- feat(board): log every send from the pages, with the screen it came from (#1136)
+- feat(job-alert): show the stage on a failed job's item (#1137)
+- feat(runners): a running job's name is short and reads on one line (#1139)
+- feat(release): close five gaps in releasing a second repository (#1142)
+- feat(release): retry, generated-file mend, after_cmd, --merged and quiet releases for another repository (#1144)
+- feat(panel): writers record what happened, and a new brief has four parts (#1146)
+- feat(translate): background Korean translation of item text, off by default (#1147)
+- feat(web): item text in Korean on the item page and side panel (#1153)
+- feat(web): the lists show item text in Korean (#1154)
+- feat(release): open a revert PR when a fast-lane change does not show (#1162)
+- feat(message): a hand-off message files its item, and a list of those items (#1166)
+- feat(config): the board's front, audit agent and builder move from the settings into its roster (#1168)
+- feat(client): a project held by another board makes that board the call's default (#1173)
+- feat(checks): a delivered check keeps a request item open until its reply is drawn (#1174)
+- feat(client): job-gap open takes --project; clear tries the other boards (#1176)
+
+### Fixes
+
+- fix(web): read a refused request's body before the refusal goes out (#1107)
+- fix(web): a refusal waits for the request's body on every board (#1108)
+- fix(page-debt): read an item's number on its own board (#1110)
+- fix(frontdoor): brain tools take board with one brain too (#1112)
+- fix(page-debt): keep the two boards apart in a mixed script and at the end of a turn (#1113)
+- fix(ids): accept the board's own name on a machine that does not host it (#1115)
+- fix(web): refuse a waiting client without asking for its body, and drain once (#1116)
+- fix(ci): a docs page can take the fast lane (#1117)
+- fix(released): show another board's reason when it refuses a release report (#1118)
+- fix(contact): where no front agent can be named, an item's contact is the project's lead (#1122)
+- fix(ci): close the fast lane's gaps in suite selection, map source and runner tools (#1123)
+- fix(pages): read a page too large for one response (#1125)
+- fix(update): done, dropped and reword with no next apply to the step named (#1127)
+- fix(job-alert): file a held job failure without waiting for another job to call (#1131)
+- fix(canvas): a decision drawn in a canvas is sent with the item's own composer (#1135)
+- fix(web): the item panel says an item's state once, and the next-item button has room (#1138)
+- fix(waits): draw the wait-ended question in the reader's language (#1140)
+- fix(github): ask gh for its token again after four minutes (#1141)
+- fix(test-trim): make the weekly test-suite report get its times and call the client properly (#1143)
+- fix(trim-report): file the item on the board item_board names (#1145)
+- fix(green-pr): no green-and-not-queued notice while the verdict is FAIL (#1148)
+- fix(speed-report): file the item on the board item_board names (#1149)
+- fix(create): say when the new item names a job with a failure alert (#1151)
+- fix(roles): roles.json takes front and the project from the board roster (#1152)
+- fix(anchors): a Gmail thread anchor hears a reply filed as a new thread (#1155)
+- fix(translate): close the remaining translator faults before it is switched on (#1156)
+- fix(audit): the off-the-map check reads every board's roster (#1157)
+- fix(release): ignore a canceled unexpanded matrix row that a later run replaced (#1158)
+- fix(release): log-only green reports for every configured repository (#1159)
+- fix(item): wrap long link chips in the question box on a phone (#1160)
+- fix(model): the wait conflict's advice clears the line (#1161)
+- fix(admission): an item with no mover stays with its own project's builder (#1163)
+- fix(timeline): translate the decision row and draw it once in the panel (#1165)
+- fix(job-alert): a failing job of a project on another board files there (#1167)
+- fix(audit): an item its mover has started is not handed to a builder (#1169)
+- fix(test-trim): measure suite times with the map's plain_seconds (#1170)
+- fix(agentbox): reuse one ssh connection and cap parallel calls (#1177)
+
+### Other
+
+- test(arrivals): read the day file by what a line says, not by its place (#1103)
+- Let a named script sender start a front agent's turn (#1105)
+- docs(changelog): v0.1.6 (#1106)
+- docs: name the composer suites as tests/run-suite takes them (#1121)
+- test(pages-mirror): push the credentials check to the test's own server (#1126)
+- test(home): stop yourmove_presses, my_boards and one_shell_links failing on a slow machine (#1132)
+- perf(search): read the board's names once a search, not once an item (#1134)
+- test: render the look-test fixtures like the live app (Korean keys, favicon, floating sheet) (#1171)
+- perf(install): read the config once per install.sh call (#1172)
+- test: merge 34 small same-subject suites into 14, every check kept (#1175)
+
 ## v0.1.6 - 2026-12-10
 
 ### Features
