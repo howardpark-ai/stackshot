@@ -10,6 +10,7 @@ from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAI
 from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as _plan, runners as _runners
 from stackshot.web.ui import attach as _attach, groups as _grp, search as _search, kit as _ui, explain as _xp, under
 from stackshot.core import config as _cfg, datewords as _datewords
+from stackshot.core import front_pick as _fp
 from stackshot.web.ui.render_state import _fact_time, machine_alerts, n_apart, proj_key, receiver_state, receiver_type
 from stackshot.github import ghsync as _gh
 from stackshot.service import machines_panel as _mpanel
@@ -464,7 +465,7 @@ class PanelMixin:
         keeper session as its one front agent."""
         front, back = self.agent_roles(k)
         if front or back:
-            names = sorted(front, key=lambda n: not n.endswith("-main"))          # stable: -main first, the rest in the page's order
+            names = _fp.front_sorted(front)          # stable: -main first, the rest in the page's order
             return True, [(n, front[n], False) for n in names if self.agent_live(n)] + [(n, back[n], True) for n in back if self.agent_live(n)]
         st, _others = self.keeper_split(k, [])
         if not st: return False, []

@@ -39,6 +39,8 @@ from __future__ import annotations
 import re
 import sys
 
+from stackshot.core import front_pick as _fp      # pick_front: the one rule for which front agent is the project's front (stdlib only)
+
 KEY = "keeper"                  # the page's flat line, and the record's flag on an agent entry
 PAGES = "page_keepers"          # the record entry's map of the sub-pages under it that carry a mark of their own: {sub-page key: agent name, or "" for "follows the keeper above"}
 PAGE_MARK = "page_mark"         # the registry row's flag: its keeper (`session`, role "agent") was named by such a mark
@@ -265,7 +267,7 @@ def successor(agents) -> str:
         if b:
             return b
         front = [str(n) for n, a in agents.items() if isinstance(a, dict) and a.get("front", True) and not off_sala(a)]      # an agent that is not a sala session never takes the mark
-        return next((n for n in front if n.endswith("-main")), front[0] if front else "")
+        return _fp.pick_front(front)
     except Exception:  # noqa: BLE001
         return ""
 

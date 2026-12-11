@@ -88,6 +88,7 @@ from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
+from stackshot.core import front_pick as _fp
 from stackshot.core.lines import newline_lines
 from stackshot.model import note_read as _noteread
 from stackshot.router import routing as _routing
@@ -316,7 +317,7 @@ class Context:
         """The fallback agent, where a notice of last resort goes: the front agent whose name ends in -main, else the first front agent, else "" (as the server's
         _main_agent reads it)."""
         front = list(self.agents(root)[0])
-        return next((n for n in front if n.endswith("-main")), front[0] if front else "")
+        return _fp.pick_front(front)
 
     def agent_of(self, name: str, root: str) -> str:
         """The page's own spelling of an agent's name (front or background), "" when it is none of the project's agents."""
