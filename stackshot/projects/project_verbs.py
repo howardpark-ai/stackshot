@@ -1819,7 +1819,7 @@ def pageless_rec(x: Any) -> dict | None:
     if not v:
         return None
     pre = [v["agent_prefix"] or v["name"]] if (v["agent_prefix"] or v["name"]) else []
-    ag = {n: {"front": bool(a.get("front")), "role": prj.role_of(n, pre), "mandate_line": str(a.get("mandate_line") or ""), **({"surface": str(a["surface"])} if pr.off_sala(a) else {})} for n, a in v["agents"].items()}
+    ag = {n: {"front": bool(a.get("front")), "role": prj.agent_role(n, a.get("role"), pre), "mandate_line": str(a.get("mandate_line") or ""), **({"surface": str(a["surface"])} if pr.off_sala(a) else {})} for n, a in v["agents"].items()}
     return {"id": v["id"], "key": "", "keeper": v["name"], "agents": ag, "title": v["title"] or v["name"], "type": v["type"], "hub": v["hub"], "scope": v["scope"] or prj.default_scope(),
             "listed": not v["archived"], "listed_by": "on_purpose", "sub_page": False, "items_30d": 0, "status": v["status"], "retired": v["archived"], "pageless": True, "agent_prefix": v["agent_prefix"]}
 
@@ -2175,7 +2175,7 @@ def mandate_fields(body: dict[str, Any]) -> tuple[tuple[str, str, str, str] | No
 
 
 def mandate_answer(rec: dict[str, Any], key: str, where: str, res: dict[str, Any], m: dict[str, Any], role: str) -> _Refusal:
-    """The 200 of a changed (or unchanged) mandate line; `m` is the page mirror's state, `role` the agent's role read from its name."""
+    """The 200 of a changed (or unchanged) mandate line; `m` is the page mirror's state, `role` the agent's role (prj.agent_role)."""
     tail = (f" The page's agents block was not updated ({m['note']}); the record holds the new line, and the next change to this project writes the page again." if m["state"] == "failed" else "")
     return 200, {"project": rec["id"], "key": key, "agent": {res["name"]: {"front": res["front"], "role": role, "mandate_line": res["mandate"]}}, "previous": res["previous"], "mirror": m,
                  "note": (f"{res['name']} on {where} already has this mandate line: nothing changed." if not res["changed"] and m["state"] in ("none", "unchanged") else
@@ -2213,13 +2213,13 @@ def rename_pending_refusal(pending: dict[str, Any], rec: dict[str, Any], where: 
 
 
 def rename_answer(rec: dict[str, Any], key: str, where: str, res: dict[str, Any], old: str, new: str, prefixes: list[str]) -> _Refusal:
-    """The 200 of `post project-agent-rename` (renamed, or already renamed: a retry after a lost reply)."""
+    """The 200 of `post project-agent-rename` (renamed, or already renamed: a retry after a lost reply). The role is the agent's (prj.agent_role): the one the record stores for it, else the name's."""
     m = res["mirror"]
     tail = agents_block_tail(m)
     if res["result"] == "already renamed":
         return 200, {"project": rec["id"], "key": key, "result": "already renamed", "old": old, "new": res["new"], "front": res["front"],
-                     "role": prj.role_of(res["new"], prefixes), "mandate": res["mandate"], "mirror": m, "note": "already renamed"}
-    return 200, {"project": rec["id"], "key": key, "result": "renamed", "old": res["old"], "new": new, "front": res["front"], "role": prj.role_of(new, prefixes), "mandate": res["mandate"], "mirror": m,
+                     "role": prj.agent_role(res["new"], prj.stored_role(pr.entries().get(rec["id"]), res["new"]), prefixes), "mandate": res["mandate"], "mirror": m, "note": "already renamed"}
+    return 200, {"project": rec["id"], "key": key, "result": "renamed", "old": res["old"], "new": new, "front": res["front"], "role": prj.agent_role(new, prj.stored_role(pr.entries().get(rec["id"]), new), prefixes), "mandate": res["mandate"], "mirror": m,
                  "note": f"Renamed {res['old']} to {new} on {where}: the entry in the project's agents map is renamed in place (same place in the map, same mandate)"
                          + (f", and the page {key} follows from the record." if key else " (the project has no page).") + tail}
 

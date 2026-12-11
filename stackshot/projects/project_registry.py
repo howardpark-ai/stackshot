@@ -381,7 +381,8 @@ def _overlay(cur: dict, e: dict, retired: set) -> dict:
         ag = {n: str(a.get("mandate_line", "")) for n, a in e["agents"].items()}
         back = {n: ag[n] for n, a in e["agents"].items() if not a.get("front", True)}
         off = {n: surface_of(a) for n, a in e["agents"].items() if off_sala(a)}      # only an agent that is not a sala session is named: a record with none lays the row it always laid
-        for k, v in (("agents", ag), ("back_agents", back), ("surface_agents", off)):
+        roles = {n: str(a["role"]) for n, a in e["agents"].items() if a.get("role") and a["role"] != FRONT}  # the stored `lead` or `builder` of an agent, kept for the published record (a renamed agent keeps it); `front` only says the agent is a front one (`front: true`), the role stays the name's; a record that stores none lays the row it always laid
+        for k, v in (("agents", ag), ("back_agents", back), ("surface_agents", off), ("role_agents", roles)):
             if v:
                 new[k] = v
             else:

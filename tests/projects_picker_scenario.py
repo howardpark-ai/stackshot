@@ -477,6 +477,7 @@ def _rename_in_record(old, new):                    # what a rename leaves in th
     def f(ents):
         ents[MD]["agents"] = {(new if n == old else n): a for n, a in ents[MD]["agents"].items()}
     pverbs.pr.update(f)
+pverbs.agent_role("projects/mand", "home-mand-builder", "builder", by="fleet-web", io=gio)        # the stored role (the agent as the verbs add it holds none)
 _rename_in_record("home-mand-builder", "home-mand-desk")
 st, out = pam("projects/mand", "home-mand-desk", U["home-mand-main"], "a third line")
 check("agent mandate: a stored `builder` under a name that does not end in -builder answers role `builder`", st == 200 and out["agent"]["home-mand-desk"]["role"] == "builder", (st, out))
