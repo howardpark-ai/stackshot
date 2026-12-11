@@ -472,6 +472,9 @@ def part_brief():
         check("a dropped step is left out; a step is its first line", "droppedrow" not in a28 and "subnote" not in a28, a28)
         mid = fold_of(a28, "1 in between")[1]
         check("a closed item folds the middle: the first and the last three rows stay out", "secondrow" in mid and not any(w in mid for w in ("firstrow", "thirdrow", "fourthrow", "fifthrow")), a28)
+        from stackshot.web.ui import brief_assets as _ba
+        _css = _ba.CSS
+        check("the folded timeline row's toggle is its glyph on the line: no dot, no native marker, the summary spans the row, the text starts in the text column, the touch rule is kept", ".tl>li.more::before{display:none}" in _css and ".tl .more summary::-webkit-details-marker{display:none}" in _css and "margin-left:-66px;padding-left:66px" in _css and ".tl .more details[open]>summary::before{content:'▾'}" in _css and "left:0;top:0;z-index:1;width:15px" in _css and ".tl .more summary{min-height:44px" in _css and ".tl .more summary:focus-visible{outline:2px solid" in _css and ".nbox .bev>summary,.bback-old>summary{min-height:44px" in _css, None)
         ev = fold_of(a28, "Evidence (2)")
         check("the outcome bullets are folded under a count", "proofone" in ev[1] and "prooftwo" in ev[1] and "open" not in ev[0], a28)
         bg = fold_of(a28, "Background")
