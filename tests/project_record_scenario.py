@@ -618,6 +618,17 @@ check("board: the project page's Sessions lists all three, the background one un
       and sh[1].index("Background agents") < sh[1].index("home-omega-bot") and sh[1].index("home-omega-scribe") < sh[1].index("Background agents"), sh)
 check("board: the record-only agent's mandate is the record's mandate_line", bd.agent_roles("projects/omega")[0]["home-omega-scribe"] == "writes it up" and bd.agent_roles("projects/omega")[0]["home-omega-main"] == "talks to Oliver")
 check("board: a retired project gains no agent, and a project with none listed is a hub row once the record has an agent", not bd.is_hub("projects/psi") and bd.is_hub("projects/chi") and "home-chi-main" in bd.agent_roles("projects/chi")[0])
+# the order of the front agents on the Projects page (render_panel.project_agents) and in a hub row's index and Sessions list (render_lookup.index_lines, sessions_html): the -main agent first, then the others,
+# the background agents last; the page's `agents` order on the Projects page, the lines' own order (by label) in the lookup. Roles and lines are fixed on a board object, so the order is the only thing read.
+bo = ui_render.Board(f"{tmp}/store")
+bo.agent_roles = lambda k: ({"lab-o-zed": "z", "lab-o-main": "m", "lab-o-aaa": "a"}, {"lab-o-bot": "b", "lab-o-abe": "b2"})      # the page's order: zed, main, aaa; background: bot, abe
+bo.agent_live = lambda n: True
+bo._lines = lambda k, rs: (False, [(f"a/{n}", "", "", False, [], "", "") for n in ("lab-o-aaa", "lab-o-abe", "lab-o-bot", "lab-o-main", "lab-o-zed")])      # _lines sorts by label
+check("render_panel.project_agents: the -main agent, the other front agents in the page's order (not by name), then the background agents in the page's order", [x[0] for x in bo.project_agents("projects/o")[1]] == ["lab-o-main", "lab-o-zed", "lab-o-aaa", "lab-o-bot", "lab-o-abe"]
+      and [x[2] for x in bo.project_agents("projects/o")[1]] == [False, False, False, True, True], bo.project_agents("projects/o"))
+check("render_lookup.index_lines: the -main agent leads, the other front agents follow in the lines' order (by label); a background agent with no open item is not drawn", [x[0].split("/", 1)[-1] for x in bo.index_lines("projects/o", [])] == ["lab-o-main", "lab-o-aaa", "lab-o-zed"], bo.index_lines("projects/o", []))
+sh_o = bo.sessions_html("projects/o")[1]
+check("render_lookup.sessions_html: the same order, the front agents under Agents (-main first), the background ones after", sh_o.index("lab-o-main") < sh_o.index("lab-o-aaa") < sh_o.index("lab-o-zed") < sh_o.index("lab-o-abe") < sh_o.index("lab-o-bot"), sh_o)
 md = _render.Board(f"{tmp}/store").render({"full"})["full"]
 check("board.md / the full render carries the record-only agent on its project's row", "home-omega-scribe" in md and "home-psi-main" not in md, md[-1500:])
 prj.add_pending(OM, "home-sparrow-engineer", {"front": True, "role": "engineer", "mandate_line": "claimed as front"})      # alpha's LIVE page lists it as a background agent; omega's record claims it as front

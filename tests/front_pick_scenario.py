@@ -2,9 +2,10 @@
 
   1  not named -main  a project whose one front agent is not `<project>-main`: the notice fallback, the item contact, has_front, the contact choices, the item keepers, the router's fallback agent, the
                       page-list reader and the keeper's successor all answer that agent, with no fallback line
-  2  several fronts   no front is named -main: the one the record lists first; one is named -main: it goes first, as before; the render order (front_sorted) agrees
+  2  several fronts   no front is named -main: the one the page's `agents` list names first; one is named -main: it goes first, as before; the render order (front_sorted) agrees
   3  a rename         the agent is renamed (the roster's alias): each lookup answers the new name, and the old name resolves to the same agent
   4  no front named   the record names no front agent: the page lists answer, a -main one first, with the one fallback line, as before
+  5  duplicate name   the page's list names an agent twice: a name the list does not hold never goes before a listed one, and the listed ones keep the list's order
 
     tests/run-suite front_pick            → exit 0 / 1"""
 import json, logging, os, pathlib, re, sys
@@ -87,7 +88,7 @@ check("1: the shared pick is that agent", FP.pick_front([OLD]) == OLD and FP.pic
 
 # ---- 2. several front agents
 got = lookups("projects/ridge")
-check("2: no front is named -main: every lookup picks the one the record lists first (the roster's own order is by name, and does not decide)", all(v == "lab-ridge-desk" for k, v in got.items() if k != "has_front"), got)
+check("2: no front is named -main: every lookup picks the one the page's `agents` list names first (the roster's own order is by name, and does not decide)", all(v == "lab-ridge-desk" for k, v in got.items() if k != "has_front"), got)
 check("2: …the page-list reader picks the first the page lists", A.main_of(A.registry()["projects/ridge"]) == "lab-ridge-desk", A.main_of(A.registry()["projects/ridge"]))
 got = lookups("projects/slate")
 check("2: one front is named -main: it goes first whatever the order", all(v == "lab-slate-main" for k, v in got.items() if k != "has_front"), got)
@@ -110,6 +111,19 @@ with_roster(build(OLD)); take()
 got, ln = A.fallback_main("projects/tern"), take()
 check("4: with no front in the record the page lists answer, the -main agent first, with one fallback line", got == "lab-tern-main" and ln == ["roster fallback: fallback_main projects/tern"], (got, ln))
 check("4: …a page that lists no -main agent answers its first", KP.successor({"lab-x-desk": front(), "lab-x-aaa": front()}) == "lab-x-desk")
+
+# ---- 5. the page's list names the same agent twice: only the order of the list ranks, an unlisted name comes after every listed one
+check("5: front_sorted ranks a name the list holds twice once: an unlisted name still comes after the listed ones", FP.front_sorted(["aa", "b"], order=["x", "x", "b"]) == ["b", "aa"] and FP.pick_front(["aa", "b"], order=["x", "x", "b"]) == "b")
+check("5: …and the listed names keep the list's order", FP.front_sorted(["c", "b", "a"], order=["b", "b", "a", "c"]) == ["b", "a", "c"])
+_real = (A.front_pages, A.front_agents, A.roster_fronts)
+A.front_pages = lambda project, reg, roots=None: ["k1", "k1", "k2"]          # the same page twice, then another: the list reads [desk, desk, zed]
+A.front_agents = lambda e: list(e.get("_f", []))
+A.roster_fronts = lambda project, reg, pages, reader, without="": ["lab-q-aaa", "lab-q-zed"]      # aaa is no name the list holds
+try:
+    got = A._front_main("lab-q", {"k1": {"_f": ["lab-q-desk"]}, "k2": {"_f": ["lab-q-zed"]}}, "reader", without="lab-q-gone")
+finally:
+    A.front_pages, A.front_agents, A.roster_fronts = _real
+check("5: _front_main with a duplicate in the page's list picks the listed name, not an unlisted one that sorts first", got == "lab-q-zed", got)
 
 print(f"front_pick: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

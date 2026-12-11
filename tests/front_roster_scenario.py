@@ -34,7 +34,9 @@ def page(rel, front):
 page("projects/alpha.md", "type: project\ntitle: Alpha\ndisplay-name: lab-alpha\nagents:\n  lab-alpha-main: talks to the member\n  lab-alpha-docs: keeps the docs\n  background:\n    lab-alpha-engineer: builds and merges\nstatus: active")
 page("projects/alpha/sub.md", "type: project\ntitle: Sub")
 page("projects/delta.md", "type: project\ntitle: Delta\ndisplay-name: lab-delta\nagents:\n  lab-delta-docs: keeps the docs\nstatus: active")
-page("projects/gamma.md", "type: project\ntitle: Gamma\ndisplay-name: lab-gamma\nstatus: active")
+page("projects/zeta.md", "type: project\ntitle: Zeta\ndisplay-name: lab-zeta\nagents:\n  lab-zeta-docs: keeps the docs\n  lab-zeta-aaa: talks to the member\nstatus: active")       # the page lists docs before aaa (by name, aaa is first)
+page("projects/eta.md", "type: project\ntitle: Eta\ndisplay-name: lab-eta\nagents:\n  lab-eta-docs: keeps the docs\n  lab-eta-main: talks to the member\n  lab-eta-aaa: keeps the notes\nstatus: active")
+page("projects/gamma.md","type: project\ntitle: Gamma\ndisplay-name: lab-gamma\nstatus: active")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -59,7 +61,7 @@ me = socket.gethostname(); client.mint(me)
 DELTA, ALPHA = ("prj_%08x" % n for n in (0x2b000001, 0x2b000002))
 def ag(front, surface=None): return {"front": front, "mandate_line": "x", **({"surface": surface} if surface else {})}
 def roster(record, board="lab-home", others=None):
-    pages = {k: {"agents": {}, "back_agents": {}} for k in ("projects/alpha", "projects/delta", "projects/gamma", "projects/alpha/sub")}
+    pages = {k: {"agents": {}, "back_agents": {}} for k in ("projects/alpha", "projects/delta", "projects/gamma", "projects/alpha/sub", "projects/zeta", "projects/eta")}
     return R.build_roster(board, record, pages, others or {})
 REC_DELTA = {DELTA: {"name": "lab-delta", "page": "projects/delta", "agents": {"lab-delta-main": ag(True), "lab-delta-docs": ag(False)}}}
 REC_SURFACE = {DELTA: {"name": "lab-delta", "page": "projects/delta", "agents": {"lab-alpha-chat": ag(True, "slack")}}}
@@ -150,6 +152,14 @@ plan, err = ISY._itemsync_plan({**texts, "project": "projects/gamma"})
 check("8: no front agent in the roster or on the page: 409 naming the roster and the fix", err is not None and err[0] == 409 and "no front agent is listed for projects/gamma in the board's roster, or the project's page where the roster does not answer" in err[1]["error"]
       and "post project-agent <project> <name> --role <role> --front" in err[1]["error"] and "under `agents:`" not in err[1]["error"], err)
 check("8: …the line names the reader item_sync", take() == ["roster fallback: item_sync projects/gamma"])
+# the owner among several front agents: a -main one first, else the first the PAGE's `agents` list names (not the roster's order, which is by name)
+ZETA, ETA = ("prj_%08x" % n for n in (0x2b000003, 0x2b000004))
+REC_ORDER = {ZETA: {"name": "lab-zeta", "page": "projects/zeta", "agents": {"lab-zeta-aaa": ag(True), "lab-zeta-docs": ag(True)}},
+             ETA: {"name": "lab-eta", "page": "projects/eta", "agents": {"lab-eta-aaa": ag(True), "lab-eta-docs": ag(True), "lab-eta-main": ag(True)}}}
+for how, ros in (("roster", roster(REC_ORDER)), ("page lists", roster({}))):
+    with_roster(ros); take()
+    owners = {k: ISY._itemsync_plan({**texts, "project": f"projects/{k}", "then": f"lab-{k}-docs"})[0].get("owner") for k in ("zeta", "eta")}
+    check(f"8: owner by the {how}: no front named -main: the first the page's list names, not the first by name; one named -main (listed second): it goes first", owners == {"zeta": "lab-zeta-docs", "eta": "lab-eta-main"}, owners)
 # an agent that is both a roster front agent and a background agent on the page is named once in the `then` refusal
 with_roster(roster(REC_DELTA)); take()
 _real_hub = IR._hub_sessions
