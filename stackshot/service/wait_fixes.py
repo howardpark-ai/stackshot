@@ -52,6 +52,7 @@ from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import dated_wait as _dw
+from stackshot.waits import handover as _hv
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import until_write as _uw
 from stackshot.waits import wait_end as _we
@@ -193,6 +194,12 @@ def _outside_park_line(who: str, until: str) -> str:
             "clear_wait=true sends it back and the server leaves those steps alone")
 
 
+def _is_session(name: str) -> bool:
+    """Does the code elsewhere take `name` for a session: an id (a permanent, transcript or cse_ one), a reference the fleet registry resolves (a name, an alias, a short id), or what the hand-over reads as one
+    (a role page's agent, the roster)? The outside park's outsider is none of these."""
+    return _anc.is_id(name) or bool(_sr.resolve(name)) or _proofs.handover_kind(name) != _hv.OTHER
+
+
 def _outside_park(gid: str, now: float, items: "dict[str, dict[str, Any]]") -> "dict[str, Any]":
     """The ten-minute filing pass's park of an idle item that waits only on an outsider (audit_run.outside_park_pass; audit/outside_park.py decides; server_fixes.OUTSIDE_PARK): the item is read again under the lock
     (with the other items as the pass read them, for the board's own reading of it) and judged again, then stored as a relay wait on the outsider: `external` added to its needs (the others kept), wait_kind relay,
@@ -205,7 +212,7 @@ def _outside_park(gid: str, now: float, items: "dict[str, dict[str, Any]]") -> "
         if not isinstance(meta, dict) or item.get("status") != "open":
             return {"parked": False, "why": "not an open item"}
         _op = _hooks().audit_mod("outside_park")
-        got = _op.plan({**items, gid: item}, gid, now, _hooks().audit_mod("audit_checks").session_names(), _pr_in_flight)
+        got = _op.plan({**items, gid: item}, gid, now, _hooks().audit_mod("audit_checks").session_names(), _pr_in_flight, _is_session)
         if not got:
             return {"parked": False, "why": "not an idle item that waits only on an outsider"}
         was = json.loads(json.dumps(item))

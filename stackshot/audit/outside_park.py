@@ -4,12 +4,12 @@ The hourly audit marks an item `idle, nothing verified` (kind `audit_idle`) and 
 open steps are an outsider's (a vendor, a person, an upstream maintainer: a name that is no session and no member) there is nothing for any session to do, and nothing in the record says the item waits. This module
 decides; the server writes (service/wait_fixes `_outside_park`, run by audit_run.outside_park_pass in the ten-minute filing pass).
 
-  plan(items, gid, now, names, anchored)   {"who", "token", "step", "mover"} when the item is to be parked now, else None; reads only
+  plan(items, gid, now, names, anchored, is_session)   {"who", "token", "step", "mover"} when the item is to be parked now, else None; reads only
 
 An item is parked when ALL of these hold: it is open and on an agent as the board shows it (`silence.reading`), its mover is a session the registry knows (`names`: `audit_checks.session_names`; None, a registry that
 cannot be read, parks nothing); it holds nothing, has no wake or until, no wait_kind and no after link; no decision is asked; the newest audit line on it is `audit_idle` and nothing has moved the item since that line;
 no subagent runs on it and no anchor is scoped to it (`anchored`: a build or a pull request may be in flight); it has at least one open step, and EVERY open step (a bare sub-step is part of the line above) opens with a
-NAMED actor that is no member, no session and no label (`status:`), so a step that names nobody, the owner or any session is no outsider's; and the mover has not sent this step text back (`server_fixes.declined`).
+NAMED actor that is no member, no session and no label (`status:`; a session is a name of `names` or one `is_session` knows: a role page's agent, the roster, an id or a short id), so a step that names nobody, the owner or any session is no outsider's; and the mover has not sent this step text back (`server_fixes.declined`).
 A wait a session words in its own step ("after upstream replies") is not this module's: it stays with the wait-end rule, which asks."""
 from __future__ import annotations
 
@@ -59,6 +59,13 @@ def _outsider(name: str, names: set[str]) -> bool:
     return nm.casefold() not in names and _ac._norm(nm) not in names
 
 
+def _known_session(name: str, is_session: "Callable[[str], bool] | None") -> bool:
+    try:
+        return bool(is_session and is_session(name))
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def _open_steps(meta: dict[str, Any]) -> list[dict[str, Any]]:
     """The item's open steps in line order; a bare sub-step (a bullet that names no one) belongs to the line above and is not counted. [] when the record cannot be read."""
     try:
@@ -68,13 +75,14 @@ def _open_steps(meta: dict[str, Any]) -> list[dict[str, Any]]:
         return []
 
 
-def _actors(meta: dict[str, Any], names: set[str]) -> tuple[list[str], list[str]]:
-    """([the outsiders the open steps name, once each, in order], [the open steps' texts]); ([], …) as soon as a step is no outsider's (no actor, a member, a session, a label)."""
+def _actors(meta: dict[str, Any], names: set[str], is_session: "Callable[[str], bool] | None" = None) -> tuple[list[str], list[str]]:
+    """([the outsiders the open steps name, once each, in order], [the open steps' texts]); ([], …) as soon as a step is no outsider's (no actor, a member, a session, a label).
+    `is_session(name)` is the rest of the code's own reading of a session (a role page, a roster, a permanent, transcript or short id); one that raises counts as true (a name that cannot be judged is no outsider)."""
     steps = _open_steps(meta)
     who: list[str] = []
     for s in steps:
         nm = _steps.opener(s["text"])
-        if not _outsider(nm, names):
+        if not _outsider(nm, names) or _known_session(nm, is_session):
             return [], []
         if nm.casefold() not in {w.casefold() for w in who}:
             who.append(" ".join(nm.split()))
@@ -90,8 +98,9 @@ def _declined(meta: dict[str, Any], token: str) -> bool:
     return _sf.declined(meta, _sf.OUTSIDE_PARK, token)
 
 
-def plan(items: dict[str, dict[str, Any]], gid: str, now: float, names: "set[str] | None", anchored: Callable[[str, dict[str, Any]], bool]) -> "dict[str, Any] | None":
-    """What to park the open item `gid` as, or None (see the module doc). `anchored(gid, item)` says a build or a pull request may be in flight on it; one that raises counts as true."""
+def plan(items: dict[str, dict[str, Any]], gid: str, now: float, names: "set[str] | None", anchored: Callable[[str, dict[str, Any]], bool], is_session: "Callable[[str], bool] | None" = None) -> "dict[str, Any] | None":
+    """What to park the open item `gid` as, or None (see the module doc). `anchored(gid, item)` says a build or a pull request may be in flight on it; one that raises counts as true.
+    `is_session(name)` says the code elsewhere takes `name` for a session (a name the registry lacks but a role page or the roster has, an id, a short id): such a step is no outsider's."""
     if names is None or (items.get(gid) or {}).get("status") != "open":
         return None
     it, meta, after_open, mover = _ac._item_view(items, gid)
@@ -104,7 +113,7 @@ def plan(items: dict[str, dict[str, Any]], gid: str, now: float, names: "set[str
             return None
     except Exception:  # noqa: BLE001
         return None
-    who, texts = _actors(meta, names)
+    who, texts = _actors(meta, names, is_session)
     if not who:
         return None
     token = token_of(texts)

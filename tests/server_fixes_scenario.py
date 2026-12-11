@@ -330,7 +330,7 @@ check("6.6 the unused front-mover gate is gone", not hasattr(server, "_gate_fron
 
 # ================================================================ 7. outside_park: an idle item that waits only on an outsider
 from stackshot.audit import outside_park as OP; from stackshot.audit import silence as _SIL
-from stackshot.anchors import anchors as _ANC
+from stackshot.anchors import anchors as _ANC; from stackshot.fleet import sessions_registry as _sr_mod
 OUT = "Vendor Corp"; OUT2 = "Acme Legal"
 def mutated(patches, probe):
     """Run `probe` with each (object, name, value) of `patches` replaced, restoring them after."""
@@ -399,12 +399,12 @@ def stays_anchored(i):
         try: return stays(i)()
         finally: _ANC.save({})
     return probe
-ONLY_OUT = (OP, "_outsider", lambda n, names: True)
+ONLY_OUT = [(OP, "_outsider", lambda n, names: True), (OP, "_known_session", lambda n, f: False)]
 IDLE_REVERT = [(OP, "_idle_since_line", lambda *a: True), (OP._hourly, "idle_marked", lambda *a, **k: True)]      # both the pass's cheap pre-read and the park's own
-rule("7.2 a step a session has is no outsider's: no park", stays(9310, nxt=f"{OUT}: send the contract\n{OTHER}: check it when it comes"), [ONLY_OUT])
-rule("7.2 …a step of the owner's open beside the outsider's: no park", stays(9311, nxt=f"{OUT}: send the contract\n{OWN}: sign it"), [ONLY_OUT])
-rule("7.2 …a step that names nobody: no park", stays(9312, nxt=f"{OUT}: send the contract\nthen look at it"), [ONLY_OUT])
-rule("7.2 …a label is no actor (Status:): no park", stays(9313, nxt="Status: waiting for the vendor"), [ONLY_OUT])
+rule("7.2 a step a session has is no outsider's: no park", stays(9310, nxt=f"{OUT}: send the contract\n{OTHER}: check it when it comes"), ONLY_OUT)
+rule("7.2 …a step of the owner's open beside the outsider's: no park", stays(9311, nxt=f"{OUT}: send the contract\n{OWN}: sign it"), ONLY_OUT)
+rule("7.2 …a step that names nobody: no park", stays(9312, nxt=f"{OUT}: send the contract\nthen look at it"), ONLY_OUT)
+rule("7.2 …a label is no actor (Status:): no park", stays(9313, nxt="Status: waiting for the vendor"), ONLY_OUT)
 rule("7.2 …a decision asked: no park", stays(9314, stored=BACK, needs=[BACK, "decision"], ask="Decide: a or b - Recommend: a - Stakes: none - By: no date"), [(OP, "_asks_decision", NEVER), (_SIL, "reading", AGENT)])
 rule("7.2 …a pull request or anchor scoped to the item (a build in flight): no park", stays_anchored(9315), [(_wait_fixes_svc, "_pr_in_flight", NEVER)])
 STEP_IP = lambda: [{"text": f"{OUT}: send the signed contract back", "status": "open", "by": "", "at": 0, "tag": {"text": "chasing", "state": "in progress", "ts": now - 600}}]
@@ -449,6 +449,23 @@ rule("7.4 with the cap at 30 days the wait ends in 14, never past the lower of t
 
 # 7.5 left alone
 check("7.5 a wait a session words in its own step is no outsider's: not parked", stays(9350, nxt=f"{BACK}: carry on after upstream replies")(), None)
+
+# 7.6 whatever the rest of the code treats as a session is no outsider (role pages, permanent ids, short ids), though the registry's names lack it
+ROLE_ONLY = "Quartz-Lead"; PERM = "3f2b8c1e-5a47-4d0e-9b61-7c2d4e8f0a13"; SHORT = "3f2b8c1e"
+def stays_in(world, i, who):
+    """The probe: the item whose only open step opens with `who` is left alone while `world` (patches) holds."""
+    return lambda: mutated(world, stays(i, nxt=f"{who}: send the contract back"))
+WORLD_ROLES = [(_ANC, "session_roles", lambda *a, **k: {ROLE_ONLY: {"role": "back", "project": "projects/alpha"}})]
+WORLD_REG = [(_sr_mod, "resolve", lambda x, _r=_sr_mod.resolve: "perm-1" if str(x).lower() in (PERM, SHORT, "quartz") else _r(x)), (_sr_mod, "display_name", lambda x, _d=_sr_mod.display_name: None if str(x).lower() in (PERM, SHORT, "quartz") else _d(x))]      # a registry that knows one session by three references
+check("7.6 a step opened by a session only a role page names is no outsider's: no park", stays_in(WORLD_ROLES, 9360, ROLE_ONLY)() is True, None)
+check("7.6 …a step opened by the permanent id of a session: no park", stays_in(WORLD_REG, 9361, PERM)() is True, None)
+check("7.6 …a step opened by the short id of a session: no park", stays_in(WORLD_REG, 9362, SHORT)() is True, None)
+check("7.6 …a step opened by a name the registry resolves (a short form of a session name): no park", stays_in(WORLD_REG, 9363, "Quartz")() is True, None)
+NOT_SESSION = [(_wait_fixes_svc, "_is_session", lambda n: False)]
+rule("7.6 …the reading of a session beyond the registry's names is what stops the park (role page)", lambda: stays_in(WORLD_ROLES, 9365, ROLE_ONLY)() is True, NOT_SESSION)
+rule("7.6 …the same for a permanent id", lambda: stays_in(WORLD_REG, 9366, PERM)() is True, NOT_SESSION)
+rule("7.6 …and a short id", lambda: stays_in(WORLD_REG, 9367, SHORT)() is True, NOT_SESSION)
+check("7.6 …a real outsider is still parked in those worlds", mutated(WORLD_ROLES + WORLD_REG, lambda: (oput(9364), opass(9364), parked_(9364))[-1]) is True, mt(9364))
 check("7.5 the fix is one of the fixes", SF.OUTSIDE_PARK == "outside_park" and SF.OUTSIDE_PARK in SF.FIXES, SF.FIXES)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
