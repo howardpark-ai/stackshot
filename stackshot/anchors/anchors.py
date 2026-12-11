@@ -632,7 +632,7 @@ def sala_on() -> bool:
 
 def sala_delivered(session: str, ids: list[str], timeout: float | None = None) -> tuple[dict[str, dict[str, Any]] | None, str]:
     """`sala chat delivered --session <session> --json <id>...` (read-only; at most 50 ids): → ({id: {state, reply, drawn_at}}, "") or (None, why it could not be read). The state is
-    unknown, waiting, answered or drawn; only `drawn` says the reply that carried the result is on the person's screen. The same route as sala_rows (the agents' box over ssh when [agents_box] ssh is set, the same
+    unknown, waiting, answered, held (kept back on purpose) or drawn; only `drawn` says the reply that carried the result is on the person's screen. The same route as sala_rows (the agents' box over ssh when [agents_box] ssh is set, the same
     process group, temp file and timeout); exit 0 is the answer, any other exit (2 is a wrong call) or output that is not an object of the ids asked is an error. Never raises."""
     try:
         timeout = float(timeout) if timeout is not None else (_ab.call_limit() if _ab.enabled() else SALA_TIMEOUT)
