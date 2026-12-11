@@ -1,0 +1,145 @@
+"""Scenario test: one agent is renamed in a test roster, and the front, lead, contact, audit and keeper lookups, and the project's name as the prefix of its agents, answer the same under both names; fixture data, no sala, no network, no server process.
+
+  1  the name a project's agents start with   a record's `agent_prefix` is that name, whatever its agents are called, and it wins over the page's name line; a record without it is derived as before
+  2  one agent renamed     front, lead, contact, audit, keeper and the main of the record: each answers the new name where it answered the old one, and every other answer is the same
+  3  the old name           resolves to the same agent (the roster's alias) and the same board
+  4  the prefix             the prefix of the project's agents is the same before and after, with the page's name line left naming the old session; with no `agent_prefix` it is derived from the old name as before
+  5  main_of                the project's main is its front agent as the record lists it (a -main name only breaks a tie)
+
+    tests/run-suite agent_rename          → exit 0 / 1"""
+import json, logging, os, pathlib, re, sys
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="agentrename-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
+(T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
+
+sys.path.insert(0, STACK); logging.disable(logging.INFO)
+fails = []; ran = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
+
+from stackshot.projects import pages as p
+from stackshot.projects import project_registry as pr
+from stackshot.projects import projects as prj
+from stackshot.web import server  # noqa: F401  — installs the item readers' hooks
+from stackshot.anchors import anchors as A
+from stackshot.audit import audit_run
+from stackshot.core import config as cfg, roster as R
+from stackshot.projects import roster_read as RD
+from stackshot.router import router as RT
+
+KEYS = ("projects/quartz", "projects/dune", "projects/slate", "projects/ridge")
+IDS = {k: "prj_%08x" % (0x2e000000 + i) for i, k in enumerate(KEYS)}
+MAIN = {"projects/quartz": "lab-quartz-main", "projects/dune": "lab-dune-main", "projects/slate": "lab-slate-main"}
+HAND = {"projects/quartz": "lab-quartz-hand"}
+OLD, NEW = MAIN["projects/quartz"], "ember-desk"          # the renamed agent: nothing in its new name says which project it is on
+OLD_D, NEW_D = MAIN["projects/dune"], "ember-dune"
+LEAD_OLD, LEAD_NEW = "lab-ridge-lead", "ember-lead"          # ridge: a background lead and no front agent
+AUDIT_OLD, AUDIT_NEW = "lab-audit-old", "lab-audit-new"
+lines = []
+RD.emit = lines.append
+
+def page(key, front, back, name_line):
+    q = T / "brain" / (key + ".md"); q.parent.mkdir(parents=True, exist_ok=True)
+    body = ["type: project", f"title: {key}", "status: active"] + ([f"display-name: {name_line}"] if name_line else []) + ["agents:"] + [f"  {n}: talks to the member" for n in front]
+    if back:
+        body += ["  background:"] + [f"    {n}: builds it" for n in back]
+    q.write_text("---\n" + "\n".join(body) + "\n---\n\n# x\n", encoding="utf-8")
+
+def world(main, dune_main, audit, dune_name_line, lead):
+    """Write the test world: the pages, the project record and the roster's inputs; `main` is quartz's front agent, `dune_main` dune's."""
+    page("projects/quartz", [main], [HAND["projects/quartz"]], None)
+    page("projects/dune", [dune_main], [], dune_name_line)
+    page("projects/slate", [MAIN["projects/slate"]], [], MAIN["projects/slate"])
+    page("projects/ridge", [], [lead], None)
+    rec = {
+        IDS["projects/quartz"]: {"name": "lab-quartz", "page": "projects/quartz", "agents": {main: {"front": True, "mandate_line": "talks to the member", "keeper": True}, HAND["projects/quartz"]: {"front": False, "mandate_line": "builds it", "role": "builder"}}},
+        IDS["projects/dune"]: {"name": dune_name_line, "agent_prefix": "lab-dune", "page": "projects/dune", "agents": {dune_main: {"front": True, "mandate_line": "talks to the member"}}},
+        IDS["projects/slate"]: {"name": MAIN["projects/slate"], "page": "projects/slate", "agents": {MAIN["projects/slate"]: {"front": True, "mandate_line": "talks to the member"}}},
+        IDS["projects/ridge"]: {"name": "lab-ridge", "page": "projects/ridge", "agents": {lead: {"front": False, "mandate_line": "builds it", "role": "lead"}}},
+    }
+    doc = {"projects_schema": 1, "projects": rec, "board": {"audit_agent": audit}}
+    (T / "store/project-record.json").write_text(json.dumps(doc), encoding="utf-8")
+    return rec
+
+def lookups(rec, renames, audit):
+    RD.load_roster = lambda: R.build_roster("lab-home", rec, {k: {"agents": {}, "back_agents": {}} for k in KEYS}, {}, renames=renames, fields={"audit_agent": audit})
+    p.cmd_registry(quiet=True)
+    del lines[:]
+    reg = A.registry(); genv = audit_run.Env(); genv.fallback = None
+    out = {}
+    for key in ("projects/quartz", "projects/dune", "projects/ridge"):
+        row = reg[key]; ents = pr.entries()[IDS[key]]["agents"]
+        out[key] = {"front fallback_main": A.fallback_main(key), "front contact_main": A.contact_main(key), "front has_front": A.has_front(key), "front main_of(row)": A.main_of(row),
+                    "front router": RT.Context().main_agent(key), "front projects.main_of": prj.main_of({n: {"front": a.get("front", True)} for n, a in ents.items()}),
+                    "lead": A.background_lead(key), "lead background_agent": A.background_agent(key), "audit chore agent": genv.main_of(key), "audit owner": genv.owner_main_of(key),
+                    "keeper": A.keeper_session(key), "prefix": prj.agent_prefixes(key, row, reg, {n: {"front": a.get("front", True)} for n, a in ents.items()})[0]}
+    out["audit agent"] = RD.load_roster().fields.get("audit_agent", "")
+    out["roster lead"] = RD.load_roster().lead_of("projects/ridge")
+    return out, list(lines)
+
+def same_but_the_name(before, after, old_new):
+    """`after` with every new name put back as the old one, equal to `before`?"""
+    swap = lambda v: old_new.get(v, v) if isinstance(v, str) else v
+    return {k: ({a: swap(b) for a, b in v.items()} if isinstance(v, dict) else swap(v)) for k, v in after.items()} == before
+
+# ---- the world before the rename
+rec0 = world(OLD, OLD_D, AUDIT_OLD, OLD_D, LEAD_OLD)
+before, ln0 = lookups(rec0, None, AUDIT_OLD)
+q0, d0 = before["projects/quartz"], before["projects/dune"]
+check("1: (setup) before the rename every front lookup of quartz answers its one front agent", all(q0[k] == OLD for k in q0 if k.startswith("front") and k != "front has_front") and q0["front has_front"] is True, q0)
+r0 = before["projects/ridge"]
+check("1: (setup) the builder, the lead, the keeper and the audit agent answer the names the record holds", q0["lead background_agent"] == HAND["projects/quartz"] and r0["lead"] == LEAD_OLD and before["roster lead"] == LEAD_OLD and q0["keeper"] == OLD and before["audit agent"] == AUDIT_OLD, (q0, r0, before["audit agent"]))
+check("1: the project's name is the record's own when the record holds no `agent_prefix`: the page's name, cut as before", q0["prefix"] == "lab-quartz", q0["prefix"])
+check("1: a record's `agent_prefix` is the prefix of its agents (the name line names the session lab-dune-main)", d0["prefix"] == "lab-dune", d0["prefix"])
+row_d = A.registry()["projects/dune"]
+check("1: …it wins over a page name line that names an agent, and a page row carries it", row_d.get("agent_prefix") == "lab-dune" and prj._name_prefixes("projects/dune", row_d, A.registry()) == ["lab-dune"], row_d.get("agent_prefix"))
+
+# ---- 2. the agent is renamed
+rec1 = world(NEW, NEW_D, AUDIT_NEW, OLD_D, LEAD_NEW)           # dune's page keeps the old session as its name line: nothing rewrote it
+after, ln1 = lookups(rec1, {OLD: NEW, OLD_D: NEW_D, LEAD_OLD: LEAD_NEW, AUDIT_OLD: AUDIT_NEW}, AUDIT_NEW)
+q1, d1 = after["projects/quartz"], after["projects/dune"]
+check("2: after the rename every front lookup of quartz answers the new name", all(q1[k] == NEW for k in q1 if k.startswith("front") and k != "front has_front") and q1["front has_front"] is True, q1)
+r1 = after["projects/ridge"]
+check("2: the builder is as before; the lead, the keeper and the audit agent answer the new names", q1["lead background_agent"] == q0["lead background_agent"] and r1["lead"] == after["roster lead"] == LEAD_NEW and q1["keeper"] == NEW and after["audit agent"] == AUDIT_NEW and q1["audit chore agent"] == NEW, (q1, r1, after["audit agent"]))
+check("2: …no lookup of the project with a front agent fell back to a page list, and the front-less project's lines are the same under both names", not [l for l in ln0 + ln1 if "projects/quartz" in l or "projects/dune" in l] and ln0 == ln1, (ln0, ln1))
+check("2: the same answers under both names but the name", same_but_the_name(before, after, {NEW: OLD, NEW_D: OLD_D, LEAD_NEW: LEAD_OLD, AUDIT_NEW: AUDIT_OLD}), (before, after))
+
+# ---- 3. the old name resolves to the same agent
+ros = R.build_roster("lab-home", rec1, {k: {"agents": {}, "back_agents": {}} for k in KEYS}, {}, renames={OLD: NEW, LEAD_OLD: LEAD_NEW, AUDIT_OLD: AUDIT_NEW}, fields={"audit_agent": AUDIT_NEW})
+check("3: the old name is an alias of the renamed agent, on the same board", ros.entries[NEW].aliases == (OLD,) and ros.board_of(OLD) == ros.board_of(NEW) == "lab-home", ros.entries[NEW].aliases)
+check("3: the front of the project is the one agent, and the old lead and audit names are aliases of the new ones", ros.front_of_project("projects/quartz") == (NEW,) and ros.board_of(LEAD_OLD) == ros.board_of(LEAD_NEW) == "lab-home" and ros.lead_of("projects/ridge") == LEAD_NEW, (ros.front_of_project("projects/quartz"), ros.lead_of("projects/ridge")))
+
+# ---- 4. the prefix of the project's agents
+check("4: with `agent_prefix` the prefix is the same after the rename, though the page's name line names the old session", d1["prefix"] == d0["prefix"] == "lab-dune", (d0["prefix"], d1["prefix"]))
+rec_old_style = {"name_line": OLD_D}
+check("4: a record with no `agent_prefix` is derived as before: a name line naming a session whose -main agent is listed, cut to the project's name", prj._name_prefixes("projects/x", {"name_line": "lab-x-main", "agents": {"lab-x-main": "m"}}, {}) == ["lab-x"], prj._name_prefixes("projects/x", {"name_line": "lab-x-main", "agents": {"lab-x-main": "m"}}, {}))
+check("4: …and a record entry reads back the field it was given, with a bad one refused", pr.view(IDS["projects/dune"], pr.entries()[IDS["projects/dune"]])["agent_prefix"] == "lab-dune"
+      and not any(pr.view(i, e)["agent_prefix"] for i, e in pr.entries().items() if i != IDS["projects/dune"]), pr.entries())
+try:
+    pr.parse({"projects": {IDS["projects/dune"]: {"name": "x", "agent_prefix": 5}}}); bad = ""
+except ValueError as e:
+    bad = str(e)
+check("4: a record whose `agent_prefix` is not a string is refused", "agent_prefix is not a string" in bad, bad)
+
+# ---- 5. main_of
+check("5: a lone front agent not named -main is the main; a -main one goes first; a background agent never is",
+      prj.main_of({"a-desk": {"front": True}}) == "a-desk" and prj.main_of({"a-desk": {"front": True}, "z-main": {"front": True}}) == "z-main"
+      and prj.main_of({"a-main": {"front": False}, "b-x": {"front": True}}) == "b-x" and prj.main_of({"a-main": {"front": False}}) == "" and prj.main_of({}) == "")
+check("5: a page's own front agent beats one only registered here, and a slack agent never is",
+      prj.main_of({"a-x": {"front": True, "page_owed": True}, "z-y": {"front": True}}) == "z-y" and prj.main_of({"a-x": {"front": True, "page_owed": True}}) == "a-x"
+      and prj.main_of({"a-main": {"front": True, "surface": "slack"}}) == "")
+
+print(f"agent_rename: {len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)

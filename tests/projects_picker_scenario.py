@@ -590,10 +590,10 @@ check("case-fold: the same sender again in another case with another mandate is 
 st, out = fpa("box-a", "projects/lambda", "home-lambda-aaa-main", "fleet-web", role="aaa-main", front=True, mandate="a pending front main")
 row = [x for x in lst("home")[1]["projects"] if x["key"] == "projects/lambda"][0]
 check("main: a second front -main listed in the record is an agent like any other: of two, the first by name is the main (the project's list says which)", st == 200 and row["main"] == "home-lambda-aaa-main" and "home-lambda-main" in row["agents"], (st, row["main"]))
-check("main_of: the page's front -main beats a page_owed one whatever the order; a pending one is main only when the page has none; background and non-main never",
+check("main_of: the page's front -main beats a page_owed one whatever the order; a pending one is main only when the page has none; a background agent never is, and a front agent not named -main is the main when it is the only one",
       prj.main_of({"a-main": {"front": True, "page_owed": True}, "z-main": {"front": True}}) == "z-main" and prj.main_of({"a-main": {"front": True, "page_owed": True}}) == "a-main"
       and prj.main_of({"a-main": {"front": True, "page_owed": True}, "b-main": {"front": True, "page_owed": True}}) == "a-main"
-      and prj.main_of({"a-main": {"front": False}, "b-x": {"front": True}}) == "" and prj.main_of({}) == "")
+      and prj.main_of({"a-main": {"front": False}, "b-x": {"front": True}}) == "b-x" and prj.main_of({"a-main": {"front": False}}) == "" and prj.main_of({}) == "")
 st, out = fpa("box-c", "projects/lambda", "home-lambda-body", "fleet-web")
 st2, out2 = _rt_client._client_post("box-c", "project-agent", {"project": "projects/lambda", "name": "home-lambda-body", "role": "helper", "front": False, "mandate": "m", "sender": "fleet-web", "machine": "box-a"})
 check("form call: a body that carries a machine field makes no form call (the token's machine decides): 403, nothing recorded", st2 == 403 and "home-lambda-body" not in lam_pending(), (st2, out2))

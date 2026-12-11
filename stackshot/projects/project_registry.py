@@ -73,7 +73,7 @@ VERSION = "projects_schema"           # …and the field that holds their schema
 ID_RE = re.compile(r"^prj_[0-9a-f]{8}$")
 STATUSES = ("active", "archived")
 HOWS = ("made", "adopted", "migrated")
-_STR_FIELDS = ("name", "title", "type", "scope", "hub", "page", "language")
+_STR_FIELDS = ("name", "agent_prefix", "title", "type", "scope", "hub", "page", "language")
 LANGUAGES = ("en", "ko")              # the codes an entry's `language` may hold (web/i18n.LANGS: the codes a person can pick); absent = no language set, the items read as they are written
 FRONT = "front"
 AGENT_ROLES = (FRONT, "lead", "builder")  # the stored role of an agent entry; a front agent holds `front`, a background agent `lead` or `builder`
@@ -220,7 +220,7 @@ def _norm_key(x: Any) -> str:
 def view(pid: str, e: dict, via: str = "") -> dict:
     """The read model of one project: what every reader asks of it, so none reads the entry's fields itself. `has_page` is whether the record says the project
     has a page at all (a pointer that is a link elsewhere counts); `page_key` is that pointer as a key of this instance's page store, "" when it is not one."""
-    return {"id": pid, "name": e.get("name", ""), "title": e.get("title", ""), "type": e.get("type") or "project", "scope": e.get("scope", ""),
+    return {"id": pid, "name": e.get("name", ""), "agent_prefix": e.get("agent_prefix", ""), "title": e.get("title", ""), "type": e.get("type") or "project", "scope": e.get("scope", ""),
             "status": e.get("status") or "active", "archived": (e.get("status") or "active") == "archived", "hub": e.get("hub", ""), "language": e.get("language", ""),
             "page": e.get("page", ""), "page_key": page_key(e), "has_page": bool(e.get("page")),
             "agents": copy.deepcopy(e.get("agents") or {}), "former_keys": list(e.get("former_keys") or []), "former_names": list(e.get("former_names") or []),
@@ -353,6 +353,8 @@ def _overlay(cur: dict, e: dict, retired: set) -> dict:
             new[f] = e[f]
     if e.get("name"):
         new["name_line"] = e["name"]                             # the record's name for the project rules over the page's `display-name:`
+    if e.get("agent_prefix"):
+        new["agent_prefix"] = e["agent_prefix"]                  # the name its agents start with, when the record says it (else it is derived from the name line and the agents' names, projects._name_prefixes)
     mark, problems = _kp.record_mark(e.get("agents")) if "agents" in e else ("", [])
     listed = e["agents"] if "agents" in e else (cur.get("agents") or {})
     page_mark = _kp.row_mark(cur)

@@ -597,7 +597,7 @@ def agent_listed(name, fms=None):
         if isinstance(row, dict):
             rec = {"id": pid, "key": key, "keeper": str(row.get("session") or ""), "agents": _prj.agent_records(key, row, reg)}
         else:                                         # no page of this instance's store: the record's own view of the project
-            row = {}; rec = {"id": pid, "key": key, "keeper": str(e.get("name") or ""), "agents": _pr.view(pid, e)["agents"], "pageless": True}
+            row = {}; rec = {"id": pid, "key": key, "keeper": str(e.get("name") or ""), "agents": _pr.view(pid, e)["agents"], "pageless": True, "agent_prefix": str(e.get("agent_prefix") or "")}
         for pre in dict.fromkeys(_v.project_prefixes(rec, row, reg)):
             if pre: named.setdefault(pre.casefold(), (pre, []))[1].append((key or pid, rec))
     fold = name.casefold()
