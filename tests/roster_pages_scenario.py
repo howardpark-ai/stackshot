@@ -92,6 +92,20 @@ check("6: a key another board's agent names stays on that board", oth.projects["
 cl = R.build_roster("main", OWN, PAGES, {"dev": {"dev-l-main": {"role": "front", "project": "projects/loose"}}}, other_records=OTHER)
 check("6: no record anywhere, another board's agent names the project: its pages go to that board, a page of this board's agents stays", cl.projects["projects/loose"][0] == "dev" and cl.projects["projects/own-a/design"][0] == "main", cl.projects)
 
+# 8: a page that lists this board's own agents stays on this board, first
+XP = {**PAGES, "projects/x": {"agents": {}, "back_agents": {}}, "projects/x/sub": {"agents": {"me": "main"}, "back_agents": {}}, "projects/x/other": {"agents": {}, "back_agents": {}}}
+x_live = {"dev": {ID_B: {"page": "projects/x", "status": "active"}}}
+r9 = R.build_roster("main", OWN, XP, {}, other_records=x_live)
+check("8a: an own-agent page under another board's live project stays on this board, id empty", r9.projects.get("projects/x/sub") == ("main", ""), r9.projects)
+check("8c: a page with no own agents under the same live project still goes to the other board", r9.projects.get("projects/x/other") == ("dev", ""), r9.projects)
+x_dead = {"dev": {ID_B: {"page": "projects/x", "status": "archived"}}}
+r10 = R.build_roster("main", OWN, XP, {}, other_records=x_dead)
+check("8b: an own-agent page whose project is retired only in another board's record is still listed, on this board", r10.projects.get("projects/x/sub") == ("main", ""), r10.projects)
+check("8b: its sibling with no own agents is left out", "projects/x/other" not in r10.projects, r10.projects)
+x_self = {"dev": {ID_B: {"page": "projects/x/sub", "status": "archived"}}}
+r11 = R.build_roster("main", OWN, XP, {}, other_records=x_self)
+check("8b: an own-agent page that another board's record retires itself is kept on this board", r11.projects.get("projects/x/sub") == ("main", ""), r11.projects)
+
 # 7: the reader
 def put(name, rec):
     d = T / "boards" / name; (d / "store").mkdir(parents=True); (d / "state").mkdir()

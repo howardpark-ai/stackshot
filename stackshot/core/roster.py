@@ -30,9 +30,9 @@ agent was retired and sits under `former_agents`) gives the project's members al
 and a project with no entry, take the page's agents.
 
 A project with a record entry and no page (the page is "no page file") is not drift: there is nothing to differ from. A record entry whose status is archived, and the page of one, is left out.
-Page-key rule (`Roster.projects`): the roster lists every non-retired page key of the page registry it is given, sub-pages and agentless pages included, each with exactly one board: the board that holds the live (not retired) record of the key's top-level
-project (the first two parts of the key: `projects/alpha` for `projects/alpha/notes`); where no board holds one, the board whose agent names the key or its top-level project in that board's own roles (a page that lists agents of this board is this board's), else this board. A key two boards hold live records of goes to this board, else to the first other board by name; a record that is retired is no board's. A key whose top-level project is retired (its record
-on any board, or its page's status, with no live record anywhere), or whose own page is retired, is not listed. A caller asking which board holds a page key looks it up exactly and walks no ancestors. The other boards' records come in as `other_records` (core/boards.py `other_records_by_board`).
+Page-key rule (`Roster.projects`): the roster lists every non-retired page key of the page registry it is given, sub-pages and agentless pages included, each with exactly one board: this board for a page that lists this board's agents and has no record of its own, whatever another board's record says; else the board that holds the live (not retired) record of the key's top-level
+project (the first two parts of the key: `projects/alpha` for `projects/alpha/notes`); where no board holds one, the board whose agent names the key or its top-level project in that board's own roles else this board. A key two boards hold live records of goes to this board, else to the first other board by name; a record that is retired is no board's. A key whose top-level project is retired (its record
+on any board, or its page's status, with no live record anywhere), or whose own page is retired, is not listed (a page that lists this board's agents is kept even when another board's record of it or of its project is retired). A caller asking which board holds a page key looks it up exactly and walks no ancestors. The other boards' records come in as `other_records` (core/boards.py `other_records_by_board`).
 Pure: the functions here read no file, no clock and no config; the caller hands the data over. Stdlib only."""
 from __future__ import annotations
 
@@ -295,6 +295,9 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
         top = _top(key)
         if not key or key in projects or (isinstance(row, Mapping) and str(row.get("status") or "").casefold() in gone):
             continue
+        if key in own_pages:
+            projects[key] = (board, "")                    # a page that lists this board's agents stays on this board, whatever another board's record of it or of its project says
+            continue
         toprow = pages.get(top)
         if key not in live and (key in dead or (top not in live and (top in dead or (isinstance(toprow, Mapping) and str(toprow.get("status") or "").casefold() in gone)))):
             continue                                       # a retired project's pages are not listed, unless a board holds a live record of the page itself
@@ -303,7 +306,7 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
         elif top in live:
             projects[key] = (live[top][0], "")
         else:
-            projects[key] = (claimed.get(key) or claimed.get(top) or board, "") if key not in own_pages else (board, "")
+            projects[key] = (claimed.get(key) or claimed.get(top) or board, "")
 
     entries: dict[str, Entry] = {}
     for n, a in sorted(acc.items()):
