@@ -15,7 +15,7 @@
     tools/project.py board-set front_agent NAME --mandate-line TEXT [--keeper]            the front's own entry (NAME is the board's front, set first): its mandate line and keeper flag, which stand for its line on the map of the project it serves
     tools/project.py agent-background PROJECT NAME                                        a listed front agent turned background in place: its keeper mark and the project's status stay
     tools/project.py agent-retire PROJECT NAME                                            the agent off the map; the archive rule is applied (no agent and no open item archives); the board's front agent keeps the mark
-    tools/project.py agent-rename PROJECT OLD NEW                                         the entry renamed in place
+    tools/project.py agent-rename PROJECT OLD NEW                                         the entry renamed in place (the board's front, audit_agent, builder that name it follow)
     tools/project.py keeper PROJECT AGENT [--apply]                                       moves the project's keeper mark to a listed agent: a dry run unless --apply (old mark, new mark, the sessions whose roles move); --apply keeps an undo file
     tools/project.py page-keeper PAGE [PAGE ...] (--agent AGENT | --hand-back) [--apply]  sets the own keeper mark of sub-pages to a listed agent, or hands them back to the keeper above (--hand-back): a dry run unless --apply
                                                                                           (each page's old and new keeper); the pages may sit under different projects; one bad key refuses the whole call; --apply keeps an undo file

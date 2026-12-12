@@ -12,7 +12,7 @@ record is always the one that is right and the page is a copy stackshot writes f
     agent_add / agent_mandate / agent_background / agent_retire / agent_rename   the project's agents map, with its mandate lines (agent_mandate changes the line of an agent already listed;
                  agent_background turns a listed front agent into a background one, mark and status kept). The keeper is a mark
                  on one agent of the map (keeper.py): agent_add marks a project's first agent, agent_retire moves the mark of the agent that leaves (to the builder, else the -main agent, else nobody, said in
-                 the answer), agent_rename makes it follow the new name
+                 the answer), agent_rename makes it follow the new name, and the board's own fields (front, audit_agent, builder) that name the agent
     keeper       moves the mark to another listed agent: a dry run unless asked to apply, and the apply keeps an undo file (project_restore.py's, taken back with `restore --undo`)
     page_keeper  sets the own mark of sub-pages (`page_keepers` on the entry of the project above each page), or clears them so they follow the keeper above: the same dry run, undo file and record-only write as `keeper`
     restore      the record, or one project of it, put back from a past revision of the store's history in its repository (project_restore.py): a dry run unless asked to apply, with an undo file
@@ -282,7 +282,7 @@ def preread(project: Any, io: Any = None) -> dict:
 
 
 def _state(ctx: Ctx) -> str:
-    return json.dumps([ctx.d["ids"], ctx.d["pending_agents"], ctx.d["marks"], ctx.ents], sort_keys=False, default=str)
+    return json.dumps([ctx.d["ids"], ctx.d["pending_agents"], ctx.d["marks"], ctx.ents, ctx.d["extra"].get(_bf.SECTION)], sort_keys=False, default=str)
 
 
 def txn(fn: Callable[[Ctx], Any], by: str = "", now: str | None = None, dry: bool = False, pages: dict | None = None, undo: dict | None = None) -> tuple[Any, dict, bool]:
@@ -1339,9 +1339,35 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
                    tag=f"retire-{out['name']}")
 
 
+def _follow_board_fields(ctx: Ctx, old: str, new: str) -> list[str]:
+    """The agent `old` is `new` now: the board's fields that name it (front, audit_agent, builder, and the name of front_agent, which is the front's own entry and moves with `front`) follow, in the
+    record's `board` section, in place. → the fields changed, in the section's order. A name is compared without case; a field naming another agent is not touched. A damaged section is left as it is and told in
+    the warning (board-set refuses it the same way): the rename itself goes on. The roster's `fields` and what reads them are rebuilt from this section by the sync that follows the verb."""
+    sec = ctx.d["extra"].get(_bf.SECTION)
+    if not sec:
+        return []
+    try:
+        cur = _bf.parse(sec)
+    except ValueError as e:
+        ctx.warn = (ctx.warn + "; " if ctx.warn else "") + f"the record's board section is damaged ({e}): it was not changed, so a field naming {old} still names it"
+        return []
+    fold = old.casefold()
+    new_sec = copy.deepcopy(cur); done: list[str] = []
+    for k in (*_bf.FIELDS, _bf.FRONT_AGENT):
+        v = cur.get(k)
+        if k == _bf.FRONT_AGENT and isinstance(v, dict) and str(v.get("name") or "").casefold() == fold:
+            new_sec[k] = {**v, "name": new}; done.append(k)
+        elif k != _bf.FRONT_AGENT and isinstance(v, str) and v.casefold() == fold:
+            new_sec[k] = new; done.append(k)
+    if done:
+        ctx.d["extra"][_bf.SECTION] = _bf.parse(new_sec)
+    return done
+
+
 def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
     """Rename an agent's entry in place: the same place in the map, front or background, the same mandate. Refused (404) when `old` is not listed and `new` is not either; `old` gone and `new`
-    listed is "already renamed"; both listed is a 409. → {project, key, changed, entry, mirror, result, old, new, front, mandate}."""
+    listed is "already renamed"; both listed is a 409. The board's fields that name `old` (front, audit_agent, builder, the name of front_agent) are written with it, in the same write, once no project lists `old` any more; a retry of a rename takes the ones a
+    rename left behind. → {project, key, changed, entry, mirror, result, old, new, front, mandate, [keeper], [page_marks], [board: the fields that followed]}."""
     old, new = str(old or "").strip(), str(new or "").strip()
 
     def work(ctx: Ctx) -> dict:
@@ -1352,7 +1378,8 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
         ag = ctx.agents(pid)
         o, n = _find(ag, old), _find(ag, new)
         if o is None and n is not None:
-            return {"pid": pid, "result": "already renamed", "old": old, "new": n, "front": bool(ag[n].get("front")), "mandate": ag[n].get("mandate_line", "")}
+            board = _follow_board_fields(ctx, old, n) if pr.agent_gone(ctx.raw, ctx.ents, old) else []      # a retry also takes a board field a rename left on the old name
+            return {"pid": pid, "result": "already renamed", "old": old, "new": n, "front": bool(ag[n].get("front")), "mandate": ag[n].get("mandate_line", ""), **({"board": board} if board else {})}
         if o is None:
             raise VerbError(404, f"{old} is not listed on {pr.page_key(e) or pid}")
         if n is not None:
@@ -1373,13 +1400,15 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
         pend = ctx.d["pending_agents"].get(pid) or {}
         for x in [x for x in pend if str(x).casefold() == o.casefold()]:
             del pend[x]
-        marks = pr.rename_page_marks(ctx.ents, o, new) if pr.agent_gone(ctx.raw, ctx.ents, o) else []     # the sub-page marks that name the old name follow the agent, wherever they are held
+        gone = pr.agent_gone(ctx.raw, ctx.ents, o)
+        marks = pr.rename_page_marks(ctx.ents, o, new) if gone else []     # the sub-page marks that name the old name follow the agent, wherever they are held
+        board = _follow_board_fields(ctx, o, new) if gone else []          # so do the board's own fields (front, audit_agent, builder): they point at the agent, and the old name is no agent now
         return {"pid": pid, "result": "renamed", "old": o, "new": new, "front": bool(ag[o].get("front")), "mandate": ag[o].get("mandate_line", ""), **({"keeper": {"from": o, "to": new}} if was == o and not retired else {}),
-                **({"page_marks": {"renamed": marks}} if marks else {})}
+                **({"page_marks": {"renamed": marks}} if marks else {}), **({"board": board} if board else {})}
 
     pages = pages if pages is not None else preread(project, io)
     out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages)
-    return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={k: out[k] for k in ("result", "old", "new", "front", "mandate", "keeper", "page_marks") if k in out}, by=by, drop=(out["old"],))
+    return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={k: out[k] for k in ("result", "old", "new", "front", "mandate", "keeper", "page_marks", "board") if k in out}, by=by, drop=(out["old"],))
 
 
 def _roles_moved(reg: dict, before: dict, after: dict) -> list[dict]:
@@ -2258,12 +2287,13 @@ def rename_answer(rec: dict[str, Any], key: str, where: str, res: dict[str, Any]
     """The 200 of `post project-agent-rename` (renamed, or already renamed: a retry after a lost reply). The role is the agent's (prj.agent_role): the one the record stores for it, else the name's."""
     m = res["mirror"]
     tail = agents_block_tail(m)
+    bd = {"board": res["board"]} if res.get("board") else {}        # the board's fields (front, audit_agent, builder) that followed the new name
     if res["result"] == "already renamed":
         return 200, {"project": rec["id"], "key": key, "result": "already renamed", "old": old, "new": res["new"], "front": res["front"],
-                     "role": prj.agent_role(res["new"], prj.stored_role(pr.entries().get(rec["id"]), res["new"]), prefixes), "mandate": res["mandate"], "mirror": m, "note": "already renamed"}
+                     "role": prj.agent_role(res["new"], prj.stored_role(pr.entries().get(rec["id"]), res["new"]), prefixes), "mandate": res["mandate"], "mirror": m, "note": "already renamed", **bd}
     return 200, {"project": rec["id"], "key": key, "result": "renamed", "old": res["old"], "new": new, "front": res["front"], "role": prj.agent_role(new, prj.stored_role(pr.entries().get(rec["id"]), new), prefixes), "mandate": res["mandate"], "mirror": m,
                  "note": f"Renamed {res['old']} to {new} on {where}: the entry in the project's agents map is renamed in place (same place in the map, same mandate)"
-                         + (f", and the page {key} follows from the record." if key else " (the project has no page).") + tail}
+                         + (f", and the page {key} follows from the record." if key else " (the project has no page).") + (f" The board's {', '.join(bd['board'])} now name{'s' if len(bd['board']) == 1 else ''} {new}." if bd else "") + tail, **bd}
 
 
 def retire_fields(machine: str, body: dict[str, Any], is_form: Callable[[str, str], bool]) -> tuple[tuple[str, str, str] | None, _Refusal | None]:
