@@ -14,7 +14,7 @@
     tools/project.py board-set (front|audit_agent|builder) NAME                           the agent the board itself names (its front, the session that runs its audit, the builder the audit's findings go to), stored in the project record and published in the roster; an empty NAME takes it off
     tools/project.py board-set front_agent NAME --mandate-line TEXT [--keeper]            the front's own entry (NAME is the board's front, set first): its mandate line and keeper flag, which stand for its line on the map of the project it serves
     tools/project.py agent-background PROJECT NAME                                        a listed front agent turned background in place: its keeper mark and the project's status stay
-    tools/project.py agent-retire PROJECT NAME                                            the agent off the map; the archive rule is applied (no agent and no open item archives)
+    tools/project.py agent-retire PROJECT NAME                                            the agent off the map; the archive rule is applied (no agent and no open item archives); the board's front agent keeps the mark
     tools/project.py agent-rename PROJECT OLD NEW                                         the entry renamed in place
     tools/project.py keeper PROJECT AGENT [--apply]                                       moves the project's keeper mark to a listed agent: a dry run unless --apply (old mark, new mark, the sessions whose roles move); --apply keeps an undo file
     tools/project.py page-keeper PAGE [PAGE ...] (--agent AGENT | --hand-back) [--apply]  sets the own keeper mark of sub-pages to a listed agent, or hands them back to the keeper above (--hand-back): a dry run unless --apply
@@ -28,7 +28,7 @@
     tools/project.py restore --undo FILE [--apply]                                        takes a restore back through the undo file it kept (a dry run unless --apply)
 
 The keeper is a mark on one agent of the project's map (docs/projects.md). agent-add marks a project's first agent (a later one is never marked, and a project with a mark never gets a second), agent-rename makes
-the mark follow the new name, and agent-retire of the marked agent moves the mark to the project's builder, else its -main agent, else clears it (said in the answer, never left naming a retired agent). `keeper` moves it on purpose:
+the mark follow the new name, and agent-retire of the marked agent moves the mark to the project's builder, else its -main agent, else clears it (said in the answer, never left naming a retired agent); the board's front agent (board-set front_agent --keeper) is not leaving, so the mark stays on it. `keeper` moves it on purpose:
 it refuses (404) an agent the record does not list and (409) a retired project; it moves the one mark and never adds a second. Its --apply writes the record only (the page's mirror lines do not carry the mark), and prints the
 `restore --undo FILE --apply` command that takes the change back.
 `page-keeper` does the same for sub-pages: a sub-page has no entry of its own, so its mark (`page_keepers`, docs/projects.md) is written on the entry of the project above it, for every page named, in one atomic change of the

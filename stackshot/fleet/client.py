@@ -203,7 +203,7 @@ runs on every box.
                                 archived (the record's status first, then the page's `status:` line; the answer adds "archived": true and an
                                 "archive_note"; the Projects page then lists the project under Archived). With open items left the project stays as it is and is archived by stackshot's own ten-minute
                                 sweep once none is left, however they left (completed or handed to another project); a failed page write is told in
-                                the note and does not fail the retire. Nothing more is asked of the caller.
+                                the note and does not fail the retire. The board's front agent (front_agent with keeper true) keeps the project's keeper mark; any other marked agent hands it on. Nothing more is asked of the caller.
                                 Same gate as post project-agent-rename: --sender must be the label of the key whose pass the call carries
                                 (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused).
                                 Prints the server's JSON, exit 0: {"project", "key", "result", "agent", "note", ...} with
