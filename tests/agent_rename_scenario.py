@@ -6,6 +6,7 @@
   4  the prefix             the prefix of the project's agents is the same before and after, with the page's name line left naming the old session; with no `agent_prefix` it is derived from the old name as before
   5  main_of                the project's main is its front agent as the record lists it (a -main name only breaks a tie)
   6  the board's fields    agent_rename writes the board's front, audit_agent, builder and front_agent name that name the agent with the rename; a retry takes ones an earlier rename left; history text is not touched
+  7  a page that lists agents the record lacks   the rename moves only the renamed agent's lines of the page's frontmatter (its `agents:` key, its name as a whole word in the mandate text of a page-only agent, the `agent:` line of a sub-page) and reports the page-only agents, leaving them, the body and the timeline as they are; a repeat call changes nothing; a plain mirror (copy_project_lines off) and a page that lists only record agents are as before
 
     tests/run-suite agent_rename          → exit 0 / 1"""
 import json, logging, os, pathlib, re, sys
@@ -191,6 +192,58 @@ fld_world(None); r = pv.agent_rename(PID, F0, "ember-front", io=IOP)
 check("6: a record with no board section renames as before", r["result"] == "renamed" and "board" not in rec() and "board" not in r, r)
 fld_world({"front": F0, "colour": "red"}); r = pv.agent_rename(PID, F0, "ember-front", io=IOP)
 check("6: a damaged board section is left as it is, the rename is done and the answer warns", r["result"] == "renamed" and rec()["board"] == {"front": F0, "colour": "red"} and "board section is damaged" in r.get("warning", "") and "ember-front" in rec()["projects"][PID]["agents"], (r.get("warning"), rec()))
+
+# ---- 7. a page that lists agents the record lacks: the rename moves the renamed agent's lines only, and reports the rest (fixture record and pages, the real verb)
+P7, PID7 = "projects/pgo", "prj_%08x" % 0x2e0000b0
+M7, E7, X7 = "lab-pgo-main", "lab-pgo-eng", "lab-pgo-tests"          # the renamed front agent, a record builder named as a prefix of another name, and a page-only agent
+def pg7(rel, text): q = T / "brain" / (rel + ".md"); q.parent.mkdir(parents=True, exist_ok=True); q.write_text(text, encoding="utf-8")
+def rd7(rel): return (T / "brain" / (rel + ".md")).read_text(encoding="utf-8")
+BODY7 = f"\n# pgo\n\n{M7} keeps this page; {M7}: also in the body.\n\n## Timeline\n\n- 2026-01-01 | {M7} made it\n"
+TOP7 = ("---\ntype: project\ntitle: pgo\nstatus: active\ndisplay-name: lab-pgo\nowner: " + M7 + "\nagents:\n"
+        f"  {M7}: talks to the member\n  lab-pgo-engineer: second engineer of {M7}, not of {M7}-x or x{M7}; {M7}.\n  background:\n    {E7}: builds it\n    {X7}: tests what {M7} ships\n---\n" + BODY7)
+SUB7 = "---\ntype: note\ntitle: sub\nagent: " + M7 + "\n---\n\nsub body names " + M7 + "\n"
+OTHER7 = "---\ntype: note\ntitle: other\nagent: " + E7 + "\n---\n\nbody\n"
+def w7(copy=True):
+    pg7(P7, TOP7); pg7(P7 + "/sub", SUB7); pg7(P7 + "/other", OTHER7)
+    ag = {M7: {"front": True, "mandate_line": "talks to the member", "keeper": True}, E7: {"front": False, "mandate_line": "builds it", "role": "builder"}}
+    REC.write_text(json.dumps({"projects_schema": 1, "projects": {PID7: {"name": "lab-pgo", "page": P7, "agents": ag}}}), encoding="utf-8")
+    p.cmd_registry(quiet=True)                                       # the page registry the verb reads the sub-pages' keys from
+w7()
+page7 = rd7(P7)
+r = pv.agent_rename(PID7, M7, "ember-pgo", io=IOP, dry=True)
+check("7: a dry run on a page with page-only agents writes neither the record nor any page, and reports", r["result"] == "renamed" and r["mirror"]["state"] == "would-write" and rd7(P7) == page7 and rd7(P7 + "/sub") == SUB7 and M7 in rec()["projects"][PID7]["agents"], r["mirror"])
+r = pv.agent_rename(PID7, M7, "ember-pgo", io=IOP)
+m, top, sub = r["mirror"], rd7(P7), rd7(P7 + "/sub")
+check("7: the rename is written to the record and the mirror does not fail on the page-only agents; it says the page lists them", r["result"] == "renamed" and "ember-pgo" in rec()["projects"][PID7]["agents"] and m["state"] == "written"
+      and "lab-pgo-engineer" in m["note"] and X7 in m["note"] and "lab-pgo-engineer" not in rec()["projects"][PID7]["agents"], m)
+want_top = (TOP7.replace(f"  {M7}: talks", "  ember-pgo: talks", 1).replace(f"second engineer of {M7}, not of {M7}-x or x{M7}; {M7}.", f"second engineer of ember-pgo, not of {M7}-x or x{M7}; ember-pgo.", 1)
+            .replace(f"{X7}: tests what {M7} ships", f"{X7}: tests what ember-pgo ships", 1))
+check("7: the page's key line and the old name as a whole word in a page-only agent's mandate text moved; the page-only agents, the record agent's line, the other fields, the body and the timeline did not", top == want_top, top)
+check("7: …a longer name that starts with the old one, and the old name inside another word, are not rewritten", f"{M7}-x" in top and f"x{M7}" in top and "lab-pgo-engineer:" in top)
+check("7: a sub-page's `agent:` line that names the old agent follows it, its body is not rewritten, and a sub-page of another agent is not touched", sub == SUB7.replace("agent: " + M7, "agent: ember-pgo", 1) and rd7(P7 + "/other") == OTHER7 and "sub body names " + M7 in sub, sub)
+raw7, top7, sub7 = REC.read_bytes(), rd7(P7), rd7(P7 + "/sub")
+r = pv.agent_rename(PID7, M7, "ember-pgo", io=IOP)
+check("7: the same rename again is 'already renamed', changes no byte of the record or of any page, and still reports the page-only agents", r["result"] == "already renamed" and r["mirror"]["state"] in ("unchanged", "written") and X7 in r["mirror"]["note"]
+      and REC.read_bytes() == raw7 and rd7(P7) == top7 and rd7(P7 + "/sub") == sub7, r["mirror"])
+# a page that lists only what the record lists: the whole block is written from the record, as before, and a sub-page still follows
+w7(); pg7(P7, TOP7.replace(f"    {X7}: tests what {M7} ships\n", "").replace(f"  lab-pgo-engineer: second engineer of {M7}, not of {M7}-x or x{M7}; {M7}.\n", ""))
+r = pv.agent_rename(PID7, M7, "ember-pgo", io=IOP); top = rd7(P7)
+check("7: a page with no page-only agent is mirrored from the record as before (no note about page-only agents), and its sub-page follows", r["mirror"]["state"] == "written" and "  ember-pgo: talks to the member\n" in top and f"  {M7}:" not in top
+      and "page-only" not in r["mirror"]["note"] and "does not" not in r["mirror"]["note"] and rd7(P7 + "/sub").count("agent: ember-pgo") == 1, (r["mirror"], top))
+# the other verbs keep the guard: an agent-add on a page that lists a page-only agent still refuses to rewrite the block
+w7(); r = pv.agent_mandate(PID7, M7, "talks to the person", io=IOP)
+check("7: a verb that writes the block (agent-mandate) still fails on a page-only agent and leaves its line", r["mirror"]["state"] == "failed" and "lab-pgo-engineer" in r["mirror"]["note"] and "lab-pgo-engineer:" in rd7(P7), r["mirror"])
+# a sub-page that cannot be written fails the answer, the record stays right
+w7(); pg7(P7 + "/sub", "---\ntype: note\nagent: " + M7 + "\nagent: " + M7 + "\n---\n")
+r = pv.agent_rename(PID7, M7, "ember-pgo", io=IOP)
+check("7: a sub-page with two agent: lines is named in the answer as not written, the record is renamed and the project page is written", r["mirror"]["state"] == "failed" and P7 + "/sub" in r["mirror"]["note"] and "ember-pgo" in rec()["projects"][PID7]["agents"] and "  ember-pgo: talks" in rd7(P7), r["mirror"])
+# the plain mirror (copy_project_lines = false): no page line is written, the rename is the record's alone
+w7(); cfg_orig = cfg.copy_project_lines; cfg.copy_project_lines = lambda: False
+try:
+    r = pv.agent_rename(PID7, M7, "ember-pgo", io=IOP)
+finally:
+    cfg.copy_project_lines = cfg_orig
+check("7: with copy_project_lines off the rename is the record's alone: the page and its sub-pages are not written, as before", r["mirror"]["state"] == "retired" and rd7(P7) == TOP7 and rd7(P7 + "/sub") == SUB7 and "ember-pgo" in rec()["projects"][PID7]["agents"], r["mirror"])
 
 print(f"agent_rename: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
