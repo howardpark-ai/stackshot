@@ -135,6 +135,7 @@ def check_lane_shown(check: str) -> str:
 DELIVERED_RX = re.compile(r"^m-[0-9a-f]{8}$")          # the id a message to a peer returns (sala chat delivered takes no other shape)
 DELIVERED_AGAIN_S = 1800.0      # how long a reply may stay undrawn before the sending front agent is told again, and between two such notices
 DELIVERED_AGAIN_MAX = 3         # how many times it is told again
+DELIVERED_UNKNOWN_MAX = 1       # …when sala reads the send as unknown (it finds no such message in the sender's transcript: waiting never changes that), once, and the sender closes the item itself
 UNIT_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:_.\\@-]{0,199}\.(?:service|timer|socket|path|target|mount|slice|scope)$")
 CHECK_EVERY = 60.0            # seconds between passes; the runner calls it every 60 s
 CHECK_GH_BACKOFF_MAX = 3600.0  # while GitHub is down: the wait doubles from [check] github_minutes up to this
@@ -351,9 +352,15 @@ def delivered_hold(item: dict[str, Any], closer: str, outcome: str, superseded_b
 
 def delivered_again(gid: str, it: dict[str, Any], arg: str, state: str, minutes: int) -> None:
     """The reply is not drawn after a wait: the sending front agent is told again, through the notice path every item notice takes (tell_woken: a front agent's gate, the push, the record of a failed one), no
-    message kind of its own and nothing for the person."""
+    message kind of its own and nothing for the person. State `unknown` (sala finds no such send in the sender's transcript: the answer of the send had no `message id` line, or it is older than the part read) gets
+    its own words: there is no reply to give again, only the item to close."""
     session, _, mid = str(arg or "").partition(" ")
     sid = _hooks().session_id(session) or session
+    if state == "unknown":
+        note = (f"[stackshot] {_gh.shown(gid)}: its mover finished what you handed on ({it.get('subject')}), but sala cannot find your message {mid} in your transcript after {minutes} min, so it cannot say whether the reply was drawn "
+                f"(the answer of the send carries a line `message id m-…`; a send whose answer was cut loses it). This is the last notice. If the person has the result, or the request was no ask of his, close it yourself with complete → {_telling.notice_link(gid)}")
+        _telling.tell_woken(gid, sid, note, tag="check")
+        return
     note = (f"[stackshot] {_gh.shown(gid)}: its mover finished what you handed on ({it.get('subject')}), but the reply that carried the result (your message {mid}) is not drawn on the person's screen after {minutes} min "
             f"(sala reads it as {state or 'not readable'}). Give him the result again in your next reply, in your own words. The item stays open until it is drawn; once you have seen it shown, close it yourself with complete → {_telling.notice_link(gid)}")
     _telling.tell_woken(gid, sid, note, tag="check")
@@ -361,13 +368,13 @@ def delivered_again(gid: str, it: dict[str, Any], arg: str, state: str, minutes:
 
 def delivered_tick(gid: str, it: dict[str, Any], check: str, now: float, prev: dict[str, Any], err: str) -> dict[str, Any]:
     """The pass's record for a delivered check that has not passed: the state sala gave, and the notices told again so far (`told_n`, `told_at`: carried from the last pass). The front agent is told again when the
-    reply has not been drawn DELIVERED_AGAIN_S after the close (or after the last notice), at most DELIVERED_AGAIN_MAX times; never on a pass that could not read sala (the reply may be drawn)."""
+    reply has not been drawn DELIVERED_AGAIN_S after the close (or after the last notice), at most DELIVERED_AGAIN_MAX times, and at most DELIVERED_UNKNOWN_MAX in all once sala reads the send as `unknown` (no wait makes it findable); never on a pass that could not read sala (the reply may be drawn)."""
     arg = check.partition(" ")[2]
     n, last = int(prev.get("told_n") or 0), float(prev.get("told_at") or 0)
     state = DELIVERED_SEEN.get(arg, "") if not err else str(prev.get("state") or "")
     if not err and state == "held":      # kept back on purpose, the sender can do nothing: no notice, and the wait restarts from the last held pass
         return {"state": state, "told_n": n, "told_at": now}
-    if not err and n < DELIVERED_AGAIN_MAX:
+    if not err and n < (DELIVERED_UNKNOWN_MAX if state == "unknown" else DELIVERED_AGAIN_MAX):
         held = float(((it.get("metadata") or {}).get("delivered") or {}).get("at") or it.get("state_updated") or it.get("updated") or now)
         if now >= (last or held) + DELIVERED_AGAIN_S:
             try:

@@ -211,6 +211,19 @@ close(33); told.clear(); state(MID[33], "held"); clock[0] += checks_svc.DELIVERE
 state(MID[33], "drawn", "2026-12-10T22:00:00+09:00"); tick()
 check("4b a drawn reply after a hold closes the item", rd(33)["status"] == "completed" and heard("a33") == 1 and told[-1][0] == "check", (rd(33)["status"], told))
 
+# ---- 4c. a send sala cannot find never turns up by waiting: told once, then left to the sender's own close
+item(34); item(35)
+close(34); told.clear(); state(MID[34], "unknown")
+for _ in range(6):
+    clock[0] += checks_svc.DELIVERED_AGAIN_S; tick()
+check("4c a send sala cannot find is told once, however long it stays unknown", heard("a34") == checks_svc.DELIVERED_UNKNOWN_MAX == 1, told)
+check("4c the notice says sala cannot find the message and that the sender closes the item", "cannot find" in told[0][3] and "close it yourself" in told[0][3] and "Give him the result again" not in told[0][3], told)
+check("4c the item stays open and the count is kept", rd(34)["status"] == "open" and int((st()["items"].get("a34") or {}).get("told_n") or 0) == 1, st()["items"].get("a34"))
+close(35); told.clear(); state(MID[35], "waiting")
+for _ in range(6):
+    clock[0] += checks_svc.DELIVERED_AGAIN_S; tick()
+check("4c a real reply the person has not seen is still told up to the cap", heard("a35") == checks_svc.DELIVERED_AGAIN_MAX and "Give him the result again" in told[0][3], told)
+
 # ---- 5. the existing checks
 item(13, next="x", request=False); item(14, next="x", request=False)
 _update_svc._update("a13", check="item_closed a14", sender="home-owner")
