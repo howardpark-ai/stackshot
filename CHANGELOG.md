@@ -6,6 +6,46 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.8 - 2026-12-12
+
+### Features
+
+- feat(client): anchor-add follows the JSON's project; question-close tries the other boards (#1181)
+- feat(config): note when no hand-off request items are filed on this board (#1186)
+- feat(roster): the board's front is a member of the board whichever list names it (#1204)
+- feat(roster): board record holds the front's own entry as front_agent (#1206)
+
+### Fixes
+
+- fix(release): give the release notice GitHub's merge time, not the merge commit's (#1178)
+- fix(agentbox): keep the shared ssh socket in a short runtime folder (#1180)
+- fix(roster): list every page key, sub-pages included, with one board each (#1183)
+- fix(web): a Korean page draws the step's box words from the catalog (#1184)
+- fix(ko): show Korean for the closed pages and old-link sheets (#1187)
+- fix(ui): timeline fold row shows its toggle on the line (#1189)
+- fix: front-agent order comments, a duplicate-name case and order checks (#1194)
+- fix(projects): publish an agent's stored role and the project's agent_prefix (#1197)
+- fix(anchors): a front lookup handed the live registry asks the roster (#1199)
+- fix(anchors): finish moving the front readers onto the roster (#1200)
+- fix(tests): re-baseline the suite map's fan-out ceilings at 364 suites (#1201)
+- fix(anchors): the board's front agent the roster lists resolves with no page listing it (#1202)
+- fix(audit): a sleeping mover is told once per sleep and a sleeping builder is never free (#1203)
+- fix(audit): an idle item that waits only on an outsider is parked, not alarmed hourly (#1205)
+- fix(checks): a reply held on purpose is not told as undrawn (#1207)
+
+### Other
+
+- docs(changelog): v0.1.7 (#1179)
+- test(suites): run every suite on a home of its own (#1182)
+- docs(handoffs): the request item sender list is each board's own (#1185)
+- refactor(front): one rule picks a project's front agent from the record (#1188)
+- test: merge 30 small same-subject suites into 10, every check kept (#1190)
+- refactor(projects): a project's agent prefix is a record field, and its main agent is its front agent (#1191)
+- test(ko): make the old-link sheet's Korean checks able to fail (#1193)
+- test: merge 24 small same-subject suites into 8, every check kept (#1195)
+- test: merge 31 small same-subject suites into 12, every check kept (#1196)
+- test: merge 38 small same-subject suites into 13, every check kept (#1198)
+
 ## v0.1.7 - 2026-12-11
 
 ### Features
