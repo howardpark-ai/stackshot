@@ -326,7 +326,7 @@ runs on every box.
                                 changes and at least every few minutes: `written` is the list's age. `--file -` (or a bare `-`) reads the body from standard input. The file's bytes go to the server exactly as they are (never
                                 parsed or re-encoded here). A file that is missing, unreadable, not a regular file or over 1,000,000 bytes is refused here with one line and exit 1, and nothing is sent. Prints the server's answer,
                                 {"ok": true, "machines": N} (or {"ok": true, "kept": "newer"}: a list of an older `written` arrived late and the stored one stays), and exits 0; any other answer prints the server's one-line reason on
-                                stderr and exits 1 (400 a body that does not fit, the last good list stays; 413 a body over the limit), as does a server that is not reached ([0]), no token, or a misuse (usage on stderr). Run it with STACKSHOT_CLIENT_PASS unset: the route takes the machine token only.
+                                stderr and exits 1 (400 a body that does not fit, the last good list stays; 413 a body over the limit), as does a server that is not reached ([0]), no token, or a misuse (usage on stderr). Run it with STACKSHOT_CLIENT_PASS (and, for another board, STACKSHOT_CLIENT_PASS_<BOARD>) unset: the route takes the machine token only.
   client.py post item-open <marker> --project <key|id|slug> --subject "<action and object>" --mover <agent> --step "<agent>: <what it does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
                                 for a timer's script that finds work for a project's background agent (a project that lists none is a front-only project: the item is filed with its -main agent): open ONE board item for it and print its id (exit 0). <marker> = <kind>:<what> (for example
                                 test_trim:stackshot), the item's mark: while an item with that marker is open on the same project a repeat call prints the same id and files nothing; once it is closed a call files a new item. A project holds at most 10 open items filed by this route: past it a new marker is refused until one closes. --mover must be a
@@ -517,7 +517,7 @@ runs on every box.
 
 Which board: every get, post and message (and the other calls of a server, hook verbs and the commands of this machine's own secrets excepted: they take no flag) goes to one board. `--board <name>` names it, the same on every
 call, anywhere on the line: this machine's own board by its name (`<own>`; `main` also reads) or another board kept in `[board_create] boards_dir` (`<other>`), which is called at its own address with its own machine token
-(its `puller/stackshot.toml`: [client] url, [paths] secrets, <secrets>/client.token; $STACKSHOT_URL and $STACKSHOT_CLIENT_PASS are this board's and never go to another; $STACKSHOT_CLIENT_PASS_<BOARD> (the name upper-cased, each character that is not a letter or digit turned into `_`, so `stackshot-dev` is `STACKSHOT_CLIENT_PASS_STACKSHOT_DEV`) is that board's own pass and goes only to it, in place of its token, when set). Without the flag, an item id names the board: `get item-record` and
+(its `puller/stackshot.toml`: [client] url, [paths] secrets, <secrets>/client.token; $STACKSHOT_URL and $STACKSHOT_CLIENT_PASS are this board's and never go to another; $STACKSHOT_CLIENT_PASS_<BOARD> (the name upper-cased, each character that is not a letter or digit turned into `_`, so `my-board` is `STACKSHOT_CLIENT_PASS_MY_BOARD`) is that board's own pass and goes only to it, in place of its token, when set). Without the flag, an item id names the board: `get item-record` and
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
@@ -526,7 +526,7 @@ A post that names its project (`--project` of `post question`, `item-open` and `
 `roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
 The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml (this machine's own board; another board's is in its own client config, above).
 Who the call is from: this machine's token (<secrets>/client.token), unless $STACKSHOT_CLIENT_PASS holds a value: then that value goes as the
-Bearer of every get and post of that process instead, and the token file is not read. A caller with a key of its own (docs/client-contract.md, *A caller's
+Bearer of every call to this machine's own board instead, and the token file is not read. A call to another board sends that board's pass, $STACKSHOT_CLIENT_PASS_<BOARD>, when it holds a value, else that board's token; $STACKSHOT_CLIENT_PASS never goes there. A caller with a key of its own (docs/client-contract.md, *A caller's
 own key*) trades a signed claim at POST /keys/pass for a pass (ssp_...) and sets the variable for the New session form's calls (post project-agent,
 project-agent-rename, project-agent-retire) only. The client sends the value as it is; the server decides what a pass opens, and refuses what it does not.
 An unset or empty variable changes nothing. The value is never printed, logged or written to a file, and no error text of this client repeats it.
@@ -847,7 +847,7 @@ def _fail(e: Exception, tok: str) -> str:
 
 
 def get(what: str, key: str = "", timeout: float = 10.0, *, machine_token: bool = False, **extra: str) -> tuple[int, str]:
-    """One read from the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass) → (HTTP status, body). 0 = the server could not be reached. `machine_token`: send this
+    """One read from the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass; for another board, that board's token or $STACKSHOT_CLIENT_PASS_<BOARD>) → (HTTP status, body). 0 = the server could not be reached. `machine_token`: send this
     machine's token even when a pass is set (the roster read that finds a project's board: a pass is not opened to reads). `extra`: further query parameters (item-facts' ids)."""
     if what not in READS: return 404, "no such read: " + " | ".join(READS)
     pas, tok, why = _auth(machine_token)
@@ -862,7 +862,7 @@ def get(what: str, key: str = "", timeout: float = 10.0, *, machine_token: bool 
 
 
 def post(what: str, body: dict, timeout: float = 20.0, raw: bytes | None = None):
-    """One write to the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass) → (HTTP status, the decoded JSON answer, or the text when it is not
+    """One write to the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass; for another board, that board's token or $STACKSHOT_CLIENT_PASS_<BOARD>) → (HTTP status, the decoded JSON answer, or the text when it is not
     JSON). 0 = the server could not be reached. `raw`: the body's bytes, sent exactly as they are in place of `body` (never parsed or encoded again)."""
     pas, tok, why = _auth()
     if why: return 401, why
@@ -1592,7 +1592,7 @@ def _one_line(text: str, tok: str = "", limit: int = 900) -> str:
 
 
 def _secret() -> str:
-    """What this process sends as its Bearer, for taking it out of a text: the pass when $STACKSHOT_CLIENT_PASS is set, else this machine's token ("" when there is none)."""
+    """What this process sends as its Bearer, for taking it out of a text: the pass in use ($STACKSHOT_CLIENT_PASS for this machine's own board, $STACKSHOT_CLIENT_PASS_<BOARD> for another), else the token of the board called ("" when there is none)."""
     return _auth()[1]
 
 
