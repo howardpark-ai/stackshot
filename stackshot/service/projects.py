@@ -188,7 +188,7 @@ def _project_agent_rename_checks(machine: str, body: dict[str, Any]) -> Any:   #
     Answers: 200 {result: "renamed", ...} · 200 {result: "already renamed", note: "already renamed"} when OLD is no longer listed and NEW is (a
     retry after a lost reply: there is no stored OLD to compare, so that is taken as done) · 409 "<NEW> is already listed on <page>" while OLD is
     still listed too · 404 "<OLD> is not listed on <page>" · 409 for a NEW that belongs to another project (as project-agent) or is registered here
-    as a pending agent whose page line is owed · 400 a bad body, name or hub page, OLD and NEW the same name · 403 not the form · 404 unknown
+    as a pending agent whose page line is owed · 400 a bad body or name, a sub-page (or a page with a `hub:` line) whose own record entry lists neither OLD nor NEW, OLD and NEW the same name · 403 not the form · 404 unknown
     project · 422 the page's agents block is in a shape that cannot be edited in place · 502 gbrain did not give the page, refused the write or
     the read back does not show it · 409 "a rename of <page> is in progress; try again" while another rename of the same page is inside gbrain. Every refusal
     changes nothing. Pending agents and other agents are never touched; no session is renamed."""
@@ -199,7 +199,7 @@ def _project_agent_rename_checks(machine: str, body: dict[str, Any]) -> Any:   #
     rec, bad = _verbs.pick_project(project, _recs_of(project, reg))
     if bad: return bad
     key = rec["key"]; entry = reg.get(key) or {}
-    bad = _verbs.hub_refusal(rec, entry, "rename the agent there")
+    bad = _verbs.hub_refusal(rec, entry, "rename the agent there", _verbs.holds_agent(_pr.entries().get(rec["id"]), old, new))   # a sub-page whose own record entry lists OLD (or NEW, a retry) is renamed on that entry
     if bad: return bad
     prefixes = _verbs.project_prefixes(rec, entry, reg)
     bad = _verbs.prefix_refusal(new, prefixes, key or rec["id"])

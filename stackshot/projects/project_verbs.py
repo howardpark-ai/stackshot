@@ -1901,11 +1901,18 @@ def pick_project(project: str, recs: list[dict[str, Any]]) -> tuple[dict[str, An
     return recs[0], None
 
 
-def hub_refusal(rec: dict[str, Any], entry: dict[str, Any], how: str) -> _Refusal | None:
-    """The agents map lives on a hub page: a sub-page, or a page with a `hub:` line, is refused with the page to use; `how` says what to do there."""
+def holds_agent(rec_entry: dict[str, Any] | None, *names: str) -> bool:
+    """The project record's own entry for this page lists one of `names` in its agents map (names compare case-folded)."""
+    folds = {str(n).casefold() for n in names}
+    return any(str(n).casefold() in folds for n in ((rec_entry or {}).get("agents") or {}))
+
+
+def hub_refusal(rec: dict[str, Any], entry: dict[str, Any], how: str, held: bool = False) -> _Refusal | None:
+    """The agents map lives on a hub page: a sub-page, or a page with a `hub:` line, is refused with the page to use; `how` says what to do there.
+    `held`: the page's own record entry lists an agent the call is about (`holds_agent`), so the map is on this page and there is nothing to send the caller to."""
     key = rec["key"]
     top = "/".join(key.split("/")[:2]); hub = str(entry.get("hub") or "")
-    if key != top or hub:
+    if (key != top or hub) and not held:
         return 400, {"error": f"{key} is not a hub page: the agents map is kept on {hub or top}; {how}"}
     return None
 

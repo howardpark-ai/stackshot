@@ -916,6 +916,31 @@ check("rename: bad names, a missing field, the bare prefix, OLD = NEW, a long se
 check("rename: …the 400 for a page with a hub: line names the hub page", "projects/epsilon" in dict(cases)["a hub: page"][1]["error"], dict(cases)["a hub: page"])
 st, out = rn("projects/nope", "home-nope-main", "home-nope-chief"); st2, out2 = rn("prj_00000000", "home-nope-main", "home-nope-chief")
 check("rename: an unknown project is a 404 as project-agent says it (and not the 'not listed' text)", st == st2 == 404 and out["error"].startswith("no project 'projects/nope'") and out2["error"].startswith("no project 'prj_00000000'") and nothing_changed("unknown"), (out, out2))
+# a sub-page that holds its own record entry listing the agent is renamed on that entry; one that does not hold the agent is still sent to the hub; a hub is as before
+ren_page("projects/ren/cos", "type: project\ntitle: Ren cos\norg: home\ndisplay-name: home-rcos\nagents:\n  home-rcos-engineer: builds the cos\nstatus: active")
+ren_page("projects/ren/bare", "type: project\ntitle: Ren bare\norg: home\ndisplay-name: home-rbare\nagents:\n  home-rbare-engineer: builds the bare one\nstatus: active")
+p.cmd_registry(quiet=True); fresh()
+SUBK, BARE = "projects/ren/cos", "projects/ren/bare"
+SUB = rec(SUBK)["id"]
+def _own_entry(ents):
+    ents[SUB] = {"page": SUBK, "name": "home-rcos", "agents": {"home-rcos-engineer": {"front": True, "mandate_line": "builds the cos", "keeper": True}, "home-rcos-aux": {"front": False, "mandate_line": "helps"}}}
+pverbs.pr.update(_own_entry)
+dry_ = pverbs.agent_rename(SUBK, "home-rcos-engineer", "home-rcos-builder", io=rio, dry=True)
+check("rename: a sub-page with its own record entry that lists OLD: the verb's dry run names the rename and writes nothing", dry_["result"] == "renamed" and dry_["new"] == "home-rcos-builder"
+      and [n for n, _ in rec_agents(SUB)] == ["home-rcos-engineer", "home-rcos-aux"], (dry_, rec_agents(SUB)))
+st, out = rn(SUBK, "home-rcos-engineer", "home-rcos-builder")
+check("rename: …and the HTTP verb renames it on that entry (200, the mandate and the keeper mark kept)", st == 200 and out["result"] == "renamed" and out["key"] == SUBK and out["mandate"] == "builds the cos"
+      and rec_agents(SUB) == [("home-rcos-builder", "builds the cos"), ("home-rcos-aux", "helps")] and pverbs.pr.entries()[SUB]["agents"]["home-rcos-builder"].get("keeper") is True, (st, out, pverbs.pr.entries()[SUB]))
+st, out = rn(SUBK, "home-rcos-engineer", "home-rcos-builder")
+check("rename: …said again it is 'already renamed'", st == 200 and out["result"] == "already renamed", (st, out))
+st, out = rn(BARE, "home-rbare-engineer", "home-rbare-builder")
+check("rename: a sub-page whose own entry does not list OLD (the agent is only on the page) is still the hub refusal, nothing written", st == 400 and out["error"] == f"{BARE} is not a hub page: the agents map is kept on projects/ren; rename the agent there"
+      and "home-rbare-builder" not in rio.pages[BARE], (st, out))
+st, out = rn(SUBK, "home-rcos-ghost", "home-rcos-other")
+check("rename: a sub-page with its own entry and an OLD it does not list is the hub refusal too", st == 400 and "is not a hub page" in out["error"], (st, out))
+st, out = rn("projects/ren", "home-ren-main", "home-ren-chief"); st2, out2 = rn("projects/ren", "home-ren-chief", "home-ren-main")
+check("rename: a hub page renames as before", st == st2 == 200 and out["result"] == "renamed", (st, out, st2, out2))
+text3 = rio.pages["projects/ren"]; rec3 = rec_agents(REN); nputs = len(rio.puts)
 # a name that belongs to another project
 pverbs.agent_add("projects/lambda", "home-ren-stolen", True, "m", by="fleet-web", io=gio)
 st, out = rn("projects/ren", "home-ren-main", "home-ren-stolen")
@@ -1193,7 +1218,7 @@ check("projects.json: still schema 1 with the same four top-level fields (sala r
       and all({"id", "key", "keeper", "agents"} <= set(r) for r in J["projects"].values()), set(J))
 check("projects.json: every record has scope (one of the three), listed, listed_by, sub_page, items_30d, title", all(r["scope"] in ("work", "home", "ops") and isinstance(r["listed"], bool) and isinstance(r["sub_page"], bool)
       and isinstance(r["items_30d"], int) and "title" in r and r["listed_by"] in ("agents", "items", "on_purpose", "") for r in J["projects"].values()))
-check("projects.json: the counts the PR reports are computable from it (6 sub-pages, never listed)", sum(r["sub_page"] for r in J["projects"].values()) == 6 and not any(r["sub_page"] and r["listed"] for r in J["projects"].values()),
+check("projects.json: the counts the PR reports are computable from it (8 sub-pages, never listed)", sum(r["sub_page"] for r in J["projects"].values()) == 8 and not any(r["sub_page"] and r["listed"] for r in J["projects"].values()),
       sum(r["sub_page"] for r in J["projects"].values()))
 d = idfile(); old = {k: v for k, v in d.items() if k != "marks"}
 (T / "store/project-record.json").write_text(json.dumps(old))
