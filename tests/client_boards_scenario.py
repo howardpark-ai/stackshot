@@ -54,7 +54,7 @@ calls: list[dict] = []
 roster_calls: list[dict] = []     # the reads of `get roster` a call makes to find a project's board: kept apart, so `calls` stays the call the command is about
 QCLOSE: dict[str, tuple] = {}     # what a question-close answers, by the host it is sent to: (status, document); a host not in it knows no such token
 CLEARED: dict[str, list] = {}   # the ids a job-gap clear closes, by the host it is sent to
-ROSTER = {"mode": "ok", "doc": {}}     # what the own board's roster read answers: ok (doc), down (not reached) or 503
+ROSTER = {"mode": "ok", "doc": {}, "only": ""}     # what the own board's roster read answers: ok (doc), down (not reached) or 503
 printed: list[str] = []      # everything the commands wrote, for the check that no token is among it
 
 
@@ -72,6 +72,7 @@ def fake_urlopen(req, timeout=0):
     key = (q.get("key") or [""])[0]
     if u.path == "/client/roster":
         roster_calls.append({"host": u.hostname, "auth": hdr.get("authorization", ""), "timeout": timeout})
+        if ROSTER["only"] and hdr.get("authorization", "") != "Bearer " + ROSTER["only"]: raise urllib.error.HTTPError(req.full_url, 401, "x", {}, io.BytesIO(b"not opened to this credential"))
         if ROSTER["mode"] == "down": raise urllib.error.URLError("connection refused")
         if ROSTER["mode"] == "503": raise urllib.error.HTTPError(req.full_url, 503, "x", {}, io.BytesIO(b"the roster is not readable"))
         return _Resp(200, json.dumps(ROSTER["doc"]))
@@ -267,6 +268,15 @@ rc, out, err, c = run("job-failed", "unit.service", "host1", "2026-12-01T00:00:0
 check("job-failed with `-` for the project asks no roster and goes to the own board", len(c) == 1 and c[0]["host"] == "main.invalid" and not roster_calls, (rc, c, roster_calls))
 rc, out, err, c = run("post", "project-agent", "projects/dev", "agent-x", "--role", "builder", "--back", "--mandate", "m", "--sender", "tester")
 check("post project-agent names its project first: beta's", len(c) == 1 and c[0]["host"] == "dev.invalid", (rc, c, err))
+ROSTER["only"] = MAIN_TOK; os.environ["STACKSHOT_CLIENT_PASS"] = PASS
+try:
+    rc, out, err, c = run("post", "project-agent-rename", "projects/dev", "old-name", "new-name", "--sender", "tester")
+    check("a pass in the environment: the roster is read with the machine's token (a pass is refused there), and the rename goes to the board that holds the project", rc == 0 and went(c, "dev.invalid", DEV_TOK) and c[0]["path"] == "/client/project-agent-rename" and "roster fallback" not in err, (rc, c, err))
+    check("the roster read carried the machine's token, not the pass", len(roster_calls) == 1 and roster_calls[0]["auth"] == "Bearer " + MAIN_TOK, roster_calls)
+    rc, out, err, c = run("post", "project-agent-rename", "projects/own", "old-name", "new-name", "--sender", "tester")
+    check("a pass in the environment: a project of the own board still goes there with the pass", rc == 0 and went(c, "main.invalid", PASS), (rc, c, err))
+finally:
+    ROSTER["only"] = ""; os.environ.pop("STACKSHOT_CLIENT_PASS", None)
 rc, out, err, c = run("post", "question", "--project", "p", "--ask", "--project projects/dev", "--subject", "s", "--request-id", "r1", stdin="t")
 check("--project as the value of another option is that value: asks the roster about `p` only, and the call stays on the own board", rc == 0 and went(c, "main.invalid", MAIN_TOK) and c[0]["body"]["ask"] == "--project projects/dev", (rc, c, roster_calls))
 rc, out, err, c = run("post", "question", "--project", "projects/nocred", "--ask", "a", "--subject", "s", "--request-id", "r1", stdin="t")
