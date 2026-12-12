@@ -523,7 +523,7 @@ and send the board `board#N`, the form every board reads. A name that is no boar
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
 A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
 (`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
-`roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. A project on a board whose token is not on this machine is refused as `--board <name>` would be.
+`roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
 The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml (this machine's own board; another board's is in its own client config, above).
 Who the call is from: this machine's token (<secrets>/client.token), unless $STACKSHOT_CLIENT_PASS holds a value: then that value goes as the
 Bearer of every get and post of that process instead, and the token file is not read. A caller with a key of its own (docs/client-contract.md, *A caller's
@@ -614,12 +614,13 @@ BOARD_FLAG = "--board"
 _CALL: dict = {}     # the board of this process's one command, set by main(): {"cli": True, "board": its name, "url", "token_file"}; url and token_file only for a board that is not this machine's own (empty = this machine's own address and token, as every caller always had)
 
 
-def _auth() -> tuple[str, str, str]:
-    """(the pass, the Bearer, why there is none): this machine's own board sends $STACKSHOT_CLIENT_PASS when it is set, else this machine's token; another board of this machine sends that board's token and never the pass (the pass is this board's)."""
+def _auth(machine: bool = False) -> tuple[str, str, str]:
+    """(the pass, the Bearer, why there is none): this machine's own board sends $STACKSHOT_CLIENT_PASS when it is set, else this machine's token; another board of this machine sends that board's token and never the pass (the pass is this board's).
+    `machine`: ignore the pass, for a read the pass is not opened to."""
     if _CALL.get("token_file"):
         try: return "", open(_CALL["token_file"], encoding="utf-8").read().strip(), ""
         except Exception: return "", "", f"no token for the board {_CALL.get('board')} ({_CALL['token_file']}): that board's client token is not on this machine"
-    pas = _pass()
+    pas = "" if machine else _pass()
     if pas: return pas, pas, ""
     try: return "", open(TOKEN, encoding="utf-8").read().strip(), ""
     except Exception: return "", "", f"no token on this machine ({TOKEN}): mint one on the server box and provision it"
@@ -741,7 +742,7 @@ def _project_of(a: list[str]) -> str:
 def _project_board(project: str):
     """(name, Board or None for this machine's own) of the board that holds `project` when it is another board this machine keeps; None when the call stays on this machine's own board: the project is its own, or the roster (the
     own board's `get roster`, asked through core/roster.py's `board_of_project`) is not reached, lists no such project or names a board this machine does not have, each of the last three with the one `roster fallback: client <project>` line of
-    projects/roster_read.py. No other board on this machine: no read at all."""
+    projects/roster_read.py. No other board on this machine: no read at all. The read goes with this machine's token, never a pass (`get(machine_token=True)`)."""
     if not project: return None
     try:
         others = _boards()[2]
@@ -751,7 +752,7 @@ def _project_board(project: str):
     except Exception: return None
     why = "no-roster"
     try:
-        status, body = get("roster", timeout=3.0)
+        status, body = get("roster", timeout=3.0, machine_token=True)
         doc = json.loads(body) if status == 200 else None
         if isinstance(doc, dict) and isinstance(doc.get("projects"), dict):
             ros = _ro.Roster(str(doc.get("board") or ""), projects={str(k): (str(v.get("board") or ""), str(v.get("id") or "")) for k, v in doc["projects"].items() if isinstance(v, dict)})
@@ -842,11 +843,11 @@ def _fail(e: Exception, tok: str) -> str:
     return f"{type(e).__name__}: {_scrub(str(e), tok)[:160]}"
 
 
-def get(what: str, key: str = "", timeout: float = 10.0, **extra: str) -> tuple[int, str]:
-    """One read from the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass) → (HTTP status, body). 0 = the server could not be reached. `extra`:
-    further query parameters (item-facts' ids)."""
+def get(what: str, key: str = "", timeout: float = 10.0, *, machine_token: bool = False, **extra: str) -> tuple[int, str]:
+    """One read from the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass) → (HTTP status, body). 0 = the server could not be reached. `machine_token`: send this
+    machine's token even when a pass is set (the roster read that finds a project's board: a pass is not opened to reads). `extra`: further query parameters (item-facts' ids)."""
     if what not in READS: return 404, "no such read: " + " | ".join(READS)
-    pas, tok, why = _auth()
+    pas, tok, why = _auth(machine_token)
     if why: return 401, why
     q = {**({"key": key} if key else {}), **{k: v for k, v in extra.items() if v}}
     url = f"{server_url()}/client/{what}" + ("?" + urllib.parse.urlencode(q) if q else "")
