@@ -517,7 +517,7 @@ runs on every box.
 
 Which board: every get, post and message (and the other calls of a server, hook verbs and the commands of this machine's own secrets excepted: they take no flag) goes to one board. `--board <name>` names it, the same on every
 call, anywhere on the line: this machine's own board by its name (`<own>`; `main` also reads) or another board kept in `[board_create] boards_dir` (`<other>`), which is called at its own address with its own machine token
-(its `puller/stackshot.toml`: [client] url, [paths] secrets, <secrets>/client.token; $STACKSHOT_URL and $STACKSHOT_CLIENT_PASS are this board's and never go to another). Without the flag, an item id names the board: `get item-record` and
+(its `puller/stackshot.toml`: [client] url, [paths] secrets, <secrets>/client.token; $STACKSHOT_URL and $STACKSHOT_CLIENT_PASS are this board's and never go to another; $STACKSHOT_CLIENT_PASS_<BOARD> (the name upper-cased, each character that is not a letter or digit turned into `_`, so `stackshot-dev` is `STACKSHOT_CLIENT_PASS_STACKSHOT_DEV`) is that board's own pass and goes only to it, in place of its token, when set). Without the flag, an item id names the board: `get item-record` and
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
@@ -605,9 +605,10 @@ def server_url() -> str:
 PASS_ENV = "STACKSHOT_CLIENT_PASS"
 
 
-def _pass() -> str:
-    """The caller's pass from $STACKSHOT_CLIENT_PASS ("" when unset, empty or blanks): sent as the Bearer in place of the machine token. Held only in this process; never printed or written."""
-    return os.environ.get(PASS_ENV, "").strip()
+def _pass(board: str = "") -> str:
+    """The caller's pass from $STACKSHOT_CLIENT_PASS ("" when unset, empty or blanks): sent as the Bearer in place of the machine token. Held only in this process; never printed or written.
+    `board`: another board's name: its pass from $STACKSHOT_CLIENT_PASS_<BOARD> (the name upper-cased, each character that is not a letter or digit turned into `_`) instead; the own pass is never read for it."""
+    return os.environ.get(PASS_ENV + "_" + re.sub(r"[^A-Z0-9]", "_", board.upper()) if board else PASS_ENV, "").strip()
 
 
 BOARD_FLAG = "--board"
@@ -615,9 +616,11 @@ _CALL: dict = {}     # the board of this process's one command, set by main(): {
 
 
 def _auth(machine: bool = False) -> tuple[str, str, str]:
-    """(the pass, the Bearer, why there is none): this machine's own board sends $STACKSHOT_CLIENT_PASS when it is set, else this machine's token; another board of this machine sends that board's token and never the pass (the pass is this board's).
+    """(the pass, the Bearer, why there is none): this machine's own board sends $STACKSHOT_CLIENT_PASS when it is set, else this machine's token; another board of this machine sends $STACKSHOT_CLIENT_PASS_<BOARD> (that board's own pass) when it is set, else that board's token, and never $STACKSHOT_CLIENT_PASS (the pass is this board's).
     `machine`: ignore the pass, for a read the pass is not opened to."""
     if _CALL.get("token_file"):
+        pas = "" if machine else _pass(str(_CALL.get("board") or "_"))
+        if pas: return pas, pas, ""
         try: return "", open(_CALL["token_file"], encoding="utf-8").read().strip(), ""
         except Exception: return "", "", f"no token for the board {_CALL.get('board')} ({_CALL['token_file']}): that board's client token is not on this machine"
     pas = "" if machine else _pass()

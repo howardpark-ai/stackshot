@@ -277,6 +277,36 @@ try:
     check("a pass in the environment: a project of the own board still goes there with the pass", rc == 0 and went(c, "main.invalid", PASS), (rc, c, err))
 finally:
     ROSTER["only"] = ""; os.environ.pop("STACKSHOT_CLIENT_PASS", None)
+# ---- a pass of another board, supplied as $STACKSHOT_CLIENT_PASS_<BOARD>, is that board's alone
+BPASS, GPASS = "ssp_beta-dddddddddddd", "ssp_gamma-eeeeeeeeeee"
+RENAME = ("post", "project-agent-rename", "projects/dev", "old-name", "new-name", "--sender", "tester", "--board", "beta")
+ROSTER["only"] = MAIN_TOK
+try:
+    os.environ["STACKSHOT_CLIENT_PASS_BETA"] = BPASS
+    rc, out, err, c = run(*RENAME)
+    check("a rename routed to another board carries that board's pass when $STACKSHOT_CLIENT_PASS_<BOARD> is set, not the board's token", rc == 0 and went(c, "dev.invalid", BPASS) and c[0]["path"] == "/client/project-agent-rename", (rc, c, err))
+    rc, out, err, c = run("get", "item-record", I("beta", "795"))
+    check("a read routed to the board with the per-board pass set carries it too (the same send as the own pass)", rc == 0 and went(c, "dev.invalid", BPASS), (rc, c))
+    os.environ["STACKSHOT_CLIENT_PASS"] = PASS
+    rc, out, err, c = run(*RENAME)
+    check("the home pass never goes to another board: the per-board pass does", rc == 0 and went(c, "dev.invalid", BPASS), (rc, c))
+    os.environ.pop("STACKSHOT_CLIENT_PASS_BETA")
+    rc, out, err, c = run(*RENAME)
+    check("with the home pass set and no per-board variable, the board's token goes", rc == 0 and went(c, "dev.invalid", DEV_TOK), (rc, c))
+    os.environ.pop("STACKSHOT_CLIENT_PASS")
+    rc, out, err, c = run(*RENAME)
+    check("an unset per-board variable keeps the board's token", rc == 0 and went(c, "dev.invalid", DEV_TOK), (rc, c))
+    os.environ["STACKSHOT_CLIENT_PASS_GAMMA"] = GPASS; os.environ["STACKSHOT_CLIENT_PASS_BETA"] = "   "
+    rc, out, err, c = run(*RENAME)
+    check("a variable of a third board is not used, and a blank one of this board changes nothing", rc == 0 and went(c, "dev.invalid", DEV_TOK), (rc, c))
+    os.environ.pop("STACKSHOT_CLIENT_PASS_GAMMA"); os.environ["STACKSHOT_CLIENT_PASS_BETA"] = BPASS
+    rc, out, err, c = run("post", "project-agent-rename", "projects/own", "old-name", "new-name", "--sender", "tester")
+    check("the per-board pass is not sent to the own board, and the roster read keeps the machine's token", rc == 0 and went(c, "main.invalid", MAIN_TOK) and roster_calls and all(r["auth"] == "Bearer " + MAIN_TOK for r in roster_calls), (rc, c, roster_calls))
+    rc, out, err, c = run("post", "project-agent-rename", "projects/dev", "old-name", "new-name", "--sender", "tester")
+    check("a rename routed by the roster to the other board carries the per-board pass; the roster read carried the token", rc == 0 and went(c, "dev.invalid", BPASS) and len(roster_calls) == 1 and roster_calls[0]["auth"] == "Bearer " + MAIN_TOK, (rc, c, roster_calls))
+finally:
+    ROSTER["only"] = ""
+    for k in ("STACKSHOT_CLIENT_PASS", "STACKSHOT_CLIENT_PASS_BETA", "STACKSHOT_CLIENT_PASS_GAMMA"): os.environ.pop(k, None)
 rc, out, err, c = run("post", "question", "--project", "p", "--ask", "--project projects/dev", "--subject", "s", "--request-id", "r1", stdin="t")
 check("--project as the value of another option is that value: asks the roster about `p` only, and the call stays on the own board", rc == 0 and went(c, "main.invalid", MAIN_TOK) and c[0]["body"]["ask"] == "--project projects/dev", (rc, c, roster_calls))
 rc, out, err, c = run("post", "question", "--project", "projects/nocred", "--ask", "a", "--subject", "s", "--request-id", "r1", stdin="t")
@@ -380,7 +410,7 @@ check("question-close with --board beta is that board only", rc == 0 and out.str
 QCLOSE.clear(); ROSTER["doc"] = {}
 
 # ---- no token is ever printed
-check("no token appears in anything a command printed", all(t not in "".join(printed) for t in (MAIN_TOK, DEV_TOK, PASS)), None)
+check("no token appears in anything a command printed", all(t not in "".join(printed) for t in (MAIN_TOK, DEV_TOK, PASS, BPASS, GPASS)), None)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
