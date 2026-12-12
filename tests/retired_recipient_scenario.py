@@ -180,7 +180,7 @@ a0 = len(routed("projects/alpha"))
 res = _messaging._message("work-osprey-old", "a question for the retired agent", "home-beta")
 check("the message tool sends a message to a retired name to its project and says so in front of the usual answer", res.startswith("'work-osprey-old' is retired (") and "so this went to its project 'projects/alpha' instead — held for the router — the router rules notice" in res and len(routed("projects/alpha")) == a0 + 1, res)
 res = _messaging._message("work-osprey-builder", "to an old name of a live session", "home-beta")
-check("…an old name of a live session the same (the heartbeat knows no pane of that name)", "so this went to its project 'projects/alpha' instead" in res, res)
+check("…an old name of a renamed live session is not retired: the message goes to the session under its new name, and the reply says so", res.startswith("'work-osprey-builder' is now named 'work-osprey-x', so this went to 'work-osprey-x' — ") and "retired" not in res.split(" — ")[0] and len(routed("projects/alpha")) == a0 + 1, res)
 try: _messaging._message("zz-lone-old", "nobody takes this", "home-beta"); e = ""
 except ToolError as x: e = str(x)
 check("a retired name no project takes is refused to a session, as before (the refusal is the return to the sender)", e.startswith("Refused: 'zz-lone-old' cannot receive this") and "no project page that reaches someone else" in e, e)

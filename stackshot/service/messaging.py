@@ -1608,6 +1608,10 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                 proj = _project_of_name(to, _anc.session_roles(), idx)      # a retired session whose row is forgotten, or a misspelling of an agent's name: its project still takes the message
             except Exception:  # noqa: BLE001
                 proj = ""
+            new_name = _rr.renamed_to(to)          # an old name of a renamed live session (the registry keeps it as an alias): the message goes to the session under its new name
+            if new_name:
+                got = _message(new_name, raw, sender, auth, origin, fyi, question, name_items, no_self, reply_to)
+                return f"{to!r} is now named {new_name!r}, so this went to {new_name!r} — {got}"
             known = _rr.gone_why(to)           # "" for an empty, partial or unreadable view of the fleet, and for a name that may be a pane just started: only a readable view that shows the name gone (a retired or old name) says so, however near a live name it is
             if proj and known and _rr.takes_other(proj, to):           # then its project takes the message, and the router rules it; on any doubt the refusal below stands, as it did before
                 return _sent_instead(to, known, proj, raw, sender, auth, origin, fyi)

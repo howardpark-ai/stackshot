@@ -102,6 +102,18 @@ def gone_why(name: str, age: float = 0.0, now: float | None = None, view: tuple[
         return ""
 
 
+def renamed_to(name: str, view: tuple[Any, dict[str, Any]] | None = None) -> str:
+    """The current name of the live session `name` is an old name of (an alias the registry keeps after a rename), "" when it is no such name or that cannot be told. A name a pane still runs under is never an old name."""
+    try:
+        from stackshot.fleet import sessions_registry as _sr
+        n = str(name or "").strip()
+        r = _sr.row(n)
+        cur = (_sr.display_name(n) or "") if r and r.get("state") == "live" else ""
+        return cur if cur and cur != n and gone_why(n, view=view) == f"an old name of {cur}" else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 # ----------------------------------------------------------------------------- the project of a name
 @_passmemo.scope()          # one read of the roster for the whole search
 def project_of_name(name: str, roles: dict[str, Any], reaches: Callable[[str], Any] | None = None) -> str:
