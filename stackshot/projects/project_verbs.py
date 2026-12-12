@@ -1283,7 +1283,12 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
         front = bool(ag[have].get("front"))
         was = _kp.effective_mark(ag, _page_row(ctx, e))            # the mark as the readers see it (the record's flag, else the page's `keeper:` line), read before the agent leaves
         retired = e.get("status") == "archived"                    # a retired project's mark is not moved by a verb (the `keeper` verb refuses it): the agent leaves and the mark is left as it is
-        moving = was == have and not retired
+        try:
+            fa = _bf.parse(ctx.d["extra"].get(_bf.SECTION)).get(_bf.FRONT_AGENT) or {}
+        except ValueError:
+            fa = {}
+        stays = bool(fa.get("keeper")) and str(fa.get("name") or "").casefold() == have.casefold()      # the board's front agent keeps its roster row through front_agent (lay_front_agent), which lays the mark back: not leaving, so not moved
+        moving = was == have and not retired and not stays
         before = copy.deepcopy(ctx.ents) if moving else {}
         f0 = _keeper_fields(ctx, e, before) if moving else {}
         del ag[have]
@@ -1291,6 +1296,8 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
         lines: list[str] = []
         if was == have and retired:
             ctx.warn = (ctx.warn + "; " if ctx.warn else "") + _retired_line(pr.page_key(e) or pid)
+        if was == have and not retired and stays:
+            lines = [f"keeper of {pid}: left on {have} (the board's front agent)"]
         if moving:                                                 # the keeper leaves: the mark goes to the builder, else the -main agent, else nobody (never left naming a retired agent)
             to = _kp.successor(ag)
             _set_mark(ag, to)

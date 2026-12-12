@@ -287,5 +287,27 @@ check("9: parse refuses front_agent with no front", ok)
 r = pv.board_set("front_agent", "")
 check("9: an empty name takes front_agent off and keeps front", r["changed"] and record()["board"] == {"front": FRC}, record().get("board"))
 
+# ---- 10. agent_retire of the board's front agent: it stays on the roster through front_agent, so the keeper mark is not moved
+MAIN = "home-cosp-main"
+MROW = {"front": False, "role": "lead", "mandate_line": "keeps cosp going"}
+def flagged():
+    return sorted(n for n, a in record()["projects"][COSID]["agents"].items() if a.get("keeper"))
+set_record({FRC: FROW, BCK: BROW}, {"front": FRC, "front_agent": FA})
+before10 = reads9()
+r = pv.agent_retire("projects/cosp", FRC, by="cli")
+after10 = reads9()
+check("10: retire of the front agent that holds the mark: the line is off the map and former_agents notes it", r["result"] == "line removed" and FRC not in record()["projects"][COSID]["agents"] and FRC in r["entry"].get("former_agents", []), (r["result"], list(record()["projects"][COSID]["agents"]), r["entry"].get("former_agents")))
+check("10: ... the mark is not moved or cleared, and the answer says so in one line", "keeper" not in r and r.get("lines") == [f"keeper of {COSID}: left on {FRC} (the board's front agent)"], r)
+check("10: ... the laid row, roles entry and keeper of the project are the same before and after", after10 == before10 and after10["mark"]["keeper_agent"] == FRC and (after10["roles"] or {}).get("keeper") is True, (before10, after10))
+set_record({FRC: FROW, BCK: {**BROW, "keeper": True}, MAIN: MROW}, {"front": FRC, "front_agent": {**FA, "keeper": False}})
+r = pv.agent_retire("projects/cosp", FRC, by="cli")
+check("10: front_agent.keeper false: the retire moves the mark as for any agent", r.get("keeper") == {"from": FRC, "to": BCK} and flagged() == [BCK], (r, flagged()))
+set_record({FRC: {**FROW, "keeper": False}, BCK: {**BROW, "keeper": True}, MAIN: MROW}, {"front": FRC, "front_agent": FA})
+r = pv.agent_retire("projects/cosp", BCK, by="cli")
+check("10: a marked agent that is not the board's front: the mark moves as before", r.get("keeper") == {"from": BCK, "to": FRC} and flagged() == [FRC] and not any("front agent" in l for l in r.get("lines", [])), (r.get("keeper"), r.get("lines"), flagged()))
+set_record({FRC: FROW, BCK: BROW}, {"front": FRC})
+r = pv.agent_retire("projects/cosp", FRC, by="cli")
+check("10: no front_agent stored: the retire of the marked front moves the mark as before", r.get("keeper") == {"from": FRC, "to": BCK} and flagged() == [BCK], (r, flagged()))
+
 print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)
