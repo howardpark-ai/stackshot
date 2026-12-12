@@ -1912,25 +1912,41 @@ def hub_refusal(rec: dict[str, Any], entry: dict[str, Any], how: str) -> _Refusa
 
 def project_prefixes(rec: dict[str, Any], entry: dict[str, Any], reg: dict[str, Any]) -> list[str]:
     """The names an agent of the project may start with, the preferred one first: the record's `agent_prefix`, else the keeper's name, for a project with no page, else the page's name, else the name of its front agents, then the page's
-    slug, which stays accepted on purpose (an agent already named after it is not refused; an agent is always <project>-<role>). projects.agent_prefixes."""
+    slug, which stays accepted on purpose (an agent already named after it is not refused; an agent is <project>-<role>, or <board>-<role> by board_name). projects.agent_prefixes."""
     key = rec["key"]
     return [rec.get("agent_prefix") or rec["keeper"]] if rec.get("pageless") else prj.agent_prefixes(key, entry, reg, rec.get("agents"))
 
 
-def prefix_refusal(name: str, prefixes: list[str], where: str) -> _Refusal | None:
-    """A name that does not start with the project's name."""
-    if not any(name.startswith(p + "-") and len(name) > len(p) + 1 for p in prefixes):
-        return 400, {"error": f"{name!r} does not start with the project's name: an agent of {where} is called {prefixes[0]}-<role>"}
+def board_name() -> str:
+    """The name of the board that holds the projects of this record (the name the roster gives it: project_registry.own_board_name); "" when it cannot be told. An agent of any of its projects may be called after it."""
+    try:
+        return str(pr.own_board_name() or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def board_form(name: str, board: str) -> bool:
+    """`name` is the board's own name, or starts with `<board>-` and has at least one more character."""
+    return bool(board) and (name == board or (name.startswith(board + "-") and len(name) > len(board) + 1))
+
+
+def prefix_refusal(name: str, prefixes: list[str], where: str, board: str = "") -> _Refusal | None:
+    """A name that starts with neither the project's name nor its board's name (`board`, "" for none): <project>-<role>, <board>-<role>, or the board's own name."""
+    if not any(name.startswith(p + "-") and len(name) > len(p) + 1 for p in prefixes) and not board_form(name, board):
+        want = f"{prefixes[0]}-<role>" + (f" or {board}-<role> (the board's name: {board} itself is one agent's name)" if board else "")
+        return 400, {"error": f"{name!r} does not start with the project's name or with its board's name: an agent of {where} is called {want}"}
     return None
 
 
-def name_clash(name: str, key: str, pid: str, prefixes: list[str], reg: dict[str, Any], entries: dict[str, Any], pending: dict[str, Any], key_of: Callable[[str], str]) -> str:
+def name_clash(name: str, key: str, pid: str, prefixes: list[str], reg: dict[str, Any], entries: dict[str, Any], pending: dict[str, Any], key_of: Callable[[str], str], board: str = "") -> str:
     """A name belongs to one project (every path, the form's too): the 409 text when another project's page map or pending list holds `name`, or when it
     starts with the longer name prefix of another project (team-alpha-docs-main under projects/alpha belongs to a project whose name is team-alpha-docs);
-    "" when the name is free for the project `key` (id `pid`). `entries` is the project record's entries by id, `pending` the pending agents by id, `key_of` an id's page key."""
+    "" when the name is free for the project `key` (id `pid`). The board's name (`board`) is no other project's prefix: a name that starts with it is the board's, whoever holds the project;
+    a project whose own prefix is longer than the board's name still claims the names under that prefix. `entries` is the project record's entries by id, `pending` the pending agents by id, `key_of` an id's page key."""
     fold = name.casefold()
-    own_pre = {x.casefold() for x in prefixes}
-    longest = max((len(x) for x in prefixes if fold.startswith(x.casefold() + "-")), default=0)
+    mine = [*prefixes, *([board] if board else [])]
+    own_pre = {x.casefold() for x in mine}
+    longest = max((len(x) for x in mine if fold.startswith(x.casefold() + "-")), default=0)
     for k2, e2 in sorted(reg.items()):
         if k2 == key or not isinstance(e2, dict): continue
         if any(str(n).casefold() == fold for n in (e2.get("agents") or {})):
@@ -2133,11 +2149,11 @@ def name_verdict(name: str, rec: dict[str, Any], entry: dict[str, Any], reg: dic
                       ("hidden", hidden_refusal(key) if not rec["listed"] else None), ("format", name_refusal(name))):
         if bad:
             return code, bad[1]["error"]
-    prefixes = project_prefixes(rec, entry, reg)
-    bad = prefix_refusal(name, prefixes, where)
+    prefixes = project_prefixes(rec, entry, reg); board = board_name()
+    bad = prefix_refusal(name, prefixes, where, board)
     if bad:
         return "prefix", bad[1]["error"]
-    clash = name_clash(name, key, rec["id"], prefixes, reg, entries, pending, key_of)
+    clash = name_clash(name, key, rec["id"], prefixes, reg, entries, pending, key_of, board)
     if clash:
         return "clash", clash
     listed = listed_name_of(rec, name)
