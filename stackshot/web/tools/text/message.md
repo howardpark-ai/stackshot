@@ -34,7 +34,7 @@ names the agent in no item's needs, so send it again without fyi if it does ask;
 when the router passes it to an agent; to a front agent it is held for that agent's next
 turn (a listed one too), needs no {{FOR_OWNER}} and starts no turn ('not passed on' when its hook cannot fetch held lines); a message that carries {{FOR_OWNER}} or needs: decision is delivered, written onto its item or held whatever the
 flag says. A message to a retired session goes to its project for the router to rule, the reply beginning
-`'<name>' is retired (<why>), so this went to its project …`; it is refused only when no other agent of a project can take it. A page key spelled another way (case, - for /, projects/infra-x for infra/x) is read as the one page it matches, the reply saying so; none or two, refused with the nearest keys. A message to
+`'<name>' is retired (<why>), so this went to its project …`; it is refused only when no other agent of a project can take it. A message to an old name of a renamed session (the name it had before a rename) goes to that session under its new name, and the reply says so: `'<old>' is now named '<new>', so this went to '<new>' …`; write the new name from then on. A page key spelled another way (case, - for /, projects/infra-x for infra/x) is read as the one page it matches, the reply saying so; none or two, refused with the nearest keys. A message to
 a project is answered `held for the router — the router rules notice <id> …`, ending `get(item_id="<id>") shows its
 ruling`: call get. The reply adds NOT PASSED ON when you move the item it names: write
 the item to hand a step on. A reply that begins `inbox` means the line waits in the server's inbox for the session's
