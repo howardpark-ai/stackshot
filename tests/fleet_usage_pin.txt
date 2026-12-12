@@ -111,7 +111,7 @@ runs on every box.
                                 One more caller: the fleet tool's New session form, which has no session. A call that carries a pass of an
                                 approved caller key (service/caller_pass.py) whose label covers --sender (the key's label, or a label that starts with it and a `-`)
                                 may list a new agent on any LISTED project, with or without agents (a hidden
-                                project: 403, list it again first with post project-list). The name must still start with the project's name;
+                                project: 403, list it again first with post project-list). The name must still start with the project's name or with its board's name (<board>-<role>, or the board's own name);
                                 it never changes an agent already listed. A label without the key's pass, or a machine token that is not a key, gets the rules above.
                                 The fleet tool's timer, which lists a background agent (--back) for a project with an open want (`client.py background-wanted`), is such a
                                 call too, with its own key.
@@ -136,7 +136,7 @@ runs on every box.
                                 written, no --sender, no lock. Prints the server's JSON {"project", "key", "results": [{name, valid, code, reason}],
                                 "first_free", "prefixes"}: one result per name in the order asked, `code` one of ok | format | prefix | clash | listed |
                                 pending | hub | hidden | retired, `reason` the text the register gives for it (empty for ok), `first_free` the first name
-                                that is valid (null when none is), `prefixes` what the project's names must start with. A name already listed on the project
+                                that is valid (null when none is), `prefixes` what the project's names must start with (a name that starts with its board's name, <board>-<role>, or is the board's own name, is valid too). A name already listed on the project
                                 is not valid (the register changes nothing for it only when side and mandate match); a name a pending entry holds is told held. At most
                                 20 names, none with a comma. A hub page, a hidden project and a retired one answer with that code for every name.
                                 Exit 0 when the call answers, even when every name is invalid · 1 an unknown or ambiguous project (404, 400),
@@ -184,15 +184,15 @@ runs on every box.
                                 `agents:` block is then written from the record (project_verbs.agent_rename), and the registry, projects.json and
                                 roles.json follow.
                                 It renames no session (the fleet tool's). Same gate as the New session form's calls: --sender must be the label of the key
-                                whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name and belong to no other project. Prints the server's JSON, exit 0:
+                                whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name or with its board's name (<board>-<role>, or the board's own name) and belong to no other project. Prints the server's JSON, exit 0:
                                 {"project", "key", "result": "renamed" | "already renamed", "old", "new", "front", "role", "mandate", "note"}. "already
                                 renamed" (200) = OLD is no longer listed and NEW is; the reply carries NEW's front, role and mandate so the caller
                                 can check it is the entry it expects. Treat it as done only for a rename you started (a retry after a lost reply):
                                 the server keeps no record of OLD, so a mistyped OLD with an existing NEW answers the same. Refused, reason on stderr, exit 1,
                                 nothing changed: 409 "<NEW> is already listed on <page>" (OLD still is too) · 404 "<OLD> is not listed on <page>" ·
                                 409 NEW belongs to another project, or is a pending agent here · 409 "a rename of <page> is in progress; try again"
-                                (another rename of that page is inside gbrain) · 400 a missing field, a bad name, NEW without the project's
-                                prefix (<project name>-), OLD and NEW the same, an ambiguous slug, a page that is not a hub · 403 not the form · 404 unknown project · 503 the record cannot be written.
+                                (another rename of that page is inside gbrain) · 400 a missing field, a bad name, NEW with neither the project's
+                                prefix (<project name>-) nor its board's name (<board>-), OLD and NEW the same, an ambiguous slug, a page that is not a hub · 403 not the form · 404 unknown project · 503 the record cannot be written.
                                 A page that could not be written is told in the answer's "mirror" (state "failed") and the note: the record is right.
   client.py post project-agent-retire <project> <name> [--sender <label>]
                                 sala retired a session: stackshot takes the agent off its project (<project> = its id, page key or bare slug). The

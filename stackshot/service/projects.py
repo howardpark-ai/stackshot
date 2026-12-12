@@ -34,10 +34,10 @@ PASS_NOT_FORM = ("refused: a pass opens only the New session form's calls: `send
                  "a caller that is not the form has no use for a pass")
 
 
-def _name_clash(name: str, key: str, pid: str, prefixes: list[str], reg: dict[str, Any]) -> str:
+def _name_clash(name: str, key: str, pid: str, prefixes: list[str], reg: dict[str, Any], board: str = "") -> str:
     """A name belongs to one project (every path, the form's too): the 409 text, or "" when the name is free for the project `key` (id `pid`) (project_verbs.name_clash,
     given the record's entries, the pending agents and the id-to-key lookup). Shared by `post project-agent` and `post project-agent-rename`."""
-    return _verbs.name_clash(name, key, pid, prefixes, reg, _pr.entries(), _prj._pending_all(), lambda pid2: _prj.id_to_key(pid2, reg))
+    return _verbs.name_clash(name, key, pid, prefixes, reg, _pr.entries(), _prj._pending_all(), lambda pid2: _prj.id_to_key(pid2, reg), board)
 
 
 def _recs_of(project: str, reg: dict[str, Any]) -> list[dict[str, Any]]:
@@ -118,10 +118,11 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     bad = _verbs.agent_caller_refusal(rec, key, form, first, more, sender, _anc.is_id(sender), nm.get)
     if bad: return bad
     prefixes = _verbs.project_prefixes(rec, entry, reg)      # the name, else the page's slug: an agent is always <project>-<role>
-    bad = _verbs.prefix_refusal(name, prefixes, where)
+    board = _verbs.board_name()
+    bad = _verbs.prefix_refusal(name, prefixes, where, board)
     if bad: return bad
     new = {"front": front, "role": role, "mandate_line": mandate, **({"surface": surface} if surface else {})}
-    clash = _name_clash(name, key, rec["id"], prefixes, reg)
+    clash = _name_clash(name, key, rec["id"], prefixes, reg, board)
     if clash:
         return 409, {"error": clash}
     name, bad = _verbs.listed_answer(rec, key, where, name, front, mandate, surface)
@@ -202,9 +203,10 @@ def _project_agent_rename_checks(machine: str, body: dict[str, Any]) -> Any:   #
     bad = _verbs.hub_refusal(rec, entry, "rename the agent there")
     if bad: return bad
     prefixes = _verbs.project_prefixes(rec, entry, reg)
-    bad = _verbs.prefix_refusal(new, prefixes, key or rec["id"])
+    board = _verbs.board_name()
+    bad = _verbs.prefix_refusal(new, prefixes, key or rec["id"], board)
     if bad: return bad
-    clash = _name_clash(new, key, rec["id"], prefixes, reg)
+    clash = _name_clash(new, key, rec["id"], prefixes, reg, board)
     if clash:
         return 409, {"error": clash}
     return rec, old, new, prefixes, reg, sender
