@@ -181,7 +181,7 @@ runs on every box.
   client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>]
                                 rename an agent's entry in the project's agents map in the project record (<project> = its id, page key or bare
                                 slug), in place: the entry keeps its mandate text, its place in the map and its front or background side. The page's
-                                `agents:` block is then written from the record (project_verbs.agent_rename), and the registry, projects.json and
+                                `agents:` block follows (project_verbs.agent_rename): written from the record, or, when the page lists agents the record lacks, only the renamed agent's own lines (its key, its name in those agents' mandate text, the `agent:` line of a sub-page) with the page-only agents left as they are and named in the answer's note; the registry, projects.json and
                                 roles.json follow.
                                 It renames no session (the fleet tool's). Same gate as the New session form's calls: --sender must be the label of the key
                                 whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name or with its board's name (<board>-<role>, or the board's own name) and belong to no other project. Prints the server's JSON, exit 0:
