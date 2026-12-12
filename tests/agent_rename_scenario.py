@@ -5,6 +5,7 @@
   3  the old name           resolves to the same agent (the roster's alias) and the same board
   4  the prefix             the prefix of the project's agents is the same before and after, with the page's name line left naming the old session; with no `agent_prefix` it is derived from the old name as before
   5  main_of                the project's main is its front agent as the record lists it (a -main name only breaks a tie)
+  6  the board's fields    agent_rename writes the board's front, audit_agent, builder and front_agent name that name the agent with the rename; a retry takes ones an earlier rename left; history text is not touched
 
     tests/run-suite agent_rename          → exit 0 / 1"""
 import json, logging, os, pathlib, re, sys
@@ -140,6 +141,56 @@ check("5: a lone front agent not named -main is the main; a -main one goes first
 check("5: a page's own front agent beats one only registered here, and a slack agent never is",
       prj.main_of({"a-x": {"front": True, "page_owed": True}, "z-y": {"front": True}}) == "z-y" and prj.main_of({"a-x": {"front": True, "page_owed": True}}) == "a-x"
       and prj.main_of({"a-main": {"front": True, "surface": "slack"}}) == "")
+
+# ---- 6. the rename verb writes the board's fields with the rename (fixture record, the plain page folder; the real verb)
+from stackshot.projects import project_verbs as pv
+from stackshot.router import page_debt
+from stackshot.core import board_fields as BF
+REC = T / "store/project-record.json"
+PID, PID2 = "prj_%08x" % 0x2e0000a0, "prj_%08x" % 0x2e0000a1
+F0, B0, A0, O0 = "lab-fld-main", "lab-fld-hand", "lab-fld-audit", "lab-oth-main"          # the front and the builder of one project, the audit agent of another, a bystander
+def fld_world(board, agents=None, former=None):
+    page("projects/fld", [F0], [B0], None); page("projects/oth", [O0], [A0], None)
+    ag = agents or {F0: {"front": True, "mandate_line": f"talks to the member; hands builds to {B0}", "keeper": True}, B0: {"front": False, "mandate_line": "builds it", "role": "builder"}}
+    e1 = {"name": "lab-fld", "page": "projects/fld", "agents": ag, **({"former_agents": former} if former else {})}
+    e2 = {"name": "lab-oth", "page": "projects/oth", "agents": {O0: {"front": True, "mandate_line": "talks"}, A0: {"front": False, "mandate_line": f"audits; reports to {F0}", "role": "builder"}}}
+    doc = {"projects_schema": 1, "projects": {PID: e1, PID2: e2}}
+    if board is not None: doc["board"] = board
+    REC.write_text(json.dumps(doc), encoding="utf-8")
+def rec(): return json.loads(REC.read_text(encoding="utf-8"))
+IOP = page_debt.PlainIO()
+BOARD = {"front": F0, "builder": B0, "audit_agent": A0, "front_agent": {"name": F0, "mandate_line": "talks to the member", "keeper": False}}
+
+fld_world(BOARD); raw0 = REC.read_bytes()
+r = pv.agent_rename(PID, F0, "ember-front", io=IOP, dry=True)
+check("6: a dry run says which board fields follow and writes nothing", r["result"] == "renamed" and r.get("board") == ["front", "front_agent"] and REC.read_bytes() == raw0, r.get("board"))
+r = pv.agent_rename(PID, F0, "ember-front", io=IOP)
+d = rec(); b = d["board"]
+check("6: renaming the front moves the board's front and the front's own entry with it, in the same write, and the fields of other agents stay", r.get("board") == ["front", "front_agent"] and b["front"] == b["front_agent"]["name"] == "ember-front"
+      and b["builder"] == B0 and b["audit_agent"] == A0 and b["front_agent"]["mandate_line"] == "talks to the member" and BF.parse(b) == b, b)
+check("6: …the entry's own map holds the new name only, and a mandate line that names the old one is history and is not rewritten", F0 not in d["projects"][PID]["agents"] and F0 in d["projects"][PID2]["agents"][A0]["mandate_line"] and "ember-front" in d["projects"][PID]["agents"], d["projects"][PID])
+raw1 = REC.read_bytes()
+r = pv.agent_rename(PID, F0, "ember-front", io=IOP)
+check("6: the same rename again is 'already renamed' and changes nothing", r["result"] == "already renamed" and not r["changed"] and "board" not in r and REC.read_bytes() == raw1, r)
+r = pv.agent_rename(PID, B0, "ember-build", io=IOP); b = rec()["board"]
+check("6: renaming the builder moves only the board's builder", r.get("board") == ["builder"] and b["builder"] == "ember-build" and b["front"] == "ember-front" and b["audit_agent"] == A0, (r.get("board"), b))
+r = pv.agent_rename(PID2, A0, "ember-audit", io=IOP); b = rec()["board"]
+check("6: renaming the audit agent (an agent of another project) moves only the board's audit_agent", r.get("board") == ["audit_agent"] and b["audit_agent"] == "ember-audit" and b["builder"] == "ember-build", (r.get("board"), b))
+r = pv.agent_rename(PID2, O0, "ember-oth", io=IOP); raw2 = REC.read_bytes()
+check("6: renaming an agent no board field names writes the rename and leaves the board section as it was", r["result"] == "renamed" and "board" not in r and rec()["board"] == b, r)
+# a rename an older version made: the entry is renamed, the board field still names the old name; the retry takes it
+fld_world({"builder": B0, "front": F0}, agents={F0: {"front": True, "mandate_line": "talks", "keeper": True}, "ember-build": {"front": False, "mandate_line": "builds it", "role": "builder"}}, former=[B0])
+r = pv.agent_rename(PID, B0, "ember-build", io=IOP); b = rec()["board"]
+check("6: a retry of an earlier rename takes the board field it left on the old name, and nothing else", r["result"] == "already renamed" and r.get("board") == ["builder"] and b == {"builder": "ember-build", "front": F0}, (r, b))
+raw3 = REC.read_bytes(); r = pv.agent_rename(PID, B0, "ember-build", io=IOP)
+check("6: …and a third call changes nothing", r["result"] == "already renamed" and not r["changed"] and REC.read_bytes() == raw3, r)
+# a field that names the old name in other letters follows; no board section, or a damaged one, never stops the rename
+fld_world({"front": F0.upper(), "builder": B0}); r = pv.agent_rename(PID, F0, "ember-front", io=IOP)
+check("6: a board field naming the agent in other letters follows it", r.get("board") == ["front"] and rec()["board"] == {"front": "ember-front", "builder": B0}, (r.get("board"), rec().get("board")))
+fld_world(None); r = pv.agent_rename(PID, F0, "ember-front", io=IOP)
+check("6: a record with no board section renames as before", r["result"] == "renamed" and "board" not in rec() and "board" not in r, r)
+fld_world({"front": F0, "colour": "red"}); r = pv.agent_rename(PID, F0, "ember-front", io=IOP)
+check("6: a damaged board section is left as it is, the rename is done and the answer warns", r["result"] == "renamed" and rec()["board"] == {"front": F0, "colour": "red"} and "board section is damaged" in r.get("warning", "") and "ember-front" in rec()["projects"][PID]["agents"], (r.get("warning"), rec()))
 
 print(f"agent_rename: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
