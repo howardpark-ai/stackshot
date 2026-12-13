@@ -553,10 +553,12 @@ def session_hubs(name: str, reg: dict[str, dict[str, Any]] | None = None, nm: di
     reg = registry() if reg is None else reg
     nm = names() if nm is None else nm
     me = canonical(name, nm)
+    sid = _sr.resolve(name)
+    mine = list(dict.fromkeys([name, *[n for n in _sr.names_of(name) if n == _sr.names_of(name)[0] or _sr.resolve(n) == sid]]))      # a page may still list a renamed agent under an old name (none when the registry cannot tell: the name alone)
     out = set()
     for k, e in reg.items():
         s = str(e.get("session") or "")
-        if (s and (s == name or canonical(s, nm) == me)) or name in (e.get("agents") or {}):
+        if (s and (s == name or canonical(s, nm) == me)) or any(n in (e.get("agents") or {}) for n in mine):
             out.add(hub_of(k, reg))
     return sorted(out)
 

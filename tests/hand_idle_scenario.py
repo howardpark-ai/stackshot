@@ -340,7 +340,7 @@ def front_case(**meta):
     wipe(); on(); panes["team-back"] = "idle"; put(1, mover="home-main", act=90, **meta); return tick(), mover_of(1)
 def probe_front_own_step():
     got, mv = front_case(); return got == [] and mv == "home-main" and sent == []
-rule("4 a front agent's item with an open step of the front agent's own is left where it is", probe_front_own_step, [(HI, "_front_step_open", lambda m, mover: False)])
+rule("4 a front agent's item with an open step of the front agent's own is left where it is", probe_front_own_step, [(HI, "_front_step_open", lambda m, mover, same=None: False)])
 def probe_front_his_step():
     from stackshot.tools import next_report as nr
     got, mv = front_case(next="Oliver: pick one", needs=["decision"], ask="pick one", state="your-call")
@@ -349,11 +349,23 @@ check("4 a front agent's item with an open step of the owner's is left where it 
 def probe_front_answered():
     got, mv = front_case(next="", needs=[])
     return got == ["a1"] and mv == "team-back" and len(to_builder("team-back")) == 1
-rule("4 a front agent's item the owner has answered, with no open step of the owner's or of the front agent's, is handed to the project's builder like any other idle item", probe_front_answered, [(HI, "_front_step_open", lambda m, mover: True)])
+rule("4 a front agent's item the owner has answered, with no open step of the owner's or of the front agent's, is handed to the project's builder like any other idle item", probe_front_answered, [(HI, "_front_step_open", lambda m, mover, same=None: True)])
 def probe_front_third_step():
     got, mv = front_case(next="team-aux: look at it", needs=["team-aux"])
     return got == ["a1"] and mv == "team-back"
-rule("4 a step of a third session does not keep a front agent's item", probe_front_third_step, [(HI, "_front_step_open", lambda m, mover: True)])
+rule("4 a step of a third session does not keep a front agent's item", probe_front_third_step, [(HI, "_front_step_open", lambda m, mover, same=None: True)])
+def probe_front_renamed(same, mover="home-peer2"):
+    """A front agent renamed to `mover` (the same session; both names are known panes here): the `next` line still names its old name, home-peer. -> whether the open step is taken as the front agent's own and the item stays (`due` gives no row)."""
+    from stackshot.tools import next_report as nr
+    wipe(); on(); panes["team-back"] = "idle"; put(1, mover=mover, act=90, next="home-peer: do the thing", needs=["home-peer"])
+    CLK.t = now0
+    try: return HI.due(nr.load_all(None), "a1", now0, lambda w, p: True, same) is None
+    finally: CLK.t = None
+_pair = lambda a, b: {str(a).casefold(), str(b).casefold()} <= {"home-peer", "home-peer2"}
+check("4 renamed front agent: the open step still under its old name is the front agent's own when `same` knows the two names are one session", probe_front_renamed(_pair) is True)
+check("4 renamed front agent: with no registry answer (the raw name compare) the old name is another session's step and the item is idle as before", probe_front_renamed(HI._same_name) is False)
+check("4 renamed front agent: unrenamed, the step under the mover's own name keeps the item with the raw compare", probe_front_renamed(HI._same_name, mover="home-peer") is True)
+check("4 renamed front agent: `_front_step_open` takes the optional `same` and defaults to the raw compare", HI._front_step_open(rd(1)["metadata"], "home-peer2", _pair) is True and HI._front_step_open(rd(1)["metadata"], "home-peer2") is False)
 def probe_unreadable():
     wipe(); on(); panes["team-back"] = "idle"; put(1, act=90); d = rd(1); d["metadata"]["next"] = 7; d["metadata"]["needs"] = {"x": 1}; (T / "store/a/1.json").write_text(json.dumps(d))
     return isinstance(tick(), list)
