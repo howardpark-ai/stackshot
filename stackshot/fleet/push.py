@@ -2,7 +2,7 @@
 
   push.py [--from <sender>] <session> <text>
                                   deliver now, or queue when the session is not live: exit 0 delivered · 1 queued · 4 not delivered (a message-source line that no
-                                  queue could ever hand to anyone: the pane runs on another machine, or no machine lists the name; nothing is queued, `unflushable`)
+                                  queue could ever hand to anyone: a fleet row or its latest transcript places the pane on another machine; nothing is queued, `unflushable`; a name nothing lists is still queued)
                                   The drop opens with a `from: <sender>` line: --from, else $PUSH_FROM, else the
                                   calling program's name (its parent process), so a notice never reads as the owner's own prompt;
                                   with [anchor_hub] require_sender = true a drop without one is refused (exit 2)
