@@ -88,6 +88,8 @@ item(31, state="your-step", step=STEP, needs=["home-agent"], mover="Oliver", the
 item(32, state="your-step", step=STEP, needs=["home-agent"], mover="Oliver", then="home-agent")
 item(33, state="your-step", step=STEP, needs=["home-agent"], mover="Oliver", then="home-agent")
 item(34, state="your-step", step=STEP, needs=["home-agent"], mover="Oliver", then="home-agent")
+item(35, state="your-step", step=STEP, needs=["home-agent"], mover="Oliver", then="home-agent")
+item(36, state="your-step", step=STEP, needs=["home-agent"], mover="Oliver", then="home-agent")
 for i in (50, 51, 52, 53, 54, 55, 56, 60, 61, 62, 63, 64, 65, 66):      # items for the later sections; written here so the store is complete before the first commit
     item(i, mover="home-agent")
 (T / "store/next-id").write_text("90"); (T / "store/anchors.json").write_text("{}")
@@ -259,6 +261,26 @@ check("note_read: no time for a deadline, 'go ahead' or a condition",
       not any(NR.read(t, nz, pd)["until"] for t in ("by tomorrow evening", "I need this by next week", "I'll do it by tomorrow evening", "I will finish before next week", "go ahead until tomorrow evening",
                                                   "go ahead, I'll wait until tomorrow evening", "I'll go ahead and do it tomorrow", "if I can, I'll do it tomorrow", "maybe I'll do it next week")), None)
 
+# Korean park notes (note_read._until_ko): now is Sun 2026-12-13 02:12 KST
+kst = dt.timezone(dt.timedelta(hours=9)); nk = dt.datetime(2026, 12, 13, 2, 12, tzinfo=kst)
+KO = lambda t: NR.read(t, nk, pd)
+check("note_read ko: the two real notes and their shapes park until the named time",
+      [KO(t)["until"] for t in ("\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud30c\ud0b9", "\uc6d4\uc694\uc77c \uc624\uc804 9\uc2dc\uae4c\uc9c0 \ud30c\ud0b9", "\uc6d4\uc694\uc77c \uc624\ud6c4 3\uc2dc\uae4c\uc9c0 \ud30c\ud0b9", "\ub0b4\uc77c \uc624\uc804 9\uc2dc\uae4c\uc9c0 \ud30c\ud0b9", "12\uc6d4 15\uc77c\uae4c\uc9c0 \ud30c\ud0b9", "\ubaa8\ub808\uae4c\uc9c0 \ubbf8\ub904\uc918", "\ub2e4\uc74c \uc8fc \uc6d4\uc694\uc77c\uae4c\uc9c0 \ubcf4\ub958", "\uc77c\uc694\uc77c \uc624\ud6c4 5\uc2dc 30\ubd84\uae4c\uc9c0 \ud30c\ud0b9", "\uc6d4\uc694\uc77c 14\uc2dc\uae4c\uc9c0 \ubcf4\ub958", "\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ubbf8\ub904\uc918")]
+      == ["2026-12-14T10:00", "2026-12-14T09:00", "2026-12-14T15:00", "2026-12-14T09:00", "2026-12-15T09:00", "2026-12-15T09:00", "2026-12-14T09:00", "2026-12-13T17:30", "2026-12-14T14:00", "2026-12-14T10:00"],
+      [KO(t)["until"] for t in ("\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud30c\ud0b9", "\ub0b4\uc77c \uc624\uc804 9\uc2dc\uae4c\uc9c0 \ud30c\ud0b9", "12\uc6d4 15\uc77c\uae4c\uc9c0 \ud30c\ud0b9")])
+check("note_read ko: the park is no done, and a weekday that is today with its time past means next week; a date already past is next year's",
+      KO("\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud30c\ud0b9")["done"] is False and NR.read("\uc77c\uc694\uc77c \uc624\uc804 1\uc2dc\uae4c\uc9c0 \ud30c\ud0b9", nk, pd)["until"] == "2026-12-20T01:00" and NR.read("12\uc6d4 1\uc77c\uae4c\uc9c0 \ud30c\ud0b9", nk, pd)["until"] == "2027-12-01T09:00", None)
+check("note_read ko: a question, a negation, a cancel, a past tense, a condition, no time or two days is no until, and an unrelated note ticks nothing and parks nothing",
+      not any(KO(t)["until"] for t in ("\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\ud560\uae4c\uc694?", "\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\ud574\ub3c4 \ub418\ub098\uc694?", "\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\ud558\uc9c0 \ub9c8", "\uc6d4\uc694\uc77c\uae4c\uc9c0 \ud30c\ud0b9 \uc548 \ud574\ub3c4 \ub3fc", "\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc \ud30c\ud0b9 \ucde8\uc18c", "\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\ud588\uc5b4", "\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\ud588\uc2b5\ub2c8\ub2e4",
+                                       "\ub9cc\uc57d \uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \uc548 \ub418\uba74 \ud30c\ud0b9", "\ud30c\ud0b9", "\ub098\uc911\uc5d0 \ud558\uc790", "\uadf8\ub54c\uae4c\uc9c0 \uae30\ub2e4\ub824", "\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud574\uc918", "\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc \uc804\ud654\ud588\uc5b4\uc694", "\uc804\ud654\ud588\uc5b4\uc694", "\uc6d4\uc694\uc77c \uc624\uc804 25\uc2dc\uae4c\uc9c0 \ud30c\ud0b9", "\uc6d4\uc694\uc77c \ud654\uc694\uc77c\uae4c\uc9c0 \ud30c\ud0b9", "\uc624\ub298 \uc624\uc804 1\uc2dc\uae4c\uc9c0 \ud30c\ud0b9")), 
+      [KO(t) for t in ("\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\ud560\uae4c\uc694?", "\uc6d4\uc694\uc77c \uc624\uc804 10\uc2dc\uae4c\uc9c0 \ud30c\ud0b9\ud588\uc5b4", "\uc804\ud654\ud588\uc5b4\uc694")])
+
+check("note_read ko: a question with no mark, a wait that is no park request and a later-look note park nothing",
+      not any(KO(t)["until"] for t in ("\ub0b4\uc77c \ud30c\ud0b9\ud560\uae4c\uc694", "\ub0b4\uc77c \uc624\uc804 10\uc2dc\uc5d0 \ud30c\ud0b9\ud574\ub3c4 \ub420\uae4c", "\ub0b4\uc77c \ud30c\ud0b9\ud558\ub098\uc694", "\ub0b4\uc77c \ud30c\ud0b9\ud558\uc8e0", "\ub0b4\uc77c \uc624\uc804 10\uc2dc\uc5d0 \uc804\ud654 \uae30\ub2e4\ub824\uc694", "\uc6d4\uc694\uc77c\uc5d0 \ud68c\uc758 \uc788\uc5b4\uc11c \ub098\uc911\uc5d0 \ubcfc\uac8c")),
+      [KO(t) for t in ("\ub0b4\uc77c \ud30c\ud0b9\ud560\uae4c\uc694", "\ub0b4\uc77c \uc624\uc804 10\uc2dc\uc5d0 \uc804\ud654 \uae30\ub2e4\ub824\uc694", "\uc6d4\uc694\uc77c\uc5d0 \ud68c\uc758 \uc788\uc5b4\uc11c \ub098\uc911\uc5d0 \ubcfc\uac8c")])
+check("note_read ko: a mixed English and Korean note that the Korean reader does not claim is read by the English path as before",
+      [KO(t)["until"] for t in ("I'll do it tomorrow evening, \uac10\uc0ac\ud569\ub2c8\ub2e4", "I will do this next week \uc54c\uaca0\uc2b5\ub2c8\ub2e4")] == ["2026-12-14T19:00", "2026-12-20T09:00"] and KO("ran it \uac10\uc0ac\ud569\ub2c8\ub2e4")["done"] is False,
+      [KO(t) for t in ("I'll do it tomorrow evening, \uac10\uc0ac\ud569\ub2c8\ub2e4", "I will do this next week \uc54c\uaca0\uc2b5\ub2c8\ub2e4")])
 # ---- 1. the reminder (part 2)
 r = upd("a1", ask=ASK, needs=["decision"], options=OPTS)
 check("setting an ask records who wrote it (metadata.ask_rec) and adds no reminder to the write that sets it", rd(1)["metadata"].get("ask_rec", {}).get("by") == "home-agent" and "reminder" not in r, r)
@@ -728,6 +750,12 @@ check("a question naming a time is neither a tick nor a hold: it goes to the ses
 told.clear()
 res = answer_svc._answer("a33", "", "ran it but it says forbidden", "send"); m = rd(33)["metadata"]
 check("a longer note that goes on is not a tick", not m["answers"][-1].get("applied") and told and "Judge the note" in told[-1][2], (m, told))
+told.clear()
+res = answer_svc._answer("a35", "", "\ub0b4\uc77c \uc624\uc804 9\uc2dc\uae4c\uc9c0 \ud30c\ud0b9", "send"); m = rd(35)["metadata"]
+check("a Korean park note on his step parks the item until the time and does not tick his step done", res == "stepreply" and m.get("until") == f"{tomorrow}T09:00" and hd_(m) is True and "parked the item until" in (m["answers"][-1].get("applied") or "") and told and "Judge the note" not in told[-1][2], (res, m, told))
+told.clear()
+res = answer_svc._answer("a36", "", "\uc804\ud654\ud588\uc5b4\uc694", "send"); m = rd(36)["metadata"]
+check("an unrelated Korean note parks nothing and is handled as before (no until)", res == "stepreply" and not m.get("until") and not hd_(m), (res, m))
 res = answer_svc._answer("a34", "", "", "done")
 check("Done with an empty box still finishes the step as before", res == "done" and "step" not in rd(34)["metadata"], res)
 
