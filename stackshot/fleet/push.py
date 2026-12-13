@@ -214,7 +214,7 @@ def cloud_send(cse: str, text: str) -> tuple[bool, str]:
 
 
 def inbox_serves(name: str) -> bool:
-    """Does this pane's line wait in the inbox: the pane (a name or a transcript uuid) is listed on a machine whose puller
+    """Does this pane's line wait in the inbox: the pane (a name or a transcript uuid; a row is the pane's by its key, its name, or the permanent id the session registry resolves both to, so a session renamed while it slept is still found by the name it has now) is listed on a machine whose puller
     is checking in, or on any machine other than this box (its puller, or its sessions' drain hooks, fetch what waits when
     they next ask; the server box reaches into no other machine since an earlier change). A pane listed on this box with no puller
     checking in, and a pane nobody lists, take the local path: the CLI's socket, else the queue anchor-hub flushes. The
@@ -222,9 +222,12 @@ def inbox_serves(name: str) -> bool:
     try:
         from stackshot.fleet import fleet
         from stackshot.fleet import liveness
+        sid = _sr.resolve(name)                       # the session's permanent id: a row still carrying an old name (a sleeper renamed while it slept) is the same session
+        def mine(u: str, v: dict) -> bool:
+            return u == name or v.get("name") == name or bool(sid and sid in (_sr.resolve(u), _sr.resolve(v.get("name"))))
         for L in fleet.letters():
             rows = fleet.read(L, "sessions")          # a session gone past the grace is an identity record, not a pane to wait for
-            if any(liveness.present(v) and (u == name or v.get("name") == name) for u, v in rows.items()):
+            if any(liveness.present(v) and mine(u, v) for u, v in rows.items()):
                 return L != PUB or liveness.machine_online_ok(fleet.read(L, "machine"))
     except Exception:
         pass

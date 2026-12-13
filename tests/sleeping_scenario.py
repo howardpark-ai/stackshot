@@ -153,6 +153,7 @@ push.SRC, push.Q = "msg", str(Q)
 sock_sent = []
 push.resolve = lambda name: ""                  # no pane listens on a socket: every line takes the queue
 push.send = lambda sock, text: sock_sent.append((sock, text)) or True
+_real_inbox_serves = push.inbox_serves
 push.inbox_serves = lambda name: False
 def deliver(name, text, sender):
     buf = io.StringIO()
@@ -181,6 +182,34 @@ check("…and one by its transcript id", out.startswith("queued") and "retired" 
 rc, out = deliver("work-osprey-old", "[stackshot] work-osprey-old, a hand-off came to you", "stackshot")
 check("control: the same line for the pane gone as long is readdressed to its project", rc == 1 and out.startswith("queued (retired: work-osprey-old, ") and "sent to projects/alpha" in out
       and queued("work-osprey-old") == [] and len(routed("projects/alpha")) == n_alpha + 1, (rc, out))
+
+# a sleeper renamed while it slept: its heartbeat row still carries the old name, the registry (permanent id, aliases, transcripts) the new one. Its line still goes to the inbox the fleet tool wakes sleepers from
+from stackshot.service import audit_ticks as _at
+push.inbox_serves = _real_inbox_serves
+REN = "work-osprey-renamed"
+REGF = T / "links/a/session-registry.json"
+def reg_row(sid, name, aliases=(), tr=()):
+    return {"id": sid, "name": name, "aliases": list(aliases), "project": None, "project_key": None, "role": None, "lane": "max", "model": "opus", "effort": "medium", "pane": name, "cwd": "/work/example",
+            "state": "live", "created": "2026-10-21T21:00:00Z", "retired_at": None, "transcripts": [{"id": t, "machine": "a", "at": "2026-10-21T21:00:00Z", "why": "fresh"} for t in tr]}
+PERM = "00000000-0000-4000-8000-0000000000aa"
+REGF.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {PERM: reg_row(PERM, REN, aliases=["work-osprey-nap"], tr=[NAP])}}))
+os.utime(REGF, ns=(time.time_ns() + 99 * 10**9,) * 2); _sr.reset()
+check("renamed sleeper: the registry gives the new name for the sleeper's transcript (the heartbeat row keeps the old one)", _sr.display_name(NAP) == REN and idx[NAP]["name"] == "work-osprey-nap", (_sr.display_name(NAP), idx[NAP]["name"]))
+check("renamed sleeper: inbox_serves is true for the new name, by the permanent id and by the old name", push.inbox_serves(REN) and push.inbox_serves(PERM) and push.inbox_serves("work-osprey-nap"), (push.inbox_serves(REN), push.inbox_serves(PERM)))
+nq = len(queued(REN))
+rc, out = deliver(REN, "[stackshot] a notice for the renamed sleeper", "stackshot")
+check("renamed sleeper: a line to the new name waits in the inbox for the wake, not in the queue the local socket flushes", rc == 1 and out == f"inbox → {REN}" and len(queued(REN)) == nq and inbox.waiting("msg").get(REN) == 1, (rc, out, inbox.waiting("msg"), queued(REN)))
+check("renamed sleeper: the inbox line is addressed to the session's current name and the inbox reads its addressee asleep (what starts the wake)", any(str(i.get("to")) == REN and inbox.asleep(i) for i in inbox._items()), [(i.get("to"), i.get("src")) for i in inbox._items()])
+slept = _at._sleep_since(REN)
+check("renamed sleeper: the audit's sleep read sees it asleep by its current name, by its permanent id and by its old name (the time of its mark)", slept == _at._sleep_since(PERM) == _at._sleep_since("work-osprey-nap") and slept > 0, (slept, _at._sleep_since(PERM)))
+rc, out = deliver("work-osprey-nap2", "[stackshot] a notice for a sleeper never renamed", "stackshot")
+check("same-name sleeper (no registry row): its line waits in the inbox as before", out == "inbox → work-osprey-nap2" and len(queued("work-osprey-nap2")) == 0, (rc, out))
+check("same-name sleeper: the audit reads it asleep", _at._sleep_since("work-osprey-nap2") > 0)
+rc, out = deliver("work-nobody-here", "[stackshot] a notice for a name nobody lists", "stackshot")
+check("unknown name: nothing serves it and the line takes the local path as before (queued, or readdressed as a retired name)", not push.inbox_serves("work-nobody-here") and not out.startswith("inbox"), (rc, out))
+check("unknown name: the audit reads it awake", _at._sleep_since("work-nobody-here") == 0.0)
+REGF.unlink(); _sr.reset()
+push.inbox_serves = lambda name: False
 
 # ---- 4. the sessions tool
 ls = _wt_sessions._sessions_listing("", now=NOW0).split("\n")
