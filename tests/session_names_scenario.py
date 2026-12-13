@@ -9,7 +9,7 @@ and anchors.canonical / anchors.same_session. This suite reads every stackshot/*
   R2 case-compare   a compare where one side is `.casefold()` or `.lower()` of a value named like session, agent, sender, owner, recipient or who,
                     the other side not a literal or an ALL_CAPS constant (a keyword test such as `who.lower() == LOG_ONLY` is no name compare)
   R3 name-key       a session row's name (as in R1) used as a mapping key: a dict display or comprehension key, a subscript (`d[row["name"]] = x`), or the
-                    first argument of setdefault / get / pop, where the statement (or the loop it sits in) speaks of sessions (the R1 words). A key by
+                    first argument of setdefault / get / pop, where the statement (or the loop it sits in) speaks of sessions (the R1 words) or the row's variable is named like one (row, sess, session, agent, rec). A key by
                     permanent id survives a rename; a key by name loses the session on the day of it
   A name carried through one plain variable of the same function (`n = row["name"]`, then `n == sender` or `d[n]`) counts as the row's name in R1 and R3.
 
@@ -58,24 +58,56 @@ def fixed(n):
     """a literal or an ALL_CAPS constant: a compare against it is a keyword test, not a session against a session"""
     return isinstance(n, ast.Constant) or (isinstance(n, ast.Name) and n.id.isupper()) or (isinstance(n, ast.Attribute) and n.attr.isupper())
 
+ROWVAR = re.compile(r"^_?(row|sess\w*|session\w*|agent\w*|rec)$")      # a variable named like a session row
+
+def row_base(n):
+    """the variable a name access reads: `row` in `row["name"]`, `row.get("name")` and `row.name`"""
+    b = n.func.value if isinstance(n, ast.Call) else n.value
+    return b.id if isinstance(b, ast.Name) else ""
+
+def key_nodes(ch):
+    """the expressions a node uses as a mapping key: a dict display or comprehension key, a subscript, the first argument of setdefault / get / pop"""
+    if isinstance(ch, ast.Dict): return [k for k in ch.keys if k is not None]
+    if isinstance(ch, ast.DictComp): return [ch.key]
+    if isinstance(ch, ast.Subscript): return [ch.slice]
+    if isinstance(ch, ast.Call) and isinstance(ch.func, ast.Attribute) and ch.func.attr in ("setdefault", "get", "pop") and ch.args: return [ch.args[0]]
+    return []
+
+def carried(body):
+    """the names a function (not its inner functions) assigns straight from a session row's name: `n = row["name"]`"""
+    out = set(); stack = list(body)
+    while stack:
+        x = stack.pop()
+        if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)): continue
+        if isinstance(x, ast.Assign) and is_name_access(x.value): out.update(t.id for t in x.targets if isinstance(t, ast.Name))
+        elif isinstance(x, (ast.AnnAssign, ast.NamedExpr)) and x.value is not None and is_name_access(x.value) and isinstance(x.target, ast.Name): out.add(x.target.id)
+        stack.extend(ast.iter_child_nodes(x))
+    return out
+
 def hits_of(src, path):
-    """[(file, enclosing function qualname, rule, line)] for the raw name compares in a source"""
+    """[(file, enclosing function qualname, rule, line)] for the raw name compares and name keys in a source"""
     if path in EXEMPT_FILES: return []
     tree = ast.parse(src); out = []
-    def walk(node, scope):
+    def walk(node, scope, tainted, ctx):
         for ch in ast.iter_child_nodes(node):
             if isinstance(ch, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                walk(ch, scope + [ch.name]); continue
-            if isinstance(ch, ast.Compare):
-                q = ".".join(scope) or "<module>"
-                if (path, q) not in EXEMPT_FUNCS and not any((path, ".".join(scope[:i])) in EXEMPT_FUNCS for i in range(1, len(scope) + 1)):
+                walk(ch, scope + [ch.name], tainted if isinstance(ch, ast.ClassDef) else tainted | carried(ch.body), ""); continue
+            here = ctx
+            if isinstance(ch, ast.For): here = ctx + " " + ast.unparse(ch.iter)       # `for row in sessions:` colors the keys set in its body
+            elif isinstance(ch, ast.stmt) and not hasattr(ch, "body"): here = ctx + " " + ast.unparse(ch)
+            q = ".".join(scope) or "<module>"
+            if (path, q) not in EXEMPT_FUNCS and not any((path, ".".join(scope[:i])) in EXEMPT_FUNCS for i in range(1, len(scope) + 1)):
+                named = lambda n: is_name_access(n) or (isinstance(n, ast.Name) and n.id in tainted)
+                if isinstance(ch, ast.Compare):
                     sides = [ch.left, *ch.comparators]
                     for op, a, b in zip(ch.ops, sides, sides[1:]):
                         if isinstance(op, (ast.Eq, ast.NotEq, ast.In, ast.NotIn)):
-                            if (is_name_access(a) and sessionish(b)) or (is_name_access(b) and sessionish(a)): out.append((path, q, "R1", ch.lineno))
+                            if (named(a) and sessionish(b)) or (named(b) and sessionish(a)): out.append((path, q, "R1", ch.lineno))
                             if (case_of_session(a) and not fixed(b)) or (case_of_session(b) and not fixed(a)): out.append((path, q, "R2", ch.lineno))
-            walk(ch, scope)
-    walk(tree, [])
+                for k in key_nodes(ch):      # R3: a session row's name as a mapping key, where the statement (or its loop) speaks of sessions
+                    if named(k) and (SESSIONISH.search(here + " " + ast.unparse(ch)) or (is_name_access(k) and ROWVAR.match(row_base(k)))): out.append((path, q, "R3", getattr(k, "lineno", ch.lineno)))
+            walk(ch, scope, tainted, here)
+    walk(tree, [], carried(tree.body), "")
     return out
 
 # ---- the checker itself: a raw name compare is found, a resolver's use is not
@@ -98,10 +130,11 @@ KEYED = ("def a(sessions):\n    return {s.name: s for s in sessions}\n"
          "def c(sessions, d):\n    return [d[sess.name] for sess in sessions]\n"
          "def e(sessions, d):\n    for row in sessions:\n        d.setdefault(row.get('name'), []).append(row)\n"
          "def f(agents):\n    return {'x': 1, **{a['name']: a for a in agents}}\n"
-         "def g(sessions, d):\n    for row in sessions:\n        n = row['name']\n        d[n] = row\n")
+         "def g(sessions, d):\n    for row in sessions:\n        n = row['name']\n        d[n] = row\n"
+         "def h(rows):\n    return {row['name']: 1 for row in rows}\n")
 keyed = hits_of(KEYED, "stackshot/x.py")
 check("the checker flags a session row's name used as a mapping key (R3): dict comprehension, subscript store and load, setdefault, nested comprehension, a name carried through a variable",
-      {(q, r) for _, q, r, _ in keyed} == {(q, "R3") for q in "abcefg"}, keyed)
+      {(q, r) for _, q, r, _ in keyed} == {(q, "R3") for q in "abcefgh"}, keyed)
 KEY_OK = ("def a(boards):\n    return {b.name: b for b in boards}\n"
           "def b(sessions):\n    return {s.id: s.name for s in sessions}\n"
           "def c(sessions, d):\n    return d['name'], [r['name'] for r in sessions]\n")
