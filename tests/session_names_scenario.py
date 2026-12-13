@@ -89,7 +89,39 @@ check("... and the exempt resolver (anchors.canonical) and the registry file are
       and not hits_of("def canonical(session):\n    return session.lower() == row.name\n", "stackshot/anchors/anchors.py"), "")
 
 # What is in the tree today: (file, enclosing function qualname, rule) → (reason, the change that removes it)
-ALLOWED_TODAY = {}
+ALLOWED_TODAY = {
+    ("stackshot/audit/silence.py", "subagent_running", "R2"): ("fix pending: the fallback compares a status's agent name to the mover's name case-folded when no `same` is passed", "every caller passes the registry's `same`, and the fallback goes"),
+    ("stackshot/core/board_addresses.py", "one_name_problems", "R1"): ("safe: `b.name` is a board's name, not a session's", "none needed"),
+    ("stackshot/core/boards.py", "other_board_of", "R2"): ("fix pending: a name is matched case-folded against the agent names of the boards' name-keyed role maps", "the boards list agents by permanent id (or `names_of`) and this compares ids"),
+    ("stackshot/core/config.py", "personal_owner_ok", "R1"): ("safe: `x.name` is a member's key, not a session's", "none needed"),
+    ("stackshot/fleet/client.py", "_hook_session", "R2"): ("safe: compares transcript ids (`sessionId`), not names", "none needed"),
+    ("stackshot/model/cold_call.py", "validate_hidden", "R2"): ("safe: matches a model's answer back to the list of names it was offered in the same call", "none needed"),
+    ("stackshot/projects/keeper_mark.py", "_decide", "R2"): ("fix pending: a page's name line is looked up case-folded in the set of listed agent names", "`taken` holds permanent ids and the name line goes through the registry"),
+    ("stackshot/projects/project_verbs.py", "rename_lines", "R2"): ("safe: the rename tool rewrites name-keyed page text, so the owner it reads is a name by design", "none needed"),
+    ("stackshot/projects/project_verbs.py", "page_keeper.work", "R2"): ("fix pending: the `agent` argument is matched case-folded against the listed agent names", "`agent` goes through registry.resolve and is compared as an id"),
+    ("stackshot/router/router.py", "board_actor", "R2"): ("safe: compares a notice's writer with the instance's own name, not a session", "none needed"),
+    ("stackshot/router/router.py", "own_relay", "R2"): ("safe: both sides come through `cx.name_of` (anchors.canonical), the audit agent's side is the configured current name", "none needed"),
+    ("stackshot/router/router.py", "audit_rule", "R2"): ("safe: the writer goes through `cx.name_of` (anchors.canonical) before the compare with the configured audit agent", "none needed"),
+    ("stackshot/router/router.py", "for_agent_rule", "R2"): ("safe: the writer goes through `cx.name_of` (anchors.canonical) before the compare", "none needed"),
+    ("stackshot/router/router.py", "person_place", "R2"): ("fix pending: a target is compared case-folded to the notice's raw `who`", "both sides go through `cx.name_of` or `anchors.same_session`"),
+    ("stackshot/router/router.py", "_code_rule", "R2"): ("safe: both names come through `cx.name_of` (anchors.canonical)", "none needed"),
+    ("stackshot/router/router_live.py", "_builder_of.other", "R2"): ("fix pending: a builder's name is compared case-folded to the raw sender", "`anchors.same_session(b, sender)`"),
+    ("stackshot/router/router_live.py", "_front_reroute", "R2"): ("fix pending: the background agent's name is compared case-folded to the raw sender", "`anchors.same_session(back, sender)`"),
+    ("stackshot/router/router_live.py", "_front_route", "R2"): ("fix pending: the sender is compared case-folded to the target and to the background agent's name", "`anchors.same_session` on both compares"),
+    ("stackshot/service/catches.py", "_role_of", "R2"): ("fix pending: after the registry-aware `_role_name`, a case-folded name scan of the roles map is the fallback", "the roles map is read by permanent id, so the fallback goes"),
+    ("stackshot/service/create.py", "create_item", "R2"): ("safe: tests the `agent` argument for the keyword none, not a session", "none needed"),
+    ("stackshot/service/messaging.py", "_reachable", "R1"): ("fix pending: scans the heartbeat index rows for a row whose name equals `who`", "`registry.resolve(who)` and a lookup by permanent id"),
+    ("stackshot/service/messaging.py", "_idset", "R1"): ("fix pending: scans the heartbeat index rows for a row whose name equals `who`", "`registry.names_of(who)` gives the spellings"),
+    ("stackshot/service/messaging.py", "_builder_named", "R2"): ("fix pending: the builder's name (through `_role_name`) is compared case-folded to the raw sender name", "`anchors.same_session(who, sname)`"),
+    ("stackshot/service/owner_words.py", "_rebullet_write", "R2"): ("safe: a free-text sender label is checked against the roster so that it never spells a session", "none needed"),
+    ("stackshot/service/recycle.py", "_on_machine.on", "R2"): ("fix pending: the owner is case-folded and looked up in the machine's session list by spelling", "the machine's sessions are listed by permanent id and the owner goes through `registry.resolve`"),
+    ("stackshot/service/update.py", "update_unlocked", "R2"): ("safe: tests the `agent` argument for the keyword none, not a session", "none needed"),
+    ("stackshot/service/wait_fixes.py", "_wake_step_found", "R2"): ("safe: the registry-aware `ho_same` runs first, the label (`_session_label`) is the registry's current name", "none needed"),
+    ("stackshot/web/auth/oauth.py", "_who", "R1"): ("safe: `p.name` is a member's key, not a session's", "none needed"),
+    ("stackshot/web/routes/door_home.py", "member_of", "R1"): ("safe: `p.name` is a member's key, not a session's", "none needed"),
+    ("stackshot/web/tools/invite.py", "_admin", "R1"): ("safe: `p.name` is a member's key, not a session's", "none needed"),
+    ("stackshot/web/tools/sessions.py", "_sessions_listing", "R1"): ("safe: `owners` was widened through `registry.names_of` just before", "none needed"),
+}
 
 # ---- the tree
 found = {}; nfiles = 0
