@@ -7,6 +7,7 @@
   5  main_of                the project's main is its front agent as the record lists it (a -main name only breaks a tie)
   6  the board's fields    agent_rename writes the board's front, audit_agent, builder and front_agent name that name the agent with the rename; a retry takes ones an earlier rename left; history text is not touched
   7  a page that lists agents the record lacks   the rename moves only the renamed agent's lines of the page's frontmatter (its `agents:` key, its name as a whole word in the mandate text of a page-only agent, the `agent:` line of a sub-page) and reports the page-only agents, leaving them, the body and the timeline as they are; a repeat call changes nothing; a plain mirror (copy_project_lines off) and a page that lists only record agents are as before
+  8  a registry rename     a session the registry sees renamed takes its project entry, keeper mark and page line to the new name; a name the project already lists, a repeat and a failing rewrite change nothing but a log line
 
     tests/run-suite agent_rename          → exit 0 / 1"""
 import json, logging, os, pathlib, re, sys
@@ -244,6 +245,43 @@ try:
 finally:
     cfg.copy_project_lines = cfg_orig
 check("7: with copy_project_lines off the rename is the record's alone: the page and its sub-pages are not written, as before", r["mirror"]["state"] == "retired" and rd7(P7) == TOP7 and rd7(P7 + "/sub") == SUB7 and "ember-pgo" in rec()["projects"][PID7]["agents"], r["mirror"])
+
+# ---- 8. a session the registry sees renamed takes its project entry with it (the real server path: clients.register, the project verb, the plain page folder)
+from stackshot.fleet import clients as CL
+from stackshot.service import projects as psvc
+psvc.PAGE_IO = IOP
+M8, U8, U8B = "box-r", "8a000000-0000-4000-8000-00000000008a", "8b000000-0000-4000-8000-00000000008b"
+def reg8(uuid, name): return CL.register(M8, {"uuid": uuid, "name": name, "name_source": "user"})
+def ent8(): return rec()["projects"][PID]
+def fld8():
+    fld_world(BOARD); d_ = rec(); d_["ids"] = {PID: "projects/fld", PID2: "projects/oth"}; REC.write_text(json.dumps(d_), encoding="utf-8"); p.cmd_registry(quiet=True)
+    reg8(U8, F0); reg8(U8B, B0)
+fld8(); raw0 = REC.read_bytes()
+reg8(U8, "ember-front"); d = rec(); ag = ent8()["agents"]; pg = (T / "brain/projects/fld.md").read_text(encoding="utf-8")
+check("8: a registry rename moves the page-listed agent's record entry to the new name, with its mandate and its keeper mark",
+      F0 not in ag and ag.get("ember-front", {}).get("keeper") is True and ag["ember-front"].get("front") is True and ag["ember-front"].get("mandate_line", "").startswith("talks to the member") and B0 in ag, ag)
+check("8: …the page's agents map follows in the same step, the other agent's line is as it was", "  ember-front:" in pg and F0 + ":" not in pg and "  " + B0 + ":" in pg, pg)
+raw1 = REC.read_bytes(); pg1 = pg
+getattr(psvc, "follow_session_rename", lambda *a: None)(F0, "ember-front"); reg8(U8, "ember-front")
+check("8: the same rename again changes nothing (record and page)", REC.read_bytes() == raw1 and (T / "brain/projects/fld.md").read_text(encoding="utf-8") == pg1)
+fld8(); raw2 = REC.read_bytes(); pg2 = (T / "brain/projects/fld.md").read_text(encoding="utf-8")
+reg8(U8B, F0)           # the second session takes a name its project already lists: today's alias behaviour, the map is as it was
+check("8: a new name the project already lists leaves the record and the page as they were", REC.read_bytes() == raw2 and (T / "brain/projects/fld.md").read_text(encoding="utf-8") == pg2 and CL.sessions_on(M8)[U8B]["name"] == F0)
+fld8(); raw3 = REC.read_bytes()
+reg8(U8, "lab-oth-main")  # another project's agent: not this project's to take
+check("8: a new name another project lists is not taken, the record is as it was", REC.read_bytes() == raw3 and CL.sessions_on(M8)[U8]["name"] == "lab-oth-main", ent8()["agents"])
+fld8(); raw4 = REC.read_bytes(); seen8 = []
+class H8(logging.Handler):
+    def emit(self, r): seen8.append(r.getMessage())
+h8 = H8(); lg8 = logging.getLogger("stackshot.service.projects"); lg8.addHandler(h8); lg8.setLevel(logging.WARNING)
+agent_rename0 = pv.agent_rename
+def boom(*a, **k): raise RuntimeError("page store down")
+pv.agent_rename = boom
+try:
+    reg8(U8, "ember-boom")
+finally:
+    pv.agent_rename = agent_rename0; lg8.removeHandler(h8)
+check("8: a rewrite that fails is logged in one line and the rename itself still lands", CL.sessions_on(M8)[U8]["name"] == "ember-boom" and REC.read_bytes() == raw4 and len([m for m in seen8 if "ember-boom" in m]) == 1, seen8)
 
 print(f"agent_rename: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
