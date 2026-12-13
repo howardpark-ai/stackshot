@@ -318,7 +318,8 @@ def _sleep_since(who: str, idx: "dict[str, Any] | None" = None) -> float:
         idx = _sr._sessions_index() if idx is None else idx
         names = {x for x in (w, _sr._session_label(w)) if x}
         rows = [r for r in idx.values() if isinstance(r, dict) and r.get("name") in names]
-        byid = idx.get(w)
+        sid = _sr.resolve(w)                      # a sleeper renamed while it slept keeps its old name on the row: its permanent id finds the row of its transcript
+        byid = idx.get(w) or (idx.get(sid) if sid else None)
         if isinstance(byid, dict) and not any(byid is r for r in rows):
             rows.append(byid)
         run = [r for r in rows if _lv.running(r)]
