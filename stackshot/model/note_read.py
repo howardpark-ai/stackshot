@@ -9,8 +9,8 @@ read them:
   until  the note is a first-person future with a later time ("I'll do it tomorrow evening", "I will look at it next week", "I'm going to do it in 3 days", "I'll do it on Friday"): the item goes on hold
          until then, with his words behind the wake (the hold and wake machinery is the answer path's own: a park). Anything else is no `until`: a note that asks something, speaks of a past time, is
          negated ("not tomorrow", "can't do it tomorrow"), is a deadline ("by tomorrow evening", "need this by next week"), says "go ahead", is conditional ("if", "unless", "maybe"), does the step now ("I'll do it now, then check tomorrow"), is no action of the step ("I'll let you know tomorrow", "I'll be traveling tomorrow") or names no time cue.
-         A Korean note counts too (`_until_ko`): a park word (parking, putting off, on hold, later, wait) with exactly one day cue (today/tomorrow/the day after, a weekday, next week's weekday, M month D day) and an optional
-         time ("Monday 10 am, park until then"; am/pm or a 24-hour hour; a weekday that is today with its time past means next week); a question, a negation or cancel, a past tense, a condition or no day cue is no `until`.
+         A Korean note counts too (`_until_ko`): a park word (parking, putting off, on hold) with exactly one day cue (today/tomorrow/the day after, a weekday, next week's weekday, M month D day) and an optional
+         time ("Monday 10 am, park until then"; am/pm or a 24-hour hour; a weekday that is today with its time past means next week); a question (with or without a mark), a negation or cancel, a past tense, a condition or no day cue is no `until`, and a note it does not claim is read by the English rules as before.
 
 `read(text, now, parse_date)` answers {"done": bool, "until": ""}; `until` is YYYY-MM-DDTHH:MM (a day alone gets 09:00, a part of the day its hour). `parse_date(text, today)` is
 watchers.parse_date, passed in so this module needs no config. In doubt nothing is found: a note the server does not read is a note the session judges, which is today's behaviour.
@@ -59,10 +59,11 @@ _TEXT_MAX = 240          # a longer note is a message to read, not a one-line st
 # Korean park notes ("Monday 10 am, park it until then"). Hangul is written as \uXXXX escapes, as elsewhere in this repo. A note is read only when it has a park word AND exactly one day cue; a question, a negation, a past tense,
 # a condition or a note with no day cue is no `until` (in doubt nothing is found).
 _KO_HANGUL_RX = re.compile(r"[\uac00-\ud7a3]")
-_KO_PARK_RX = re.compile(r"\ud30c\ud0b9|\ubbf8\ub904|\ubbf8\ub8e8|\ubcf4\ub958|\ub098\uc911\uc5d0|\uae30\ub2e4\ub824|\uae30\ub2e4\ub9ac")      # parking, putting off (and its forms), on hold, later, wait
-_KO_STOP_RX = re.compile(      # a negation or a cancel (do not, stop, no need, can't, not), a past tense, a condition, an earlier time
+_KO_PARK_RX = re.compile(r"\ud30c\ud0b9|\ubbf8\ub904|\ubbf8\ub8e8|\ubcf4\ub958")      # parking, putting off (and its forms), on hold
+_KO_STOP_RX = re.compile(      # a negation or a cancel (do not, stop, no need, can't, not), a past tense, a condition, an earlier time, a question with no mark (-kka, -nayo, -jyo; the kka of the word for 'until' is no question), a question with no mark (-kka, -nayo, -jyo; the -kka of the word for 'until' is no question)
     r"\ud558\uc9c0\s*\ub9c8|\uc9c0\s*\ub9c8|\ub9d0\uc544|\ub9d0\uace0|\ub9d0\ub77c|\uc548\s*\ud574|\uc548\s*\ub3fc|\uc548\s*\ub428|\uc54a|\ucde8\uc18c|\ubabb|\uc544\ub2c8|\uae08\uc9c0|\ud544\uc694\s*\uc5c6|\uc5c6\uc774"
-    r"|\ud588|\uc558|\uc5c8|\ub1a8|\uc5b4\uc81c|\uc9c0\ub09c|\uc774\ubbf8|\ubc29\uae08|\ub9cc\uc57d|\ud639\uc2dc|\uba74")
+    r"|\ud588|\uc558|\uc5c8|\ub1a8|\uc5b4\uc81c|\uc9c0\ub09c|\uc774\ubbf8|\ubc29\uae08|\ub9cc\uc57d|\ud639\uc2dc|\uba74"
+    r"|\uae4c(?!\uc9c0)|\ub098\uc694|\uc8e0")
 _KO_TIME_RX = re.compile(r"(?:(\uc624\uc804|\uc624\ud6c4|\uc544\uce68|\uc800\ub141|\ub0ae|\ubc24)\s*)?(\d{1,2})\s*\uc2dc(?:\s*(?:(\ubc18)|(\d{1,2})\s*\ubd84))?")      # (am/pm/morning/evening/day/night) N o'clock (half | M minutes)
 _KO_DATE_RX = re.compile(r"(\d{1,2})\s*\uc6d4\s*(\d{1,2})\s*\uc77c")      # M month D day
 _KO_REL_RX = re.compile(r"\uc624\ub298|\ub0b4\uc77c|\ubaa8\ub808|\uae00\ud53c")      # today, tomorrow, the day after, in three days
@@ -169,8 +170,8 @@ def until(text: str, now: dt.datetime, parse_date: Callable[[str, dt.date], str]
     """The later time the note names, "" when it is not a first-person future with one: it names none, asks something, speaks of the past, is negated, is a deadline, says "go ahead" or is conditional."""
     t = " ".join(str(text or "").split())
     low = t.lower()
-    if t and len(t) <= _TEXT_MAX and _KO_HANGUL_RX.search(t):      # Korean: its own reading, the English gate below does not apply
-        return _until_ko(t, now)
+    if t and len(t) <= _TEXT_MAX and _KO_HANGUL_RX.search(t) and (ko := _until_ko(t, now)):      # a Korean park note: its own reading; a note it does not claim goes on to the English gate below, as before
+        return ko
     if not t or len(t) > _TEXT_MAX or "?" in t or _PAST_RX.search(t) or is_done(t) or not _CUE_RX.search(t):
         return ""
     if not _FUTURE_RX.search(t) or _NEG_RX.search(t) or _DEADLINE_RX.search(t) or _COND_RX.search(t) or _NOW_RX.search(t) or _NONACT_RX.search(t):
