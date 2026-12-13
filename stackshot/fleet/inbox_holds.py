@@ -33,6 +33,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.fleet import inbox as _inbox
+from stackshot.fleet import sessions_registry as _sr
 
 log = logging.getLogger("stackshot.inbox")
 LEDGER_NAME = "holds-api.json"       # {"<kind>": {"<key>": {"since": epoch, "expires": epoch | 0}}} in the state's anchor-hub folder: the times of the keys in the API's own files
@@ -270,8 +271,18 @@ def hold(keys: list[str], kinds: list[str], minutes: float | None = None, now: f
     return {"held": {kind: keys for kind in kinds}, "expires": exp or None}
 
 
+def _same(keys: list[str], lines: list[str] | set[str]) -> list[str]:
+    """The lines of a hold file that name the same session as one of `keys`: a line equal to a key, or one the registry resolves to the session a key resolves to (an old name of it, its id).
+    The registry gives none for an ambiguous name or one another live session holds now, so a line like that is never taken for this session's."""
+    ids = {sid for sid in (_sr.resolve(k) for k in keys) if sid}
+    if not ids:
+        return []
+    return [ln for ln in lines if ln not in keys and _sr.resolve(ln) in ids]
+
+
 def release(keys: list[str], kinds: list[str]) -> dict[str, Any]:
-    """Take these keys out of these sources' API files. A key held only in a file another tool writes (`held-<source>.txt`, the reboot's resume's `held-resume-<source>.txt`) is left where it is
+    """Take these keys out of these sources' API files, and with them the lines there that name the same session by another of its names (an old name before a rename, its id: `_same`).
+    A key held only in a file another tool writes (`held-<source>.txt`, the reboot's resume's `held-resume-<source>.txt`) is left where it is
     and named in `held_elsewhere` (a flat list of keys, only when there is one: that tool lifts its own holds), as is a key that stays held there after this release.
     → {released: {kind: the keys that were in the API's file}, held_elsewhere?: [keys]}."""
     out: dict[str, list[str]] = {}
@@ -280,13 +291,14 @@ def release(keys: list[str], kinds: list[str]) -> dict[str, Any]:
         led = _ledger_to_write()
         for kind in kinds:
             was = set(_read(_api_path(kind)))
-            out[kind] = [k for k in keys if k in was]
-            _edit(kind, [], keys)
-            for k in keys:
+            same = _same(keys, was)
+            out[kind] = [k for k in keys if k in was] + same
+            _edit(kind, [], keys + same)
+            for k in keys + same:
                 led.get(kind, {}).pop(k, None)
             other |= _elsewhere(kind)
         _save_ledger(led)
-    elsewhere = [k for k in keys if k in other]
+    elsewhere = [k for k in keys if k in other or _same([k], other)]
     return {"released": out, **({"held_elsewhere": elsewhere} if elsewhere else {})}
 
 

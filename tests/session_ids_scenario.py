@@ -332,22 +332,22 @@ live = {Tr["main_b"]: "home-sparrow-main"}
 check("inbox.take: a hold that lists the session by its sala id holds its lines", inbox.take(live, only_src="msg") == [], inbox.take(live, only_src="msg"))
 (T / "state/anchor-hub/held-msg.txt").write_text("home-sparrow-main\n", encoding="utf-8")
 check("inbox.take: a hold by name holds them too", inbox.take(live, only_src="msg") == [])
-# a hold on a name the session no longer carries (an alias: home-sparrow was home-sparrow-main's name; the permanent id is the same) holds nothing of the session that carries the id now
+# a hold on an old name of the session (an alias: home-sparrow was home-sparrow-main's name, and no other session has taken it) holds the session that carries the id now
 class _Cap(logging.Handler):
     def __init__(self): super().__init__(); self.msgs = []
     def emit(self, r): self.msgs.append(r.getMessage())
 cap = _Cap(); logging.getLogger("stackshot.inbox").addHandler(cap)
 def unlease(res): inbox.ack([], failed=[i for r_ in res for i in r_["ids"]], now=0)       # the lines are offered again at once
 (T / "state/anchor-hub/held-msg.txt").write_text("home-sparrow\nsomebody-else\n", encoding="utf-8")
-check("expand_flag: an alias adds no permanent id; the current name, the id and a transcript id do", S["main"] not in sr.expand_flag(["home-sparrow"]) and "home-sparrow" in sr.expand_flag(["home-sparrow"])
+check("expand_flag: an old name only this session carried adds its permanent id, as the current name, the id and a transcript id do", S["main"] in sr.expand_flag(["home-sparrow"]) and "home-sparrow" in sr.expand_flag(["home-sparrow"])
       and S["main"] in sr.expand_flag(["home-sparrow-main"]) and S["main"] in sr.expand_flag([S["main"]]) and S["main"] in sr.expand_flag([Tr["main_a"]]), (sr.expand_flag(["home-sparrow"]), sr.expand_flag(["home-sparrow-main"])))
 t_alias = inbox.take(live, only_src="msg", now=time.time())
-check("inbox.take: a hold on an old name (an alias) of the live session holds none of its lines", t_alias and t_alias[0]["session"] == Tr["main_b"], t_alias)
-check("inbox.take: …and logs nothing, the line is not skipped", not cap.msgs, cap.msgs)
-unlease(t_alias)
+check("inbox.take: a hold on an old name (an alias) of the live session holds its lines", t_alias == [], t_alias)
+check("inbox.take: …and the server says the entry is an old name", len(cap.msgs) == 1 and "an old name of home-sparrow-main" in cap.msgs[0], cap.msgs)
+cap.msgs.clear(); inbox._stale_logged.clear()
 (T / "state/anchor-hub/held-msg.txt").write_text("home-sparrow\nhome-sparrow-main\n", encoding="utf-8")
 check("inbox.take: the old name AND the live name held → the live name still holds", inbox.take(live, only_src="msg", now=time.time()) == [])
-check("inbox.take: …and a hold on the live name logs nothing (a live name is no stale entry)", not cap.msgs, cap.msgs)
+cap.msgs.clear(); inbox._stale_logged.clear()
 (T / "state/anchor-hub/held-msg.txt").write_text(Tr["main_a"] + "\n", encoding="utf-8")
 check("inbox.take: a hold on one of its transcript ids still holds it", inbox.take(live, only_src="msg", now=time.time()) == [])
 (T / "state/anchor-hub/held-msg.txt").write_text("home-gone\n", encoding="utf-8")
@@ -362,19 +362,21 @@ check("inbox.take: a line addressed to the old name is held by a hold on that na
 inbox.take({}, only_src="msg", now=t0 + 60)
 check("inbox.take: the same stale entry logs once per hour, again after it", len(cap.msgs) == 1 and (inbox.take({}, only_src="msg", now=t0 + 3700) or True) and len(cap.msgs) == 2, cap.msgs)
 inbox.ack([iid_old]); logging.getLogger("stackshot.inbox").removeHandler(cap)
-# the release list of a paused source reads the same way: an old name releases nothing of the live session
+# the release list of a paused source reads the same way: an old name releases the live session that alone carried it
 (T / "state/anchor-hub/held-msg.txt").write_text("", encoding="utf-8")
 (T / "state/anchor-hub/paused-msg.json").write_text("{}", encoding="utf-8")
 (T / "state/anchor-hub/release-msg.txt").write_text("home-sparrow\n", encoding="utf-8")
-check("inbox.take: a paused source: a release of an old name releases none of the live session's lines", inbox.take(live, only_src="msg", now=time.time()) == [])
+t_rel0 = inbox.take(live, only_src="msg", now=time.time())
+check("inbox.take: a paused source: a release of an old name releases the live session's lines", t_rel0 and t_rel0[0]["session"] == Tr["main_b"], t_rel0)
+unlease(t_rel0)
 (T / "state/anchor-hub/release-msg.txt").write_text("home-sparrow-main\n", encoding="utf-8")
 t_rel = inbox.take(live, only_src="msg", now=time.time())
 check("inbox.take: …a release of its current name does", t_rel and t_rel[0]["session"] == Tr["main_b"], t_rel)
 unlease(t_rel)
 (T / "state/anchor-hub/paused-msg.json").unlink(); (T / "state/anchor-hub/release-msg.txt").unlink()
 (T / "state/anchor-hub/held-msg.txt").write_text("home-sparrow\n", encoding="utf-8")
-check("push: a hold on an old name does not pause the session that carries the id now; the hold on the live name does",
-      not push.paused("home-sparrow-main") and (T / "state/anchor-hub/held-msg.txt").write_text("home-sparrow-main\n") and push.paused("home-sparrow-main"))
+check("push: a hold on an old name pauses the session that carries the id now, as the hold on the live name does",
+      push.paused("home-sparrow-main") and not push.paused("home-sparrow-docs") and (T / "state/anchor-hub/held-msg.txt").write_text("home-sparrow-main\n") and push.paused("home-sparrow-main"))
 (T / "state/anchor-hub/held-msg.txt").write_text("", encoding="utf-8")
 taken = inbox.take(live, only_src="msg")
 check("inbox.take: with nothing held the lines go to the pane", taken and taken[0]["session"] == Tr["main_b"], taken)
@@ -395,11 +397,40 @@ check("push: …and both files together hold both names", push.paused("home-spar
 _hm.write_text("", encoding="utf-8"); _hr.write_text("", encoding="utf-8")
 check("push: both files empty hold nothing", not push.paused("home-sparrow-main") and not push.paused("home-sparrow-docs"))
 _hr.write_text("home-sparrow\n", encoding="utf-8")
-check("push: an old name in the resume's file holds nothing of the session that carries the id now", not push.paused("home-sparrow-main"))
+check("push: an old name in the resume's file holds the session that carries the id now", push.paused("home-sparrow-main") and not push.paused("home-sparrow-docs"))
 _hr.write_text("home-sparrow-main\n", encoding="utf-8")
 check("push: ANCHOR_PUSH_FORCE overrides a hold in the resume's file too", push.paused("home-sparrow-main") and not (os.environ.update(ANCHOR_PUSH_FORCE="1") or push.paused("home-sparrow-main")))
 os.environ.pop("ANCHOR_PUSH_FORCE", None)
 _hm.write_text("", encoding="utf-8"); _hr.unlink(missing_ok=True)
+# a hold or release made under a name the session has since dropped: home-sparrow-main was renamed home-sparrow-lead
+from stackshot.fleet import inbox_holds as ih
+_hap = inbox.FLAGS / "held-api-msg.txt"
+def _renamed(main_name="home-sparrow-lead", main_aliases=("home-sparrow", "home-sparrow-main"), docs_name="home-sparrow-docs", docs_aliases=()):
+    put_registry([{**r_, "name": main_name, "aliases": list(main_aliases)} if r_["id"] == S["main"] else {**r_, "name": docs_name, "aliases": list(docs_aliases)} if r_["id"] == S["docs"] else r_ for r_ in ROWS]); sr.reset()
+_renamed(); _hm.write_text("home-sparrow-main\n", encoding="utf-8")
+check("old name: a hold by the old name still holds the renamed session", push.paused("home-sparrow-lead") and not push.paused("home-sparrow-docs"), sr.expand_flag(["home-sparrow-main"]))
+_hm.write_text("", encoding="utf-8")
+ih.hold(["home-sparrow-main"], ["msg"])
+check("old name: a hold made through the API under the old name holds the renamed session", push.paused("home-sparrow-lead"))
+rel = ih.release(["home-sparrow-lead"], ["msg"])
+check("old name: a release by the new name removes the line that lists only the old name", rel["released"]["msg"] == ["home-sparrow-main"] and "home-sparrow-main" not in _hap.read_text() and not push.paused("home-sparrow-lead") and "held_elsewhere" not in rel, (rel, _hap.read_text()))
+ih.hold(["home-sparrow-main"], ["msg"]); rel = ih.release([S["main"]], ["msg"])
+check("old name: a release by the id removes it too", rel["released"]["msg"] == ["home-sparrow-main"] and not push.paused("home-sparrow-lead"), rel)
+_hm.write_text("home-sparrow-main\n", encoding="utf-8")
+check("old name: the other tool's file is never written by a release, and is named held_elsewhere", ih.release(["home-sparrow-lead"], ["msg"]).get("held_elsewhere") == ["home-sparrow-lead"] and _hm.read_text() == "home-sparrow-main\n")
+_hm.write_text("", encoding="utf-8")
+# the old name another live session now carries as its current name: docs took home-sparrow-main
+_renamed(docs_name="home-sparrow-main", docs_aliases=("home-sparrow-docs",)); _hm.write_text("home-sparrow-main\n", encoding="utf-8")
+check("old name taken by another live session: the hold does not hold the renamed session, and holds the taker", not push.paused("home-sparrow-lead") and S["main"] not in sr.expand_flag(["home-sparrow-main"]) and S["docs"] in sr.expand_flag(["home-sparrow-main"]), sr.expand_flag(["home-sparrow-main"]))
+_hm.write_text("", encoding="utf-8"); ih.hold(["home-sparrow-main"], ["msg"]); rel = ih.release(["home-sparrow-lead"], ["msg"])
+check("old name taken by another live session: a release by the renamed session's name removes nothing of the taker's hold", rel["released"]["msg"] == [] and "home-sparrow-main" in _hap.read_text(), (rel, _hap.read_text()))
+ih.release(["home-sparrow-main"], ["msg"])
+# an old name two sessions carried, neither now: it names no one
+_renamed(main_aliases=("home-sparrow", "home-shared"), docs_aliases=("home-shared",)); _hm.write_text("home-shared\n", encoding="utf-8")
+check("ambiguous old name: holds neither session", not push.paused("home-sparrow-lead") and not push.paused("home-sparrow-docs") and not ({S["main"], S["docs"]} & sr.expand_flag(["home-shared"])), sr.expand_flag(["home-shared"]))
+_hm.write_text("", encoding="utf-8"); ih.hold(["home-shared"], ["msg"]); rel = ih.release(["home-sparrow-lead"], ["msg"])
+check("ambiguous old name: a release by either session's name removes nothing", rel["released"]["msg"] == [] and "home-shared" in _hap.read_text(), (rel, _hap.read_text()))
+ih.release(["home-shared"], ["msg"]); put_registry(ROWS); sr.reset()
 check("sessions index: a lookup by sala id finds the pane's row with the registry's name; iteration lists each session once", sr._sessions_index().get(S["main"], {}).get("name") == "home-sparrow-main"
       and S["main"] not in list(sr._sessions_index()) and len(list(sr._sessions_index())) == len(FLEET) and S["main"] in sr._sessions_index())
 
