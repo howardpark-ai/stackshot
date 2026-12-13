@@ -183,8 +183,14 @@ def alive(pid) -> bool:
 def resolve(name: str) -> str:
     """name or transcript uuid → the socket of a live pane on this box ('' when none; the most recently updated wins)."""
     best = None
-    for r in registry():
-        if r.get("name") != name and r.get("sessionId") != name:
+    rows = registry()
+    if not any(r.get("name") == name or r.get("sessionId") == name for r in rows):       # no pane goes by this name: an old name of the session (an alias) finds the pane it has now
+        known = {*_sr.names_of(name), *_sr.transcripts(name)} - {name} if _sr.resolve(name) else set()
+        if known:
+            rows = [r for r in rows if r.get("name") in known or r.get("sessionId") in known]
+            name = ""
+    for r in rows:
+        if name and r.get("name") != name and r.get("sessionId") != name:
             continue
         pid, sock = r.get("pid"), r.get("messagingSocketPath")
         if not (pid and sock and os.path.exists(sock) and alive(pid)):

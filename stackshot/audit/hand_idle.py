@@ -160,10 +160,10 @@ def mark_mover_told(meta: dict[str, Any], now: float) -> None:
     meta[KEY] = {**_record(meta), "mover_told_at": now}
 
 
-def _front_step_open(meta: dict[str, Any], mover: str) -> bool:
+def _front_step_open(meta: dict[str, Any], mover: str, same: Callable[[Any, Any], bool] | None = None) -> bool:
     """Is a step of the owner's (one that names nobody counts) or of `mover` itself open on the item? A step of a third session is not."""
     try:
-        return any(s["status"] == _steps.OPEN and (_steps.is_his(s["text"]) or _steps.opener(s["text"]).casefold() == str(mover).casefold()) for s in _steps.view(meta))
+        return any(s["status"] == _steps.OPEN and (_steps.is_his(s["text"]) or (same or _same_name)(_steps.opener(s["text"]), mover)) for s in _steps.view(meta))
     except Exception:  # noqa: BLE001
         return True      # a record that cannot be read leaves the item where it is
 
@@ -185,7 +185,7 @@ def _idle_row(items: dict[str, dict[str, Any]], gid: str, now: float, front: Cal
     if _ho.awaiting_session(it):
         return None      # an untaken hand-off is the hand-off audit's, front agent or not
     project = str(meta.get("project") or "")
-    if front is not None and front(mover, project) and _front_step_open(meta, mover):
+    if front is not None and front(mover, project) and _front_step_open(meta, mover, same):
         return None      # a front agent's item is left where it is while a step of the owner's or of that agent's own is open; one with no such step (an answered item, say) is idle like any other
     if not _hourly.idle_marked(meta, now):
         return None

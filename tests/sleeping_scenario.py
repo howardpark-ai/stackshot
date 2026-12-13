@@ -151,6 +151,7 @@ HUB = pathlib.Path(push.A); HUB.mkdir(parents=True, exist_ok=True)
 Q = HUB / "queue-msg"; LOG = HUB / rr.LOG_NAME
 push.SRC, push.Q = "msg", str(Q)
 sock_sent = []
+_real_resolve = push.resolve
 push.resolve = lambda name: ""                  # no pane listens on a socket: every line takes the queue
 push.send = lambda sock, text: sock_sent.append((sock, text)) or True
 _real_inbox_serves = push.inbox_serves
@@ -274,6 +275,30 @@ rows_lk[NAP.upper()]["name"] = "work-osprey-nap"       # the later sections read
 lk.write_text(json.dumps(rows_lk)); os.utime(lk, ns=(time.time_ns() + 600 * 10**9,) * 2); cl.setup_result(HOST, True, now=NOW0 + 21)
 push.inbox_serves = lambda name: False; _sr.reset()
 
+# a session renamed (same permanent id): the places that matched it by name alone find it by its old name or its new one
+from stackshot.anchors import anchors as _anc
+check("renamed session_hubs: a page that still lists the agent under its old name keeps the hub for the new name, and for the old name and the id",
+      all(_anc.session_hubs(n, {"projects/alpha": {"agents": {"work-osprey-nap": {}}}}, {}) == ["projects/alpha"] for n in (REN, "work-osprey-nap", PERM)), _anc.session_hubs(REN, {"projects/alpha": {"agents": {"work-osprey-nap": {}}}}, {}))
+check("renamed session_hubs: a page that lists some other name gives no hub", _anc.session_hubs(REN, {"projects/alpha": {"agents": {"work-other": {}}}}, {}) == [])
+cfg.CFG.setdefault("fleet", {})["operator_session"] = REN
+vv = cl._view(cl.load(), NOW0 + 30)
+check("renamed operator: the heartbeat row that carries the old name is the operator's session (matched by permanent id)", any(mj.get("master_session") == NAP and mj.get("master") == REN for mj, _rows in vv.values()), [mj.get("master_session") for mj, _rows in vv.values()])
+pane_dir = T / "cli-panes"; pane_dir.mkdir(); (T / "pane.sock").write_text("")
+(pane_dir / "1.json").write_text(json.dumps({"name": REN, "sessionId": "00000000-0000-4000-8000-0000000000bb", "pid": os.getpid(), "messagingSocketPath": str(T / "pane.sock"), "updatedAt": 5}))
+push.REG = str(pane_dir)
+check("renamed pane: the new name and an old name (alias) both find the live pane", all(_real_resolve(n) == str(T / "pane.sock") for n in (REN, "work-osprey-nap")), (_real_resolve(REN), _real_resolve("work-osprey-nap")))
+check("renamed pane: a name nobody has still finds no pane", _real_resolve("work-nobody-here") == "")
+# the old name is ambiguous (a second live session keeps it as an alias too): the registry cannot say whose it is, so each place keeps its raw-name behaviour
+PERM2 = "00000000-0000-4000-8000-0000000000ab"
+REGF.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {PERM: reg_row(PERM, REN, aliases=["work-osprey-nap"], tr=[NAP]), PERM2: reg_row(PERM2, "work-other", aliases=["work-osprey-nap"])}}))
+os.utime(REGF, ns=(time.time_ns() + 199 * 10**9,) * 2); _sr.reset()
+check("ambiguous alias: the registry resolves the shared old name to nobody", _sr.resolve("work-osprey-nap") is None and _sr.resolve(REN) == PERM)
+check("ambiguous alias: session_hubs for the shared name still matches a page that lists that exact name", _anc.session_hubs("work-osprey-nap", {"projects/alpha": {"agents": {"work-osprey-nap": {}}}}, {}) == ["projects/alpha"])
+check("ambiguous alias: the old name finds no pane (nothing carries it), as before", _real_resolve("work-osprey-nap") == "")
+cfg.CFG["fleet"]["operator_session"] = "work-osprey-nap"
+vv = cl._view(cl.load(), NOW0 + 30)
+check("ambiguous alias: the operator is still the row that carries the configured name", any(mj.get("master_session") == NAP for mj, _rows in vv.values()), [mj.get("master_session") for mj, _rows in vv.values()])
+cfg.CFG["fleet"]["operator_session"] = ""; push.REG = os.path.expanduser("~/.claude/sessions")
 REGF.unlink(); _sr.reset()
 push.inbox_serves = lambda name: False
 

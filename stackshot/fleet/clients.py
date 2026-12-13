@@ -67,6 +67,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.fleet import fleet as _flt
 from stackshot.fleet import liveness as _lv
+from stackshot.fleet import sessions_registry as _sr
 
 DIR: Path = _cfg.state("clients")
 STATE: Path = DIR / "state.json"
@@ -752,8 +753,10 @@ def _view(st: dict[str, Any], now: float) -> dict[str, tuple[dict[str, Any], dic
         for k in ("setup", "updates", "stackshot", "stackshot_version", "gbrain"):       # the last setup run, update attempts (setup_result, checkin), the box's checkout commit and its gbrain version, when reported
             if m.get(k):
                 mj[k] = m[k]
-        if operator:                                      # the running session of that name first, else the one gone most recently
-            hit = next((u for u, s in sorted(rows.items(), key=lambda kv: (1 if kv[1].get("gone") else 0, -_ts(kv[1].get("gone")))) if s.get("name") == operator), "")
+        if operator:                                      # the running session of that name first (or of its permanent id: a rename keeps the operator the same session)
+            op_id = _sr.resolve(operator)
+            is_op = lambda n, u: n == operator or bool(op_id and op_id in (_sr.resolve(n), _sr.resolve(u)))      # else the one gone most recently
+            hit = next((u for u, s in sorted(rows.items(), key=lambda kv: (1 if kv[1].get("gone") else 0, -_ts(kv[1].get("gone")))) if is_op(s.get("name"), u)), "")
             if hit:
                 mj["master"] = operator; mj["master_session"] = hit
         mj["source"] = "client"
