@@ -22,6 +22,7 @@ from stackshot.web.tools.text import _SEVERAL, _AFTER_PARAM, _ALIASES, _ASK_NONE
 _ask_after_write = None      # set by register: the server's own, looked up at each call
 _sender_not_owner = None      # set by register: the server's own, looked up at each call
 _update = None      # set by register: the server's own, looked up at each call
+_busy_read = None      # set by register: when the agent-state snapshot behind that proof was read (the refusal says so); None leaves the refusal's plain words
 _busy_live = None      # set by register: the server's proof of what of a mover's own runs on an item (gates.gate_busy_hold); None passes every write
 
 
@@ -237,7 +238,7 @@ def stackshot_update(
         live_ = (lambda g_, who_: _busy_live(g_, who_)) if _busy_live is not None else None
         _gates.gate_busy_hold(gid_, sender, hold=hold, wake=wake, ask_by=ask_by, wait_kind="list" if list_in else wait_kind, needs=needs, after=after or "",
                               mover=mover, next_text=next, status=status, done=done, clear_hold=clear_hold, clear_wake=clear_wake, clear_wait=clear_wait, clear_needs=clear_needs, clear_after=clear_after,
-                              clear_next=clear_next, live=live_)      # before the item lock: an item its mover is moving is not paused
+                              clear_next=clear_next, live=live_, read_at=_busy_read)      # before the item lock: an item its mover is moving is not paused
         busy_note = _gates.busy_note_answer(gid_, hold=hold, next_text=next, reword=reword, mover=mover, live=live_)      # …and the proof for the reply note of a doing item whose next reads as a wait, read here, never under the item lock
         ask_pre = _gates.ask_pre(item_id)      # the ask that stands before this write, for its tail (the reminder, the ask-time check, an ask the author calls wrong)
         with _writes.session_write():
@@ -264,10 +265,11 @@ def _close_status(status: str, *close_parts: str) -> str:
     return "completed"
 
 
-def register(mcp, *, ask_after_write, sender_not_owner, update, busy_live=None) -> None:
+def register(mcp, *, ask_after_write, sender_not_owner, update, busy_live=None, busy_read_at=None) -> None:
     """Adds the tool of this module to `mcp`, and takes the server's callables the bodies use."""
-    global _ask_after_write, _sender_not_owner, _update, _busy_live
+    global _ask_after_write, _sender_not_owner, _update, _busy_live, _busy_read
     _busy_live = busy_live
+    _busy_read = busy_read_at
     _ask_after_write = ask_after_write
     _sender_not_owner = sender_not_owner
     _update = update
