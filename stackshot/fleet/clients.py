@@ -25,7 +25,8 @@ names it as owner (its uuid or its name), so the store cannot grow without bound
 A sleeper is neither: the fleet tool puts a session that has been idle for a while to sleep (its process ends, its pane stays, a line addressed
 to it wakes it) and marks its row in the links store below with `sleeping`, the ISO time it went to sleep. Such a session is in no puller's poll,
 so a row with a non-empty `sleeping` is kept from `gone`, from the hook TTL and from the horizon for as long as the mark is there, and the view's row
-carries `sleeping`; stackshot only reads the mark, never writes it and never wakes anyone. When the mark goes the normal rules start from that moment.
+carries `sleeping`; stackshot only reads the mark, never writes it and never wakes anyone. A sleeper has no puller to report a rename either: the fleet tool's rename of a sleeping
+session republishes its link row under the new name, so the view's row takes its name from that row (`sleeper_names`; the name it held before becomes `previous_name`). When the mark goes the normal rules start from that moment.
 A sleeper last reported from a box that was later retired ([fleet] retired_letters) would keep that box's letter for ever, since no puller reports a sleeper: where the
 agents' box ([agents_box] ssh) names a machine of the view that is not retired, such a row is read as that machine's (`sleeper_homes`: in the view, so in every reader, and in
 `sessions_on`); the stored record keeps its letter, so a later report from a puller or a hook still moves it for good.
@@ -611,7 +612,7 @@ def sleeper_homes(st: dict[str, Any], asleep: dict[str, str]) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------- session links, from the fleet tool
-_LINKS: dict[str, Any] = {"dir": None, "sig": None, "map": {}, "sleep": {}}           # the last read of the fleet tool's store, kept while no file in it changes
+_LINKS: dict[str, Any] = {"dir": None, "sig": None, "map": {}, "sleep": {}, "sleep_name": {}}           # the last read of the fleet tool's store, kept while no file in it changes
 _LINKS_WARNED: list[str] = [""]                                          # the problem last logged, so it is logged once and again only when it changes
 
 
@@ -655,7 +656,7 @@ def session_links() -> dict[str, str]:
     raises."""
     d = _links_dir()
     if d is None:
-        _LINKS.update(dir=None, sig=None, map={}, sleep={}); _links_warn(""); return {}
+        _LINKS.update(dir=None, sig=None, map={}, sleep={}, sleep_name={}); _links_warn(""); return {}
     try:
         files = sorted(p for p in d.glob("*/sessions.json") if len(p.parent.name) == 1)
         sig = tuple((str(p), st.st_ino, st.st_mtime_ns, st.st_size) for p, st in ((p, p.stat()) for p in files))
@@ -663,10 +664,10 @@ def session_links() -> dict[str, str]:
         files, sig = [], None; _links_warn(f"{d} not readable ({type(e).__name__}); sessions are named without a link")
     if not sig:
         if sig is not None: _links_warn(f"no <letter>/sessions.json under {d}; sessions are named without a link")
-        _LINKS.update(dir=str(d), sig=None, map={}, sleep={}); return {}
+        _LINKS.update(dir=str(d), sig=None, map={}, sleep={}, sleep_name={}); return {}
     if _LINKS["dir"] == str(d) and _LINKS["sig"] == sig:
         return _LINKS["map"]
-    out: dict[str, str] = {}; zz: dict[str, str] = {}; bad = []; junk = []
+    out: dict[str, str] = {}; zz: dict[str, str] = {}; zn: dict[str, str] = {}; bad = []; junk = []
     for p in files:
         try:
             rows = json.load(open(p, encoding="utf-8"))
@@ -676,6 +677,9 @@ def session_links() -> dict[str, str]:
         for u, row in rows.items():
             if _lv.sleeping(row):                                      # the fleet tool's mark of a session put to sleep (its process ended, its pane stays): read here, never written
                 zz.setdefault(str(u).strip().lower(), _lv.sleeping(row))
+                nm = row.get("name") if isinstance(row, dict) else None
+                if isinstance(nm, str) and nm.strip():           # the name the fleet tool has for the sleeper now (a rename while it sleeps republishes this row)
+                    zn.setdefault(str(u).strip().lower(), nm.strip())
             url = row.get("url") if isinstance(row, dict) else None
             if not isinstance(url, str) or not url.strip():
                 continue
@@ -685,7 +689,7 @@ def session_links() -> dict[str, str]:
             out.setdefault(str(u).strip().lower(), url)
     _links_warn("; ".join(x for x in (f"unreadable sessions.json under {d} for {', '.join(bad)}, its sessions named without a link" if bad else "",
                                       f"skipped {len(junk)} url(s) that are not http(s) under {d} ({', '.join(junk[:5])}), named without a link" if junk else "") if x))
-    _LINKS.update(dir=str(d), sig=sig, map=out, sleep=zz)
+    _LINKS.update(dir=str(d), sig=sig, map=out, sleep=zz, sleep_name=zn)
     return out
 
 
@@ -694,6 +698,13 @@ def sleeping_sessions() -> dict[str, str]:
     pane stays, and a line addressed to it wakes it. Read with the links (one file read, never raises); only a non-empty string counts, and a session that wakes has no key."""
     session_links()
     return dict(_LINKS.get("sleep") or {})
+
+
+def sleeper_names() -> dict[str, str]:
+    """transcript uuid (lowercased) → the name the fleet tool's link row gives the session now, for every session `sleeping_sessions` lists (a row with no name has no key). A sleeper is in no puller's poll, so the server's own
+    record keeps the name it had when it went to sleep; a rename made while it sleeps changes the link row only, and this is how the view learns it. Read with the links, never raises."""
+    session_links()
+    return dict(_LINKS.get("sleep_name") or {})
 
 
 # ---------------------------------------------------------------------------- the view every reader uses
@@ -713,7 +724,7 @@ def _view(st: dict[str, Any], now: float) -> dict[str, tuple[dict[str, Any], dic
     operator = str(_cfg.get("fleet", "operator_session") or "")        # the one way to name the operator session
     out: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     links = session_links()
-    asleep = sleeping_sessions()
+    asleep = sleeping_sessions(); sleep_name = sleeper_names()
     home = sleeper_homes(st, asleep)                      # a sleeper stored under a retired box's letter is read under the agents' machine's
     for name, m in st["machines"].items():
         L = m["letter"]; on = _lv.puller_online(m, now)
@@ -727,6 +738,11 @@ def _view(st: dict[str, Any], now: float) -> dict[str, tuple[dict[str, Any], dic
                 r["machine"] = L
             if u.strip().lower() in asleep:                   # asleep: present, never gone (a stamp left from before the mark was read is not shown), with the time it went to sleep
                 r.pop("gone", None); r["sleeping"] = asleep[u.strip().lower()]
+                nm = sleep_name.get(u.strip().lower())        # renamed while it slept: the link row has the name it has now, the server's record the one it went to sleep under
+                if nm and nm != r["name"]:
+                    if r["name"]:
+                        r["previous_name"] = r["name"]
+                    r["name"] = nm
             r["url"] = links.get(u.strip().lower(), "")       # the fleet tool's link (the map's keys are lowercased) for this transcript id, whatever the bridge does; none → the plain name
             rows[u] = r
         mj: dict[str, Any] = {"letter": L, "fleet": m.get("fleet") or name, "claude": m.get("claude") or "", "master": "", "master_session": "",

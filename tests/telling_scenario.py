@@ -361,6 +361,21 @@ if MAIN:
 for (label, got), (_l, _t, want) in zip(run_cases(), CASES):
     check(f"{label}", got == want, f"\n  got  {got!r}\n  want {want!r}")
 
+# ---------------------------------------------------------------- 3b. a send the delivery script reports as not delivered (push.py exit 4: a line for a pane on another machine that nothing serves)
+(T / "notdelivered.py").write_text("import sys\nprint('not delivered: ' + sys.argv[-2] + ' runs on another machine and nothing serves it')\nsys.exit(4)\n")
+def _failed_send():
+    res: dict = {}
+    G.record_undelivered("a1", BACK, "ask", "stale row")      # a row of another notice stays whatever comes
+    with patched(G, PUSH=[sys.executable, str(T / "notdelivered.py")], front_gate=lambda *a: False):
+        for _ in range(3):      # the same notice is sent again on three passes (a tick that tells the same thing): the failure is told each time, and written once
+            th = G.tell_woken("a1", BACK, "[stackshot] a notice", tag="ask", result=res)
+            th.join(timeout=60)
+    meta = json.loads((T / "store/a/1.json").read_text(encoding="utf-8")).get("metadata", {})
+    return res, [(r.get("tag"), r.get("why")) for r in meta.get("undelivered", []) if r.get("tag") == "ask"]
+_res, _rows = _failed_send()
+check("3b a send that push.py answers `not delivered` (exit 4) is a failure for its caller: ok false and the words why, never an exception", _res.get("ok") is False and str(_res.get("why")).startswith("not delivered:"), _res)
+check("3b …it is recorded on the item once, however many passes tell it again (the same to, tag and why within the hour write nothing more)", _rows == [("ask", "stale row"), ("ask", _res["why"][:200])], _rows)
+
 # ---------------------------------------------------------------- 4. flags
 with terminal_row(True):
     quiet = [told(lambda: G.tell_owner("a1", it_back, "was completed (done)", OTHER)), told(lambda: G.tell_observers("a4", it_obs, "was dropped", OTHER)), told(lambda: G.tell_owner_change("a1", item("1", mover=BACK, next="x: y"), {"next": "z: q"}, OTHER, False, False)),
