@@ -610,6 +610,11 @@ with registry({ID["my-front"]: ("my-front", "live", ["desk-two"]), TWIN: ("desk-
     switches(["desk-two"])
     check("16 an old name another session has taken since is not the sender's own", _messaging.router_to_background("my-front") == "", _messaging.router_to_background("my-front"))
 
+with registry({ID["my-front"]: ("my-front", "live", ["desk-one"])}):
+    check("16 the spellings of a session in the message log include its old names", {"my-front", "desk-one"} <= _messaging._idset("my-front", {}) and {"my-front", "desk-one"} <= _messaging._idset("desk-one", {}), (_messaging._idset("my-front", {}), _messaging._idset("desk-one", {})))
+with registry({ID["my-front"]: ("my-front", "live", ["desk-two"]), TWIN: ("desk-two", "live", [])}):
+    check("16 …but not an old name another session holds now", "desk-two" not in _messaging._idset("my-front", {}) and "desk-two" in _messaging._idset("desk-two", {}) and "my-front" not in _messaging._idset("desk-two", {}), (_messaging._idset("my-front", {}), _messaging._idset("desk-two", {})))
+
 # ---- 17. what reaches the background agent, and what it can send on
 FULL = f"{mark()}\na3: decide whether the export ships\n{ACKED}\nneeds: decision"
 switches(["second-front"]); fresh(); out = msg("other-front", FULL, "second-front"); settle()
