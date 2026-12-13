@@ -1,7 +1,8 @@
 """push.py — deliver one notice line into a live Claude Code session's inbox.
 
   push.py [--from <sender>] <session> <text>
-                                  deliver now, or queue when the session is not live: exit 0 delivered · 1 queued
+                                  deliver now, or queue when the session is not live: exit 0 delivered · 1 queued · 4 not delivered (a message-source line that no
+                                  queue could ever hand to anyone: the pane runs on another machine, or no machine lists the name; nothing is queued, `unflushable`)
                                   The drop opens with a `from: <sender>` line: --from, else $PUSH_FROM, else the
                                   calling program's name (its parent process), so a notice never reads as the owner's own prompt;
                                   with [anchor_hub] require_sender = true a drop without one is refused (exit 2)
@@ -15,7 +16,9 @@ this box with no puller checking in, by name or transcript uuid: the CLI's own r
 it to messagingSocketPath, live when the pid runs; one JSON line {"type":"user","message":{"role":"user","content":…}} on
 the socket (the format the CLI's uds-messaging debug log shows). A cloud or Cowork session (cse_…): `claude --cloud <id> -p
 <text>` queues it into the session as a user turn. Not delivered → queued in <state>/anchor-hub/queue[-msg]/<session>.jsonl;
-anchor-hub flushes queues when a session comes back.
+anchor-hub flushes queues when a session comes back, and only to a pane on this box (its socket in the CLI's registry): so a message-source line for a pane that runs on another machine and that no inbox
+serves, or for a name no machine or registry lists, is not queued but answered `not delivered` (exit 4), which the sender records (telling.tell_woken → record_undelivered). What still queues: a paused or held source, a cloud
+send that failed, and a pane that may come up on this box (the CLI's registry or this box's fleet row lists it, or the session registry has it with no other machine to say).
 
 Where the server is. By default (`[client] push_mode = "local"`, or $ANCHOR_PUSH_MODE) this program runs on the server's own box and puts the line into the local inbox and queue
 folders. On a box that is not the server's, those folders are nobody's: with `push_mode = "server"` (or "auto" and a client URL that is not this box: [client] url, <secrets>/client.url or
@@ -249,6 +252,38 @@ def deliver_inbox(name: str, text: str, sender: str = "", ref: str = "") -> int:
     print(f"inbox → {name}"); return 1
 
 
+def unflushable(name: str) -> str:
+    """Why a line for `name` could never leave the queue, in words ("" when it can, or when that cannot be told). The queue is flushed only to a socket of a pane on THIS box (`flush`: `resolve`, or a cloud session), so a line queued
+    for a pane that runs on another machine, or for a name nothing knows, waits for ever and is "told" to nobody. Message source only (the hub's anchor notices keep their rule), and not under ANCHOR_PUSH_FORCE. The queue stays for every
+    pane that may come up here: one the CLI's own registry on this box lists (its socket not up yet: a start, a relaunch), one a fleet row lists on this box's letter (its puller not checking in), one the session registry knows with no
+    machine to say otherwise or whose latest transcript was started here. A pane every row of which sits on another machine's letter, a registry session whose latest transcript was started on another machine, and a name no registry, row
+    or local pane knows are the cases it answers. Any read that fails answers "" (the line queues as it always did)."""
+    if SRC != "msg" or os.environ.get("ANCHOR_PUSH_FORCE"):
+        return ""
+    try:
+        from stackshot.fleet import fleet
+        sid = _sr.resolve(name)
+        mine = {name} | ({*_sr.names_of(sid), *_sr.transcripts(sid)} if sid else set())
+        if any(r.get("name") in mine or r.get("sessionId") in mine for r in registry()):
+            return ""                                     # the CLI on this box lists it (its pid or socket may be down for a moment)
+        away: list[str] = []
+        for L in fleet.letters():
+            for u, v in fleet.read(L, "sessions").items():
+                if u in mine or v.get("name") in mine or bool(sid and sid in (_sr.resolve(u), _sr.resolve(v.get("name")))):
+                    if L == PUB:
+                        return ""                         # a row of this box's own letter: its pane may come up here
+                    away.append(L); break
+        if away:
+            return f"it runs on machine {away[0]} and nothing there takes its lines"
+        if sid:
+            tr = [t for t in ((_sr.row(sid) or {}).get("transcripts") or []) if isinstance(t, dict)]
+            there = str((max(tr, key=lambda t: str(t.get("at") or "")) if tr else {}).get("machine") or "")
+            return f"its session was last started on machine {there}" if there and there != PUB else ""
+        return "no session of that name is listed on any machine or on this box"
+    except Exception:
+        return ""
+
+
 def retired(name: str, text: str, sender: str) -> str:
     """A message-source line for a name that is no live session (a retired agent, an old name, a name nobody runs) is not left in the queue: retired_recipient hands it to the project's router, or
     returns it to its sender, and answers the one line that says so ("" = as before: the name may be live, or anything failed, and the caller queues it)."""
@@ -358,6 +393,9 @@ def deliver(name: str, text: str, sender: str = "") -> int:
     said = retired(name, text, sender)
     if said:
         print(said); return 1
+    why = unflushable(name)
+    if why:                         # a line the queue could never hand to anyone is a failure the caller records (exit 4), not a "queued" nobody will ever see delivered
+        print(f"not delivered: {name}: {why}; nothing was queued"); return 4
     enqueue(name, text, sender); print(f"queued → {name}"); return 1
 
 

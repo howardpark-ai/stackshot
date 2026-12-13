@@ -1741,7 +1741,8 @@ def record_undelivered(gids: str, to: str, tag: str, why: str) -> list[str]:
     line nobody read), as `metadata.undelivered` = [{to, tag, at, why}], the last _UNDELIVERED_KEEP. A filing record: no clock
     moves; the server's note goes to the History (nothing is posted to the issue). The item shows it in `get`, and the brief and
     board.md count the open items that carry one. `gids` = one store id or several, comma-separated (a batched
-    notice). A state change by a session drops the record: the item has moved since. → the gids recorded."""
+    notice). A state change by a session drops the record: the item has moved since. The same failure (same session, tag and reason) within an hour of its record is not written again: a send that
+    fails on every pass leaves one record and one History line an hour, never one per tick. → the gids recorded."""
     out = []
     for g in [x for x in re.split(r"[,\s]+", str(gids or "")) if _GID.match(x)]:
         with _writes.ITEM_LOCK:                       # re-read under the lock: an update that landed meanwhile is kept
@@ -1749,7 +1750,10 @@ def record_undelivered(gids: str, to: str, tag: str, why: str) -> list[str]:
                 it = _load(g)
                 meta = dict(it.get("metadata") or {})
                 rows = [x for x in (meta.get("undelivered") if isinstance(meta.get("undelivered"), list) else []) if isinstance(x, dict)]
-                rows.append({"to": _session_label(to) or str(to), "tag": tag, "at": time.time(), "why": _clip_line(why, 200)})
+                who, why200, now = _session_label(to) or str(to), _clip_line(why, 200), time.time()
+                if any(x.get("to") == who and x.get("tag") == tag and x.get("why") == why200 and now - float(x.get("at") or 0) < 3600 for x in rows):
+                    continue      # the same failure again (a tick that tells the same thing, a pane that stays unreachable): one record, so a failing send writes the item once an hour at most
+                rows.append({"to": who, "tag": tag, "at": now, "why": why200})
                 meta["undelivered"] = rows[-_UNDELIVERED_KEEP:]
                 it["metadata"] = meta
                 _writes.save(g, it, note=f"a notice ({tag}) to {_session_label(to) or to} was not delivered: {_clip_line(why, 160)}")
