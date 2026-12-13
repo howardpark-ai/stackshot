@@ -532,13 +532,19 @@ def _handled(kind: str, how: str, note: str = "") -> None:
 
 
 def _idset(who: str, idx: dict[str, dict[str, Any]]) -> set[str]:
-    """Every spelling a session goes by in the message log: as written, its name, its session id (case-folded)."""
+    """Every spelling a session goes by in the message log: as written, its name, the old names the fleet's registry kept for it, its session id (case-folded)."""
     who = str(who or "").strip()
     out = {who.casefold()} if who else set()
     rec = idx.get(who)
     if rec and rec.get("name"):
         out.add(str(rec["name"]).casefold())
     out.update(k.casefold() for k, r in idx.items() if who and r.get("name") == who)
+    try:
+        rid = _sr.resolve(who) if who else None
+        if rid:       # a line is logged under the name its sender or addressee had then: the old names the registry kept for this session count, unless another session holds one now
+            out.update(n.casefold() for n in _sr.names_of(who) if _sr.resolve(n) == rid)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         sid = _session_id(who) if who else ""
         if sid:
