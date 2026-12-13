@@ -85,6 +85,7 @@ UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 _LOCK = threading.RLock()
 _REJECTED: dict[str, str] = {}                                           # uuid → the placeholder last refused for it, so a refusal is logged once, not every poll
 
+ON_RENAME: list[Any] = []                                                # callbacks f(old, new) the server sets: a session the registry saw renamed, called once the state is written and the lock is let go (a failing one is logged, never raised)
 log = logging.getLogger("stackshot.clients")                             # to the server's journal (stderr), at INFO, whatever the root logger is set to
 if not log.handlers:
     _h = logging.StreamHandler(sys.stderr); _h.setFormatter(logging.Formatter("clients: %(message)s"))
@@ -351,7 +352,7 @@ def placeholder(name: str, user: str = "", src: str = "") -> bool:
     return src != "user" and PLACEHOLDER_ANY.fullmatch(name) is not None
 
 
-def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float) -> dict[str, Any] | None:
+def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now: float, renamed: list[tuple[str, str]] | None = None) -> dict[str, Any] | None:
     uuid = str(rec.get("uuid") or rec.get("sessionId") or "").strip().lower()
     if not UUID.match(uuid):
         return None
@@ -377,6 +378,8 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
     if name and old and name != old:
         if s.get("name_source") not in PROVISIONAL and not placeholder(old, user, s.get("name_source") or ""):
             s["previous_name"] = old; s["renamed_at"] = _iso(now)            # what the fleet tool records for a /rename (a placeholder was never the name)
+            if renamed is not None:
+                renamed.append((old, name))                                  # the places that store the name follow it (ON_RENAME), after the lock
         log.info("rename: %s → %s for %s (name_source %r, via %s)", old, name, uuid, src, via)
     elif name and not old:
         log.info("name: %s for %s (name_source %r, via %s)", name, uuid, src, via)
@@ -399,17 +402,30 @@ def _upsert(st: dict[str, Any], letter: str, rec: dict[str, Any], via: str, now:
     return s
 
 
+def _follow_renames(renamed: list[tuple[str, str]]) -> None:
+    """Tell ON_RENAME of each rename the registry took (outside the lock: a callback may write pages). A failing callback is one log line, the rename is kept."""
+    for old, new in renamed:
+        for fn in list(ON_RENAME):
+            try:
+                fn(old, new)
+            except Exception as e:  # noqa: BLE001
+                log.warning("rename %s → %s: not followed (%s: %s)", old, new, type(e).__name__, e)
+
+
 def register(machine: str, rec: dict[str, Any], now: float | None = None) -> dict[str, Any]:
     """One session says it exists (its hook). → its record; raises ValueError for a record with no transcript uuid."""
     now = time.time() if now is None else now
+    renamed: list[tuple[str, str]] = []
     with _locked():
         st = load(); m = _machine(st, machine)
-        s = _upsert(st, m["letter"], rec, "hook", now)
+        s = _upsert(st, m["letter"], rec, "hook", now, renamed)
         if s is None:
             raise ValueError("uuid = the session's transcript id (a UUID), and not one that is live on another machine")
         m["seen"] = _iso(now)
         _write(STATE, st); _materialize(st, now)
-        return dict(s)
+        out = dict(s)
+    _follow_renames(renamed)
+    return out
 
 
 def seen(machine: str, uuid: str, now: float | None = None) -> bool:
@@ -443,9 +459,9 @@ def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] 
             m.pop("gbrain", None)
         if isinstance((facts or {}).get("updates"), list):                   # the helper's update attempts (optional; absent leaves the last list)
             m["updates"] = clean_updates(facts["updates"])
-        keep = set()
+        keep = set(); renamed: list[tuple[str, str]] = []
         for rec in sessions or []:
-            s = _upsert(st, m["letter"], rec, "puller", now)
+            s = _upsert(st, m["letter"], rec, "puller", now, renamed)
             if s is not None:
                 keep.add(str(rec.get("uuid") or rec.get("sessionId")).lower())
         keep = {u for u in keep if (st["sessions"].get(u) or {}).get("machine") == m["letter"]}
@@ -455,7 +471,9 @@ def checkin(machine: str, sessions: list[dict[str, Any]], facts: dict[str, Any] 
                     s.setdefault("gone", _iso(now))      # (_expire, below, lifts it again from a sleeper: no process to poll is no sign it is gone)
         _expire(st, now)
         _write(STATE, st); _materialize(st, now); flag_lag(st)
-        return dict(m)
+        out = dict(m)
+    _follow_renames(renamed)
+    return out
 
 
 # ---------------------------------------------------------------------------- a machine's setup runs and update attempts
