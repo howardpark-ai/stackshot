@@ -154,7 +154,9 @@ sock_sent = []
 push.resolve = lambda name: ""                  # no pane listens on a socket: every line takes the queue
 push.send = lambda sock, text: sock_sent.append((sock, text)) or True
 _real_inbox_serves = push.inbox_serves
+_real_pub = push.PUB
 push.inbox_serves = lambda name: False
+push.PUB = "a"                                 # this scenario's box is the machine of host-a: a pane listed there is one of this box (its line queues for the socket)
 def deliver(name, text, sender):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf): rc = push.deliver(name, text, sender)
@@ -185,7 +187,7 @@ check("control: the same line for the pane gone as long is readdressed to its pr
 
 # a sleeper renamed while it slept: its heartbeat row still carries the old name, the registry (permanent id, aliases, transcripts) the new one. Its line still goes to the inbox the fleet tool wakes sleepers from
 from stackshot.service import audit_ticks as _at
-push.inbox_serves = _real_inbox_serves
+push.inbox_serves = _real_inbox_serves; push.PUB = _real_pub
 REN = "work-osprey-renamed"
 REGF = T / "links/a/session-registry.json"
 def reg_row(sid, name, aliases=(), tr=()):
@@ -208,6 +210,69 @@ check("same-name sleeper: the audit reads it asleep", _at._sleep_since("work-osp
 rc, out = deliver("work-nobody-here", "[stackshot] a notice for a name nobody lists", "stackshot")
 check("unknown name: nothing serves it and the line takes the local path as before (queued, or readdressed as a retired name)", not push.inbox_serves("work-nobody-here") and not out.startswith("inbox"), (rc, out))
 check("unknown name: the audit reads it awake", _at._sleep_since("work-nobody-here") == 0.0)
+# the sala rename of a sleeping session renames the marker and republishes the link store's row: the server's row of the sleeper takes that name (the view every reader uses), so the audit's sleep read, the mover tell and the message tool's lookup see the current name
+lk = T / "links/a/sessions.json"
+rows_lk = json.loads(lk.read_text())
+rows_lk[NAP.upper()]["name"] = REN
+lk.write_text(json.dumps(rows_lk)); os.utime(lk, ns=(time.time_ns() + 500 * 10**9,) * 2)
+cl.setup_result(HOST, True, now=NOW0 + 20)
+check("renamed sleeper: the view's row of the sleeper carries the name the link store has now, and the name it had before as previous_name", rd()[NAP]["name"] == REN and rd()[NAP].get("previous_name") == "work-osprey-nap" and rd()[NAP].get("sleeping") == iso(T0 + 300), rd()[NAP])
+idx2 = _sr._sessions_index()
+check("renamed sleeper: the heartbeat index (what the message tool and the audit read) lists it under its current name", idx2[NAP]["name"] == REN and [k for k, r in idx2.items() if r.get("name") == REN] == [NAP], (idx2[NAP], ))
+check("renamed sleeper: a row that is not a sleeper keeps the name the server holds (the link store's name is for a sleeper only)", rd()[OLD]["name"] == "work-osprey-old", rd()[OLD])
+try: _messaging._message(REN, "[stackshot] a note for the renamed sleeper", "stackshot"); refusal = ""
+except Exception as e: refusal = str(e)
+check("renamed sleeper: the message tool finds it by its current name (no `no session … in the heartbeat` refusal)", "in the heartbeat" not in refusal, refusal[:300])
+check("renamed sleeper: the audit's sleep read by the current name finds the row of its own (not only by the id)", _at._sleep_since(REN) == slept and slept > 0, (_at._sleep_since(REN), slept))
+
+# a line no inbox serves and no local socket can ever flush is a failure that is recorded, not "queued": the queue is flushed only to a socket of a pane on this box
+import shutil
+OTHER, HERE = "b", "c"
+def box(L, rows):
+    (cl.VIEW / L).mkdir(parents=True, exist_ok=True)
+    (cl.VIEW / L / "machine.json").write_text(json.dumps({"letter": L, "fleet": f"box-{L}", "checked": iso(NOW0)}))
+    (cl.VIEW / L / "sessions.json").write_text(json.dumps(rows))
+gone_at = iso(NOW0 - 3 * DAY)
+box(OTHER, {"11111111-0000-4000-8000-000000000001": {"name": "work-remote-gone", "machine": OTHER, "seen": gone_at, "gone": gone_at}})
+box(HERE, {"11111111-0000-4000-8000-000000000002": {"name": "work-local-gone", "machine": HERE, "seen": gone_at, "gone": gone_at}})
+real_reg = push.REG
+push.PUB = HERE; push.REG = str(T / "clisessions"); (T / "clisessions").mkdir()
+push.inbox_serves = _real_inbox_serves; _sr.reset()
+real_retired = push.retired; push.retired = lambda name, text, sender: ""          # the retired-name readdressing has its own cases above; here the line reaches the queue's door
+def qfiles(): return sorted(p.name for p in Q.glob("*.jsonl")) if Q.exists() else []
+before = qfiles()
+rc, out = deliver("work-remote-gone", "[stackshot] a notice for a pane on another machine", "stackshot")
+check("push: a line for a pane another machine runs, that no inbox serves, is not queued: exit 4 and a line that says why", rc == 4 and out.startswith("not delivered") and f"machine {OTHER}" in out and qfiles() == before, (rc, out, qfiles()))
+rc, out = deliver("work-nobody-anywhere", "[stackshot] a notice for a name nobody has", "stackshot")
+check("push: a name no heartbeat, registry or local pane has is the same failure (exit 4, nothing queued)", rc == 4 and out.startswith("not delivered") and qfiles() == before, (rc, out, qfiles()))
+rc, out = deliver("work-local-gone", "[stackshot] a notice for a pane of this box that is not up", "stackshot")
+check("push: a pane listed on this box with its socket down still queues (anchor-hub flushes it when the pane is back)", rc == 1 and out == "queued → work-local-gone" and len(queued("work-local-gone")) == 1, (rc, out))
+(T / "clisessions/1.json").write_text(json.dumps({"name": "work-cli-restarting", "sessionId": "22222222-0000-4000-8000-000000000003", "pid": 999999, "messagingSocketPath": str(T / "no-such.sock")}))
+rc, out = deliver("work-cli-restarting", "[stackshot] a notice for a pane whose CLI registry file is here", "stackshot")
+check("push: a name the CLI's own registry on this box lists (its socket not up) still queues", rc == 1 and out == "queued → work-cli-restarting" and len(queued("work-cli-restarting")) == 1, (rc, out))
+rc, out = deliver("22222222-0000-4000-8000-000000000003", "[stackshot] by its transcript id", "stackshot")
+check("push: …and by its transcript id", rc == 1 and out.startswith("queued"), (rc, out))
+(HUB / "paused-msg.json").write_text("{}")
+rc, out = deliver("work-remote-gone", "[stackshot] held for a reboot", "stackshot")
+check("push: a pause still queues the line, whatever the name (a pause is lifted by this box)", rc == 1 and out == "queued (paused for a reboot) → work-remote-gone" and len(queued("work-remote-gone")) == 1, (rc, out))
+(HUB / "paused-msg.json").unlink()
+cse = "cse_" + "A" * 24; real_cloud = push.cloud_send; push.cloud_send = lambda c, t: (False, "boom")
+rc, out = deliver(cse, "[stackshot] a cloud session's line", "stackshot")
+check("push: a cloud session whose send failed is queued as before (retried at the rescan)", rc == 1 and out == f"queued → {cse}", (rc, out))
+push.cloud_send = real_cloud
+push.SRC, push.Q = "hub", str(HUB / "queue")
+rc, out = deliver("work-remote-gone", "[anchor] an anchor notice", "stackshot")
+check("push: the anchors' own source (hub) is unchanged: queued", rc == 1 and out == "queued → work-remote-gone", (rc, out))
+push.SRC, push.Q = "msg", str(Q)
+_o = io.StringIO()
+with contextlib.redirect_stdout(_o): _rc = push.main(["--from", "stackshot", "work-remote-gone", "x"])
+check("push: the script's own exit code is the failure's (4), so a caller that reads it sees the line did not reach anyone", _rc == 4 and _o.getvalue().startswith("not delivered"), (_rc, _o.getvalue()))
+push.retired = real_retired; push.PUB = _real_pub; push.REG = real_reg
+for L in (OTHER, HERE): shutil.rmtree(cl.VIEW / L)
+rows_lk[NAP.upper()]["name"] = "work-osprey-nap"       # the later sections read the sleeper under the name it went to sleep with
+lk.write_text(json.dumps(rows_lk)); os.utime(lk, ns=(time.time_ns() + 600 * 10**9,) * 2); cl.setup_result(HOST, True, now=NOW0 + 21)
+push.inbox_serves = lambda name: False; _sr.reset()
+
 REGF.unlink(); _sr.reset()
 push.inbox_serves = lambda name: False
 
