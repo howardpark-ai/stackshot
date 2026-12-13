@@ -298,6 +298,17 @@ check("ambiguous alias: the old name finds no pane (nothing carries it), as befo
 cfg.CFG["fleet"]["operator_session"] = "work-osprey-nap"
 vv = cl._view(cl.load(), NOW0 + 30)
 check("ambiguous alias: the operator is still the row that carries the configured name", any(mj.get("master_session") == NAP for mj, _rows in vv.values()), [mj.get("master_session") for mj, _rows in vv.values()])
+# another live session holds, as its current name, a name this session keeps as an old alias: a line or a page for this session never lands on that other session
+REGF.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {PERM: reg_row(PERM, REN, aliases=["work-osprey-nap", "work-shared"], tr=[NAP]), PERM2: reg_row(PERM2, "work-shared")}}))
+os.utime(REGF, ns=(time.time_ns() + 299 * 10**9,) * 2); _sr.reset()
+check("alias held by another session: the shared name resolves to its holder, not to the session that keeps it as an old alias", _sr.resolve("work-shared") == PERM2 and _sr.resolve(REN) == PERM and "work-shared" in _sr.names_of(REN))
+other_dir = T / "cli-panes-other"; other_dir.mkdir(); (T / "other.sock").write_text("")
+(other_dir / "2.json").write_text(json.dumps({"name": "work-shared", "sessionId": "00000000-0000-4000-8000-0000000000cc", "pid": os.getpid(), "messagingSocketPath": str(T / "other.sock"), "updatedAt": 5}))
+push.REG = str(other_dir)
+check("alias held by another session: a line for the session's current name does not reach the other session's pane", _real_resolve(REN) == "", _real_resolve(REN))
+check("alias held by another session: the holder's own pane is still found by its name", _real_resolve("work-shared") == str(T / "other.sock"))
+check("alias held by another session: session_hubs gives the session no hub for a page that lists the other one", _anc.session_hubs(REN, {"projects/beta": {"agents": {"work-shared": {}}}}, {}) == [] and _anc.session_hubs("work-shared", {"projects/beta": {"agents": {"work-shared": {}}}}, {}) == ["projects/beta"])
+check("alias held by another session: a page that lists the session under its other old name still gives it the hub", _anc.session_hubs(REN, {"projects/beta": {"agents": {"work-osprey-nap": {}}}}, {}) == ["projects/beta"])
 cfg.CFG["fleet"]["operator_session"] = ""; push.REG = os.path.expanduser("~/.claude/sessions")
 REGF.unlink(); _sr.reset()
 push.inbox_serves = lambda name: False
