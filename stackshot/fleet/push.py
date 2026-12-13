@@ -17,7 +17,7 @@ it to messagingSocketPath, live when the pid runs; one JSON line {"type":"user",
 the socket (the format the CLI's uds-messaging debug log shows). A cloud or Cowork session (cse_…): `claude --cloud <id> -p
 <text>` queues it into the session as a user turn. Not delivered → queued in <state>/anchor-hub/queue[-msg]/<session>.jsonl;
 anchor-hub flushes queues when a session comes back, and only to a pane on this box (its socket in the CLI's registry): so a message-source line for a pane that runs on another machine and that no inbox
-serves, or for a name no machine or registry lists, is not queued but answered `not delivered` (exit 4), which the sender records (telling.tell_woken → record_undelivered). What still queues: a paused or held source, a cloud
+serves is not queued but answered `not delivered` (exit 4), which the sender records (telling.tell_woken → record_undelivered). What still queues: a paused or held source, a cloud
 send that failed, and a pane that may come up on this box (the CLI's registry or this box's fleet row lists it, or the session registry has it with no other machine to say).
 
 Where the server is. By default (`[client] push_mode = "local"`, or $ANCHOR_PUSH_MODE) this program runs on the server's own box and puts the line into the local inbox and queue
@@ -254,10 +254,10 @@ def deliver_inbox(name: str, text: str, sender: str = "", ref: str = "") -> int:
 
 def unflushable(name: str) -> str:
     """Why a line for `name` could never leave the queue, in words ("" when it can, or when that cannot be told). The queue is flushed only to a socket of a pane on THIS box (`flush`: `resolve`, or a cloud session), so a line queued
-    for a pane that runs on another machine, or for a name nothing knows, waits for ever and is "told" to nobody. Message source only (the hub's anchor notices keep their rule), and not under ANCHOR_PUSH_FORCE. The queue stays for every
+    for a pane that runs on another machine waits for ever and is "told" to nobody. Message source only (the hub's anchor notices keep their rule), and not under ANCHOR_PUSH_FORCE. The queue stays for every
     pane that may come up here: one the CLI's own registry on this box lists (its socket not up yet: a start, a relaunch), one a fleet row lists on this box's letter (its puller not checking in), one the session registry knows with no
-    machine to say otherwise or whose latest transcript was started here. A pane every row of which sits on another machine's letter, a registry session whose latest transcript was started on another machine, and a name no registry, row
-    or local pane knows are the cases it answers. Any read that fails answers "" (the line queues as it always did)."""
+    machine to say otherwise or whose latest transcript was started here. A pane every row of which sits on another machine's letter and a registry session whose latest transcript was started on another machine are the cases it answers; a name nothing
+    lists at all queues too (a pane started a minute ago is in no list yet; retired_recipient ages such a line out). Any read that fails answers "" (the line queues as it always did)."""
     if SRC != "msg" or os.environ.get("ANCHOR_PUSH_FORCE"):
         return ""
     try:
@@ -279,7 +279,7 @@ def unflushable(name: str) -> str:
             tr = [t for t in ((_sr.row(sid) or {}).get("transcripts") or []) if isinstance(t, dict)]
             there = str((max(tr, key=lambda t: str(t.get("at") or "")) if tr else {}).get("machine") or "")
             return f"its session was last started on machine {there}" if there and there != PUB else ""
-        return "no session of that name is listed on any machine or on this box"
+        return ""                                     # no row, no registry entry: a pane starting on this box is in no list yet, so it queues (retired_recipient ages it out)
     except Exception:
         return ""
 
