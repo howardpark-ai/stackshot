@@ -6,6 +6,25 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.9 - 2026-12-13
+
+### Fixes
+
+- fix(projects): agent-retire leaves the keeper mark on the board's front agent (#1209)
+- fix(projects): rename an agent held by a sub-page's own record entry (#1211)
+- fix(message): an old name of a renamed session reaches it under its new name (#1212)
+- fix(projects): agent-rename moves the board's front, audit_agent and builder with the agent (#1213)
+- fix(projects): an agent rename edits the page's own lines when the page lists agents the record lacks (#1214)
+- fix(client): read the roster with the machine token, so a project agent call reaches its board under a pass (#1215)
+- fix(client): send a per-board pass to another board when one is supplied (#1216)
+- fix(checks): tell a delivered check's sender once when sala cannot find the send (#1218)
+
+### Other
+
+- docs(changelog): v0.1.8 (#1208)
+- Agent names may start with their board's name (#1210)
+- docs(client): say the per-board pass in the help text and contract (#1217)
+
 ## v0.1.8 - 2026-12-12
 
 ### Features
