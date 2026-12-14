@@ -25,7 +25,7 @@ from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model.ids import _ITEM_REF, _norm_id, _plain_text, _without_mq_groups
-from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_of, _needs_sessions, _needs_store
+from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_of, _needs_sessions, _needs_store
 from stackshot.service import handoff as _handoff
 from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
@@ -52,7 +52,7 @@ from stackshot.waits import held as _held
 # leaves that item alone; such an agent can still be named by hand (needs=). Read at each naming, so a reload applies it.
 # A message (moment 1) never leaves the item with a second mover: when the needs that would result are refused by the guards' one-mover test
 # (model_guards.second_mover_in), or the item stores another session as its mover, the agent is not named, the item is untouched and the reply says who moves it
-# and that update(mover=) hands it over (_one_mover_clash). A background agent of the item's project is always named. Moment 2 is the agent's own work and is not judged.
+# and that update(mover=) hands it over (_one_mover_clash). A background agent of the item's project is always named, except on an item that holds `decision` (a member's open call): a message names nobody there. A message that only informs (fyi, or a fixed no-action phrase and nothing asked, messaging._only_informs) never reaches this module. Moment 2 is the agent's own work and is not judged.
 # _ID_FORM, _ID_END and _ITEM_REF (an id written as a plain word) and _QUOTED and _plain_text (the text with its code and quotes blanked) are model/ids.py's.
 
 
@@ -154,6 +154,8 @@ def _auto_name_save(gid: str, item: dict[str, Any], agent: str, writer: str, why
     if any(_anc.canonical(s, nm) == me for s in _needs_sessions(meta)):
         return "", lambda: ""
     if one_mover:         # a handover message never leaves the item with a second mover: the next write of its mover would be refused
+        if "decision" in _needs_kinds(meta):      # a member's call is open: no message names anybody beside it, the item's own project's agent included (the mover is the member, and a naming would read as a hand-over of his item)
+            return f"\n(did not name {agent} in {_gh.shown(gid)}'s needs: it waits on {_mgates.asked_member(meta)}'s call (needs decision), and a message never changes whose move it is)", lambda: ""
         clash = _one_mover_clash(item, agent)
         if clash:
             return f"\n(did not name {agent} in {_gh.shown(gid)}'s needs: {clash}, and an item has one mover. To hand it to {agent}, write the item: update(mover={agent}))", lambda: ""

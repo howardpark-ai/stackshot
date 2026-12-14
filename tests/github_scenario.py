@@ -2042,7 +2042,8 @@ check("message: a bare g<n> in the text is delivered as board#<n>; code and an u
 # wrote it, so a message names exactly the items it named before the rewrite (_item_refs of the original text); only delivery and
 # the log carry board#<n>
 _open_g = sorted((f"g{q.stem}" for q in (STORE / "g").glob("*.json") if q.stem.isdigit() and json.loads(q.read_text()).get("status") == "open"
-                  and "ops-alpha-bg" not in str(json.loads(q.read_text()).get("metadata", {}).get("needs"))), key=lambda g: int(g[1:]))
+                  and "ops-alpha-bg" not in str(json.loads(q.read_text()).get("metadata", {}).get("needs"))
+                  and "decision" not in str(json.loads(q.read_text()).get("metadata", {}).get("needs"))), key=lambda g: int(g[1:]))
 (gb, gc, gd) = _open_g[:3]; nc0 = rd("g", gc[1:])["metadata"].get("needs")
 check("the fixture: three open issue-numbered targets", all(g[0] == "g" and rd(g[0], g[1:])["status"] == "open" for g in (gb, gc, gd)), (gb, gc, gd))
 seen_txt = []
