@@ -123,7 +123,7 @@ def main(argv: list[str]) -> int:
                 bad.append(f"{name}: {scan}")
                 print(f"audit: board {name}: {scan} FAILED ({'did not finish' if code is None else 'exit ' + str(code)})", file=sys.stderr)
         print(f"audit: scans over {len(found)} boards, {len(bad)} failed" + (f" ({', '.join(bad)})" if bad else ""))
-        return 1 if bad else 0      # every board's scans ran; a failed one shows in the unit's exit, and never stopped the next
+        return 1 if bad else 0      # every board's scans ran; a failed one is named above and exits 1 (the unit's "-" ignores it), and never stopped the next
     failed: list[str] = []
     results = run(boards=found, dry=dry)
     for name, code, text in results:

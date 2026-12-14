@@ -328,10 +328,10 @@ rc, tout, _ = render_out(conf("aud-badlist.toml", audit="true", at=["25:99", "x"
 check("the timer, a list with no time of day in it: 05:00", rc == 0 and [l for l in tout.splitlines() if l.startswith("OnCalendar=")] == ["OnCalendar=*-*-* 05:00:00 UTC"], tout)
 rc, sout, _ = render_out(conf("aud-svc.toml", audit="true"), "stackshot-audit.service")
 lines = sout.splitlines()
-check("the service: the scans of every board are one ExecStartPost (`audit boards --after-scans`), after ExecStart (the run), and there is no ExecStartPre; a failed scan shows (no `-`)",
+check("the service: the scans of every board are one ExecStartPost (`audit boards --after-scans`), after ExecStart (the run), and there is no ExecStartPre; a failed scan never fails the unit (the `-`)",
       rc == 0 and not any(l.startswith("ExecStartPre=") for l in lines) and sum(l.startswith("ExecStartPost=") for l in lines) == 1 and sum(l.startswith("ExecStartPost=") and l.endswith("stackshot audit boards --after-scans") for l in lines) == 1
       and [i for i, l in enumerate(lines) if l.startswith("ExecStart=")][0] < [i for i, l in enumerate(lines) if l.startswith("ExecStartPost=")][0]
-      and any(l.startswith("ExecStartPost=/usr/bin/timeout 1800 ") for l in lines), sout)
+      and any(l.startswith("ExecStartPost=-/usr/bin/timeout 1800 ") for l in lines), sout)
 rc, tout, _ = render_out(conf("aud-bad.toml", audit="true", at="25:99"), "stackshot-audit.timer")
 check("[audit] at that is not a time of day: the timer keeps 05:00", rc == 0 and "\nOnCalendar=*-*-* 05:00:00 UTC\n" in tout, tout)
 rc, sout, _ = render_out(acfg, "stackshot-audit.service")

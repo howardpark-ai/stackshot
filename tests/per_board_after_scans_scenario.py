@@ -10,7 +10,7 @@ read (`broken`). Nothing real is read or written: the config, the home, the stat
 Covers (one table row per path and board; a registered board that is skipped by either path fails its row):
   * scans: every scan of SCANS runs for main, beta and gamma, each with that board's toml (main keeps the environment's), in that order; a board made after the table was built is covered with no code change;
   * a scan that fails, times out or cannot start never stops the next scan or the next board, and the verb exits 1 then (0 when all passed); an unreadable board list or one with no board is exit 1;
-  * the unit text: one ExecStartPost, `audit boards --after-scans`, with no leading `-` (a failed scan shows as the unit's failure);
+  * the unit text: one ExecStartPost, `audit boards --after-scans`, with the leading `-` (a failed scan never fails the unit);
   * reboot resume: a line queued on each of the three boards for a session the reboot verified is released on every one of them (each board's own answer is in `boards`, the counts add up), a board that cannot be
     read is named and does not stop the others, the own board's answer is unchanged.
 
@@ -106,7 +106,7 @@ finally:
 
 svc = pathlib.Path(STACK, "units/stackshot-audit.service.in").read_text(encoding="utf-8").splitlines()
 posts = [l for l in svc if l.startswith("ExecStartPost")]
-check("unit: one ExecStartPost, `audit boards --after-scans`, with no `-` in front so a failed scan shows", len(posts) == 1 and posts[0].startswith("ExecStartPost=/") and posts[0].endswith("stackshot audit boards --after-scans"), posts)
+check("unit: one ExecStartPost, `audit boards --after-scans`, with the `-` in front so a failed scan never fails the unit", len(posts) == 1 and posts[0].startswith("ExecStartPost=-/") and posts[0].endswith("stackshot audit boards --after-scans"), posts)
 
 # ---------------------------------------------------------------- 2. the reboot's resume: a line held on any board is released with that board's own state
 KEY = {n: f"wake-{n}" for n in NAMES}
