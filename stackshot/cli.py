@@ -10,7 +10,7 @@
   stackshot client mint NAME mint a token for another machine (on the server box); prints the token file's path
   stackshot render-cookie issue|list|revoke ID  (server box) a 30-day read-only cookie for a headless renderer: written to ~/.config/stackshot/render-cookie, never printed (docs/render-cookie.md)
   stackshot board check NAME|CONFIG [--live]  one FAIL line per piece a board still lacks or has as the template's (locale, names, audit, router, units, token, front-door route ...); exit 1 on any (docs/front-door.md, Checking a board)
-  stackshot board-create NAME ADDRESS...  print the plan for one more board with its brain (database, process, token) and, per address, a new member or an existing one; with --yes make it (docs/front-door.md, Creating a board)
+  stackshot board-create NAME ADDRESS...  print the plan for one more board with its brain (database, process, token; or --brain-url to use one that already runs) and, per address, a new member or an existing one; with --yes make it (docs/front-door.md, Creating a board)
 
   stackshot <program> ...    run one of the package's programs with the arguments it takes: `stackshot pages clear <key>`,
                              `stackshot config get server.port`, `stackshot client get brief`, `stackshot push <session> <text>`,
@@ -565,10 +565,11 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
     behind.append(f"brains = {toml_list(brains)}                    # the front door's brain backends: never a board of the menu, the list or the all-boards view")
     t += ("\n# --- written by `stackshot board-create` ---\n[behind_frontdoor]\n" + "\n".join(behind) + "\n"
           f"\n[invites]\nadmins = {toml_list([plan.admin or req.members[0]])}\n"
-          "\n[brain_db]                                        # this board's brain database (the server's own settings are [board_create.brain_server] in the front door's config)\n"
-          f"url = {toml_str(plan.address)}\npassword_file = {toml_str(str(plan.home / 'secrets' / 'brain-db.password'))}\n"
-          f"serve_port = {req.brain}                            # the port of this board's own gbrain (stackshot-brain-{plan.name}.service)\n"
-          "# spend_cap_usd_per_day =                          # unset = the brain's model steps are refused; set it (10 = ten dollars a day, KST day) to turn the cap on\n")
+          + ("" if req.brain_url else
+             "\n[brain_db]                                        # this board's brain database (the server's own settings are [board_create.brain_server] in the front door's config)\n"
+             f"url = {toml_str(plan.address)}\npassword_file = {toml_str(str(plan.home / 'secrets' / 'brain-db.password'))}\n"
+             f"serve_port = {req.brain}                            # the port of this board's own gbrain (stackshot-brain-{plan.name}.service)\n"
+             "# spend_cap_usd_per_day =                          # unset = the brain's model steps are refused; set it (10 = ten dollars a day, KST day) to turn the cap on\n"))
     tomllib.loads(t)                                         # never write a file the code cannot read
     rules = RULES_MD.format(title=f"stackshot: {plan.name}", owner=owner, tz=tzname, pages=str(data / "pages"), prefixes="`[todo] `", max_lines=8, line_max=120)
     return t, rules
@@ -592,7 +593,7 @@ def cmd_board_create(a: argparse.Namespace) -> int:
         if addr not in members:
             members.append(addr)
     try:
-        req = bc.Request(bc.check_name(a.name), tuple(members), a.port, a.base_url or "", a.brain_port or 0, bc.check_kind(a.kind, tuple(members)))
+        req = bc.Request(bc.check_name(a.name), tuple(members), a.port, a.base_url or "", a.brain_port or 0, bc.check_kind(a.kind, tuple(members)), a.brain_url or "")
         server = bc.PsqlServer(s.server) if s.server.usable() else None
         minter = bc.GbrainMinter(s.gbrain_program) if shutil.which(s.gbrain_program) else None
         plan = bc.make_plan(s, req, server, minter=minter)
@@ -612,6 +613,11 @@ def cmd_board_create(a: argparse.Namespace) -> int:
     except bc.CreateError as e:
         say(f"board-create: {e}")
         return 1 if a.yes else 2
+    if req.brain_url:
+        say(f"\nthe board {req.name!r} is made, attached to the existing brain at {plan.brain_url}. Nothing is started and nothing was sent. Next, by hand: put a token of that brain "
+            f"(read and write scope, minted with gbrain's token command on the brain's host) in {plan.home / 'secrets' / 'brain.token'} (0600), add the front door entry above to the front door's config, "
+            f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')}, and tell each member (the invite mail is the admin's own step).")
+        return 0
     say(f"\nthe board {req.name!r} is made. Nothing is started and nothing was sent. Next, by hand: add the front door entry above to the front door's config, "
         f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')} and {plan.home / ('stackshot-brain-' + req.name + '.service')}, "
         f"and tell each member (the invite mail is the admin's own step).")
@@ -1402,11 +1408,14 @@ def setup_main(argv: list[str]) -> int:
                                    "a read-and-write-only token for it (written to a 0600 file, never printed), its secrets/oauth.env (a new machine token, and placeholders to replace for the "
                                    "Google client id and secret) and secrets/frontdoor.token (the same machine token), and members (an address that an existing member already holds adds the board to that member, and the plan says so per address; an address nobody holds becomes a new member); "
                                    "with --yes make what the plan marks new. A second run changes nothing. It sends no mail and starts nothing. "
+                                   "With --brain-url the board uses a brain that already runs and the pieces of a made brain are marked skipped. "
                                    "The database server is read from [board_create.brain_server] of the config, the gbrain program from [board_create] gbrain_program.")
     b.add_argument("name", help="the board's name: 2 to 32 lower-case letters, digits and hyphens, a letter first; `howard` and `howardpark` are kept for the first board")
     b.add_argument("members", nargs="+", metavar="ADDRESS", help="the members' Google addresses; the first is the board's admin (its member name is written to [invites] admins). An address of an existing member adds the board to that member")
     b.add_argument("--port", type=int, required=True, help="the board's local port, [server] port")
     b.add_argument("--brain-port", type=int, help="the local port of the board's own gbrain (default: --port plus one)")
+    b.add_argument("--brain-url", metavar="URL", help="attach the board to a brain that already runs, at this http or https address of its MCP endpoint (for example http://127.0.0.1:3002/mcp), instead of making one: no brain database, login, "
+                   "process, spend watcher or [brain_db] is made; put a token of that brain in secrets/brain.token yourself. Not together with --brain-port")
     b.add_argument("--kind", choices=("shared", "personal"), default="shared", help="[board] kind of the new board: shared (the default: several members; it never reads a person's own accounts) or personal (one person, one address; the agents that act for them may read their own mailbox, Drive and the like)")
     b.add_argument("--base-url", help="the board's public base URL (default http://127.0.0.1:<port>)")
     b.add_argument("--yes", action="store_true", help="make what the plan marks new (without it the command only prints the plan)")

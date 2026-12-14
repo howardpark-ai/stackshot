@@ -221,6 +221,17 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
             f"run STACKSHOT_CONFIG={config} stackshot client mint <machine>, and install the token on the machine")
     if state is not None and not _isdir(state / "inbox"):
         bad("inbox", f"{state / 'inbox'} does not exist, so a line pushed to a session of this board has nowhere to wait", "make the folder")
+    own = str(_get(cfg, "behind_frontdoor", "board_name") or "")
+    if own and f"{own}-brain" in (_get(cfg, "behind_frontdoor", "brains") or []) and not isinstance(cfg.get("brain_db"), dict):
+        # a board attached to an existing brain (`board-create --brain-url`) has no [brain_db], brain unit or spend watcher, and none is asked of it; its token is the one piece it needs and board-create cannot make
+        tok = secrets / "brain.token" if secrets else None
+        try:
+            held = tok is not None and _isfile(tok) and bool(_read(tok).strip())
+        except OSError:
+            held = False
+        if not held:
+            bad("brain token", f"{tok or '[paths] secrets'} is missing or empty: this board uses an existing brain (no [brain_db]), and board-create does not make that token",
+                "on the brain's host mint one with gbrain's token command (`gbrain auth create <name> --scopes read,write`) and put it in the file, 0600")
     pages = _path(_get(cfg, "paths", "brain"))
     if pages is None or not _isdir(pages):
         bad("[paths] brain", f"{pages or 'unset'} is not a folder", "point it at the board's pages checkout")
