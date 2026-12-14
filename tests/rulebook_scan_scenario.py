@@ -536,8 +536,9 @@ rc, out, err = cli("run", "--weekly", "--dry-run", *srcs)
 check("CLI: --weekly with --dry-run is a real dry scan even in a week already scanned, and records nothing", rc == 0 and "dry run" in out and "L1 · update(" in out and "already scanned" not in out and _lw.read_text() == _before, (rc, out[:300], err[:300]))
 
 unit = pathlib.Path(STACK, "units/stackshot-audit.service.in").read_text(encoding="utf-8")
-check("the timer's unit runs the scan after the run (ExecStartPost), once a week (--weekly), and a failed scan never fails the unit",
-      re.search(r"(?m)^ExecStartPost=-/usr/bin/timeout 300 @UV@ run --project @CHECKOUT@ --locked python -m stackshot\.tools\.rulebook_scan run --weekly$", unit) and "ExecStart=@UV@ run --project @CHECKOUT@ --locked stackshot audit boards" in unit
+from stackshot.audit import all_boards as _ab
+check("the timer's unit runs the scan after the run (ExecStartPost), for every board (`audit boards --after-scans`, whose SCANS hold the scan with --weekly), and a failed scan never fails the unit",
+      re.search(r"(?m)^ExecStartPost=-/usr/bin/timeout 1800 @UV@ run --project @CHECKOUT@ --locked stackshot audit boards --after-scans$", unit) and ("rulebook scan", ["scan", "--weekly"], 300.0) in _ab.SCANS and "ExecStart=@UV@ run --project @CHECKOUT@ --locked stackshot audit boards" in unit
       and "ExecStartPre" not in re.sub(r"(?m)^#.*$", "", unit) and unit.index("ExecStart=@UV@") < unit.index("ExecStartPost="), unit)
 ex = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
 check("the example config documents [rulebook_scan], off by default", re.search(r"(?m)^\[rulebook_scan\][^\n]*\nenabled = false", ex) is not None)
