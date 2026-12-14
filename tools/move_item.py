@@ -27,6 +27,10 @@ What a move does, per item:
   * each number the target gives (with `--create-issues`, each issue made) is written to the target's `<state>/move_item_ledger.json` at once, before the next step. A run that stopped after taking
     numbers and before writing the copies finds them in the ledger and uses them again: it never makes a second issue for an item (an issue made but not yet in the target's map is put there).
     The ledger is the tool's own file; leave it where it is.
+  * the names an item holds are copied unchanged: `mover`, `needs`, `contact`, `observers` and the actor that opens each open step line. The preflight prints `unlisted names:`, the open items to move whose
+    value in one of those fields is neither an agent of the target (its project record), nor one of its human members, nor a bare uuid-shaped value (always listed); a completed item is only counted there.
+    The list never blocks a run. `--map OLD=NEW` (repeatable) rewrites OLD to NEW in those fields and in step-line actors of the open items' copies (never on the old board's stub, never on a completed
+    item); NEW must be an agent or a member of the target, else the run is refused (exit 2) before anything is read or written.
   * the counts line (`counts (after the move, if applied)` on a dry run) gives, for each board, the open items, the completed items and the stubs apart: a stub (a completed item that only points to where it went) is never counted as a completed or moved item.
 
 A project (`--project KEY`, a page key such as `projects/name`) selects every open item filed on KEY or on a sub-page of it (`KEY/...`; `KEY-x` is not one), the completed ones that closed within `--done-within-days`
@@ -68,6 +72,8 @@ if str(ROOT) not in sys.path:
 from stackshot.core import board_names as _bn          # noqa: E402
 from stackshot.core import config as _cfg              # noqa: E402
 from stackshot.core import store as _cstore            # noqa: E402
+from stackshot.core import members as _members        # noqa: E402
+from stackshot.model import nextlines as _nl          # noqa: E402
 from stackshot.model import steps as _steps           # noqa: E402
 
 DEFAULT_BOARDS_DIR = "~/.config/stackshot/boards"
@@ -334,6 +340,7 @@ class Job:
     copy: dict[str, Any] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     mapping: dict[str, str] = field(default_factory=dict)
+    names: dict[str, str] = field(default_factory=dict)   # the `--map` renames applied to this copy (open items whose copy this run writes), {old case-folded: new}
     missing: list[str] = field(default_factory=list)      # the items it waits on, or that superseded it, that are not in this run (the ones to add)
 
 
@@ -546,6 +553,7 @@ def build_copy(src: Board, tgt: Board, job: Job, mapping: dict[str, str], pages:
     it["subject"], it["description"] = fn(str(it.get("subject") or "")), fn(str(it.get("description") or ""))
     meta = walk(meta, fn)
     meta.update(kept)
+    rename_in(meta, job.names)
     if "after" in own:
         meta["after"] = [mapping[str(x)] for x in own["after"]]
     if "waits" in own:
@@ -640,6 +648,160 @@ def record_taken(tgt: Board, gid: str) -> None:
         _cfg.CFG = old
 
 
+# ----------------------------------------------------------------------------- names
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+NEEDS_KINDS = ("decision", "external")                  # words of `needs` that are no session name
+NAME_FIELDS = ("mover", "needs", "contact", "observers")
+
+
+def _agent_keys(v: Any, out: set[str]) -> None:
+    if isinstance(v, dict):
+        out.update(str(k).casefold() for k in v)
+
+
+def agents_of(board: Board) -> set[str]:
+    """The agent names (case-folded) the board's project records hold: the page registry's `agents`, `back_agents` and `agent_records`, the project record's entries and its pending agents."""
+    out: set[str] = set()
+    d = load_json(board.projects_file)
+    for e in (d.get("pages") if isinstance(d, dict) and isinstance(d.get("pages"), dict) else {}).values():
+        for k in ("agents", "back_agents", "agent_records"):
+            _agent_keys(e.get(k) if isinstance(e, dict) else None, out)
+    rec = load_json(board.store / "project-record.json")
+    if isinstance(rec, dict):
+        for e in (rec.get("projects") if isinstance(rec.get("projects"), dict) else {}).values():
+            _agent_keys(e.get("agents") if isinstance(e, dict) else None, out)
+        for e in (rec.get("pending_agents") if isinstance(rec.get("pending_agents"), dict) else {}).values():
+            _agent_keys(e, out)
+    return out
+
+
+def members_of(board: Board) -> set[str]:
+    """The human member names of the board (case-folded): each member's name, aliases and the sessions that act as the member, from the board's own config."""
+    try:
+        people = _members.build(board.cfg)
+    except Exception:  # noqa: BLE001  — a members list that cannot be read lists nobody
+        return set()
+    out = {_members.PLACEHOLDER.casefold()}
+    for p in people:
+        out |= {x.casefold() for x in (p.name, *p.aliases, *p.agents) if x}
+    return out
+
+
+def listed_on(board: Board) -> set[str]:
+    return agents_of(board) | members_of(board)
+
+
+def _needs_names(meta: dict[str, Any]) -> list[str]:
+    v = meta.get("needs")
+    raw = [str(x).strip() for x in v] if isinstance(v, list) else [str(v).strip()] if isinstance(v, str) else []
+    return [x for x in raw if x and x.casefold() not in NEEDS_KINDS]
+
+
+def step_lines(meta: dict[str, Any], keeper: str) -> list[tuple[str, str]]:
+    return _nl.resolve(meta, keeper) if str(meta.get("next") or "").strip() else []
+
+
+def name_values(item: dict[str, Any], src_agents: set[str]) -> list[tuple[str, str]]:
+    """(field, value) of every name an item holds: mover, each of needs, contact, each of observers, and the actor that opens each open step line (a line's opener counts as an actor when it is one word and is
+    a uuid, another name the item holds, a writer of its lines or an agent of the old board; `Note:` is no actor)."""
+    meta = meta_of(item)
+    out: list[tuple[str, str]] = []
+    if str(meta.get("mover") or "").strip():
+        out.append(("mover", str(meta["mover"]).strip()))
+    out += [("needs", x) for x in _needs_names(meta)]
+    if str(meta.get("contact") or "").strip():
+        out.append(("contact", str(meta["contact"]).strip()))
+    obs = meta.get("observers")
+    out += [("observers", str(x).strip()) for x in (obs if isinstance(obs, list) else []) if str(x).strip()]
+    rows = step_lines(meta, str(meta.get("owner") or ""))
+    known = {v.casefold() for _f, v in out} | {w.casefold() for _l, w in rows} | src_agents
+    for line, _w in rows:
+        nm = _steps.opener(line)
+        if nm and " " not in nm and (UUID.fullmatch(nm) or nm.casefold() in known):
+            out.append(("step actor", nm))
+    return out
+
+
+def unlisted_in(item: dict[str, Any], listed: set[str], src_agents: set[str]) -> list[tuple[str, str]]:
+    """The (field, value) pairs of `item` whose value is no agent or member of the target: a uuid-shaped value is always one."""
+    seen: set[tuple[str, str]] = set()
+    out = []
+    for f, v in name_values(item, src_agents):
+        if (UUID.fullmatch(v) or v.casefold() not in listed) and (f, v.casefold()) not in seen:
+            seen.add((f, v.casefold()))
+            out.append((f, v))
+    return out
+
+
+def rename_in(meta: dict[str, Any], names: dict[str, str]) -> int:
+    """Rewrite the names of `names` ({old, case-folded: new}) in mover, needs, contact, observers and the openers of the open step lines of `meta`, in place. → how many values changed."""
+    if not names:
+        return 0
+    n = 0
+    def new_of(v: Any) -> str | None:
+        v = str(v).strip()
+        return names.get(v.casefold()) if v.casefold() not in NEEDS_KINDS else None
+    for k in ("mover", "contact"):
+        if isinstance(meta.get(k), str) and new_of(meta[k]):
+            meta[k], n = names[meta[k].strip().casefold()], n + 1
+    for k in ("needs", "observers"):
+        v = meta.get(k)
+        if isinstance(v, (list, str)) and any(new_of(x) for x in (v if isinstance(v, list) else [v])):
+            out: list[str] = []
+            for x in (v if isinstance(v, list) else [v]):
+                x = new_of(x) or str(x).strip()
+                if x and x.casefold() not in {y.casefold() for y in out}:
+                    out.append(x)
+            meta[k] = out if isinstance(v, list) else out[0]
+            n += 1
+    rows = step_lines(meta, str(meta.get("owner") or ""))
+    reworded: dict[str, str] = {}
+    for i, (line, writer) in enumerate(rows):
+        nm = _steps.opener(line)
+        new = names.get(nm.casefold()) if nm and nm.casefold() not in NEEDS_KINDS else None
+        if new:
+            line2 = line.replace(nm, new, 1)
+            reworded[_nl.norm(line)] = line2
+            rows[i] = (line2, names.get(writer.casefold(), writer))
+            n += 1
+    if reworded:
+        _nl.set_rows(meta, rows)
+        if isinstance(meta.get("steps"), list):
+            meta["steps"] = [{**s, "text": reworded[_nl.norm(s.get("text"))]} if isinstance(s, dict) and s.get("status") == _steps.OPEN and _nl.norm(s.get("text")) in reworded else s for s in meta["steps"]]
+        if isinstance(meta.get("step_proof"), dict):
+            proofs = dict(meta["step_proof"])
+            for old, new in reworded.items():
+                if (pv := proofs.pop(_steps.key(old), None)) is not None:
+                    proofs.setdefault(_steps.key(new), pv)
+            meta["step_proof"] = proofs
+    return n
+
+
+def unlisted_report(src: Board, tgt: Board, jobs: list[Job], names: dict[str, str]) -> list[str]:
+    """The `unlisted names:` section of the preflight (read-only; it never blocks a run)."""
+    listed, src_agents = listed_on(tgt), agents_of(src)
+    todo = [j for j in jobs if j.kind == "move"]
+    rows, done_n = [], 0
+    for j in todo:
+        found = unlisted_in(j.item, listed, src_agents)
+        if j.item.get("status") == "completed":
+            done_n += bool(found)
+        elif found:
+            rows.append((j, found))
+    total = sum(len(f) for _j, f in rows)
+    out = [f"unlisted names: {total} value(s) on {len(rows)} open item(s) are neither an agent nor a member of {tgt.name}; they are copied unchanged unless --map OLD=NEW rewrites them on the copy" if rows
+           else f"unlisted names: none among the open items to move (an agent or member of {tgt.name}, or no name held)"]
+    for j, found in rows:
+        parts = [f"{f} {v!r}" + (f" -> {names[v.casefold()]!r} (--map)" if v.casefold() in names and j.names else "") for f, v in found]
+        out.append(f"  {src.shown(j.gid)}: " + "; ".join(parts))
+    if done_n:
+        out.append(f"  completed items with such names: {done_n} (copied unchanged, not listed)")
+    for old, new in names.items():
+        hit = sum(any(v.casefold() == old for _f, v in name_values(j.item, src_agents)) for j in todo if j.names)
+        out.append(f"  --map {old} -> {new}: {hit} open item(s) rewritten on the copy" if hit else f"  --map {old} -> {new}: no open item to move holds {old!r}")
+    return out
+
+
 # ----------------------------------------------------------------------------- anchors
 def scoped(anchors: dict[str, list[dict[str, Any]]], gid: str) -> list[tuple[str, dict[str, Any]]]:
     return [(page, e) for page, es in anchors.items() for e in es if gid in (e.get("items") or [])]
@@ -725,7 +887,8 @@ def check_copy(src: Board, tgt: Board, job: Job, sa0: dict, ta: dict) -> list[st
         return [f"{tgt.shown(job.new_gid)}: the copy is not on the target"]
     if got != job.copy:
         bad.append(f"{tgt.shown(job.new_gid)}: the file is not what was written")
-    gm, om = meta_of(got), meta_of(job.item)
+    gm, om = meta_of(got), copy.deepcopy(meta_of(job.item))
+    rename_in(om, job.names)
     if (gm.get("steps") or []) != walk(om.get("steps") or [], lambda s: rewrite(s, src, tgt, job.mapping)):
         bad.append("steps differ")
     if tally(src, job.gid, job.item, sa0)["steps"] != tally(tgt, job.new_gid, got, ta)["steps"]:
@@ -831,8 +994,9 @@ def report(src: Board, tgt: Board, jobs: list[Job], project: str, before: tuple[
 
 
 def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int | None, pages: dict[str, str], apply: bool, create_issues: bool = False, gh: Any = None,
-        out=print, now: float | None = None, stats: dict[str, int] | None = None, project: str = "") -> int:
+        out=print, now: float | None = None, stats: dict[str, int] | None = None, project: str = "", names: dict[str, str] | None = None) -> int:
     """`stats`, when given, is filled as the run goes (the run ledger reads it, also after a crash): items (stubbed), files (item files written), refused, failed (copies that did not read back).
+    `names` ({old: new}, `--map OLD=NEW`) rewrites those names on the open items' copies; each new name must be an agent or a member of the target.
     `project`, a page key, selects every open item filed on it or a sub-page too; a project moves whole or not at all: when the preflight fails or an item is refused, an apply writes nothing."""
     stats = stats if stats is not None else {}
     stats.update(items=0, files=0, refused=0, failed=0)
@@ -843,11 +1007,18 @@ def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int
         raise MoveError("name the items: --item N (repeatable), --project KEY or --all-open")
     if apply and tgt.issue_ids and not create_issues:
         raise MoveError(f"{tgt.name} numbers its items by GitHub issue: a move makes one issue per item in its issues repo, which --create-issues allows")
+    names = {str(o).strip().casefold(): str(n).strip() for o, n in (names or {}).items()}
+    if names:
+        listed = listed_on(tgt)
+        for o, n in names.items():
+            if n.casefold() not in listed:
+                raise MoveError(f"--map {o}={n}: {n!r} is neither an agent nor a member of {tgt.name}, so a name cannot be rewritten to it")
     jobs = select(src, tgt, items, all_open, done_days, now, project)
     pages = project_pages(project, pages, jobs) if project else pages
     mapping = plan(src, tgt, jobs, pages, now)
     todo = [j for j in jobs if j.kind == "move"]
     for j in todo:
+        j.names = dict(names) if j.item.get("status") != "completed" and not j.resumed else {}
         j.created = created_of(src, j.gid, now) if not j.resumed else None
         j.dropped = unreadable_of(src, j.gid)              # read before the apply rewrites the old file
     if not apply:
@@ -858,6 +1029,8 @@ def run(src: Board, tgt: Board, items: list[str], all_open: bool, done_days: int
     out(f"{'APPLY' if apply else 'DRY RUN'}: {src.name} -> {tgt.name}{' (project ' + project + ')' if project else ''}: {len(todo)} to move, {sum(j.kind == 'moved' for j in jobs)} moved already, {sum(j.kind == 'refused' for j in jobs)} refused")
     pre, pre_bad = preflight(src, tgt, jobs, pages, project)
     for ln in pre:
+        out(ln)
+    for ln in unlisted_report(src, tgt, jobs, names):
         out(ln)
     if not apply and tgt.issue_ids and not create_issues:
         out(f"the apply will need --create-issues: {tgt.name} numbers its items by GitHub issue, and a move makes one issue per moved item")
@@ -958,6 +1131,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--all-open", action="store_true", help="every open item of the old board")
     ap.add_argument("--done-within-days", type=int, default=None, metavar="N", help=f"also the completed items that closed within N days (default {DONE_DAYS} for an item named with --item; with --all-open they are added only when this is given)")
     ap.add_argument("--page", action="append", default=[], metavar="OLD=NEW", help="file the items of page key OLD on page NEW of the target (repeatable)")
+    ap.add_argument("--map", action="append", default=[], metavar="OLD=NEW", help="rewrite the name OLD to NEW (an agent or a member of the target board) in the mover, needs, contact, observers and open step-line actors of each open item's copy "
+                    "(repeatable; never on the old board's stub, never on a completed item). Without it the names are copied unchanged; the `unlisted names:` section of the dry run lists the ones the target does not know")
     ap.add_argument("--boards-dir", default="", help="the folder of the boards (default: [board_create] boards_dir)")
     ap.add_argument("--create-issues", action="store_true", help="the target numbers its items by GitHub issue: allow one issue per item (an issue an earlier, stopped run made is used again, never made twice)")
     mode = ap.add_mutually_exclusive_group()
@@ -973,12 +1148,18 @@ def main(argv: list[str] | None = None) -> int:
             if not sep or not old.strip() or not new.strip():
                 raise MoveError(f"--page takes OLD=NEW, got {p!r}")
             pages[old.strip()] = new.strip()
+        names = {}
+        for p in a.map:
+            old, sep, new = p.partition("=")
+            if not sep or not old.strip() or not new.strip():
+                raise MoveError(f"--map takes OLD=NEW, got {p!r}")
+            names[old.strip()] = new.strip()
         project = (a.project or "").strip().strip("/")
         if a.project is not None and not project:
             raise MoveError("--project takes a page key such as projects/name")
         src, tgt = resolve_board(a.from_board, a.boards_dir), resolve_board(a.to_board, a.boards_dir)
         ledger.boards(src, tgt)
-        rc = run(src, tgt, a.item, a.all_open, a.done_within_days, pages, a.apply, a.create_issues, stats=stats, project=project)
+        rc = run(src, tgt, a.item, a.all_open, a.done_within_days, pages, a.apply, a.create_issues, stats=stats, project=project, names=names)
         ledger.end(("done" if not (stats.get("refused") or stats.get("failed")) else "failed" if stats.get("failed") else "refused") if rc in (0, 1) else "failed", rc)
         return rc
     except MoveError as e:
