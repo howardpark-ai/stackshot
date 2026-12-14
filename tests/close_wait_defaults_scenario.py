@@ -1005,5 +1005,29 @@ check("end: the wake of a bare hold takes the server's mark with its day", "unti
 check("end: ...and so does the old wake pass, for a dated wait no watcher can end", "until_server" not in mt(345) and "until" not in mt(345), mt(345))
 check("end: ...and leaves the item as the wake of a hold with its own day leaves it (status, mover, kind, needs)", rd(340)["status"] == rd(341)["status"] and {k: mt(340).get(k) for k in KEYS_} == {k: mt(341).get(k) for k in KEYS_}, (rd(340)["status"], mt(340), rd(341)["status"], mt(341)))
 
+# ================================================================ live read: an item marked `State handling:` closes done only with a `Live data read:` line (model/live_read.py), on the real complete and update tools
+MARK_DESC = "- Goal: Show the orders\n- State handling: the orders list shows rows from the orders table"
+def lr_item(i, desc=MARK_DESC, **kw): done_item(i, "done", "done", desc=desc, **kw)
+LR = "Live data read:"
+lr_item(2301)
+refused("live read: a marked item closed with a reason and outcome_text but no proof line is refused, naming the line and the form", lambda: comp(2301, outcome="done", reason="shipped", outcome_text="- PR merged\n- tests pass"), "a2301 is marked `State handling:`", LR, "at least 10 letters or digits")
+check("live read: …and nothing is written", rd(2301)["status"] == "open", rd(2301)["status"])
+refused("live read: the server's default outcome_text is no proof: a close with every step done and nothing else is refused too", lambda: comp(2301), "a2301 is marked `State handling:`", LR)
+check("live read: …and stays open", rd(2301)["status"] == "open", rd(2301)["status"])
+refused("live read: a padded line (dashes, dots) is no proof", lambda: comp(2301, outcome="done", reason="shipped", outcome_text="- Live data read: ----------...."), "a2301 is marked `State handling:`")
+lr_item(2305); done_item(2305, "open", desc=MARK_DESC)
+refused("live read: a close with no outcome_text at all gets the hint in the needs-outcome refusal", lambda: comp(2305, outcome="done", reason="shipped", outcome_text=""), "needs outcome_text", f"`{LR}`")
+refused("live read: the same through update(status=completed)", lambda: updt(2301, status="completed", outcome="done", reason="shipped", outcome_text="- PR merged"), "a2301 is marked `State handling:`", LR)
+comp(2301, outcome="done", reason="shipped", outcome_text="- PR merged\n- Live data read: 14 rows in the orders table at 09:12")
+check("live read: a done close with the line closes the item", rd(2301)["status"] == "completed" and rd(2301)["metadata"].get("outcome") == "done", rd(2301)["metadata"])
+lr_item(2302, desc=MARK_DESC.replace("State handling", "State-handling"))
+refused("live read: the hyphen spelling State-handling: is a mark too", lambda: comp(2302, outcome="done", reason="shipped", outcome_text="- PR merged"), "a2302 is marked")
+lr_item(2303, desc="- Goal: Show the orders\n- Problem: the list is empty")
+comp(2303)
+check("live read: an item with no mark closes with the server's default as before", rd(2303)["status"] == "completed" and rd(2303)["metadata"].get("outcome_text") == "- every step is done (set by the server)", rd(2303)["metadata"])
+lr_item(2304)
+comp(2304, outcome="dropped", reason="no longer wanted", outcome_text="- the work moved elsewhere")
+check("live read: a dropped close of a marked item needs no line", rd(2304)["status"] == "completed" and rd(2304)["metadata"].get("outcome") == "dropped", rd(2304)["metadata"])
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": close and wait defaults,{len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

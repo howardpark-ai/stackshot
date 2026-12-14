@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 import tomllib
@@ -113,6 +114,36 @@ def listing(client_only: bool = False) -> tuple[list[Board], list[tuple[str, str
     main = main_board()
     found, skipped = readable_in(boards_dir(), client_only)
     return [main] + [b for b in found if b.store is None or os.path.realpath(b.store) != os.path.realpath(main.store)], skipped
+
+
+def runner_unit_wanted(config: str) -> bool:
+    """Whether a board's config asks for its minute runner as a unit: [runner] process is "unit", or not set (the default). Any other value reads as "inline" (config.runner_process), where the server runs the runner itself."""
+    try:
+        doc = tomllib.loads(Path(config).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    r = doc.get("runner")
+    v = str((r.get("process") if isinstance(r, dict) else "") or "").strip().lower()
+    return v in ("", "unit")
+
+
+def board_units() -> tuple[list[tuple[str, str, str, str]], list[tuple[str, str]]]:
+    """([(board, kind, unit file name, config the unit runs with)], skipped) for every board other than the main one that listing() finds: a board with a `stackshot.toml` that asks for its runner as a unit
+    has `stackshot-minute-<board>.service` ("minute", its own config); a board with a `puller/stackshot.toml` has `stackshot-puller-<board>.service` ("puller", that file). install.sh renders exactly these, and
+    tools/unit_freshness.py looks for exactly these, so a board added to the boards folder gets its units and a missing one is noticed. `skipped` is listing()'s (a board that cannot be read gets none)."""
+    found, skipped = listing(client_only=True)
+    rows: list[tuple[str, str, str, str]] = []
+    for b in found:
+        if b.main:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", b.name):
+            skipped.append((b.name, "its folder name cannot be part of a unit name"))
+            continue
+        if b.config and runner_unit_wanted(b.config):
+            rows.append((b.name, "minute", f"stackshot-minute-{b.name}.service", b.config))
+        if b.client_config and Path(b.client_config).parent.name == "puller":
+            rows.append((b.name, "puller", f"stackshot-puller-{b.name}.service", b.client_config))
+    return rows, skipped
 
 
 RECORD_FILE = "project-record.json"     # projects/project_registry.py record_path(): not imported, that module is above this one

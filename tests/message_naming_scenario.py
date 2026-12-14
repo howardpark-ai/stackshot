@@ -163,8 +163,51 @@ out = send(GBUILD, "a20: heads up")
 check("20 on his call (needs decision): another project's background agent is not named beside it (decision plus a session is a second mover)", needs(20) == ["decision"] and "did not name" in out and "needs decision" in out, (needs(20), out))
 item(21, needs=["decision"], ask=ASK)
 out = send(NOTES, "a21: heads up")
-check("21 on his call: a background agent of the item's project is named beside it, as before", needs(21) == ["decision", NOTES] and "(named " in out, (needs(21), out))
+check("21 on his call: a background agent of the item's project is not named beside it either (a member's open decision keeps the item on his move)", needs(21) == ["decision"] and "did not name" in out and "needs decision" in out, (needs(21), out))
 check("21 …and a later write by a front agent passes", write_ok(21, MAIN, wake=day(3))[0])
+
+# ---- 3b. a message that only informs hands nothing over; a member's open decision is never joined by a naming (the case as it was found: "this is a false positive, no reply needed" naming a decision item)
+from stackshot.core import members as _members
+HIM = _members.first_name()
+item(110, needs=["decision"], mover=HIM, ask=ASK)           # on a member's move: needs decision, the mover a member
+settle(); pushed.clear()
+out = _messaging._message(NOTES, "a110 is a false positive, no reply needed", MAIN)
+check("110 a message that says no reply is needed and names a decision item: needs and mover are as they were", out.startswith("delivered") and needs(110) == ["decision"] and mt(110).get("mover") == HIM and "named" not in out, (out, needs(110), mt(110).get("mover")))
+item(111, needs=["decision"], mover=HIM, ask=ASK)
+out = _messaging._message(NOTES, "a111: take this one", MAIN)
+check("111 even a message that does hand work over names nobody beside a member's open decision (the item's own project's agent included)", out.startswith("delivered") and needs(111) == ["decision"] and mt(111).get("mover") == HIM and "did not name" in out and "needs decision" in out, (out, needs(111)))
+item(112, needs=[], mover=MAIN)                             # a session moves it, no decision: the existing refusal of a second mover stands
+out = _messaging._message(GBUILD, "a112 is a false positive, no reply needed", MAIN)
+check("112 a session moves the item, no decision, a note that needs no reply: nobody is named", out.startswith("delivered") and not needs(112) and "named" not in out.replace("did not name", ""), (out, needs(112)))
+item(113, needs=[])                                         # the same note to an item no session holds: before the fix it named the agent
+out = _messaging._message(NOTES, "a113 is merged, FYI", MAIN)
+check("113 a note (FYI as its own statement, nothing asked) to an item with no session in needs names nobody", out.startswith("delivered") and not needs(113) and "named" not in out, (out, needs(113)))
+item(114, needs=[])
+out = _messaging._message(NOTES, "a114: please check the export, no reply needed", MAIN)
+check("114 a request that ends in 'no reply needed' still hands the item over", out.startswith("delivered") and needs(114) == [NOTES] and "(named " in out, (out, needs(114)))
+item(115, needs=[])
+out = _messaging._message(NOTES, "a115: please check the export", MAIN, fyi=True)
+check("115 sent with fyi=true, a message names nobody", not needs(115) and "named" not in out.replace("held for", ""), (out, needs(115)))
+item(116, needs=[])
+out = _messaging._message(NOTES, "a116: please check the export", MAIN)
+check("116 control: the same request without the note phrase hands the item over", out.startswith("delivered") and needs(116) == [NOTES], (out, needs(116)))
+item(117, needs=[])
+st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": "a117 is a false positive, no reply needed", "sender": MAIN})
+check("117 the SendMessage route reads a note the same way: nothing named", st == 200 and res["result"] == "" and not needs(117), (st, res, needs(117)))
+
+# ---- 3c. Korean and mixed texts: an English note phrase never hides a Korean ask; a Korean note alone still informs
+KO = [("FYI \uc774 \ube4c\ub4dc\uac00 \uae68\uc84c\uc73c\ub2c8 \uace0\uccd0 \uc8fc\uc138\uc694", False), ("FYI, \ud655\uc778 \ubd80\ud0c1\ub4dc\ub9bd\ub2c8\ub2e4 {g}", False), ("FYI {g} \uc218\uc815 \ubc14\ub78d\ub2c8\ub2e4", False), ("no action needed, \ubc30\ud3ec\uac00 \uc2e4\ud328\ud588\uc2b5\ub2c8\ub2e4 {g}", False),
+      ("FYI \uc624\ub958\uac00 \ub0ac\uc2b5\ub2c8\ub2e4 {g}", False), ("{g}: \uc694\uccad\ub4dc\ub9bd\ub2c8\ub2e4, FYI", False), ("FYI {g} \ub9c9\ud614\uc2b5\ub2c8\ub2e4", False), ("FYI {g} \uc751\ub2f5\uc744 \uae30\ub2e4\ub9ac\ub294 \uc911\uc785\ub2c8\ub2e4", False),
+      ("\ubc30\ud3ec \uc644\ub8cc. FYI", True), ("\ud68c\uc2e0 \ubd88\ud544\uc694", True), ("no action needed", True), ("\ucc38\uace0\ub9cc \ud558\uc138\uc694", True)]
+for k, (txt, want) in enumerate(KO):
+    t = txt.replace("{g}", "a120")
+    check(f"120.{k} only-informs {t!r} is {want}", _messaging._only_informs(t) is want, (t, _messaging._only_informs(t)))
+item(121, needs=[])
+out = _messaging._message(NOTES, "a121: FYI \ud655\uc778 \ubd80\ud0c1\ub4dc\ub9bd\ub2c8\ub2e4", MAIN)
+check("121 a Korean ask after FYI hands the item over", needs(121) == [NOTES] and "(named " in out, (out, needs(121)))
+item(122, needs=[])
+out = _messaging._message(NOTES, "a122 \ud68c\uc2e0 \ubd88\ud544\uc694", MAIN)
+check("122 a Korean note alone names nobody", not needs(122) and "named" not in out, (out, needs(122)))
 
 # ---- 4. the switch
 set_cfg(one_mover=False)

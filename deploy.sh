@@ -62,9 +62,10 @@
 #                            the units systemd lists as active now (`systemctl --user list-units`): a board that is stopped on purpose stays stopped, and a host with no board unit has nothing to do. Restarted after the front
 #                            door's units, with `reset-failed` first; a restart that fails is a WARNING line. After the main /healthz, each restarted board's own /healthz (the port of the config its unit names,
 #                            else ~/.config/stackshot/boards/<name>/stackshot.toml) is waited for up to DEPLOY_BOARD_WAIT seconds (default 180): one that does not answer fails the deploy, as the front door's check does
-#   stackshot-minute-<board>.service  a board's own minute runner, made by hand beside install.sh (nothing here installs it): whatever restarts stackshot.service or stackshot-minute.service (it imports the same modules), and only the units systemd lists as
+#   stackshot-minute-<board>.service  a board's own minute runner, made by `install.sh units` from the board's folder (core/boards.py board_units(); hand-made ones are the same unit): whatever restarts stackshot.service or stackshot-minute.service (it imports the same modules), and only the units systemd lists as
 #                            active now. Restarted after the board servers, with `reset-failed` first, and checked for a heartbeat from its own config (its unit's STACKSHOT_CONFIG, else its board's) once the boards answer /healthz;
 #                            a restart that fails or a runner that shows no heartbeat is a WARNING line, never a failed deploy
+#   stackshot-puller-<board>.service  a board's own puller (a board folder with puller/stackshot.toml), made by install.sh like the runner: restarted after the main puller whenever it is, only the units systemd lists as active now; a failed restart is a WARNING line
 #   stackshot-splitter.service  its own templates (units/stackshot-splitter.*), and only while it runs: nothing here ever starts it, and a server restart leaves it running
 #                            (it holds the port the clients connect to)
 # The front door's health check: when a front door unit is turned on, `python -m stackshot.frontdoor.check --installed` runs after /healthz (after the republish and the minute unit's
@@ -222,12 +223,16 @@ minute_gone() {   # the unit is installed and the config reads "inline": install
 classify_files <<< "$files"
 swap=0; if minute_gone; then server=1; swap=1; fi   # the unit goes at "inline" and the server that ran without a runner (started at "unit") gets its own at its restart: in this same deploy, never left to a later one
 if [ $server = 1 ]; then door=1; signin=1; fi   # the door and the sign-in service restart with the board
+board_puller_units() {   # the per-board puller units systemd lists as active now (stackshot-puller-<board>.service, made by install.sh from core/boards.py board_units()), one per line; the main stackshot-puller.service is not one of them
+    { systemctl --user list-units --type=service --state=active --plain --no-legend 'stackshot-puller-*.service' 2>/dev/null || true; } | awk '$1 ~ /^stackshot-puller-.+\.service$/ {print $1}'
+}
 plan=""; [ $server = 1 ] && plan="$plan stackshot.service"; [ $minute = 1 ] && minute_on && plan="$plan stackshot-minute.service"; [ $hub = 1 ] && plan="$plan anchor-hub.service"; [ $puller = 1 ] && plan="$plan stackshot-puller.service"
 if [ $door = 1 ] && front_on stackshot-frontdoor.service; then plan="$plan stackshot-frontdoor.service"; fi
 if [ $signin = 1 ] && front_on stackshot-signin.service; then plan="$plan stackshot-signin.service"; fi
 if [ $splitter = 1 ] && front_running stackshot-splitter.service; then plan="$plan stackshot-splitter.service"; fi
 boards=""; if [ $server = 1 ]; then boards="$(board_units)"; for u in $boards; do plan="$plan $u"; done; fi
 bminutes=""; if [ $server = 1 ] || [ $minute = 1 ]; then bminutes="$(board_minute_units)"; for u in $bminutes; do plan="$plan $u"; done; fi   # a board's own runner imports the server's modules, so it follows whatever restarts the server or the main runner
+bpullers=""; if [ $puller = 1 ]; then bpullers="$(board_puller_units)"; for u in $bpullers; do plan="$plan $u"; done; fi
 echo "restarts:${plan:- none}"
 if [ $swap = 1 ]; then echo "note: stackshot-minute.service is installed but [runner] process reads \"inline\": install.sh removes it, and the server restarts in this deploy, since one started at \"unit\" runs no runner of its own"; fi
 if [ $MINUTE_DROP = 1 ]; then echo "note: $target predates stackshot-minute.service, whose removal this deploy runs first (install.sh minute-off): its own deploy.sh knows nothing of it, and the older server's runner starts with its restart"; fi
@@ -274,6 +279,7 @@ beat_since=""   # set when the minute unit was restarted here: the moment, for t
 if [ $minute = 1 ] && minute_on; then beat_since="$(python3 -c 'import time; print(time.time())')"; systemctl --user reset-failed stackshot-minute.service 2>/dev/null || true; systemctl --user restart stackshot-minute.service; echo "  restarted stackshot-minute.service"; fi   # after the server (it waits for /healthz at its own start); not installed: [runner] process is not "unit"
 if [ $hub = 1 ] && [ -f "$HOME/.config/systemd/user/anchor-hub.service" ]; then systemctl --user restart anchor-hub.service; echo "  restarted anchor-hub.service"; fi   # not installed: [anchor_hub] enabled is off
 if [ $puller = 1 ]; then systemctl --user restart stackshot-puller.service; echo "  restarted stackshot-puller.service"; fi
+for u in $bpullers; do systemctl --user reset-failed "$u" 2>/dev/null || true; if systemctl --user restart "$u"; then echo "  restarted $u"; else echo "  WARNING: $u could not be restarted: systemctl --user status $u"; fi; done      # a board's own puller follows the main one (same file rules); a failed restart is a WARNING, never a failed deploy
 front_restart() {   # past a start limit a plain restart is refused, hence reset-failed first. A restart that fails does not stop the deploy here: the front door check below says what does not answer
     systemctl --user reset-failed "$1" 2>/dev/null || true
     if systemctl --user restart "$1"; then echo "  restarted $1"; else echo "  WARNING: $1 could not be restarted: systemctl --user status $1"; fi

@@ -43,6 +43,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
+from stackshot.model import live_read as _live_read
 from stackshot.model import brief_text as _brief_text, draft as _draft, timeline as _timeline
 from stackshot.model import faults as _faults
 from stackshot.model import draft_head as _draft_head
@@ -1890,7 +1891,7 @@ def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, supers
     if missing:
         form = (f"accepted form: complete(item_id=\"{gid}\", sender=\"my-x\", outcome=\"done\", reason=\"<one line: the end state and why it closes>\", outcome_text=\"- <how it ended>\"); "
                 "outcome is done | dropped | superseded, and superseded takes superseded_by=\"<board name>#M\" too")
-        faults.append(f"Refused: closing {gid} needs {', '.join(missing)}; {form}." + (f" {no_default}." if no_default else "") + (h.relaunch if {"outcome", "reason", "outcome_text"} <= set(missing) else ""))
+        faults.append(f"Refused: closing {gid} needs {', '.join(missing)}; {form}." + (f" {no_default}." if no_default else "") + (f" {gid} is marked `State handling:`, so its outcome_text also needs the live data read: {_live_read.hint()}." if "outcome_text" in missing and outcome in ("", "done") and _live_read.marked(item) else "") + (h.relaunch if {"outcome", "reason", "outcome_text"} <= set(missing) else ""))
     if outcome == "unrecorded":
         faults.append("Refused: outcome unrecorded means the item closed before the model with no outcome in its record; only the migration writes it. A close says how it ended: "
                       f"{' | '.join(h.outcomes)}")
@@ -1905,6 +1906,8 @@ def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, supers
                           "the detail goes in the outcome_text bullets (and the project page's timeline)." + _reason_cut(reason, rmax))
     if outcome_text.strip():
         faults.extend(_fg.description_faults(outcome_text, "outcome_text"))
+    if outcome_text.strip() and (lf := _live_read.fault(gid, item, outcome, outcome_text)):
+        faults.append(lf)
     rep = ""
     if superseded_by.strip():
         if outcome != "superseded":

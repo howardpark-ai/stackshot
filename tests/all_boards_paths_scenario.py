@@ -1,8 +1,8 @@
 """Guard test: every client verb that reads or writes a board's inbox or hold state says whether it asks every board of the machine or the own board only, and why.
 
 The rule: a check, wake or delivery path that looks at one board only misses a line that waits on another (a sleeping session with a line on the second board is never woken). So a client verb of the inbox/hold family
-is `all-boards` (it takes `--board all`, or asks every board itself) or `own-board-by-design` with a one-line reason. The family is found in stackshot/fleet/client.py itself: every quoted verb `inbox-...` and the hook
-verb `drain`. A verb added to client.py that is not in PATHS fails this test, so it cannot go in without that choice being made.
+is `all-boards` (it takes `--board all`, or asks every board itself) or `own-board-by-design` with a one-line reason. The family is found in stackshot/fleet/client.py itself: every quoted verb `inbox-...`, the hook
+verb `drain` and `agent-state` (the snapshot the audit reads). A verb added to client.py that is not in PATHS fails this test, so it cannot go in without that choice being made.
 
     tests/run-suite all_boards_paths        -> exit 0 / 1"""
 import os, re, sys
@@ -24,9 +24,10 @@ PATHS = {      # verb -> (kind of call, mark, reason)
     "holds": ("get", ALL, "the audit of parked items must list the items parked on any board (`holds` is also the short form of `get holds`)"),
     "inbox-hold": ("post", ALL, "a pane relaunch holds the session's inbox on every board a line can wait on"),
     "inbox-release": ("post", ALL, "the release lifts what the hold made, on every board"),
+    "agent-state": ("post", ALL, "the fleet's busy/idle snapshot is every board's audit input: a board that gets none reads every mover as unknown"),
     "drain": ("hook", ALL, "the session's own hook drains the own board, and each other board only when a line waits there for it, and confirms each to its board"),
 }
-FAMILY = re.compile(r'"(inbox-[a-z-]+|drain|holds)"')
+FAMILY = re.compile(r'"(inbox-[a-z-]+|drain|holds|agent-state)"')
 
 
 def family(source: str) -> set[str]:
