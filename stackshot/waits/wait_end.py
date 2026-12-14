@@ -135,20 +135,24 @@ def body_of(text: Any) -> str:
 _WAITW = re.compile(r"\b(?:wait(?:s|ing|ed)?|await(?:s|ing|ed)?|until|till|once|when|after|pending|blocked)\b", re.I)
 _WAIT_ON = re.compile(r"\b(?:wait(?:s|ing|ed)?\s+(?:for|on)|await(?:s|ing|ed)?|until|till|once|after|when|pending|blocked on)\b", re.I)
 _WAIT_ON_TAG = re.compile(r"^\W*(?:[\w .-]{0,24}:\s*)?(?:(?:it|this|step\s*\d+)\s+)?(?:(?:is|are|currently|still)\s+)*(?:held(?:\s+(?:until|for|on))?|on\s+hold|hold(?:ing)?\s+(?:for|until|on)|follows|(?:fold|roll)s\s+into|blocked\s+by|depends\s+on|gated\s+(?:on|by))\b", re.I)      # a status line states a wait in fewer words ("held until", "follows ledger stage 3", "folds into the ledger"): read only there, and only as the STATE the line opens with (the present tense: not "following the approach of", "folded into", "follows the pattern of")
+_PAST_BEFORE = re.compile(r"\b(?:rebased|rebasing|fixed|started|finished|deployed|already)\b", re.I)      # "rebased after 812 landed, verifying", "I fixed ... after 812": the step is past the id, not waiting for it
+_PAST_AFTER = re.compile(r"\b(?:landed|already)\b", re.I)      # "after 812 landed": it happened
 _HOW_WORK = re.compile(r"\b(?:pattern|approach|work|design|convention|example|style|format|way|method|model|rules?|spec|lead)\b", re.I)      # "follows the pattern of board N": how the work is done, not a wait
 # Korean, as escapes (no Hangul in the source). The waiting word comes AFTER the thing waited on ("<ref> <after / until / when it closes>"), or names the wait before it ("on hold: <ref>").
 _KO_WAIT = re.compile(r"\ub300\uae30|\uae30\ub2e4|\ubcf4\ub958|\ub9c9\ud600|\ub9c9\ud798|\ucc28\ub2e8|\uc120\ud589|\uc758\uc874|\ud6c4\uc18d|\ud6c4\ud589")      # wait, wait for, on hold, blocked (twice), blocked off, prerequisite, depends on, follow-up (twice)
 _KO_AFTER_REF = re.compile(r"\ub418\uba74|\uc9c0\uba74|\ub05d\ub098\uba74|\ub2eb\ud788\uba74|\ub530\ub77c|\ud569\uccd0|" + _KO_WAIT.pattern)      # when it is, when it becomes, when it ends, when it closes, following, and the waiting words (and: merged into)
-_KO_NO_WAIT = re.compile(r"\ud574\uc81c|\ubd88\ud544\uc694|\uc5c6|\ub05d\ub0ac|\ub05d\ub0a8|\ud480\ub838|\uc885\ub8cc|\uc54a|\uc644\ub8cc|\ud588\uace0|\ud588\ub2e4|\ud588\uc2b5|\ub410|\ub418\uc5c8|\ub9c8\uccd0|\ub9c8\uccd4|\uc5b4\uc81c|\uc774\ubbf8|(?:\uac80\uc99d|\uc9c4\ud589|\uc791\uc5c5|\uad6c\ud604|\uc218\uc815|\ud14c\uc2a4\ud2b8|\ud655\uc778|\uc870\uc0ac|\uc791\uc131)\s*\uc911")      # lifted, not needed, none / without, ended (twice), freed, finished, not; done, did (four forms), became, finished (twice), yesterday, already; "<work> in progress" (verifying, working, building, fixing, testing, checking, researching, writing): a clause with one of them says the wait is over, none, past or only the way the work goes
+_KO_NO_WAIT = re.compile(r"\ud574\uc81c|\ubd88\ud544\uc694|\uc5c6|\ub05d\ub0ac|\ub05d\ub0a8|\ud480\ub838|\uc885\ub8cc|\uc54a|\uc644\ub8cc|\ud588\uace0|\ud588\ub2e4|\ud588\uc2b5|\ub410|\ub418\uc5c8|\ud588\uc74c|\ub9c8\uccd0|\ub9c8\uccd4|\uc5b4\uc81c|\uc774\ubbf8|(?:\uac80\uc99d|\uc9c4\ud589|\uc791\uc5c5|\uad6c\ud604|\uc218\uc815|\ud14c\uc2a4\ud2b8|\ud655\uc778|\uc870\uc0ac|\uc791\uc131)\s*\uc911")      # lifted, not needed, none / without, ended (twice), freed, finished, not; done, did (four forms), became, finished (twice), yesterday, already; "<work> in progress" (verifying, working, building, fixing, testing, checking, researching, writing): a clause with one of them says the wait is over, none, past or only the way the work goes
 _KO_ADJ = re.compile(r"^\s*[\uac00-\ud7a3]?\s*(?:\uc774\ud6c4|\ud6c4(?:\uc5d0|(?![\uac00-\ud7a3]))|\ub4a4|\uae4c\uc9c0)")      # a bare "after" / "until" counts only right after the id ("<id> after", "<id> until"): "<id> fix, then verify after" is not a wait on the id
 _KO_CLAUSE_END = re.compile(r"[.;!?\n,]")
-_ITEM_WORD = re.compile(r"(?<![\w#/-])(?:item|board)\s*#?(\d+)\b", re.I)      # "item 1166", "board 1166": read as an item of this board on a status line only (a line of next that says "item 3 of the list" is prose)
+_ITEM_WORD = _gh.NamedRx(r"(?<![\w#/-])(?:item|<B>)\s*#?(\d+)\b", re.I)      # "item 1166", "board 1166": read as an item of this board on a status line only (a line of next that says "item 3 of the list" is prose)
 
 
 def _wait_before(plain: str, start: int, reach: int = 90, tag: bool = False) -> bool:
     """Does a waiting word stand in the clause before `start` (not negated)? `tag`: a status line, which also reads "held until", "on hold", "follows" and "blocked by"."""
     seg = plain[max(0, start - reach):start]
     seg = re.split(r"[.;!?\n]", seg)[-1]
+    if tag and (_PAST_BEFORE.search(seg) or _PAST_AFTER.search(_KO_CLAUSE_END.split(plain[start:start + 40])[0])):
+        return False      # a status line that tells what happened is no wait
     for m in _WAIT_ON.finditer(seg):
         if not _mg._negated(seg, m.start()):
             return True
@@ -540,7 +544,9 @@ def item_gaps(gid: str, meta: dict[str, Any], mover: str, state: str, facts: Fac
         return gaps
     mine = own_steps(meta, mover, same)
     view = _steps.view(meta)
-    all_open = [s for s in view if s["status"] == _steps.OPEN]
+    order = _steps.open_order(view)
+    all_open = [view[i] for i in order]
+    by_pos = {i + 1: view[i] for i in order}      # the open steps by their stored number, walked in the order of their lines
     sole = len(all_open) == 1 and len(mine) == 1
     after = frozenset(str(x) for x in (meta.get("after") if isinstance(meta.get("after"), list) else []))
     proofs = meta.get("step_proof") if isinstance(meta.get("step_proof"), dict) else {}
@@ -557,7 +563,7 @@ def item_gaps(gid: str, meta: dict[str, Any], mover: str, state: str, facts: Fac
     for pos, text in mine:
         if done and line_hash(text) in done:
             continue            # a step the server fixed or the mover sent back: read again with other facts it would be another entity, not another step
-        for src, read in (("", text), ("tag", tag_text(view[pos - 1]))):
+        for src, read in (("", text), ("tag", tag_text(by_pos[pos]))):
             if not read or (src and (done and line_hash(read) in done or _sp.has_proof(text, proofs, _steps.key))):
                 continue
             try:
@@ -588,11 +594,11 @@ def follows_only(view: list[dict[str, Any]], pos: int, own: set[int], entity: st
     """Is every other open step of the item the mover's (or nobody's) and only the follow-up of the wait of step `pos` on `entity`? A step is a follow-up when it comes AFTER the waiting step in the item's lines (the
     steps run in order: what is lined after a step that waits cannot run before it ends), when it is a conditional ("if ..."), opens as "then" / "after that", or its own words or status line wait on the same item or
     pull request (its number written in them). Open work lined BEFORE the waiting step, another session's step, the owner's: not, the item cannot wait as a whole."""
-    n = re.search(r"#?(\d+)\D*$", str(entity or ""))
-    others = [i + 1 for i, s in enumerate(view) if s["status"] == _steps.OPEN and i + 1 != pos]
+    n = re.search(r"(\d+)\D*$", str(entity or ""))
+    order = _steps.open_order(view)
+    others = [i + 1 for i in order if i + 1 != pos]
     if not others or any(o not in own for o in others):
         return False
-    order = _steps.open_order(view)
     at = order.index(pos - 1) if pos - 1 in order else -1
     later = {i + 1 for i in order[at + 1:]} if at >= 0 else set()
     num = re.compile(rf"(?<![\w.-]){n.group(1)}(?!\d)") if n else None
@@ -700,7 +706,8 @@ def idle_hint(gid: str, meta: dict[str, Any], mover: str, facts: Facts, open_ite
             if call:
                 return call
         for _pos, text in own_steps(meta, mover, same):
-            view = _steps.view(meta)[_pos - 1]
+            cl = _steps.view(meta)
+            view = {i + 1: cl[i] for i in _steps.open_order(cl)}.get(_pos, {})
             for read in (body_of(text), tag_text(view)):
                 call = dated_wait(read, now, zone, cap_days) if read else ""
                 if call:

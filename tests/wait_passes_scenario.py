@@ -945,6 +945,8 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
            ("folded into the work of board#" "812 already, testing it", "English: folded into the work of"),
            ("item 812 \uc218\uc815 \ud6c4 \uac80\uc99d \uc911", "Korean: verifying after fixing 812"),
            ("item 812 \uc774\ud6c4 \uc218\uc815 \uc644\ub8cc", "Korean: fix done after 812"),
+           ("rebased after item 812 landed, verifying", "English: rebased after 812 landed"),
+           ("item 812 \uc774\ud6c4 \uc791\uc5c5 \uc2dc\uc791\ud588\uc74c", "Korean: started the work after 812"),
            ("\uc5b4\uc81c item 812 \ud6c4\uc5d0 \ubc30\ud3ec\ud588\uace0 \uc9c0\uae08 \uac80\uc99d \uc911", "Korean: deployed after 812 yesterday, verifying now")]
     for n_, (line_, what_) in enumerate(NEG):
         tagged(8330 + n_, ["team-back: write the code"], [line_])
