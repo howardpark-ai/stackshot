@@ -11,6 +11,7 @@ Covers:
   * a board that cannot be reached (down, a refusal, no token) is no answer, never "nothing waits": with another board's answer the merged answer names it in `unreachable` and `note`; with no answer at all the
     call fails as the single-board call fails ([status] text, exit 1); a board that is down while a line waits on another does not hide that line;
   * `post inbox-hold` and `post inbox-release --board all` reach every board with that board's token, print each board's outcome, and exit 1 when any board refused or was not reached;
+  * `post agent-state` (the fleet's snapshot the audit reads): no flag or `--board all` posts the same file to every board, `--board <name>` to that board only, a board that does not answer is named and fails the call;
   * `--board all` on any other call is refused; `drain` drains the own board as ever and another board only when a line waits there (the session is never registered on a board it was not on), confirms each board's lines to that board, names a board that does not answer, and stops within its time cap.
 
     tests/run-suite all_boards_inbox        -> exit 0 / 1"""
@@ -270,6 +271,26 @@ check("drain: no call was given more than the time left", all(x["timeout"] <= 1.
 check("drain: the boards not reached in time are named", "no answer from the board" in out and "beta" in out and "zeta" in out, out)
 for n in URL: SLOW[n] = 0.0
 client.DRAIN_BUDGET = 8.0; WAIT["gamma"].clear()
+
+# ---- the agent-state snapshot (the fleet's busy/idle list the audit reads) reaches every board, not the own one only
+DOWN.clear(); REFUSE.clear()
+SNAP = T / "agent-state.json"; SNAP.write_text('{"schema": 1, "written": 5, "agents": {"site-builder": {"state": "busy"}}}')
+posts = lambda c: [(x["board"], x["auth"]) for x in c if x["path"] == "/client/agent-state"]
+rc, out, err, c = run("post", "agent-state", "--file", str(SNAP))
+d = js(out)
+check("agent-state, no flag: the snapshot goes to every board of the machine, each with its own token", rc == 0 and posts(c) == [(n, "Bearer " + TOK[n]) for n in ("alpha", "beta", "gamma", "zeta")], (rc, out, err, posts(c)))
+check("agent-state, no flag: every board got the same body", all(x["body"] == {"schema": 1, "written": 5, "agents": {"site-builder": {"state": "busy"}}} for x in c if x["path"] == "/client/agent-state"), c)
+check("agent-state, no flag: the answer names each board", d and d["ok"] is True and set(d["boards"]) == {"alpha", "beta", "gamma", "zeta"}, out)
+rc, out, err, c = run("post", "agent-state", "--file", str(SNAP), "--board", "all")
+check("agent-state --board all: the same", rc == 0 and [b for b, _a in posts(c)] == ["alpha", "beta", "gamma", "zeta"], (rc, out, err))
+rc, out, err, c = run("post", "agent-state", "--file", str(SNAP), "--board", "beta")
+check("agent-state --board <name>: that board only, as before", rc == 0 and posts(c) == [("beta", "Bearer " + TOK["beta"])], (rc, out, err, posts(c)))
+DOWN.add("beta"); REFUSE.add("gamma")
+rc, out, err, c = run("post", "agent-state", "--file", str(SNAP))
+d = js(out)
+check("agent-state: a board that is down or refuses does not stop the others, is named, and the call fails", rc == 1 and [b for b, _a in posts(c)] == ["alpha", "beta", "gamma", "zeta"] and d and d["ok"] is False
+      and d["boards"]["alpha"]["status"] == 200 and d["boards"]["zeta"]["status"] == 200 and d["boards"]["beta"]["status"] == 0 and d["boards"]["gamma"]["status"] == 400 and "beta" in err and "gamma" in err, (rc, out, err))
+DOWN.clear(); REFUSE.clear()
 
 # ---- no secret printed
 check("no token appears in anything a command printed", all(t not in "".join(printed) for t in TOK.values()), None)

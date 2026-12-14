@@ -8,12 +8,15 @@ running server reports at /healthz?format=json (`running_commit`, read once when
     unit_stale unit=<name> running=<sha> live=<sha> since=<time>     running code that is not the live commit and is not ahead of it, for over 10 minutes
     unit_unreachable unit=<name> why=<reason> since=<time>           the unit's /healthz did not answer (refused, timed out, redirected, not JSON), for over 10 minutes
     unit_unchecked unit=<name> why=no_running_commit                 the unit answers but runs code from before this check (no running_commit): a journal line, once a day, no alarm, no message
+    unit_missing unit=<name> board=<board> why=not_installed        a board's own minute runner or puller (core/boards.py board_units(): one of each per board of [board_create] boards_dir that asks for it) has no unit
+    unit_down unit=<name> board=<board> state=<state>               that unit is installed but is not running (failed, inactive)
+    unit_stale unit=<name> board=<board> why=older_than_stackshot.service   a board's minute runner entered "active" over 10 minutes before the main server unit did: a deploy restarts it with the server, so it was left behind
     unit_fresh n=<count>                                             every unit runs the live commit; at most once a day, and only then
 
 A unit younger than 10 minutes is left alone (a deploy's restart window). A running commit AHEAD of last-good (a deploy whose main run has not passed yet) is
 not stale. A running commit BEHIND last-good is stale only if a file that differs between the two (`git diff --name-only <running> <last-good>`) is one deploy.sh restarts
 that unit for: `deploy.sh --restarts-for` (read-only; file names on stdin, the restart flags it sets on stdout) runs the deploy's own file rules, so a release of tests or docs, which
-deploy.sh deliberately restarts nothing for, leaves the unit fresh. When git or deploy.sh cannot answer, the unit is stale as before. A stale or unreachable unit also sends one message that asks nothing to [release] report_to, the place release.sh reports to, once per unit and
+deploy.sh deliberately restarts nothing for, leaves the unit fresh. When git or deploy.sh cannot answer, the unit is stale as before. A board's minute runner is expected only where install.sh makes it: the main board's [runner] process is "unit" and the host is not a read-only standby (on any other host a board folder gets no runner unit and none is reported missing). A board's puller has no healthz and reloads its own code, so it is checked for being installed and running only. A stale, unreachable, missing or down unit also sends one message that asks nothing to [release] report_to, the place release.sh reports to, once per unit and
 reason, again after 24 hours while it stays so. Exit 0 when every unit is fresh or in its window, 1 when one is stale or unreachable or last-good cannot be read.
 `--dry-run` prints the lines and sends and records nothing.
 """
@@ -47,7 +50,7 @@ class Unit:
 
 @dataclass(frozen=True)
 class Finding:
-    kind: str                     # "stale" | "unreachable"
+    kind: str                     # "stale" | "unreachable" | "missing" | "down"
     unit: str
     line: str
 
@@ -130,6 +133,71 @@ def real_units(main_port: int | None) -> list[Unit]:
     return out
 
 
+# ----------------------------------------------------------------------------- a board's own minute runner and puller
+def judge_board_units(expected: list[tuple[str, str, str]], state: Callable[[str], tuple[str, str, float | None]], main_age: float | None) -> tuple[list[Finding], int]:
+    """-> (what is wrong, how many are fine) for `expected`, [(board, kind, unit)] from core/boards.py board_units(): every board of the boards folder is to have the units that list names. `state(unit)` is
+    (LoadState, ActiveState, seconds since it entered active or None). A unit systemd does not know is missing; one that is not active (and not starting) is down; a board's minute runner that entered
+    active more than WINDOW_S before the main server unit did is stale (deploy.sh restarts it with the server). A unit younger than WINDOW_S is left alone."""
+    out: list[Finding] = []
+    fresh = 0
+    for board, kind, unit in expected:
+        load, active, age = state(unit)
+        if load == "not-found":
+            out.append(Finding("missing", unit, f"unit_missing unit={unit} board={board} why=not_installed"))
+        elif active in ("activating", "reloading"):
+            fresh += 1
+        elif active != "active":
+            out.append(Finding("down", unit, f"unit_down unit={unit} board={board} state={active or 'unknown'}"))
+        elif kind == "minute" and main_age is not None and age is not None and age > WINDOW_S and age > main_age + WINDOW_S:
+            out.append(Finding("stale", unit, f"unit_stale unit={unit} board={board} why=older_than_{MAIN_UNIT}"))
+        else:
+            fresh += 1
+    return out, fresh
+
+
+def real_board_state(unit: str) -> tuple[str, str, float | None]:
+    props = dict(l.split("=", 1) for l in _systemctl("show", "-p", "LoadState", "-p", "ActiveState", "-p", "ActiveEnterTimestampMonotonic", unit).splitlines() if "=" in l)
+    try:
+        mono = int(props.get("ActiveEnterTimestampMonotonic", "0"))
+    except ValueError:
+        mono = 0
+    return props.get("LoadState", ""), props.get("ActiveState", ""), (max(0.0, _uptime() - mono / 1e6) if mono > 0 else None)
+
+
+def read_only_standby(show=None) -> bool:
+    """The question install.sh asks (units/scope.sh standby()): STACKSHOT_READ_ONLY is exactly 1 in this process's environment, or in the one the user manager gives stackshot.service (a token of its
+    Environment=, or the last STACKSHOT_READ_ONLY= line of an EnvironmentFile it lists). `show` (name, property) -> text is the systemctl read, replaceable in a test."""
+    if os.environ.get("STACKSHOT_READ_ONLY") == "1":
+        return True
+    show = show or (lambda n, prop: _systemctl("show", n, "-p", prop, "--value"))
+    v = ""
+    if "STACKSHOT_READ_ONLY=1" in show(MAIN_UNIT, "Environment").split():
+        v = "1"
+    for line in show(MAIN_UNIT, "EnvironmentFiles").splitlines():
+        f = line.rsplit(" (ignore_errors=", 1)[0].strip()
+        try:
+            got = [l for l in Path(f).read_text(encoding="utf-8").splitlines() if re.match(r"\s*STACKSHOT_READ_ONLY=", l)] if f else []
+        except OSError:
+            continue
+        if got:
+            v = got[-1].split("=", 1)[1].strip().strip("\"'").strip()
+    return v == "1"
+
+
+def minute_units_wanted(runner_process: str, standby: bool) -> bool:
+    """Whether install.sh makes the minute runner units at all on this host: the MAIN board's [runner] process is "unit" (the default when unset) and the host is not a read-only standby. At "inline"
+    the server runs the runner itself and on a standby `stackshot minute` exits 4, so no unit is made there and none can be missing."""
+    return runner_process == "unit" and not standby
+
+
+def real_expected(runner_process: str | None = None, standby: bool | None = None) -> list[tuple[str, str, str]]:
+    from stackshot.core import boards as _boards
+    from stackshot.core import config as _config
+    rows, _skipped = _boards.board_units()
+    want = minute_units_wanted(_config.runner_process() if runner_process is None else runner_process, read_only_standby() if standby is None else standby)
+    return [(b, kind, unit) for b, kind, unit, _cfg in rows if kind != "minute" or want]
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):      # follow nothing: the answer of the port asked is the answer
         return None
@@ -208,9 +276,11 @@ def _save(p: Path, d: dict) -> None:
 
 def run(*, live: str, units: list[Unit], fetch: Callable[[Unit], str], ancestor: Callable[[str, str], bool | None], state: Path,
         notify: Callable[[str], None], say: Callable[[str], None], now: float, tz: dt.tzinfo | None = None, dry: bool = False,
-        restarts: Callable[[str, str, str], bool | None] | None = None) -> int:
+        restarts: Callable[[str, str, str], bool | None] | None = None, board_findings: tuple[list[Finding], int] | None = None) -> int:
     unchecked: list[str] = []
     findings, fresh = judge(units, live, fetch, ancestor, now=now, tz=tz, unchecked=unchecked, restarts=restarts)
+    if board_findings is not None:      # the boards' own runners and pullers (judge_board_units), judged by the caller
+        findings = findings + board_findings[0]; fresh += board_findings[1]
     rec = _load(state)
     sent: dict = rec.get("sent") if isinstance(rec.get("sent"), dict) else {}
     for f in findings:
@@ -271,7 +341,13 @@ def main(argv: list[str] | None = None, *, record: Path | None = None, notify: C
                 print(f"unit_notice_failed status={status}")
 
     port = _cfg.get("server", "port")
-    return run(live=live, units=real_units(int(port) if port else None), fetch=real_fetch, ancestor=real_ancestor(_paths.ROOT), restarts=real_restarts(_paths.ROOT),
+    units = real_units(int(port) if port else None)
+    try:
+        boards = judge_board_units(real_expected(), real_board_state, units[0].age_s if units and units[0].name == MAIN_UNIT else None)
+    except Exception as e:      # noqa: BLE001 — the boards cannot be listed: say so in the journal, the servers are still judged
+        print(f"unit_unchecked why=boards_not_read class={e.__class__.__name__}")
+        boards = None
+    return run(live=live, units=units, fetch=real_fetch, board_findings=boards, ancestor=real_ancestor(_paths.ROOT), restarts=real_restarts(_paths.ROOT),
                state=_cfg.state("unit-freshness", "state.json"), notify=notify, say=lambda l: print(l, flush=True), now=time.time(), tz=_cfg.tz(), dry="--dry-run" in args)
 
 

@@ -318,7 +318,7 @@ runs on every box.
                                 for the fleet's session manager: push which registered agents are busy and which idle, the whole fleet in one JSON file that REPLACES the server's last snapshot
                                 (`POST /client/agent-state`, machine token; the body is {"schema": 1, "written": <epoch s>, "agents": {<name>: {...}}}). The file's bytes go to the server exactly as they are
                                 (never parsed or re-encoded here). A file that is missing, unreadable, not a regular file (a folder, a pipe, a device; a link to a regular file is read) or over 1,000,000 bytes is refused here with one line and exit 1, and nothing is sent; an empty --file value is a usage error. Prints the server's answer,
-                                {"ok": true, "agents": N}, and exits 0; any other answer prints the server's one-line reason on stderr and exits 1, as does a server that is not reached ([0]), no token, or a misuse
+                                {"ok": true, "agents": N}, and exits 0; on a machine that keeps more than one board (core/boards.py) and with no `--board`, or with `--board all`, the same file goes to every board with that board's token and the answer is {"ok": bool, "boards": {name: {status, result | error}}} (exit 1 when any board did not take it); `--board <name>` posts to that board only; any other answer prints the server's one-line reason on stderr and exits 1, as does a server that is not reached ([0]), no token, or a misuse
                                 (usage on stderr).
   client.py post machines --file <path>
                                 for the fleet manager: post its machine list, which the server keeps as the last good list (`POST /client/machines`, machine token; the body is {"schema": 1, "written": <epoch s>,
@@ -526,7 +526,7 @@ call, anywhere on the line: this machine's own board by its name (`<own>`; `main
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
-`--board all` (the four inbox calls only: get inbox-waiting, get inbox-holds, post inbox-hold, post inbox-release) asks every board this machine keeps, own board included; no board may be named `all`. A board that gives no answer is never read as "nothing there". `get holds` (the open items on hold) and the `held` and `ack` posts take no `all`: without `--board <name>` they go to this machine's own board only.
+`--board all` (the four inbox calls and post agent-state only: get inbox-waiting, get inbox-holds, post inbox-hold, post inbox-release, post agent-state) asks every board this machine keeps, own board included; no board may be named `all`. A board that gives no answer is never read as "nothing there". `get holds` (the open items on hold) and the `held` and `ack` posts take no `all`: without `--board <name>` they go to this machine's own board only.
 A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
 (`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
 `roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
@@ -675,7 +675,7 @@ def get_of(name: str, what: str, key: str, timeout: float) -> tuple[int, str]:
 
 
 ALL_BOARDS = "all"      # `--board all`: every board this machine keeps (the own board and each of `[board_create] boards_dir`), for the calls of ALL_BOARD_CALLS
-ALL_BOARD_CALLS = (("get", "inbox-waiting"), ("get", "inbox-holds"), ("post", "inbox-hold"), ("post", "inbox-release"))     # the calls that take it (tests/all_boards_paths_scenario.py lists every inbox call and why it is or is not here)
+ALL_BOARD_CALLS = (("get", "inbox-waiting"), ("get", "inbox-holds"), ("post", "inbox-hold"), ("post", "inbox-release"), ("post", "agent-state"))     # the calls that take it (tests/all_boards_paths_scenario.py lists every inbox call and why it is or is not here)
 
 
 def _every_board() -> list[tuple[str, object]]:
@@ -876,6 +876,12 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
         return a, None
     if len(flags) > 1: print(f"stackshot: {BOARD_FLAG} is given more than once", file=sys.stderr); return a, 1
     flag = flags[0] if flags else ""
+    if not flag and (cmd, a[2] if len(a) > 2 else "") == ("post", "agent-state"):      # the fleet's snapshot is every board's audit input: with no flag it goes to every board this machine keeps, not the own one only
+        try: others = _boards()[2]
+        except Exception: others = {}
+        if others:
+            _CALL.clear(); _CALL.update(cli=True, board="", every=True)
+            return a, None
     if flag.lower() == ALL_BOARDS:       # every board: only for the inbox calls (the call itself asks each board); no board may be named so (core/board_names.py keeps the word)
         if (cmd, a[2] if len(a) > 2 else "") not in ALL_BOARD_CALLS:
             print(f"stackshot: {BOARD_FLAG} {ALL_BOARDS} is for: " + ", ".join(f"{c} {v}" for c, v in ALL_BOARD_CALLS) + f" ({_known_line()})", file=sys.stderr); return a, 1
@@ -1714,6 +1720,14 @@ def _post_file(what: str, noun: str, argv: list[str], usage: str, limit: int, ti
     finally:
         if not from_stdin: os.close(fd)
     if len(data) > limit: return refuse(f"is over the {limit}-byte limit")
+    if _CALL.get("every"):      # `--board all`, or no flag on a machine with more than one board (agent-state): the same bytes to every board, each with its own token
+        boards: dict[str, dict] = {}
+        for name, st, ans in _on_each_board(lambda: post(what, {}, timeout, raw=data)):
+            boards[name] = {"status": st, "result": ans} if st == 200 and isinstance(ans, dict) else {"status": st, "error": _one_line(_fail_text(ans), sec, 200)}
+        bad = [n for n, v in boards.items() if v["status"] != 200]
+        print(json.dumps({"ok": not bad, "boards": boards}, ensure_ascii=False))
+        if bad: print(_one_line(f"stackshot: {noun} not sent to: {', '.join(bad)}", sec), file=sys.stderr)
+        return 1 if bad else 0
     status, d = post(what, {}, timeout, raw=data)
     if status != 200 or not isinstance(d, dict):
         err = d.get("error") if isinstance(d, dict) else None

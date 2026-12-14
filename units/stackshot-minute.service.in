@@ -1,15 +1,18 @@
 # stackshot-minute.service — `stackshot minute`: the minute set's runner as a process of its own, in place of the server's runner thread.
+# Rendered once for the main board (stackshot-minute.service) and once for every other board of [board_create] boards_dir that asks for a unit runner (stackshot-minute-<board>.service, STACKSHOT_CONFIG
+# that board's own stackshot.toml, ordered after stackshot-board-<board>.service): install.sh units reads core/boards.py board_units(), so a board made later gets its runner at the next install, and
+# tools/unit_freshness.py looks for the same list.
 # Install: ./install.sh units, and only with [runner] process = "unit" (the default, when it is not set) on a box that is not a read-only standby (at "inline", set, the server runs the
 # runner itself, this file is not installed, and one installed by an earlier run is stopped, disabled and removed; the same on a box that has become a standby, where a running
 # runner could not notice it). Back to inline: set it, ./install.sh units, restart the server. CPUWeight below is ignored where the cpu controller is not delegated to the user manager.
 [Unit]
-Description=stackshot — the minute set's runner (stackshot minute)
+Description=stackshot — the minute set's runner@BOARD_DESC@ (stackshot minute)
 # ordered after the server and never tied to it (no Requires=, Wants= or PartOf=): a restart of the server does not stop this process, and it does not start the server.
 # The process itself waits for the server's /healthz at its own start, so the store is migrated before its first round.
-After=stackshot.service
+After=@SERVER_UNIT@
 # a config reload of the server (stackshot-reload.service) reaches this unit too: systemd turns it into a reload of this one while it is running (and does nothing while it is not),
 # so ExecReload below sends the runner its SIGHUP and a changed config is read by it as by the server, with no line of its own in the reload service
-ReloadPropagatedFrom=stackshot.service
+ReloadPropagatedFrom=@SERVER_UNIT@
 # the exit codes of `stackshot minute` that retry are 1 (failed: a restart is right), 5 (another process holds the runner's lock) and 6 (the lock file cannot be had). Exit 5 is a server
 # that still runs the runner inline: left alone it would be started again every RestartSec forever. Eight starts inside five minutes (about a minute of tries) stops it and systemd
 # reports the unit failed (systemctl --user status stackshot-minute.service); a crash that comes back only now and then never adds up to the burst. Once it has tripped a plain
