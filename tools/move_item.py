@@ -135,7 +135,7 @@ def _str_or(v: Any, default: str) -> str:
 def _board_from(name: str, config: Path) -> Board:
     try:
         with open(config, "rb") as f:
-            cfg = tomllib.load(f)
+            cfg = _cfg.board_defaults(tomllib.load(f))
     except (OSError, tomllib.TOMLDecodeError) as e:
         raise MoveError(f"board {name!r}: its config {config} cannot be read ({e})")
     paths = cfg.get("paths") if isinstance(cfg.get("paths"), dict) else {}

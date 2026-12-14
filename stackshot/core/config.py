@@ -77,9 +77,61 @@ def signature(p: Path | None = None) -> tuple | None:
 SIG: tuple | None = signature()      # the file's signature as of the last read of it (taken just BEFORE the read, so a change during it is seen at the next look); load() below at import, reload() after
 
 
+def _loopback(url: str) -> bool:
+    """True for an address that only this machine reaches (127.0.0.0/8, localhost, ::1, 0.0.0.0)."""
+    from urllib.parse import urlsplit
+    try:
+        host = (urlsplit(str(url or "").strip()).hostname or "").lower()
+    except ValueError:
+        return False
+    if host in ("localhost", "::1", "0.0.0.0"):
+        return True
+    import socket
+    try:
+        return socket.inet_aton(host)[0] == 127      # 127.0.0.0/8 only when the host is an address (127.1 too), never a name that starts with 127.
+    except (OSError, ValueError):
+        return False
+
+
+def _host(url: str) -> str:
+    from urllib.parse import urlsplit
+    try:
+        return urlsplit(str(url or "").strip()).hostname or ""
+    except ValueError:
+        return ""
+
+
+def board_defaults(cfg: dict[str, Any]) -> dict[str, Any]:
+    """What a board made by `stackshot board-create` leaves unsaid, filled in as the file is read (the file itself is never rewritten):
+    * [instance] board_url that is a local address (the one board-create writes when it was given no --base-url) reads as the [auth] base_url when that one is public, so a link a tool reply writes
+      opens for the person it is sent to;
+    * [github] issues_letter, unset or the example's g, on a board behind the front door with no GitHub mirror and no store dir of the letter g, reads as the [ids] letter, so the board writes its items
+      <board name>#N (the stored ids stay s<n>; s<n>, #N, N and <board name>#N all read the one item). A board that sets issues_letter, mirrors to GitHub or holds g items is as it was."""
+    inst, auth, gh = cfg.get("instance"), cfg.get("auth"), cfg.get("github")
+    if isinstance(inst, dict) and isinstance(auth, dict):
+        bu, base = str(inst.get("board_url") or ""), str(auth.get("base_url") or "").strip()
+        if bu and _loopback(bu) and base.startswith(("http://", "https://")) and _host(base) and not _loopback(base):
+            inst["board_url"] = base.rstrip("/")
+    behind = cfg.get("behind_frontdoor")
+    if isinstance(behind, dict) and str(behind.get("board_name") or "").strip() and not (isinstance(gh, dict) and (str(gh.get("issues_letter") or "g").strip().lower() != "g" or any(str(gh.get(k)).strip().lower() in ("true", "1", "yes") for k in ("sync", "issue_ids")))):
+        ids = cfg.get("ids")
+        letter = str((ids.get("letter") if isinstance(ids, dict) else "") or "s").strip().lower()
+        paths = cfg.get("paths")
+        store = str((paths.get("store") if isinstance(paths, dict) else "") or "").strip()
+        if len(letter) == 1 and letter.isalpha() and letter != "g" and store:
+            g = Path(store).expanduser() / "g"
+            try:
+                held = g.is_dir() and any(not f.name.startswith(".") for f in g.glob("*.json"))
+            except OSError:
+                held = True
+            if not held:
+                cfg["github"] = {**(gh if isinstance(gh, dict) else {}), "issues_letter": letter}
+    return cfg
+
+
 def load(p: Path = PATH) -> dict[str, Any]:
     with open(p, "rb") as f:
-        return tomllib.load(f)
+        return board_defaults(tomllib.load(f))
 
 
 CFG: dict[str, Any] = load()

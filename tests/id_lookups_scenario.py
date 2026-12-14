@@ -402,4 +402,97 @@ qualified one is left to be read; the new page serves and the old /items/<letter
     sys.exit(1 if fails else 0)
 
 
-_parts.main(__file__, "id_lookups", [("id_forms", part_id_forms, []), ("id_writers", part_id_writers, []), ("dev_ids", part_dev_ids, [])])
+def part_board_made():
+    """Scenario test for a board made by `stackshot board-create` (behind the front door, no GitHub mirror, items stored s/<n>.json) that left `[github] issues_letter` at the example's g and [instance] board_url at a local address, with [auth] base_url public: the config as it is read (core/config.py board_defaults) gives it the [ids] letter as its issues letter and its public [auth] base_url as its board address, so an item
+is written <board name>#N (never <board name>#sN) in every text, N / #N / <board name>#N / <board name>#sN / sN read as the one item, a link is the public address's, and a canvas link made
+from it counts as the item's. A board with its own issues_letter, a GitHub mirror or g items is as it was.
+
+    tests/run-suite id_lookups     -> exit 0 / 1"""
+    import json, os, re, sys, pathlib, logging
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="madeids-"); T = pathlib.Path(tmp)
+    toml = _instance.apply(_instance.base_toml())
+    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
+    PUB, LOCAL, NAME = "https://boards.example.org", "http://127.0.0.1:8060", "pier-two"
+    def made_toml(gh=None, board_url=LOCAL, base=PUB, name=NAME, behind=True):
+        """The board-create board's config as an older run left it: the example's [github] (issues_letter "g"), board_url the local address, the public base_url; `gh` changes [github] keys."""
+        t, n = re.subn(r'(?m)^board_url = "[^"]*"', f'board_url = "{board_url}"', toml); assert n == 1
+        t, n = re.subn(r'(?m)^base_url = "[^"]*"', f'base_url = "{base}"', t); assert n == 1
+        for k, v in (gh or {}).items():
+            t, n = re.subn(rf'(?m)^{k} = .*$', f'{k} = {v}', t); assert n == 1, k
+        return t + (f'\n[behind_frontdoor]\nboard_name = "{name}"\nmembers_file = "{tmp}/members.json"\nverify_secret_file = "{tmp}/verify"\n' if behind else "")
+    (T / "stackshot.toml").write_text(made_toml(), encoding="utf-8")
+    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+    for d in ("store/s", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra"): (T / d).mkdir(parents=True)
+    N = 48; (T / "store/next-id").write_text(str(N - 1)); (T / "store/anchors.json").write_text("{}")
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+
+    from fastmcp.exceptions import ToolError
+    from stackshot.core import config as _cfg
+    from stackshot.core import instance as _inst
+    from stackshot.github import ghsync as G
+    from stackshot.model import ids as _ids
+    from stackshot.service import store as _store, canvas_page as _cp
+    from stackshot.web import middleware as _mw
+    from stackshot.web import publish as _web_publish
+    from stackshot.web.tools import create as _wt_create, anchors as _wt_anchors
+    from stackshot.projects import pages as _pages
+    _web_publish._publish = _wt_anchors._publish = lambda: None
+    _pages.cmd_registry(quiet=True)
+    (T / "brain/projects/alpha.md").write_text("---\ntype: project\ntitle: Alpha\ndisplay-name: home\nagents:\n  home-here: talks to Oliver\nstatus: active\n---\n\n# x\n", encoding="utf-8")
+
+    def read(text):
+        (T / "stackshot.toml").write_text(text, encoding="utf-8"); return _cfg.load(T / "stackshot.toml")
+    def reads(text):
+        try: return _ids._norm_id(text, bare=True)
+        except ToolError as e: return f"refused: {str(e)[:60]}"
+
+    # ---- 1. what the config says once read
+    cfg = read(made_toml())
+    check("a board-create board: the issues letter is the [ids] letter, the board address the public one", cfg["github"].get("issues_letter") == "s" and cfg["instance"]["board_url"] == PUB, (cfg.get("github"), cfg["instance"].get("board_url")))
+    check("a board that set its own issues_letter (not the example's g) keeps it", read(made_toml({"issues_letter": '"a"'}))["github"]["issues_letter"] == "a")
+    check("a board with a GitHub mirror (sync) or issue ids on is as written", all(read(made_toml({k: "true"}))["github"]["issues_letter"] == "g" for k in ("sync", "issue_ids")))
+    (T / "store/g").mkdir(); (T / "store/g/7.json").write_text(json.dumps({"id": "g7"}))
+    check("a board that holds g items keeps the letter g", read(made_toml())["github"]["issues_letter"] == "g")
+    (T / "store/g/7.json").unlink(); (T / "store/g").rmdir()
+    check("a board that is not behind the front door is as written", read(made_toml(behind=False))["github"]["issues_letter"] == "g")
+    check("a local board address with a local base_url, and a public board address, are as written", read(made_toml(base=LOCAL))["instance"]["board_url"] == LOCAL and read(made_toml(board_url="https://other.example.net"))["instance"]["board_url"] == "https://other.example.net")
+
+    # ---- 2. the board running on it
+    check("a base_url with no host does not replace a local board address", all(read(made_toml(base=b))["instance"]["board_url"] == LOCAL for b in ("https://", "http://", "https:///x")))
+    check("a name that only starts with 127. is not a local address; 127.1 and the 127/8 block, localhost, ::1, 0.0.0.0 are",
+          read(made_toml(board_url="http://127.0.0.1.example.org"))["instance"]["board_url"] == "http://127.0.0.1.example.org"
+          and all(read(made_toml(board_url=u))["instance"]["board_url"] == PUB for u in ("http://127.1:8060", "http://127.9.9.9", "http://localhost:8060", "http://[::1]:8060", "http://0.0.0.0:8060")))
+    cfg = read(made_toml()); _cfg.CFG.clear(); _cfg.CFG.update(cfg); _inst.BOARD_URL = cfg["instance"]["board_url"]
+    _cfg.CFG.setdefault("web", {})["path_prefix"] = NAME
+    sid = f"s{N}"
+    (T / f"store/s/{N}.json").write_text(json.dumps({"id": sid, "subject": "[home] a", "status": "open", "metadata": {"project": "projects/alpha", "owner": "home-here"}}))
+    check("shown: the item is <board name>#N, its page /items/N", G.shown(sid) == f"{NAME}#{N}" and G.href_id(sid) == str(N), (G.shown(sid), G.href_id(sid)))
+    forms = [str(N), f"#{N}", f"{NAME}#{N}", f"{NAME}#{sid}", sid, f"#{sid}", f"board#{N}"]
+    got = {f: reads(f) for f in forms}
+    check("N, #N, <name>#N, the old <name>#sN, sN and #sN all read as the one stored id", all(v == sid for v in got.values()), got)
+    link = G.item_link(_inst.BOARD_URL, sid)
+    check("the item's link starts at the public address and names the item by its number", link == f"{PUB}/?item={NAME}/{N}", link)
+    out = _mw._link_ids(f"done {sid} and {NAME}#{N}")
+    check("a tool reply writes <name>#N, linked at the public address, and never #sN or a local address",
+          f"[{NAME}#{N}]({PUB}/?item={NAME}/{N})" in out and f"#s{N}" not in out and "127.0.0.1" not in out, out)
+    check("the same text with the old form stored is unlinked to the id", _mw._unlink_ids(out).replace(f"{NAME}#{N}", sid) == f"done {sid} and {sid}", _mw._unlink_ids(out))
+    page = f'<a href="{link}">{NAME}#{N}</a> text'
+    check("a canvas whose first part links the item as the board writes it counts as that item's link", _cp.item_links(page, G.board_base(_inst.BOARD_URL)) == [N], _cp.item_links(page, G.board_base(_inst.BOARD_URL)))
+
+    print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+    sys.exit(1 if fails else 0)
+
+
+_parts.main(__file__, "id_lookups", [("id_forms", part_id_forms, []), ("id_writers", part_id_writers, []), ("dev_ids", part_dev_ids, []), ("board_made", part_board_made, [])])

@@ -69,7 +69,7 @@ Out of scope (mention only as later options): sala, gbrain, a hooks/rulebook lay
 |---|---|---|
 | `[[members]] name` | the user's first name | `--owner` |
 | `[instance] timezone` | an IANA name | `--tz` |
-| `[instance] board_url`, `[auth] base_url`, `[client] url` | the final public HTTPS base URL, no trailing slash | `--base-url` (restart-only; get it right first) |
+| `[instance] board_url`, `[auth] base_url`, `[client] url` | the final public HTTPS base URL, no trailing slash | `--base-url` (restart-only; get it right first). A local `board_url` (what a board made by `board-create` gets without `--base-url`) reads as a public `[auth] base_url`, so tool replies link to the public address |
 | `[[members]] emails` | the Google emails that may sign in; at least one | `--emails` (empty list breaks server start, stackshot/web/server.py) |
 | `[subject] prefixes` | tags an older title may still open with, each ending in a space (none asked for on a new title) | `--prefixes` |
 | `[paths] repo/store/markdown/rules/brain/fleet_names` | derived from `--data` and `--pages` | `--data`, `--pages` |
