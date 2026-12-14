@@ -11,6 +11,10 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
   4. door_for routes a message addressed to it to the back session, and the back session itself is left alone.
   5. A board with `agent` unset: no refusal, no routing.
   6. A fault swallowed by door_refusal or door_for is logged in one line.
+  7. A board whose roster has no entry for the configured front agent: the door still guards the name (observers, then, needs, mover, create, message); the back session, members, [answer] pass.
+  8. No front at all: nothing refused or routed.
+  9. sole_front's explicit-name rule: a stored front name another board owns is not resolved with `agent` empty; a copied registry skips the step.
+  10. The door's log line names no agent.
 
     tests/run-suite front_door_board   -> exit 0 / 1"""
 import json, logging, os, pathlib, re, sys, time
@@ -154,6 +158,68 @@ check("6 the faults still answer empty", got == ("", ""), got)
 check("6 door_refusal's fault is logged in one line", sum("door_refusal" in l for l in names) == 1 and all("\n" not in l for l in names), grab.lines)
 check("6 door_for's fault is logged in one line", sum("door_for" in l for l in names) == 1, grab.lines)
 check("6 the line names the exception class, not its text", all("RuntimeError" in l and "roster unreadable" not in l for l in names), names)
+
+# ---- 7. a board whose roster has no entry for the configured front agent (a founder board: every roster entry is a member's or a project's, none is the front's)
+from stackshot.service import messaging as _msg
+from stackshot.core import members as _members
+OWNER = _cfg.owner()
+def founder_roster():
+    ents = {n: _roster.Entry(name=n, board="founder-board", kind="project", front=False) for n in ("founder-a", "founder-b", BACK, BUILD)}
+    return _roster.Roster(board="founder-board", entries=ents)
+_roster_read.load_roster = founder_roster
+_cfg.CFG["front"] = {"back": BACK, "agent": FRONT}; alive(True)
+check("7 the roster holds no entry for the front name", FRONT not in _anc._roster().entries, list(_anc._roster().entries))
+check("7 sole_front stays empty (its other callers see no change)", _anc.sole_front() == "", _anc.sole_front())
+for field in ("observers", "then", "needs", "mover"):
+    why = _front_turn.door_refusal(field, [FRONT])
+    check(f"7 door_refusal({field}) guards the configured name with no roster entry", FRONT in why and BACK in why and field in why, why)
+for field, call in (("observers", lambda: gates.gate_observers([FRONT])),
+                    ("needs", lambda: gates.gate_needs_session(FRONT, "projects/delta", BUILD)),
+                    ("then", lambda: gates.fix_front_mover("then", FRONT, BUILD, "projects/delta", "", {})),
+                    ("mover", lambda: gates.fix_front_mover("mover", FRONT, BUILD, "projects/delta", BUILD, {}))):
+    why = refused(call)
+    check(f"7 a new {field} naming the front agent is refused, naming the back session", why.startswith("Refused: ") and BACK in why and FRONT in why, why)
+check("7 a value already stored stays: observers", refused(gates.gate_observers, [FRONT], [FRONT]) == "")
+check("7 board members and the back session pass the gates", refused(gates.gate_observers, [BACK, BUILD]) == "", refused(gates.gate_observers, [BACK, BUILD]))
+check("7 no name in the field, no refusal", _front_turn.door_refusal("observers", ["founder-a", BACK]) == "")
+before = sorted(p.name for p in (T / "store/a").glob("*.json"))
+why = refusal(lambda: _wt_create.stackshot_create(subject="[home] founder observed by the front agent", description=DESC, project="projects/delta", sender=BUILD, mover=BUILD, next=f"{BUILD}: look at it", observers=[FRONT]))
+check("7 a create with observers naming the front agent is refused", "Refused" in why and BACK in why and FRONT in why, why)
+check("7 nothing was stored by the refused create", sorted(p.name for p in (T / "store/a").glob("*.json")) == before)
+r = _wt_create.stackshot_create(subject="[home] founder observed by the back session", description=DESC, project="projects/delta", sender=BUILD, mover=BUILD, next=f"{BUILD}: look at it", observers=[BACK])
+check("7 a create naming the back session is stored", r.startswith("created"), r)
+check("7 door_for routes a message for the front agent to the back session", _front_turn.door_for(FRONT) == BACK, _front_turn.door_for(FRONT))
+check("7 the back session and a member are left alone", _front_turn.door_for(BACK) == "" and _front_turn.door_for("founder-a") == "")
+check("7 an unmarked message for the front agent goes to the back session", _msg._door_back(FRONT, "the export ships Friday.", BUILD) == BACK)
+check("7 the back session's own message passes", _msg._door_back(FRONT, "the export ships Friday.", BACK) == "")
+check("7 the person's message passes", _msg._door_back(FRONT, "the export ships Friday.", OWNER) == "", OWNER)
+check("7 an [answer] message passes", _msg._door_back(FRONT, "[answer]\nthe export ships Friday.", BUILD) == "")
+alive(False)
+check("7 a back session that cannot take it leaves the door open", _front_turn.door_for(FRONT) == "" and _msg._door_back(FRONT, "x", BUILD) == "")
+alive(True)
+_cfg.CFG["front"] = {"agent": FRONT}
+check("7 no back session: nothing is refused or routed", _front_turn.door_refusal("observers", [FRONT]) == "" and _front_turn.door_for(FRONT) == "")
+
+# ---- 8. no front at all: agent empty, no stored front, no roster entry
+_cfg.CFG["front"] = {"back": BACK}
+check("8 no front: sole_front and the door name none", _anc.sole_front() == "" and _anc.front_value() == "")
+check("8 no front: nothing is refused", _front_turn.door_refusal("observers", [FRONT]) == "" and refused(gates.gate_observers, [FRONT]) == "" and BACK not in refused(gates.gate_needs_session, FRONT, "projects/delta", BUILD))
+check("8 no front: nothing is routed", _front_turn.door_for(FRONT) == "" and _msg._door_back(FRONT, "x", BUILD) == "")
+
+# ---- 9. sole_front's explicit-name rule: only `[front] agent` stands across boards
+_roster_read.load_roster = load_fixture_roster      # FRONT is filed under another board here
+(T / "store/project-record.json").write_text(json.dumps({"board": {"front": FRONT}}))
+_cfg.CFG["front"] = {"back": BACK}
+check("9 the stored front name is the board's record", _anc.front_value() == FRONT, _anc.front_value())
+check("9 agent empty: a stored front name the roster files under another board is not resolved", _anc.sole_front() == "", _anc.sole_front())
+_cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+check("9 the explicit name resolves across boards", _anc.sole_front() == FRONT, _anc.sole_front())
+check("9 a copy of the registry does not take the explicit-name step", _anc.sole_front(dict(_anc.registry())) == "", _anc.sole_front(dict(_anc.registry())))
+(T / "store/project-record.json").unlink()
+_cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+
+# ---- 10. the door's own log line does not name the agent
+check("10 door_for's logged line carries no agent name", all(FRONT not in l for l in names), names)
 
 print(f"{len(ran)-len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
