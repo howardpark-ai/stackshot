@@ -21,7 +21,7 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
      never for a waiting item or one queued behind another of its mover's, never for the owner; off with `mover_tell = false`; `_silence_tick` runs it and a failure in it stops nothing
 
     tests/run-suite hand_idle       -> exit 0 / 1"""
-import io, json, os, re, sys, pathlib, time, logging
+import io, json, os, re, sys, pathlib, time, logging, threading
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="handidle-"); T = pathlib.Path(tmp)
@@ -1087,13 +1087,19 @@ x13 = probe_handon_after_tell(); check("13 a front item its mover was told of (\
 
 
 # ---- 13d. the real ticks, in the real order, on the ten-minute grid, for a front item nobody works on: one message an hour to the agent, and a builder gets it
-def simulate(builder_free, hours=8):
+def simulate(free_from, hours=8):
     """A front agent's item idle from 50 minutes before t0 that its agent never touches, run through the hand-over, the front hand-on, the pick-up, the mover tell and the busy-stretch tell (the real functions, in the audit tick's order) every
     600 s for `hours`, each pass reading the clock on its own (a second later than the one before). → (the (second, tag, text) of every message to the front agent, the second the item reached a builder or None)."""
     wipe(); off(); on(); fp_marks_clear(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, mover="home-main", act=50)
-    panes["home-main"] = "idle"; panes["team-back"] = "idle" if builder_free else "busy"; panes["team-aux"] = "busy"
+    panes["home-main"] = "idle"; panes["team-aux"] = "busy"
     isf, nobody = (lambda m, p: m == "home-main"), (lambda w: False)
     msgs, went = [], None
+    real_tell = telling.tell_woken
+    def delivering(gid, owner, note, tag="wake", result=None):      # a delivery that works, as the real push does (a failed one would be tried again every half hour)
+        sent.append((gid, owner, note, tag))
+        if result is not None: result.update(ok=True, why="")
+        th = threading.Thread(target=lambda: None); th.start(); return th
+    telling.tell_woken = delivering
     def run(fn, at, **kw):
         n0 = len(sent); CLK.t = at
         try: fn(now=at, **kw)
@@ -1101,6 +1107,7 @@ def simulate(builder_free, hours=8):
         msgs.extend((at - now0, x[3], x[2]) for x in sent[n0:] if x[1] == U["home-main"])
     for k in range(int(hours * 6) + 1):
         t = now0 + 600.0 * k
+        panes["team-back"] = "idle" if free_from is not None and t - now0 >= free_from else "busy"
         if k and k % 6 == 0 and mover_of(1) == "home-main":      # the hourly line, written again every hour (the audit's own pass is not what is under test)
             d = rd(1); d["metadata"]["hourly_audit"] = {"log": [{"at": t - 300, "text": "Audit: idle, nothing verified", "kind": "audit_idle"}]}; (T / "store/a/1.json").write_text(json.dumps(d))
         acted = set()
@@ -1110,18 +1117,18 @@ def simulate(builder_free, hours=8):
         run(audit_ticks_svc._mover_tell_tick, t + 3, skip=acted)
         run(REAL_BT, t + 4)
         if went is None and mover_of(1) != "home-main": went = t - now0
+    telling.tell_woken = real_tell
     return msgs, went
 def spaced(msgs): return all(b[0] - a[0] >= 3590 for a, b in zip(msgs, msgs[1:]))
 def probe_sim_builder_free():
-    msgs, went = simulate(True)
+    msgs, went = simulate(6000.0)
     first = msgs[0][0] if msgs else None
     return (spaced(msgs) and went is not None and first is not None and went - first <= 7500 and mover_of(1) == "team-back") or (spaced(msgs), went, [(m[0], m[1]) for m in msgs])
-x13 = probe_sim_builder_free(); check("13 a front item nobody works on: the agent is told at most once in any hour, and the hand-on gives the item to a free builder within about two hours of the first tell", x13 is True, x13)
+x13 = probe_sim_builder_free(); check("13 a front item nobody works on, no builder free for the first 100 minutes: the agent is told at most once in any hour, and the hand-on gives the item to the builder within about two hours of the first message", x13 is True, x13)
 def probe_sim_no_builder():
-    msgs, went = simulate(False)
-    busy_words = [m for m in msgs if "busy" in m[2].lower() or "lines" in m[2].lower()]
+    msgs, went = simulate(None)
     return (spaced(msgs) and went is None and len(msgs) >= 5 and mover_of(1) == "home-main") or (spaced(msgs), went, [(m[0], m[1]) for m in msgs])
-x13 = probe_sim_no_builder(); check("13 with no builder free the same item is told at most once an hour for eight hours (the busy-stretch tell at four hours adds none) and is handed to nobody", x13 is True, x13)
+x13 = probe_sim_no_builder(); check("13 with no builder free the same item is told at most once an hour for eight hours (the busy-stretch tell at four hours lands inside no hour of a tell) and is handed to nobody", x13 is True, x13)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
