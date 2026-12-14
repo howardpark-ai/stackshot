@@ -205,7 +205,7 @@ itself, and never while `[front] back` is set: a write that sets mover to the bo
 the mover parameter)>; then=<who takes it
 after {{OWNER}}'s answer or step; it stands only while he moves the item, and on an item a session moves or
 waits on it is dropped with a note in the reply: to hand an item on, set mover=<session>; then=<front agent> from
-another session is refused while `[front] back` is set, else gets the builder the same way, except that a project's lead may set then to the configured front agent, and the answer hands it the item>;
+another session is refused while `[front] back` is set, else gets the builder the same way, except that, only while `[front] back` is not set, a project's lead may set then to the configured front agent, and the answer hands it the item>;
 wait_kind=time | anchor | item | relay | event; wait_anchor=<url of the anchor an anchor wait watches>, which must be
 on the project's anchors list first (add it with the anchors tool, scoped to this item), else the write is refused;
 wait_event=<what you expect there (an anchor wait), or the party or event {{OWNER}} relays (a relay wait), or the

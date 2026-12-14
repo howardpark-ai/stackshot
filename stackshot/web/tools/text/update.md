@@ -269,7 +269,7 @@ cannot run now. Parked
 at its date the server releases it, tells the sessions in its needs (else its mover; refresh the ask
 then) and returns it to the lane its needs give it. Meanwhile it reads as parked (a waiting state), not as work moving
 on agent; needs and due stay as they are. A write to an item whose needs hold decision drops its park (its date stays).
-Park his call instead, from a decision item or a doing item: needs=["<session>"] (the session that picks it up at the date; a front agent will do), until=<YYYY-MM-DD or YYYY-MM-DDTHH:MM>, wait_kind="time" (or event, relay, item where the wait stands on more than the date), wait_basis="<what the date is,
+Park his call instead, from a decision item or a doing item: needs=["<session>"] (the session that picks it up at the date; a front agent will do only while `[front] back` is not set; with it set a needs naming the board's front agent is refused), until=<YYYY-MM-DD or YYYY-MM-DDTHH:MM>, wait_kind="time" (or event, relay, item where the wait stands on more than the date), wait_basis="<what the date is,
 with its date YYYY-MM-DD>" and mover={{OWNER}}; the ask and options stay on the item, and at the date they come back to him: a decision item returns with its ask and options, a doing item with its ask if it had one. Without wait_kind an
 item with him as mover and a date is refused as having nothing for him to do. A park of {{CAP_DAYS}} days or less needs his recorded words (said=[Acked-by …], or his answer on the item; when his words are his own board answer or comment on this item, pass them as a plain text said, and the server checks them against that record, no transcript needed); a longer one needs a wait_basis. {{OWNER}} parks on his word. A park always names what it
 waits for: {{OWNER}}'s words, the items that must close first (after), a notice from an anchor scoped to the item, a
@@ -297,7 +297,7 @@ unless the thread it waits on is anchored to it (anchors(project, add=[url], ite
 that one with a backstop date (until, at most [waiting] cap_days out unless his words are on the item), since the notice may
 never come; the server releases the park when the project's router (or the project's builder or fallback agent)
 passes or merges a notice from that anchor (never when it drops one; in a project nobody rules, when any notice from
-it arrives), and tells the sessions in its needs (else the project's builder, else the front agent). clear_hold=true
+it arrives), and tells the sessions in its needs (else the project's builder, else the front agent, only while `[front] back` is not set). clear_hold=true
 releases it now (its date goes with it); until="none" drops the date: an item that waits on
 nothing else is active again, and a park stays only when an after, an anchor or a recycle still holds it. mover hands
 the item over: set mover=<session> (then=<who takes it after {{OWNER}}'s answer or step>, kept only while he is the
