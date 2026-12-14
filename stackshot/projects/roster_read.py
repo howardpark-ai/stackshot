@@ -7,6 +7,7 @@ drop the page lists when no line has appeared for 3 days.
     load_roster()                                     the roster of the board this process serves, built in process (project_registry.roster_build)
     front_with_fallback(project_key, fallback, reader) front_of_project(key) when it is not empty, else fallback()'s answer and one stderr line; never raises for a roster fault
     role_with_fallback(project_key, role, fallback, reader, usable=)    the same for the lead or the builder
+                                                      (both take `then=<hub key>`: a page that reads through a hub is asked for, then its hub)
     fell_back(reader, project_key, why)               the line alone, for a caller that does not ask the roster (a page that reads through a hub)
     roster_or_none(reader, load)                      the whole roster for a caller that asks it about many agents (the writer of roles.json), None and one line when there is none to ask
 
@@ -63,25 +64,33 @@ def roster_or_none(reader: str, load: Callable[[], Any], *, emit: Callable[[str]
     return None
 
 
-def front_with_fallback(project_key: str, fallback: Callable[[], Any], reader: str, *, load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, sessions_only: bool = False) -> Any:
+def front_with_fallback(project_key: str, fallback: Callable[[], Any], reader: str, *, load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, sessions_only: bool = False, then: str = "") -> Any:
     """The sorted front agent names of `project_key` from the roster as a list; when that is empty, the roster places the project on another board, or the roster path raises, `fallback()` (the
     caller's page-list answer) and one `roster fallback: <reader> <project key>` line (`: other-board` or the exception class name appended after the key). Only a fault of the roster is swallowed;
     `fallback`'s own errors reach the caller.
 
     A project the roster places on a board other than the one this roster was built on is never answered from the roster at hand: the roster of that project's own board is not here, so the case
-    reads as the fallback with the line naming it. `sessions_only`: an agent the roster kinds "surface" (a Slack agent) is left out, as it is nobody's keeper of an item."""
+    reads as the fallback with the line naming it. `sessions_only`: an agent the roster kinds "surface" (a Slack agent) is left out, as it is nobody's keeper of an item.
+    `then`: a page that reads through a hub names the hub's key; it is asked when `project_key`'s own answer is empty, and only when the roster places it on this board. The line still names `project_key`."""
     def ask(ros: Any) -> list[str]:
-        got = list(ros.front_of_project(project_key))
-        return [n for n in got if not _surface(ros, n)] if sessions_only else got
+        for k in _keys(ros, project_key, then):
+            got = list(ros.front_of_project(k))
+            got = [n for n in got if not _surface(ros, n)] if sessions_only else got
+            if got:
+                return got
+        return []
     return _with_fallback(project_key, ask, fallback, reader, load, emit)
 
 
-def role_with_fallback(project_key: str, role: str, fallback: Callable[[], Any], reader: str, *, usable: Callable[[str], bool], load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None) -> Any:
+def role_with_fallback(project_key: str, role: str, fallback: Callable[[], Any], reader: str, *, usable: Callable[[str], bool], load: Callable[[], Any] | None = None, emit: Callable[[str], None] | None = None, then: str = "") -> Any:
     """[name] of the roster's holder of `role` on `project_key` ("lead": Roster.lead_of; "builder": Roster.builder_of) when it stores one that is a sala session and `usable(name)`; else `fallback()` and the line,
-    in the same cases and the same words as front_with_fallback."""
+    in the same cases and the same words as front_with_fallback, `then` included."""
     def ask(ros: Any) -> list[str]:
-        n = ros.lead_of(project_key) if role == "lead" else ros.builder_of(project_key)
-        return [n] if n and not _surface(ros, n) and usable(n) else []
+        for k in _keys(ros, project_key, then):
+            n = ros.lead_of(k) if role == "lead" else ros.builder_of(k)
+            if n and not _surface(ros, n) and usable(n):
+                return [n]
+        return []
     return _with_fallback(project_key, ask, fallback, reader, load, emit)
 
 
@@ -93,6 +102,13 @@ def fell_back(reader: str, project_key: str, why: str = "", emit: Callable[[str]
         (emit or globals()["emit"])(f"roster fallback: {reader} {project_key}" + (f": {why}" if why else ""))
     except Exception:  # noqa: BLE001 — a log line that cannot be written never costs the caller its answer
         pass
+
+
+def _keys(ros: Any, project_key: str, then: str) -> list[str]:
+    """The keys to ask the roster, in order: `project_key`, then `then` (a hub) when it is another key the roster places on this roster's board."""
+    if not then or then == project_key or ros.board_of_project(then) not in (None, ros.board):
+        return [project_key]
+    return [project_key, then]
 
 
 def _surface(ros: Any, name: str) -> bool:

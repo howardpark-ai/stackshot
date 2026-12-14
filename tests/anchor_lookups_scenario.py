@@ -250,7 +250,7 @@ def part_anchor_roster():
   1  roster wins      the page lists and the roster disagree: main, contact, contact choices, builder, lead and background agent are the roster's, with no fallback line
   2  roster silent    the roster has no answer: the page lists and mandate wording answer, with one `roster fallback: <reader> <key>` line per lookup
   3  two boards       a project both boards hold is answered by its own board's agents; one the roster places on another board is not answered from the roster at hand
-  4  sub-page         a page that reads through a hub keeps the page answer, the line ends `: hub`
+  4  sub-page         a page that reads through a hub asks the roster for its own key, then its hub's; the page copies answer only when both are empty, the line names the page
   5  sub-page's list  a builder named only on a sub-page is not the project's when the project's entry stores one
   6  kept as before   a keeper mark still comes first for the lead; a stored builder that is a front agent somewhere is no builder; a lookup that is handed a registry answers from that registry
   7  off the map      the contact an item falls to when an agent retires is the roster's without that agent
@@ -314,6 +314,7 @@ def part_anchor_roster():
     page("projects/lima", name="lab-lima")
     page("projects/mike", front=["lab-mike-main", "lab-mike-desk"])
     page("projects/november", front=["lab-november-main"], back=[("lab-november-engineer", "builds it")], status="closed")
+    page("projects/november/part", back=[("lab-november-part", "builds the part")])
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []
@@ -412,12 +413,32 @@ def part_anchor_roster():
     got, ln = ask(A.builder_of, K)
     check("3: …nor is its builder", got == ["lab-delta-engineer"] and ln == [f"roster fallback: builder_of {K}: other-board"], (got, ln))
 
-    # ---- 4. a page that reads through a hub keeps the page answer
+    # ---- 4. a page that reads through a hub asks the roster for its own key, then the hub's
     K = "projects/echo/tools"
     got, ln = ask(A.fallback_main, K)
-    check("4: a sub-page's front is its top-level page's, as the pages say", got == "lab-echo-main" and ln == [f"roster fallback: fallback_main {K}: hub"], (got, ln))
+    check("4: a sub-page with no entry of its own answers its hub's front from the roster, with no line", got == "lab-echo-main" and not ln, (got, ln))
     got, ln = ask(A.builder_of, K)
-    check("4: …and its builder is the hub-wide one by mandate", got == ["lab-echo-engineer"] and ln == [f"roster fallback: builder_of {K}: hub"], (got, ln))
+    check("4: …and its hub's builder, with no `: hub` line", got == ["lab-echo-engineer"] and not ln, (got, ln))
+    with_roster(build(record=dict([entry(5, "projects/echo", {"lab-echo-main": front(), "lab-echo-engineer": back("builder")}), entry(14, K, {"lab-echo-tools": back("builder")})])))
+    got, ln = ask(A.builder_of, K)
+    check("4: a sub-page whose own entry stores a builder answers its own, not the hub's", got == ["lab-echo-tools"] and not ln, (got, ln))
+    with_roster(build(record=dict([entry(1, "projects/alpha", {"lab-alpha-main": front()})])))
+    got, ln = ask(A.builder_of, K)
+    check("4: the hub has no roster answer either: the hub-wide wording answers, and the line names the page, not `: hub`", got == ["lab-echo-engineer"] and ln == [f"roster fallback: builder_of {K}"], (got, ln))
+    got, ln = ask(A.fallback_main, K)
+    check("4: …the same for the front", got == "lab-echo-main" and ln == [f"roster fallback: fallback_main {K}"], (got, ln))
+    with_roster(build(record=dict([entry(5, "projects/echo", {"lab-echo-main": front(), "lab-echo-aaa": {**front(), "surface": "slack"}, "lab-echo-engineer": back("builder")})])))
+    got, ln = ask(C.fronts, K)
+    check("4: a Slack surface agent of the hub is not a front the sub-page offers", list(got) == ["lab-echo-main"] and not ln, (got, ln))
+    with_roster(build(record=dict([entry(5, "projects/echo", {"lab-echo-aaa": {**front(), "surface": "slack"}, "lab-echo-engineer": back("builder")})])))
+    got, ln = ask(C.fronts, K)
+    check("4: …and a hub whose only roster front is a surface agent falls back to the pages", list(got) == ["lab-echo-main"] and ln == [f"roster fallback: contact_fronts {K}"], (got, ln))
+    with_roster(build(record=dict([entry(15, "projects/november", {"lab-november-aaa": front(), "lab-november-zed": back("builder")})])))
+    got, ln = ask(A.builder_of, "projects/november/part")
+    check("4: a sub-page of a retired project is still skipped: the wording answers, with no line", got == ["lab-november-engineer"] and not ln, (got, ln))
+    got, ln = ask(C.fronts, "projects/november/part")
+    check("4: …and so are its fronts", list(got) == ["lab-november-main"] and not ln, (got, ln))
+    with_roster(build())
 
     # ---- 5. a builder named only on a sub-page is not the project's
     K = "projects/foxtrot"
@@ -591,7 +612,7 @@ def part_anchor_roster():
     check("13: a keeper mark still comes before the stored builder", cx.lead("projects/hotel") == "lab-hotel-keeper", cx.lead("projects/hotel"))
     got = (list(cx.agents("projects/kilo")[1]), cx.builder("projects/kilo"))
     check("13: a stored builder the page does not list is one of the project's background agents, so a pass to it is a pass to an agent of the project", got == (["lab-kilo-new"], "lab-kilo-new"), got)
-    check("13: a sub-page keeps the page's builder", cx.builder("projects/echo/tools") == "lab-echo-tools", cx.builder("projects/echo/tools"))
+    check("13: a sub-page with no entry of its own gets its hub's stored builder (the page's own builder only where the roster has none)", cx.builder("projects/echo/tools") == "lab-echo-engineer", cx.builder("projects/echo/tools"))
     check("13: a project the roster places on another board keeps the page's front", cx.main_agent("projects/delta") == "lab-delta-main", cx.main_agent("projects/delta"))
     got = (cx.builder("projects/bravo"), cx.main_agent("projects/bravo"), cx.contact("projects/bravo"))
     check("13: a project the roster cannot answer keeps the page's builder and front", got == ("lab-bravo-engineer", "lab-bravo-main", "lab-bravo-main"), got)

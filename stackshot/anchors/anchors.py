@@ -930,19 +930,17 @@ def _roster() -> Any:
 
 def roster_fronts(project: str, reg: dict[str, dict[str, Any]], pages: Callable[[], list[str]], reader: str, without: str = "") -> list[str]:
     """The front agents of `project` the roster lists, sessions only and `without` (an agent leaving the map) taken out; `pages()`, the page lists' answer, where it lists none, and for a page that reads through
-    another (front_pages: a sub-page or a `hub:` line; the roster records a page's own members, not what a hub's front agents serve; the line ends `: hub`)."""
+    another (front_pages: a sub-page or a `hub:` line): the roster is asked for the page's own key first, then its hub's, and `pages()` answers only when both are empty (the line then names the page's key)."""
     key = str(project or "").strip().strip("/")
     if not key:
         return pages()
     if _kp.retired(key, reg):                  # a retired project is on no board of the roster: its answer is the page's, as the roster's miss gave, without the fallback line
         return pages()
-    if front_pages(key, reg) != [key]:
-        _roster_read.fell_back(reader, key, "hub")
-        return pages()
+    hub = hub_of(key, reg) if front_pages(key, reg) != [key] else ""      # a page that reads through a hub asks the roster for its own key, then the hub's
     def load() -> Any:
         ros, gone = _roster(), without.casefold()
         return _dc.replace(ros, entries={n: e for n, e in ros.entries.items() if n.casefold() != gone}) if gone else ros
-    return _roster_read.front_with_fallback(key, pages, reader, load=load, sessions_only=True)
+    return _roster_read.front_with_fallback(key, pages, reader, load=load, sessions_only=True, then=hub)
 
 
 def _front_main(project: str, reg: dict[str, dict[str, Any]] | None, reader: str, roots: list[str] | None = None, without: str = "") -> str:
@@ -960,19 +958,17 @@ def _front_main(project: str, reg: dict[str, dict[str, Any]] | None, reader: str
 
 
 def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
-    """[the roster's lead or builder of `project`], else `worded()` (the mandate wording's answer, read through the hub). A page that reads through a hub keeps that hub-wide answer (the line ends `: hub`),
+    """[the roster's lead or builder of `project`], else `worded()` (the mandate wording's answer, read through the hub). A page that reads through a hub asks the roster for its own key, then its hub's; the wording answers only when both are empty,
     and a stored holder is passed over when it is `gone`, or is a front agent of some project, as background_ranked passes one over: a front agent gets no hand-off notice."""
     key = str(project or "").strip().strip("/")
     if not key:
         return worded()
     if _kp.retired(key, registry()):           # as roster_fronts: a retired project is on no board of the roster, so the wording answers with no fallback line
         return worded()
-    if hub_of(key) != key:
-        _roster_read.fell_back(reader, key, "hub")
-        return worded()
+    hub = hub_of(key)                          # a page that reads through a hub asks the roster for its own key, then the hub's
     def usable(n: str) -> bool:
         return not (gone and gone(n)) and (session_roles().get(n) or {}).get("role") != "front"
-    return _roster_read.role_with_fallback(key, role, worded, reader, usable=usable, load=_roster)
+    return _roster_read.role_with_fallback(key, role, worded, reader, usable=usable, load=_roster, then=hub if hub != key else "")
 
 
 # The words of a mandate that make a background agent a builder (router._BUILDER is this pattern).
