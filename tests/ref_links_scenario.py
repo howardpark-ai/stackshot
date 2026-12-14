@@ -82,6 +82,7 @@ from stackshot.model import ask_ref as _ask_ref, ref_links as RL, states as _sta
 from stackshot.service import gates as _gates
 from stackshot.web.ui import brief as ui_brief
 import inspect
+from stackshot.audit import audit_checks as AC
 
 GMAIL = "https://mail.google.com/mail/u/0/#drafts/FMfcgzQbcGxyz"
 CANVAS = "https://claude.ai/canvas/abc123"
@@ -176,6 +177,7 @@ check("3 update: links added to a standing ask that had none leave the ask where
 check("3 update: ...`decision` stays in needs, he stays the mover and his step keeps its place and number (the next lines and the checklist are as they were)",
       "decision" in mt(6).get("needs", []) and (mt(6).get("next"), steps6(6), mt(6).get("mover"), mt(6).get("needs")) == before6
       and not any("taken off" in str(x) for x in ((mt(6).get("stall") or {}).get("log") or [])) and "ask_left" not in mt(6), (mt(6), before6))
+check("3 update: ...and the ask-edited audit finds nothing on it (the real item: ask, options, record, then links only)", AC.check_ask_edited(mt(6)) == "" and mt(6)["ask_rec"]["fields_at"] > mt(6)["ask_rec"]["at"], mt(6).get("ask_rec"))
 check("3 update: ...and the stale-page audit still sees the added link (fields_at is stamped, later than the ask's own time)", "fields_at" in mt(6).get("ask_rec", {}), mt(6).get("ask_rec"))
 for what, first, second, want in (
         ("replaced", LINKS[:1], LINKS[1:], "this write changed its links"),

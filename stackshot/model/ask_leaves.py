@@ -118,7 +118,13 @@ def stamp(meta: dict[str, Any], before_meta: dict[str, Any] | None, who: str, no
         meta[REC] = {"by": who, "at": now, "text": ask}
         meta.pop(LEFT, None)      # a new ask is a new question: a late pick on the one taken off reads stale from now on
     elif before_meta is not None and rec_of(meta) and not (isinstance(meta.get("watch"), dict) and meta["watch"].get("asked")) and fields_changed(meta, before_meta):
-        meta[REC]["fields_at"] = now      # the options, the draft or the links changed under the same ask: the time the audit compares with the ask's own (`stale_fields`)
+        rec = meta[REC]
+        prior = rec.get("moved_at") if rec.get("moved_at") is not None else rec.get("fields_at")      # a record saved before `moved_at` kept the one time in `fields_at`: it still counts for the ask-edited audit
+        rec["fields_at"] = now      # the options, the draft or the links changed under the same ask: the time the stale-page audit reads (links added to an ask that had none count here)
+        if moves_ask(meta, before_meta):
+            rec["moved_at"] = now      # the time the ask-edited audit compares with the ask's own (`stale_fields`): only a change that takes the ask off his move (`moves_ask`) advances it
+        else:
+            rec["moved_at"] = prior if prior is not None else rec.get("at")      # a links-only add leaves it where it was (an older record's `fields_at` is carried over; none yet: the ask's own time, so no finding)
 
 
 def _draft_text(meta: dict[str, Any] | None) -> str:
@@ -158,11 +164,11 @@ def moves_ask(meta: dict[str, Any] | None, before_meta: dict[str, Any] | None) -
 
 
 def stale_fields(meta: dict[str, Any]) -> tuple[float, float] | None:
-    """(when the ask was written, when its draft, options or links were changed after that) of a record that keeps a later time for the fields (`fields_at`, stamped by `stamp`); None when the ask has no record or the
-    fields were not changed since."""
+    """(when the ask was written, when its draft, options or links were changed after that, links added to an ask that had none aside) of a record that keeps a later time for the fields (`moved_at`, stamped by `stamp`;
+    a record saved before it falls back to `fields_at`); None when the ask has no record or the fields were not changed since. The ask-edited audit's reader."""
     r = rec_of(meta)
     try:
-        at, fa = float(r.get("at") or 0), float(r.get("fields_at") or 0)
+        at, fa = float(r.get("at") or 0), float(r.get("moved_at") if "moved_at" in r else r.get("fields_at") or 0)
     except (TypeError, ValueError):
         return None
     return (at, fa) if at and fa > at else None
