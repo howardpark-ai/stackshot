@@ -1211,6 +1211,7 @@ check("29 …and a call longer than the limit is left off, not cut", "update" no
 # a pull request in the merge queue the server holds verifies the item; one not queued does not
 clean_pane(); panes["home-peer"] = "idle"
 for pth in (T / "store/a").glob("*.json"): pth.unlink()
+import os
 import pathlib as _pl29
 from stackshot.service import green_tick as _gt29
 put(6, mover="home-peer"); put(7, mover="home-peer")
@@ -1219,6 +1220,9 @@ mk = _gt29.marker_path("acme/widgets", 44); mk.parent.mkdir(parents=True, exist_
 tick()
 check("29 a pull request anchored to the item and queued to merge: the line is verified, in a live phrase", lines(6)[-1]["kind"] == "audit" and "its pull request acme/widgets#44 is queued to merge" in lines(6)[-1]["text"] and lines(6)[-1]["text"].endswith(HR.LIVE_ONLY), lines(6))
 check("29 …one that is not queued verifies nothing", lines(7)[-1]["kind"] == "audit_idle", lines(7))
+os.utime(mk, (now0 - 7 * 3600, now0 - 7 * 3600))
+tick(now0 + 50 * MIN)
+check("29 …a marker older than the limit (7 hours) verifies nothing: the pull request may have closed since", lines(6)[-1]["kind"] == "audit_idle", lines(6)[-1])
 mk.unlink(); mk.parent.rmdir()
 
 clean_pane()

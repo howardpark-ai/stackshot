@@ -939,6 +939,20 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     check("13 live shape C: a Korean next line that waits for another item's fix to be merged (\"when it is merged\"), the status line naming no item, a second step of the mover: an after fix from the line", len(g) == 1 and g[0].plan.get("op") == "after" and g[0].plan["ids"] == ["g812"] and g[0].plan.get("src") is None, g)
     tagged(8323, ["team-back: start the follow-up PR"], [f"PR 785 {KO_MERGE} {KO_WAIT}; then the follow-up PR starts"], )
     check("13 live shape D: a status line that waits for a pull request merge by a bare number the item is not anchored to is a question naming the form, never a guess", [x.plan for x in tgaps(8323)] == [{}], tgaps(8323))
+    # a status line that says HOW the work goes, or that a step is finished, is no wait on the item it names (present-tense waits only)
+    NEG = [("implementing, following the board#" "812 approach", "English: following ... approach"),
+           ("follows the pattern of board#" "812, writing the code now", "English: follows the pattern of"),
+           ("folded into the work of board#" "812 already, testing it", "English: folded into the work of"),
+           ("item 812 \uc218\uc815 \ud6c4 \uac80\uc99d \uc911", "Korean: verifying after fixing 812"),
+           ("item 812 \uc774\ud6c4 \uc218\uc815 \uc644\ub8cc", "Korean: fix done after 812"),
+           ("\uc5b4\uc81c item 812 \ud6c4\uc5d0 \ubc30\ud3ec\ud588\uace0 \uc9c0\uae08 \uac80\uc99d \uc911", "Korean: deployed after 812 yesterday, verifying now")]
+    for n_, (line_, what_) in enumerate(NEG):
+        tagged(8330 + n_, ["team-back: write the code"], [line_])
+        check(f"13 NEGATIVE ({what_}): a status line on a one-step item that only says how the work goes or that it is done sets no wait", tgaps(8330 + n_) == [], tgaps(8330 + n_))
+    for n_, line_ in enumerate(["Follows ledger stage 3 (board " "812)", "Folds into ledger (board " "812) st.1", "blocked by board#" "812", "item 812 \uc218\uc815\uc774 \ud569\uccd0\uc9c0\uba74 \uc2dc\uc791", "item 812 \uae4c\uc9c0 \ub300\uae30"]):
+        tagged(8340 + n_, ["team-back: write the code"], [line_])
+        gg_ = tgaps(8340 + n_)
+        check(f"13 …the present-tense waits still read: {line_[:30]!r} sets an after fix", len(gg_) == 1 and gg_[0].plan.get("op") == "after", gg_)
     # the dated words, the hint of an idle line: until a day within the cap, a day beyond it
     zone = CFG.tz(); soon = dt.datetime.fromtimestamp(now + 3 * DAY, zone); far = dt.datetime.fromtimestamp(now + 30 * DAY, zone)
     en = lambda d: d.strftime("%b ") + str(d.day)

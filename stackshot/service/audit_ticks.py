@@ -356,14 +356,31 @@ def _mover_subagents(who: str, now: float | None = None, snap: Any = None) -> "l
     return subs
 
 
+def _queued_fresh(gt: Any, repo: str, n: int, now: float) -> bool:
+    """Is `repo#n` queued by what the server holds, within `green_tick.MARKER_HOURS`: its marker was touched in that time, or release.sh's queue file (numbers only, no time per entry, and an entry stays until the
+    release takes it) was written in that time and lists it. A queue file older than the limit counts for nothing: it may hold a pull request that closed long ago. No network: whether the pull request is still open is not asked."""
+    import os  # noqa: PLC0415
+    limit = gt.MARKER_HOURS * 3600.0
+    try:
+        if now - gt.marker_path(repo, n).stat().st_mtime < limit:
+            return True
+    except OSError:
+        pass
+    try:
+        fresh = now - os.stat(gt._cfg.state("releases", "queue")).st_mtime < limit
+    except OSError:
+        return False
+    return fresh and n in gt.release_queue() and bool(gt._own_repo()) and gt._cfg.canon_repo(repo) == gt._own_repo()
+
+
 def _queued_phrase(prs: Any, now: float) -> str:
-    """"its pull request owner/repo#n is queued to merge" for the first of `prs` ("owner/repo#n", the pull requests anchored to an item) that the server holds in a merge queue (green_tick.queued: the marker its queueing
-    writes and release.sh's queue; GitHub is not asked, so an auto-merge or merge-queue entry set on GitHub alone is not seen), "" when none is."""
+    """"its pull request owner/repo#n is queued to merge" for the first of `prs` ("owner/repo#n", the pull requests anchored to an item) that the server holds in a merge queue (the marker its queueing
+    writes, and release.sh's queue file when written within the marker's hours; GitHub is not asked, so an auto-merge or merge-queue entry set on GitHub alone is not seen), "" when none is."""
     from stackshot.service import green_tick as _gt  # noqa: PLC0415  (a service the runner owns: read here only when an item is idle)
     for key in sorted(str(k) for k in (prs or ())):
         repo, _sep, n = key.rpartition("#")
         try:
-            if repo and n.isdigit() and _gt.queued(repo, int(n), None, now):
+            if repo and n.isdigit() and _queued_fresh(_gt, repo, int(n), now):
                 return f"its pull request {key} is queued to merge"
         except Exception:  # noqa: BLE001  (a queue that cannot be read verifies nothing)
             continue

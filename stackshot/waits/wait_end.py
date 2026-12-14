@@ -134,11 +134,13 @@ def body_of(text: Any) -> str:
 
 _WAITW = re.compile(r"\b(?:wait(?:s|ing|ed)?|await(?:s|ing|ed)?|until|till|once|when|after|pending|blocked)\b", re.I)
 _WAIT_ON = re.compile(r"\b(?:wait(?:s|ing|ed)?\s+(?:for|on)|await(?:s|ing|ed)?|until|till|once|after|when|pending|blocked on)\b", re.I)
-_WAIT_ON_TAG = re.compile(r"\b(?:held(?:\s+(?:until|for|on))?|on\s+hold|hold(?:ing)?\s+(?:for|until|on)|follow(?:s|ing)|(?:fold|roll)(?:s|ed)?\s+into|blocked\s+by|depends\s+on|gated\s+(?:on|by))\b", re.I)      # a status line states a wait in fewer words ("held until", "follows ledger stage 3", "folds into the ledger"): read only there, where such words are not prose about other things
+_WAIT_ON_TAG = re.compile(r"^\W*(?:[\w .-]{0,24}:\s*)?(?:(?:it|this|step\s*\d+)\s+)?(?:(?:is|are|currently|still)\s+)*(?:held(?:\s+(?:until|for|on))?|on\s+hold|hold(?:ing)?\s+(?:for|until|on)|follows|(?:fold|roll)s\s+into|blocked\s+by|depends\s+on|gated\s+(?:on|by))\b", re.I)      # a status line states a wait in fewer words ("held until", "follows ledger stage 3", "folds into the ledger"): read only there, and only as the STATE the line opens with (the present tense: not "following the approach of", "folded into", "follows the pattern of")
+_HOW_WORK = re.compile(r"\b(?:pattern|approach|work|design|convention|example|style|format|way|method|model|rules?|spec|lead)\b", re.I)      # "follows the pattern of board N": how the work is done, not a wait
 # Korean, as escapes (no Hangul in the source). The waiting word comes AFTER the thing waited on ("<ref> <after / until / when it closes>"), or names the wait before it ("on hold: <ref>").
 _KO_WAIT = re.compile(r"\ub300\uae30|\uae30\ub2e4|\ubcf4\ub958|\ub9c9\ud600|\ub9c9\ud798|\ucc28\ub2e8|\uc120\ud589|\uc758\uc874|\ud6c4\uc18d|\ud6c4\ud589")      # wait, wait for, on hold, blocked (twice), blocked off, prerequisite, depends on, follow-up (twice)
-_KO_AFTER_REF = re.compile(r"\uc774\ud6c4|\ub4a4|\uae4c\uc9c0|\ud6c4(?:\uc5d0|(?![\uac00-\ud7a3]))|\ub418\uba74|\uc9c0\uba74|\ub05d\ub098\uba74|\ub2eb\ud788\uba74|\ub530\ub77c|\ud569\uccd0|" + _KO_WAIT.pattern)      # after, behind, until, after (alone or "after it"), when it is, when it becomes, when it ends, when it closes, following, and the waiting words (and: merged into)
-_KO_NO_WAIT = re.compile(r"\ud574\uc81c|\ubd88\ud544\uc694|\uc5c6|\ub05d\ub0ac|\ub05d\ub0a8|\ud480\ub838|\uc885\ub8cc|\uc54a")      # lifted, not needed, none / without, ended (twice), freed, finished, not: a clause with one of them says the wait is over or none
+_KO_AFTER_REF = re.compile(r"\ub418\uba74|\uc9c0\uba74|\ub05d\ub098\uba74|\ub2eb\ud788\uba74|\ub530\ub77c|\ud569\uccd0|" + _KO_WAIT.pattern)      # when it is, when it becomes, when it ends, when it closes, following, and the waiting words (and: merged into)
+_KO_NO_WAIT = re.compile(r"\ud574\uc81c|\ubd88\ud544\uc694|\uc5c6|\ub05d\ub0ac|\ub05d\ub0a8|\ud480\ub838|\uc885\ub8cc|\uc54a|\uc644\ub8cc|\ud588\uace0|\ud588\ub2e4|\ud588\uc2b5|\ub410|\ub418\uc5c8|\ub9c8\uccd0|\ub9c8\uccd4|\uc5b4\uc81c|\uc774\ubbf8|(?:\uac80\uc99d|\uc9c4\ud589|\uc791\uc5c5|\uad6c\ud604|\uc218\uc815|\ud14c\uc2a4\ud2b8|\ud655\uc778|\uc870\uc0ac|\uc791\uc131)\s*\uc911")      # lifted, not needed, none / without, ended (twice), freed, finished, not; done, did (four forms), became, finished (twice), yesterday, already; "<work> in progress" (verifying, working, building, fixing, testing, checking, researching, writing): a clause with one of them says the wait is over, none, past or only the way the work goes
+_KO_ADJ = re.compile(r"^\s*[\uac00-\ud7a3]?\s*(?:\uc774\ud6c4|\ud6c4(?:\uc5d0|(?![\uac00-\ud7a3]))|\ub4a4|\uae4c\uc9c0)")      # a bare "after" / "until" counts only right after the id ("<id> after", "<id> until"): "<id> fix, then verify after" is not a wait on the id
 _KO_CLAUSE_END = re.compile(r"[.;!?\n,]")
 _ITEM_WORD = re.compile(r"(?<![\w#/-])(?:item|board)\s*#?(\d+)\b", re.I)      # "item 1166", "board 1166": read as an item of this board on a status line only (a line of next that says "item 3 of the list" is prose)
 
@@ -147,17 +149,20 @@ def _wait_before(plain: str, start: int, reach: int = 90, tag: bool = False) -> 
     """Does a waiting word stand in the clause before `start` (not negated)? `tag`: a status line, which also reads "held until", "on hold", "follows" and "blocked by"."""
     seg = plain[max(0, start - reach):start]
     seg = re.split(r"[.;!?\n]", seg)[-1]
-    for rx in (_WAIT_ON, _WAIT_ON_TAG) if tag else (_WAIT_ON,):
-        for m in rx.finditer(seg):
-            if not _mg._negated(seg, m.start()):
-                return True
+    for m in _WAIT_ON.finditer(seg):
+        if not _mg._negated(seg, m.start()):
+            return True
+    if tag:
+        m = _WAIT_ON_TAG.match(seg)
+        if m and not _HOW_WORK.search(seg[m.end():]) and not _HOW_WORK.search(_KO_CLAUSE_END.split(plain[start:start + 40])[0]) and not _mg._negated(seg, m.start()):
+            return True
     return bool(_KO_WAIT.search(seg)) and not _KO_NO_WAIT.search(seg)
 
 
 def _wait_after(plain: str, start: int, reach: int = 40) -> bool:
     """Does a waiting word of Korean follow `start` in its clause (a comma, a stop or a line end ends it) with nothing in it that says the wait is over?"""
     seg = _KO_CLAUSE_END.split(plain[start:start + reach])[0]
-    return bool(_KO_AFTER_REF.search(seg)) and not _KO_NO_WAIT.search(seg)
+    return bool(_KO_AFTER_REF.search(seg) or _KO_ADJ.match(seg)) and not _KO_NO_WAIT.search(seg)
 
 
 def _item_refs(text: Any, tag: bool = False) -> list[tuple[str, list[str]]]:

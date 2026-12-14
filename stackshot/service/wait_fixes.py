@@ -264,7 +264,6 @@ def _wait_end_sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
             _sf.decline(meta, _sf.WAIT_END, tok)
 
 
-@_rlive.reading()      # one write: the read of another repository's checkout made before the lock is the one the gate uses
 def idle_wait_hint(gid: str, item: "dict[str, Any]", mover: str, now: float, memo: "list[Any] | None" = None) -> str:
     """The update call that sets the wait an idle item's words state (wait_end.idle_hint: its steps' status lines and its next lines, an item, a pull request, a machine or a link, or a dated park), "" when they state none
     or the item is not one a mover moves. Read-only: it writes nothing and sends nothing. `memo`: a list the caller keeps for the tick, so the facts (the fleet's machines, the anchors) are read once."""
@@ -282,6 +281,7 @@ def idle_wait_hint(gid: str, item: "dict[str, Any]", mover: str, now: float, mem
         return ""
 
 
+@_rlive.reading()      # one write: the read of another repository's checkout made before the lock is the one the gate uses
 def _wait_end_fix(gid: str, plan: "dict[str, Any]", now: float) -> "dict[str, Any]":
     """The ten-minute filing pass's fix of a wait a next line states in words (audit_run.wait_end_pass; server_fixes.WAIT_END; wait_end.py): the item is read again under the lock and the gap found again
     from its words (a line that changed, a wait the mover sent back, a decision on the owner, a held item: nothing is written), then the plan is set through the gates a write passes: `after`
