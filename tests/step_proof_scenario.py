@@ -565,5 +565,20 @@ try:
 finally:
     checks_svc.check_gh = _cg9; checks_svc.pr_merged = fake_pr_merged; _prs.reset()
 
+# ---- 10. an item marked `State handling:` is never closed by the server on its own: its last step is the release proof, the PR is merged, and the item stays open (model/live_read.py)
+fixtures(); (T / "state/step-proof.json").unlink(missing_ok=True)
+def mark(i, line="- State handling: the orders list shows rows from the orders table"):
+    q = T / f"store/a/{i}.json"; d = json.loads(q.read_text()); d["description"] = "- Goal: A thing\n" + line; q.write_text(json.dumps(d))
+mark(1)      # a1's only step is `merge PR #39`, which GitHub says is merged: unmarked it closes (section 4), marked it must not
+p10 = len(pushes())
+rows10 = {x["item"]: x for x in proofs_svc.sweep_proofs()["items"]}
+a1m = rd(1)
+check("10: a marked item whose only open step is a merged PR's merge stays open: the proof step stays open, no outcome is written",
+      a1m["status"] == "open" and rows10["a1"]["action"] == "told" and a1m["metadata"].get("steps") is None and a1m["metadata"].get("next") == "home-builder: merge PR #39" and "outcome" not in a1m["metadata"], (rows10.get("a1"), a1m["metadata"]))
+check("10: …its mover is told once to read the live data and complete with a Live data read line", any("State handling:" in p[1] and "Live data read:" in p[1] for p in pushes_for("a1")) and len(pushes_for("a1")) == 1, pushes_for("a1"))
+check("10: …an unmarked item with the same step still closes in the same pass", rd(7)["status"] == "completed", rd(7)["metadata"])
+sweep_again = {x["item"]: x for x in proofs_svc.sweep_proofs()["items"]}
+check("10: …a later pass leaves it open and tells nobody again", rd(1)["status"] == "open" and sweep_again.get("a1", {}).get("action") in (None, "left") and len(pushes_for("a1")) == 1, (sweep_again.get("a1"), pushes_for("a1")))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} passed" + (f" — FAILED: {', '.join(fails)}" if fails else ""))
 sys.exit(1 if fails else 0)

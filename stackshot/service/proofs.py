@@ -32,6 +32,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.github import pr_state as _prs
 from stackshot.model import activity as _activity
 from stackshot.model import field_gates as _fg
+from stackshot.model import live_read as _live_read
 from stackshot.model import model as _model
 from stackshot.model import states as _states
 from stackshot.model import step_proof as _sp
@@ -364,6 +365,25 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
         return row
     pure = [i for i, p in hits.items() if p]
     rest = [i for i in opened if i not in pure]
+    if not rest and _live_read.marked(it):      # its only open steps are this event's proof, but the item is marked `State handling:`: the server never closes it, no read of the live data stands behind such a close
+        hstamp = f"live-read {key}"
+        if hstamp in told_before:
+            return {**row, "action": "left", "why": f"{ref} is {word}; its mover was told already that the item is marked {_live_read.MARK} and closes only with a {_live_read.PROOF} line", "step": step}
+        row.update(action="told", step=step, kept_open=True)
+        if dry:
+            return row
+        meta[RELEASED_TOLD] = [*told_before, hstamp][-20:]
+        it["metadata"] = meta
+        it["updated"] = now
+        _writes.save(gid, it, note=f"{NAME}: {ref} is {word}{tests}, but the item is marked `{_live_read.MARK}`, so it stays open until its mover completes it with a `{_live_read.PROOF}` line", activity=_activity.EVENT)
+        if mover:
+            send(_telling.tell_woken, gid, _hooks().session_id(mover), f"[stackshot] {_gh.shown(gid)}: {ref} is {word}, but the item is marked `{_live_read.MARK}`, so the server does not close it and its step \"{step}\" stays open. "
+                 f"Read the live data behind the screen, then complete it with a `{_live_read.PROOF}` line in outcome_text ({_live_read.hint()}). {_anc.notice_title(it)} → {_telling.notice_link(gid)}", tag="release")
+            row["told"] = _session_label(mover)
+        else:
+            row["told"] = ""
+            print(f"released: {gid} is marked {_live_read.MARK} and has no mover to tell that {ref} is {word}", file=sys.stderr, flush=True)
+        return row
     if not rest:      # its only open steps are this event's proof: the item is done
         reason = _fg._fit(f"{ref} is live ({live}){tests}" if kind == _sp.PR_RELEASED else f"{ref} is merged ({live})", _fg._close_reason_max())
         row.update(action="closed", reason=reason, step=step)
