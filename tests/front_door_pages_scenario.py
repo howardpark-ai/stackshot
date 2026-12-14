@@ -40,6 +40,7 @@ def page(key, agents=""):
 page("projects/one", "  dev-main: talks to the owner about one\n  background:\n    dev-helper: helps")
 page("projects/two", "  dev-main: talks to the owner about two\n  background:\n    dev-helper: helps")
 page("projects/three", "  dev-main: talks to the owner about three")
+page("projects/four", "  dev-main: talks to the owner about four")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
 def check(name, cond, got=None):
@@ -115,7 +116,41 @@ try:
 finally:
     C.get = real
 
-check("0 the page verbs reach the door text through the hook service/projects.py installs", pv.DOOR_REFUSAL == _front_turn.door_refusal)
+check("0 the page verbs reach the door text through the hook the server installs", pv.DOOR_REFUSAL == _front_turn.door_refusal)
+
+# ---- 6. the command line reaches the same refusal: an entry point that starts bare must install the hook itself
+import argparse
+from stackshot.tools import project as _cli
+def cli_ns(**kw):
+    base = dict(cmd="agent-add", by="cli", dry_run=True, project="projects/four", name=FRONT, front=False, mandate="helps", surface="", role="", field="builder", mandate_line="", keeper="")
+    base.update(kw); return argparse.Namespace(**base)
+def bare():
+    pv.DOOR_REFUSAL = lambda field, names: ""        # a process that never imported service/projects
+bare()
+e = refused(lambda: _cli.run(cli_ns()))
+check("6 tools/project.py agent-add of the front agent as a background agent is refused with the back session named, from a bare process", door_text(e), e and e.message)
+check("6 …and the CLI installed the hook it reached", pv.DOOR_REFUSAL == _front_turn.door_refusal)
+bare()
+e = refused(lambda: _cli.run(cli_ns(cmd="board-set", name=FRONT)))
+check("6 tools/project.py board-set builder = the front agent is refused from a bare process", door_text(e), e and e.message)
+bare()
+from stackshot.tools import roles_migrate as _rm
+_rm.apply([])                                   # no rows: it takes the default writer, which is where it installs the hook
+check("6 roles_migrate installs the hook when it takes its default writer", pv.DOOR_REFUSAL == _front_turn.door_refusal)
+
+# ---- 7. every module that imports project_verbs and names one of the four guarded verbs installs the hook (or is the server's service/projects.py, which does)
+PKG = pathlib.Path(STACK) / "stackshot"
+GUARDED = re.compile(r"\b(agent_add|agent_background|agent_role|board_set)\b")
+IMPORTS = re.compile(r"^\s*(from stackshot\.projects import [^\n]*\bproject_verbs\b|from stackshot\.projects\.project_verbs import|import stackshot\.projects\.project_verbs)", re.M)
+bare_ones = []; importers = []
+for f in sorted(PKG.rglob("*.py")):
+    src = f.read_text(encoding="utf-8")
+    if f.name == "project_verbs.py" or not IMPORTS.search(src): continue
+    importers.append(f.relative_to(PKG).as_posix())
+    if GUARDED.search(src) and "install_door()" not in src and f.name != "front_turn.py": bare_ones.append(f.relative_to(PKG).as_posix())
+check("7 every importer of project_verbs that names a guarded verb installs the door hook", not bare_ones, bare_ones)
+check("7 the scan found the command line and the server importers", {"tools/project.py", "tools/roles_migrate.py", "service/projects.py"} <= set(importers), importers)
+
 
 print(f"front_door_pages: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)

@@ -151,6 +151,8 @@ def _copy_runner(args: list[str]) -> tuple[int, str]:
 
 def run(a: argparse.Namespace) -> dict:
     from stackshot.projects import project_verbs as pv
+    from stackshot.service import front_turn
+    front_turn.install_door()   # the verbs below refuse the front agent a background place while [front] back is set
     from stackshot.router import page_debt
     io = None
     if a.cmd in ("create", "adopt", "rename", "language", "archive", "reopen", "agent-add", "agent-mandate", "agent-role", "agent-background", "agent-retire", "agent-rename", "keeper", "page-keeper", "mirror", "move-page"):
