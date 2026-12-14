@@ -355,14 +355,14 @@ def refuse_door(field: str, names: Any, current: Any = ()) -> None:
 
 def gate_door_item(item: dict[str, Any], before: "dict[str, Any] | None" = None) -> None:
     """The door's guard on the item as a write leaves it (`item`; `before`: as it stood, None for a create): while `[front] back` is set, the board's front agent is the mover, the `then`, in the needs or the observers of
-    no item and opens no new step of its `next` (`<front>: ...`), whichever way the name got there: a field the write sent (refuse_door already refused those, with the field named), a default the server filled (a mover or then it
+    no item and opens no new step of its `next` (`<front>: ...`, or a bare sub-line it wrote itself), whichever way the name got there: a field the write sent (refuse_door already refused those, with the field named), a default the server filled (a mover or then it
     derived, a needs it added) or a next line. A name the item already held stays (`before`). Runs for every create and update (service/create.py, service/update.py), so the request item a message files (service/request_item.py) is
     judged too. Raises ToolError, naming the back session."""
     if not _front_turn.door_back():
         return
     m, b = item.get("metadata") or {}, (before or {}).get("metadata") or {}
     old = {_steps.key(x["text"]) for x in _steps.open_in_line_order(_steps.view(b))}
-    opened = [_steps.opener(x["text"]) for x in _steps.open_in_line_order(_steps.view(m)) if _steps.key(x["text"]) not in old]
+    opened = [_steps.opener(x["text"]) or str(x.get("writer") or "") for x in _steps.open_in_line_order(_steps.view(m)) if _steps.key(x["text"]) not in old]      # a line with no `<actor>:` (a bare sub-line) is its writer's own step
     for field, now, was in (("mover", [m.get("mover")], [b.get("mover")]), ("then", [m.get("then")], [b.get("then")]), ("needs", _needs_sessions(m), _needs_sessions(b)),
                             ("observers", _observers_of(m), _observers_of(b)), ("next", opened, [])):
         refuse_door(field, [_model.norm_who(n) for n in now if n], [_model.norm_who(n) for n in was if n])

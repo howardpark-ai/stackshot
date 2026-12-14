@@ -29,6 +29,7 @@ from stackshot.model import owner_steps as _hs
 from stackshot.model import steps as _steps
 from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_of, _needs_sessions, _needs_store
+from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
 from stackshot.service import memo_files as _memo_files
 from stackshot.service import store as _svcstore
@@ -87,18 +88,29 @@ def _client_answer(key: str) -> tuple[int, str, str]:
     return 200, "text/plain; charset=utf-8", line + "\n" if line else ""
 
 
-def _hand_to_mover(meta: dict[str, Any], who: str) -> None:
+def _hand_to_mover(meta: dict[str, Any], who: str) -> str:
     """The one place an answer or a Done gives an item to its then-mover (a session, never he): mover = who, `then` cleared, and who is named in needs, first among the sessions, so the pending
-    answer, the notice (notice_to) finds it and not the page's keeper. The decision path and the Done path both call this, so they cannot drift."""
+    answer, the notice (notice_to) finds it and not the page's keeper. The decision path and the Done path both call this, so they cannot drift.
+    While `[front] back` is set the board's front agent is never the mover (the door): the item goes to the back session when it can take it now (_then_live), else to nobody (`then` cleared, mover left as it stands).
+    → who the item was handed to ("" when to nobody)."""
+    if _front_turn.door_refusal("mover", [who]):
+        back = _front_turn.door_back()
+        if not (back and _then_live(back, meta)):
+            meta.pop("then", None)
+            return ""
+        who = back
     sid = _hooks().session_id(who)
     meta["mover"] = who
     meta.pop("then", None)
     _needs_store(meta, _canon_needs([sid, *[x for x in _needs_of(meta) if x.lower() in _NEEDS_KINDS or _hooks().session_id(x) != sid]]))
+    return who
 
 
 def _then_live(then: str, meta: dict[str, Any]) -> bool:
     """Is `then` a session that can take an item now: a background agent of the item's project, or a session that is live or in the cloud? The one test every hand-over to a stored `then`
     makes (a decision answer, the end of a wait), so a retired, unknown or free-text name never becomes a mover."""
+    if _front_turn.door_refusal("mover", [then]):      # the board's front agent takes no item from a stored then while [front] back is set: the door (its back session is the way)
+        return False
     ctx = _mg.Ctx()
     if ctx.background_of(then, str(meta.get("project") or "")) or ctx.session_state(then) in ("live", "cloud"):
         return True
@@ -184,16 +196,13 @@ def _decision_hand_over(meta: dict[str, Any], mover_in: str, then_in: str, parke
             meta.pop("then", None)
         return ""
     if then:
-        _hand_to_mover(meta, then)
-        return then
+        return _hand_to_mover(meta, then)
     sess = _needs_sessions(meta)
     if not sess and (holder := _front_step_holder(meta)):      # needs names no session (the decision alone) and no `then`: the default would be the builder, but the front agent that holds the item's first open named step is the one to act on his answer
-        _hand_to_mover(meta, holder)
-        return holder
+        return _hand_to_mover(meta, holder)
     builder = _builder_for_front(sess[0] if sess else "", meta)      # no stored `then`: the default is the first session in needs, and a front agent that filed or relayed the item is not who builds after his answer
     if builder:
-        _hand_to_mover(meta, builder)      # the builder moves it; the front agent stays named in needs and hears of it at its next turn
-        return builder
+        return _hand_to_mover(meta, builder)      # the builder moves it; the front agent stays named in needs and hears of it at its next turn
     if _members.is_member(mover_in):
         meta.pop("mover", None)
     if _members.is_member(then_in):      # a `then` that names him follows nobody: it would read as a conflict once the mover is not he
