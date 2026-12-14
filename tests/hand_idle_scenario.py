@@ -1164,5 +1164,33 @@ def probe_tell_words_closed():
     return len(one) == 1 and "update(" not in one[0] or one
 check("13 …and a target that is not an open item gives no call (a wait is never invented)", probe_tell_words_closed() is True, probe_tell_words_closed())
 
+# ---- 14. the case of item 1164 (a front agent's item with a step of its own open, idle for hours, nobody told, no reason logged), with the audit line the board stored for it (item 1183)
+# SHAPE, not a replay: the item itself (owner board, item 2750, 12:39 on 2026-12-14) is not readable from here, so its step lines are not known and are not invented as real ones. What is real is its
+# newest audit line, which is the one below (the mover's pane idle, no subagent, no commit, review or CI in the hour); the mover is a stand-in front agent with a step of its own open.
+REAL_2750_LINE = "Audit 12:39: idle, nothing verified (the mover's pane is idle; no subagent is running for the mover; no commit, review or CI in the hour)"
+def real_2750(act=90):
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); panes["team-back"] = "idle"
+    put(1, mover="home-main", act=act, hourly_audit={"log": [{"at": now0 - 5 * MIN, "text": REAL_2750_LINE, "kind": "audit_idle"}]})
+    with _Err() as e: got = mtick()
+    return got, e.text
+def probe_2750_shape():
+    got, err = real_2750(); msg = to_mover("home-main"); on(); hand = tick(); off()
+    return (got == ["a1"] and len(msg) == 1 and "no write for over an hour" in msg[0][2] and hand == [] and mover_of(1) == "home-main" and to_builder("team-back") == []
+            ) or (got, [x[2] for x in msg], hand, mover_of(1), err)
+rule("14 shape of item 2750 (real audit line, front agent with a step of its own open, 90 minutes idle): the front agent is told, the item is handed to nobody", probe_2750_shape, [(HI, "_front_step_open", lambda m, mover, same=None: False)])
+def probe_2750_skip_log():
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); _cfg.CFG["audit"]["mover_tell"] = False
+    try:
+        put(1, mover="home-main", act=90, hourly_audit={"log": [{"at": now0 - 5 * MIN, "text": REAL_2750_LINE, "kind": "audit_idle"}]})
+        with _Err() as e: mtick()
+    finally: _cfg.CFG["audit"].pop("mover_tell", None)
+    return "a1 idle line, left alone: front agent with its own step open" in e.text or e.text
+rule("14 …and with the tell off the gate that leaves it alone is named in the log", probe_2750_skip_log, [(HI, "GATE_FRONT", "")])
+def probe_2750_hand_alone():
+    wipe(); on(); panes["team-back"] = "idle"
+    put(1, mover="home-main", act=90, hourly_audit={"log": [{"at": now0 - 5 * MIN, "text": REAL_2750_LINE, "kind": "audit_idle"}]})
+    return tick() == [] and mover_of(1) == "home-main" and to_builder("team-back") == [] and sent == []
+rule("14 …and the hand-over pass alone, on the same real line, leaves it with its front agent", probe_2750_hand_alone, [(HI, "_front_step_open", lambda m, mover, same=None: False)])
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

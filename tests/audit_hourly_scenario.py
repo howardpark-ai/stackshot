@@ -1255,6 +1255,27 @@ check("29 …a pull request that stands in release.sh's queue file, whose file t
 qf.unlink()
 mk.unlink(); mk.parent.rmdir()
 
+# ================================================================ 28. the audit lines the board really stored for the idle items of 2026-12-14 (items 1163 and an owner-board item 2750), word for word, from the state each line itself states
+# A replay of the OUTPUT: the five lines below are the lines the board stored; the pane state, the item counts and the subagent facts are what each line says of itself (the board kept no other record of them).
+# Only the hour at the start of each line differs (the scenario's clock is its own), so the check compares the words after it.
+REAL28 = {"busy, 3 other items, a subagent tied to others (item 1163, 12:49)": "idle, nothing verified (the mover's pane is busy, but it carries 3 other items on agents; its running subagents are tied to other items; no commit, review or CI in the hour)",
+          "pane idle, a subagent tied to others (item 1163, 13:49)": "idle, nothing verified (the mover's pane is idle; its running subagents are tied to other items; no commit, review or CI in the hour)",
+          "busy, 5 other items, a subagent tied to others (item 1163, 14:46)": "idle, nothing verified (the mover's pane is busy, but it carries 5 other items on agents; its running subagents are tied to other items; no commit, review or CI in the hour)",
+          "busy, 4 other items, no subagent (item 1163, 15:52)": "idle, nothing verified (the mover's pane is busy, but it carries 4 other items on agents; no subagent is running for the mover; no commit, review or CI in the hour)",
+          "pane idle, no subagent (owner-board item 2750, 12:39)": "idle, nothing verified (the mover's pane is idle; no subagent is running for the mover; no commit, review or CI in the hour)"}
+def real28(label, pane, others, tied):
+    wipe27()
+    for i in range(1, others + 2): put(i, act=90)
+    panes["home-peer"] = pane
+    if tied: run_on("home-peer", f"Build {BID(2)}: the thing")
+    tick()
+    return idle27(1).split(": ", 1)[1]
+for label_, args_ in (("busy, 3 other items, a subagent tied to others (item 1163, 12:49)", ("busy", 3, True)), ("pane idle, a subagent tied to others (item 1163, 13:49)", ("idle", 1, True)),
+                      ("busy, 5 other items, a subagent tied to others (item 1163, 14:46)", ("busy", 5, True)), ("busy, 4 other items, no subagent (item 1163, 15:52)", ("busy", 4, False)),
+                      ("pane idle, no subagent (owner-board item 2750, 12:39)", ("idle", 0, False))):
+    got_ = real28(label_, *args_)
+    check(f"28 replay of the stored line, {label_}: the pass writes the same words", got_ == REAL28[label_], got_)
+
 clean_pane()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

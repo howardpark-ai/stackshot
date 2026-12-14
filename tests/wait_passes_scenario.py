@@ -1098,6 +1098,77 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     r = AR.filing_pass(now=now + 600, items=store_items(), anchors={}, env=env(**FIXING))
     check("13 …a second pass changes nothing", len(log(8401)) == 1 and not r["wait_end"]["fixed"], (r, log(8401)))
 
+    # 14 the REAL texts of the items that sat idle with their wait only in words (item 1183). Each check below is one of two kinds, said in its name:
+    #   "replay": the step lines and the status line are the text the board stored for that item at that hour (read back from the board's own history, 2026-12-14), as \\u escapes;
+    #   "shape": the words are real but the state around them is a stand-in (said beside the check). Not recoverable, so not replayed: the text owner-board item 2750 had at 12:39 (the history of that
+    #   board is not readable from here; only its hourly audit line is known, and it is in audit_hourly_scenario.py), and what items 1177, 1182 and 1183 were anchored to when they carried the PR 1249 line.
+    for pth in (T / "store/g").glob("*.json"): pth.unlink()
+    from stackshot.core import board_names as _bn
+    SALA, ENG = "team-back", "team-front"
+    R_OPEN = {"board#" "1159": "g1159", "board#" "1166": "g1166", "board#" "1161": "g1161"}
+    for n_ in (1159, 1161, 1166): item(n_, f"{SALA}: open work", mover=SALA)
+    own_name_was = _bn._own_name
+    _bn._own_name = lambda: "north"        # the board the texts come from names its items "north#N"; the scratch board has no name of its own
+    def rgaps(i, mover=SALA, facts=FACTS): return WE.item_gaps(f"g{i}", rd(i)["metadata"], mover, "alive", facts, lambda ref: R_OPEN.get(ref, ""), lambda a, b: a == b, now)
+    def is_after(g, gid, src): return len(g) == 1 and g[0].kind == WE.ITEM and g[0].plan.get("op") == "after" and g[0].plan["ids"] == [gid] and g[0].plan.get("src") == src
+    try:
+        # item 1159: three steps of the sala back agent; a status line on the first, the other two its follow-ups; no wait stored (it was stored at 15:30, after the mover was told)
+        tagged(1159, ["team-back: \uc0ac\uc6a9\uc790\uc758 \uc2e4\uc81c \ucc44\ud305 \uae30\ub85d\uacfc /api/chat \uacb0\uacfc\ub85c \uc138 \ud589\uc774 \ub0a8\uace0 11:28 \uc694\uccad\uc774 \ube60\uc9c0\ub294 \uc6d0\uc778\uc744 \ucc3e\uc544 \uace0\uce58\uace0, \uc0ac\uc6a9\uc790 \ud654\uba74\uacfc \uac19\uc740 \ub370\uc774\ud130\ub85c \ud589\uc774 \ub9de\uac8c \ub098\uc624\ub294\uc9c0 \ud655\uc778\ud558\uae30",
+                      "team-back: 13:01 \uc694\uccad(#1157)\uc5d0 \ud589\uc774 \uc5c6\ub294 \uc774\uc720\ub97c \uc0ac\uc6a9\uc790 \ucc44\ud305 \uae30\ub85d\uc5d0\uc11c \ucc3e\uc544 \uace0\uce58\uae30",
+                      "team-back: \uc0ac\uc6a9\uc790\uac00 \uc815\ud55c \ubc29\ud5a5\ub300\ub85c 13:01 \uc694\uccad \ud589\uacfc 01:34 \ud589 \ubb38\uc81c\ub97c \uace0\uce58\uac70\ub098 \uc0c8 \uc124\uacc4\uc5d0 \ub123\uae30"],
+               ["Follows ledger stage 3 (board " "1166)", "", ""], mover=SALA)
+        g = rgaps(1159)
+        check("14 replay item 1159 (14:27): the status line 'Follows ledger stage 3 (board N)' with two follow-up steps of the same mover is an after fix on the ledger item", is_after(g, "g1166", "tag"), g)
+        # item 1161: the Korean next line that waits for another item's fix to be merged, a status line that names nothing
+        L1161 = ["team-back: north#1159 \uc218\uc815\uc774 \ud569\uccd0\uc9c0\uba74 \uc794\uc190\uc9c8\uc744 \ud55c PR\ub85c \ub9cc\ub4e4\uc5b4 \uac80\uc99d\ud558\uace0 \ub9b4\ub9ac\uc2a4\ud558\uae30",
+                 "team-back: \uc794\uc190\uc9c8\uc744 \ud55c PR\ub85c \ub9cc\ub4e4\uc5b4 \uac80\uc99d\ud558\uace0 \ub9b4\ub9ac\uc2a4\ud558\uae30"]
+        tagged(1161, L1161, ["Held until ledger stage 3 decides", ""], mover=SALA)
+        g = rgaps(1161)
+        check("14 replay item 1161 (14:27): 'north#1159 <fix> <when merged> ...' with the status 'Held until ledger stage 3 decides': an after fix on item 1159, from the line", is_after(g, "g1159", None), g)
+        item(1161, L1161[0], mover=SALA)
+        g = rgaps(1161)
+        check("14 replay item 1161 (12:39, the single next line, no steps, no status line): the same after fix on item 1159", is_after(g, "g1159", None), g)
+        # item 1163: it had a status line (the brief of this work said it had none; the board's history shows 'Folds into ledger (board 1166) st.1' from 15:01 and 'Cadence answered; fix rides on PR 785' before)
+        L1163 = ["team-back: other#2752\uc758 delivered \uac80\uc0ac\uac00 08:30 \ub2f5\uc744 \uc65c \ubabb \uc54c\uc544\ubd24\ub294\uc9c0 \uae30\ub85d\uc73c\ub85c \ucc3e\uace0, \ud654\uba74\uc5d0 \uadf8\ub824\uc9c0\ub294 \uc21c\uac04 \ub2e4\uc2dc \ubcf4\ub3c4\ub85d(anchor\ucc98\ub7fc) \uace0\uce58\uace0, \uc774 \uc0ac\ub840\ub85c \ud655\uc778\ud558\uae30",
+                 "team-back: run sala chat delivered on m-00000001 with the #1159 fix and report before/after"]
+        tagged(1163, L1163, ["Folds into ledger (board " "1166) st.1", ""], mover=SALA)
+        g = rgaps(1163)
+        check("14 replay item 1163 (15:01 to 16:06): 'Folds into ledger (board N) st.1' on step 1 and a second step of the same mover: an after fix on the ledger item, from the status line", is_after(g, "g1166", "tag"), g)
+        check("14 …its call is the update that sets the wait (the board writes its own name)", bool(g) and WE.fix_call(g[0], "2099-01-01") == 'update(after=["north#1166"])', g)
+        tagged(1163, L1163, ["Cadence answered; fix rides on PR 785", ""], mover=SALA)
+        g = rgaps(1163)
+        check("14 replay item 1163 (12:55): 'Cadence answered; fix rides on PR 785' (a bare PR number the item is not anchored to, no wait word) is no wait: no gap", g == [], g)
+        tagged(1163, L1163, ["Folds into ledger (board " "1166) st.1", ""], mover=SALA)
+    finally:
+        _bn._own_name = own_name_was
+    # the same item 1163 and 1159 lines, the old way the board was named: the id word 'board' alone must still do
+    tagged(8701, ["team-back: fix it", "team-back: report"], ["Folds into ledger (board " "1166) st.1", ""], mover=SALA)
+    check("14 shape: the item 1163 status line on a board that has no name of its own is the same after fix", is_after(rgaps(8701), "g1166", "tag"), rgaps(8701))
+    # a date written in text only (item 386, 14:07 to 15:13; the board stored until=2026-12-21 at 15:13, after the mover was told)
+    d386 = dt.datetime(2026, 12, 14, 10, tzinfo=zone).timestamp()
+    L386 = "team-front: PR B \ubc18\uc601 7\uc77c \ub4a4(12\uc6d4 21\uc77c) \uc774\uc804 registry \ud30c\uc77c \uc0ad\uc81c\ud558\uace0 \uacb0\uacfc\ub97c \uc774 \ud56d\ubaa9\uc5d0 \uc801\uae30"
+    T386 = "7\uc77c \ub4a4 \uc61b \ud30c\uc77c \uc0ad\uc81c \ub300\uae30 (12\uc6d4 21\uc77c)"
+    tagged(386, [L386], [T386], mover="team-eng")
+    # NOT asserted: today's reader does not read this wording as a dated wait (item 386 stayed idle until the board server stored until=2026-12-21 by hand). The step line has no wait
+    # word at all (the day is in a bracket and followed by "before"); the status text has a wait word before the day, with the day in a bracket. _DATE_KO reads neither. Reported with this change; no check here until the reader is changed.
+    check("14 control for item 386: the same day written in a form the reader does read ('<m> <d> until, wait') is the dated park", WE.dated_wait("12\uc6d4 21\uc77c\uae4c\uc9c0 \ub300\uae30", d386, zone, CAP).startswith('update(until="2026-12-21"'), WE.dated_wait("12\uc6d4 21\uc77c\uae4c\uc9c0 \ub300\uae30", d386, zone, CAP))
+    L386b = "team-front: \ub9c8\uc9c0\ub9c9 \ud30c\uc77c \uc77d\uae30(12\uc6d4 11\uc77c 11:35)\ub85c\ubd80\ud130 3\uc77c\uc774 \uc9c0\ub098 0\uc774\ubbc0\ub85c PR B(1164)\ub97c \ucd5c\uc2e0 main\uc5d0 \ub9de\ucdb0 \uac80\ud1a0\ud558\uace0 \ubc18\uc601\ud558\uae30"
+    check("14 replay item 386 (step 44, a day of the past in the line, no wait): no park", WE.dated_wait(L386b, d386, zone, CAP) == "", WE.dated_wait(L386b, d386, zone, CAP))
+    # the PR-first status lines (items 1182, 1183, 1177 carried 'PR 1249 <review passed>, <deploy wait>' with the wait only in words)
+    L1182 = ["team-front: do what message m-00000002 asks, then close this with the result",
+             "team-front: 1177 \ube4c\ub354\uac00 1163 \uc0ac\ub840\ub97c \uc7ac\ud604 \uc2dc\ud5d8\uc5d0 \ub123\uace0, \ub77c\uc774\ube0c \ubcf4\ub4dc\ub97c \uc77d\uc740 \ub4a4 \uc774 \ud56d\ubaa9\uc744 \ub2eb\uae30"]
+    T1249 = "PR 1249 \uac80\uc218 \ud1b5\uacfc, \ubc30\ud3ec \ub300\uae30"
+    tagged(1182, L1182, [T1249, ""], mover=ENG)
+    g = rgaps(1182, ENG)
+    check("14 replay item 1182 (21:20): 'PR 1249 <review passed>, <deploy wait>' with a second step of the mover and no anchor: a pr question naming #1249", len(g) == 1 and g[0].kind == WE.PR and g[0].plan == {} and "#1249" in g[0].evidence, g)
+    g = rgaps(1182, ENG, ANCH1249)
+    check("14 shape: …the same item anchored to a pull request 1249 (what it was anchored to is not recorded): an event wait on it", len(g) == 1 and g[0].kind == WE.PR and g[0].plan.get("op") == "event" and g[0].plan.get("phrase") == "pr_merged acme/shop#1249", g)
+    T1251 = "PR 1251·1252 \ubc30\ud3ec \uae30\ub2e4\ub9ac\ub294 \uc911"
+    tagged(1170, ["team-front: founder-view \ud654\uba74\uc5d0\uc11c Acme \ud56d\ubaa9\uacfc brain-page \ud398\uc774\uc9c0\uac00 \uc77d\ud788\ub294\uc9c0 \uc9c1\uc811 \uc77d\uc5b4 \ud655\uc778\ud558\uace0, \uce94\ubc84\uc2a4 1·2 \ub9c1\ud06c\ub97c \uc815\ub9ac\ud558\uae30",
+                  "team-front: \uc774 \ubcf4\ub4dc\uc758 \uc5f0\ub77d·front \uc5d0\uc774\uc804\ud2b8\ub97c \uc815\ud558\uace0 \ub0a8\uc740 \uc774\ub984 \uc815\ub9ac(north#33)\uc640 SM \uacf5\uac1c \ubc94\uc704 \uc810\uac80\uc744 \ub9c8\uce58\uae30"], [T1251, ""], mover=ENG)
+    g = rgaps(1170, ENG, FACTS._replace(item_prs=lambda gid: ["acme/shop#1251"]))
+    check("14 shape (the words of item 1170 at 20:54, whose stored state had an event wait beside them): 'PR 1251·1252 <deploy> <waiting>' anchored to one of the two: an event wait on a pull request", len(g) == 1 and g[0].kind == WE.PR, g)
+
     print(f"{'FAILED' if fails else 'ok'}: wait end scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
     sys.exit(1 if fails else 0)
 
