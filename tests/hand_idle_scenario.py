@@ -744,7 +744,7 @@ def probe_tell_with_hand_idle_on():
     return n0 == 1 and len(to_mover()) == 1
 check("10 with hand_idle on and no builder free the two never tell the same mover twice (one clock)", probe_tell_with_hand_idle_on() is True)
 off()
-REAL_BT = audit_ticks_svc._busy_tell_tick      # section 10 below swaps the tick out and keeps it out
+REAL_BT, REAL_HO, REAL_PK = audit_ticks_svc._busy_tell_tick, audit_ticks_svc._front_handon_tick, audit_ticks_svc._front_pickup_tick      # section 10 below swaps these ticks out and keeps them out
 real_h, real_hd, real_mt = audit_ticks_svc._hourly_tick, audit_ticks_svc._hand_idle_tick, audit_ticks_svc._mover_tell_tick
 order10 = []
 audit_ticks_svc._hourly_tick = lambda *a, **k: order10.append("hourly"); audit_ticks_svc._hand_idle_tick = lambda *a, **k: order10.append("hand"); audit_ticks_svc._mover_tell_tick = lambda *a, **k: order10.append("tell")
@@ -1084,6 +1084,44 @@ def probe_handon_after_tell():
     late = FH.due(rd_all(), "a1", now0 + 61 * MIN, isf, idle, here, HI._same_name)
     return (len(to_mover("home-main")) == 1 and early is None and late is not None) or (len(to_mover("home-main")), early, late)
 x13 = probe_handon_after_tell(); check("13 a front item its mover was told of (\"not handed to anyone\") is not handed on inside the hour, and is once the hour is out", x13 is True, x13)
+
+
+# ---- 13d. the real ticks, in the real order, on the ten-minute grid, for a front item nobody works on: one message an hour to the agent, and a builder gets it
+def simulate(builder_free, hours=8):
+    """A front agent's item idle from 50 minutes before t0 that its agent never touches, run through the hand-over, the front hand-on, the pick-up, the mover tell and the busy-stretch tell (the real functions, in the audit tick's order) every
+    600 s for `hours`, each pass reading the clock on its own (a second later than the one before). → (the (second, tag, text) of every message to the front agent, the second the item reached a builder or None)."""
+    wipe(); off(); on(); fp_marks_clear(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, mover="home-main", act=50)
+    panes["home-main"] = "idle"; panes["team-back"] = "idle" if builder_free else "busy"; panes["team-aux"] = "busy"
+    isf, nobody = (lambda m, p: m == "home-main"), (lambda w: False)
+    msgs, went = [], None
+    def run(fn, at, **kw):
+        n0 = len(sent); CLK.t = at
+        try: fn(now=at, **kw)
+        finally: CLK.t = None
+        msgs.extend((at - now0, x[3], x[2]) for x in sent[n0:] if x[1] == U["home-main"])
+    for k in range(int(hours * 6) + 1):
+        t = now0 + 600.0 * k
+        if k and k % 6 == 0 and mover_of(1) == "home-main":      # the hourly line, written again every hour (the audit's own pass is not what is under test)
+            d = rd(1); d["metadata"]["hourly_audit"] = {"log": [{"at": t - 300, "text": "Audit: idle, nothing verified", "kind": "audit_idle"}]}; (T / "store/a/1.json").write_text(json.dumps(d))
+        acted = set()
+        run(audit_ticks_svc._hand_idle_tick, t)
+        run(REAL_HO, t + 1, front=isf, present=nobody, acted=acted)
+        run(REAL_PK, t + 2, front=isf, present=nobody, skip=acted)
+        run(audit_ticks_svc._mover_tell_tick, t + 3, skip=acted)
+        run(REAL_BT, t + 4)
+        if went is None and mover_of(1) != "home-main": went = t - now0
+    return msgs, went
+def spaced(msgs): return all(b[0] - a[0] >= 3590 for a, b in zip(msgs, msgs[1:]))
+def probe_sim_builder_free():
+    msgs, went = simulate(True)
+    first = msgs[0][0] if msgs else None
+    return (spaced(msgs) and went is not None and first is not None and went - first <= 7500 and mover_of(1) == "team-back") or (spaced(msgs), went, [(m[0], m[1]) for m in msgs])
+x13 = probe_sim_builder_free(); check("13 a front item nobody works on: the agent is told at most once in any hour, and the hand-on gives the item to a free builder within about two hours of the first tell", x13 is True, x13)
+def probe_sim_no_builder():
+    msgs, went = simulate(False)
+    busy_words = [m for m in msgs if "busy" in m[2].lower() or "lines" in m[2].lower()]
+    return (spaced(msgs) and went is None and len(msgs) >= 5 and mover_of(1) == "home-main") or (spaced(msgs), went, [(m[0], m[1]) for m in msgs])
+x13 = probe_sim_no_builder(); check("13 with no builder free the same item is told at most once an hour for eight hours (the busy-stretch tell at four hours adds none) and is handed to nobody", x13 is True, x13)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

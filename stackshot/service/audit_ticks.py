@@ -549,7 +549,11 @@ def _busy_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     env = env if env is not None else _silence_env()
     front = getattr(env, "is_front_or_unread", None) or getattr(env, "is_front", None)      # as the hourly line: a registry that cannot be read says front, so the agent holding the item is told, never a guess at its -main agent
     hrs = _bt.hours()
-    rows = _bt.due_all(items, now, front, _silence.queued(items, now, env), hrs)
+    queue = _silence.queued(items, now, env)
+    rows = _bt.due_all(items, now, front, queue, hrs)
+    if rows:      # a front agent's item the idle mover's tell speaks for (`hand_idle.tell_covers`) is that tell's: one message an hour to the agent
+        _hi, is_front, same, anchored = _hooks().audit_mod("hand_idle"), getattr(env, "is_front", None), _same_session(), _anchored_check()
+        rows = [(g, r) for g, r in rows if not (r["kind"] == _bt.KIND_FRONT and _hi.tell_covers(items, g, now, is_front, queue.get(g, ""), same, anchored))]
     if not rows:
         return []
     done: list[str] = []
@@ -657,7 +661,9 @@ def _other_passes_skip(items: "dict[str, dict[str, Any]]", now: float, env: Any)
         skip |= {g for g, _r in _hi.due_all(items, now, getattr(env, "is_front", None), _same_session(), _anchored_check(), _sleep_since)}
     if _bt.enabled():
         isf = getattr(env, "is_front_or_unread", None) or getattr(env, "is_front", None)
-        skip |= {g for g, _r in _bt.due_all(items, now, isf, _silence.queued(items, now, env), _bt.hours())}
+        queue = _silence.queued(items, now, env)
+        is_front, same, anchored = getattr(env, "is_front", None), _same_session(), _anchored_check()
+        skip |= {g for g, r in _bt.due_all(items, now, isf, queue, _bt.hours()) if not (r["kind"] == _bt.KIND_FRONT and _hi.tell_covers(items, g, now, is_front, queue.get(g, ""), same, anchored))}      # an item the idle mover's tell speaks for is not the busy tell's: the hand-on and the pick-up may act on it
     return skip
 
 
@@ -980,10 +986,6 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
         except Exception:  # noqa: BLE001  — a record that cannot be read: no front agent is told this tick
             marks = None
         held = set(skip)
-        _bt, _hourly = _hooks().audit_mod("busy_tell"), _hooks().audit_mod("hourly")
-        if _bt.enabled() and _hourly.enabled():      # the busy-stretch tell, which runs next, tells such an item at this tick: one message
-            isf = getattr(env, "is_front_or_unread", None) or getattr(env, "is_front", None)
-            held |= {g for g, _r in _bt.due_all(items, now, isf, queue, _bt.hours())}
         rows = [(g, r) for g, r in rows if not r["front_open"] or (marks is not None and g not in held and not _fp.marked_recently(marks, g, now) and not _fp.told_lately(items[g].get("metadata") or {}, now, False))]
     if not rows:
         return []

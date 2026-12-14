@@ -293,6 +293,16 @@ def tell_due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Call
     return row
 
 
+def tell_covers(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None = None, behind: str = "",
+                same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> bool:
+    """Does the idle mover's tell speak for the front agent's item `gid` (the tell is on, the item has a step of the owner's or of its agent's own open, and it is otherwise one the tell tells of, whatever its clock says now)? Then no other
+    nudge of the same agent is owed for it: the busy-stretch tell leaves it alone. A non-front item, or one the tell does not reach, is never covered."""
+    if not tell_enabled():
+        return False
+    row = _idle_look(items, gid, now, front, behind, same, anchored, front_tell=True)[0]
+    return row is not None and row["front_open"] and not _members.is_member(row["mover"])
+
+
 def tell_all(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, str], bool] | None = None, queue: dict[str, str] | None = None,
              same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> list[tuple[str, dict[str, Any]]]:
     """[(gid, row)] of every item whose mover is to be told now, in id order; reads only. `queue` is `silence.queued`. An item that cannot be read is left out."""
