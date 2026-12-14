@@ -52,7 +52,9 @@ check("held: the hook's held read asks every board and the nag hook uses it", ha
 check("`--board all` is taken by exactly the get/post verbs marked all-boards", {v for k, v in client.ALL_BOARD_CALLS} == {v for v, (k, m, _) in PATHS.items() if k != "hook" and m == ALL}, client.ALL_BOARD_CALLS)
 
 # ---- `ack`: drive the real drain over two boards (only urlopen is fake, in a process of its own so the scratch config is the one it reads): a line on the second board is acknowledged to that board's address and token, never to the own board
-import contextlib, io, json, pathlib, tempfile, urllib.parse, shutil, fcntl, subprocess
+import contextlib, io, json, pathlib, urllib.parse, subprocess
+sys.path.insert(0, SCR)
+import _scratch
 DRIVER = r"""
 import contextlib, io, json, os, sys, urllib.parse
 sys.path.insert(0, sys.argv[1])
@@ -77,8 +79,8 @@ sys.stdin = io.StringIO(json.dumps({"session_id": "11111111-2222-4333-8444-55555
 with contextlib.redirect_stdout(io.StringIO()): client.hook("drain")
 print(json.dumps(seen))
 """
-_dir = tempfile.mkdtemp(prefix="allboardsack-"); _lock = open(os.path.join(_dir, ".lock"), "w"); fcntl.flock(_lock, fcntl.LOCK_EX)
-try:
+_dir = _scratch.mkdtemp(prefix="allboardsack-")      # locked while it runs, removed when the run ends (pass or fail)
+if True:
     T = pathlib.Path(_dir); (T / "main-secrets").mkdir(); (T / "main-secrets/client.token").write_text("alpha-token-0123456789\n"); (T / "registry").mkdir()
     (T / "stackshot.toml").write_text(f'[paths]\nsecrets = "{T}/main-secrets"\n[client]\nurl = "http://alpha.invalid:1"\n[instance]\nboard_url = "https://board.invalid/alpha"\n[board_create]\nboards_dir = "{T}/boards"\n')
     (T / "boards/beta/puller").mkdir(parents=True); (T / "boards/beta/secrets").mkdir(); (T / "boards/beta/secrets/client.token").write_text("beta-token-0123456789\n")
@@ -92,8 +94,6 @@ try:
     check("ack: the drain reached both boards (the drive ran)", {h for h, *_ in seen} == {"alpha.invalid", "beta.invalid"}, [(h, p, b) for h, p, _a, b in seen])
     check("ack: a line drained from the second board is acknowledged once, to that board's address with that board's token", acks == [["beta.invalid", "Bearer beta-token-0123456789", {"delivered": ["b-line-1"], "failed": []}]], [(h, p) for h, p, *_ in seen])
     check("ack: nothing is acknowledged to the own board for a line it never handed out", not [1 for h, _a, _b in acks if h.startswith("alpha")], acks)
-finally:
-    shutil.rmtree(_dir, ignore_errors=True)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
