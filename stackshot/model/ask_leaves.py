@@ -148,6 +148,15 @@ def fields_changed(meta: dict[str, Any] | None, before_meta: dict[str, Any] | No
     return out
 
 
+def moves_ask(meta: dict[str, Any] | None, before_meta: dict[str, Any] | None) -> list[str]:
+    """What of `fields_changed` takes a standing ask off his move: all of it, except links ADDED to an ask that had none (links before: none, after: some). That write files the page the ask rests on and leaves the question as it was
+    (a decision is asked to carry one); a link replaced or removed means the page he read is no longer the one the ask rests on, so it still counts. `stamp` keeps using `fields_changed`, so the stale-page audit still sees an added link."""
+    out = fields_changed(meta, before_meta)
+    if "links" in out and not _links_of(before_meta):
+        out.remove("links")
+    return out
+
+
 def stale_fields(meta: dict[str, Any]) -> tuple[float, float] | None:
     """(when the ask was written, when its draft, options or links were changed after that) of a record that keeps a later time for the fields (`fields_at`, stamped by `stamp`); None when the ask has no record or the
     fields were not changed since."""

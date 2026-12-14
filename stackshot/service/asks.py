@@ -315,7 +315,7 @@ def _ask_moved(pre: "dict[str, Any]", item: dict[str, Any], now_ask: str, who: s
     meta = item.get("metadata") or {}
     norm = lambda t: " ".join(str(t or "").split())      # noqa: E731
     asked = norm(now_ask) != norm(pre.get("ask"))
-    parts = (["ask"] if asked else []) + _askl.fields_changed(meta, pre.get("meta") or {})
+    parts = (["ask"] if asked else []) + _askl.moves_ask(meta, pre.get("meta") or {})
     fresh = bool(ask.strip()) and asked
     if parts:
         return "this write changed its " + ", ".join(parts), fresh
