@@ -925,6 +925,34 @@ item(90, needs=[BACK], next="home-front: waiting for the build", model_flags={"n
 _update_svc._update("a90", sender="home-front", status="completed", outcome="done", reason="finished", description="- The thing is done and closed")
 check("9 next wait: a close is never refused, and drops the flag", rd(90)["status"] == "completed" and "model_flags" not in mt(90), mt(90))
 
+# ---- 9b. the same wait words in a step status line (`work`): refused on an alive item with no wait, the same way out
+KO_WORK = "".join(map(chr, (0xC791, 0xC5C5, 0xC911)))      # a Korean "working" line, built from code points so no Hangul sits in the file
+def upw(i, **kw): return _update_svc._update(f"a{i}", sender=BACK, **kw)      # the session that moves the item writes its step status
+REAL_WORK = {"text": "23:58 after-count waits for Tue records", "state": "in progress"}
+item(870, needs=[BACK], next="team-back: do the thing")
+refused_nw("9b work wait: the real case (a work line that says the item waits) is refused on update, the line quoted and the fix named", 870, lambda: upw(870, work=REAL_WORK),
+           "work line '23:58 after-count waits for Tue records' reads as a wait (waiting on a time or day) on an alive item", "a work line says what is done now", "set the wait itself", "until=YYYY-MM-DD", "write the work line as what is done now")
+refused_nw("9b work wait: …also as a plain string and as a JSON string", 870, lambda: upw(870, work=json.dumps(REAL_WORK)), "reads as a wait")
+for k, line in enumerate(("wait for the PR to merge", "waiting for Robin's reply", "blocked on the release", "park the work until 2026-11-02", "this item waits for PR 12 to release", "ends overnight", "in the morning",
+                          "once the run finishes", "until 09:00", "waiting on the 09:00 timer"), 1):
+    refused_nw(f"9b work wait: {line!r} is refused", 870, lambda line=line: upw(870, work={"text": line, "state": "in progress"}), "work line", "reads as a wait", "alive item")
+for k, line in enumerate(("PR open, scan running", "builder writing the test", "waiting on own CI", "running tests until green", "reviewing the diff", "no need to wait for the 09:00 timer", "run `waits for` in the test", "会議資料を作成中", KO_WORK), 1):
+    item(871 + k, needs=[BACK], next="team-back: do the thing")
+    upw(871 + k, work={"text": line, "state": "in progress"})
+    check(f"9b work wait: ordinary work line {line!r} is accepted and stored", line in json.dumps(rd(871 + k)["metadata"], ensure_ascii=False), rd(871 + k)["metadata"])
+item(890, needs=[BACK], next="team-back: do the thing")
+upw(890, work=REAL_WORK, wait_kind="relay", wait_event="Robin", ask_by=FUT)
+check("9b work wait: the same text with the wait set in the same call is accepted and stored", "waits for Tue records" in json.dumps(rd(890)["metadata"]), rd(890)["metadata"])
+item(891, needs=[BACK], next="team-back: do the thing", wait_kind="relay", wait_event="Robin", ask_by=FUT)
+upw(891, work=REAL_WORK)
+check("9b work wait: an item that already waits takes the line", "waits for Tue records" in json.dumps(rd(891)["metadata"]), rd(891)["metadata"])
+item(892, needs=[BACK], next="team-back: do the thing")
+upw(892, work={"text": "waits for Tue records", "state": "done"})
+check("9b work wait: a line marked done is what happened, not a wait: it is not judged", rd(892)["status"] == "open", rd(892))
+item(894, needs=[BACK], next="team-back: do the thing")
+upw(894, priority="p2")
+check("9b work wait: an update that sets no work line judges none", mt(894)["priority"] == "p2", mt(894))
+
 # ================================================================ 10. the re-park test: structured fields only
 item(91, needs=[BACK])
 basis = lambda: f"vendor visit booked for {day(12)}"
