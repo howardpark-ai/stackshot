@@ -144,7 +144,7 @@ _KO_AFTER_REF = re.compile(r"\ub418\uba74|\uc9c0\uba74|\ub05d\ub098\uba74|\ub2eb
 _KO_NO_WAIT = re.compile(r"\ud574\uc81c|\ubd88\ud544\uc694|\uc5c6|\ub05d\ub0ac|\ub05d\ub0a8|\ud480\ub838|\uc885\ub8cc|\uc54a|\uc644\ub8cc|\ud588\uace0|\ud588\ub2e4|\ud588\uc2b5|\ub410|\ub418\uc5c8|\ud588\uc74c|\ub9c8\uccd0|\ub9c8\uccd4|\uc5b4\uc81c|\uc774\ubbf8|(?:\uac80\uc99d|\uc9c4\ud589|\uc791\uc5c5|\uad6c\ud604|\uc218\uc815|\ud14c\uc2a4\ud2b8|\ud655\uc778|\uc870\uc0ac|\uc791\uc131)\s*\uc911")      # lifted, not needed, none / without, ended (twice), freed, finished, not; done, did (four forms), became, finished (twice), yesterday, already; "<work> in progress" (verifying, working, building, fixing, testing, checking, researching, writing): a clause with one of them says the wait is over, none, past or only the way the work goes
 _KO_ADJ = re.compile(r"^\s*[\uac00-\ud7a3]?\s*(?:\uc774\ud6c4|\ud6c4(?:\uc5d0|(?![\uac00-\ud7a3]))|\ub4a4|\uae4c\uc9c0)")      # a bare "after" / "until" counts only right after the id ("<id> after", "<id> until"): "<id> fix, then verify after" is not a wait on the id
 _KO_CLAUSE_END = re.compile(r"[.;!?\n,]")
-_ITEM_WORD = _gh.NamedRx(r"(?<![\w#/-])(?:item|<B>)\s*#?(\d+)\b", re.I)      # "item 1166", "board 1166": read as an item of this board on a status line only (a line of next that says "item 3 of the list" is prose)
+_ITEM_WORD = _gh.NamedRx(r"(?<![\w#/-])(?:item|<B>)\s*#?(\d+)\b", re.I)      # "item 100", "board 100": read as an item of this board on a status line only (a line of next that says "item 3 of the list" is prose)
 
 
 def _past_before(seg: str, m: re.Match[str]) -> bool:
@@ -154,13 +154,15 @@ def _past_before(seg: str, m: re.Match[str]) -> bool:
     return m.group(0).lower() in ("after", "once", "when") and bool(_PAST_BEFORE.search(seg[:m.start()].split(",")[-1]))
 
 
-def _wait_before(plain: str, start: int, reach: int = 90, tag: bool = False) -> bool:
+def _wait_before(plain: str, start: int, reach: int = 90, tag: bool = False, end: int = -1) -> bool:
     """Does a waiting word stand in the clause before `start` (not negated)? `tag`: a status line, which also reads "held until", "on hold", "follows" and "blocked by", and takes a past word (see `_past_before`,
     `_PAST_AFTER`) as the line telling what happened."""
     seg = plain[max(0, start - reach):start]
     seg = re.split(r"[.;!?\n]", seg)[-1]
-    if tag and _PAST_AFTER.match(re.sub(r"^\S+(?:\s+\d+)?\S*\s*", "", plain[start:start + 60])):
-        return False      # "after item 812 changed the schema": the id's own news, not a wait on it
+    if end < 0:
+        end = start + len(re.match(r"[^\s,;.]*(?:\s+\d+)?", plain[start:]).group(0))      # the id's end when the caller has none ("board 100", or the id with a hash)
+    if tag and re.match(r"\s+", plain[end:end + 60]) and _PAST_AFTER.match(plain[end:end + 60].lstrip()):
+        return False      # "after item 100 changed the schema": the id's own news, not a wait on it. Only a verb RIGHT after the id counts: after a comma, stop, dash or bracket it is a new clause ("Waiting for board 100, built the rest")
     for m in _WAIT_ON.finditer(seg):
         if not _mg._negated(seg, m.start()) and not (tag and _past_before(seg, m)):
             return True
@@ -197,7 +199,7 @@ def _item_refs(text: Any, tag: bool = False) -> list[tuple[str, list[str]]]:
             found += [(m.start(), m.end(), m.group(1)) for m in _ITEM_WORD.finditer(plain)]
         for start, end, n in sorted(found):
             ref = f"board#{n}"
-            if (_wait_before(plain, start, tag=tag) or _wait_after(plain, end)) and ref not in out.get(line, []):
+            if (_wait_before(plain, start, tag=tag, end=end) or _wait_after(plain, end)) and ref not in out.get(line, []):
                 out.setdefault(line, []).append(ref)
     return list(out.items())
 
@@ -684,18 +686,18 @@ def dated_wait(text: Any, now: float, zone: Any, cap_days: float) -> str:
     time wait with its basis; a nearer one a bare until with its reason. Only "until" / "till" (and the Korean forms) state a park: "by Dec 20" is a deadline and "on Mar 3" a day it happened. A day without a year is of this year, or of the next when this year's went by over half a year ago; a day that is today or past is no wait."""
     plain = _mg._plain(str(text or ""))
     today = dt.datetime.fromtimestamp(now, zone).date()
-    found: list[tuple[int, int, int]] = []
+    found: list[tuple[int, int, int, bool]] = []      # (year, month, day, written without a year)
     for m in _DATE_ISO.finditer(plain):
-        found.append((int(m.group(1)), int(m.group(2)), int(m.group(3))))
+        found.append((int(m.group(1)), int(m.group(2)), int(m.group(3)), False))
     for m in _DATE_EN.finditer(plain):
         mon, day = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
-        found.append((today.year, _MONTHS[mon[:3].lower()], int(day)))
+        found.append((today.year, _MONTHS[mon[:3].lower()], int(day), True))
     for m in _DATE_KO.finditer(plain):
-        found.append((today.year, int(m.group(1)), int(m.group(2))))
-    for y, mo, d in found:
+        found.append((today.year, int(m.group(1)), int(m.group(2)), True))
+    for y, mo, d, yearless in found:
         try:
             day = dt.date(y, mo, d)
-            if (today - day).days > 183 and y == today.year:
+            if yearless and (today - day).days > 183:
                 day = dt.date(y + 1, mo, d)      # a day without a year that went by over half a year ago is the next one's ("until Jan 13" said in December); one that went by less is past
         except ValueError:
             continue
