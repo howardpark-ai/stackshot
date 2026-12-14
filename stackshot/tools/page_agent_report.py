@@ -19,7 +19,7 @@ What counts as a leftover (a page that is retired, done or moved is skipped; so 
                    the write note uses too). One line for each project page: the name lists the sessions with their item counts. A session that any board lists, on any project, is not flagged; a board whose
                    roster cannot be read is named on stderr and lists nobody. The check reads the session list, so it is made only when the session check is
 
-  configured front  `[front] agent` is set and no active page lists it as a front agent (`anchors.sole_front` answers ""): the projects that have no front of their own then refuse questions and contacts (a page move or a retired page can
+  configured front  `[front] agent` is set and neither an active page nor the board's own record (its roster) names it as a front agent (`anchors.sole_front` over the active pages answers ""): the projects that have no front of their own then refuse questions and contacts (a page move or a retired page can
                    cause it). One line, page `[front] agent`, the name is the configured value. Made with the other checks, so only when sala's session list is read
 
 When sala's session list cannot be read (no fleet store configured, no sala, a timeout, a failing call) or is empty, nothing is flagged and the report says it was not checked: every name would look stale.
@@ -235,7 +235,7 @@ def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict
         if is_display_name(e) and not _ID_RX.match(s) and not display_ok(s, names, aliases):
             found.append({"page": key, "line": LINE_DISPLAY, "name": s, "fix": FIX_DISPLAY})
     front = _anc.front_value()
-    if front and not _anc.sole_front({k: v for k, v in reg.items() if isinstance(v, dict) and active(v)}):     # the configured front counts only while an active page lists it as a front agent
+    if front and not _anc.sole_front(_anc.LiveRegistry({k: v for k, v in reg.items() if isinstance(v, dict) and active(v)})):     # the configured front counts while an active page lists it as a front agent or the board's roster names it (the live lookup's answer; a retired page is left out)
         gaps.append({"page": PAGE_FRONT, "line": LINE_FRONT, "name": front, "fix": FIX_FRONT.format(name=front)})
     unknown = {f["name"] for f in found}
     if len(unknown) >= UNKNOWN_MIN and len(unknown) > UNKNOWN_SHARE * len(read_names):
