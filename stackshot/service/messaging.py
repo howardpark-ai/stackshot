@@ -855,7 +855,8 @@ def _door_back(to: str, text: str, sender: str) -> str:
     first = next((ln for ln in text.splitlines() if ln.strip()), "")
     if (_members.mark_in(first) or _FOR_OWNER in first) and _his_items_named(text):
         return ""
-    if first.strip().casefold().startswith(_DOOR_ANSWER):          # a reply that opens `[answer]` is an answer to the front agent
+    lead_ = first.strip().casefold()
+    if lead_.startswith(_DOOR_ANSWER) and (len(lead_) == len(_DOOR_ANSWER) or lead_[len(_DOOR_ANSWER)] in " \t"):          # a reply that opens `[answer]`, alone or before a space or a tab, is an answer to the front agent: `[answer]xyz` is not
         return ""
     try:
         if sender and asked_by(to, sender, _sr._sessions_index(), reply_to=_REPLY_TO.get()):          # a reply to a question the front agent itself put to the sender (within ASKED_LOOKBACK_HOURS)

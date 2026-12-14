@@ -127,12 +127,12 @@ def waiting(who): return held.count(ID[who])
 def failing(who):
     for ref in (who, ID[who]): (T / f"fail-{ref}").write_text("x")
 def mlog(): return [json.loads(l) for l in _messaging.MSG_LOG.read_text().splitlines()] if _messaging.MSG_LOG.exists() else []
-def asked(front, other):
-    """A row of the message log: `front` put a question to `other` a minute ago."""
+def asked(front, other, minutes=1, question=True):
+    """A row of the message log: `front` put a question to `other` `minutes` ago (`question=False`: a message with no question mark set)."""
     _messaging.MSG_LOG.parent.mkdir(parents=True, exist_ok=True)
-    t = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=1)).isoformat(timespec="seconds")
+    t = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=minutes)).isoformat(timespec="seconds")
     with open(_messaging.MSG_LOG, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"t": t, "from": front, "auth": "", "to": other, "outcome": "delivered", "error": "", "text": "which one?", "question": True}) + "\n")
+        f.write(json.dumps({"t": t, "from": front, "auth": "", "to": other, "outcome": "delivered", "error": "", "text": "which one?", **({"question": True} if question else {})}) + "\n")
 def mark(): return _messaging._FOR_OWNER
 LINE = _messaging._NO_ITEM_LINE
 def rerouted(out, sender="my-front", back="other-builder", front="other-front", project="projects/beta"):
@@ -224,6 +224,17 @@ fresh(); asked("my-front", "my-docs"); out = msg("my-front", "the export ships F
 check("2 a reply to a question the front agent put to the sender a minute ago is delivered to it", not lead(out) and got("my-builder") == [] and waiting("my-builder") == 0 and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
 fresh(); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 the same words with no question asked are redirected to the back session", lead(out) and len(got("my-builder")) == 1, out)
+
+fresh(); out = msg("my-front", "[answer]xyz\nthe export ships Friday.", "my-docs"); settle()
+check("2 a first line that runs on after [answer] with no space is redirected like an unmarked message", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
+fresh(); out = msg("my-front", "[Answer] the export ships Friday.", "my-docs"); settle()
+check("2 [Answer] and a space on the first line is delivered to the front agent", not lead(out) and got("my-builder") == [] and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+fresh(); asked("my-front", "my-docs", minutes=25 * 60); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
+check("2 a reply to a question put 25 hours ago is redirected to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
+fresh(); asked("my-front", "my-docs", minutes=23 * 60); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
+check("2 a reply to a question put 23 hours ago is delivered to the front agent", not lead(out) and got("my-builder") == [] and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+fresh(); asked("my-front", "my-docs", question=False); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
+check("2 a reply to a message the front agent did not mark question=true is redirected to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
 
 # ---- 3. the door fails open
 alive(False); fresh(); out = msg("my-front", ASK, "my-docs"); settle()
