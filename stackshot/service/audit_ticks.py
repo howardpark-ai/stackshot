@@ -995,7 +995,7 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
                         _stall.note(meta, now, (f"no activity for an hour and nothing verified, but {who} has started it, so it stays with {who} and goes to no builder while it is awake: " if cur["started"] else "no activity for an hour and nothing verified: ") + f"the audit tells {who} every hour until it works on the item or hands it back")
                 _writes.save(gid, item, note="audit: idle mover told")
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
-            told.setdefault(mover, []).append((gid, f"{lead}: your item has had no write for over an hour (a step of yours or the owner's is open on it, and the item is not handed to anyone); write a step done or a work line on it, or hand the step on" if cur["front_open"]
+            told.setdefault(mover, []).append((gid, f"{lead}: your item has had no write for over an hour (a step is open on it, and the item is not handed to anyone); write a step done or a work line on it, or hand the step on" if cur["front_open"]
                                                else f"{lead}: your item has had no update for over an hour; update it or hand it back"))
             done.append(gid)
             print(f"audit: {gid} idle, mover {mover} told", file=sys.stderr, flush=True)

@@ -174,7 +174,7 @@ def _same_name(a: Any, b: Any) -> bool:
     return str(a).casefold() == str(b).casefold()
 
 
-GATE_AGENT = "not on an agent as the board shows it (held, waiting, queued behind another item or with the owner)"
+GATE_AGENT = "not on an agent as the board shows it (held, waiting, queued behind another item or on someone else's move)"
 GATE_PARKED = "parked"
 GATE_UNTAKEN = "its hand-off was not taken yet (the hand-off audit's)"
 GATE_FRONT = "front agent with its own step open"      # also an open step of the owner's
