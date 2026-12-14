@@ -218,6 +218,13 @@ check("2 the person himself reaches the front agent", not lead(out) and got("my-
 fresh(); out = msg("other-front", ASK, "my-docs"); settle()
 check("2 a message for another agent is not touched", not lead(out) and got("my-builder") == [], out)
 
+fresh(); out = msg("my-front", "[answer]\nthe export ships Friday.", "my-docs"); settle()
+check("2 a reply whose first line is [answer] is delivered to the front agent, not redirected", not lead(out) and got("my-builder") == [] and waiting("my-builder") == 0 and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+fresh(); asked("my-front", "my-docs"); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
+check("2 a reply to a question the front agent put to the sender a minute ago is delivered to it", not lead(out) and got("my-builder") == [] and waiting("my-builder") == 0 and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+fresh(); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
+check("2 the same words with no question asked are redirected to the back session", lead(out) and len(got("my-builder")) == 1, out)
+
 # ---- 3. the door fails open
 alive(False); fresh(); out = msg("my-front", ASK, "my-docs"); settle()
 check("3 a back session that is gone: the front agent gets it", not lead(out) and got("my-builder") == [] and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)

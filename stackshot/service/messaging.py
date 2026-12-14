@@ -840,9 +840,12 @@ def _reroute_pass(sname: str, front: str, project: str, back: str, hold: "_Hold 
     return _Pass(back, front, project, None, f"Rerouted: {sname} sends nothing to front agents, so it went to {back}, the background agent of {project}, instead of {front}", hold)
 
 
+_DOOR_ANSWER = "[answer]"
+
+
 def _door_back(to: str, text: str, sender: str) -> str:
     """The back session a message for `to` goes to (`[front] back`, front_turn.door_for) when `to` is the board's front agent and that session is alive, else "". The door lets a message through to the front agent when it comes from the person himself or from
-    the back session, when its first line carries the person's mark and the text names an open item of his (`_his_items_named`), and inside a call handled again as with the switches off (`_SWITCHES_OFF`: the back session could not take it)."""
+    the back session, when its first line carries the person's mark and the text names an open item of his (`_his_items_named`), when its first line is `[answer]` or it answers a question the front agent put to the sender (`asked_by`), and inside a call handled again as with the switches off (`_SWITCHES_OFF`: the back session could not take it)."""
     if _SWITCHES_OFF.get():
         return ""
     back = _front_turn.door_for(to)
@@ -852,6 +855,13 @@ def _door_back(to: str, text: str, sender: str) -> str:
     first = next((ln for ln in text.splitlines() if ln.strip()), "")
     if (_members.mark_in(first) or _FOR_OWNER in first) and _his_items_named(text):
         return ""
+    if first.strip().casefold().startswith(_DOOR_ANSWER):          # a reply that opens `[answer]` is an answer to the front agent
+        return ""
+    try:
+        if sender and asked_by(to, sender, _sr._sessions_index(), reply_to=_REPLY_TO.get()):          # a reply to a question the front agent itself put to the sender (within ASKED_LOOKBACK_HOURS)
+            return ""
+    except Exception:  # noqa: BLE001
+        pass
     return back
 
 
