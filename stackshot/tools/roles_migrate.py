@@ -83,6 +83,8 @@ def apply(rows: list[dict[str, str]], write: Callable[..., Any] | None = None) -
     """Write every row's role through the record's own verb; → the problems (one line each), [] when all were written."""
     if write is None:
         from stackshot.projects import project_verbs as pv
+        from stackshot.service import front_turn
+        front_turn.install_door()   # agent_role refuses the front agent a lead or builder role while [front] back is set
         write = pv.agent_role
     bad: list[str] = []
     for r in rows:

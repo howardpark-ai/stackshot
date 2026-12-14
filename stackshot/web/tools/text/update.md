@@ -23,6 +23,7 @@ options he has not answered, a your-call or your-step, mover={{OWNER}}, a step l
 item already holds an end in any field (an old ask_by included, past or ahead), nor beside a date of your own or "none"
 for one, nor in a write that clears or drops a wait or its end: the wait is judged as before, so one with no end is
 refused, and an end the item holds is never replaced. A list of waits still needs its until.
+While `[front] back` is set, a write that puts the board's front agent in mover, then, needs or observers, or opens a new next line with its name (`<front>: ...`), is refused, a default the server filled included; name the back session instead (what the item already holds stays).
 The dates you give yourself keep the cap rules. Every open item has a mover (the one party whose
 move it is now: a session, {{OWNER}}, an outside party, or the item it waits `after`). An open item waits on its real
 dates only (until, due): no expected time is derived for any item, and a parked item waits until its date or its

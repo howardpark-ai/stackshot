@@ -29,10 +29,12 @@ from stackshot.projects.project_registry import _projects_sync_safe, _registry
 from stackshot.router import page_debt as _page_debt
 from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import caller_pass as _caller_pass
+from stackshot.service import front_turn as _front_turn
 from stackshot.service import contacts as _contacts
 
 
 log = logging.getLogger(__name__)
+_front_turn.install_door()  # the page and board verbs refuse the front agent a background place while [front] back is set
 PASS_NOT_FORM = ("refused: a pass opens only the New session form's calls: `sender` must be the key's label, or start with it and a `-`; "
                  "a caller that is not the form has no use for a pass")
 
