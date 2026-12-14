@@ -916,6 +916,10 @@ def probe_sleeper_handed():
     return (HI.SLEEPER_BOUND == 2 * H and n_before == 0 and got == ["a1"] and mover_of(1) == "team-back" and len(to_builder("team-back")) == 1
             and len(h) == 2 and h[1].startswith("handed to team-back:") and "home-peer was asleep and was told" in h[1] and "after 2 hours" in h[1] and "(it was with home-peer)" in h[1])
 rule("12b a started item whose mover slept on 2 hours after its tell goes to a free builder, and its History line says the mover was asleep and told", probe_sleeper_handed, [(HI, "sleeper_told_long", lambda *a: False)])
+def probe_sleeper_main_notice():
+    sleeper_told(); tick(now0 + HI.SLEEPER_BOUND); tm = to_main(); sleep_reset()
+    return len(tm) == 1 and tm[0][2].split("\n", 1)[0].endswith("to team-back, its mover being asleep after the tell.")
+rule("12b the project's main agent is told that the item went on and that its mover was asleep after the tell", probe_sleeper_main_notice, [(HI, "sleeper_told_long", lambda *a: False)])
 def probe_sleeper_too_soon():
     sleeper_told(); got = tick(now0 + 2 * H - MIN); sleep_reset()
     return got == [] and mover_of(1) == "home-peer" and len(to_builder("team-back")) == 0

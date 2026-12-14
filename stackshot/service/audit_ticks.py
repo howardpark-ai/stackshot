@@ -837,7 +837,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     `idle, nothing verified` and that nothing has moved since goes to the first free builder (a background agent of its own project, never another project's; one the fleet's last agent-state push says is idle, and
     that moves no open item on an agent: a builder that is busy, missing from the push or not read is not free), by the minute hand-off pass's own write (`_handoff.handoff_exec` → `_handoff.handoff_write_move`, as the audit's orphan hand-over does): the builder heads `needs`, the hand-off record is made
     from the server and the builder is told. One History line says why and names the mover it left. The project's -main agent gets one message that asks nothing. With no builder free nothing moves: a History
-    line says so and -main is told once per item per 24 hours. An item its mover STARTED (`hand_idle.started_reason`: a taken hand-off, a step in progress or done, a running subagent, ...) is never handed on and nothing is written for it here: it stays with the mover, whom `_mover_tell_tick` tells every hour. No message goes to the owner and no step is made for him. At most `hand_idle.MAX_PER_TICK` items are handed on per pass and one per item per 24 hours.
+    line says so and -main is told once per item per 24 hours. An item its mover STARTED (`hand_idle.started_reason`: a taken hand-off, a step in progress or done, a running subagent, ...) stays with the mover, whom `_mover_tell_tick` tells every hour, and nothing is written for it here, unless the mover is asleep, was told since its sleep began and that tell is at least `hand_idle.SLEEPER_BOUND` (2 hours) old: it is then handed on like any other. No message goes to the owner and no step is made for him. At most `hand_idle.MAX_PER_TICK` items are handed on per pass and one per item per 24 hours.
     `now`, `items`, `env`, `status`, `dead` are for tests and the tick. → the ids handed on."""
     _hi = _hooks().audit_mod("hand_idle")
     if not _hi.enabled() or _ro.is_read_only() or _handoff.handoff_paused():
@@ -846,7 +846,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     items = items if items is not None else _hooks().next_report_all(None)
     env = env if env is not None else _silence_env()
     front = env.is_front if hasattr(env, "is_front") else None
-    same, anchored = _same_session(), _anchored_check()      # an item its mover STARTED is not due (hand_idle.started_reason, read as the balancer reads it): it stays with the mover, whom the mover tell tells
+    same, anchored = _same_session(), _anchored_check()      # an item its mover STARTED (hand_idle.started_reason, read as the balancer reads it) is due only when the mover sleeps, was told since its sleep began and that tell is at least SLEEPER_BOUND old (`_sleep_since`); otherwise it stays with the mover, whom the mover tell tells
     rows = _hi.due_all(items, now, front, same, anchored, _sleep_since)      # a started item of a mover that sleeps on after its tell (`hand_idle.SLEEPER_BOUND`) is due too
     if not rows:
         return []
