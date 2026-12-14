@@ -20,7 +20,7 @@ The audit's timer pair: rendered and installed only with [audit] enabled = true,
 garbage value reads as 05:00) in the instance timezone; `units` enables and starts the timer, never the service, and re-arms
 the timer when its file changed; --restart never restarts the service (that would cue an audit); with enabled = false a pair
 installed earlier is disabled and removed, and with none installed it is only skipped. [audit] at as a list of times gives
-the timer one OnCalendar line each (sorted, once each); the rulebook scan is the service's ExecStartPost, after the run.
+the timer one OnCalendar line each (sorted, once each); the scans of every board are the service's one ExecStartPost, after the run.
 The standby push's timer pair (stackshot-standby-push.{service,timer}): rendered and installed only with [standby_copy] push_to set; `units` enables and starts the timer, never the service, re-arms
 the timer when its file changed and never restarts the service (that would push); with push_to empty again a pair installed earlier is disabled and removed, and with none installed it is only skipped.
 The minute runner's unit (stackshot-minute.service): only with [runner] process = "unit" on a box that is not a read-only standby (a bad
@@ -328,10 +328,10 @@ rc, tout, _ = render_out(conf("aud-badlist.toml", audit="true", at=["25:99", "x"
 check("the timer, a list with no time of day in it: 05:00", rc == 0 and [l for l in tout.splitlines() if l.startswith("OnCalendar=")] == ["OnCalendar=*-*-* 05:00:00 UTC"], tout)
 rc, sout, _ = render_out(conf("aud-svc.toml", audit="true"), "stackshot-audit.service")
 lines = sout.splitlines()
-check("the service: the rulebook scan is ExecStartPost, after ExecStart (the run), and there is no ExecStartPre",
-      rc == 0 and not any(l.startswith("ExecStartPre=") for l in lines) and sum(l.startswith("ExecStartPost=") and "stackshot.tools.rulebook_scan run" in l for l in lines) == 1
+check("the service: the scans of every board are one ExecStartPost (`audit boards --after-scans`), after ExecStart (the run), and there is no ExecStartPre; a failed scan shows (no `-`)",
+      rc == 0 and not any(l.startswith("ExecStartPre=") for l in lines) and sum(l.startswith("ExecStartPost=") for l in lines) == 1 and sum(l.startswith("ExecStartPost=") and l.endswith("stackshot audit boards --after-scans") for l in lines) == 1
       and [i for i, l in enumerate(lines) if l.startswith("ExecStart=")][0] < [i for i, l in enumerate(lines) if l.startswith("ExecStartPost=")][0]
-      and any(l.startswith("ExecStartPost=-/usr/bin/timeout 300 ") for l in lines), sout)
+      and any(l.startswith("ExecStartPost=/usr/bin/timeout 1800 ") for l in lines), sout)
 rc, tout, _ = render_out(conf("aud-bad.toml", audit="true", at="25:99"), "stackshot-audit.timer")
 check("[audit] at that is not a time of day: the timer keeps 05:00", rc == 0 and "\nOnCalendar=*-*-* 05:00:00 UTC\n" in tout, tout)
 rc, sout, _ = render_out(acfg, "stackshot-audit.service")

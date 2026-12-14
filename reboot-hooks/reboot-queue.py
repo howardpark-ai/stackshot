@@ -14,6 +14,8 @@ later resume lists it. A key no session row names anywhere (neither a fleet hear
 left out of the file and listed as retired_sessions. A key an earlier resume held and this one did not verify nor find queued stays held, but not for good: the server's minute sweep lifts a key that stayed in the file
 longer than [client] resume_hold_max_hours (default 6) since it was first seen there (inbox_holds.sweep_resume; the queued lines stay in the inbox), and a resume that finds the key
 queued and cannot verify it holds it afresh, which starts that age again.
+Every registered board of this machine (core/boards.py listing()) is resumed the same way, each in a run of its own under that board's config (its state folder, inbox and fleet view), so a line held on another board for a session
+that reboots is released too; the counts add up, `boards` has each other board's answer, and a board whose run fails is named in `failed_boards` and never stops the next.
 Prints one JSON line; exit 0 when every deliverable queue was delivered.
 """
 import contextlib, glob, json, os, subprocess, sys
@@ -150,9 +152,57 @@ def main():
         if inbox_holds:
             try: inbox_holds.resume_restart(src, held_keys)
             except Exception as e: print(f"resume: ages of the held keys not recorded: {e.__class__.__name__}: {e}", file=sys.stderr)    # never stops a resume
-    print(json.dumps({"ok": failed == 0, "delivered": delivered, "sessions": len(to), "held": held, "held_sessions": held_keys,
-                      "retired_sessions": retired, "failed": failed, "failed_sessions": failed_keys, **extra}))
-    return 0 if failed == 0 else 1
+    res = {"ok": failed == 0, "delivered": delivered, "sessions": len(to), "held": held, "held_sessions": held_keys,
+           "retired_sessions": retired, "failed": failed, "failed_sessions": failed_keys, **extra}
+    if os.environ.get(BOARD_ENV):                # the run for one other board (below): its own result, printed for the run that asked
+        print(json.dumps(res)); return 0 if failed == 0 else 1
+    res, rc = with_other_boards(res, src, arg("--sessions", ""), arg("--wait", "30"))
+    print(json.dumps(res))
+    return rc
+
+
+BOARD_ENV = "STACKSHOT_RESUME_BOARD"             # set in the run for one other board: that run does not look for further boards
+SUMS = ("delivered", "held", "failed", "waiting")
+LISTS = ("held_sessions", "retired_sessions", "failed_sessions", "waiting_sessions")
+
+
+def other_boards():
+    """Every registered board but the main one that has a state folder (core/boards.py listing(), as the audit over every board reads it) → (boards, [(name, why)] of those that cannot be read)."""
+    from stackshot.core import boards
+    found, skipped = boards.listing()
+    return [b for b in found if not b.main and b.state is not None and b.config], skipped
+
+
+def run_board(b, src, sessions, wait):
+    """The resume for one other board: this same script under that board's own config (its state folder, its inbox, its fleet view), one process, its JSON line → (result, exit code)."""
+    cmd = [sys.executable, os.path.abspath(__file__), "resume", "--source", src, "--sessions", sessions, "--wait", wait]
+    try:
+        p = subprocess.run(cmd, env={**os.environ, "STACKSHOT_CONFIG": b.config, BOARD_ENV: "1"}, capture_output=True, text=True, timeout=900)
+        lines = (p.stdout or "").strip().splitlines()
+        return json.loads(lines[-1]), p.returncode
+    except Exception as e:
+        return {"ok": False, "error": f"{e.__class__.__name__}: {e}"[:300]}, 1
+
+
+def with_other_boards(res, src, sessions, wait):
+    """The own board's result folded with the resume of every other registered board: the counts add up, the session lists join, `boards` has each other board's own answer. A board that fails is named in `boards`
+    and in `failed_boards` and makes the exit 1; it never stops the next board. A board that cannot be read is named in `unreadable_boards` and does not fail the resume (its lines are not reachable from here)."""
+    try: others, skipped = other_boards()
+    except Exception as e:
+        res["unreadable_boards"] = [{"board": "*", "why": f"{e.__class__.__name__}: {e}"[:160]}]; return res, 0 if res["ok"] else 1
+    per, bad = {}, []
+    for b in others:
+        r, code = run_board(b, src, sessions, wait)
+        per[b.name] = r
+        if code != 0 or not r.get("ok"): bad.append(b.name)
+        for k in SUMS: res[k] = res.get(k, 0) + int(r.get(k) or 0)
+        for k in LISTS: res[k] = sorted(set(res.get(k) or []) | set(r.get(k) or []))
+        res["sessions"] += int(r.get("sessions") or 0)
+    if per: res["boards"] = per
+    if skipped: res["unreadable_boards"] = [{"board": n, "why": w} for n, w in skipped]
+    if bad: res["failed_boards"] = bad
+    res["ok"] = res["ok"] and not bad
+    return res, 0 if res["ok"] else 1
 
 
 if __name__ == "__main__":

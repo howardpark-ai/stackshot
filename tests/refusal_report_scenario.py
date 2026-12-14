@@ -463,9 +463,10 @@ def part_refusal_report():
     rc, out = cli(os.path.join(STACK, "stackshot/tools/refusal_report.py"), "run", "--bogus")
     check("4 cli: an unknown option prints the usage and exits 2", rc == 2 and "usage: refusal_report.py" in out, (rc, out))
     unit = pathlib.Path(STACK, "units/stackshot-audit.service.in").read_text(encoding="utf-8").splitlines()
-    post = [l for l in unit if l.startswith("ExecStartPost=") and "stackshot audit refusals" in l]
-    check("4 unit: the audit unit runs the report after the audit run, with a timeout and a leading '-' so a failure never fails the audit", len(post) == 1 and post[0].startswith("ExecStartPost=-/usr/bin/timeout ")
-          and [i for i, l in enumerate(unit) if l.startswith("ExecStart=")][0] < unit.index(post[0]), post)
+    post = [l for l in unit if l.startswith("ExecStartPost=") and l.endswith("stackshot audit boards --after-scans")]
+    from stackshot.audit import all_boards as _ab
+    check("4 unit: the audit unit runs the report after the audit run, for every board (`audit boards --after-scans`, whose SCANS hold `refusals`), with a timeout, and a failure shows", len(post) == 1 and post[0].startswith("ExecStartPost=/usr/bin/timeout ")
+          and ("refusals", ["refusals"], 120.0) in _ab.SCANS and [i for i, l in enumerate(unit) if l.startswith("ExecStart=")][0] < unit.index(post[0]), post)
     ex = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
     check("4 example: the example config has a [refusal_report] section, off", re.search(r"(?m)^\[refusal_report\][^\n]*\nenabled = false", ex) is not None, ex[ex.find("[refusal_report]"):][:300])
     import _docs
@@ -1239,7 +1240,7 @@ def part_refusal_report():
     rc, out = cli(os.path.join(STACK, "stackshot/tools/refusal_report.py"), "daily", "--week", mon.isoformat())
     check("10 cli: daily takes no --week", rc == 2 and "usage: refusal_report.py" in out, (rc, out))
     unit = pathlib.Path(STACK, "units/stackshot-audit.service.in").read_text(encoding="utf-8")
-    check("10 unit: no new unit line or timer for it: the audit unit still has the one refusals line", unit.count("stackshot audit refusals") == 1 and not list(pathlib.Path(STACK, "units").glob("*refusal*")), unit.count("stackshot audit refusals"))
+    check("10 unit: no new unit line or timer for it: the audit unit still has the one scans line (which runs refusals for every board)", len([l for l in unit.splitlines() if l.startswith("ExecStartPost=") and l.endswith("audit boards --after-scans")]) == 1 and not list(pathlib.Path(STACK, "units").glob("*refusal*")), unit[:80])
     wipe()
 
     # 10e the retry match: who may retry whom, the same results as the plain scan, and a flood day in seconds
@@ -1840,9 +1841,10 @@ def part_catch_report():
     rc, out = cli(os.path.join(STACK, "stackshot/audit/audit.py"), "bogus")
     check("cli: the audit's usage line lists the catches verb", rc == 2 and "catches [--dry-run] [--force] [--day DATE]" in out, (rc, out[-300:]))
     unit = pathlib.Path(STACK, "units/stackshot-audit.service.in").read_text(encoding="utf-8").splitlines()
-    post_ = [l for l in unit if l.startswith("ExecStartPost=") and "stackshot audit catches" in l]
-    check("unit: the audit unit runs the count after the audit run, with a timeout and a leading '-' so a failure never fails the audit", len(post_) == 1 and post_[0].startswith("ExecStartPost=-/usr/bin/timeout ")
-          and [i for i, l in enumerate(unit) if l.startswith("ExecStart=")][0] < unit.index(post_[0]), post_)
+    post_ = [l for l in unit if l.startswith("ExecStartPost=") and l.endswith("stackshot audit boards --after-scans")]
+    from stackshot.audit import all_boards as _ab
+    check("unit: the audit unit runs the count after the audit run, for every board (`audit boards --after-scans`, whose SCANS hold `catches`), with a timeout, and a failure shows", len(post_) == 1 and post_[0].startswith("ExecStartPost=/usr/bin/timeout ")
+          and ("catches", ["catches"], 120.0) in _ab.SCANS and [i for i, l in enumerate(unit) if l.startswith("ExecStart=")][0] < unit.index(post_[0]), post_)
     ex = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
     check("example: the example config has a [catch_report] section, off", re.search(r"(?m)^\[catch_report\][^\n]*\nenabled = false", ex) is not None, ex[ex.find("[catch_report]"):][:300])
     import _docs
