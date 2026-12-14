@@ -104,6 +104,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "job-alert": p_listing,
     "board-check": p_readable_in,
     "memo-files-clean": lambda: {n for n, _c, _t in memo_files_clean.run(False, plan=True)} - {"main"},
+    "strip-page-agents": p_listing,
 }
 STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stands for in a function that does much more than list the boards
     "minute-runner": [("install.sh", "boards.board_units()")],
@@ -112,6 +113,7 @@ STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stan
     "job-alert": [("stackshot/service/job_alert.py", "_boards.listing()")],
     "board-check": [("stackshot/tools/board_check.py", "_boards.readable_in(")],
     "unit-freshness": [("stackshot/tools/unit_freshness.py", "_boards.board_units()")],
+    "strip-page-agents": [("stackshot/tools/strip_page_agents.py", "_boards.listing()")],
 }
 
 

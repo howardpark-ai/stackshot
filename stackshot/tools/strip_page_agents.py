@@ -171,6 +171,9 @@ def work_page(io: Any, key: str, content: str, rev: str, reg: dict, apply: bool,
 
 def run_here(apply: bool, seed: bool, only: list[str]) -> dict[str, Any]:
     """The pages of this process's own board (its config's page store and record) → {board, apply, pages: [result], counts, warnings}."""
+    if seed:
+        from stackshot.service import front_turn
+        front_turn.install_door()   # agent_add refuses the front agent a background place while [front] back is set
     io = _page_debt.page_io()
     reg_raw = _prj.registry_raw()
     keys = sorted(k for k, row in reg_raw.items() if isinstance(row, dict) and row.get("agents") and (not only or k in only))
