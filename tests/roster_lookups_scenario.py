@@ -16,7 +16,7 @@ page and not in the record; lab-cos-front is front and keeper of lab/cos (a proj
 lab-hub-slack are surface agents.
 
   1  model      build_roster on the seed: every agent on the one board, kind and front as the stores say, the surface agents as surface, keeper as a role, nothing dropped
-  2  drift      each disagreement is a drift line (page-only, record-only, front-differs, keeper-differs, board-conflict), none of them settles in silence, and a project with no page is no drift
+  2  drift      each disagreement is a drift line (page-only, front-differs, keeper-differs, board-conflict, role-missing; an agent the record lists and the page does not is the normal state once the page's copy is gone, so it is no drift), none of them settles in silence, and a project with no page is no drift
   2b record   a record entry that lists agents (even none left) is the project's members alone: the page's retired front is no member, still page-only drift; an entry with no agents map, or none, takes the page
   3  readers    front_of, agents_of, board_of, board_of_project, lead_of and builder_of; lead and builder are None where none is stored, never derived from mandate words or order
   4  other      an agent only another board's roles-own.json holds is on that board; one both hold stays on this board with a board-conflict line; an old name is an alias of the new one
@@ -98,7 +98,11 @@ lab-hub-slack are surface agents.
           sorted((d.kind, d.agent) for d in ros.drift) == [("page-only", "lab-core-engineer")], [d.line() for d in ros.drift])
     rec2 = {**RECORD, STK: {**RECORD[STK], "agents": {**RECORD[STK]["agents"], "lab-core-ghost": ag(False), "lab-core-main": ag(False, "main")}}}
     r2 = R.build_roster("home", rec2, {**PAGES, "projects/alpha": {**PAGES["projects/alpha"], "role": "mark", "session": "lab-core-engineer"}})
-    check("2: a record-only agent is a drift line, and the project's page being there is what makes it one", len([d for d in r2.drift if d.kind == "record-only" and d.agent == "lab-core-ghost"]) == 1, [d.line() for d in r2.drift])
+    check("2: a record-only agent (listed by the record, not by the page that exists) is no drift line, and it stays a member", not [d for d in r2.drift if d.agent == "lab-core-ghost" and d.kind != "role-missing"]
+          and "lab-core-ghost" in r2.entries and not [d for d in r2.drift if d.kind == "record-only"], [d.line() for d in r2.drift])
+    r2b = R.build_roster("home", rec2, {**PAGES, "projects/alpha": {k: v for k, v in PAGES["projects/alpha"].items() if k not in ("agents", "back_agents")}})
+    check("2: a page that lists no agent at all (its copy stripped) gives no record-only line for the record's agents, and no other line than the page-side ones vanish", not [d for d in r2b.drift if d.kind == "record-only"]
+          and {"lab-core-main", "lab-core-ghost"} <= set(r2b.entries), [d.line() for d in r2b.drift])
     check("2: front-differs is a line, and the record's flag stands where its entry lists agents (background here, though the page says front), never silently one side", len(by_ := [d for d in r2.drift if d.kind == "front-differs"]) == 1 and by_[0].agent == "lab-core-main"
           and not r2.entries["lab-core-main"].front, [d.line() for d in r2.drift])
     rec3 = {**RECORD, STK: {**RECORD[STK], "agents": {**RECORD[STK]["agents"], "lab-core-main": ag(True, "main", keeper=True)}}}
