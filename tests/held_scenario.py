@@ -880,8 +880,23 @@ try: down = client.held_for(X, "work-osprey-x"); down_ack = client.held_ack(X, [
 finally: client.post = _real_post
 check("7h: …and empty when the server cannot be reached (a hook never fails a session)", down == ("", []) and down_ack is False)
 with open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8") as f: nag = f.read().split("def cmd_nag", 1)[1].split("def cmd_check", 1)[0]
-check("7i: the UserPromptSubmit hook every client install wires (pages.py nag) asks every board for the held lines (client.held_all: prints them, then acknowledges the ids to the board they came from)", "held_all(sid, name" in nag and "print(text" in nag)
-check("7i2: …and does not ask when the server was already found unreachable in this run (UNREACHABLE)", "if not UNREACHABLE" in nag)
+# 7i: the hook's own path (client.held_all, which pages.py nag calls), a real call with only the network fake: the notice is printed BEFORE it is acknowledged, and a print that fails leaves the ack unsent
+events: list[str] = []
+def _fake_post(what, body, timeout=20.0):
+    if "ack" in body: events.append("ack"); return 200, {"removed": len(body["ack"])}
+    return 200, {"text": "a held notice", "ids": ["id1"]}
+client.post = _fake_post
+try:
+    client.held_all(X, "work-osprey-x", lambda t: events.append("print"))
+    order = list(events); events.clear()
+    def _bad_print(t): events.append("print"); raise OSError("stdout closed")
+    client.held_all(X, "work-osprey-x", _bad_print)
+    failed_print = list(events); events.clear()
+finally: client.post = _real_post
+check("7i: the UserPromptSubmit hook's call (client.held_all) prints the held notice, then acknowledges its ids", order == ["print", "ack"], order)
+check("7i1: …and a print that fails leaves the ack unsent (the server offers the line again after its lease)", failed_print == ["print"], failed_print)
+with open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8") as f: nag = f.read().split("def cmd_nag", 1)[1].split("def cmd_check", 1)[0]
+check("7i2: the nag hook calls held_all, and tells it the own board was found unreachable in this run (UNREACHABLE) so only that board is skipped", "held_all(sid, name" in nag and "skip_own=bool(UNREACHABLE)" in nag and "if not UNREACHABLE" not in nag)
 
 # at least once: a line the hook never acknowledged is offered again after its lease
 fresh(); t1 = time.time() - 1000

@@ -996,11 +996,14 @@ def held_for(uuid: str, name: str = "", timeout: float = 3.0) -> tuple[str, list
     return str(d.get("text") or ""), [str(x) for x in ids] if isinstance(ids, list) else []
 
 
-def held_all(uuid: str, name: str, show, budget: float = 8.0) -> None:
+def held_all(uuid: str, name: str, show, budget: float = 8.0, skip_own: bool = False) -> None:
     """The held notices of this session on EVERY board this machine keeps: each board in turn is asked (`held_for`), what it hands over goes to `show(text)`, and is acknowledged to that same board (`held_ack`). The own board first, as ever.
-    A board that does not answer, or has no record of the session, hands over nothing and is skipped (as the single-board read does); the calls share `budget` seconds, and a board reached after it is not asked."""
+    A board that does not answer, or has no record of the session, hands over nothing and is skipped (as the single-board read does); the calls share `budget` seconds, and a board reached after it is not asked.
+    `skip_own`: the own board is not asked (the caller found it unreachable a moment ago); the other boards are. A failure on one board (a print that raises, an ack that fails) never stops the next board; a line whose ack failed is offered again after its lease."""
     end = time.monotonic() + budget
+    own = _every_board()[0][0]
     def one() -> tuple[int, object]:
+        if skip_own and _CALL.get("board") == own: return 0, "not asked: found unreachable"
         left = max(0.0, min(3.0, end - time.monotonic()))
         if left < 0.2: return 0, "not asked: out of time"
         text, ids = held_for(uuid, name, left)
