@@ -60,6 +60,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
@@ -72,7 +73,7 @@ VERSION = "projects_schema"           # …and the field that holds their schema
 ID_RE = re.compile(r"^prj_[0-9a-f]{8}$")
 STATUSES = ("active", "archived")
 HOWS = ("made", "adopted", "migrated")
-_STR_FIELDS = ("name", "title", "type", "scope", "hub", "page", "language")
+_STR_FIELDS = ("name", "agent_prefix", "title", "type", "scope", "hub", "page", "language")
 LANGUAGES = ("en", "ko")              # the codes an entry's `language` may hold (web/i18n.LANGS: the codes a person can pick); absent = no language set, the items read as they are written
 FRONT = "front"
 AGENT_ROLES = (FRONT, "lead", "builder")  # the stored role of an agent entry; a front agent holds `front`, a background agent `lead` or `builder`
@@ -219,7 +220,7 @@ def _norm_key(x: Any) -> str:
 def view(pid: str, e: dict, via: str = "") -> dict:
     """The read model of one project: what every reader asks of it, so none reads the entry's fields itself. `has_page` is whether the record says the project
     has a page at all (a pointer that is a link elsewhere counts); `page_key` is that pointer as a key of this instance's page store, "" when it is not one."""
-    return {"id": pid, "name": e.get("name", ""), "title": e.get("title", ""), "type": e.get("type") or "project", "scope": e.get("scope", ""),
+    return {"id": pid, "name": e.get("name", ""), "agent_prefix": e.get("agent_prefix", ""), "title": e.get("title", ""), "type": e.get("type") or "project", "scope": e.get("scope", ""),
             "status": e.get("status") or "active", "archived": (e.get("status") or "active") == "archived", "hub": e.get("hub", ""), "language": e.get("language", ""),
             "page": e.get("page", ""), "page_key": page_key(e), "has_page": bool(e.get("page")),
             "agents": copy.deepcopy(e.get("agents") or {}), "former_keys": list(e.get("former_keys") or []), "former_names": list(e.get("former_names") or []),
@@ -352,15 +353,18 @@ def _overlay(cur: dict, e: dict, retired: set) -> dict:
             new[f] = e[f]
     if e.get("name"):
         new["name_line"] = e["name"]                             # the record's name for the project rules over the page's `display-name:`
+    if e.get("agent_prefix"):
+        new["agent_prefix"] = e["agent_prefix"]                  # the name its agents start with, when the record says it (else it is derived from the name line and the agents' names, projects._name_prefixes)
     mark, problems = _kp.record_mark(e.get("agents")) if "agents" in e else ("", [])
     listed = e["agents"] if "agents" in e else (cur.get("agents") or {})
     page_mark = _kp.row_mark(cur)
-    if page_mark and page_mark not in listed:                    # the record removed the agent the page marks: the visible `keeper:` line is not read, and the row says why
+    board_front = _bf.get(_bf.FRONT)                             # the board's own front is a member wherever a page lists it (core/roster.py, the board-membership rule): its page mark stands though the record's list omits it
+    if page_mark and page_mark not in listed and page_mark != board_front:   # the record removed the agent the page marks: the visible `keeper:` line is not read, and the row says why
         problems = [*problems, f"`keeper: {page_mark}` on the page names an agent the project record does not list; the record's agents rule, so the line is ignored"]
     elif page_mark and _kp.off_sala(listed.get(page_mark)):      # a Slack agent is never the keeper: the line is read as a name the record does not list is
         problems = [*problems, f"`keeper: {page_mark}` on the page names a {surface_of(listed[page_mark])} agent, and the keeper is a sala session; the line is ignored"]
         page_mark = ""
-    mark = mark or (page_mark if page_mark in listed else "")    # the record's flag first, else the mark the page's own `keeper:` line gave
+    mark = mark or (page_mark if page_mark in listed or page_mark == board_front else "")    # the record's flag first, else the mark the page's own `keeper:` line gave
     if mark:                                                     # the marked agent is the row's keeper; the name line stays beside it
         new["session"] = mark; new["role"] = _kp.MARK
     elif cur.get("role") == _kp.MARK:                            # a page mark whose agent the record no longer lists: the page keeps no one by it
@@ -378,7 +382,8 @@ def _overlay(cur: dict, e: dict, retired: set) -> dict:
         ag = {n: str(a.get("mandate_line", "")) for n, a in e["agents"].items()}
         back = {n: ag[n] for n, a in e["agents"].items() if not a.get("front", True)}
         off = {n: surface_of(a) for n, a in e["agents"].items() if off_sala(a)}      # only an agent that is not a sala session is named: a record with none lays the row it always laid
-        for k, v in (("agents", ag), ("back_agents", back), ("surface_agents", off)):
+        roles = {n: str(a["role"]) for n, a in e["agents"].items() if a.get("role") and a["role"] != FRONT}  # the stored `lead` or `builder` of an agent, kept for the published record (a renamed agent keeps it); `front` only says the agent is a front one (`front: true`), the role stays the name's; a record that stores none lays the row it always laid
+        for k, v in (("agents", ag), ("back_agents", back), ("surface_agents", off), ("role_agents", roles)):
             if v:
                 new[k] = v
             else:
@@ -523,7 +528,7 @@ def apply(reg: dict, ents: dict | None = None) -> dict:
     sub-pages under it inherit it; `keeper_agent` and `keeper_source` are read again for the pages an entry changes (and, when it changes a project's agents or marks one,
     for the whole project). `ents` = the entries to lay (default: the record's own, `entries()`): a verb's dry run lays the entries a change would write, to read what it would do. Never raises."""
     try:
-        ents = entries() if ents is None else ents
+        ents = _bf.laid(entries() if ents is None else ents)      # the board's front_agent stands for the front's line where the project's map omits it
         if not ents or not isinstance(reg, dict) or not reg:
             return reg
         retired = _retired_words()
@@ -734,12 +739,14 @@ def _own_renames() -> dict[str, str]:
         return {}
 
 
-def roster_build(ents: dict | None = None, pages: dict | None = None, others: dict | None = None, renames: dict | None = None, board: str | None = None) -> Any:
-    """The roster (core/roster.py Roster) of this board from what is on disk, or from the arguments given (the record's entries, the page registry as the pages alone give it, the other boards' roles by board)."""
+def roster_build(ents: dict | None = None, pages: dict | None = None, others: dict | None = None, renames: dict | None = None, board: str | None = None, fields: dict | None = None, records: dict | None = None) -> Any:
+    """The roster (core/roster.py Roster) of this board from what is on disk, or from the arguments given (the record's entries, the page registry as the pages alone give it, the other boards' roles by board, the other boards' records by board)."""
     from stackshot.core import roster as _roster
     from stackshot.projects import projects as _prj      # projects.py imports this module
     return _roster.build_roster(board or own_board_name(), entries() if ents is None else ents, _prj.registry_raw() if pages is None else pages,
-                                _boards.other_roles_by_board() if others is None else others, _own_renames() if renames is None else renames, retired=_retired_words() | {"archived"})
+                                _boards.other_roles_by_board() if others is None else others, _own_renames() if renames is None else renames, retired=_retired_words() | {"archived"},
+                                fields=_bf.fields() if fields is None else fields,
+                                other_records=_boards.other_records_by_board() if records is None else records)
 
 
 def _roster_sync(now: float | None = None) -> bool:

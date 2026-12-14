@@ -104,14 +104,15 @@ def _renames() -> dict[str, str]:
 
 
 def builders(project: str) -> list[str]:
-    """The project's own builders (mandate says build, maintain, merge or engineer), the lead first; a renamed builder under the name it answers to now."""
+    """The project's own builders (mandate says build, maintain, merge or engineer), the lead first; a renamed builder under the name it answers to now. Own is anchors.own_listed: a builder only another
+    page of the hub lists is another project's."""
     ren = _renames()
     out: list[str] = []
     for c, _o, n in _handoff.handoff_ranked(project):
         cur = _anc.renamed_final(n, ren) or n
         if c < 2 and not any(cur.casefold() == o.casefold() for o in out):
             out.append(cur)
-    return out
+    return _anc.own_listed(project, out)[0]
 
 
 def _state(who: str, now: float, snap: Any) -> Any:
@@ -224,7 +225,8 @@ def order(project: str, names: "list[str]", items: "dict[str, dict[str, Any]] | 
 
 def place_new(meta: dict[str, Any], now: float | None = None) -> str:
     """A create that names no mover and no one else to take it (the caller has judged that the item stands on an agent): store the admitted builder as `metadata.mover` and a History line when the pick has
-    something to say. A page the map names is stored the same way (a hard override, no History line). → the stored mover, "" when nothing was stored (no project, one builder, nobody usable)."""
+    something to say. A page the map names is stored the same way (a hard override, no History line). One builder is stored only when a sub-page lists it as its own: the derived default reads the top-level
+    page, so it would name that page's builder. → the stored mover, "" when nothing was stored (no project, one builder, nobody usable)."""
     project = str(meta.get("project") or "").strip()
     if not project or meta.get("mover"):
         return ""
@@ -233,7 +235,7 @@ def place_new(meta: dict[str, Any], now: float | None = None) -> str:
         a = admit(project, now=now)
     except Exception:  # noqa: BLE001  — a failed read leaves the derived default, as before
         return ""
-    if not a.name or a.builders < 2:
+    if not a.name or (a.builders < 2 and not _anc.own_listed(project, [a.name])[1]):
         return ""
     meta["mover"] = a.name
     if a.line():

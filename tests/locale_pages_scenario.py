@@ -560,6 +560,30 @@ def locale_audits_part():
         check("said tag: an entry that does not exist reads the test locale's no-record line", MARK(EN["said.no_record"]) in body(s9), s9[:300])
         check("Closed's Completed section: the pager and the range line are the test locale's", MARK(EN["closed.newer"]) in body(comp2) and MARK(EN["closed.older"]) in body(comp) and "[x:" in body(comp) and bd.COMPLETED_PAGE == 2, body(comp)[-400:])
 
+        # ---- 7b. a step's box words ("the command below", "value 2 below") are the page's words: the test locale's in the test locale, the same English bytes in English
+        from stackshot.model import step_commands as _sc_box
+        BOX_URL = "https://x.example/a"
+        BOX_STEPS = (f"1. run `git a b`\n2. paste `{BOX_URL}` into the console\n3. run `git a b` and paste `{BOX_URL}`\n   - then `git c d` and `git e f`\n4. `git a b` and `git c d`", "paste `x1y2z3` now")
+        def box_page(lang):
+            with i18n.use(lang): return " ".join(bd.step_parts_html(_sc_box.parse(t), "a1") for t in BOX_STEPS)
+        bx_en, bx_ko = box_page("en"), box_page("ko")
+        check("step boxes: in English the line says the command / the value below, one or numbered, as before, with no marker", all(w in bx_en for w in ("run the command below", "paste the value below into the console", "run command 1 below and paste value 2 below", "paste the value below now")) and "[x:" not in bx_en, re.sub(r"<[^>]*>", " ", bx_en)[:500])
+        check("step boxes: in the test locale each box word is the catalog's (one, a value, a number n of several), and no English box word is left",
+              all(MARK(w) in bx_ko for w in (EN["home.cmd_below"], EN["home.value_below"], EN["home.cmd_n_below"].format(n=1), EN["home.value_n_below"].format(n=2)))
+              and not re.search(r"(?<!\[x:)\b(?:the (?:command|value)|(?:command|value) \d+) below", bx_ko), re.sub(r"<[^>]*>", " ", bx_ko)[:700])
+        check("step boxes: a line of boxes alone (only 'and' / 'then' between them) draws no words in the test locale either, and the boxes are the same in both languages",
+              all(re.sub(r"<[^>]*>", " ", h).count(" and ") == 1 and not re.search(r"\bthen\b", re.sub(r"<[^>]*>", " ", h)) for h in (bx_en, bx_ko)) and bx_ko.count('<div class="cmd">') == bx_en.count('<div class="cmd">') and re.findall(r"<code>([^<]*)</code>", bx_ko) == re.findall(r"<code>([^<]*)</code>", bx_en), (bx_ko.count('<div class="cmd">'), bx_en.count('<div class="cmd">')))
+        # the item page's step field (cmd_step) reads the same page words, not the model's English ones
+        def step_field(lang, text):
+            with i18n.use(lang): return r2.Board(f"{tmp}/store").cmd_step(f"{r2._OWNER}: {text}")
+        cs_one_en, cs_two_en = step_field("en", "run `git a b` now"), step_field("en", "run `git a b` then `git c d`")
+        cs_one_ko, cs_two_ko = step_field("ko", "run `git a b` now"), step_field("ko", "run `git a b` then `git c d`")
+        check("item page step field: in English one command says the command below and two say command 1 / command 2 below",
+              "the command below" in cs_one_en and "command 1 below" in cs_two_en and "command 2 below" in cs_two_en, (cs_one_en[:300], cs_two_en[:300]))
+        check("item page step field: in the test locale one command reads the catalog's home.cmd_below and two read home.cmd_n_below with n, never the English words",
+              MARK(EN["home.cmd_below"]) in cs_one_ko and all(MARK(EN["home.cmd_n_below"].format(n=n)) in cs_two_ko for n in (1, 2))
+              and not re.search(r"(?<!\[x:)\b(?:the command|command \d+) below", cs_one_ko + cs_two_ko), re.sub(r"<[^>]*>", " ", cs_one_ko + cs_two_ko)[:500])
+
         # ---- 8. a translation with a double quote or an angle bracket in a hover text cannot break the attribute that holds it
         from html.parser import HTMLParser
         TIP = 'say "seen" <now> & done'

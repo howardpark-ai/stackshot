@@ -20,6 +20,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 
 from stackshot.core import members as _members
+from stackshot.core import front_pick as _fp
 from stackshot.core.store import _item_files
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
@@ -192,7 +193,7 @@ def _itemsync_plan(texts: dict[str, str]) -> tuple[dict[str, Any], tuple[int, di
         subject = subject[len(hit):].lstrip()      # a tag the caller still writes comes off: the group is the project's, and a title carries no tag
     if not subject:
         return {}, (400, {"error": "subject is only a tag: write the action and its object (no tag is needed, the project gives the group)"})
-    return {"key": key, "subject": subject, "step": step, "then": then, "owner": sorted(front, key=lambda n: (not n.endswith("-main"), n))[0]}, None
+    return {"key": key, "subject": subject, "step": step, "then": then, "owner": _fp.pick_front(sorted(front), _front)}, None
 
 
 def _itemsync_close(gid: str, marker: str, reason: str, sender: str, by: str) -> tuple[int, dict[str, Any]]:

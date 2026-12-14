@@ -169,7 +169,9 @@ check: what closes this item once the work handed to another session is done, a 
 minute and, when it passes, closes the item with outcome done and a reason naming the check: pr_merged
 <owner>/<repo>#<n> (the pull request is merged), item_closed <id> (that board item is completed), lane <session>
 <lane> (the fleet tool's lane record puts that pane on that lane; only where one is configured), unit_active
-<unit>.service (the systemd user unit is active on the server box); nothing else, never a command. A check the server
+<unit>.service (the systemd user unit is active on the server box), delivered <session> <message id> (only an item that came
+from a request a front agent handed on: the reply that carried the result is drawn on the person's screen; the server sets it
+itself when the mover closes such an item, you never write it); nothing else, never a command. A check the server
 cannot read (GitHub down, a unit not found) never closes. A release of a pull request of the board's own repository
 needs no check: once main's full run passed on its merge and that merge is in the last-good commit and the live
 checkout, the server ticks a step that says it releases that PR (`release PR #<n>`, `release #<n>`, or `release`
@@ -310,7 +312,8 @@ does, in its order.
 
 ## param CHECK
 What closes the item once work handed to another session is done; the server runs it every minute: check="pr_merged
-acme/widgets#12" (also item_closed <item id>, lane <session> <lane>, unit_active <unit>.service). A next line that
+acme/widgets#12" (also item_closed <item id>, lane <session> <lane>, unit_active <unit>.service; delivered <session> <message id> is
+the server's own, set when the mover closes an item that came from a request). A next line that
 hands the item to a session other than its mover and you needs a check or, instead, an until date as the
 hand-off's backstop on a bare item: with a hand-off that date is no wait (unless the item is parked or carries wait_kind, wait_basis or an
 after link, in this call or stored by an earlier one: then the date stays a wait), the item stays active in the new

@@ -16,6 +16,8 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
  10  the balancer's `tried` is admission's `tried`: an item moved off a builder never comes back to it
  11  the idle and orphan pickers, a job-gap or job-alert item and a step's builder take the admitted order
  12  the example config documents builder_capacity (default 3), the docs name the rule
+ 13  a sub-page with agents of its own keeps its builder: an item of the page above goes to that page's own builder, an item of the sub-page to the sub-page's; a page that lists no builder still takes a
+     sub-page's; an explicit mover wins and a decision item stays with the person
 
     tests/run-suite admission     -> exit 0 / 1"""
 import contextlib, json, os, re, sys, pathlib, time, logging
@@ -35,8 +37,9 @@ toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state", "brain/projects"): (T / d).mkdir(parents=True)
 MAIN, LEAD, AUX, NEW, SOLO, SOLOMAIN = "home-delta-main", "home-delta-core", "home-delta-screens", "home-delta-tools", "home-echo-core", "home-echo-main"
-NAMES = (MAIN, LEAD, AUX, NEW, SOLO, SOLOMAIN)
-U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
+FOXMAIN, FOX, SIDEMAIN, SIDE, GOLFMAIN, CREW = "home-fox-main", "home-fox-core", "home-fox-side-main", "home-fox-aside", "home-golf-main", "home-golf-crew"      # SIDE sorts before FOX: it ranks first of the two
+NAMES = (MAIN, LEAD, AUX, NEW, SOLO, SOLOMAIN, FOXMAIN, FOX, SIDEMAIN, SIDE, GOLFMAIN, CREW)
+U = {n: f"00000000-0000-4000-8000-{i:012d}" for i, n in enumerate(NAMES, 1)}
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
 page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, **kw}
@@ -44,7 +47,11 @@ BACK = {LEAD: "builds the core", AUX: "builds the screens", NEW: "builds the too
 (T / "store/projects.json").write_text(json.dumps({"pages": {
     "projects/delta": page(title="Delta", name="Delta", agents={MAIN: "front", **BACK}, back_agents=dict(BACK)),
     "projects/delta/ui": page(title="Ui", name="Ui"),
-    "projects/echo": page(title="Echo", name="Echo", agents={SOLOMAIN: "front", SOLO: "builds it"}, back_agents={SOLO: "builds it"})}}))
+    "projects/echo": page(title="Echo", name="Echo", agents={SOLOMAIN: "front", SOLO: "builds it"}, back_agents={SOLO: "builds it"}),
+    "projects/fox": page(title="Fox", name="Fox", agents={FOXMAIN: "front", FOX: "builds it"}, back_agents={FOX: "builds it"}),
+    "projects/fox/side": page(title="Side", name="Side", agents={SIDEMAIN: "front", SIDE: "builds the side"}, back_agents={SIDE: "builds the side"}),
+    "projects/golf": page(title="Golf", name="Golf", agents={GOLFMAIN: "front"}),
+    "projects/golf/crew": page(title="Crew", name="Crew", agents={CREW: "builds it"}, back_agents={CREW: "builds it"})}}))
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 sys.path.insert(0, STACK); logging.disable(logging.INFO)
 fails = []; ran = []
@@ -59,6 +66,9 @@ def rd(g):
 from stackshot.web import server
 from stackshot.service import agents as _agents, admission as _adm, handoff as handoff_svc, telling, job_alert as _job_alert
 from stackshot.service import audit_ticks as _ticks
+from stackshot.service import item_read as _item_read
+from stackshot.anchors import anchors as _anc
+from stackshot.core import members as _members
 from stackshot.core import config as _cfg
 from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
@@ -282,6 +292,45 @@ check("12 the example config documents builder_capacity, commented, default 3", 
 import _docs
 cfgdoc = _docs.page("configuration-integrations")
 check("12 the docs name the rule", "`handoff.builder_capacity`" in cfgdoc and "fewest open items" in cfgdoc and "fewest open items" in _docs.page("item-model"))
+
+# ---- 13  a sub-page with agents of its own keeps its builder
+def made(project, step, sender=FOXMAIN, n=[0], **kw):
+    """A create on `project` by `sender`, no mover passed unless given, whose first step opens with `step` -> the stored item."""
+    n[0] += 1
+    r = _wt_create.stackshot_create(subject=f"[home] sub {n[0]} {time.time_ns()}", description=DESC, project=project, sender=sender, next=f"{step}: look at it", **kw)
+    assert r.startswith("created"), r
+    return rd(r.split()[1])
+def busy(who, project):
+    """`who` holds one open item, so by load alone another builder would be picked."""
+    clear(); _n[0] += 1; put(_n[0], who, project=project)
+HUB_WIDE = {(_anc, "own_listed"): lambda project, names: (names, "")}
+def parent_own():
+    busy(FOX, "projects/fox"); it = made("projects/fox", FOX); GOT[0] = (holder(it), it["metadata"].get("mover")); return holder(it) == FOX
+rule("13 a front agent creates on its own project with no mover: the item goes to the project's builder, not a sub-page's", parent_own, HUB_WIDE)
+def stranger_step():
+    got = []
+    for who in (SIDE, SOLO):
+        busy(FOX, "projects/fox"); got.append(holder(made("projects/fox", who)))
+    GOT[0] = got; return got == [FOX, FOX]
+rule("13 a first step naming a session that is not on the project: still the project's builder", stranger_step, HUB_WIDE)
+def sub_own():
+    busy(SIDE, "projects/fox/side"); it = made("projects/fox/side", SIDE, sender=SIDEMAIN); GOT[0] = (holder(it), it["metadata"].get("mover")); return holder(it) == SIDE
+rule("13 an item of the sub-page goes to the sub-page's builder, not the one of the page above", sub_own, HUB_WIDE)
+def two_own():
+    clear(); fox = {FOX: "builds it", AUX: "builds the screens"}; was = (T / "store/projects.json").read_text(); reg = json.loads(was)
+    reg["pages"]["projects/fox"].update(agents={FOXMAIN: "front", **fox}, back_agents=fox); (T / "store/projects.json").write_text(json.dumps(reg))
+    try:
+        got = _adm.builders("projects/fox"); GOT[0] = got; return sorted(got) == sorted(fox)
+    finally:
+        (T / "store/projects.json").write_text(was)
+rule("13 the load is spread over the project's own builders alone", two_own, HUB_WIDE)
+clear()
+check("13 a page that lists no builder still takes its sub-page's", _adm.builders("projects/golf") == [CREW], _adm.builders("projects/golf"))
+busy(FOX, "projects/fox"); it = made("projects/fox", FOX, mover=SIDE)
+check("13 an explicit mover wins", it["metadata"].get("mover") == SIDE and holder(it) == SIDE, it["metadata"])
+clear(); it = made("projects/fox", FOX, needs=["decision"], ask="Decide: a or b · Recommend: yes · Stakes: none · By: no date", then=FOX)
+check("13 a decision item goes to the person and stores no builder as its mover", it["metadata"].get("mover") != FOX and _item_read._model_of(it).mover == _members.first().name,
+      (it["metadata"], _item_read._model_of(it).mover))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()

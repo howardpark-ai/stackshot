@@ -1213,7 +1213,7 @@ def part_client():
         check("agent-state: run as a script (python3 stackshot/fleet/client.py post agent-state --file <path>) it posts the same bytes, prints the JSON and exits 0",
               _run.returncode == 0 and json.loads(_run.stdout) == {"ok": True, "agents": 2} and [g[3] for g in _got] == [_body], (_run.returncode, _run.stdout, _run.stderr, _got))
 
-        # ---- 8. `post machines --file <path>`: the fleet manager posts its machine list with the script client (the same stub; the route's own checks are in tests/machines_list_scenario.py)
+        # ---- 8. `post machines --file <path>`: the fleet manager posts its machine list with the script client (the same stub; the route's own checks are in tests/machine_panels_scenario.py)
         _mbody = ('{"schema" : 1,\n "written":1700000000, "machines":[{"name":"caf\u00e9-one","retired":false},\n {"name":"two","retired":true,"roles":["sala-host"]}], "not_read":[]}\n').encode("utf-8")
         _mode["v"] = "mok"; _got.clear()
         rc, out, err = _acli("post", "machines", "--file", _afile("machines.json", _mbody))

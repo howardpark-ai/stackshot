@@ -1846,7 +1846,7 @@ finally:
     _cfg.CFG.pop("registry_audit", None)
 rec_clear()
 
-# ---- the wait-end pass (wait_end_scenario holds the cases against the server's fix): the pass only acts through env.wait_end
+# ---- the wait-end pass (wait_passes_scenario holds the cases against the server's fix): the pass only acts through env.wait_end
 from stackshot.waits import wait_end as _WE
 def _gap(op="after"):
     return _WE.Gap("item", 1, "wait for board#" "2", "board#" "2", "ev", {"op": op, "ids": ["g2"], "shown": ["board#" "2"]}, "item:board#" "2|abcdef01")

@@ -1,0 +1,78 @@
+"""Scenario test: an agent's name may start with its board's name (`<board>-<role>`, or the board's own name), besides the project's own name; fixture data, no server process, no network.
+
+  1  prefix_refusal        a name is accepted when it starts with the project's name, or with `<board>-` and has a character more, or is the board's own name; a name that fits neither is a 400 that names both forms
+  2  name_clash            the board's name is no other project's prefix; a project's longer prefix still claims its names; the board's own name belongs to one project (page map, record list, pending list)
+  3  name_verdict          `get agent-name`'s checks (the register's own, and the rename's) give ok for the board forms and `prefix` for a name that fits neither
+  4  board_name            the name is the roster's name of this board (project_registry.own_board_name), "" when it cannot be told: then only the project's names pass
+
+    tests/run-suite board_name_rule          → exit 0 / 1"""
+import logging, os, pathlib, re, sys
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="boardname-"); T = pathlib.Path(tmp)            # removed, and locked while this runs, by _scratch
+toml = _instance.apply(_instance.base_toml())
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store", "state", "brain", "secrets"): (T / d).mkdir(parents=True, exist_ok=True)
+sys.path.insert(0, STACK); logging.disable(logging.INFO)
+fails = []
+def check(name, cond, got=None):
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
+
+from stackshot.projects import project_registry as pr
+from stackshot.projects import project_verbs as v
+
+BOARD = "atlas"
+reg = {"projects/ops": {"agent_prefix": "team", "agents": {"team-ops": {}}},
+       "projects/docs": {"agent_prefix": "team-docs", "agents": {}},
+       "projects/other": {"agent_prefix": "atlas-other", "agents": {}}}
+PRE = ["team"]
+HERE = "projects/ops"
+def clash(name, key=HERE, pid="prj_a", pre=PRE, entries=None, pending=None, board=BOARD):
+    return v.name_clash(name, key, pid, pre, reg, entries or {}, pending or {}, lambda p: {"prj_b": "projects/docs"}.get(p, ""), board)
+
+# 1 ---------------------------------------------------------------------------------------------
+for name in ("team-ops", "atlas-ops", "atlas-ops-slack", "atlas-2", BOARD):
+    check(f"1: {name} is accepted for a project named team on board {BOARD}", v.prefix_refusal(name, PRE, HERE, BOARD) is None)
+for name in ("atlas-", "atlasx", "atlas2", "other-name", "docsx", "team"):
+    bad = v.prefix_refusal(name, PRE, HERE, BOARD)
+    check(f"1: {name} is refused", bad is not None and bad[0] == 400, bad)
+bad = v.prefix_refusal("other-name", PRE, HERE, BOARD)
+check("1: the refusal names both forms", bad and "project's name or with its board's name" in bad[1]["error"] and "team-<role>" in bad[1]["error"] and f"{BOARD}-<role>" in bad[1]["error"], bad)
+check("1: with no board known, the old rule alone", v.prefix_refusal("atlas-ops", PRE, HERE, "") is not None and v.prefix_refusal("team-x", PRE, HERE, "") is None)
+check("1: the board's own name is no project prefix: `<board>-` + nothing is refused", v.prefix_refusal(BOARD + "-", PRE, HERE, BOARD) is not None)
+
+# 2 ---------------------------------------------------------------------------------------------
+check("2: a board-form name is free (the board's name is no other project's prefix)", clash("atlas-ops") == "")
+check("2: the board's name as a project's own prefix does not claim the board's names", v.name_clash("atlas-x", "projects/a", "prj_a", ["a"], {"projects/b": {"agent_prefix": BOARD, "agents": {}}}, {}, {}, lambda p: "", BOARD) == "")
+check("2: without the board (old rule) that same prefix still claims them", "projects/b" in v.name_clash("atlas-x", "projects/a", "prj_a", ["a"], {"projects/b": {"agent_prefix": BOARD, "agents": {}}}, {}, {}, lambda p: "", ""))
+check("2: another project's longer prefix still claims its names", "projects/other" in clash("atlas-other-x"), clash("atlas-other-x"))
+check("2: a name another project's page lists is refused", "already an agent of projects/ops" in clash("team-ops", key="projects/docs", pid="prj_b"), clash("team-ops", key="projects/docs", pid="prj_b"))
+check("2: the same name, case-folded", "already an agent" in clash("TEAM-ops", key="projects/docs", pid="prj_b"))
+check("2: the board's own name is free for the first project", clash(BOARD) == "")
+check("2: the board's own name is held by one project (the record's list)", "already an agent of projects/docs" in clash(BOARD, entries={"prj_b": {"agents": {BOARD: {}}}}), clash(BOARD, entries={"prj_b": {"agents": {BOARD: {}}}}))
+check("2: ... case-folded", "already an agent" in clash("Atlas", entries={"prj_b": {"agents": {BOARD: {}}}}))
+check("2: ... the pending list", "already registered for projects/docs" in clash(BOARD, pending={"prj_b": {BOARD: {}}}))
+check("2: ... a page's map", "already an agent of projects/x" in v.name_clash(BOARD, HERE, "prj_a", PRE, {**reg, "projects/x": {"agents": {BOARD: {}}}}, {}, {}, lambda p: "", BOARD))
+check("2: a name a project holds is free for that project itself", clash(BOARD, entries={"prj_a": {"agents": {BOARD: {}}}}) == "")
+
+# 3 ---------------------------------------------------------------------------------------------
+pr.own_board_name = lambda: BOARD                                  # the board of this record, as the roster names it
+check("4: board_name is the roster's name of this board", v.board_name() == BOARD)
+rec = {"id": "prj_a", "key": HERE, "keeper": "team-ops", "retired": False, "listed": True, "agents": {}, "agent_prefix": "team"}
+def verdict(name, **kw): return v.name_verdict(name, rec, reg[HERE], reg, kw.get("entries", {}), kw.get("pending", {}), lambda p: "")
+for name in ("atlas-ops", "atlas-ops-slack", "atlas-2", BOARD, "team-new"):
+    check(f"3: get agent-name says ok for {name}", verdict(name) == ("ok", ""), verdict(name))
+code, reason = verdict("other-x")
+check("3: a name that fits neither is `prefix`, naming both forms", code == "prefix" and "board's name" in reason, (code, reason))
+check("3: the board's own name held by another project is `clash`", verdict(BOARD, entries={"prj_b": {"agents": {BOARD: {}}}})[0] == "clash")
+pr.own_board_name = lambda: (_ for _ in ()).throw(RuntimeError("no config"))
+check("4: a board name that cannot be told is \"\", and only the project's names pass", v.board_name() == "" and verdict("atlas-ops")[0] == "prefix" and verdict("team-new")[0] == "ok")
+
+if fails:
+    print(f"{len(fails)} failed"); sys.exit(1)
+print("board_name_rule: ok")

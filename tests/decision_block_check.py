@@ -1,4 +1,4 @@
-"""Canvas decision check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The routes, the pages and the markup are tests/decision_block_scenario.py; this is what only a browser shows
+"""Canvas decision check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The routes, the pages and the markup are tests/decision_blocks_scenario.py; this is what only a browser shows
 of a decision block in a canvas (docs/canvas.md), at 390 px, on the item's page (light) and in the item panel (light and dark):
 
   - the canvas is drawn with its block, and the item's own question and option cards are not shown beside it; the note box and Send under it are the answer form's own;

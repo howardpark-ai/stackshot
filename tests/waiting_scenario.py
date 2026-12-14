@@ -330,7 +330,7 @@ real_tell("a90", "home-stew", "[stackshot] a test notice", tag="wait").join()
 u = rd(90)["metadata"].get("undelivered") or []
 check("a notice that could not be delivered is recorded on the item: who, which kind, when, why", len(u) == 1 and u[0]["tag"] == "wait" and u[0]["to"] and "FAILED" in u[0]["why"] and u[0]["at"] > now0 - 5, u)
 check("…a filing record: the state clock stays", rd(90)["state_updated"] == now0 - DAY, rd(90))
-for _ in range(6): real_tell("a90", "home-stew", "[stackshot] again", tag="idle").join()
+for _ in range(6): real_tell("a90", f"home-stew{_}", "[stackshot] again", tag="idle").join()
 check("only the last five are kept", len(rd(90)["metadata"]["undelivered"]) == 5, rd(90)["metadata"]["undelivered"])
 check("get lists them", "undelivered notices:" in _wt_get.stackshot_get("a90") and "(idle) to " in _wt_get.stackshot_get("a90"), _wt_get.stackshot_get("a90"))
 (T / "failpush.py.mode").write_text("ok")

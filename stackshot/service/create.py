@@ -225,6 +225,7 @@ def create_item(
     waits: list[dict[str, Any]] | str | None = None,
     wait_mode: str = "",
     test: bool = False,
+    told_by_caller: bool = False,
 ) -> tuple[str, str]:
     """Every gate and every write of the create tool, without its identity check (_who: the tool checks it, the client API's
     question write is proved by its machine token instead) -> (the new item's id, the tool's reply). The one place an item is
@@ -479,8 +480,11 @@ def create_item(
         if charged:
             h.owed_mark(meta.get("project", ""), charged, gid)  # a new item is a state change; in the pilot the page's keeper accounts for another session's (a script's filing: the keeper's alone)
         told = _telling.pilot_relay(meta.get("project", ""), gid, item, "created", writer, stew, role) if stew else ""
-    told += _telling.tell_needed(gid, item, _needs_sessions(meta), writer)   # a session named in needs gets one notice
-    told += _telling.handoff_notify(gid, item)     # step 2: the hand-off at creation is told, unless the notice above did
+    if told_by_caller:      # the caller sends the mover its own message about this item (service/request_item.py): no notice besides it
+        (getattr(_telling.HO_STATE, "fresh", None) or {}).pop(gid, None)
+    else:
+        told += _telling.tell_needed(gid, item, _needs_sessions(meta), writer)   # a session named in needs gets one notice
+        told += _telling.handoff_notify(gid, item)     # step 2: the hand-off at creation is told, unless the notice above did
     h.publish()
     item["gid"] = gid
     pr_note = h.pr_anchor_note(gid, item, owner)      # a pull URL an open step or work line names that no anchor lists is added scoped to this item, and said: a note, never a refusal

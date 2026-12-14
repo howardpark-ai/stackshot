@@ -1,5 +1,5 @@
 """tests/rest_name_pins.py: the sentences of tests/_rest_names.py on a board of one member as the code of main wrote them before they named the item's member (the table
-`tests/run-suite rest_names_one_member --dump` printed on main, run on a test box, one line per case). NOTICE_PINS are the four notice sentences of service/audit_notice.py as main's
+`tests/run-suite rest_names --dump` printed on main, run on a test box, one line per case). NOTICE_PINS are the four notice sentences of service/audit_notice.py as main's
 f-strings in audit_ticks.py, pane_recovery.py and runner.py read with the one member's name (main has them inline: the dump there has no such case)."""
 PINS = {
     'ask taken off the move: reply (moved)': "\n(the server took the ask off Oliver's move: the item changed hands, so the question he would answer is not the one asked. The item is back with alpha-back; History says so. To put it on his move again, write the ask (and its options) in one call.)",

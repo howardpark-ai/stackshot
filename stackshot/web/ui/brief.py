@@ -23,7 +23,7 @@ from stackshot.model import brief_text as _bt, bullet_text as _bullets
 from stackshot.web import home as _home
 from stackshot.web.i18n import t as _t
 from stackshot.web.ui import answer_frame as _frame, brief_assets as _assets, explain as _xp, render as _r
-from stackshot.web.ui import canvas as _ui_canvas, kit as _ui, panel_timeline as _tl
+from stackshot.web.ui import canvas as _ui_canvas, item_words as _words, kit as _ui, panel_timeline as _tl
 from stackshot.web.ui.render_chrome import _back_to_panel
 
 esc = _r.esc
@@ -157,7 +157,7 @@ def _now_box(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, s
         block = block.replace(f'<b>{_t("item.your_step")}</b>', "", 1)      # the box's label says it
         form = mark + tail
         if question:      # the step's own block is how to do it, and Done is never offered without it: it goes only when it says nothing but the question again
-            body = question + reco + risk + (p["stepdraft"] if _repeats(block, mine["question"]) else block)
+            body = question + reco + risk + (p["stepdraft"] if _repeats(p["step_written"], mine["question"]) else block)
         else:
             body = block + reco + risk
         body += canvas + p["draft"]
@@ -240,10 +240,15 @@ def _after(board: Any, r: dict[str, Any], p: dict[str, Any]) -> str:
 def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = "h2") -> tuple[str, str]:
     """(the brief of one item, its subject as plain text). `answer` is what the item's page takes ({"action", "token", "sent", "member"}; None for a viewer who is not signed in).
     KeyError for an unknown id."""
+    with _words.drawing(board.item(gid)):      # the item's words in Korean on a Korean page (ui/item_words.py)
+        return _article(board, gid, answer, heading)
+
+
+def _article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str) -> tuple[str, str]:
     p: dict[str, Any] = {}
     board.item_html(gid, answer=answer, parts=p)
     r = p["r"]
-    title = board.bare(r["subject"])
+    title = board.bare(_words.tr(r["subject"]))
     key = _gh.href_id(r["gid"])
     ts = _r._home.since(r, p["mod"], _r.same_ref)
     since = datetime.datetime.fromtimestamp(ts, board.now.tzinfo) if ts else None
@@ -272,7 +277,7 @@ def article(board: Any, gid: str, answer: dict[str, Any] | None, heading: str = 
              f' data-keep="{" ".join(_frame._QUIET)}"'      # the notices that mean nothing was written, so the box stays as it is
              f' data-recorded="{recorded}"')      # the notices that mean something was written, so the draft ends
     help_ = f'<span class="bhelp">{_xp.explain(f"brief-help-{key}", _t("brief.help"), _t("brief.help_name"))}</span>'      # the "?" at the panel's top right corner: what the panel reads like, and where the rest is
-    return f'<article class="bitem"{attrs}>{help_}{head}<div class="bbody">{sent}{drawn}</div></article>', title
+    return f'<article class="bitem"{attrs}>{help_}{head}<div class="bbody">{_words.control(r)}{sent}{drawn}</div></article>', title
 
 
 def page(board: Any, gid: str, answer: dict[str, Any] | None, chips: str = "") -> str:

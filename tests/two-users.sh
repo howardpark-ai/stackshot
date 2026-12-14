@@ -104,8 +104,8 @@ for u in "${USERS[@]}"; do
     check "$u: $u's token is refused by $other's server" refused_by "$u" "${PORT[$other]}"
     as_nologin "$u" './stackshot/bin/stackshot doctor' > "$h/doctor.log" 2>&1        # the non-login path (XDG_RUNTIME_DIR repaired)
     check "$u: doctor says server box" bash -c "head -1 '$h/doctor.log' | grep -q 'server box'"
-    check "$u: doctor flags nothing but the placeholder URL's OAuth metadata and the data repository's missing origin" \
-        bash -c "! grep -E '^  (missing|warn)' '$h/doctor.log' | grep -v -e 'OAuth metadata reachable' -e 'no origin remote'"
+    check "$u: doctor flags nothing but the placeholder URL's OAuth metadata, the data repository's missing origin and the empty hand-off sender list" \
+        bash -c "! grep -E '^  (missing|warn)' '$h/doctor.log' | grep -v -e 'OAuth metadata reachable' -e 'no origin remote' -e 'request_item_senders'"
     check "$u: the four hooks are in $u's own settings.json, pointing at $u's checkout" python3 - "$h" <<'PY'
 import json, sys
 h = sys.argv[1]; s = json.load(open(f"{h}/.claude/settings.json"))["hooks"]

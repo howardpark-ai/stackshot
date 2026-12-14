@@ -88,6 +88,7 @@ from stackshot.core import board_names as _bn
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core import passmemo as _passmemo
+from stackshot.core import front_pick as _fp
 from stackshot.core.lines import newline_lines
 from stackshot.model import note_read as _noteread
 from stackshot.router import routing as _routing
@@ -316,7 +317,7 @@ class Context:
         """The fallback agent, where a notice of last resort goes: the front agent whose name ends in -main, else the first front agent, else "" (as the server's
         _main_agent reads it)."""
         front = list(self.agents(root)[0])
-        return next((n for n in front if n.endswith("-main")), front[0] if front else "")
+        return _fp.pick_front(front)
 
     def agent_of(self, name: str, root: str) -> str:
         """The page's own spelling of an agent's name (front or background), "" when it is none of the project's agents."""
@@ -412,8 +413,8 @@ class Context:
         return next((a for a in self.agents(root)[0] if not self.gone(a)), "")      # the main front agent is retired: any other front agent that is live
 
     def has_front(self, root: str) -> bool:
-        """Has the project a user-facing agent of its own (anchors.has_front): one the roster lists, else one the pages do?"""
-        return bool(_anc.roster_fronts(root, self.reg, lambda: [root] if _anc.has_front(root, self.reg) else [], "has_front"))
+        """Has the project a user-facing agent of its own (anchors.has_front): one the roster lists, else one the pages do? The page answer reads a copy of the registry: the live one would ask the roster a second time and write a second fallback line."""
+        return bool(_anc.roster_fronts(root, self.reg, lambda: [root] if _anc.has_front(root, dict(self.reg)) else [], "has_front"))
 
     def contact(self, root: str) -> str:
         """The page's contact front agent (_live_front) a held line may go to; when the page has none that is live, the configured front (anchors.sole_front) if it is live; "" when none, since nobody would read the line. A person's message with neither a live background agent nor a contact is held by no one: it stays unruled."""

@@ -101,7 +101,7 @@ check("client, puller, push and config import with nothing but the standard libr
 # at import: the session hook hides the error, so its brief would be silently empty
 STDLIB_ONLY = ("web.publish", "web.render", "waits.stall", "waits.ladder", "waits.server_fixes", "waits.wait_end", "model.member_gates", "model.ask_leaves", "model.ask_read", "model.cold_call",
                "model.migration", "model.next_backfill", "notify.foryou_rows", "tools.board_report", "tools.cap_words", "tools.goal_pass", "tools.next_report", "tools.open_item_text",
-               "audit.audit_checks", "audit.audit_run", "audit.busy_hold", "audit.busy_tell", "audit.front_handon", "audit.front_pickup", "audit.front_step", "audit.hand_idle", "audit.hourly",
+               "audit.audit_checks", "audit.audit_run", "audit.busy_hold", "audit.busy_tell", "audit.front_handon", "audit.front_pickup", "audit.front_step", "audit.hand_idle", "audit.hourly", "audit.outside_park",
                "audit.silence", "audit.wait_loops")
 for key, val in (("repo", str(T / "board")), ("store", str(T / "board/store")), ("markdown", str(T / "board/board.md")), ("state", str(T / "boardstate"))):
     if key == "repo": toml = _instance.apply(_instance.base_toml())

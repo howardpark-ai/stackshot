@@ -144,6 +144,8 @@ def started(before: dict[str, Any] | None, item: dict[str, Any]) -> str:
     if before.get("status") == "open" and item.get("status") != "open":
         return "closed the item"
     bm, am = before.get("metadata") or {}, item.get("metadata") or {}
+    if isinstance(am.get("delivered"), dict) and not bm.get("delivered") and item.get("status") == "open":
+        return "closed the item, which waits for its reply to be drawn"      # the mover's close of a request item (checks.delivered_hold): the work is done, only the screen is awaited
     if any(kind == _steps.DONE for kind, _ in _steps.changes(bm, am)):
         return "marked a step done"
     def lines(m: dict[str, Any]) -> set[tuple[str, str, float]]:      # the status itself (words, state, and the time it was set, which an unchanged status keeps), not the step it sits on: a reword of the step is no work

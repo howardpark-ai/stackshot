@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from stackshot import paths as _paths
+from stackshot.core import board_fields as _bf
 from stackshot.core import boards as _boards
 
 EXAMPLE = _paths.ROOT / "stackshot.example.toml"
@@ -36,6 +37,7 @@ SKIP_HERE = "SKIP (cannot run here)"
 PROBES = ("route /client/* through the front door", "heartbeat sessions", "all-boards view read", "main instance's brain read", "units enabled (systemctl --user is-enabled)")
 # what the board's config must NOT still say: the template's own value of each (read from the shipped template, so a change to the template follows), nor leave empty
 TEMPLATE_VALUES = (("audit", "agent"), ("audit", "builder"), ("audit", "project"), ("anchor_hub", "hook_url"), ("router", "command"))
+BOARD_STORED = {("audit", "agent"): _bf.AUDIT_AGENT, ("audit", "builder"): _bf.BUILDER}      # an agent the board's record may name instead of the settings (core/board_fields.py): an empty setting is then no gap
 MUST_BE_ON = (("anchor_hub", "enabled"),)       # false in the template: the board's units and its queue only run when true
 LANE_FIX = 'a command that runs on a logged-in lane, e.g. ["salamander", "lane", "exec", "<lane>", "--", "claude"]'
 # the units a board needs, each found by what its ExecStart runs (the forms units/*.service.in have): (name, ExecStart pattern, the template that makes it)
@@ -181,6 +183,10 @@ def static_problems(cfg: dict[str, Any], config: Path, template: dict[str, Any] 
             continue
         have = _get(cfg, sec, key)
         tpl = _get(template, sec, key) if template is not None else None
+        if _empty(have) and (sec, key) in BOARD_STORED:
+            store = _path(_get(cfg, "paths", "store"))
+            if store is not None and _bf.read_file(store / "project-record.json").get(BOARD_STORED[(sec, key)]):
+                continue
         if _empty(have) or (tpl is not None and have == tpl):
             bad(f"[{sec}] {key}", "still the template value" if not _empty(have) else ("empty" if have is not None else "unset"),
                 LANE_FIX if (sec, key) == ("router", "command") else

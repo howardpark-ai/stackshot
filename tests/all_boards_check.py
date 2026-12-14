@@ -25,7 +25,7 @@ and the answer's post, from a loopback server of its own, which records every ad
     ALL_BOARDS_SHOTS=<folder> also saves a screenshot of each page there, and the page itself (all.html, and shot.html with the tokens filled in, for a screenshot with no server)."""
 import json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _scratch, _look_assets
 tmp = _scratch.mkdtemp(prefix="allboardschk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("ALL_BOARDS_SHOTS", "")
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
@@ -69,6 +69,9 @@ from stackshot.service import landed as _ldsvc
 _ldsvc.record("a7", now - 2 * D, "done", by="alpha-build", project="projects/alpha")      # an agent's close he has not cleared: the Closed review's New section draws a row for it, this board's and (copied) the other's
 
 fails = []; ran = []
+
+
+LOGO_LOADED = "() => { const i = document.querySelector('header.top img.logo'); return !!i && i.complete && i.naturalWidth > 0 }"      # a logo that did not load is a broken-image icon: complete, with no width
 
 
 def check(name, cond, got=None):
@@ -143,6 +146,9 @@ class H1(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        icon = _look_assets.asset(self.path)      # the logo beside the title: the real icon file, as the board's route serves it
+        if icon is not None:
+            self.send_response(200); self.send_header("Content-Type", icon[0]); self.send_header("Content-Length", str(len(icon[1]))); self.end_headers(); self.wfile.write(icon[1]); return
         if path.endswith("/answer-tokens"):
             ASKED.append(("GET", self.path))
             ids = [x for x in (re.search(r"ids=([^&]*)", self.path) or [0, ""])[1].replace("%2C", ",").split(",") if x]
@@ -332,6 +338,7 @@ with sync_playwright() as p:
                 check(f"{tag}: a click on '?' opens its explanation, inside the window", bool(pop) and not pop["hidden"] and pop["w"] > 0 and pop["left"] >= -0.5 and pop["right"] <= pop["vw"] + 0.5, pop)
                 pg.keyboard.press("Escape"); pg.wait_for_timeout(60)
                 check(f"{tag}: Escape closes the explanation", pg.evaluate("() => !document.querySelector('button.xp-b[aria-expanded=true]')"))
+            check(f"{tag}: the all-boards page's logo beside the site title loads (no broken-image icon)", pg.evaluate(LOGO_LOADED))
             if SHOTS:
                 pg.evaluate("() => window.scrollTo(0, 0)"); pg.screenshot(path=os.path.join(SHOTS, f"all-boards-{width}-{scheme}.png"), full_page=True)
             # an action on a row of another board: a note typed in the box of side's decision goes to /side/..., to nobody else
@@ -416,6 +423,7 @@ with sync_playwright() as p:
             st, sub = sty["st"], sty["sub"]
             check(f"{tag}: a state heading of the all-boards page draws like the single-board home's section heading (weight, case, spacing, colour, rule)", st == home1, (st, home1))
             check(f"{tag}: a board's sub-heading is flat and dim like the single-board home's section heading: its weight, case, spacing, text colour and rule colour, and no larger", all(sub[k] == home1[k] for k in ("fw", "tt", "ls", "color", "rule")) and sub["fs"] <= home1["fs"], (sub, home1))
+            check(f"{tag}: /?board=main's logo beside the site title loads (no broken-image icon)", pg.evaluate(LOGO_LOADED))
             if SHOTS:
                 pg.evaluate("() => window.scrollTo(0, 0)"); pg.screenshot(path=os.path.join(SHOTS, f"scope-{width}-{scheme}.png"), full_page=True)
             if scheme == "light":

@@ -151,9 +151,13 @@ HUB = pathlib.Path(push.A); HUB.mkdir(parents=True, exist_ok=True)
 Q = HUB / "queue-msg"; LOG = HUB / rr.LOG_NAME
 push.SRC, push.Q = "msg", str(Q)
 sock_sent = []
+_real_resolve = push.resolve
 push.resolve = lambda name: ""                  # no pane listens on a socket: every line takes the queue
 push.send = lambda sock, text: sock_sent.append((sock, text)) or True
+_real_inbox_serves = push.inbox_serves
+_real_pub = push.PUB
 push.inbox_serves = lambda name: False
+push.PUB = "a"                                 # this scenario's box is the machine of host-a: a pane listed there is one of this box (its line queues for the socket)
 def deliver(name, text, sender):
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf): rc = push.deliver(name, text, sender)
@@ -181,6 +185,133 @@ check("…and one by its transcript id", out.startswith("queued") and "retired" 
 rc, out = deliver("work-osprey-old", "[stackshot] work-osprey-old, a hand-off came to you", "stackshot")
 check("control: the same line for the pane gone as long is readdressed to its project", rc == 1 and out.startswith("queued (retired: work-osprey-old, ") and "sent to projects/alpha" in out
       and queued("work-osprey-old") == [] and len(routed("projects/alpha")) == n_alpha + 1, (rc, out))
+
+# a sleeper renamed while it slept: its heartbeat row still carries the old name, the registry (permanent id, aliases, transcripts) the new one. Its line still goes to the inbox the fleet tool wakes sleepers from
+from stackshot.service import audit_ticks as _at
+push.inbox_serves = _real_inbox_serves; push.PUB = _real_pub
+REN = "work-osprey-renamed"
+REGF = T / "links/a/session-registry.json"
+def reg_row(sid, name, aliases=(), tr=()):
+    return {"id": sid, "name": name, "aliases": list(aliases), "project": None, "project_key": None, "role": None, "lane": "max", "model": "opus", "effort": "medium", "pane": name, "cwd": "/work/example",
+            "state": "live", "created": "2026-10-21T21:00:00Z", "retired_at": None, "transcripts": [{"id": t, "machine": "a", "at": "2026-10-21T21:00:00Z", "why": "fresh"} for t in tr]}
+PERM = "00000000-0000-4000-8000-0000000000aa"
+REGF.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {PERM: reg_row(PERM, REN, aliases=["work-osprey-nap"], tr=[NAP])}}))
+os.utime(REGF, ns=(time.time_ns() + 99 * 10**9,) * 2); _sr.reset()
+check("renamed sleeper: the registry gives the new name for the sleeper's transcript (the heartbeat row keeps the old one)", _sr.display_name(NAP) == REN and idx[NAP]["name"] == "work-osprey-nap", (_sr.display_name(NAP), idx[NAP]["name"]))
+check("renamed sleeper: inbox_serves is true for the new name, by the permanent id and by the old name", push.inbox_serves(REN) and push.inbox_serves(PERM) and push.inbox_serves("work-osprey-nap"), (push.inbox_serves(REN), push.inbox_serves(PERM)))
+nq = len(queued(REN))
+rc, out = deliver(REN, "[stackshot] a notice for the renamed sleeper", "stackshot")
+check("renamed sleeper: a line to the new name waits in the inbox for the wake, not in the queue the local socket flushes", rc == 1 and out == f"inbox → {REN}" and len(queued(REN)) == nq and inbox.waiting("msg").get(REN) == 1, (rc, out, inbox.waiting("msg"), queued(REN)))
+check("renamed sleeper: the inbox line is addressed to the session's current name and the inbox reads its addressee asleep (what starts the wake)", any(str(i.get("to")) == REN and inbox.asleep(i) for i in inbox._items()), [(i.get("to"), i.get("src")) for i in inbox._items()])
+slept = _at._sleep_since(REN)
+check("renamed sleeper: the audit's sleep read sees it asleep by its current name, by its permanent id and by its old name (the time of its mark)", slept == _at._sleep_since(PERM) == _at._sleep_since("work-osprey-nap") and slept > 0, (slept, _at._sleep_since(PERM)))
+rc, out = deliver("work-osprey-nap2", "[stackshot] a notice for a sleeper never renamed", "stackshot")
+check("same-name sleeper (no registry row): its line waits in the inbox as before", out == "inbox → work-osprey-nap2" and len(queued("work-osprey-nap2")) == 0, (rc, out))
+check("same-name sleeper: the audit reads it asleep", _at._sleep_since("work-osprey-nap2") > 0)
+rc, out = deliver("work-nobody-here", "[stackshot] a notice for a name nobody lists", "stackshot")
+check("unknown name: nothing serves it and the line takes the local path as before (queued, or readdressed as a retired name)", not push.inbox_serves("work-nobody-here") and not out.startswith("inbox"), (rc, out))
+check("unknown name: the audit reads it awake", _at._sleep_since("work-nobody-here") == 0.0)
+# the sala rename of a sleeping session renames the marker and republishes the link store's row: the server's row of the sleeper takes that name (the view every reader uses), so the audit's sleep read, the mover tell and the message tool's lookup see the current name
+lk = T / "links/a/sessions.json"
+rows_lk = json.loads(lk.read_text())
+rows_lk[NAP.upper()]["name"] = REN
+lk.write_text(json.dumps(rows_lk)); os.utime(lk, ns=(time.time_ns() + 500 * 10**9,) * 2)
+cl.setup_result(HOST, True, now=NOW0 + 20)
+check("renamed sleeper: the view's row of the sleeper carries the name the link store has now, and the name it had before as previous_name", rd()[NAP]["name"] == REN and rd()[NAP].get("previous_name") == "work-osprey-nap" and rd()[NAP].get("sleeping") == iso(T0 + 300), rd()[NAP])
+idx2 = _sr._sessions_index()
+check("renamed sleeper: the heartbeat index (what the message tool and the audit read) lists it under its current name", idx2[NAP]["name"] == REN and [k for k, r in idx2.items() if r.get("name") == REN] == [NAP], (idx2[NAP], ))
+check("renamed sleeper: a row that is not a sleeper keeps the name the server holds (the link store's name is for a sleeper only)", rd()[OLD]["name"] == "work-osprey-old", rd()[OLD])
+try: _messaging._message(REN, "[stackshot] a note for the renamed sleeper", "stackshot"); refusal = ""
+except Exception as e: refusal = str(e)
+check("renamed sleeper: the message tool finds it by its current name (no `no session … in the heartbeat` refusal)", "in the heartbeat" not in refusal, refusal[:300])
+check("renamed sleeper: the audit's sleep read by the current name finds the row of its own (not only by the id)", _at._sleep_since(REN) == slept and slept > 0, (_at._sleep_since(REN), slept))
+
+# a line no inbox serves and no local socket can ever flush is a failure that is recorded, not "queued": the queue is flushed only to a socket of a pane on this box
+import shutil
+OTHER, HERE = "b", "c"
+def box(L, rows):
+    (cl.VIEW / L).mkdir(parents=True, exist_ok=True)
+    (cl.VIEW / L / "machine.json").write_text(json.dumps({"letter": L, "fleet": f"box-{L}", "checked": iso(NOW0)}))
+    (cl.VIEW / L / "sessions.json").write_text(json.dumps(rows))
+gone_at = iso(NOW0 - 3 * DAY)
+box(OTHER, {"11111111-0000-4000-8000-000000000001": {"name": "work-remote-gone", "machine": OTHER, "seen": gone_at, "gone": gone_at}})
+box(HERE, {"11111111-0000-4000-8000-000000000002": {"name": "work-local-gone", "machine": HERE, "seen": gone_at, "gone": gone_at}})
+real_reg = push.REG
+push.PUB = HERE; push.REG = str(T / "clisessions"); (T / "clisessions").mkdir()
+push.inbox_serves = _real_inbox_serves; _sr.reset()
+real_retired = push.retired; push.retired = lambda name, text, sender: ""          # the retired-name readdressing has its own cases above; here the line reaches the queue's door
+def qfiles(): return sorted(p.name for p in Q.glob("*.jsonl")) if Q.exists() else []
+before = qfiles()
+rc, out = deliver("work-remote-gone", "[stackshot] a notice for a pane on another machine", "stackshot")
+check("push: a line for a pane another machine runs, that no inbox serves, is not queued: exit 4 and a line that says why", rc == 4 and out.startswith("not delivered") and f"machine {OTHER}" in out and qfiles() == before, (rc, out, qfiles()))
+rc, out = deliver("work-nobody-anywhere", "[stackshot] a notice for a name nobody has", "stackshot")
+check("push: a name nothing lists at all still queues (a pane started a minute ago is in no list yet)", rc == 1 and out.startswith("queued") and qfiles() != before, (rc, out, qfiles()))
+for _f in set(qfiles()) - set(before): (Q / _f).unlink()
+rc, out = deliver("work-local-gone", "[stackshot] a notice for a pane of this box that is not up", "stackshot")
+check("push: a pane listed on this box with its socket down still queues (anchor-hub flushes it when the pane is back)", rc == 1 and out == "queued → work-local-gone" and len(queued("work-local-gone")) == 1, (rc, out))
+(T / "clisessions/1.json").write_text(json.dumps({"name": "work-cli-restarting", "sessionId": "22222222-0000-4000-8000-000000000003", "pid": 999999, "messagingSocketPath": str(T / "no-such.sock")}))
+rc, out = deliver("work-cli-restarting", "[stackshot] a notice for a pane whose CLI registry file is here", "stackshot")
+check("push: a name the CLI's own registry on this box lists (its socket not up) still queues", rc == 1 and out == "queued → work-cli-restarting" and len(queued("work-cli-restarting")) == 1, (rc, out))
+rc, out = deliver("22222222-0000-4000-8000-000000000003", "[stackshot] by its transcript id", "stackshot")
+check("push: …and by its transcript id", rc == 1 and out.startswith("queued"), (rc, out))
+(HUB / "paused-msg.json").write_text("{}")
+rc, out = deliver("work-remote-gone", "[stackshot] held for a reboot", "stackshot")
+check("push: a pause still queues the line, whatever the name (a pause is lifted by this box)", rc == 1 and out == "queued (paused for a reboot) → work-remote-gone" and len(queued("work-remote-gone")) == 1, (rc, out))
+(HUB / "paused-msg.json").unlink()
+cse = "cse_" + "A" * 24; real_cloud = push.cloud_send; push.cloud_send = lambda c, t: (False, "boom")
+rc, out = deliver(cse, "[stackshot] a cloud session's line", "stackshot")
+check("push: a cloud session whose send failed is queued as before (retried at the rescan)", rc == 1 and out == f"queued → {cse}", (rc, out))
+push.cloud_send = real_cloud
+push.SRC, push.Q = "hub", str(HUB / "queue")
+rc, out = deliver("work-remote-gone", "[anchor] an anchor notice", "stackshot")
+check("push: the anchors' own source (hub) is unchanged: queued", rc == 1 and out == "queued → work-remote-gone", (rc, out))
+push.SRC, push.Q = "msg", str(Q)
+_o = io.StringIO()
+with contextlib.redirect_stdout(_o): _rc = push.main(["--from", "stackshot", "work-remote-gone", "x"])
+check("push: the script's own exit code is the failure's (4), so a caller that reads it sees the line did not reach anyone", _rc == 4 and _o.getvalue().startswith("not delivered"), (_rc, _o.getvalue()))
+push.retired = real_retired; push.PUB = _real_pub; push.REG = real_reg
+for L in (OTHER, HERE): shutil.rmtree(cl.VIEW / L)
+rows_lk[NAP.upper()]["name"] = "work-osprey-nap"       # the later sections read the sleeper under the name it went to sleep with
+lk.write_text(json.dumps(rows_lk)); os.utime(lk, ns=(time.time_ns() + 600 * 10**9,) * 2); cl.setup_result(HOST, True, now=NOW0 + 21)
+push.inbox_serves = lambda name: False; _sr.reset()
+
+# a session renamed (same permanent id): the places that matched it by name alone find it by its old name or its new one
+from stackshot.anchors import anchors as _anc
+check("renamed session_hubs: a page that still lists the agent under its old name keeps the hub for the new name, and for the old name and the id",
+      all(_anc.session_hubs(n, {"projects/alpha": {"agents": {"work-osprey-nap": {}}}}, {}) == ["projects/alpha"] for n in (REN, "work-osprey-nap", PERM)), _anc.session_hubs(REN, {"projects/alpha": {"agents": {"work-osprey-nap": {}}}}, {}))
+check("renamed session_hubs: a page that lists some other name gives no hub", _anc.session_hubs(REN, {"projects/alpha": {"agents": {"work-other": {}}}}, {}) == [])
+cfg.CFG.setdefault("fleet", {})["operator_session"] = REN
+vv = cl._view(cl.load(), NOW0 + 30)
+check("renamed operator: the heartbeat row that carries the old name is the operator's session (matched by permanent id)", any(mj.get("master_session") == NAP and mj.get("master") == REN for mj, _rows in vv.values()), [mj.get("master_session") for mj, _rows in vv.values()])
+pane_dir = T / "cli-panes"; pane_dir.mkdir(); (T / "pane.sock").write_text("")
+(pane_dir / "1.json").write_text(json.dumps({"name": REN, "sessionId": "00000000-0000-4000-8000-0000000000bb", "pid": os.getpid(), "messagingSocketPath": str(T / "pane.sock"), "updatedAt": 5}))
+push.REG = str(pane_dir)
+check("renamed pane: the new name and an old name (alias) both find the live pane", all(_real_resolve(n) == str(T / "pane.sock") for n in (REN, "work-osprey-nap")), (_real_resolve(REN), _real_resolve("work-osprey-nap")))
+check("renamed pane: a name nobody has still finds no pane", _real_resolve("work-nobody-here") == "")
+# the old name is ambiguous (a second live session keeps it as an alias too): the registry cannot say whose it is, so each place keeps its raw-name behaviour
+PERM2 = "00000000-0000-4000-8000-0000000000ab"
+REGF.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {PERM: reg_row(PERM, REN, aliases=["work-osprey-nap"], tr=[NAP]), PERM2: reg_row(PERM2, "work-other", aliases=["work-osprey-nap"])}}))
+os.utime(REGF, ns=(time.time_ns() + 199 * 10**9,) * 2); _sr.reset()
+check("ambiguous alias: the registry resolves the shared old name to nobody", _sr.resolve("work-osprey-nap") is None and _sr.resolve(REN) == PERM)
+check("ambiguous alias: session_hubs for the shared name still matches a page that lists that exact name", _anc.session_hubs("work-osprey-nap", {"projects/alpha": {"agents": {"work-osprey-nap": {}}}}, {}) == ["projects/alpha"])
+check("ambiguous alias: the old name finds no pane (nothing carries it), as before", _real_resolve("work-osprey-nap") == "")
+cfg.CFG["fleet"]["operator_session"] = "work-osprey-nap"
+vv = cl._view(cl.load(), NOW0 + 30)
+check("ambiguous alias: the operator is still the row that carries the configured name", any(mj.get("master_session") == NAP for mj, _rows in vv.values()), [mj.get("master_session") for mj, _rows in vv.values()])
+# another live session holds, as its current name, a name this session keeps as an old alias: a line or a page for this session never lands on that other session
+REGF.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {PERM: reg_row(PERM, REN, aliases=["work-osprey-nap", "work-shared"], tr=[NAP]), PERM2: reg_row(PERM2, "work-shared")}}))
+os.utime(REGF, ns=(time.time_ns() + 299 * 10**9,) * 2); _sr.reset()
+check("alias held by another session: the shared name resolves to its holder, not to the session that keeps it as an old alias", _sr.resolve("work-shared") == PERM2 and _sr.resolve(REN) == PERM and "work-shared" in _sr.names_of(REN))
+other_dir = T / "cli-panes-other"; other_dir.mkdir(); (T / "other.sock").write_text("")
+(other_dir / "2.json").write_text(json.dumps({"name": "work-shared", "sessionId": "00000000-0000-4000-8000-0000000000cc", "pid": os.getpid(), "messagingSocketPath": str(T / "other.sock"), "updatedAt": 5}))
+push.REG = str(other_dir)
+check("alias held by another session: a line for the session's current name does not reach the other session's pane", _real_resolve(REN) == "", _real_resolve(REN))
+check("alias held by another session: the holder's own pane is still found by its name", _real_resolve("work-shared") == str(T / "other.sock"))
+check("alias held by another session: session_hubs gives the session no hub for a page that lists the other one", _anc.session_hubs(REN, {"projects/beta": {"agents": {"work-shared": {}}}}, {}) == [] and _anc.session_hubs("work-shared", {"projects/beta": {"agents": {"work-shared": {}}}}, {}) == ["projects/beta"])
+check("alias held by another session: a page that lists the session under its other old name still gives it the hub", _anc.session_hubs(REN, {"projects/beta": {"agents": {"work-osprey-nap": {}}}}, {}) == ["projects/beta"])
+cfg.CFG["fleet"]["operator_session"] = ""; push.REG = os.path.expanduser("~/.claude/sessions")
+REGF.unlink(); _sr.reset()
+push.inbox_serves = lambda name: False
 
 # ---- 4. the sessions tool
 ls = _wt_sessions._sessions_listing("", now=NOW0).split("\n")

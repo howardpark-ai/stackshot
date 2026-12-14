@@ -1,4 +1,4 @@
-"""tests/_audit_names.py: what the two audit-wording naming suites share (audit_names_one_member_scenario, audit_names_members_scenario).
+"""tests/_audit_names.py: what the two audit-wording naming suites share (audit_names_scenario, audit_names_scenario).
 
 `collect(who)` runs the audit and watch sentences that name the member an item is for (service/watching.py watch_label, wait_gates.py _watch_answer, checks.py, wait_fixes.py,
 released_live.py, waits/handoff.py), on an item whose member is `who`, and returns {case: text}. Each case calls a function the module has always had with the item as data, so the

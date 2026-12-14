@@ -1,6 +1,6 @@
 """Board-home look check (a browser; run by .github/workflows/browser.yml, not in the suite loop). tests/all_boards_check.py draws the page from a stub (rows put in by hand, a text-replaced board) and asserts geometry;
 this one starts the REAL server (tests/_home_look.py: the real app, a members file with two named boards, a person on both and one on a single board, several items on each, Korean on from a small locale folder of its
-own) and holds what a browser really draws to a fixed list of rules (tests/_home_look_rules.py, proved on known-bad pages by tests/home_look_rules_scenario.py):
+own) and holds what a browser really draws to a fixed list of rules (tests/_home_look_rules.py, proved on known-bad pages by tests/home_rows_scenario.py):
 
   empty-region     no empty visible block (an element with no text, no media and nothing painted that takes room, as an empty `div.bnote` did), and no block with children and words that renders with no size
   repeated-text    no two adjacent blocks with the same words (a stats line twice under `all`), no `harbor#harbor#231`

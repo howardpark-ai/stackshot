@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import threading
 from typing import Any
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.fleet import clients as _clients
 from stackshot.projects import brains as _brains
 from stackshot.projects import project_archive as _archive
 from stackshot.projects import project_registry as _pr
@@ -30,14 +32,15 @@ from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import contacts as _contacts
 
 
+log = logging.getLogger(__name__)
 PASS_NOT_FORM = ("refused: a pass opens only the New session form's calls: `sender` must be the key's label, or start with it and a `-`; "
                  "a caller that is not the form has no use for a pass")
 
 
-def _name_clash(name: str, key: str, pid: str, prefixes: list[str], reg: dict[str, Any]) -> str:
+def _name_clash(name: str, key: str, pid: str, prefixes: list[str], reg: dict[str, Any], board: str = "") -> str:
     """A name belongs to one project (every path, the form's too): the 409 text, or "" when the name is free for the project `key` (id `pid`) (project_verbs.name_clash,
     given the record's entries, the pending agents and the id-to-key lookup). Shared by `post project-agent` and `post project-agent-rename`."""
-    return _verbs.name_clash(name, key, pid, prefixes, reg, _pr.entries(), _prj._pending_all(), lambda pid2: _prj.id_to_key(pid2, reg))
+    return _verbs.name_clash(name, key, pid, prefixes, reg, _pr.entries(), _prj._pending_all(), lambda pid2: _prj.id_to_key(pid2, reg), board)
 
 
 def _recs_of(project: str, reg: dict[str, Any]) -> list[dict[str, Any]]:
@@ -118,10 +121,11 @@ def _project_agent_locked(machine: str, body: dict[str, Any], pages: dict | None
     bad = _verbs.agent_caller_refusal(rec, key, form, first, more, sender, _anc.is_id(sender), nm.get)
     if bad: return bad
     prefixes = _verbs.project_prefixes(rec, entry, reg)      # the name, else the page's slug: an agent is always <project>-<role>
-    bad = _verbs.prefix_refusal(name, prefixes, where)
+    board = _verbs.board_name()
+    bad = _verbs.prefix_refusal(name, prefixes, where, board)
     if bad: return bad
     new = {"front": front, "role": role, "mandate_line": mandate, **({"surface": surface} if surface else {})}
-    clash = _name_clash(name, key, rec["id"], prefixes, reg)
+    clash = _name_clash(name, key, rec["id"], prefixes, reg, board)
     if clash:
         return 409, {"error": clash}
     name, bad = _verbs.listed_answer(rec, key, where, name, front, mandate, surface)
@@ -170,7 +174,7 @@ def _project_agent_mandate(machine: str, body: dict[str, Any]) -> tuple[int, dic
             return 503, {"error": _verbs.unwritable(e)}
     _projects_sync_safe(force=True)
     m = _verbs.mirror(rec["id"], _page_io()) if key else {"state": "none", "key": "", "note": ""}
-    role = _prj.role_of(res["name"], _verbs.project_prefixes(rec, entry, reg))
+    role = _prj.agent_role(res["name"], _prj.stored_role(_pr.entries().get(rec["id"]), res["name"]), _verbs.project_prefixes(rec, entry, reg))
     return _verbs.mandate_answer(rec, key, where, res, m, role)
 
 
@@ -188,23 +192,29 @@ def _project_agent_rename_checks(machine: str, body: dict[str, Any]) -> Any:   #
     Answers: 200 {result: "renamed", ...} · 200 {result: "already renamed", note: "already renamed"} when OLD is no longer listed and NEW is (a
     retry after a lost reply: there is no stored OLD to compare, so that is taken as done) · 409 "<NEW> is already listed on <page>" while OLD is
     still listed too · 404 "<OLD> is not listed on <page>" · 409 for a NEW that belongs to another project (as project-agent) or is registered here
-    as a pending agent whose page line is owed · 400 a bad body, name or hub page, OLD and NEW the same name · 403 not the form · 404 unknown
+    as a pending agent whose page line is owed · 400 a bad body or name, a sub-page (or a page with a `hub:` line) whose own record entry lists neither OLD nor NEW, OLD and NEW the same name · 403 not the form · 404 unknown
     project · 422 the page's agents block is in a shape that cannot be edited in place · 502 gbrain did not give the page, refused the write or
     the read back does not show it · 409 "a rename of <page> is in progress; try again" while another rename of the same page is inside gbrain. Every refusal
     changes nothing. Pending agents and other agents are never touched; no session is renamed."""
     fields, bad = _verbs.rename_fields(machine, body, _caller_pass.form_pass_ok)
     if bad: return bad
-    project, old, new, sender = fields
+    return _rename_target(*fields)
+
+
+def _rename_target(project: str, old: str, new: str, sender: str, session: bool = False) -> Any:   # -> (status, JSON) to answer, or (rec, old, new, prefixes, reg, sender)
+    """The project and the name checks of a rename, once the gate and the names are settled. `session`: the registry saw the session rename itself (`follow_session_rename`), so the
+    form's rule that a new name starts with the project's name or the board's is not asked: the session's name is the user's, and the entry follows it."""
     reg = _prj.with_made(_registry("projects"))
     rec, bad = _verbs.pick_project(project, _recs_of(project, reg))
     if bad: return bad
     key = rec["key"]; entry = reg.get(key) or {}
-    bad = _verbs.hub_refusal(rec, entry, "rename the agent there")
+    bad = _verbs.hub_refusal(rec, entry, "rename the agent there", _verbs.holds_agent(_pr.entries().get(rec["id"]), old, new))   # a sub-page whose own record entry lists OLD (or NEW, a retry) is renamed on that entry
     if bad: return bad
     prefixes = _verbs.project_prefixes(rec, entry, reg)
-    bad = _verbs.prefix_refusal(new, prefixes, key or rec["id"])
+    board = _verbs.board_name()
+    bad = None if session else _verbs.prefix_refusal(new, prefixes, key or rec["id"], board)
     if bad: return bad
-    clash = _name_clash(new, key, rec["id"], prefixes, reg)
+    clash = _name_clash(new, key, rec["id"], prefixes, reg, board)
     if clash:
         return 409, {"error": clash}
     return rec, old, new, prefixes, reg, sender
@@ -411,8 +421,13 @@ def _project_agent_rename(machine: str, body: dict[str, Any]) -> tuple[int, dict
     gbrain never stalls `post project-agent` or `post project-list` (whose clients give up at 30 s). A second rename of the same page while one is in
     flight is a 409 "in progress", which changes nothing. The key leaves _RENAMING in a finally. A writer outside stackshot is caught by the put's
     expected revision."""
+    return _rename_run(lambda: _project_agent_rename_checks(machine, body))
+
+
+def _rename_run(checks: Any) -> tuple[int, dict[str, Any]]:
+    """The lock, the in-flight key, the write and the contacts of a rename; `checks()` is the answer or the tuple to go on with (see _project_agent_rename)."""
     with _PROJECT_LOCK:
-        pre = _project_agent_rename_checks(machine, body)
+        pre = checks()
         if isinstance(pre[0], int):
             return pre
         busy = pre[0]["key"] or pre[0]["id"]
@@ -424,6 +439,28 @@ def _project_agent_rename(machine: str, body: dict[str, Any]) -> tuple[int, dict
     finally:
         with _PROJECT_LOCK:
             _RENAMING.discard(busy)
+
+
+def follow_session_rename(old: str, new: str) -> None:
+    """The registry saw a session renamed `old` → `new` (fleet/clients.py, ON_RENAME): each project record that lists `old` as an agent and does not list `new` has the entry moved by the
+    one verb `post project-agent-rename` runs (project_verbs.agent_rename: the entry, the keeper mark, the board's fields, the page's lines), so there is one implementation. A project that lists
+    `new` already keeps today's alias and is left as it is; a name another project holds, a refusal or a failing write is one log line and changes nothing more, and the registry's rename stands.
+    Run again with the same pair it finds `old` listed nowhere and does nothing."""
+    try:
+        old, new = str(old or "").strip(), str(new or "").strip()
+        if not (_verbs.NAME_RE.fullmatch(old) and _verbs.NAME_RE.fullmatch(new)) or old.casefold() == new.casefold():
+            return
+        ents = _pr.entries()
+        pids = [pid for pid, e in ents.items() if _verbs.holds_agent(e, old) and not _verbs.holds_agent(e, new)]
+        for pid in pids:
+            status, out = _rename_run(lambda pid=pid: _rename_target(pid, old, new, "session-rename", session=True))
+            if status != 200:
+                log.warning("rename %s → %s: the entry on %s was not moved (%s: %s)", old, new, pid, status, str((out or {}).get("error") or out)[:200])
+    except Exception as e:  # noqa: BLE001
+        log.warning("rename %s → %s: the project entries were not moved (%s: %s)", old, new, type(e).__name__, e)
+
+
+_clients.ON_RENAME.append(follow_session_rename)
 
 
 def _project_agent_retire(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:

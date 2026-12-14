@@ -489,6 +489,16 @@ def update_unlocked(
     was, was_held = item.get("status"), h.is_held(item)
     was_parked = was_held or h.date_parked(item, was_until)      # (the relay line and the minute loop read a wait on a date as the park it replaces; the reply notes read the hold flag alone)
     outcome, reason, superseded_by = outcome.strip().lower(), reason.strip(), superseded_by.strip()
+    delivered_check = _checks.delivered_hold(item, sender.strip() or own_for, outcome, superseded_by, bool(str(check or "").strip()) or bool(clear_check)) if status == "completed" and was == "open" else ""
+    if delivered_check:      # a request item the mover finishes stays open until the reply that carried the result is drawn: the close is judged as any close (its gates), then kept in metadata.delivered while the check waits
+        pre_text = outcome_text.strip() or description.strip()
+        o_, r_, t_, _told, no_default_, _wrote = _close_default(gid, item_was, keeper_was, done, dropped, outcome, reason, pre_text, "", close_extra, _writes.close_tool())
+        fc.call(_gates.gate_close, gid, item, o_, r_, "", t_, no_default_, default="")
+        meta["check"] = delivered_check
+        meta["delivered"] = {"by": sender.strip() or own_for, "outcome": o_ or "done", "reason": r_, "outcome_text": t_, "at": time.time()}
+        meta["needs"] = ["external"]
+        meta["next"] = f"{sender.strip() or own_for}: nothing is left; the server closes this item once the reply that carried the result is drawn on the person's screen"
+        status, description, outcome_text, outcome, reason, state_change = "", "", "", "", "", True
     closing, reopening = status == "completed" and was != "completed", status == "open" and was == "completed"
     outcome_text = outcome_text.strip()
     if closing and description.strip():      # a caller that predates outcome_text still sends the end state as the description: it is the outcome text now, and the description stays as it was
@@ -988,7 +998,10 @@ def update_unlocked(
     if clear_due and not due:     # a postponement with no new date (an item with a due date had no way off)
         meta.pop("due", None); h.cap_ok_drop(meta, "due")
     work_note = ""
-    if said_l:                    # appended, never replaced: every entry keeps its position (the anchor the issue's trailer links)
+    if delivered_check:
+        work_note += (f"\nNot closed yet: {_gh.shown(gid)} came from a request, so it stays open until the reply that carried the result is drawn on the person's screen ({delivered_check}). "
+                      "Your close is kept as you gave it, and the server closes the item with it once the reply is drawn; nothing more is asked of you. If the reply is not drawn after a wait, the agent that sent the request is told again.")
+    if said_l:                   # appended, never replaced: every entry keeps its position (the anchor the issue's trailer links)
         meta["said"] = [*(meta.get("said") if isinstance(meta.get("said"), list) else []), *said_l]
         work_note += h.said_note(said_l)
     if clear_brief:                                                            # the item's brief: a filing edit, no clock moves; a later write that passes none keeps it
@@ -1034,6 +1047,7 @@ def update_unlocked(
             meta.pop("mover", None)      # an item that waits on his answer is his move, whoever picked it up: the agent stored as the picker goes with the wait, so it is no second mover beside him
     if "wait_kind" in model_drop:
         h.wait_end_sent_back(meta, (_we.PR, _we.BOX, _we.URL, _we.STORED))      # clear_wait on a wait the server set from the line's words
+        _sf.send_back(meta, _sf.OUTSIDE_PARK)      # clear_wait on the wait the server parked for an outsider's steps: the server leaves those steps' words alone
         if was_until and not (wake or hold):
             for k_ in _uw.LEGACY_FIELDS:                # clear_wait drops the stored until (model.WAIT_GROUP); the old working fields it stood as go with it
                 meta.pop(k_, None)

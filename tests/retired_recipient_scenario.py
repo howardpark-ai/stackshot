@@ -180,7 +180,7 @@ a0 = len(routed("projects/alpha"))
 res = _messaging._message("work-osprey-old", "a question for the retired agent", "home-beta")
 check("the message tool sends a message to a retired name to its project and says so in front of the usual answer", res.startswith("'work-osprey-old' is retired (") and "so this went to its project 'projects/alpha' instead — held for the router — the router rules notice" in res and len(routed("projects/alpha")) == a0 + 1, res)
 res = _messaging._message("work-osprey-builder", "to an old name of a live session", "home-beta")
-check("…an old name of a live session the same (the heartbeat knows no pane of that name)", "so this went to its project 'projects/alpha' instead" in res, res)
+check("…an old name of a renamed live session is not retired: the message goes to the session under its new name, and the reply says so", res.startswith("'work-osprey-builder' is now named 'work-osprey-x', so this went to 'work-osprey-x' — ") and "retired" not in res.split(" — ")[0] and len(routed("projects/alpha")) == a0 + 1, res)
 try: _messaging._message("zz-lone-old", "nobody takes this", "home-beta"); e = ""
 except ToolError as x: e = str(x)
 check("a retired name no project takes is refused to a session, as before (the refusal is the return to the sender)", e.startswith("Refused: 'zz-lone-old' cannot receive this") and "no project page that reaches someone else" in e, e)
@@ -310,6 +310,26 @@ put("work-osprey-old", [wake(5, 1 * H)])
 blind = rr.sweep(SQ, apply=True, now=NOW, deliver=push.deliver, load=load)
 check("a sweep whose view of the fleet is partial calls no name gone: every line is kept, nothing moved or journalled", blind["actions"].get("rerouted", 0) == 0 and blind["unreadable_view"] and (SQ / "work-osprey-old.jsonl").exists(), blind)
 _sr._sessions_index = _idx
+
+# ---- 9. a renamed session that runs under its new name, asked about by the old one
+REG_KEPT = REG.read_text()
+def hb(name, gone=None): return {"name": name, "machine": "a", "url": "", "seen": "x", **({"gone": gone_iso(gone)} if gone else {})}
+REG.write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {
+    uid(120): reg_row(uid(120), "ren-new", aliases=["ren-old"], tr=[uid(220)]),                          # renamed while it slept: a stale row still carries the old name
+    uid(121): reg_row(uid(121), "ctl-first", aliases=["ctl-shared"], tr=[uid(221)]),                     # renamed, and another session took its old name since
+    uid(122): reg_row(uid(122), "ctl-shared", tr=[uid(222)])}}))
+roles9 = view[1]
+v_run = ({uid(220): hb("ren-new"), uid(230): hb("ren-old", 7200)}, roles9)           # the session runs under its new name; the stale row of the old one is long gone
+v_none = ({uid(220): hb("ren-new", 7200), uid(230): hb("ren-old", 7200)}, roles9)    # every row of it gone
+check("9 gone_why: an old name whose stale row is gone, while the session runs under its new name, is a renamed session (not a pane gone)", rr.gone_why("ren-old", view=v_run) == "an old name of ren-new", rr.gone_why("ren-old", view=v_run))
+check("9 gone_why: …and when no row of the session runs, the stale row's own reason stands", "gone for" in rr.gone_why("ren-old", view=v_none), rr.gone_why("ren-old", view=v_none))
+v_ctl = ({uid(221): hb("ctl-first"), uid(240): hb("ctl-shared", 7200)}, roles9)       # the old name now belongs to another session, whose pane is gone
+check("9 gone_why: an old name another live session holds now is not an old name of the renamed one", rr.gone_why("ctl-shared", view=v_ctl) != "an old name of ctl-first" and "gone for" in rr.gone_why("ctl-shared", view=v_ctl), rr.gone_why("ctl-shared", view=v_ctl))
+check("9 _sender_session: a sender label with the old name of a running renamed session stands for that session", rr._sender_session("ren-old", v_run) == "ren-new", rr._sender_session("ren-old", v_run))
+check("9 _sender_session: …a session that does not run is none", rr._sender_session("ren-old", v_none) == "", rr._sender_session("ren-old", v_none))
+check("9 _sender_session: an old name another session holds now stands for that one, which does not run: none", rr._sender_session("ctl-shared", ({uid(221): hb("ctl-first")}, roles9)) == "", rr._sender_session("ctl-shared", ({uid(221): hb("ctl-first")}, roles9)))
+check("9 _sender_session: a name a pane runs under stands for itself", rr._sender_session("ren-new", v_run) == "ren-new", rr._sender_session("ren-new", v_run))
+REG.write_text(REG_KEPT)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed" if not fails else f"{len(fails)} check(s) failed")
 sys.exit(1 if fails else 0)

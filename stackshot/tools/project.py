@@ -11,9 +11,11 @@
     tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] [--role lead|builder] --mandate "one line"        the agent on the project's agents map, then the page's agents: block; refused (409) when another board lists the name: retire it there first
     tools/project.py agent-mandate PROJECT NAME --mandate "one line"                      the mandate line of an agent already on the map changed (record first, then the page's agents: block)
     tools/project.py agent-role PROJECT NAME (front|lead|builder)                         the stored role of an agent already on the map (a front agent holds front, a background agent lead or builder; one lead and one builder a project); the record only
+    tools/project.py board-set (front|audit_agent|builder) NAME                           the agent the board itself names (its front, the session that runs its audit, the builder the audit's findings go to), stored in the project record and published in the roster; an empty NAME takes it off
+    tools/project.py board-set front_agent NAME --mandate-line TEXT [--keeper]            the front's own entry (NAME is the board's front, set first): its mandate line and keeper flag, which stand for its line on the map of the project it serves
     tools/project.py agent-background PROJECT NAME                                        a listed front agent turned background in place: its keeper mark and the project's status stay
-    tools/project.py agent-retire PROJECT NAME                                            the agent off the map; the archive rule is applied (no agent and no open item archives)
-    tools/project.py agent-rename PROJECT OLD NEW                                         the entry renamed in place
+    tools/project.py agent-retire PROJECT NAME                                            the agent off the map; the archive rule is applied (no agent and no open item archives); the board's front agent keeps the mark
+    tools/project.py agent-rename PROJECT OLD NEW                                         the entry renamed in place (the board's front, audit_agent, builder that name it follow)
     tools/project.py keeper PROJECT AGENT [--apply]                                       moves the project's keeper mark to a listed agent: a dry run unless --apply (old mark, new mark, the sessions whose roles move); --apply keeps an undo file
     tools/project.py page-keeper PAGE [PAGE ...] (--agent AGENT | --hand-back) [--apply]  sets the own keeper mark of sub-pages to a listed agent, or hands them back to the keeper above (--hand-back): a dry run unless --apply
                                                                                           (each page's old and new keeper); the pages may sit under different projects; one bad key refuses the whole call; --apply keeps an undo file
@@ -26,7 +28,7 @@
     tools/project.py restore --undo FILE [--apply]                                        takes a restore back through the undo file it kept (a dry run unless --apply)
 
 The keeper is a mark on one agent of the project's map (docs/projects.md). agent-add marks a project's first agent (a later one is never marked, and a project with a mark never gets a second), agent-rename makes
-the mark follow the new name, and agent-retire of the marked agent moves the mark to the project's builder, else its -main agent, else clears it (said in the answer, never left naming a retired agent). `keeper` moves it on purpose:
+the mark follow the new name, and agent-retire of the marked agent moves the mark to the project's builder, else its -main agent, else clears it (said in the answer, never left naming a retired agent); the board's front agent (board-set front_agent --keeper) is not leaving, so the mark stays on it. `keeper` moves it on purpose:
 it refuses (404) an agent the record does not list and (409) a retired project; it moves the one mark and never adds a second. Its --apply writes the record only (the page's mirror lines do not carry the mark), and prints the
 `restore --undo FILE --apply` command that takes the change back.
 `page-keeper` does the same for sub-pages: a sub-page has no entry of its own, so its mark (`page_keepers`, docs/projects.md) is written on the entry of the project above it, for every page named, in one atomic change of the
@@ -93,6 +95,8 @@ def _parser() -> argparse.ArgumentParser:
     am = sub.add_parser("agent-mandate"); am.add_argument("project"); am.add_argument("name"); am.add_argument("--mandate", required=True)
     ar = sub.add_parser("agent-retire"); ar.add_argument("project"); ar.add_argument("name")
     ao = sub.add_parser("agent-role"); ao.add_argument("project"); ao.add_argument("name"); ao.add_argument("role", choices=["front", "lead", "builder"])
+    bs = sub.add_parser("board-set", description="store the agent the board itself names: front, audit_agent or builder (an empty NAME takes the field off); front_agent stores the front's own entry: NAME is the front, with --mandate-line (required) and --keeper"); bs.add_argument("field", choices=["front", "audit_agent", "builder", "front_agent"]); bs.add_argument("name")
+    bs.add_argument("--mandate-line", default="", help="front_agent only: the front's mandate line"); bs.add_argument("--keeper", action="store_true", help="front_agent only: the front is its project's keeper")
     ab = sub.add_parser("agent-background"); ab.add_argument("project"); ab.add_argument("name")
     an = sub.add_parser("agent-rename"); an.add_argument("project"); an.add_argument("old"); an.add_argument("new")
     kp = sub.add_parser("keeper", description="move the project's keeper mark to another listed agent (a dry run unless --apply)"); kp.add_argument("project"); kp.add_argument("agent")
@@ -176,6 +180,8 @@ def run(a: argparse.Namespace) -> dict:
         return pv.agent_mandate(a.project, a.name, a.mandate, **kw, **dry)
     if a.cmd == "agent-role":
         return pv.agent_role(a.project, a.name, a.role, **kw, **dry)
+    if a.cmd == "board-set":
+        return pv.board_set(a.field, a.name, by=a.by, mandate_line=a.mandate_line, keeper=a.keeper, **dry)
     if a.cmd == "agent-background":
         return pv.agent_background(a.project, a.name, **kw, **dry)
     if a.cmd == "agent-retire":

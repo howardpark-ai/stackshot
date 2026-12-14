@@ -23,6 +23,7 @@ from stackshot.anchors import receiver_health as _rh
 from stackshot.core import config as _cfg, readonly as _ro, store as _store, interp as _interp, behind_door_members as _bdm
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_PATH, _item_gid
+from stackshot.service import translate as _translate
 from stackshot.service.store import _load
 from stackshot.web import i18n as _i18n, render as _rmod
 from stackshot.web.answers import _answer_token
@@ -32,7 +33,7 @@ from stackshot.web import legacy_redirect as _legacy
 from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.auth import admin as _admin
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
-from stackshot.web.ui import under
+from stackshot.web.ui import item_words as _item_words, under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
 
 
@@ -125,7 +126,9 @@ def _item_page(request: Request, gid: str):
                 kw["contact"] = _contact_label(_load(gid))
             except Exception:  # noqa: BLE001  — an extra; the row then reads the stored contact
                 pass
-        return HTMLResponse(board.item_html(gid, answer=box, **kw), headers={"Cache-Control": "no-store"})
+        with _item_words.reading(request.cookies):
+            page = board.item_html(gid, answer=box, **kw)
+        return HTMLResponse(page, headers={"Cache-Control": "no-store"})
     except KeyError:
         return PlainTextResponse("no such item", status_code=404)
 
@@ -230,8 +233,8 @@ _BOARD_FAIL_BACKOFF_S = 10.0               # after a failed draw no other is tri
 
 
 def _home_sig() -> tuple:
-    """What a kept draw of the home depends on besides its age: the words (a catalog added, removed or edited) and the board's name in the header (a rename); a change makes the held draws stale at once."""
-    return (_i18n.signature(), _bdm.site_title())
+    """What a kept draw of the home depends on besides its age: the words (a catalog added, removed or edited), the board's name in the header (a rename) and, for a Korean draw, the stored translations of item text; a change makes the held draws stale at once."""
+    return (_i18n.signature(), _bdm.site_title(), _translate.stamp() if _i18n.current() == _translate.LANG else 0)
 
 
 def _board_home_draw_locked() -> dict[str, Any]:

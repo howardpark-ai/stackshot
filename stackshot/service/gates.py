@@ -33,6 +33,7 @@ from stackshot.core import behind_door_settings as _bds
 from stackshot.core import boards as _boards
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
+from stackshot.core import datewords as _datewords
 from stackshot.core import store as _store
 from stackshot.core.instance import NAME
 from stackshot.fleet import clients as _clients
@@ -1605,6 +1606,8 @@ def gate_self_wait(gid: str, sender: str, *, next_text: str = "", wake: str = ""
 
 BUSY_HOLD_REFUSAL = ("Refused: this item is being moved now: {live} is running on it, so it is not paused. Keep it in hand and write where its step stands (work=<one line>, state in progress) "
                      "instead of a park. Park it only once nothing of yours is running on it.")
+BUSY_READ_NOTE = (" The list of your running subagents was read {ago} ({when}); it is read again about every 5 minutes, and a subagent that has already ended stops counting at the next read, "
+                  "so the same park then passes.")      # added to BUSY_HOLD_REFUSAL (never to the release refusal, which rests on the release unit) when the snapshot's read time is known
 
 
 BUSY_RELEASE_PREFIX = "a release of PR #"      # what the words of a running release begin with (audit/busy_hold.py `live_release`): the refusal that names one is BUSY_RELEASE_REFUSAL
@@ -1644,9 +1647,9 @@ def _busy_mover(gid: str, *, mover: str = "", next_text: str = "", clear_needs: 
 
 def gate_busy_hold(gid: str, sender: str, *, hold: bool = False, wake: str = "", ask_by: str = "", wait_kind: str = "", needs: Any = "", after: Any = "", mover: str = "",
                    next_text: str = "", status: str = "", done: Any = None, clear_hold: bool = False, clear_wake: bool = False, clear_wait: bool = False, clear_needs: bool = False,
-                   clear_after: bool = False, clear_next: bool = False, live: Callable[[str, str], str] | None = None) -> None:
+                   clear_after: bool = False, clear_next: bool = False, live: Callable[[str, str], str] | None = None, read_at: Callable[[], float | None] | None = None) -> None:
     """Refuse (ToolError) a hold the item's mover sets on an item it is moving at this moment: an item an agent is working on is kept in hand, never paused. An item already on hold counts (its mover is the one who
-    picks it up). `live(item, mover)` is the server's proof (audit/busy_hold.py): the words for what of the mover's own is running on the item (`your subagent "<description>"`, or `a release of PR #<n> tied to this item is running (<what was read>)`
+    picks it up). `read_at()` is when the snapshot behind a subagent's refusal was read (epoch seconds, None when unknown): the refusal then says so and that the list is read about every 5 minutes. `live(item, mover)` is the server's proof (audit/busy_hold.py): the words for what of the mover's own is running on the item (`your subagent "<description>"`, or `a release of PR #<n> tied to this item is running (<what was read>)`
     for a release of a pull request tied to the item that is running, which gets its own refusal text), "" when nothing is or nothing can be told; None passes every write. A write that parks is a hold, or a date alone (a wake or an until: the write turns it into a hold), with no named blocker: neither in this write (a wait_kind other than time,
     an after link, a needs, a relay's ask_by) nor already stored on the item (an anchor, relay, item or event wait, an open `after`, a `needs` that names someone outside: any wait the model reads as other than a
     plain wait on a time), and no clear_* of the park. Never refused: the guard off (`[model] busy_hold_guard`), an owner's write, a write by anyone but the item's mover, a closed item or a write that closes it or
@@ -1670,8 +1673,22 @@ def gate_busy_hold(gid: str, sender: str, *, hold: bool = False, wake: str = "",
     except Exception as e:  # noqa: BLE001  — the rule is an extra: a failure in it (or an unreadable subagent) lets the write through, never a 500
         print(f"busy hold guard: {gid} not judged: {e.__class__.__name__}: {e}; the write passes", file=sys.stderr, flush=True)
         return
+    if what and what.startswith(BUSY_RELEASE_PREFIX):
+        raise ToolError(BUSY_RELEASE_REFUSAL.format(live=what))
     if what:
-        raise ToolError((BUSY_RELEASE_REFUSAL if what.startswith(BUSY_RELEASE_PREFIX) else BUSY_HOLD_REFUSAL).format(live=what))
+        raise ToolError(BUSY_HOLD_REFUSAL.format(live=what) + _busy_read_note(read_at))
+
+
+def _busy_read_note(read_at: Callable[[], float | None] | None) -> str:
+    """The sentence that tells when the subagent list behind a refusal was read ("" when `read_at` is not given or gives no time): the list is the fleet's last agent-state push, read about every 5 minutes, so a subagent that ended since still shows as running. The time is written as the other refusals write one (N min ago, then the day and clock in the instance zone)."""
+    try:
+        t = read_at() if read_at is not None else None
+        if t is None:
+            return ""
+        ago = f"{max(int((time.time() - float(t)) // 60), 0)} min ago"
+        return BUSY_READ_NOTE.format(ago=ago, when=_datewords.when_words(dt.datetime.fromtimestamp(float(t), _cfg.tz())))
+    except Exception:  # noqa: BLE001  — the time is an extra on the refusal: a failure leaves its plain words
+        return ""
 
 
 def busy_note_answer(gid: str, *, hold: bool = False, next_text: str = "", reword: Any = None, mover: str = "", live: Callable[[str, str], str] | None = None) -> "str | None":
@@ -2277,13 +2294,19 @@ def registry_hit(name: str, value: str) -> tuple[str | None, dict[str, Any]]:
 
 
 def other_board_refusal(value: str) -> str:
-    """The refusal of a project that lives on another board, or "" when the call may go on: `value` (a project as a call names it: a page key, a bare slug, a sub-page) is held by the own, not retired project
-    record of another board (core/boards.live_holder) and this board holds no live record of its own for it. The text names that board, as a call's `board` argument writes it. Not refused: a project no
+    """The refusal of a project that lives on another board (`other_board_hit`), or "" when the call may go on."""
+    hit = other_board_hit(value)
+    return f'Refused: project {hit[1]} is on board {hit[0]}: pass board="{hit[0]}"' if hit else ""
+
+
+def other_board_hit(value: str) -> tuple[str, str] | None:
+    """(board name, project key) of the other board that holds a project `value` names, or None when the call may go on: `value` (a project as a call names it: a page key, a bare slug, a sub-page) is held by the own, not retired project
+    record of another board (core/boards.live_holder) and this board holds no live record of its own for it. The name is the board as a call's `board` argument writes it. Not refused: a project no
     board's record holds, one this board's own record holds live, a project id; no other board configured is no check. A board whose record cannot be read is no holder (fail open, a line to stderr)."""
     try:
         v = _pages.norm(str(value))
         if not v or _prj.is_id(v):
-            return ""
+            return None
         pats = (_cfg.CFG.get("registries", {}).get("projects", {}) or {}).get("match") or ["{value}"]
         raw = str(value).strip().strip("/").removesuffix(".md")      # the way pages.norm reads a key: no slash around it, no .md
         keys = list(dict.fromkeys([v] + [p.format(value=raw) for p in pats]))
@@ -2292,17 +2315,16 @@ def other_board_refusal(value: str) -> str:
         for k in keys:       # this board's own live record for the project (or the project a sub-page belongs to) wins: nothing is refused
             top = _iproj.top_of(k)
             if any(live(c) for c in dict.fromkeys([top] + [p.format(value=top.strip().strip("/")) for p in pats])):
-                return ""
+                return None
         cands = list(keys)
         for k in keys:
             parts = k.split("/")
             cands += ["/".join(parts[:n]) for n in range(len(parts) - 1, 1, -1)] + [_iproj.top_of(k)]
         hit = _boards.live_holder(list(dict.fromkeys(cands)))
-        if hit:
-            return f'Refused: project {hit[1]} is on board {hit[0]}: pass board="{hit[0]}"'
+        return hit
     except Exception as e:  # noqa: BLE001 — a check that cannot be made never stops a write
         print(f"project board check not made, the call goes through: {e!r}", file=sys.stderr, flush=True)
-    return ""
+    return None
 
 
 def gate_metadata(meta: dict[str, Any], *, creating: bool, refile: bool = False) -> None:

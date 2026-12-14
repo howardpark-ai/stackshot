@@ -19,7 +19,7 @@ the files. It checks that:
     EXPLAIN_SHOTS=<folder> also saves a screenshot of each page with a popup open there."""
 import datetime, json, logging, os, pathlib, re, subprocess, sys, time, zoneinfo
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch
+import _scratch, _look_assets
 tmp = _scratch.mkdtemp(prefix="xplchk-"); T = pathlib.Path(tmp)
 SHOTS = os.environ.get("EXPLAIN_SHOTS", "")
 toml = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
@@ -86,12 +86,12 @@ _kept = _ov_log.log_kept; _ov_log.log_kept = lambda: False      # the log is wri
 try: drawn["audits-log-off"] = board().audits_html()
 finally: _ov_log.log_kept = _kept
 _cfg.CFG["audit"].update(enabled=True, pattern_review="shadow")
-card_page = T / "pages" / "audit-card.html"; card_page.write_text(board().html(), encoding="utf-8")      # the home page with the side panel's Audit card drawn
+card_page = T / "pages" / "audit-card.html"; card_page.write_text(_look_assets.inline_favicon(board().html()), encoding="utf-8")      # the home page with the side panel's Audit card drawn
 card_status = {**audit.status(), "card": audit_overview.card(time.time())}                             # what GET /audit/status answers for that card
 _cfg.CFG["audit"].clear(); _cfg.CFG["audit"].update(audit_was)
 FILES = {}
 for name, h in drawn.items():
-    FILES[name] = T / "pages" / f"{name}.html"; FILES[name].write_text(h, encoding="utf-8")
+    FILES[name] = T / "pages" / f"{name}.html"; FILES[name].write_text(_look_assets.inline_favicon(h), encoding="utf-8")      # a page opened from a file has no /favicon.svg route: the logo carries the real icon
 
 # the popup of the button with this id: its state, its box, what lies over it, and the contrast of its words with its ground
 STATE = r"""id => { const b = document.getElementById(id), p = document.getElementById(b.getAttribute('aria-controls')), r = p.getBoundingClientRect(), s = getComputedStyle(p), br = b.getBoundingClientRect();

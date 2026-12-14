@@ -455,6 +455,32 @@ g42 = _get_tool._fmt({**rd(42), "gid": "a42"})
 check("…and get's checklist has the steps alone, in the page's order with their stored numbers, with no row for his decisions",
       re.search(r"checklist:\n1\. \[done · home-agent · [^\]]+\] home-agent: first look\n3\. \[dropped · home-agent · [^\]]+\] home-agent: second look\n2\. \[open\] home-agent: build option A", g42) is not None
       and "picked" not in g42[g42.find("checklist:"):] and [x["text"] for x in S.view(mt(42))] == ["home-agent: first look", "home-agent: build option A", "home-agent: second look"], g42[g42.find("next:"):])
+from stackshot.web.ui import panel_timeline as _ptl, render_home as _rh
+said_ = _rh._t
+_rh._t = lambda key, **f: f"XL-{key} {f.get('choice', '')}" if key == "wait_ask.picked" else said_(key, **f)
+try:
+    n42x = nx(ui_render.Board(str(STORE)).item_html("a42"))
+finally:
+    _rh._t = said_
+check("a decided row says 'picked' in the page's language, from the copy catalog", "Oliver: XL-wait_ask.picked Approve" in n42x and "picked Approve" not in n42x.replace("XL-wait_ask.picked", ""), n42x[:1400])
+long_ = "please wait until the second quote is in and then take whichever of the two is cheaper"
+item(43, next="home-agent: apply it", steps=[
+    {"text": "Oliver: Which one? → Ship", "status": "done", "by": "Oliver", "at": now - 300},
+    {"text": 'Oliver: And when? → "on Friday"', "status": "done", "by": "Oliver", "at": now - 200},
+    {"text": f'Oliver: Anything else? → "{long_[:60].rstrip()}…"', "status": "done", "by": "Oliver", "at": now - 100},
+    {"text": "home-agent: apply it", "status": "open"}],
+    answers=[{"ts": now - 300, "kind": "decision", "choice": "Ship", "choice_line": "ship it now", "via": "board"},
+             {"ts": now - 200, "kind": "decision", "text": "on Friday", "via": "board"}, {"ts": now - 100, "kind": "decision", "text": long_, "via": "board"}])
+snap()
+b43 = ui_render.Board(str(STORE))
+sl43 = S.view(mt(43))
+order43 = S.drawn_order(sl43, b43.decision_rows(rd(43), sl43))
+for what, meta43 in (("no sentence", {}), ("a sentence from before the answers", {"timeline": [{"at": now - 400, "by": "home-agent", "text": "asked him"}]})):
+    words43 = [w for w, _ in _ptl.rows(order43, meta43, mt(43)["answers"])]
+    check(f"the panel's timeline shows each answer once, as the step it ticked; typed words the step cuts keep their longer row too ({what})",
+          [sum(k in w for w in words43) for k in ("Ship", "on Friday")] == [1, 1] and "Oliver: Which one? → Ship" in words43 and f"Oliver: {long_}" in words43, words43)
+n43 = nx(b43.item_html("a43"))
+check("…while the item page keeps the answer's own row, with the option's line", "Oliver: picked Ship (ship it now)" in n43, n43[:1800])
 check("drawn_order is stable for finished steps marked at the same time or with no time, and leaves the list it is given alone",
       [x["text"] for x in S.drawn_order([S._step("o1"), S._step("d1", S.DONE, "k", 5), S._step("o2"), S._step("x1", S.DROPPED, "k", 5), S._step("z", S.DONE, "k", 0)])] == ["z", "d1", "x1", "o1", "o2"])
 

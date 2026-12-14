@@ -638,7 +638,7 @@ try:
         check("... Your move holds the member's two decisions and a step, oldest first, drawn with their forms, with the board's prefix told", "decide the main thing" in got["lists"]["your-move"][0] and "decide the second thing" in got["lists"]["your-move"][2] and 'hstep' in got["lists"]["your-move"][1] and len(got["lists"]["your-move"]) == 3 and all('class="hanswer' in y for y in got["lists"]["your-move"]) and got["prefix"] == "", got["lists"]["your-move"][:1])
         check("... the Closed list is the board's closed rows, the count the whole list's, and the number of new closes is told", got["counts"]["closed"] == 2 and len(got["lists"]["closed"]) == 2 and "main shipped" in got["lists"]["closed"][0] and "main older" in got["lists"]["closed"][1] and type(got["new"]) is int, got.get("counts"))
         check("... the route is read only: POST is not allowed", c.post(P, headers=sign("ada")).status_code in (404, 405))
-        # the board's answer to the front door's question of which board an id or a recipient belongs to (routes/door_owns.py; the door's side is tests/frontdoor_infer_scenario.py)
+        # the board's answer to the front door's question of which board an id or a recipient belongs to (routes/door_owns.py; the door's side is tests/door_names_scenario.py)
         from stackshot.web.routes import door_owns as _owns
         from stackshot.github import ghsync as _ghs
         Q = "/frontdoor/owns"

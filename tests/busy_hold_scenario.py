@@ -10,6 +10,8 @@ items as the hourly audit reads it). Unknown is never a refusal.
 
   1  refuses     a tied live subagent (by the item's id, by an anchored pull request, by its brief when the description names none) refuses a hold and a date alone; the text names the subagent, tells the mover to
                  keep the item in hand with work=, and carries no id of another item
+                 the refusal of a running subagent also says when the subagent list was read and that it is read about every 5 minutes (an ended subagent stops counting at the next read), when the read time is given;
+                 the release refusal never does
   2  passes      a subagent tied to ANOTHER item of the mover, none running, a read that is Unreadable or raises, a subagent entry the sender could not read, a running subagent that names no item, a sender that
                  is not the mover, the owner, the guard off, a closing write, done=, a clear_* of the park, a named blocker (wait_kind, after, needs, ask_by), a hand-off to another session, an item that is
                  not open, an item with no mover, no live callable at all
@@ -68,7 +70,8 @@ def check(name, cond, got=None):
     if not cond: fails.append(name); print(f"FAIL [{PART[0]}] {name}" + (f": {str(got)[:1500]}" if got is not None else ""))
 
 from fastmcp.exceptions import ToolError
-from stackshot.audit import busy_hold, subagent_tie
+from stackshot.audit import agent_state as _agent_state, busy_hold, subagent_tie
+from stackshot.core import datewords as _datewords
 from stackshot.core import config as _cfg
 from stackshot.web import server
 from stackshot.web import wiring    # `_busy_live` is web/wiring.py's
@@ -166,6 +169,26 @@ put(5, mover=BACK)
 check("1 a very long description is clipped, one line", len(gate(live_for([sub("Build @1 " + "x " * 300)]))[1]) < 600, len(gate(live_for([sub("Build @1 " + "x " * 300)]))[1]))
 check("1 a subagent with no description is still named (by its brief)", 'your subagent is running' in gate(live_for([sub("", brief="the work of @1")]))[1], gate(live_for([sub("", brief="the work of @1")])))
 check("1 the first of several subagents that is tied is the one named", X('your subagent "Build @1 (second)"') in gate(live_for([sub("Another item, @2"), sub("Build @1 (second)")]))[1])
+
+# the read time: the subagent list is the fleet's last push (about every 5 minutes), so the refusal says when it was read and that an ended subagent stops counting at the next read
+READ = NOW - 3 * 60 - 20      # the snapshot was read 3 min 20 s ago
+WHEN = _datewords.when_words(dt.datetime.fromtimestamp(READ, _cfg.tz()))
+got = outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=live_for(BUILD), read_at=lambda: READ))
+check("1 a running-subagent refusal says when the list was read (N min ago, then the day and clock in the instance zone)", refused(got) and f"read 3 min ago ({WHEN})" in got[1], got)
+check("1 …that it is read about every 5 minutes, and that an ended subagent stops counting at the next read, so the same park then passes",
+      "about every 5 minutes" in got[1] and "already ended stops counting at the next read" in got[1] and "same park then passes" in got[1], got)
+check("1 …after the plain words, which are unchanged (the subagent is named, and the mover is told to keep it in hand)", got[1].startswith(gates.BUSY_HOLD_REFUSAL.format(live=X('your subagent "Build @1: the export fix"'))), got)
+got = outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=live_for(BUILD)))
+check("1 with no read time given the refusal has today's words and no more", got == ("refused", gates.BUSY_HOLD_REFUSAL.format(live=X('your subagent "Build @1: the export fix"'))), got)
+got = outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=live_for(BUILD), read_at=lambda: None))
+check("1 …and with a read time that cannot be told", got == ("refused", gates.BUSY_HOLD_REFUSAL.format(live=X('your subagent "Build @1: the export fix"'))), got)
+got = outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=live_for(BUILD), read_at=lambda: 1 / 0))
+check("1 …and with a read time whose read fails (still refused, plain words)", got == ("refused", gates.BUSY_HOLD_REFUSAL.format(live=X('your subagent "Build @1: the export fix"'))), got)
+REL = "a release of PR #77 tied to this item is running (unit stackshot-release-77.service, its log written 2 min ago, waiting on the PR's checks)"
+got = outcome(lambda: gates.gate_busy_hold("a1", BACK, hold=True, live=lambda g, m: REL, read_at=lambda: READ))
+check("1 the release refusal rests on the release unit, not the subagent list: it carries no read time even when one is given", got == ("refused", gates.BUSY_RELEASE_REFUSAL.format(live=REL)), got)
+snap = {"written": READ - 60, "received": READ, "agents": {}}
+check("1 the read time of the snapshot is the server's clock at the push, else the sender's, else none", (_agent_state.read_at(snap), _agent_state.read_at({"written": READ - 60}), _agent_state.read_at({}), _agent_state.read_at(None), _agent_state.read_at({"received": True, "written": "x"})) == (READ, READ - 60, None, None, None))
 
 # ---------------------------------------------------------------- 2. passes
 ok = lambda got: got == ("ok", None)

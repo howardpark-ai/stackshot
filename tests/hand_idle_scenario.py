@@ -236,7 +236,7 @@ check("2 the server logs it on stderr", "idle, handed from home-peer to team-bac
 def probe_handed():
     wipe(); on(); put(1, act=90); panes["team-back"] = "idle"
     return tick() == ["a1"] and mover_of(1) == "team-back"
-rule("2 an idle item is handed on", probe_handed, [(HI, "due_all", lambda items, now, front=None: [])])
+rule("2 an idle item is handed on", probe_handed, [(HI, "due_all", lambda items, now, front=None, *a: [])])
 def probe_history():
     wipe(); on(); put(1, act=90); panes["team-back"] = "idle"; tick()
     return history(1) == ["handed to team-back: no activity for an hour, nothing verified (it was with home-peer)"]
@@ -340,7 +340,7 @@ def front_case(**meta):
     wipe(); on(); panes["team-back"] = "idle"; put(1, mover="home-main", act=90, **meta); return tick(), mover_of(1)
 def probe_front_own_step():
     got, mv = front_case(); return got == [] and mv == "home-main" and sent == []
-rule("4 a front agent's item with an open step of the front agent's own is left where it is", probe_front_own_step, [(HI, "_front_step_open", lambda m, mover: False)])
+rule("4 a front agent's item with an open step of the front agent's own is left where it is", probe_front_own_step, [(HI, "_front_step_open", lambda m, mover, same=None: False)])
 def probe_front_his_step():
     from stackshot.tools import next_report as nr
     got, mv = front_case(next="Oliver: pick one", needs=["decision"], ask="pick one", state="your-call")
@@ -349,11 +349,23 @@ check("4 a front agent's item with an open step of the owner's is left where it 
 def probe_front_answered():
     got, mv = front_case(next="", needs=[])
     return got == ["a1"] and mv == "team-back" and len(to_builder("team-back")) == 1
-rule("4 a front agent's item the owner has answered, with no open step of the owner's or of the front agent's, is handed to the project's builder like any other idle item", probe_front_answered, [(HI, "_front_step_open", lambda m, mover: True)])
+rule("4 a front agent's item the owner has answered, with no open step of the owner's or of the front agent's, is handed to the project's builder like any other idle item", probe_front_answered, [(HI, "_front_step_open", lambda m, mover, same=None: True)])
 def probe_front_third_step():
     got, mv = front_case(next="team-aux: look at it", needs=["team-aux"])
     return got == ["a1"] and mv == "team-back"
-rule("4 a step of a third session does not keep a front agent's item", probe_front_third_step, [(HI, "_front_step_open", lambda m, mover: True)])
+rule("4 a step of a third session does not keep a front agent's item", probe_front_third_step, [(HI, "_front_step_open", lambda m, mover, same=None: True)])
+def probe_front_renamed(same, mover="home-peer2"):
+    """A front agent renamed to `mover` (the same session; both names are known panes here): the `next` line still names its old name, home-peer. -> whether the open step is taken as the front agent's own and the item stays (`due` gives no row)."""
+    from stackshot.tools import next_report as nr
+    wipe(); on(); panes["team-back"] = "idle"; put(1, mover=mover, act=90, next="home-peer: do the thing", needs=["home-peer"])
+    CLK.t = now0
+    try: return HI.due(nr.load_all(None), "a1", now0, lambda w, p: True, same) is None
+    finally: CLK.t = None
+_pair = lambda a, b: {str(a).casefold(), str(b).casefold()} <= {"home-peer", "home-peer2"}
+check("4 renamed front agent: the open step still under its old name is the front agent's own when `same` knows the two names are one session", probe_front_renamed(_pair) is True)
+check("4 renamed front agent: with no registry answer (the raw name compare) the old name is another session's step and the item is idle as before", probe_front_renamed(HI._same_name) is False)
+check("4 renamed front agent: unrenamed, the step under the mover's own name keeps the item with the raw compare", probe_front_renamed(HI._same_name, mover="home-peer") is True)
+check("4 renamed front agent: `_front_step_open` takes the optional `same` and defaults to the raw compare", HI._front_step_open(rd(1)["metadata"], "home-peer2", _pair) is True and HI._front_step_open(rd(1)["metadata"], "home-peer2") is False)
 def probe_unreadable():
     wipe(); on(); panes["team-back"] = "idle"; put(1, act=90); d = rd(1); d["metadata"]["next"] = 7; d["metadata"]["needs"] = {"x": 1}; (T / "store/a/1.json").write_text(json.dumps(d))
     return isinstance(tick(), list)
@@ -366,7 +378,7 @@ def probe_stale_view():
     d = rd(1); d["activity"] = now0 - 1 * MIN; (T / "store/a/1.json").write_text(json.dumps(d))      # its mover wrote to it since
     return tick(items=view) == [] and mover_of(1) == "home-peer" and sent == []
 rule("4 an item its mover wrote to after the pass read it is read again under the lock and left where it is", probe_stale_view,
-     [(HI, "due", lambda items, gid, now, front=None: {"mover": "home-peer", "project": "projects/alpha", "line_at": 0, "told_none": False})])
+     [(HI, "due", lambda items, gid, now, front=None, *a: {"mover": "home-peer", "project": "projects/alpha", "line_at": 0, "told_none": False})])
 
 # ================================================================ 5. which builder is free
 def first_pick(**setup):
@@ -746,6 +758,26 @@ finally:
 check("10 `_silence_tick` runs the mover's tell after the hand-over", order10[:3] == ["hourly", "hand", "tell"], order10)
 check("10 a failure in the mover's tell is a stderr line and stops the rest", "idle movers not told: OSError" in err10.text and order10[3:] == ["hourly", "hand"], (err10.text, order10))
 
+# ================================================================ 10b. an item its mover STARTED stays with it
+STEPS_IP = [{"text": "home-peer: do the thing", "status": "open", "by": "", "at": 0, "tag": {"text": "coding", "state": "in progress", "ts": now0 - 95 * MIN}}]
+def probe_started_stays():
+    wipe(); on(); put(1, act=90, steps=STEPS_IP); put(2, act=90); panes["team-back"] = "idle"
+    got = tick(); mover_got = mtick()
+    return (got == ["a2"] and mover_of(2) == "team-back" and mover_of(1) == "home-peer" and "hand_idle" not in mt(1) | {} or "handed_at" not in mt(1).get("hand_idle", {})) and mover_got == ["a1"] \
+        and len(to_builder("team-back")) == 1 and "a1" not in str(to_main()) and len(to_mover()) == 1 and "no update for over an hour" in to_mover()[0][2]
+rule("10b with a mover's started item and an unstarted one idle, only the unstarted one goes to the free builder; the started one stays and its mover is told", probe_started_stays, [(HI, "started_reason", lambda *a, **k: "")])
+def probe_started_history():
+    wipe(); on(); put(1, act=90, steps=STEPS_IP); all_busy(); tick(); mtick()
+    h = history(1)
+    return len(h) == 1 and "has started it, so it stays with home-peer" in h[0] and "no builder was free" not in h[0] and len(to_main()) == 0
+rule("10b a started item with no builder free gets its own one History line (not 'no builder was free'), and -main is told nothing", probe_started_history, [(HI, "started_reason", lambda *a, **k: "")])
+def probe_started_once():
+    wipe(); on(); put(1, act=90, steps=STEPS_IP); panes["team-back"] = "idle"
+    tick(); mtick(); mtick(now0 + 56 * MIN); tick(now0 + 56 * MIN)
+    return len(history(1)) == 1 and len(to_mover()) == 2 and mover_of(1) == "home-peer"
+check("10b the History line is once per stretch; the hourly tell repeats", probe_started_once() is True)
+off()
+
 # ================================================================ 11. a failed job's item that nobody progresses
 from stackshot.service import job_alert as _job_alert_svc
 _cfg.CFG["job_alert"] = {"intervals": {"nightly.service": "once"}}      # its item opens at the first failed run
@@ -782,6 +814,98 @@ sent.clear(); got = two_hours_later()
 check("11 a project with one builder has nobody to hand to: the item stays and that builder is told it holds an idle item", got == [] and job_meta(i).get("mover") == "other-back" and len(to_builder("other-back")) == 1, (got, job_meta(i).get("mover"), sent))
 for p_ in (T / "store/s").glob("*.json"): p_.unlink()
 off(); _cfg.CFG.pop("job_alert", None)
+
+# ================================================================ 12. a sleeping session: the mover is told once per sleep, a sleeping builder is never free
+SLEEP_IDX = {}
+_real_index = _fleet_sessions_registry._sessions_index
+_fleet_sessions_registry._sessions_index = lambda: SLEEP_IDX
+def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+def sleep(name, since):
+    if since is None: SLEEP_IDX.pop(U[name], None)
+    else: SLEEP_IDX[U[name]] = {"name": name, "machine": "a", "sleeping": iso(since)}
+def sleep_reset(): SLEEP_IDX.clear()
+def probe_sleeping_told_once():
+    wipe(); sleep_reset(); on(); put(1, act=90); all_busy(); sleep("home-peer", now0 - 30 * MIN)
+    tick(); n0 = len(to_mover()); tick(now0 + 56 * MIN); n1 = len(to_mover()); tick(now0 + 112 * MIN); n2 = len(to_mover()); tick(now0 + 300 * MIN)
+    sleep_reset(); return [n0, n1, n2, len(to_mover())] == [1, 1, 1, 1] and len(to_main()) == 1 and to_mover()[0][3] == "stall"
+rule("12 a sleeping mover is told once, and not again after MOVER_EVERY passes while the same sleep lasts (-main still told once)", probe_sleeping_told_once, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_sleep_again():
+    wipe(); sleep_reset(); on(); put(1, act=90); all_busy(); sleep("home-peer", now0 - 30 * MIN)
+    tick(); tick(now0 + 56 * MIN); n1 = len(to_mover())
+    sleep("home-peer", None); sleep("home-peer", now0 + 60 * MIN)      # woke, then slept again: a newer sleep
+    tick(now0 + 120 * MIN); n2 = len(to_mover()); tick(now0 + 180 * MIN); n3 = len(to_mover())
+    sleep_reset(); return [n1, n2, n3] == [1, 2, 2]
+rule("12 a mover that woke and slept again gets one new tell for the new sleep, and no more while that sleep lasts", probe_sleep_again, [(HI, "told_since", lambda meta, since, now: False)])
+def probe_awake_every():
+    wipe(); sleep_reset(); on(); put(1, act=90); all_busy()
+    tick(); tick(now0 + 10 * MIN); tick(now0 + 56 * MIN); tick(now0 + 112 * MIN)
+    return len(to_mover()) == 3
+check("12 an awake mover is told every MOVER_EVERY as before", probe_awake_every() is True)
+def probe_sleeper_not_free():
+    wipe(); sleep_reset(); on(); put(1, act=90); panes["team-back"] = "idle"; panes["team-aux"] = "idle"; sleep("team-back", now0 - 10 * MIN)
+    got = tick(); a = (got, mover_of(1))
+    wipe(); sleep_reset(); on(); put(1, act=90); panes["team-back"] = "idle"; sleep("team-back", now0 - 10 * MIN)
+    got = tick(); b = (got, mover_of(1), len(to_main()))
+    wipe(); sleep_reset(); on(); put(1, act=90); panes["team-back"] = "idle"; panes["team-aux"] = "idle"
+    c = (tick(), mover_of(1))
+    return a == (["a1"], "team-aux") and b == ([], "home-peer", 1) and c == (["a1"], "team-back")
+rule("12 a sleeping builder is skipped by the free test (the next idle one takes the item, none free keeps it), an awake one is picked", probe_sleeper_not_free, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_balancer_skips_sleeper():
+    load = {}; same = HO.ho_same if hasattr(HO, "ho_same") else (lambda a, b: a == b)
+    sleep_reset(); sleep("team-back", now0 - 10 * MIN)
+    dead_ = lambda who: audit_ticks_svc._builder_dead(who, SLEEP_IDX)
+    got = HI.pick_least(["team-back", "team-aux"], load, lambda w: "idle", dead_, same, "home-peer")
+    sleep_reset(); return got == "team-aux"
+rule("12 the balancer's least-loaded pick does not pick a sleeping builder", probe_balancer_skips_sleeper, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_read_fails_open():
+    wipe(); sleep_reset(); on(); put(1, act=90); all_busy(); sleep("home-peer", now0 - 30 * MIN)
+    def boom(*a, **k): raise OSError("sleep marks unreadable")
+    real = audit_ticks_svc._lv.sleeping; audit_ticks_svc._lv.sleeping = boom
+    try:
+        with _Err() as e_:
+            tick(); tick(now0 + 56 * MIN)
+            wipe_sent = len(to_mover())
+            bld = audit_ticks_svc._builder_dead("team-back", SLEEP_IDX)
+    finally: audit_ticks_svc._lv.sleeping = real
+    sleep_reset(); return wipe_sent == 2 and bld == "" and "sleep" in e_.text
+rule("12 a failing sleep read acts as awake (the mover is told every hour, a builder is not skipped) and prints one stderr note", probe_read_fails_open, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_started_sleeper_told_once():
+    wipe(); sleep_reset(); off(); put(1, act=90); sleep("home-peer", now0 - 30 * MIN)
+    mtick(); n0 = len(to_mover()); mtick(now0 + 56 * MIN); n1 = len(to_mover()); mtick(now0 + 112 * MIN); n2 = len(to_mover())
+    sleep_reset(); return [n0, n1, n2] == [1, 1, 1] and len(history(1)) == 1
+rule("12 the mover tell (hand_idle off) tells a sleeping mover once, not again every hour of the same sleep", probe_started_sleeper_told_once, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_tell_sleep_again():
+    wipe(); sleep_reset(); off(); put(1, act=90); sleep("home-peer", now0 - 30 * MIN)
+    mtick(); mtick(now0 + 56 * MIN); n1 = len(to_mover())
+    sleep("home-peer", None); sleep("home-peer", now0 + 60 * MIN)
+    mtick(now0 + 120 * MIN); n2 = len(to_mover()); mtick(now0 + 180 * MIN); n3 = len(to_mover())
+    sleep_reset(); return [n1, n2, n3] == [1, 2, 2]
+rule("12 the mover tell: a mover that woke and slept again gets one new tell", probe_tell_sleep_again, [(HI, "told_since", lambda meta, since, now: False)])
+def probe_tell_awake_hourly():
+    wipe(); sleep_reset(); off(); put(1, act=90); mtick(); mtick(now0 + 10 * MIN); mtick(now0 + 56 * MIN); mtick(now0 + 112 * MIN)
+    return len(to_mover()) == 3
+check("12 the mover tell: an awake mover is told every hour as before", probe_tell_awake_hourly() is True)
+def probe_tell_fails_open():
+    wipe(); sleep_reset(); off(); put(1, act=90); sleep("home-peer", now0 - 30 * MIN)
+    def boom(*a, **k): raise OSError("sleep marks unreadable")
+    real = audit_ticks_svc._lv.sleeping; audit_ticks_svc._lv.sleeping = boom
+    try:
+        with _Err() as e_: mtick(); mtick(now0 + 56 * MIN); n = len(to_mover())
+    finally: audit_ticks_svc._lv.sleeping = real
+    sleep_reset(); return n == 2 and "sleep" in e_.text
+rule("12 the mover tell: a failing sleep read acts as awake", probe_tell_fails_open, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 0.0)])
+def probe_why_asleep():
+    got = HI.pick_free_why(["team-back", "team-aux"], {}, lambda w: "idle", lambda w: "asleep" if w == "team-back" else "", lambda a, b: a == b, "home-peer")
+    return got == ("team-aux", ["team-back (asleep)"])
+rule("12 the skipped-builder reason of the congested rule says asleep, not no pane", probe_why_asleep, [(HI, "ASLEEP", "x")])
+def probe_why_reads_once():
+    calls = []
+    def dead_(w): calls.append(w); return HI.ASLEEP
+    got = HI.pick_free_why(["team-back"], {}, lambda w: "idle", dead_, lambda a, b: a == b, "home-peer")
+    return calls == ["team-back"] and got == ("", ["team-back (asleep)"])
+check("12 pick_free_why asks `dead` once per candidate, so a failing sleep read prints one line", probe_why_reads_once() is True)
+_fleet_sessions_registry._sessions_index = _real_index
+sleep_reset()
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

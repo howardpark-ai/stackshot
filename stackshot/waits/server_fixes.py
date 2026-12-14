@@ -12,12 +12,14 @@ The fixes (each a key of FIXES):
   wait_reason   a hold with a wake and no reason, whose own next or description already says what the item waits for on the wake's day, takes that line as its wait_basis (`_fix_loose_reason` in service/update.py)
   wait_end      a next line that waits in words for another item, a pull request, a machine coming online or a link, with nothing telling the item when that happens, gets the wait the line names
                 (after, an event wait, an anchor wait, or a step proof), with a backstop day; the ten-minute filing pass only (service/wait_fixes `_wait_end_fix`, wait_end.py, through audit_run.Env.wait_end)
+  outside_park  an idle item whose every open step is an outsider's (a name that is no session and no member) is stored as a relay wait on that outsider, until a day within the wait cap; the ten-minute filing
+                pass only (audit/outside_park.py decides, service/wait_fixes `_outside_park` writes, through audit_run.Env.outside_park); no message is sent
   settled_pick  not a write: the readers that take words for a wait on the owner (board_report's mislabeled-state check, the server's hold note) skip a quoted span and a pick he already made
                 (`settled_out`), so a past answer quoted in a wait is no wait on him
 
 A mover who disagrees sends that fix back and the server leaves the field alone: for wait_end `clear_after`, `clear_wait` or `step_proof=none` on what the server set records the line's token in
 `metadata.fix_declined` and the pass leaves that line alone; for wake_park `clear_hold=true` on the item the server parked records the wake in `metadata.fix_declined`,
-and neither the write nor the pass parks that wake again; for front_mover the same mover value sent again by the session whose write was fixed, less than a day after, goes through as sent
+and neither the write nor the pass parks that wake again; for outside_park `clear_wait=true` records the steps' words (`send_back`) and the pass parks the same words no more; for front_mover the same mover value sent again by the session whose write was fixed, less than a day after, goes through as sent
 (`metadata.server_fixed` holds the value it substituted, bound to that sender and the time, until it is sent or a day passes; another session sending the value is substituted as a new case);
 for wait_reason the mover's own wait_basis in the call is used as given, and for settled_pick nothing is sent back (it is a reading, not a write). A fix is bound to a token (the wake, the
 field=value), so a changed value is a new fact. Both keys are the server's bookkeeping and move no clock of the item. Each fix made while a write runs is counted in the call log (`call_log.counted`), and the same writer's next write on the item within an hour that sends it back is counted there as a bounce-back
@@ -37,8 +39,8 @@ DECLINED = "fix_declined"    # metadata.fix_declined = {fix: [token, ...]}: toke
 KEEP = 5
 BOUND_TTL = 24 * 3600.0     # a fix bound to a sender (front_mover) is the sender's to send back for this long
 
-WAKE_PARK, FRONT_MOVER, WAIT_REASON, SETTLED_PICK, WAIT_END = "wake_park", "front_mover", "wait_reason", "settled_pick", "wait_end"
-FIXES = (WAKE_PARK, FRONT_MOVER, WAIT_REASON, SETTLED_PICK, WAIT_END)
+WAKE_PARK, FRONT_MOVER, WAIT_REASON, SETTLED_PICK, WAIT_END, OUTSIDE_PARK = "wake_park", "front_mover", "wait_reason", "settled_pick", "wait_end", "outside_park"
+FIXES = (WAKE_PARK, FRONT_MOVER, WAIT_REASON, SETTLED_PICK, WAIT_END, OUTSIDE_PARK)
 
 
 def _tokens(meta: dict[str, Any] | None, key: str, fix: str) -> list[str]:
@@ -103,6 +105,13 @@ def decline(meta: dict[str, Any], fix: str, token: str) -> None:
     block = dict(meta[DECLINED]) if isinstance(meta.get(DECLINED), dict) else {}
     block[fix] = [*[t for t in _tokens(meta, DECLINED, fix) if t != str(token)], str(token)][-KEEP:]
     meta[DECLINED] = block
+
+
+def send_back(meta: dict[str, Any], fix: str) -> None:
+    """The mover sends a park the server made back: every token of `fix` marked on the item is unmarked and declined, so the server leaves that fact alone until its words change."""
+    for tok in mark_tokens(meta, fix):
+        unmark(meta, fix, tok)
+        decline(meta, fix, tok)
 
 
 def record(meta: dict[str, Any], fix: str, token: str, history: str, now: float) -> None:

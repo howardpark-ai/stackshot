@@ -49,7 +49,7 @@ from typing import Any, Callable
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.anchors import anchors as _anc  # noqa: E402
 from stackshot.core import boards as _boards  # noqa: E402
-from stackshot.core import config as _cfg  # noqa: E402
+from stackshot.core import passmemo as _pm  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.projects import project_registry as _registry  # noqa: E402
 from stackshot.projects import projects as _prj  # noqa: E402
@@ -234,7 +234,7 @@ def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict
             found.append({"page": key, "line": LINE_AGENT, "name": line, "fix": FIX_AGENTS})
         if is_display_name(e) and not _ID_RX.match(s) and not display_ok(s, names, aliases):
             found.append({"page": key, "line": LINE_DISPLAY, "name": s, "fix": FIX_DISPLAY})
-    front = str(_cfg.get("front", "agent") or "").strip()
+    front = _anc.front_value()
     if front and not _anc.sole_front({k: v for k, v in reg.items() if isinstance(v, dict) and active(v)}):     # the configured front counts only while an active page lists it as a front agent
         gaps.append({"page": PAGE_FRONT, "line": LINE_FRONT, "name": front, "fix": FIX_FRONT.format(name=front)})
     unknown = {f["name"] for f in found}
@@ -261,7 +261,12 @@ def route(result: dict[str, Any], reg: dict[str, dict[str, Any]], sessions: Sess
 
 def read(reg: dict[str, dict[str, Any]] | None = None, sessions: Callable[[], Sessions | None] | None = None, items: Any = None, now: float | None = None) -> dict[str, Any]:
     """The whole check on live data (or on what is given): the registry, sala's sessions and the board items read once, the findings routed. `items` (a list or a dict of item dicts) is the board's items;
-    None reads the store's. Items that cannot be read give no `no agents` finding, never an error."""
+    None reads the store's. Items that cannot be read give no `no agents` finding, never an error. It is one pass (core/passmemo.py): the roster the front and lead lookups ask is built once, not once for each gap page."""
+    with _pm.scope():
+        return _read(reg, sessions, items, now)
+
+
+def _read(reg: dict[str, dict[str, Any]] | None, sessions: Callable[[], Sessions | None] | None, items: Any, now: float | None) -> dict[str, Any]:
     reg = _anc.registry() if reg is None else reg
     got = (sessions or _anc.sala_sessions)()
     try:

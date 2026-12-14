@@ -245,6 +245,9 @@ st, out = post("projects/nowhere", "home-x", "home-sparrow-main"); check("an unk
 st, out = post(SUB_ID, "home-sparrow-y", "home-sparrow-main"); check("a sub-page is refused, naming its hub page", st == 400 and "projects/alpha" in out["error"] and "hub page" in out["error"], (st, out))
 st, out = post(TOOL_ID, "home-sparrow-y", "home-sparrow-main"); check("a page with a hub: line is refused, naming the hub", st == 400 and "projects/alpha" in out["error"], (st, out))
 st, out = post(A_ID, "other-name", "home-sparrow-main"); check("a name that does not start with the project's name is refused (agents are <project>-<role>)", st == 400 and "home-sparrow-<role>" in out["error"], (st, out))
+BOARD = _projects_registry.own_board_name()
+check("... and the refusal names both forms: the project's name and its board's name", "home-sparrow-<role>" in out["error"] and f"{BOARD}-<role>" in out["error"], out)
+st, out = post(A_ID, f"{BOARD}-sparrow-boardform", "home-sparrow-main", role="boardform"); check("a name that starts with the board's name is taken through the same path (the form's too)", st == 200 and f"{BOARD}-sparrow-boardform" in agents_of(A_ID), (st, out))
 st, out = post(A_ID, "home alpha bad", "home-sparrow-main"); check("a name with spaces is refused", st == 400, (st, out))
 st, out = post(A_ID, "home-sparrow-n", "home-sparrow-main", mandate="two\nlines"); check("a mandate with a line break is refused", st == 400, (st, out))
 st, out = post(A_ID, "home-sparrow-n", "home-sparrow-main", role="bad role"); check("a role with a space is refused", st == 400, (st, out))
@@ -618,6 +621,17 @@ check("board: the project page's Sessions lists all three, the background one un
       and sh[1].index("Background agents") < sh[1].index("home-omega-bot") and sh[1].index("home-omega-scribe") < sh[1].index("Background agents"), sh)
 check("board: the record-only agent's mandate is the record's mandate_line", bd.agent_roles("projects/omega")[0]["home-omega-scribe"] == "writes it up" and bd.agent_roles("projects/omega")[0]["home-omega-main"] == "talks to Oliver")
 check("board: a retired project gains no agent, and a project with none listed is a hub row once the record has an agent", not bd.is_hub("projects/psi") and bd.is_hub("projects/chi") and "home-chi-main" in bd.agent_roles("projects/chi")[0])
+# the order of the front agents on the Projects page (render_panel.project_agents) and in a hub row's index and Sessions list (render_lookup.index_lines, sessions_html): the -main agent first, then the others,
+# the background agents last; the page's `agents` order on the Projects page, the lines' own order (by label) in the lookup. Roles and lines are fixed on a board object, so the order is the only thing read.
+bo = ui_render.Board(f"{tmp}/store")
+bo.agent_roles = lambda k: ({"lab-o-zed": "z", "lab-o-main": "m", "lab-o-aaa": "a"}, {"lab-o-bot": "b", "lab-o-abe": "b2"})      # the page's order: zed, main, aaa; background: bot, abe
+bo.agent_live = lambda n: True
+bo._lines = lambda k, rs: (False, [(f"a/{n}", "", "", False, [], "", "") for n in ("lab-o-aaa", "lab-o-abe", "lab-o-bot", "lab-o-main", "lab-o-zed")])      # _lines sorts by label
+check("render_panel.project_agents: the -main agent, the other front agents in the page's order (not by name), then the background agents in the page's order", [x[0] for x in bo.project_agents("projects/o")[1]] == ["lab-o-main", "lab-o-zed", "lab-o-aaa", "lab-o-bot", "lab-o-abe"]
+      and [x[2] for x in bo.project_agents("projects/o")[1]] == [False, False, False, True, True], bo.project_agents("projects/o"))
+check("render_lookup.index_lines: the -main agent leads, the other front agents follow in the lines' order (by label); a background agent with no open item is not drawn", [x[0].split("/", 1)[-1] for x in bo.index_lines("projects/o", [])] == ["lab-o-main", "lab-o-aaa", "lab-o-zed"], bo.index_lines("projects/o", []))
+sh_o = bo.sessions_html("projects/o")[1]
+check("render_lookup.sessions_html: the same order, the front agents under Agents (-main first), the background ones after", sh_o.index("lab-o-main") < sh_o.index("lab-o-aaa") < sh_o.index("lab-o-zed") < sh_o.index("lab-o-abe") < sh_o.index("lab-o-bot"), sh_o)
 md = _render.Board(f"{tmp}/store").render({"full"})["full"]
 check("board.md / the full render carries the record-only agent on its project's row", "home-omega-scribe" in md and "home-psi-main" not in md, md[-1500:])
 prj.add_pending(OM, "home-sparrow-engineer", {"front": True, "role": "engineer", "mandate_line": "claimed as front"})      # alpha's LIVE page lists it as a background agent; omega's record claims it as front
@@ -716,5 +730,28 @@ _projects_registry._projects_sync(now=time.time() + 9000, force=True)
 check("keeper mark: the published projects.json carries the same fields as the lookup", pj()["projects"][A_ID]["keeper"] == "home-sparrow-docs" and pj()["projects"][A_ID]["keeper_source"] == "mark" and pj()["projects"][A_ID]["agents"]["home-sparrow-docs"].get("keeper") is True)
 page("projects/alpha.md", ALPHA); p.cmd_registry(quiet=True)
 check("keeper mark: the line removed, everything reads as before the mark", prj.ref(A_ID)["keeper"] == "" and prj.ref(A_ID)["keeper_source"] == "derived" and "legacy_session" not in prj.ref(A_ID))
+
+# ---- 11. what a rename needs: the published role is the record's stored role, and the project's `agent_prefix` is published (readers outside this repo answer from the record, not from a name)
+from stackshot.projects import project_registry as _pr
+for slug, nm in (("rnpre", "rn-pre"), ("rnbare", "rn-bare")):
+    page(f"projects/{slug}.md", f"type: project\ntitle: {slug}\ndisplay-name: {nm}\nstatus: active")
+p.cmd_registry(quiet=True)
+RN = {s: reg()[f"projects/{s}"]["id"] for s in ("rnpre", "rnbare")}
+def _agents(prefix):
+    return {f"{prefix}-main": {"front": True, "role": "front", "mandate_line": "talks"},
+            "ember-desk": {"front": False, "role": "builder", "mandate_line": "builds, renamed so its name no longer ends in -builder"},
+            "ember-notes": {"front": False, "mandate_line": "no stored role, and a name that starts with no prefix"},
+            f"{prefix}-docs": {"front": False, "mandate_line": "no stored role at all"}}
+def _put(ents):
+    ents[RN["rnpre"]] = {"name": "rn-pre", "page": "projects/rnpre", "agent_prefix": "rn-pre", "agents": _agents("rn-pre")}
+    ents[RN["rnbare"]] = {"name": "rn-bare", "page": "projects/rnbare", "agents": _agents("rn-bare")}
+_pr.update(_put)
+_projects_registry._projects_sync(now=time.time() + 9500, force=True)
+pre_rec, bare_rec = (pj()["projects"][RN[s]] for s in ("rnpre", "rnbare"))
+check("rename: a stored `builder` role is published as `builder` although the agent's name does not end in -builder", pre_rec["agents"]["ember-desk"]["role"] == "builder" and bare_rec["agents"]["ember-desk"]["role"] == "builder", (pre_rec["agents"], bare_rec["agents"]))
+check("rename: with no stored role, or a stored `front` (it only marks a front agent), the published role is the one cut from the name, as before", [pre_rec["agents"][n]["role"] for n in ("rn-pre-main", "rn-pre-docs", "ember-notes")] == ["main", "docs", "notes"], pre_rec["agents"])
+check("rename: the lookup answers what the published file does", prj.ref(RN["rnpre"])["agents"] == pre_rec["agents"] and prj.fields(RN["rnpre"])["agents"]["ember-desk"]["role"] == "builder", prj.ref(RN["rnpre"])["agents"])
+check("agent_prefix: a project whose record holds one publishes it", pre_rec.get("agent_prefix") == "rn-pre", pre_rec)
+check("agent_prefix: a project with none publishes no such key (its record is as it was)", "agent_prefix" not in bare_rec and "agent_prefix" not in pj()["projects"][A_ID] and set(pj()["projects"][A_ID]) == RECORD_FIELDS, bare_rec)
 
 print(("ok" if not fails else "FAILED") + f": project record scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

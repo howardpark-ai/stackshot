@@ -55,6 +55,7 @@ from typing import Any, Callable
 HERE = Path(__file__).resolve().parents[2]
 from stackshot.anchors import anchors as _anc  # noqa: E402
 from stackshot.tools import page_agent_report as _par  # noqa: E402
+from stackshot.core import board_fields as _bf  # noqa: E402
 from stackshot.projects import project_registry as _pr  # noqa: E402
 from stackshot.projects import projects as _prj  # noqa: E402
 
@@ -380,8 +381,9 @@ def route(res: dict[str, Any], ents: dict, ov: dict, sessions: tuple[set[str], s
     "send nothing" (an empty `to` would otherwise go to the audit's -main agent)."""
     live = (sessions[0] | sessions[1]) if sessions else set()
     res["unrouted"] = not live
+    laid = _bf.laid(ents)                      # the board's front_agent is the front's row where the project's map omits it: a recipient is asked through it
     for f in res["findings"]:
-        f["to"] = recipient(f, ents, ov, live) if live else ""
+        f["to"] = recipient(f, laid, ov, live) if live else ""
     return res
 
 

@@ -858,7 +858,7 @@ out, err, _ = sel_after(lambda: sub("mod.py", "    size = 2", "    size = 2\n   
 check("a new literal attribute that nothing reads (class rule C2) reaches no suite by code: a ran K.m, which does not read .other (only the text reader)", out.split() == ["c"], (out, err))
 out, err, _ = sel_after(lambda: sub("data.txt", "one", "two"), "data")
 check("a data file reaches the suites that opened it", out.split() == ["a"], (out, err))
-# a suite that runs other suites as its checks (INNER: scratch runs rename, redact, lead, migration) is selected with them
+# a suite that runs other suites as its checks (INNER: scratch runs rename, server_wraps, lead, migration) is selected with them
 git("checkout", "-q", "-B", f"t{len(ran)}", base); sub("data.txt", "one", "two"); inner_head = commit("data for inner")
 r = subprocess.run([sys.executable, "-c", "import sys, os; sys.path.insert(0, os.environ['SCENARIO_TESTS']); import suitemap as s; s.INNER = {'z': ('a',)}; "
                     "m = s.load_map(sys.argv[1]); sel, why = s.selection(m, m['commit'], sys.argv[2]); print(' '.join(sorted(sel)))", str(MAP), inner_head],

@@ -49,6 +49,19 @@ def snapshot() -> dict[str, Any] | None:
     return _svc.load() or _svc.load_shared()
 
 
+def read_at(snap: Any = _UNSET) -> float | None:
+    """The epoch second the stored snapshot was read: the server's own clock at the push (`received`), else the sender's (`written`); None when there is no snapshot or neither is a time. What a refusal that rests on the snapshot's subagent list tells the mover (service/gates.py `gate_busy_hold`)."""
+    if snap is _UNSET:
+        snap = snapshot()
+    if not isinstance(snap, dict):
+        return None
+    for k in ("received", "written"):
+        t = _finite(snap.get(k))
+        if t is not None:
+            return t
+    return None
+
+
 def _finite(v: Any) -> float | None:
     """`v` as a float when it is a number that is no bool, finite and no larger than `NUMBER_MAX` in size; else None (a huge integer cannot be converted: OverflowError, read as no number)."""
     if not isinstance(v, (int, float)) or isinstance(v, bool):

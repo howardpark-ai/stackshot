@@ -90,6 +90,9 @@ def gone_why(name: str, age: float = 0.0, now: float | None = None, view: tuple[
         if reg and reg.get("state") != "live":
             return "a retired session, its pane gone"
         if rows:
+            cur = _sr.display_name(n) if reg else None
+            if reg and cur and cur != n and _runs_as(idx, _sr.resolve(n)):
+                return f"an old name of {cur}"        # a stale row still carries the old name (the session was renamed while it slept): the session runs under its new one
             whys = [_lv.pane_dead(r, now) for r in rows]
             return whys[0] if all(whys) else ""
         cur = _sr.display_name(n) if reg else None
@@ -99,6 +102,25 @@ def gone_why(name: str, age: float = 0.0, now: float | None = None, view: tuple[
             return ""
         return "no pane of that name is in any heartbeat" if age > _lv.dead_after() else ""
     except Exception:  # noqa: BLE001  — a view that does not read says nothing: the line is queued as before
+        return ""
+
+
+def _runs_as(idx: Any, sid: str | None) -> bool:
+    """Does a running heartbeat row belong to the session with permanent id `sid`, whatever name the row carries (the registry resolves the row's name)."""
+    from stackshot.fleet import liveness as _lv
+    from stackshot.fleet import sessions_registry as _sr
+    return bool(sid) and any(isinstance(r, dict) and _lv.running(r) and _sr.resolve(r.get("name")) == sid for r in idx.values())
+
+
+def renamed_to(name: str, view: tuple[Any, dict[str, Any]] | None = None) -> str:
+    """The current name of the live session `name` is an old name of (an alias the registry keeps after a rename), "" when it is no such name or that cannot be told. A name a pane still runs under is never an old name."""
+    try:
+        from stackshot.fleet import sessions_registry as _sr
+        n = str(name or "").strip()
+        r = _sr.row(n)
+        cur = (_sr.display_name(n) or "") if r and r.get("state") == "live" else ""
+        return cur if cur and cur != n and gone_why(n, view=view) == f"an old name of {cur}" else ""
+    except Exception:  # noqa: BLE001
         return ""
 
 
@@ -185,7 +207,11 @@ def _sender_session(sender: str, view: tuple[Any, dict[str, Any]] | None) -> str
         byid = idx.get(nm)
         if isinstance(byid, dict):
             rows.append(byid)
-        return nm if any(_lv.running(r) for r in rows) else ""
+        if any(_lv.running(r) for r in rows):
+            return nm
+        from stackshot.fleet import sessions_registry as _sr
+        sid = _sr.resolve(nm)                 # an old name of a session that runs under a new one: the session it stands for (a name another session holds now resolves to that one)
+        return (_sr.display_name(nm) or "") if _runs_as(idx, sid) else ""
     except Exception:  # noqa: BLE001
         return ""
 

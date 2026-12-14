@@ -39,10 +39,16 @@ def is_audit_sender(who: Any) -> bool:
     return bool(name) and name in {AUDIT_SENDER.casefold(), audit_agent().casefold()}
 
 
+def _board(field: str) -> str:
+    """The agent the board's own record names for `field` (core/board_fields.py); "" when it names none."""
+    from stackshot.core import board_fields as _bf      # at the call, as _get does
+    return _bf.get(field)
+
+
 def audit_agent() -> str:
-    """[audit] agent: the Claude Code session that runs the audit and writes its run record; a cue is pushed to it.
-    Default "my-audit"."""
-    return str(_get("audit", "agent") or "").strip() or AUDIT_AGENT
+    """The Claude Code session that runs the audit and writes its run record; a cue is pushed to it: [audit] agent when the settings still name one, else the board's audit agent (the record's `board` section,
+    `project.py board-set audit_agent NAME`). Default "my-audit"."""
+    return str(_get("audit", "agent") or "").strip() or _board("audit_agent") or AUDIT_AGENT
 
 
 def audit_project() -> str:
@@ -236,9 +242,10 @@ def audit_orphan_handover() -> str:
 
 
 def audit_builder() -> str:
-    """[audit] builder: the session a tripped threshold, and an unmoved finding or the unmoved digest of a project with no builder of its own, is sent to. A front-only project (anchors.front_only) is the exception: its -main agent takes those (audit_run.Env.chase_of), and this session only when that agent cannot be named. Default "my-engineer"."""
+    """The session a tripped threshold, and an unmoved finding or the unmoved digest of a project with no builder of its own, is sent to: [audit] builder when the settings still name one, else the board's builder (the record's
+    `board` section, `project.py board-set builder NAME`). A front-only project (anchors.front_only) is the exception: its -main agent takes those (audit_run.Env.chase_of), and this session only when that agent cannot be named. Default "my-engineer"."""
     from stackshot.core import config as _c      # at the call: a test sets config.AUDIT_BUILDER, and the default is read off the config module
-    return str(_get("audit", "builder") or "").strip() or _c.AUDIT_BUILDER
+    return str(_get("audit", "builder") or "").strip() or _board("builder") or _c.AUDIT_BUILDER
 
 
 def audit_stale_feed_project() -> str:
@@ -247,8 +254,9 @@ def audit_stale_feed_project() -> str:
 
 
 def audit_main() -> str:
-    """[audit] main: the -main agent that receives the findings addressed to the owner (marked `[for <owner>]`) and the run's summary. Default "my-main"."""
-    return str(_get("audit", "main") or "").strip() or AUDIT_MAIN
+    """The -main agent that receives the findings addressed to the owner (marked `[for <owner>]`) and the run's summary: [audit] main when the settings still name one, else the board's builder (the one the
+    settings named for both until now; a board that wants another gives it the setting). Default "my-main"."""
+    return str(_get("audit", "main") or "").strip() or _board("builder") or AUDIT_MAIN
 
 
 def audit_summary_to() -> str:

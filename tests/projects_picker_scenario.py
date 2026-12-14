@@ -473,6 +473,17 @@ check("agent mandate: a later mirror write (the next agent added) does not undo 
 n_puts = len(gio.puts)
 st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"])
 check("agent mandate: the same line again -> 200 'nothing changed', no page write", st == 200 and "nothing changed" in out["note"] and len(gio.puts) == n_puts, (st, out))
+def _rename_in_record(old, new):                    # what a rename leaves in the record: the entry under the new name, its stored role kept
+    def f(ents):
+        ents[MD]["agents"] = {(new if n == old else n): a for n, a in ents[MD]["agents"].items()}
+    pverbs.pr.update(f)
+pverbs.agent_role("projects/mand", "home-mand-builder", "builder", by="fleet-web", io=gio)        # the stored role (the agent as the verbs add it holds none)
+_rename_in_record("home-mand-builder", "home-mand-desk")
+st, out = pam("projects/mand", "home-mand-desk", U["home-mand-main"], "a third line")
+check("agent mandate: a stored `builder` under a name that does not end in -builder answers role `builder`", st == 200 and out["agent"]["home-mand-desk"]["role"] == "builder", (st, out))
+st, out = pam("projects/mand", "home-mand-main", U["home-mand-main"], "talks, a new line")
+check("agent mandate: an agent with no stored role (or a stored `front`) answers the role cut from its name, as before", st == 200 and out["agent"]["home-mand-main"]["role"] == "main", (st, out))
+_rename_in_record("home-mand-desk", "home-mand-builder")
 gio.pages["projects/mand"] = gio.pages["projects/mand"].replace(NEW_B, "edited on the page by hand")
 st, out = pam("projects/mand", "home-mand-builder", U["home-mand-main"])
 check("agent mandate: the same line again while the page is out of step -> 200, the page is written from the record, and the note does not say nothing changed", st == 200 and out["mirror"]["state"] == "written" and "nothing changed" not in out["note"]
@@ -590,10 +601,10 @@ check("case-fold: the same sender again in another case with another mandate is 
 st, out = fpa("box-a", "projects/lambda", "home-lambda-aaa-main", "fleet-web", role="aaa-main", front=True, mandate="a pending front main")
 row = [x for x in lst("home")[1]["projects"] if x["key"] == "projects/lambda"][0]
 check("main: a second front -main listed in the record is an agent like any other: of two, the first by name is the main (the project's list says which)", st == 200 and row["main"] == "home-lambda-aaa-main" and "home-lambda-main" in row["agents"], (st, row["main"]))
-check("main_of: the page's front -main beats a page_owed one whatever the order; a pending one is main only when the page has none; background and non-main never",
+check("main_of: the page's front -main beats a page_owed one whatever the order; a pending one is main only when the page has none; a background agent never is, and a front agent not named -main is the main when it is the only one",
       prj.main_of({"a-main": {"front": True, "page_owed": True}, "z-main": {"front": True}}) == "z-main" and prj.main_of({"a-main": {"front": True, "page_owed": True}}) == "a-main"
       and prj.main_of({"a-main": {"front": True, "page_owed": True}, "b-main": {"front": True, "page_owed": True}}) == "a-main"
-      and prj.main_of({"a-main": {"front": False}, "b-x": {"front": True}}) == "" and prj.main_of({}) == "")
+      and prj.main_of({"a-main": {"front": False}, "b-x": {"front": True}}) == "b-x" and prj.main_of({"a-main": {"front": False}}) == "" and prj.main_of({}) == "")
 st, out = fpa("box-c", "projects/lambda", "home-lambda-body", "fleet-web")
 st2, out2 = _rt_client._client_post("box-c", "project-agent", {"project": "projects/lambda", "name": "home-lambda-body", "role": "helper", "front": False, "mandate": "m", "sender": "fleet-web", "machine": "box-a"})
 check("form call: a body that carries a machine field makes no form call (the token's machine decides): 403, nothing recorded", st2 == 403 and "home-lambda-body" not in lam_pending(), (st2, out2))
@@ -849,6 +860,21 @@ check("rename: a background entry → 200 'renamed', front false, and it stays u
 st, out = rn("projects/ren", "HOME-REN-MAIN", "home-ren-lead")
 check("rename: OLD is matched case-folded, and the record's own spelling is renamed", st == 200 and out["old"] == "home-ren-main" and agents_of("projects/ren")[0][0] == ("home-ren-lead", "talks to Oliver"), (st, out))
 check("rename: the project may be named by its id, its page key or its bare slug", rn(REN, "home-ren-lead", "home-ren-boss")[0] == 200 and rn("ren", "home-ren-boss", "home-ren-main")[0] == 200 and agents_of("projects/ren")[0][0][0] == "home-ren-main")
+# the role word of the answer is the agent's role: the one the record stores for it, else the name's (a renamed `builder` stays a `builder`)
+def _store_role(name, role):
+    def f(ents):
+        e = ents[REN]["agents"][name]
+        if role: e["role"] = role
+        else: e.pop("role", None)
+    pverbs.pr.update(f)
+_store_role("home-ren-builder", "builder")
+st, out = rn("projects/ren", "home-ren-builder", "home-ren-desk")
+st2, out2 = rn("projects/ren", "home-ren-builder", "home-ren-desk")
+check("rename: a stored `builder` renamed to a name that does not end in -builder answers role `builder` (renamed, and again as 'already renamed')",
+      st == st2 == 200 and (out["result"], out2["result"]) == ("renamed", "already renamed") and out["role"] == out2["role"] == "builder", (out, out2))
+_store_role("home-ren-desk", None)
+st3, out3 = rn("projects/ren", "home-ren-desk", "home-ren-berth"); st4, out4 = rn("projects/ren", "home-ren-berth", "home-ren-builder")
+check("rename: with no stored role the answer's role is still the one cut from the name", st3 == st4 == 200 and out3["role"] == "berth" and out4["role"] == "builder", (out3, out4))
 text3 = rio.pages["projects/ren"]; rec3 = rec_agents(REN); nputs = len(rio.puts)
 
 # refusals: each changes nothing
@@ -890,6 +916,31 @@ check("rename: bad names, a missing field, the bare prefix, OLD = NEW, a long se
 check("rename: …the 400 for a page with a hub: line names the hub page", "projects/epsilon" in dict(cases)["a hub: page"][1]["error"], dict(cases)["a hub: page"])
 st, out = rn("projects/nope", "home-nope-main", "home-nope-chief"); st2, out2 = rn("prj_00000000", "home-nope-main", "home-nope-chief")
 check("rename: an unknown project is a 404 as project-agent says it (and not the 'not listed' text)", st == st2 == 404 and out["error"].startswith("no project 'projects/nope'") and out2["error"].startswith("no project 'prj_00000000'") and nothing_changed("unknown"), (out, out2))
+# a sub-page that holds its own record entry listing the agent is renamed on that entry; one that does not hold the agent is still sent to the hub; a hub is as before
+ren_page("projects/ren/cos", "type: project\ntitle: Ren cos\norg: home\ndisplay-name: home-rcos\nagents:\n  home-rcos-engineer: builds the cos\nstatus: active")
+ren_page("projects/ren/bare", "type: project\ntitle: Ren bare\norg: home\ndisplay-name: home-rbare\nagents:\n  home-rbare-engineer: builds the bare one\nstatus: active")
+p.cmd_registry(quiet=True); fresh()
+SUBK, BARE = "projects/ren/cos", "projects/ren/bare"
+SUB = rec(SUBK)["id"]
+def _own_entry(ents):
+    ents[SUB] = {"page": SUBK, "name": "home-rcos", "agents": {"home-rcos-engineer": {"front": True, "mandate_line": "builds the cos", "keeper": True}, "home-rcos-aux": {"front": False, "mandate_line": "helps"}}}
+pverbs.pr.update(_own_entry)
+dry_ = pverbs.agent_rename(SUBK, "home-rcos-engineer", "home-rcos-builder", io=rio, dry=True)
+check("rename: a sub-page with its own record entry that lists OLD: the verb's dry run names the rename and writes nothing", dry_["result"] == "renamed" and dry_["new"] == "home-rcos-builder"
+      and [n for n, _ in rec_agents(SUB)] == ["home-rcos-engineer", "home-rcos-aux"], (dry_, rec_agents(SUB)))
+st, out = rn(SUBK, "home-rcos-engineer", "home-rcos-builder")
+check("rename: …and the HTTP verb renames it on that entry (200, the mandate and the keeper mark kept)", st == 200 and out["result"] == "renamed" and out["key"] == SUBK and out["mandate"] == "builds the cos"
+      and rec_agents(SUB) == [("home-rcos-builder", "builds the cos"), ("home-rcos-aux", "helps")] and pverbs.pr.entries()[SUB]["agents"]["home-rcos-builder"].get("keeper") is True, (st, out, pverbs.pr.entries()[SUB]))
+st, out = rn(SUBK, "home-rcos-engineer", "home-rcos-builder")
+check("rename: …said again it is 'already renamed'", st == 200 and out["result"] == "already renamed", (st, out))
+st, out = rn(BARE, "home-rbare-engineer", "home-rbare-builder")
+check("rename: a sub-page whose own entry does not list OLD (the agent is only on the page) is still the hub refusal, nothing written", st == 400 and out["error"] == f"{BARE} is not a hub page: the agents map is kept on projects/ren; rename the agent there"
+      and "home-rbare-builder" not in rio.pages[BARE], (st, out))
+st, out = rn(SUBK, "home-rcos-ghost", "home-rcos-other")
+check("rename: a sub-page with its own entry and an OLD it does not list is the hub refusal too", st == 400 and "is not a hub page" in out["error"], (st, out))
+st, out = rn("projects/ren", "home-ren-main", "home-ren-chief"); st2, out2 = rn("projects/ren", "home-ren-chief", "home-ren-main")
+check("rename: a hub page renames as before", st == st2 == 200 and out["result"] == "renamed", (st, out, st2, out2))
+text3 = rio.pages["projects/ren"]; rec3 = rec_agents(REN); nputs = len(rio.puts)
 # a name that belongs to another project
 pverbs.agent_add("projects/lambda", "home-ren-stolen", True, "m", by="fleet-web", io=gio)
 st, out = rn("projects/ren", "home-ren-main", "home-ren-stolen")
@@ -1167,7 +1218,7 @@ check("projects.json: still schema 1 with the same four top-level fields (sala r
       and all({"id", "key", "keeper", "agents"} <= set(r) for r in J["projects"].values()), set(J))
 check("projects.json: every record has scope (one of the three), listed, listed_by, sub_page, items_30d, title", all(r["scope"] in ("work", "home", "ops") and isinstance(r["listed"], bool) and isinstance(r["sub_page"], bool)
       and isinstance(r["items_30d"], int) and "title" in r and r["listed_by"] in ("agents", "items", "on_purpose", "") for r in J["projects"].values()))
-check("projects.json: the counts the PR reports are computable from it (6 sub-pages, never listed)", sum(r["sub_page"] for r in J["projects"].values()) == 6 and not any(r["sub_page"] and r["listed"] for r in J["projects"].values()),
+check("projects.json: the counts the PR reports are computable from it (8 sub-pages, never listed)", sum(r["sub_page"] for r in J["projects"].values()) == 8 and not any(r["sub_page"] and r["listed"] for r in J["projects"].values()),
       sum(r["sub_page"] for r in J["projects"].values()))
 d = idfile(); old = {k: v for k, v in d.items() if k != "marks"}
 (T / "store/project-record.json").write_text(json.dumps(old))

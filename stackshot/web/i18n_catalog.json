@@ -646,6 +646,8 @@
   "item.no_end_date": "no end date set",
   "item.waits_recycle": "waits for recycle",
   "item.since": "since {when}",
+  "item.show_original": "Show original",
+  "item.show_translation": "Show translation",
   "item.by": "by {who}",
   "item.not_taken": "handed over, not yet taken",
   "item.no_outcome": "no outcome recorded",

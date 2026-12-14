@@ -344,6 +344,7 @@ finally:
     _AR4.filing_pass = real_filing_pass
 check("4 the tick hands the pass the server's wait-end fix and facts (wait_end.py), as it hands the front-step and park functions",
       len(seen_env) == 1 and seen_env[0].wait_end is _wait_fixes_svc._wait_end_fix and seen_env[0].wait_facts is _wait_fixes_svc._wait_end_facts and seen_env[0].wake_park is _wait_fixes_svc._wake_park)
+check("4 …and the server's outside park (audit/outside_park.py), the same way", len(seen_env) == 1 and seen_env[0].outside_park is _wait_fixes_svc._outside_park)
 def refuse(*a, **k): raise ToolError("Refused: nobody by that name")
 _messaging._message = refuse
 check("4 a refusal is a failed delivery (False and the refusal's words), as the message route's 400 is", wait_gates_svc._filing_deliver("x", "t") == (False, "Refused: nobody by that name"))

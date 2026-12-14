@@ -11,7 +11,8 @@ from stackshot.web.ui.render_chrome import (_FAB_PAIR, _PANEL_BODY, _abox, _deci
     completed_head, decide_words, new_head, state_fold)
 from stackshot.anchors import anchor_scope as _ascope
 from stackshot.core import config as _cfg, members as _members
-from stackshot.web.ui.render_text import _cmd_blocks, badge, esc, landed_ago, link_label
+from stackshot.web.ui import item_words as _words
+from stackshot.web.ui.render_text import _cmd_blocks, badge, box_words as _box_words, esc, landed_ago, link_label
 from stackshot.model import (draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
     option_labels as _ol, owner_steps as _os, queued as _queued, ref_links as _reflinks, said_wait as _saidwait, step_commands as _sc, steps as _steps)
 from stackshot.waits import event_waits as _ew, handoff as _ho, watchers as _watch, waiting as _wt
@@ -160,12 +161,12 @@ class HomeMixin:
             try: ts = float(a.get("ts") or 0)
             except (TypeError, ValueError): ts = 0.0
             if a.get("step") and any(s["status"] == _steps.DONE and ts and abs(float(s.get("at") or 0) - ts) < 1 for s in steps): continue
-            ch, ln, tx = (" ".join(str(a.get(k) or "").split()) for k in ("choice", "choice_line", "text"))
+            ch, ln, tx = (" ".join(str(_words.tr(a.get(k) or "")).split()) for k in ("choice", "choice_line", "text"))
             ask = str(a.get("ask") or "")
             waited = bool(ch) and _ww.question(ask) is not None      # a pick on the server's own wait question reads in the reader's language
             if waited: ch, ln = _ww.label(ask, ch), _ww.line(ask, ln)
             if ch and a.get("letter"): ch = _ol.pick_words(ch, a["letter"])
-            if ch: body = (_t("wait_ask.picked", choice=ch) if waited else f"picked {ch}") + (f" ({ln})" if ln else "")
+            if ch: body = _t("wait_ask.picked", choice=ch) + (f" ({ln})" if ln else "")
             elif tx: body = tx if len(tx) <= 160 else tx[:159].rstrip() + "…"
             else: continue
             who = _members.recorded_by(a)      # the person who answered: the answer's `by`, else the first person
@@ -325,7 +326,7 @@ class HomeMixin:
             if p.kind == "cmd":
                 out.append(_cmd_blocks([p.text], flat, context=prev))
             elif p.kind == "text":
-                text, cmds = _sc.split_spans(p.text)
+                text, cmds = _sc.split_spans(p.text, _box_words)
                 n += 1
                 prev = text
                 out.append((f'<p class="sp">{self.md_line(text, gid)}</p>' if text else "") + _cmd_blocks(cmds, flat, context=text) + inside.get(n, ""))
@@ -333,7 +334,7 @@ class HomeMixin:
                 lis = []
                 for it in p.items:
                     n += 1
-                    text, cmds = _sc.split_spans(it.text)
+                    text, cmds = _sc.split_spans(it.text, _box_words)
                     link = [False]      # one Open shell link for the item and its sub-items together
                     own = f"{self.md_line(text, gid) if text else ''}{_cmd_blocks(cmds + it.fences, link, context=text)}"
                     lis.append(f"<li>{own}{self.step_subs_html(it.subs, gid, link)}{inside.get(n, '')}</li>")
@@ -344,7 +345,7 @@ class HomeMixin:
         under that line, as for the item itself (`link`: the one-item list that says the Open shell link is drawn already). "" for an item with none."""
         out = []
         for x in subs:
-            text, cmds = _sc.split_spans(x.text)
+            text, cmds = _sc.split_spans(x.text, _box_words)
             out.append(f"<li>{self.md_line(text, gid) if text else ''}{_cmd_blocks(cmds + x.fences, link, context=text)}</li>")
         return f'<ul class="stepsub">{"".join(out)}</ul>' if out else ""
     def draft_label(self, *texts):
@@ -402,7 +403,7 @@ class HomeMixin:
     def _cards_form(self, r, token=""):
         """The answer form of a row for an open decision (home_ask), and for a member's own question that stores options and no ask (home_row)."""
         stored = open_options(r)
-        opts = _card_order(_ww.options(open_ask(r), stored or yesno_options(r)), _named_only(r))      # with no stored options, Yes and No
+        opts = _card_order(_words.options(_ww.options(open_ask(r), stored or yesno_options(r))), _named_only(r))      # with no stored options, Yes and No
         cards = _cards_html(opts, _named_only(r)) if opts else ""
         hint = esc(_t("home.note_optional" if cards else "home.write_answer"))
         send = _send_btn("answer", " disabled")
@@ -543,6 +544,10 @@ class HomeMixin:
             line += f'<span class="ir-lwhat ir-lconf"> · {esc(_t("home.confirmed", time=f"{cc:%H:%M}" if cc.date() == self.now.date() else self.when(ct)))}</span>'
         return age, line
     def home_row(self, r, mod, which, flags=False, named=False):
+        """`_home_row` with the item's own words in the reader's language (ui/item_words.py)."""
+        with _words.drawing(r):
+            return self._home_row(r, mod, which, flags, named)
+    def _home_row(self, r, mod, which, flags, named):
         """One row of Your move (which = home.YOUR_MOVE), On agent or Waiting: the one row (ui/kit.py). Line one: `#id title` (wrapping, never cut) and the age since the row's state began at the right (a stamp the page
         script keeps current; on Your move amber past two days and red past five; on Waiting, which is sorted by end date, the end date in its place: "until Wed Mar 4th" or "no end date", plain text, the age on hover; wait_end_slot). The who line, small and gray, only when it says something: On agent the mover, or "handed to X, not yet taken";
         Waiting "then X · watched by Y · set by Z"; Your move none (it is always the owner), except on a project page. The detail behind its guide line: Your move the ask's question or the step (a command or link in a block to copy,
@@ -611,7 +616,7 @@ class HomeMixin:
             detail = f'<span class="hnext"><a href="{e(item_href(r))}">{e(_t("home.shared_step"))}</a></span>'
         elif stp: detail, actions = f'<span class="hnext">{stp[0]}</span>', stp[1]      # a your-step item: the step itself in place of the next line, with the note box, its arrow and the Done chip
         else: detail = f'<span class="hnext">{nxt}</span>{dr}'
-        return _ui.row(href=item_href(r), rid=rid(r), title=self.bare(r["subject"]), age_html=age, who_html=" · ".join(x for x in who if x),
+        return _ui.row(href=item_href(r), rid=rid(r), title=self.bare(_words.tr(r["subject"])), age_html=age, who_html=" · ".join(x for x in who if x),
                        detail_html=detail + "".join(notes), actions_html=actions, li_id=anchor(r), li_class="hrow",
                        project_html=self.project_line(r) if named else "", edge=RELEASE_LIST if which == RELEASE_LIST else _ui.kind_of_list(which),
                        act_html=act[1] if act else "")
@@ -708,7 +713,9 @@ class HomeMixin:
         behind the guide line. `sub` (a project page's row for an item on a sub-page) names the sub-page on the who line; `named=True` (the Closed page's Last 14 days) draws the project's name above the title (project_line); a project page's rows draw no such line.
         Its card keeps the plain edge."""
         oc, why, _by = outcome_of(r)
-        return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=self.bare(r["subject"]), age_html=self.stamp(r["_updated"], "ir-age"),
+        with _words.drawing(r):
+            title, why = self.bare(_words.tr(r["subject"])), _words.tr(why)
+        return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=title, age_html=self.stamp(r["_updated"], "ir-age"),
                        who_html=who_html if who_html is not None else (esc(sub) if sub else ""), detail_html=esc(why) if why else (f'<span class="dim">{esc(_t("item.no_outcome"))}</span>' if oc in ("", "unrecorded") else ""), li_id=anchor(r),
                        project_html=self.project_line(r) if named else "")
     def completed_page(self, page):
@@ -763,12 +770,14 @@ class HomeMixin:
         The Closed page draws it, and so does the row list the board sends the all-boards page (home_rows.py), whose Clear form posts to this board's own `/landed/clear`."""
         e = esc
         oc, why, _sup = outcome_of(r)
+        with _words.drawing(r):
+            title, why = self.bare(_words.tr(r["subject"])), _words.tr(why)
         key = _ld.key(rec["gid"], rec["ts"])
         clear = (f'<form class="lclear" method="post" action="{under("/landed/clear")}"><input type="hidden" name="keys" value="{e(key)}">'
                  f'<button type="submit" class="b" aria-label="{e(_t("js.closed.aria", label=_t("js.closed.clear"), id=rid(r)))}">{_t("js.closed.clear")}</button></form>') if mark else ""
         when = (f'<span class="tip ir-age lago" data-ts="{int(rec["ts"])}" data-tip="{e(self.when(rec["ts"]))} {e(_cfg.tz_abbr(datetime.datetime.fromtimestamp(rec["ts"], self.now.tzinfo)))}" title="">'
                 f'{e(landed_ago(self.now.timestamp() - rec["ts"]))}</span>')
-        return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=self.bare(r["subject"]), age_html=when, detail_html=e(why) if why else "",
+        return _ui.row(tag_html=_ui.tag(_ui.kind_of_outcome(oc)), href=item_href(r), rid=rid(r), title=title, age_html=when, detail_html=e(why) if why else "",
                        actions_html=clear, li_class="lrow", data=f'data-key="{e(key)}"', project_html=self.project_line(r), edge=_ui.NEW)
     def landed_html(self, mark=True, page=None) -> str:
         """The Closed page (GET /closed, the Landed page renamed, behind the board's sign-in; /landed redirects here): two sections, New (one entry per close that the owner has not cleared) and Last 14 days (completed_html). Both draw their rows the way home's lists do (scope_sections, ui/groups.py): one foldable subsection per scope (work, home, ops as sala's sidebar has them, from the project's scope in projects.py) in [project_scopes] order, the scope's name and its row count in the summary, open by default; the entries of a scope newest first. A row names its project in a small line above the title (project_line), as home's rows do, and its card has the green New edge.

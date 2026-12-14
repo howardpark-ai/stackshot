@@ -186,7 +186,7 @@ p.send_signal(signal.SIGTERM); p.wait(timeout=10); p.stdout.close()
 check("lock: run-suite's folder is gone after the suite ends", left(td) == [], left(td))
 
 # ---- 3. real suites: nothing left, through run-suite and with python alone (no run-suite)
-for name in ("rename", "redact", "lead"):
+for name in ("rename", "server_wraps", "lead"):
     td = fresh(f"real-{name}"); rc, l, out = runsuite(name, td, rs=pathlib.Path(SCR) / "run-suite")
     check(f"real suite {name} through run-suite: passes, leaves nothing in TMPDIR", rc == 0 and l == [], (rc, l, out[-300:]))
     td = fresh(f"direct-{name}")

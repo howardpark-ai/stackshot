@@ -1,5 +1,5 @@
 """tests/audit_name_pins.py: the audit and watch sentences of a board of one member as the code wrote them before they named the item's member (the table
-`tests/run-suite audit_names_one_member --dump` printed from the commit before the change). The times are shown as <hh:mm>."""
+`tests/run-suite audit_names --dump` printed from the commit before the change). The times are shown as <hh:mm>."""
 PINS = {
     'watch label of a member': 'Oliver',
     'watch answer: arrived': 'Oliver says it happened',

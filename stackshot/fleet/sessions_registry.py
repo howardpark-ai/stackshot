@@ -359,14 +359,14 @@ def expand(keys: Any) -> set[str]:
 
 
 def expand_flag(keys: Any) -> set[str]:
-    """`keys` as a hold or release list names them, plus the permanent id of each entry that names its session as it is NOW (its current name, its
-    permanent id, a transcript id). An entry that is only an old name of a session (an alias, or the name of a retired row) adds nothing: the
-    session that carries that id under another name was never held. A line addressed to the old name itself still matches it literally."""
+    """`keys` as a hold or release list names them, plus the permanent id of each entry that the registry resolves to one session: its current name, its
+    permanent id, a transcript id, or an old name (an alias, or the name of a retired row) that no other session has taken since. An old name that is
+    ambiguous (two sessions carried it), or that another live session now holds, resolves to none or to that other session, so a hold or release of it
+    never reaches a session that does not carry it. A line addressed to the name itself still matches it literally."""
     out = {str(k).strip() for k in keys if str(k).strip()}
-    reg = load()
     for k in list(out):
         sid = resolve(k)
-        if sid and (k.lower() == sid or _UUID.match(k.lower()) or _text(reg.rows[sid].get("name")) == k):
+        if sid:
             out.add(sid)
     return out
 

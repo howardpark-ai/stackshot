@@ -39,6 +39,7 @@ from stackshot.core import store as _cstore  # noqa: E402  (is_test: a test item
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.core import filecache as _fc  # noqa: E402  (a file's stamp, and its parse kept while the file is as it was)
 from stackshot.core import passmemo as _pm  # noqa: E402  (what one pass works out once)
+from stackshot.core import front_pick as _fp  # noqa: E402  (pick_front: the one rule for which of a project's front agents is the front)
 from stackshot.anchors import gmail_query as _gq  # noqa: E402  (the terms of a Gmail query anchor: the grammar an add checks)
 from stackshot.projects import project_registry as _pr  # noqa: E402  (the project record's entries: read first, the page lines are the fallback)
 from stackshot.projects import keeper as _kp  # noqa: E402  (the keeper as a mark on one agent: a marked page keeps its name line for the roles)
@@ -357,12 +358,17 @@ def _registry_token() -> Any:
     return (str(REGISTRY), str(_pr.record_path()), repr((_cfg.get("project_scopes"), general, _cfg.get("pages"), sorted(GENERAL_DEFAULTS.items()), _prj._SCOPES, _prj._BY_PREFIX, _prj._BY_TAG, _prj._RETIRED)))
 
 
+class LiveRegistry(dict):
+    """The registry `registry()` returns: a dict that says it is the live one. A front lookup that is handed one asks the roster as one handed None does (_front_main); a copy, a registry with a pending
+    change (`with_pending`, `project_registry.apply` of other entries), a fixture and a registry with an agent `without` are plain dicts, and keep the answer of their own pages."""
+
+
 def registry() -> dict[str, dict[str, Any]]:
     """The page registry with the project record's entries laid over it (project_registry.apply); {} when the file cannot be read. Built again only when projects.json or project-record.json was written or a setting
     it reads changed (core/filecache.py `derived`, which does not keep a file written a moment ago and which a writer here `drop`s). Each caller gets its own dict (a key added or replaced in it is no other caller's),
     but the entries are shared by every caller: one that changes an entry takes a copy of it first."""
     try:
-        return dict(_fc.derived("anchors.registry", (REGISTRY, _pr.record_path()), _registry_token(), _registry_built))
+        return LiveRegistry(_fc.derived("anchors.registry", (REGISTRY, _pr.record_path()), _registry_token(), _registry_built))
     except Exception:
         return {}
 
@@ -547,10 +553,12 @@ def session_hubs(name: str, reg: dict[str, dict[str, Any]] | None = None, nm: di
     reg = registry() if reg is None else reg
     nm = names() if nm is None else nm
     me = canonical(name, nm)
+    sid = _sr.resolve(name)
+    mine = list(dict.fromkeys([name, *[n for n in _sr.names_of(name) if n == _sr.names_of(name)[0] or _sr.resolve(n) == sid]]))      # a page may still list a renamed agent under an old name (none when the registry cannot tell: the name alone)
     out = set()
     for k, e in reg.items():
         s = str(e.get("session") or "")
-        if (s and (s == name or canonical(s, nm) == me)) or name in (e.get("agents") or {}):
+        if (s and (s == name or canonical(s, nm) == me)) or any(n in (e.get("agents") or {}) for n in mine):
             out.add(hub_of(k, reg))
     return sorted(out)
 
@@ -614,6 +622,50 @@ def sala_rows(timeout: float | None = None) -> list[dict[str, Any]] | None:
         return [x for x in rows if isinstance(x, dict)] if isinstance(rows, list) else None
     except Exception:  # noqa: BLE001
         return None
+
+
+def sala_on() -> bool:
+    """Is there a sala fleet this server can ask: the fleet store is configured ([client] session_links; sala_rows answers None without it)."""
+    try:
+        return _sr._dir() is not None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def sala_delivered(session: str, ids: list[str], timeout: float | None = None) -> tuple[dict[str, dict[str, Any]] | None, str]:
+    """`sala chat delivered --session <session> --json <id>...` (read-only; at most 50 ids): → ({id: {state, reply, drawn_at}}, "") or (None, why it could not be read). The state is
+    unknown, waiting, answered, held (kept back on purpose) or drawn; only `drawn` says the reply that carried the result is on the person's screen. The same route as sala_rows (the agents' box over ssh when [agents_box] ssh is set, the same
+    process group, temp file and timeout); exit 0 is the answer, any other exit (2 is a wrong call) or output that is not an object of the ids asked is an error. Never raises."""
+    try:
+        timeout = float(timeout) if timeout is not None else (_ab.call_limit() if _ab.enabled() else SALA_TIMEOUT)
+        if not ids or len(ids) > 50:
+            return None, "sala chat delivered takes one to 50 message ids"
+        if _sr._dir() is None or _ab.down():
+            return None, "sala cannot be read (no fleet store configured, or the agents' box did not answer a moment ago)"
+        exe = os.environ.get("STACKSHOT_SALA") or ("sala" if _ab.enabled() else shutil.which("sala") or os.path.expanduser("~/.local/bin/sala"))
+        with tempfile.TemporaryFile() as out:
+            p = subprocess.Popen(_ab.argv([exe, "chat", "delivered", "--session", session, "--json", *ids], remote_timeout=timeout), stdout=out, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+            try:
+                p.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(p.pid, signal.SIGKILL)
+                except OSError:
+                    p.kill()
+                p.wait()
+                _ab.failed("sala chat delivered", f"no answer within {timeout:g} s")
+                return None, f"sala chat delivered gave no answer within {timeout:g} s"
+            if p.returncode != 0:
+                _ab.unreachable(p.returncode)
+                return None, f"sala chat delivered exited {p.returncode}"
+            _ab.answered()
+            out.seek(0)
+            got = json.loads(out.read().decode("utf-8"))
+        if not isinstance(got, dict) or not all(isinstance(got.get(i), dict) for i in ids):
+            return None, "sala chat delivered gave no state for every id"
+        return {i: got[i] for i in ids}, ""
+    except Exception as e:  # noqa: BLE001
+        return None, f"sala chat delivered: {e.__class__.__name__}"
 
 
 def sala_rows_later(timeout: float | None = None) -> Any:
@@ -862,15 +914,15 @@ def front_agents(e: dict[str, Any]) -> list[str]:
 
 
 def main_of(e: dict[str, Any]) -> str:
-    """The -main agent of a registry entry: the user-facing agent whose name ends in -main, else the first one, else ""."""
-    front = front_agents(e)
-    return next((n for n in front if n.endswith("-main")), front[0] if front else "")
+    """The front agent of a registry entry (front_pick.pick_front of its front_agents: with several, a -main one first, else the first listed), else ""."""
+    return _fp.pick_front(front_agents(e))
 
 
 # ---------- the front, lead and builder of a project, from the board roster ----------
 # A lookup that reads the live registry (its `reg` is None) asks the roster first (core/roster.py, built from this board's own record; a project the roster places on another board is not answered
 # from it). The page lists and the mandate wording answer only where the roster does not, and such a use writes a `roster fallback: <reader> <key>` line, at most once an hour each (projects/roster_read.py).
-# A caller that hands in its own registry gets that registry's answer: the roster is not asked.
+# A caller that hands in its own registry gets that registry's answer: the roster is not asked. The live registry (registry(), a LiveRegistry) is no caller's own: a front lookup handed it asks the roster
+# as one handed None does (_front_main).
 def _roster() -> Any:
     """The roster of this board, built once per pass (core/passmemo.py)."""
     return _pm.once("roster", _roster_read.load_roster, _roles_stamp)
@@ -892,9 +944,9 @@ def roster_fronts(project: str, reg: dict[str, dict[str, Any]], pages: Callable[
 
 
 def _front_main(project: str, reg: dict[str, dict[str, Any]] | None, reader: str, roots: list[str] | None = None, without: str = "") -> str:
-    """The -main agent among a project's own front agents, "" when it has none. With `reg` None, or with `without` (then `reg` is the live registry with that agent taken off), among the roster's
+    """The -main agent among a project's own front agents, "" when it has none. With `reg` None or the live registry itself (a LiveRegistry), or with `without` (then `reg` is the live registry with that agent taken off), among the roster's
     (roster_fronts): the one whose name ends in -main, else the first in the order the pages list them. Else the main_of of the first front_pages page that has one."""
-    live = reg is None or bool(without)
+    live = reg is None or bool(without) or isinstance(reg, LiveRegistry)
     reg = registry() if reg is None else reg
     keys = front_pages(project, reg, roots)
     def pages() -> list[str]:
@@ -902,7 +954,7 @@ def _front_main(project: str, reg: dict[str, dict[str, Any]] | None, reader: str
         return [m] if m else []
     names = roster_fronts(project, reg, pages, reader, without) if live else pages()
     listed = [n for k in keys for n in front_agents(reg.get(k) or {})]
-    return min(names, key=lambda n: (not n.endswith("-main"), listed.index(n) if n in listed else len(listed), n), default="")
+    return _fp.pick_front(sorted(names), listed)
 
 
 def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
@@ -950,6 +1002,21 @@ def background_ranked(project: str, reg: dict[str, dict[str, Any]] | None = None
         return []
 
 
+def own_listed(project: str, names: list[str]) -> tuple[list[str], str]:
+    """Which of `names` (background agents of the project's hub, under the names they answer to now) are the project's OWN: those the nearest page that lists any of them does, looking at the project's key, the
+    pages above it and then its hub. A sub-page with agents of its own is a project of its own, so its agents are not the page above's. → (those names, that page's key when it is a sub-page, else "");
+    (`names`, "") when none of those pages lists one."""
+    reg = _pending_registry()
+    renamed = {k.casefold(): v for k, v in roles_renamed().items()}
+    parts = str(project or "").strip().strip("/").split("/")
+    for key in [*("/".join(parts[:n]) for n in range(len(parts), 1, -1)), hub_of(project, reg)]:
+        listed = {(renamed_final(str(n), renamed) or str(n)).casefold() for n in (reg.get(key) or {}).get("back_agents") or {}}
+        own = [n for n in names if n.casefold() in listed]
+        if own:
+            return own, key if key.count("/") > 1 else ""
+    return names, ""
+
+
 def background_agent(project: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
     """The one background agent a message that is no need of the person goes to: the builder the roster stores (`reg` None, as the message tool and the router's front gate ask), else the first of
     background_ranked (the builder by mandate wording, else the first agent that maintains or merges, else the first by name), read through the project's hub, so a component page with no background agent of its
@@ -987,25 +1054,56 @@ def front_only(project: str, reg: dict[str, dict[str, Any]] | None = None) -> bo
     return not builder_of(project, reg)
 
 
+def front_value() -> str:
+    """The board's one front agent as sole_front reads it: `[front] agent` while the settings still name one, else the front the board's record stores (core/board_fields.py, `project.py board-set front NAME`). "" when neither."""
+    from stackshot.core import board_fields as _bf
+    return str(_cfg.get("front", "agent") or "").strip() or _bf.get(_bf.FRONT)
+
+
 def _general_value(scope: str) -> str:
+    """`[router] general_<scope>`, else the scope's default. A value is a page key where the settings name no agent (its -main agent, or with `back` its lead), or an agent's name as before."""
     v = str(_cfg.get("router", f"general_{scope}") or "").strip()
     return v or GENERAL_DEFAULTS.get(scope, "")
 
 
 def _general_resolve(value: str, reg: dict[str, dict[str, Any]], back: bool = False) -> tuple[str, str]:
-    """A general_<scope> value → (the agent, the page that lists it); ("", "") when no page lists such an agent. With `back`, an agent only listed as a background agent resolves too (a general_<scope> may name a project's lead: general_main); `[front] agent` never does. A page key whose page lists no
-    front agent resolves to nothing: a name line keeps no one."""
+    """A general_<scope> value → (the agent, the page that lists it, "" when none does); ("", "") when it names no such agent. An agent's name counts when a page lists it as a front agent. Where `reg` is the live registry
+    (a LiveRegistry) it also counts when the roster has an entry for it on this board marked front (not a surface agent), with the project the roster lists it on as the page; a name the roster has no entry for does not.
+    With `back`, a page key whose page lists no front agent gives its lead (background_lead), and an agent only listed as a background agent resolves too (a general_<scope> may name a project's lead: general_main);
+    `[front] agent` never does. A page key whose page lists no front agent resolves to nothing: a name line keeps no one."""
     if not value:
         return "", ""
     if "/" in value:
         value = value.strip("/")
         e = reg.get(value) or {}
         main = main_of(e)
+        if not main and back and e:
+            main = background_lead(value)      # the lead step names a page where it used to name the lead: the page's keeper, else the lead the roster stores, else its builder by wording
         return (main, value) if main else ("", "")
     hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in front_agents(e))
     if not hits and back:
         hits = sorted((bool(e.get("hub")), k.count("/"), k) for k, e in reg.items() if value in (e.get("back_agents") or {}) and value not in surface_agents(e))
-    return (value, hits[0][2]) if hits else ("", "")
+    if hits:
+        return value, hits[0][2]
+    if isinstance(reg, LiveRegistry):
+        return _board_agent(value, reg, back)
+    return "", ""
+
+
+def _board_agent(name: str, reg: dict[str, dict[str, Any]], back: bool) -> tuple[str, str]:
+    """(the agent, the project the roster lists it on or "") for an agent that belongs to this board and that no page lists: an entry of this board the roster marks front, and with `back` any session of this board it lists. A
+    name the roster has no entry for (a setting's misspelling), an agent of another board and a surface agent (a Slack agent is never the main agent nor a notice's recipient, as front_agents has it) give ("", ""),
+    and so does a roster that cannot be read: a fault of the roster never costs the caller its answer."""
+    try:
+        ros = _roster()
+        e = ros.entries.get(name)
+        if e is None or e.board != ros.board or e.kind == "surface" or not (e.front or back):
+            return "", ""
+        keys = sorted((bool((reg.get(m.project) or {}).get("hub")), m.project.count("/"), m.project) for m in e.projects if m.front or back)
+        return name, keys[0][2] if keys else ""
+    except Exception as exc:  # noqa: BLE001
+        _roster_read.fell_back("general_main", name, type(exc).__name__)
+        return "", ""
 
 
 def general_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None, back: bool = False) -> tuple[str, str]:
@@ -1080,10 +1178,10 @@ def chore_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots
 
 
 def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
-    """`[front] agent`: the one front agent that stands for a project whose page, top-level page and hub (front_pages) list no front agent of their own: a question or a script's item is filed under it, it is the contact of such a
-    project's items, it can be named as one, and it ends the fallback chain of fallback_main. An agent's name or a page key (as general_<scope>); it counts only while some page lists it as a front
-    agent. "" when the key is not set or names none: nothing changes for the instance."""
-    value = str(_cfg.get("front", "agent") or "").strip()
+    """The board's one front agent (front_value: `[front] agent`, else the front the board's record stores): the one front agent that stands for a project whose page, top-level page and hub (front_pages) list no front agent of their own: a question or a script's item is filed under it, it is the contact of such a
+    project's items, it can be named as one, and it ends the fallback chain of fallback_main. An agent's name or a page key (as general_<scope>); it counts while the board's record names it as the front or some page lists it as a front
+    agent (a lookup handed a copy of the registry keeps the page answer). "" when the key is not set or names none: nothing changes for the instance."""
+    value = front_value()
     return _general_resolve(value, registry() if reg is None else reg)[0] if value else ""
 
 

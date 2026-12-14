@@ -111,7 +111,7 @@ runs on every box.
                                 One more caller: the fleet tool's New session form, which has no session. A call that carries a pass of an
                                 approved caller key (service/caller_pass.py) whose label covers --sender (the key's label, or a label that starts with it and a `-`)
                                 may list a new agent on any LISTED project, with or without agents (a hidden
-                                project: 403, list it again first with post project-list). The name must still start with the project's name;
+                                project: 403, list it again first with post project-list). The name must still start with the project's name or with its board's name (<board>-<role>, or the board's own name);
                                 it never changes an agent already listed. A label without the key's pass, or a machine token that is not a key, gets the rules above.
                                 The fleet tool's timer, which lists a background agent (--back) for a project with an open want (`client.py background-wanted`), is such a
                                 call too, with its own key.
@@ -136,7 +136,7 @@ runs on every box.
                                 written, no --sender, no lock. Prints the server's JSON {"project", "key", "results": [{name, valid, code, reason}],
                                 "first_free", "prefixes"}: one result per name in the order asked, `code` one of ok | format | prefix | clash | listed |
                                 pending | hub | hidden | retired, `reason` the text the register gives for it (empty for ok), `first_free` the first name
-                                that is valid (null when none is), `prefixes` what the project's names must start with. A name already listed on the project
+                                that is valid (null when none is), `prefixes` what the project's names must start with (a name that starts with its board's name, <board>-<role>, or is the board's own name, is valid too). A name already listed on the project
                                 is not valid (the register changes nothing for it only when side and mandate match); a name a pending entry holds is told held. At most
                                 20 names, none with a comma. A hub page, a hidden project and a retired one answer with that code for every name.
                                 Exit 0 when the call answers, even when every name is invalid · 1 an unknown or ambiguous project (404, 400),
@@ -181,18 +181,18 @@ runs on every box.
   client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>]
                                 rename an agent's entry in the project's agents map in the project record (<project> = its id, page key or bare
                                 slug), in place: the entry keeps its mandate text, its place in the map and its front or background side. The page's
-                                `agents:` block is then written from the record (project_verbs.agent_rename), and the registry, projects.json and
+                                `agents:` block follows (project_verbs.agent_rename): written from the record, or, when the page lists agents the record lacks, only the renamed agent's own lines (its key, its name in those agents' mandate text, the `agent:` line of a sub-page) with the page-only agents left as they are and named in the answer's note; the registry, projects.json and
                                 roles.json follow.
                                 It renames no session (the fleet tool's). Same gate as the New session form's calls: --sender must be the label of the key
-                                whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name and belong to no other project. Prints the server's JSON, exit 0:
+                                whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name or with its board's name (<board>-<role>, or the board's own name) and belong to no other project. Prints the server's JSON, exit 0:
                                 {"project", "key", "result": "renamed" | "already renamed", "old", "new", "front", "role", "mandate", "note"}. "already
                                 renamed" (200) = OLD is no longer listed and NEW is; the reply carries NEW's front, role and mandate so the caller
                                 can check it is the entry it expects. Treat it as done only for a rename you started (a retry after a lost reply):
                                 the server keeps no record of OLD, so a mistyped OLD with an existing NEW answers the same. Refused, reason on stderr, exit 1,
                                 nothing changed: 409 "<NEW> is already listed on <page>" (OLD still is too) · 404 "<OLD> is not listed on <page>" ·
                                 409 NEW belongs to another project, or is a pending agent here · 409 "a rename of <page> is in progress; try again"
-                                (another rename of that page is inside gbrain) · 400 a missing field, a bad name, NEW without the project's
-                                prefix (<project name>-), OLD and NEW the same, an ambiguous slug, a page that is not a hub · 403 not the form · 404 unknown project · 503 the record cannot be written.
+                                (another rename of that page is inside gbrain) · 400 a missing field, a bad name, NEW with neither the project's
+                                prefix (<project name>-) nor its board's name (<board>-), OLD and NEW the same, an ambiguous slug, a page that is not a hub · 403 not the form · 404 unknown project · 503 the record cannot be written.
                                 A page that could not be written is told in the answer's "mirror" (state "failed") and the note: the record is right.
   client.py post project-agent-retire <project> <name> [--sender <label>]
                                 sala retired a session: stackshot takes the agent off its project (<project> = its id, page key or bare slug). The
@@ -203,7 +203,7 @@ runs on every box.
                                 archived (the record's status first, then the page's `status:` line; the answer adds "archived": true and an
                                 "archive_note"; the Projects page then lists the project under Archived). With open items left the project stays as it is and is archived by stackshot's own ten-minute
                                 sweep once none is left, however they left (completed or handed to another project); a failed page write is told in
-                                the note and does not fail the retire. Nothing more is asked of the caller.
+                                the note and does not fail the retire. The board's front agent (front_agent with keeper true) keeps the project's keeper mark; any other marked agent hands it on. Nothing more is asked of the caller.
                                 Same gate as post project-agent-rename: --sender must be the label of the key whose pass the call carries
                                 (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused).
                                 Prints the server's JSON, exit 0: {"project", "key", "result", "agent", "note", ...} with
@@ -266,6 +266,7 @@ runs on every box.
                                 closed", and for a token that filed nothing "no question for that token; nothing closed", both exit 0.
                                 Exit 1 and the reason on stderr: no --request-id, a reason too long, a server that does not answer, or
                                 another session that still owes a step on the item (the item stays open; retry once that step is done).
+                                On a machine that keeps more than one board, a token this machine's own board does not know ("no question for that token") is asked of each other board kept here too, in name order, and the first answer that names the item is printed (a refusal or an error of the own board is not retried elsewhere; --board <name> asks that board only).
   client.py post terminal-prompt open --session <name|id> --question "<one line>" --sender <label>
   client.py post terminal-prompt clear --session <name|id> --sender <label>
                                 for sala: a pane waits in its terminal for an answer (a question to Oliver, a guarded file, plan mode) that no hook can give.
@@ -283,18 +284,18 @@ runs on every box.
                                 closes with the pane). The server runs the create tool's own checks (subject length, description and next gates, project page,
                                 GitHub mirror), except the guard on alarming words, which does not judge a pane's own question. Exit 0 · 1 and the reason on
                                 stderr when refused (400 a check, 409 no front agent is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
-  client.py post job-gap open <timer> <code> --repo <owner/name> [--detail "<text>"] [--sender <label>]
-  client.py post job-gap clear <timer> <code> [--sender <label>]
+  client.py post job-gap open <timer> <code> --repo <owner/name> [--project <page>] [--detail "<text>"] [--sender <label>] [--board <name>]
+  client.py post job-gap clear <timer> <code> [--sender <label>] [--board <name>]
                                 for sala's job-gap watcher: a timer or service of a machine has a gap (<code> = no-description | no-lane | bad-lane | not-git |
                                 git-differs; <timer> = the unit's name) or the gap is fixed. open files ONE open item per (timer, code) and prints its id (exit 0): the subject
                                 "<the task>", as "Add X-Model-Lane= to <timer>" or "Put <timer> in git" (no tag in front; cut to [subject] max_length), p2, filed under the project page that owns --repo (the repository that holds the job's
-                                script: [job_gap.repos] maps "owner/name" to the page, default none; an instance maps its own repos; any other repo is refused with a 400 that names the known ones), moved by the project's builder (its background agent
+                                script: [job_gap.repos] maps "owner/name" to the page, default none; an instance maps its own repos; any other repo is refused with a 400 that names the known ones; --project <page> names the project of the repo, so that open goes to the board that holds it, as any post with --project does: the client reads it to pick the board and does not send it, and --board <name> wins over it; with neither, the call goes to this machine's own board), moved by the project's builder (its background agent
                                 whose mandate builds; it is told once, at the create, and is in needs), the project's -main agent its creator (no front agent is woken),
                                 next "<builder>: put <timer>'s unit file in <repo> with an X-Model-Lane= line, linked from there" (the fix for the code), the description bullets
                                 say the gap and the fix (--detail, at most 600 characters, adds the watcher's own line), marked metadata.job_gap = "<timer>: <code>". A project
                                 with no builder moves the item by its -main agent: the item and a line on stderr say so (exit 0). A repeat open of an open (timer, code) changes
                                 nothing and prints the same id. clear closes the open item (outcome done, reason within [close] reason_max, the end state in outcome_text, the description unchanged)
-                                and prints its id; with none open it does nothing, prints "no open item" on stderr and exits 0. --sender is the script's own label
+                                and prints its id; with none open on this machine's own board it asks each other board kept on this machine too (as job-ok does; --board <name> asks that board only) and prints the ids closed; with none open anywhere it does nothing, prints "no open item" on stderr and exits 0. --sender is the script's own label
                                 (default client.py; sala-unit-gaps): at most 80 characters on one line, never the owner's name (the terminal prompt's gate); the item records
                                 "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
                                 project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent
@@ -311,7 +312,8 @@ runs on every box.
                                 stdin: {"project": "<key|slug>", "add": ["<pull request or issue URL>", ...], "items": ["<item id>", ...] (optional: with none the anchors are project-wide), "sender": "<the session or script>"}; project, add and sender are required.
                                 The anchors tool's own checks all apply: a project that names no page, an item that is completed or belongs to another project is refused with the tool's text, and a URL that is not https://github.com/<owner>/<repo>/pull/<n> or /issues/<n> is refused (no other anchor shape is taken here). At most 10 URLs of 300 characters and 20 item ids a call; the sender is made one plain line of at most 80 characters. Adding only: the
                                 route takes no removal (a `remove` key is refused). The anchor records "<sender> via a script on <machine>". Prints the server's text (the project's anchors, as the tool lists them) and exits 0; 1 and the reason on stderr
-                                when refused (400), not reached ([0]) or misused (usage).
+                                when refused (400), not reached ([0]) or misused (usage). On a machine that keeps more than one board, the call goes to the board that holds the JSON's project, as this board's roster (`get roster`) says; --board <name> wins, and a roster that is not reached or does
+                                not list the project leaves the call on this machine's own board, as ever.
   client.py post agent-state --file <path>
                                 for the fleet's session manager: push which registered agents are busy and which idle, the whole fleet in one JSON file that REPLACES the server's last snapshot
                                 (`POST /client/agent-state`, machine token; the body is {"schema": 1, "written": <epoch s>, "agents": {<name>: {...}}}). The file's bytes go to the server exactly as they are
@@ -324,7 +326,7 @@ runs on every box.
                                 changes and at least every few minutes: `written` is the list's age. `--file -` (or a bare `-`) reads the body from standard input. The file's bytes go to the server exactly as they are (never
                                 parsed or re-encoded here). A file that is missing, unreadable, not a regular file or over 1,000,000 bytes is refused here with one line and exit 1, and nothing is sent. Prints the server's answer,
                                 {"ok": true, "machines": N} (or {"ok": true, "kept": "newer"}: a list of an older `written` arrived late and the stored one stays), and exits 0; any other answer prints the server's one-line reason on
-                                stderr and exits 1 (400 a body that does not fit, the last good list stays; 413 a body over the limit), as does a server that is not reached ([0]), no token, or a misuse (usage on stderr). Run it with STACKSHOT_CLIENT_PASS unset: the route takes the machine token only.
+                                stderr and exits 1 (400 a body that does not fit, the last good list stays; 413 a body over the limit), as does a server that is not reached ([0]), no token, or a misuse (usage on stderr). Run it with STACKSHOT_CLIENT_PASS (and, for another board, STACKSHOT_CLIENT_PASS_<BOARD>) unset: the route takes the machine token only.
   client.py post item-open <marker> --project <key|id|slug> --subject "<action and object>" --mover <agent> --step "<agent>: <what it does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
                                 for a timer's script that finds work for a project's background agent (a project that lists none is a front-only project: the item is filed with its -main agent): open ONE board item for it and print its id (exit 0). <marker> = <kind>:<what> (for example
                                 test_trim:stackshot), the item's mark: while an item with that marker is open on the same project a repeat call prints the same id and files nothing; once it is closed a call files a new item. A project holds at most 10 open items filed by this route: past it a new marker is refused until one closes. --mover must be a
@@ -369,8 +371,9 @@ runs on every box.
                                 --release green --pr <PR url> (release.sh after a clean deploy): to a pilot project's page, the
                                 result is logged, not delivered, and ruled merged by `stackshot (auto)`; the open items anchored
                                 to the PR get a comment, and it stays on the routing page.
-                                Only with --sender release and a PR of the server checkout's own repository; any
-                                other sender or PR, --release red, or none, is delivered as before. Exit 0 logged too.
+                                Only with --sender release and a PR of the server checkout's own repository or of one its
+                                [released.repos] lists; any other sender or PR, --release red, or none, is delivered as
+                                before. Exit 0 logged too.
   client.py recycled [--kind recycle|reboot] [--since <epoch>] [--flag-at <epoch>] [--result ok|partial] [--skipped "<names>"]
                                 the fleet tool's end-of-recycle hook, called once per cleared recycle flag: the panes on
                                 this machine were relaunched, so the server takes the waits-for-recycle field off the open items
@@ -496,6 +499,7 @@ runs on every box.
   client.py get anchors-record  the anchors map as the board's file holds it: {"anchors": {<project key>: [{url, items, added, by}]}, "truncated": true when a very large map was cut}; {} without a file, 503 when it does not read. Reads only.
   client.py get projects-record the project record alone, the value `get state-files` carries as `projects` (projects.json as the server publishes it, one JSON object), without that read's other files. 503 when it is not there or does not read. Reads only.
   client.py get roster          the board's roster of agents, roster.json as the server publishes it: {"schema": 1, "generated": <UTC>, "board": <this board's name>, "agents": {name: {board, kind, front, aliases, projects: [{project, id, front, roles}]}}, "projects": {key or id: {board, id}}, "drift": [{kind, agent, board, detail}]}.
+                                `projects` lists every non-retired page key, sub-pages included, each with the one board that holds its top-level project: look a key up exactly.
                                 503 when it is not there or does not read. Reads only.
   client.py get inbox-holds [<key>]
                                 what is held: {"holds": [{kind, key, origin (api | file | resume: which file holds it), since, expires}], "now"}, since and expires (epoch, null for none) only for a hold
@@ -513,13 +517,16 @@ runs on every box.
 
 Which board: every get, post and message (and the other calls of a server, hook verbs and the commands of this machine's own secrets excepted: they take no flag) goes to one board. `--board <name>` names it, the same on every
 call, anywhere on the line: this machine's own board by its name (`<own>`; `main` also reads) or another board kept in `[board_create] boards_dir` (`<other>`), which is called at its own address with its own machine token
-(its `puller/stackshot.toml`: [client] url, [paths] secrets, <secrets>/client.token; $STACKSHOT_URL and $STACKSHOT_CLIENT_PASS are this board's and never go to another). Without the flag, an item id names the board: `get item-record` and
+(its `puller/stackshot.toml`: [client] url, [paths] secrets, <secrets>/client.token; $STACKSHOT_URL and $STACKSHOT_CLIENT_PASS are this board's and never go to another; $STACKSHOT_CLIENT_PASS_<BOARD> (the name upper-cased, each character that is not a letter or digit turned into `_`, so `my-board` is `STACKSHOT_CLIENT_PASS_MY_BOARD`) is that board's own pass and goes only to it, in place of its token, when set). Without the flag, an item id names the board: `get item-record` and
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
+A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
+(`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
+`roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
 The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml (this machine's own board; another board's is in its own client config, above).
 Who the call is from: this machine's token (<secrets>/client.token), unless $STACKSHOT_CLIENT_PASS holds a value: then that value goes as the
-Bearer of every get and post of that process instead, and the token file is not read. A caller with a key of its own (docs/client-contract.md, *A caller's
+Bearer of every call to this machine's own board instead, and the token file is not read. A call to another board sends that board's pass, $STACKSHOT_CLIENT_PASS_<BOARD>, when it holds a value, else that board's token; $STACKSHOT_CLIENT_PASS never goes there. A caller with a key of its own (docs/client-contract.md, *A caller's
 own key*) trades a signed claim at POST /keys/pass for a pass (ssp_...) and sets the variable for the New session form's calls (post project-agent,
 project-agent-rename, project-agent-retire) only. The client sends the value as it is; the server decides what a pass opens, and refuses what it does not.
 An unset or empty variable changes nothing. The value is never printed, logged or written to a file, and no error text of this client repeats it.

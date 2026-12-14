@@ -599,6 +599,14 @@ have = cache_of("a1")["strings"]
 check("options: each label as a screen shows it has its Korean", shown == [x[3:] for x in stored] and [have.get(tr.key(s)) for s in shown] == [f"{KO} {s}" for s in shown], (shown, sorted(have.values())))
 check("options: the stored labels, which a pick posts, are untouched", [o["label"] for o in item["metadata"]["options"]] == stored, item["metadata"]["options"])
 
+reset(); configure(enabled=True, daily_cap_usd=1)
+brief_labels = ["A: Ship it", "B: Wait", "C: Drop it"]          # each under the 12 letters a field needs
+lettered = put(1, "Decide when the release goes out", options=[{"label": x, "line": f"This is what choice number {i} does", "recommended": i == 0} for i, x in enumerate(brief_labels)])
+run(translator(Fake()), "a1", lettered)
+shown = [o["label"] for o in render_state.options_of(item_of(lettered))]
+have = cache_of("a1")["strings"]
+check("options: a short lettered label is translated as a screen shows it", shown == ["Ship it", "Wait", "Drop it"] and [have.get(tr.key(s)) for s in shown] == [f"{KO} {s}" for s in shown], (shown, sorted(have.values())))
+
 # ---------------------------------------------------------------- the request to the service
 req =tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
 check("request: item text goes in the user turn, the instructions in system", req["system"] == [{"text": "sys"}] and req["messages"] == [{"role": "user", "content": [{"text": "1| text"}]}] and req["inferenceConfig"] == {"maxTokens": 500}, req)

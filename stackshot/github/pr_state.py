@@ -7,10 +7,10 @@ and a dict in memory), so a pull request that all three named was read three tim
 there is older than the pace ([check] github_minutes). The caller's own dict (`gh_st`) is still filled with the record, because that dict is what
 the caller persists (checks.json, step-proof.json) and what `checks.check_dead` reads; it is a view of the shared record, never a second read.
 
-What stays as it was, for every caller: the return value `(merged, error)`; the record's fields (`next`, `back`, `err`, `merged`, `seen`, `dead`);
+What stays as it was, for every caller: the return value `(merged, error)`; the record's fields (`next`, `back`, `err`, `merged`, `seen`, `dead`, and `merged_at`, GitHub's merge time, kept for the release notices);
 the pace (one GET per PR every github_minutes); the backoff (doubling from the pace, at most `backoff_max`, or what GitHub asked for) when GitHub is
 down or the budget is spent; a refusal (404, a token that cannot read the repo) tried again at the normal pace; a closed-unmerged PR carrying
-`dead`. The conditional request (ETag, a 304 is free and not counted) is the GitHub client's own cache (ghsync.GitHub, `etag=True`), one per
+`dead`, a merged one `merged_at` (GitHub's merge time, when its answer has one). The conditional request (ETag, a 304 is free and not counted) is the GitHub client's own cache (ghsync.GitHub, `etag=True`), one per
 client and process; this module asks for it on every read. The ledger tag of the read (ghbudget: done_check, step_proof, event_wait) is the
 caller's, set around the call as before (`with ghbudget.tag(...)`): the client reads the thread's tag.
 
@@ -24,6 +24,7 @@ their own pull request reads stay as they are).
     tests/run-suite pr_state        → exit 0 / 1"""
 from __future__ import annotations
 
+import datetime as dt
 import threading
 from typing import Any, Callable
 
@@ -47,6 +48,14 @@ def _lock(ref: str) -> threading.Lock:
         if lk is None:
             lk = _LOCKS[ref] = threading.Lock()
         return lk
+
+
+def _epoch(iso: Any) -> float:
+    """GitHub's time ("2026-12-10T20:03:11Z") as seconds since the epoch, 0.0 when it is no time."""
+    try:
+        return dt.datetime.fromisoformat(str(iso).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
 
 
 def _rec(d: Any) -> dict[str, Any]:
@@ -111,6 +120,8 @@ def merged(ref: str, now: float, gh_st: dict[str, Any], client_for: Callable[[st
         else:
             ok = isinstance(r, dict) and bool(r.get("merged") or r.get("merged_at"))
             rec = {"next": now + every, "back": 0.0, "err": "", "merged": ok, "seen": now}
+            if ok and isinstance(r, dict) and _epoch(r.get("merged_at")) > 0:
+                rec["merged_at"] = _epoch(r["merged_at"])      # when GitHub merged it: the time of a release notice (released_live.merged_time), not the merge commit's, which the merge queue makes up to an hour earlier
             if isinstance(r, dict) and r.get("state") == "closed" and not ok:     # closed unmerged: the check can never pass (the owner's one rule)
                 rec["dead"] = "its pull request was closed without being merged"
         gh_st[ref] = rec

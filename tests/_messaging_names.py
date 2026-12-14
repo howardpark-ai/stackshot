@@ -1,4 +1,4 @@
-"""tests/_messaging_names.py: what the two messaging naming suites share (messaging_one_member_scenario, messaging_members_scenario).
+"""tests/_messaging_names.py: what the two messaging naming suites share (messaging_names_scenario, messaging_names_scenario).
 
 `setup(several)` writes the config and the fleet fixture of a board (one member, Oliver; or three: Oliver, Dana whose front agent is `dana-main`, Eli) and returns the scratch folder.
 `collect(front)` runs each sentence of service/messaging.py that names the member a front agent acts as, or the board, and returns {name: text}. It calls only functions the module has always had,

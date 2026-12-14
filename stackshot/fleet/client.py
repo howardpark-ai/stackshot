@@ -111,7 +111,7 @@ runs on every box.
                                 One more caller: the fleet tool's New session form, which has no session. A call that carries a pass of an
                                 approved caller key (service/caller_pass.py) whose label covers --sender (the key's label, or a label that starts with it and a `-`)
                                 may list a new agent on any LISTED project, with or without agents (a hidden
-                                project: 403, list it again first with post project-list). The name must still start with the project's name;
+                                project: 403, list it again first with post project-list). The name must still start with the project's name or with its board's name (<board>-<role>, or the board's own name);
                                 it never changes an agent already listed. A label without the key's pass, or a machine token that is not a key, gets the rules above.
                                 The fleet tool's timer, which lists a background agent (--back) for a project with an open want (`client.py background-wanted`), is such a
                                 call too, with its own key.
@@ -136,7 +136,7 @@ runs on every box.
                                 written, no --sender, no lock. Prints the server's JSON {"project", "key", "results": [{name, valid, code, reason}],
                                 "first_free", "prefixes"}: one result per name in the order asked, `code` one of ok | format | prefix | clash | listed |
                                 pending | hub | hidden | retired, `reason` the text the register gives for it (empty for ok), `first_free` the first name
-                                that is valid (null when none is), `prefixes` what the project's names must start with. A name already listed on the project
+                                that is valid (null when none is), `prefixes` what the project's names must start with (a name that starts with its board's name, <board>-<role>, or is the board's own name, is valid too). A name already listed on the project
                                 is not valid (the register changes nothing for it only when side and mandate match); a name a pending entry holds is told held. At most
                                 20 names, none with a comma. A hub page, a hidden project and a retired one answer with that code for every name.
                                 Exit 0 when the call answers, even when every name is invalid · 1 an unknown or ambiguous project (404, 400),
@@ -181,18 +181,18 @@ runs on every box.
   client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>]
                                 rename an agent's entry in the project's agents map in the project record (<project> = its id, page key or bare
                                 slug), in place: the entry keeps its mandate text, its place in the map and its front or background side. The page's
-                                `agents:` block is then written from the record (project_verbs.agent_rename), and the registry, projects.json and
+                                `agents:` block follows (project_verbs.agent_rename): written from the record, or, when the page lists agents the record lacks, only the renamed agent's own lines (its key, its name in those agents' mandate text, the `agent:` line of a sub-page) with the page-only agents left as they are and named in the answer's note; the registry, projects.json and
                                 roles.json follow.
                                 It renames no session (the fleet tool's). Same gate as the New session form's calls: --sender must be the label of the key
-                                whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name and belong to no other project. Prints the server's JSON, exit 0:
+                                whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name or with its board's name (<board>-<role>, or the board's own name) and belong to no other project. Prints the server's JSON, exit 0:
                                 {"project", "key", "result": "renamed" | "already renamed", "old", "new", "front", "role", "mandate", "note"}. "already
                                 renamed" (200) = OLD is no longer listed and NEW is; the reply carries NEW's front, role and mandate so the caller
                                 can check it is the entry it expects. Treat it as done only for a rename you started (a retry after a lost reply):
                                 the server keeps no record of OLD, so a mistyped OLD with an existing NEW answers the same. Refused, reason on stderr, exit 1,
                                 nothing changed: 409 "<NEW> is already listed on <page>" (OLD still is too) · 404 "<OLD> is not listed on <page>" ·
                                 409 NEW belongs to another project, or is a pending agent here · 409 "a rename of <page> is in progress; try again"
-                                (another rename of that page is inside gbrain) · 400 a missing field, a bad name, NEW without the project's
-                                prefix (<project name>-), OLD and NEW the same, an ambiguous slug, a page that is not a hub · 403 not the form · 404 unknown project · 503 the record cannot be written.
+                                (another rename of that page is inside gbrain) · 400 a missing field, a bad name, NEW with neither the project's
+                                prefix (<project name>-) nor its board's name (<board>-), OLD and NEW the same, an ambiguous slug, a page that is not a hub · 403 not the form · 404 unknown project · 503 the record cannot be written.
                                 A page that could not be written is told in the answer's "mirror" (state "failed") and the note: the record is right.
   client.py post project-agent-retire <project> <name> [--sender <label>]
                                 sala retired a session: stackshot takes the agent off its project (<project> = its id, page key or bare slug). The
@@ -203,7 +203,7 @@ runs on every box.
                                 archived (the record's status first, then the page's `status:` line; the answer adds "archived": true and an
                                 "archive_note"; the Projects page then lists the project under Archived). With open items left the project stays as it is and is archived by stackshot's own ten-minute
                                 sweep once none is left, however they left (completed or handed to another project); a failed page write is told in
-                                the note and does not fail the retire. Nothing more is asked of the caller.
+                                the note and does not fail the retire. The board's front agent (front_agent with keeper true) keeps the project's keeper mark; any other marked agent hands it on. Nothing more is asked of the caller.
                                 Same gate as post project-agent-rename: --sender must be the label of the key whose pass the call carries
                                 (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused).
                                 Prints the server's JSON, exit 0: {"project", "key", "result", "agent", "note", ...} with
@@ -266,6 +266,7 @@ runs on every box.
                                 closed", and for a token that filed nothing "no question for that token; nothing closed", both exit 0.
                                 Exit 1 and the reason on stderr: no --request-id, a reason too long, a server that does not answer, or
                                 another session that still owes a step on the item (the item stays open; retry once that step is done).
+                                On a machine that keeps more than one board, a token this machine's own board does not know ("no question for that token") is asked of each other board kept here too, in name order, and the first answer that names the item is printed (a refusal or an error of the own board is not retried elsewhere; --board <name> asks that board only).
   client.py post terminal-prompt open --session <name|id> --question "<one line>" --sender <label>
   client.py post terminal-prompt clear --session <name|id> --sender <label>
                                 for sala: a pane waits in its terminal for an answer (a question to @MEMBER@, a guarded file, plan mode) that no hook can give.
@@ -283,18 +284,18 @@ runs on every box.
                                 closes with the pane). The server runs the create tool's own checks (subject length, description and next gates, project page,
                                 GitHub mirror), except the guard on alarming words, which does not judge a pane's own question. Exit 0 · 1 and the reason on
                                 stderr when refused (400 a check, 409 no front agent is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
-  client.py post job-gap open <timer> <code> --repo <owner/name> [--detail "<text>"] [--sender <label>]
-  client.py post job-gap clear <timer> <code> [--sender <label>]
+  client.py post job-gap open <timer> <code> --repo <owner/name> [--project <page>] [--detail "<text>"] [--sender <label>] [--board <name>]
+  client.py post job-gap clear <timer> <code> [--sender <label>] [--board <name>]
                                 for sala's job-gap watcher: a timer or service of a machine has a gap (<code> = no-description | no-lane | bad-lane | not-git |
                                 git-differs; <timer> = the unit's name) or the gap is fixed. open files ONE open item per (timer, code) and prints its id (exit 0): the subject
                                 "<the task>", as "Add X-Model-Lane= to <timer>" or "Put <timer> in git" (no tag in front; cut to [subject] max_length), p2, filed under the project page that owns --repo (the repository that holds the job's
-                                script: [job_gap.repos] maps "owner/name" to the page, default none; an instance maps its own repos; any other repo is refused with a 400 that names the known ones), moved by the project's builder (its background agent
+                                script: [job_gap.repos] maps "owner/name" to the page, default none; an instance maps its own repos; any other repo is refused with a 400 that names the known ones; --project <page> names the project of the repo, so that open goes to the board that holds it, as any post with --project does: the client reads it to pick the board and does not send it, and --board <name> wins over it; with neither, the call goes to this machine's own board), moved by the project's builder (its background agent
                                 whose mandate builds; it is told once, at the create, and is in needs), the project's -main agent its creator (no front agent is woken),
                                 next "<builder>: put <timer>'s unit file in <repo> with an X-Model-Lane= line, linked from there" (the fix for the code), the description bullets
                                 say the gap and the fix (--detail, at most 600 characters, adds the watcher's own line), marked metadata.job_gap = "<timer>: <code>". A project
                                 with no builder moves the item by its -main agent: the item and a line on stderr say so (exit 0). A repeat open of an open (timer, code) changes
                                 nothing and prints the same id. clear closes the open item (outcome done, reason within [close] reason_max, the end state in outcome_text, the description unchanged)
-                                and prints its id; with none open it does nothing, prints "no open item" on stderr and exits 0. --sender is the script's own label
+                                and prints its id; with none open on this machine's own board it asks each other board kept on this machine too (as job-ok does; --board <name> asks that board only) and prints the ids closed; with none open anywhere it does nothing, prints "no open item" on stderr and exits 0. --sender is the script's own label
                                 (default client.py; sala-unit-gaps): at most 80 characters on one line, never the owner's name (the terminal prompt's gate); the item records
                                 "<label> via a script on <machine>". The row owes no page. The server runs the create tool's own checks (subject length, description and next gates,
                                 project page, GitHub mirror), except the guard on alarming words. Exit 0 · 1 and the reason on stderr when refused (400 a check, 409 no front agent
@@ -311,7 +312,8 @@ runs on every box.
                                 stdin: {"project": "<key|slug>", "add": ["<pull request or issue URL>", ...], "items": ["<item id>", ...] (optional: with none the anchors are project-wide), "sender": "<the session or script>"}; project, add and sender are required.
                                 The anchors tool's own checks all apply: a project that names no page, an item that is completed or belongs to another project is refused with the tool's text, and a URL that is not https://github.com/<owner>/<repo>/pull/<n> or /issues/<n> is refused (no other anchor shape is taken here). At most 10 URLs of 300 characters and 20 item ids a call; the sender is made one plain line of at most 80 characters. Adding only: the
                                 route takes no removal (a `remove` key is refused). The anchor records "<sender> via a script on <machine>". Prints the server's text (the project's anchors, as the tool lists them) and exits 0; 1 and the reason on stderr
-                                when refused (400), not reached ([0]) or misused (usage).
+                                when refused (400), not reached ([0]) or misused (usage). On a machine that keeps more than one board, the call goes to the board that holds the JSON's project, as this board's roster (`get roster`) says; --board <name> wins, and a roster that is not reached or does
+                                not list the project leaves the call on this machine's own board, as ever.
   client.py post agent-state --file <path>
                                 for the fleet's session manager: push which registered agents are busy and which idle, the whole fleet in one JSON file that REPLACES the server's last snapshot
                                 (`POST /client/agent-state`, machine token; the body is {"schema": 1, "written": <epoch s>, "agents": {<name>: {...}}}). The file's bytes go to the server exactly as they are
@@ -324,7 +326,7 @@ runs on every box.
                                 changes and at least every few minutes: `written` is the list's age. `--file -` (or a bare `-`) reads the body from standard input. The file's bytes go to the server exactly as they are (never
                                 parsed or re-encoded here). A file that is missing, unreadable, not a regular file or over 1,000,000 bytes is refused here with one line and exit 1, and nothing is sent. Prints the server's answer,
                                 {"ok": true, "machines": N} (or {"ok": true, "kept": "newer"}: a list of an older `written` arrived late and the stored one stays), and exits 0; any other answer prints the server's one-line reason on
-                                stderr and exits 1 (400 a body that does not fit, the last good list stays; 413 a body over the limit), as does a server that is not reached ([0]), no token, or a misuse (usage on stderr). Run it with STACKSHOT_CLIENT_PASS unset: the route takes the machine token only.
+                                stderr and exits 1 (400 a body that does not fit, the last good list stays; 413 a body over the limit), as does a server that is not reached ([0]), no token, or a misuse (usage on stderr). Run it with STACKSHOT_CLIENT_PASS (and, for another board, STACKSHOT_CLIENT_PASS_<BOARD>) unset: the route takes the machine token only.
   client.py post item-open <marker> --project <key|id|slug> --subject "<action and object>" --mover <agent> --step "<agent>: <what it does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
                                 for a timer's script that finds work for a project's background agent (a project that lists none is a front-only project: the item is filed with its -main agent): open ONE board item for it and print its id (exit 0). <marker> = <kind>:<what> (for example
                                 test_trim:stackshot), the item's mark: while an item with that marker is open on the same project a repeat call prints the same id and files nothing; once it is closed a call files a new item. A project holds at most 10 open items filed by this route: past it a new marker is refused until one closes. --mover must be a
@@ -369,8 +371,9 @@ runs on every box.
                                 --release green --pr <PR url> (release.sh after a clean deploy): to a pilot project's page, the
                                 result is logged, not delivered, and ruled merged by `stackshot (auto)`; the open items anchored
                                 to the PR get a comment, and it stays on the routing page.
-                                Only with --sender release and a PR of the server checkout's own repository; any
-                                other sender or PR, --release red, or none, is delivered as before. Exit 0 logged too.
+                                Only with --sender release and a PR of the server checkout's own repository or of one its
+                                [released.repos] lists; any other sender or PR, --release red, or none, is delivered as
+                                before. Exit 0 logged too.
   client.py recycled [--kind recycle|reboot] [--since <epoch>] [--flag-at <epoch>] [--result ok|partial] [--skipped "<names>"]
                                 the fleet tool's end-of-recycle hook, called once per cleared recycle flag: the panes on
                                 this machine were relaunched, so the server takes the waits-for-recycle field off the open items
@@ -496,6 +499,7 @@ runs on every box.
   client.py get anchors-record  the anchors map as the board's file holds it: {"anchors": {<project key>: [{url, items, added, by}]}, "truncated": true when a very large map was cut}; {} without a file, 503 when it does not read. Reads only.
   client.py get projects-record the project record alone, the value `get state-files` carries as `projects` (projects.json as the server publishes it, one JSON object), without that read's other files. 503 when it is not there or does not read. Reads only.
   client.py get roster          the board's roster of agents, roster.json as the server publishes it: {"schema": 1, "generated": <UTC>, "board": <this board's name>, "agents": {name: {board, kind, front, aliases, projects: [{project, id, front, roles}]}}, "projects": {key or id: {board, id}}, "drift": [{kind, agent, board, detail}]}.
+                                `projects` lists every non-retired page key, sub-pages included, each with the one board that holds its top-level project: look a key up exactly.
                                 503 when it is not there or does not read. Reads only.
   client.py get inbox-holds [<key>]
                                 what is held: {"holds": [{kind, key, origin (api | file | resume: which file holds it), since, expires}], "now"}, since and expires (epoch, null for none) only for a hold
@@ -513,13 +517,16 @@ runs on every box.
 
 Which board: every get, post and message (and the other calls of a server, hook verbs and the commands of this machine's own secrets excepted: they take no flag) goes to one board. `--board <name>` names it, the same on every
 call, anywhere on the line: this machine's own board by its name (`<own>`; `main` also reads) or another board kept in `[board_create] boards_dir` (`<other>`), which is called at its own address with its own machine token
-(its `puller/stackshot.toml`: [client] url, [paths] secrets, <secrets>/client.token; $STACKSHOT_URL and $STACKSHOT_CLIENT_PASS are this board's and never go to another). Without the flag, an item id names the board: `get item-record` and
+(its `puller/stackshot.toml`: [client] url, [paths] secrets, <secrets>/client.token; $STACKSHOT_URL and $STACKSHOT_CLIENT_PASS are this board's and never go to another; $STACKSHOT_CLIENT_PASS_<BOARD> (the name upper-cased, each character that is not a letter or digit turned into `_`, so `my-board` is `STACKSHOT_CLIENT_PASS_MY_BOARD`) is that board's own pass and goes only to it, in place of its token, when set). Without the flag, an item id names the board: `get item-record` and
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
+A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
+(`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
+`roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
 The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else [client] url in stackshot.toml (this machine's own board; another board's is in its own client config, above).
 Who the call is from: this machine's token (<secrets>/client.token), unless $STACKSHOT_CLIENT_PASS holds a value: then that value goes as the
-Bearer of every get and post of that process instead, and the token file is not read. A caller with a key of its own (docs/client-contract.md, *A caller's
+Bearer of every call to this machine's own board instead, and the token file is not read. A call to another board sends that board's pass, $STACKSHOT_CLIENT_PASS_<BOARD>, when it holds a value, else that board's token; $STACKSHOT_CLIENT_PASS never goes there. A caller with a key of its own (docs/client-contract.md, *A caller's
 own key*) trades a signed claim at POST /keys/pass for a pass (ssp_...) and sets the variable for the New session form's calls (post project-agent,
 project-agent-rename, project-agent-retire) only. The client sends the value as it is; the server decides what a pass opens, and refuses what it does not.
 An unset or empty variable changes nothing. The value is never printed, logged or written to a file, and no error text of this client repeats it.
@@ -598,21 +605,25 @@ def server_url() -> str:
 PASS_ENV = "STACKSHOT_CLIENT_PASS"
 
 
-def _pass() -> str:
-    """The caller's pass from $STACKSHOT_CLIENT_PASS ("" when unset, empty or blanks): sent as the Bearer in place of the machine token. Held only in this process; never printed or written."""
-    return os.environ.get(PASS_ENV, "").strip()
+def _pass(board: str = "") -> str:
+    """The caller's pass from $STACKSHOT_CLIENT_PASS ("" when unset, empty or blanks): sent as the Bearer in place of the machine token. Held only in this process; never printed or written.
+    `board`: another board's name: its pass from $STACKSHOT_CLIENT_PASS_<BOARD> (the name upper-cased, each character that is not a letter or digit turned into `_`) instead; the own pass is never read for it."""
+    return os.environ.get(PASS_ENV + "_" + re.sub(r"[^A-Z0-9]", "_", board.upper()) if board else PASS_ENV, "").strip()
 
 
 BOARD_FLAG = "--board"
 _CALL: dict = {}     # the board of this process's one command, set by main(): {"cli": True, "board": its name, "url", "token_file"}; url and token_file only for a board that is not this machine's own (empty = this machine's own address and token, as every caller always had)
 
 
-def _auth() -> tuple[str, str, str]:
-    """(the pass, the Bearer, why there is none): this machine's own board sends $STACKSHOT_CLIENT_PASS when it is set, else this machine's token; another board of this machine sends that board's token and never the pass (the pass is this board's)."""
+def _auth(machine: bool = False) -> tuple[str, str, str]:
+    """(the pass, the Bearer, why there is none): this machine's own board sends $STACKSHOT_CLIENT_PASS when it is set, else this machine's token; another board of this machine sends $STACKSHOT_CLIENT_PASS_<BOARD> (that board's own pass) when it is set, else that board's token, and never $STACKSHOT_CLIENT_PASS (the pass is this board's).
+    `machine`: ignore the pass, for a read the pass is not opened to."""
     if _CALL.get("token_file"):
+        pas = "" if machine else _pass(str(_CALL.get("board") or "_"))
+        if pas: return pas, pas, ""
         try: return "", open(_CALL["token_file"], encoding="utf-8").read().strip(), ""
         except Exception: return "", "", f"no token for the board {_CALL.get('board')} ({_CALL['token_file']}): that board's client token is not on this machine"
-    pas = _pass()
+    pas = "" if machine else _pass()
     if pas: return pas, pas, ""
     try: return "", open(TOKEN, encoding="utf-8").read().strip(), ""
     except Exception: return "", "", f"no token on this machine ({TOKEN}): mint one on the server box and provision it"
@@ -715,6 +726,49 @@ def _split_item(text: str) -> tuple[str, str, str] | None:
     return name, letter, num
 
 
+PROJECT_FIRST = ("project-agent", "project-agent-mandate", "project-agent-rename", "project-agent-retire")     # the `post` kinds that take the project as their first word
+
+
+def _project_of(a: list[str]) -> str:
+    """The project a command names, "" when it names none: `job-failed`'s fourth word (`-` is none), the first word of a `post project-agent*`, else the value of `--project` in a `post` (the value of another option is never read as the option)."""
+    cmd = a[1] if len(a) > 1 else ""
+    if cmd == "job-failed": return a[5].strip() if len(a) > 5 and a[5].strip() != "-" else ""
+    if cmd != "post" or len(a) < 3: return ""
+    if a[2] in PROJECT_FIRST: return a[3].strip() if len(a) > 3 and not a[3].startswith("--") else ""
+    i = 3
+    while i < len(a):
+        if a[i] == "--project": return a[i + 1].strip() if i + 1 < len(a) else ""
+        i += 1 if a[i] in SWITCHES or not a[i].startswith("--") or "=" in a[i] else 2
+    return ""
+
+
+def _project_board(project: str):
+    """(name, Board or None for this machine's own) of the board that holds `project` when it is another board this machine keeps; None when the call stays on this machine's own board: the project is its own, or the roster (the
+    own board's `get roster`, asked through core/roster.py's `board_of_project`) is not reached, lists no such project or names a board this machine does not have, each of the last three with the one `roster fallback: client <project>` line of
+    projects/roster_read.py. No other board on this machine: no read at all. The read goes with this machine's token, never a pass (`get(machine_token=True)`)."""
+    if not project: return None
+    try:
+        others = _boards()[2]
+        if not others: return None
+        from stackshot.core import roster as _ro
+        from stackshot.projects import roster_read as _rr
+    except Exception: return None
+    why = "no-roster"
+    try:
+        status, body = get("roster", timeout=3.0, machine_token=True)
+        doc = json.loads(body) if status == 200 else None
+        if isinstance(doc, dict) and isinstance(doc.get("projects"), dict):
+            ros = _ro.Roster(str(doc.get("board") or ""), projects={str(k): (str(v.get("board") or ""), str(v.get("id") or "")) for k, v in doc["projects"].items() if isinstance(v, dict)})
+            board = ros.board_of_project(project)
+            if not board: why = "unlisted"
+            elif board == ros.board or is_own_board(board.lower()): return None
+            elif board.lower() in others: return board.lower(), others[board.lower()]
+            else: why = "no-such-board"
+    except Exception as e: why = type(e).__name__
+    _rr.fell_back("client", project, why)
+    return None
+
+
 def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
     """The board this command goes to, set before the command runs → (argv without the flag, None) or (argv, the exit code of a refusal). The order: `--board <name>` (the same on every call); else the board named by the item id of a read
     that takes one (`<own>#2325`, `<other>#795`) or the one board that has an id in a letter form (`s795`: each board is asked once, and exactly one must answer); else this machine's own board, as ever. A bare number is this machine's own board's
@@ -742,8 +796,12 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
     parts = _split_item(key) if key else None
     word = parts[0] if parts and parts[0] and parts[0] != "board" and not parts[0].startswith("board-tmp-") else ""
     letter_form = bool(parts and not parts[0] and parts[1])
-    if not (flag or word or letter_form):          # nothing names a board: this machine's own, as ever (a bare number is read as its `board#N`)
+    if not (flag or word or letter_form):          # nothing names a board: the board that holds the call's project, else this machine's own, as ever (a bare number is read as its `board#N`)
         _CALL.clear(); _CALL.update(cli=True, board="")
+        held = _project_board(_project_of(a))
+        if held:
+            why = _activate(*held)
+            if why: print(f"stackshot: {why}", file=sys.stderr); return a, 1
         if parts and not parts[0] and not parts[1]: a[pos] = f"board#{parts[2]}"      # only a bare number: `board#N` and `board-tmp-<x>#N` pass as typed
         return a, None
     main, alias, others = _boards()
@@ -788,11 +846,11 @@ def _fail(e: Exception, tok: str) -> str:
     return f"{type(e).__name__}: {_scrub(str(e), tok)[:160]}"
 
 
-def get(what: str, key: str = "", timeout: float = 10.0, **extra: str) -> tuple[int, str]:
-    """One read from the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass) → (HTTP status, body). 0 = the server could not be reached. `extra`:
-    further query parameters (item-facts' ids)."""
+def get(what: str, key: str = "", timeout: float = 10.0, *, machine_token: bool = False, **extra: str) -> tuple[int, str]:
+    """One read from the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass; for another board, that board's token or $STACKSHOT_CLIENT_PASS_<BOARD>) → (HTTP status, body). 0 = the server could not be reached. `machine_token`: send this
+    machine's token even when a pass is set (the roster read that finds a project's board: a pass is not opened to reads). `extra`: further query parameters (item-facts' ids)."""
     if what not in READS: return 404, "no such read: " + " | ".join(READS)
-    pas, tok, why = _auth()
+    pas, tok, why = _auth(machine_token)
     if why: return 401, why
     q = {**({"key": key} if key else {}), **{k: v for k, v in extra.items() if v}}
     url = f"{server_url()}/client/{what}" + ("?" + urllib.parse.urlencode(q) if q else "")
@@ -804,7 +862,7 @@ def get(what: str, key: str = "", timeout: float = 10.0, **extra: str) -> tuple[
 
 
 def post(what: str, body: dict, timeout: float = 20.0, raw: bytes | None = None):
-    """One write to the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass) → (HTTP status, the decoded JSON answer, or the text when it is not
+    """One write to the server with this machine's token (or, when $STACKSHOT_CLIENT_PASS is set, with that pass; for another board, that board's token or $STACKSHOT_CLIENT_PASS_<BOARD>) → (HTTP status, the decoded JSON answer, or the text when it is not
     JSON). 0 = the server could not be reached. `raw`: the body's bytes, sent exactly as they are in place of `body` (never parsed or encoded again)."""
     pas, tok, why = _auth()
     if why: return 401, why
@@ -1401,6 +1459,7 @@ def question_close(argv: list[str], timeout: float = 60.0) -> int:
     if reason: body["reason"] = reason
     if sender: body["sender"] = sender
     status, d = post("question-close", body, timeout)
+    if _CALL.get("cli") and not _CALL.get("board") and status == 200 and isinstance(d, dict) and not d.get("item"): status, d = _question_elsewhere(body, timeout, status, d)      # the board answered "no question for that token": it may have been filed on another board
     if status != 200 or not isinstance(d, dict) or not d.get("note"):
         print(f"stackshot: question not closed [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
     print(d["note"]); return 0
@@ -1435,20 +1494,20 @@ def terminal_prompt(argv: list[str], timeout: float = 60.0) -> int:
     return 0
 
 
-JOB_GAP_USAGE = ('usage: client.py post job-gap open <timer> <code> --repo <owner/name> [--detail "<text, at most 600 characters>"] [--sender <label>]\n'
-                 '       client.py post job-gap clear <timer> <code> [--sender <label>]')
+JOB_GAP_USAGE = ('usage: client.py post job-gap open <timer> <code> --repo <owner/name> [--project <page>] [--detail "<text, at most 600 characters>"] [--sender <label>] [--board <name>]\n'
+                 '       client.py post job-gap clear <timer> <code> [--sender <label>] [--board <name>]')
 JOB_GAP_DETAIL_MAX = 600
 
 
 def job_gap(argv: list[str], timeout: float = 60.0) -> int:
-    """`post job-gap open <timer> <code> --repo R [--detail T] [--sender L]` / `clear <timer> <code> [--sender L]`: sala's job-gap watcher says a timer or service of the host has a gap
+    """`post job-gap open <timer> <code> --repo R [--project P] [--detail T] [--sender L]` / `clear <timer> <code> [--sender L]`: sala's job-gap watcher says a timer or service of the host has a gap
     (open: one board item per timer and code, moved by the builder of the repo's project; a repeat open answers the same item) or that the gap is fixed (clear: the item closes, none open is
-    no error) -> exit 0 (open prints the item's id, clear the ids it closed); 1 and the reason on stderr when refused, not reached or misused."""
+    no error) -> exit 0 (open prints the item's id, clear the ids it closed). --project is read by the client only, to pick the board that holds that project (it is not sent); a clear that closed nothing on this machine's own board is tried on each other board kept here. 1 and the reason on stderr when refused, not reached or misused."""
     verb = argv[0] if argv else ""
     if verb not in ("open", "clear"): print(JOB_GAP_USAGE, file=sys.stderr); return 1
     if len(argv) < 3 or argv[1].startswith("--") or argv[2].startswith("--"): print(JOB_GAP_USAGE, file=sys.stderr); return 1
     timer, code = argv[1].strip(), argv[2].strip()
-    opt = _opts(argv[3:], ("repo", "detail", "sender") if verb == "open" else ("sender",), JOB_GAP_USAGE)
+    opt = _opts(argv[3:], ("repo", "project", "detail", "sender") if verb == "open" else ("sender",), JOB_GAP_USAGE)
     if opt is None: return 1
     repo, detail, sender = opt.get("repo", "").strip(), opt.get("detail", "").strip(), opt.get("sender", "").strip()
     if not timer or not code or (verb == "open" and not repo):
@@ -1461,6 +1520,7 @@ def job_gap(argv: list[str], timeout: float = 60.0) -> int:
         body["repo"] = repo
         if detail: body["detail"] = detail
     status, d = post("job-gap", body, timeout)
+    if verb == "clear" and not _CALL.get("board") and not (status == 200 and isinstance(d, dict) and d.get("cleared")): status, d = _ok_elsewhere(body, timeout, status, d, "job-gap", "cleared")      # the item may sit on another board (the gap's repo is not this one's)
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: job gap not {'opened' if verb == 'open' else 'cleared'} [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
     if verb == "open":
@@ -1512,6 +1572,10 @@ def anchor_add(argv: list[str], timeout: float = 20.0, text: str | None = None) 
     add = body.get("add")
     if not all(isinstance(body.get(k), str) and body[k].strip() for k in ("project", "sender")) or not (isinstance(add, list) and add):
         print("project and sender are required, as text, and add as a non-empty list\n" + ANCHOR_ADD_USAGE, file=sys.stderr); return 1
+    if _CALL.get("cli") and not _CALL.get("board"):      # no --board: the board that holds the JSON's project (the command line cannot name it: it is read from stdin here), else this machine's own, as ever
+        held = _project_board(body["project"].strip())
+        why = _activate(*held) if held else ""
+        if why: print(f"stackshot: {why}", file=sys.stderr); return 1
     status, d = post("anchor-add", body, timeout)
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: anchors not added [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
@@ -1528,7 +1592,7 @@ def _one_line(text: str, tok: str = "", limit: int = 900) -> str:
 
 
 def _secret() -> str:
-    """What this process sends as its Bearer, for taking it out of a text: the pass when $STACKSHOT_CLIENT_PASS is set, else this machine's token ("" when there is none)."""
+    """What this process sends as its Bearer, for taking it out of a text: the pass in use ($STACKSHOT_CLIENT_PASS for this machine's own board, $STACKSHOT_CLIENT_PASS_<BOARD> for another), else the token of the board called ("" when there is none)."""
     return _auth()[1]
 
 
@@ -1592,11 +1656,47 @@ JOB_FAILED_USAGE = "usage: client.py job-failed <unit> <host> <ISO-Z time of the
 JOB_OK_USAGE = "usage: client.py job-ok <unit> <host> <ISO-Z time of the successful run, 2026-11-23T02:15:00Z>"
 
 
+def _on_board(name: str, what: str, body: dict, timeout: float, refused: tuple | None) -> tuple:
+    """`post(what, body)` to the other board `name` kept on this machine, with that board's address and token → (status, answer); `refused` (the answer already had) when this machine cannot call it, else (0, why). The calls that follow go where they went before."""
+    other = _boards()[2].get(name)
+    was = dict(_CALL)
+    try:
+        why = _activate(name, other) if other is not None else f"no board named {name} on this machine"
+        if why: print(f"stackshot: {what} not sent to board {name}: {why}"[:400], file=sys.stderr); return refused or (0, why)
+        return post(what, body, timeout)
+    finally:
+        _CALL.clear(); _CALL.update(was)
+
+
+def _ok_elsewhere(body: dict, timeout: float, status: int, d, what: str = "job-ok", key: str = "closed") -> tuple:
+    """A job-ok (or a job-gap clear: `what`, its ids under `key`) that closed nothing on this machine's own board is sent to each other board kept here too (the item sits on the board of its project, which the call does not name; none open there is a no-op) → (200, {key: ids}) with the ids those boards closed, else the own board's (status, answer)."""
+    closed: list = []
+    for name in sorted(_boards()[2]):
+        st, got = _on_board(name, what, body, timeout, None)
+        if st == 200 and isinstance(got, dict): closed += [str(x) for x in got.get(key) or []]
+        elif st != 200: print(f"stackshot: {what} not sent to board {name} [{st}] {got.get('error') if isinstance(got, dict) else got}"[:400], file=sys.stderr)
+    return (200, {key: closed}) if closed else (status, d)
+
+
+def _question_elsewhere(body: dict, timeout: float, status: int, d) -> tuple:
+    """A question-close that the own board answered "no question for that token" (a 200 with no item: the one answer that says the token is unknown there; a refusal, an unreached board or an item already closed is never tried elsewhere)
+    is sent to each other board kept here, in name order → the first answer that names an item (closed now or already closed), else the own board's (status, answer). A board that cannot be called, or answers an error, is said on stderr and skipped."""
+    for name in sorted(_boards()[2]):
+        st, got = _on_board(name, "question-close", body, timeout, None)
+        if st == 200 and isinstance(got, dict):
+            if got.get("item") and got.get("note"): return st, got
+        elif st != 200: print(f"stackshot: question-close not sent to board {name} [{st}] {got.get('error') if isinstance(got, dict) else got}"[:400], file=sys.stderr)
+    return status, d
+
+
 def _job_alert(what: str, argv: list[str], keys: tuple[str, ...], usage: str, timeout: float) -> int:
     """`job-failed <unit> <host> <time> <project>` / `job-ok <unit> <host> <time>`: positional only (a project of `-` is a value, never an option) -> exit 0 (job-failed prints the item's id, job-ok the ids it
     closed, none when none was open), 1 and the reason on stderr when refused, not reached or misused."""
     if len(argv) != len(keys) or any(not a.strip() for a in argv): print(usage, file=sys.stderr); return 1
-    status, d = post(what, dict(zip(keys, (a.strip() for a in argv))), timeout)
+    body = dict(zip(keys, (a.strip() for a in argv)))
+    status, d = post(what, body, timeout)
+    if what == "job-failed" and status == 409 and isinstance(d, dict) and d.get("board"): status, d = _on_board(str(d["board"]), what, body, timeout, (status, d))      # the project's live page is another board's: the call goes there, once
+    if what == "job-ok" and not _CALL.get("board") and not (status == 200 and isinstance(d, dict) and d.get("closed")): status, d = _ok_elsewhere(body, timeout, status, d)      # the item may sit on another board (the job's project is not this one's)
     if status != 200 or not isinstance(d, dict):
         print(f"stackshot: {what} not sent [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
     if what == "job-failed":

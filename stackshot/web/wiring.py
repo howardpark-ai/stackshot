@@ -132,6 +132,15 @@ def _busy_live(gid: str, mover: str) -> str:
                                     step_prs=_relu.step_prs, log=_bh.release_log, now=time.time)
 
 
+def _busy_read_at() -> "float | None":
+    """When the agent-state snapshot that lists a mover's running subagents was read (audit/agent_state.py `read_at`), for the words of the refusal of a hold on an item that is being moved; None when it cannot be told."""
+    try:
+        from stackshot.audit import agent_state as _as
+        return _as.read_at()
+    except Exception:  # noqa: BLE001  — the time is an extra on the refusal: without it the refusal keeps its plain words
+        return None
+
+
 def _silence_mod() -> Any:
     """audit/silence.py, imported when a hook runs (as the passes of this module import it: the audit modules load lazily)."""
     from stackshot.audit import silence as _silence
@@ -209,6 +218,7 @@ def build() -> Any:
         ask_after_write=lambda *a, **k: _asks._ask_after_write(*a, **k),
         update=lambda *a, **k: _update_svc._update(*a, **k),
         busy_live=lambda *a, **k: _busy_live(*a, **k),
+        busy_read_at=lambda *a, **k: _busy_read_at(*a, **k),
         fleet_names=lambda *a, **k: _fleetev.fleet_names(*a, **k),
         inbox_flag_minutes=lambda *a, **k: _fleetev.inbox_flag_minutes(*a, **k),
         message=lambda *a, **k: _messaging._message(*a, **k),

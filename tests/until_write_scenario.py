@@ -9,7 +9,7 @@ kind and no date is never refused (it takes a date); the server clears `until` a
                    else tomorrow, and the reply says which; a date held for another kind moves with the wait to the new kind
   3  wait ends     the wake pass, the release of an `after` link, a clear_wait write and the watchers' end_wait clear `until` and `wait_kind` together; an item that stores the old fields keeps its kind
   4  readers       the four readers that read the old fields only: the window note prints the date it stands for; clear_hold on an item that stores only until drops the wait it stood on (ask_by, the
-                   post-wake mover, the watcher stamps) and clear_wake keeps a relay's until; the basis is read against the until; the backstop gap reads until (the wait_end suite holds the write)
+                   post-wake mover, the watcher stamps) and clear_wake keeps a relay's until; the basis is read against the until; the backstop gap reads until (the wait_passes suite holds the write, in its wait_end part)
   6  old dates     a write that sets a new end date replaces what the item stored: a past ask_by with no wait_kind never wakes the item or hands it over in that write or later (after + until on a held item,
                    anchor wait + until), a hand-off write cannot leave an ask_by that nothing reads, and the guard with no end counts no ask_by without a wait_kind on a write that sets a wait
 

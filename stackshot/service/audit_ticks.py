@@ -27,6 +27,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import readonly as _ro
+from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import queued as _queued
@@ -64,7 +65,7 @@ def _filing_tick() -> "dict[str, Any] | None":
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
     _ar = _hooks().audit_mod("audit_run")
-    return _ar.filing_pass(env=_ar.Env(deliver=_wait_gates._filing_deliver, step_mark=_wait_gates._front_step_mark, step_move=_wait_gates._front_step_move, wake_park=_wait_fixes._wake_park, wait_end=_wait_fixes._wait_end_fix, wait_facts=_wait_fixes._wait_end_facts))
+    return _ar.filing_pass(env=_ar.Env(deliver=_wait_gates._filing_deliver, step_mark=_wait_gates._front_step_mark, step_move=_wait_gates._front_step_move, wake_park=_wait_fixes._wake_park, outside_park=_wait_fixes._outside_park, wait_end=_wait_fixes._wait_end_fix, wait_facts=_wait_fixes._wait_end_facts))
 
 
 def _loop_tick() -> "dict[str, Any] | None":
@@ -305,6 +306,39 @@ def _state_word(who: str, now: float, snap: Any = None) -> str:
     (audit/hand_idle.py `pick_free`: free only when it says idle; `pick_least`: an idle one wins a tie). It is the snapshot's, never a pane registry's, which this server does not hold for an agent on another box."""
     st = _agent_state(who, now, snap)
     return st.state if st.state in ("busy", "idle") else ""
+
+
+def _sleep_since(who: str, idx: "dict[str, Any] | None" = None) -> float:
+    """The epoch second the session `who` went to sleep (the fleet tool's mark, `liveness.sleeping` on its rows), 0.0 when it is awake: asleep means it has a running row and every running row is a sleeper (as `inbox.asleep` reads it). A sleeper
+    reads nothing until it is woken. The mark is read from the fleet's session index; a read that fails is awake (today's behavior) with a one-line note."""
+    try:
+        w = str(who or "").strip()
+        if not w or _members.is_member(w):
+            return 0.0
+        idx = _sr._sessions_index() if idx is None else idx
+        names = {x for x in (w, _sr._session_label(w)) if x}
+        rows = [r for r in idx.values() if isinstance(r, dict) and r.get("name") in names]
+        sid = _sr.resolve(w)                      # a sleeper renamed while it slept keeps its old name on the row: its permanent id finds the row of its transcript
+        byid = idx.get(w) or (idx.get(sid) if sid else None)
+        if isinstance(byid, dict) and not any(byid is r for r in rows):
+            rows.append(byid)
+        run = [r for r in rows if _lv.running(r)]
+        if not run or not all(_lv.sleeping(r) for r in run):
+            return 0.0
+        return max(_lv.ts(_lv.sleeping(r)) for r in run)
+    except Exception as e:  # noqa: BLE001  — the sleep mark is an extra reading: unread, the session is taken as awake
+        print(f"audit: sleep mark of {who} not read, taken as awake: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return 0.0
+
+
+def _hi_asleep() -> str:
+    return _hooks().audit_mod("hand_idle").ASLEEP
+
+
+def _builder_dead(who: str, idx: "dict[str, Any] | None" = None) -> str:
+    """The `dead` test of the builder picks (`hand_idle.pick_free`, `pick_least`, `pick_free_why`): "" when the name may have a pane and is awake, else why not. A builder that is asleep takes no work until it is woken, so it is no free builder."""
+    why = _handoff.handoff_pane(who, idx)
+    return why or (_hi_asleep() if _sleep_since(who, idx) else "")
 
 
 def _mover_subagents(who: str, now: float | None = None, snap: Any = None) -> "list[dict[str, Any]]":
@@ -620,7 +654,7 @@ def _other_passes_skip(items: "dict[str, dict[str, Any]]", now: float, env: Any)
     skip: set[str] = set()
     _hi, _bt, _silence = _hooks().audit_mod("hand_idle"), _hooks().audit_mod("busy_tell"), _hooks().audit_mod("silence")
     if _hi.enabled() and not _handoff.handoff_paused():
-        skip |= {g for g, _r in _hi.due_all(items, now, getattr(env, "is_front", None))}
+        skip |= {g for g, _r in _hi.due_all(items, now, getattr(env, "is_front", None), _same_session(), _anchored_check())}
     if _bt.enabled():
         isf = getattr(env, "is_front_or_unread", None) or getattr(env, "is_front", None)
         skip |= {g for g, _r in _bt.due_all(items, now, isf, _silence.queued(items, now, env), _bt.hours())}
@@ -740,7 +774,7 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
     try:
         if dead is None:
             idx = _sr._sessions_index()
-            dead = lambda who: _handoff.handoff_pane(who, idx)      # noqa: E731
+            dead = lambda who: _builder_dead(who, idx)      # noqa: E731
     except Exception as e:  # noqa: BLE001  — whether a name may have a pane is not known: nothing is handed on
         print(f"audit: front hand-on stands still, the fleet's index was not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return []
@@ -803,7 +837,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     `idle, nothing verified` and that nothing has moved since goes to the first free builder (a background agent of its own project, never another project's; one the fleet's last agent-state push says is idle, and
     that moves no open item on an agent: a builder that is busy, missing from the push or not read is not free), by the minute hand-off pass's own write (`_handoff.handoff_exec` → `_handoff.handoff_write_move`, as the audit's orphan hand-over does): the builder heads `needs`, the hand-off record is made
     from the server and the builder is told. One History line says why and names the mover it left. The project's -main agent gets one message that asks nothing. With no builder free nothing moves: a History
-    line says so and -main is told once per item per 24 hours. No message goes to the owner and no step is made for him. At most `hand_idle.MAX_PER_TICK` items are handed on per pass and one per item per 24 hours.
+    line says so and -main is told once per item per 24 hours. An item its mover STARTED (`hand_idle.started_reason`: a taken hand-off, a step in progress or done, a running subagent, ...) is never handed on and nothing is written for it here: it stays with the mover, whom `_mover_tell_tick` tells every hour. No message goes to the owner and no step is made for him. At most `hand_idle.MAX_PER_TICK` items are handed on per pass and one per item per 24 hours.
     `now`, `items`, `env`, `status`, `dead` are for tests and the tick. → the ids handed on."""
     _hi = _hooks().audit_mod("hand_idle")
     if not _hi.enabled() or _ro.is_read_only() or _handoff.handoff_paused():
@@ -812,14 +846,15 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     items = items if items is not None else _hooks().next_report_all(None)
     env = env if env is not None else _silence_env()
     front = env.is_front if hasattr(env, "is_front") else None
-    rows = _hi.due_all(items, now, front)
+    same, anchored = _same_session(), _anchored_check()      # an item its mover STARTED is not due (hand_idle.started_reason, read as the balancer reads it): it stays with the mover, whom the mover tell tells
+    rows = _hi.due_all(items, now, front, same, anchored)
     if not rows:
         return []
     if status is None or dead is None:
         idx = _sr._sessions_index()
         snap = _hooks().audit_mod("agent_state").snapshot() or {}      # the fleet's last agent-state push, read once for the pass: none is {}, which reads every agent unknown
         status = status or (lambda who: _state_word(who, now, snap))
-        dead = dead or (lambda who: _handoff.handoff_pane(who, idx))
+        dead = dead or (lambda who: _builder_dead(who, idx))
     busy = _hi.busy_movers(items, now)
     handed: list[str] = []
     told: dict[str, list[tuple[str, str]]] = {}      # -main agent -> (item, line) of its message
@@ -847,7 +882,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
             if to:
                 def still(item: dict[str, Any], st: "_ho.Step") -> bool:      # under the item lock, on the fresh read: still due, and still with the mover it was found with; the stamp goes on the metadata the move saves
-                    cur = _hi.due({**items, st.gid: item}, st.gid, now, front)
+                    cur = _hi.due({**items, st.gid: item}, st.gid, now, front, same, anchored)
                     if cur is None or not _handoff.ho_same(cur["mover"], st.frm):
                         return False
                     _hi.mark_handed(item.setdefault("metadata", {}), now, st.frm, st.to)
@@ -864,10 +899,14 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
             elif not row["told_none"] or row["mover_due"]:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
-                    cur = _hi.due({**items, gid: item}, gid, now, front)
+                    cur = _hi.due({**items, gid: item}, gid, now, front, same, anchored)
                     if cur is None or not _handoff.ho_same(cur["mover"], row["mover"]):
                         continue
                     first_none, tell_mover = not cur["told_none"], cur["mover_due"] and not _members.is_member(cur["mover"])      # under the lock, on the fresh read: what is still owed
+                    if tell_mover:
+                        slept = _sleep_since(cur["mover"])      # a mover asleep is told once per sleep: the tell it already got since it went to sleep is not repeated
+                        if slept and _hi.told_since(item.get("metadata"), slept, now):
+                            tell_mover = False
                     if not first_none and not tell_mover:
                         continue
                     meta = item.setdefault("metadata", {})
@@ -923,7 +962,8 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
     env = env if env is not None else _silence_env()
     front = env.is_front if hasattr(env, "is_front") else None
     queue = _silence.queued(items, now, env)      # read once for the pass
-    rows = _hi.tell_all(items, now, front, queue)
+    same, anchored = _same_session(), _anchored_check()
+    rows = _hi.tell_all(items, now, front, queue, same, anchored)
     if not rows:
         return []
     done: list[str] = []
@@ -933,13 +973,17 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
             mover = row["mover"]
             with _writes.ITEM_LOCK:
                 item = _svcstore._load(gid)
-                cur = _hi.tell_due({**items, gid: item}, gid, now, front, queue.get(gid, ""))      # read again under the lock: the item may have been written, held, handed back or told of since
+                cur = _hi.tell_due({**items, gid: item}, gid, now, front, queue.get(gid, ""), same, anchored)      # read again under the lock: the item may have been written, held, handed back or told of since
                 if cur is None or not _handoff.ho_same(cur["mover"], mover):
+                    continue
+                slept = _sleep_since(mover)      # a mover asleep is told once per sleep: the tell it already got since it went to sleep is not repeated
+                if slept and _hi.told_since(item.get("metadata"), slept, now):
                     continue
                 meta = item.setdefault("metadata", {})
                 _hi.mark_mover_told(meta, now)
                 if cur["mover_first"]:      # one History line for the first tell of a stretch; the hourly repeats write none
-                    _stall.note(meta, now, f"no activity for an hour and nothing verified: the audit tells {_sr._session_label(mover)} every hour until it works on the item or hands it back")
+                    who = _sr._session_label(mover)
+                    _stall.note(meta, now, (f"no activity for an hour and nothing verified, but {who} has started it, so it stays with {who} and goes to no builder: " if cur["started"] else "no activity for an hour and nothing verified: ") + f"the audit tells {who} every hour until it works on the item or hands it back")
                 _writes.save(gid, item, note="audit: idle mover told")
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
             told.setdefault(mover, []).append((gid, f"{lead}: your item has had no update for over an hour; update it or hand it back"))
@@ -975,6 +1019,26 @@ def _balance_log_once(gid: str, key: str, now: float, line: str, every: float | 
     print(line, file=sys.stderr, flush=True)
 
 
+def _anchored_check() -> "Callable[[str, dict[str, Any]], bool]":
+    """`anchored(gid, item)` for `hand_idle.started_reason`: an anchor scoped to the item says a build is in flight; an anchor store that cannot be read counts as one. The store is read once, on first use."""
+    cells: dict[str, Any] = {}
+
+    def anchors_of(gid: str, item: dict[str, Any]) -> bool:
+        try:
+            if "anchors" not in cells:
+                cells["anchors"] = _anc.load()
+            return bool(_item_read._scoped_anchors(str((item.get("metadata") or {}).get("project") or ""), gid, cells["anchors"]))
+        except Exception:  # noqa: BLE001
+            return True
+    return anchors_of
+
+
+def _same_session() -> "Callable[[Any, Any], bool]":
+    """One session under its old and its new name (roles.json) is one: what the balancer and the idle pass read `started_reason` with."""
+    ren = _balance_renames()
+    return lambda a, b: _handoff.ho_same(a, b) or _balance_current(str(a), ren).casefold() == _balance_current(str(b), ren).casefold()
+
+
 def _balance_renames() -> dict[str, str]:
     """{an old name of a renamed builder, case-folded: the name it has now} from roles.json (`renamed_to`, which the roles build writes from sala's own list of renames); {} when the file has none or cannot be read."""
     return {k.casefold(): v for k, v in _anc.roles_renamed().items()}
@@ -988,14 +1052,14 @@ def _balance_current(name: str, renames: dict[str, str]) -> str:
 def _balance_builders(project: str) -> list[str]:
     """The sessions the balancer may move an item of `project` to, best first: the project's own BUILDERS only (the mandate says build, maintain, merge or engineer: `_handoff.handoff_ranked` classes them 0 and 1). Never another
     project's builder: a project's code is built, reviewed and released by its own builder, and a builder of an unrelated project has a different mandate. With no other builder here the item stays where it is. A reviewer or any
-    other background agent is no candidate."""
+    other background agent is no candidate. Own is anchors.own_listed, as admission reads it: a builder only another page of the hub lists is another project's."""
     ren = _balance_renames()
     out: list[str] = []
     for c, _o, n in _handoff.handoff_ranked(project):      # a page may still list the old name of a renamed builder: the hand-off goes to the name its pane answers to now
         cur = _balance_current(n, ren)
         if c < 2 and not any(cur.casefold() == o.casefold() for o in out):
             out.append(cur)
-    return out
+    return _anc.own_listed(project, out)[0]
 
 
 def _balance_builder_names() -> list[str]:
@@ -1027,23 +1091,13 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
     front = getattr(env, "is_front_safe", None) or env.is_front      # a front test that cannot answer counts as front: nothing moves on a guess
     minutes = _hi.balance_minutes()
     cells: dict[str, Any] = {}
-
-    def anchors_of(gid: str, item: dict[str, Any]) -> bool:      # an anchor scoped to the item says a build is in flight; an anchor store that cannot be read counts as one
-        try:
-            if "anchors" not in cells:
-                cells["anchors"] = _anc.load()
-            return bool(_item_read._scoped_anchors(str((item.get("metadata") or {}).get("project") or ""), gid, cells["anchors"]))
-        except Exception:  # noqa: BLE001
-            return True
-    anchored = anchored or anchors_of
+    anchored = anchored or _anchored_check()
     try:
         names = _balance_builder_names()
     except Exception as e:  # noqa: BLE001  — with no view of who builds, nothing is judged a builder: nothing moves on a guess
         print(f"balance: builders not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return []
-    ren = _balance_renames()
-    def same(a: Any, b: Any) -> bool:      # one session under its old and its new name (roles.json) is one
-        return _handoff.ho_same(a, b) or _balance_current(str(a), ren).casefold() == _balance_current(str(b), ren).casefold()
+    same = _same_session()
     is_builder = lambda who: any(same(who, n) for n in names)      # noqa: E731
     if len(names) < 2:
         _balance_log_once("", "few", now, f"balance: only {len(names)} builder{'' if len(names) == 1 else 's'} read, so nothing can move")
@@ -1075,10 +1129,12 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
     if not rows:
         pass_line(0)
         return []
+    pane_dead = dead      # the former mover's notice is skipped only for a pane that is gone, never for a sleeper (a line to it wakes it)
     if status is None or dead is None:
         idx = _sr._sessions_index()
         status = status or state_of
-        dead = dead or (lambda who: _handoff.handoff_pane(who, idx))
+        pane_dead = dead or (lambda who: _handoff.handoff_pane(who, idx))
+        dead = dead or (lambda who: _builder_dead(who, idx))
     load = _hi.load_counts(_hi.busy_movers(items, now), same)
     moved: list[str] = []
     gone: list[tuple[str, str, str]] = []      # (the mover it left, the item, who has it now): the former mover's notice
@@ -1159,7 +1215,7 @@ def _balance_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | 
             print(f"balance: {gid} not balanced: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     for frm in dict.fromkeys(f for f, _g, _t in gone):      # the former mover is told once per item it left, in one message however many: only for an item this pass moved
         try:
-            if _telling.front_keeper(frm, "")[0] or _members.is_member(frm) or not _ho.is_session_name(frm) or dead(frm):
+            if _telling.front_keeper(frm, "")[0] or _members.is_member(frm) or not _ho.is_session_name(frm) or pane_dead(frm):
                 continue      # a front agent is never sent it unmarked; a pane that is gone cannot take it (and a failed send would leave an `undelivered` note on the item that just moved)
             mine = [(g, t) for f, g, t in gone if f == frm]
             if len(mine) == 1:

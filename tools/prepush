@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # The suites that read whole trees (every doc, source or test file, a fresh install's served text), so a file no change reaches
 # by name can fail them: they run before every push, whatever the pick says.
-WHOLE_TREE = ("until_write", "retired_terms", "neutral_install", "tool_text", "suitemap")
+WHOLE_TREE = ("until_write", "retired_terms", "neutral_install", "tool_text", "suitemap", "session_names")
 SUITE_TIMEOUT = 900
 RUNNER = "dio-run"
 UNREACHABLE = 75                       # the runner's exit when its host could not be reached and the command never ran

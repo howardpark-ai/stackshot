@@ -704,6 +704,7 @@ r, e = err(stall_svc.stall_pause_check, Q6)
 check("17 a paused_until that is not a time is ignored (the pass runs), and the notes name it", r is None and e == "" and any("paused_until" in n and "ignored" in n for n in _cfg.stall_notes()), (r, e, _cfg.stall_notes()))
 
 # 17e. doctor and the start (config.notes) and the reload name a pause and when it ends
+_cfg.CFG["front"] = {"request_item_senders": ["my-front"]}      # a board with the list empty has its one note; this check is about the stall notes
 set_stall(); fresh_pause(); PAUSE_FILE.unlink(missing_ok=True)
 check("17 notes: nothing paused: no stall note", _cfg.notes() == [] and _cfg.stall_notes() == [], _cfg.notes())
 set_stall(paused_until=iso(now0 + 3600))

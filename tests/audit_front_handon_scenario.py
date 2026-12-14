@@ -555,7 +555,7 @@ def part_handon():
     # ================================================================ 12. the other passes win
     wipe(); put(1, act=120); put(2, mover="b-main", project="projects/beta", act=120, nxt="b-main: ship it")
     real_hi_due, real_bt_due = HI.due_all, BT.due_all
-    HI.due_all = lambda items, now, front=None: [("a1", {"mover": "a-main", "project": "projects/alpha", "line_at": now, "told_none": False})]
+    HI.due_all = lambda items, now, front=None, *a: [("a1", {"mover": "a-main", "project": "projects/alpha", "line_at": now, "told_none": False})]
     try: got12 = th(0)
     finally: HI.due_all = real_hi_due
     check("12 an item the idle hand-over acts on at this tick is not handed on by this pass (another item is)", got12 == ["a2"] and mover_of(1) == "a-main", got12)
@@ -902,7 +902,7 @@ def part_pickup():
     check("11 …and does an hour after it, if the agent is still idle on its own step", tp(61) == ["a1"] and len(sent) == 2, sent)
     wipe(); put(1, act=120); put(2, mover="b-main", project="projects/beta", act=120, nxt="b-main: ship it")
     real_due_all = HI.due_all
-    HI.due_all = lambda items, now, front=None: [("a1", {"mover": "a-main", "project": "projects/alpha", "line_at": now, "told_none": False})]
+    HI.due_all = lambda items, now, front=None, *a: [("a1", {"mover": "a-main", "project": "projects/alpha", "line_at": now, "told_none": False})]
     try: got11 = tp(0)
     finally: HI.due_all = real_due_all
     check("11 the idle hand-over wins: an item it acts on in this tick is not picked up, another item is", got11 == ["a2"] and [x[1] for x in sent] == [U["b-main"]], (got11, sent))

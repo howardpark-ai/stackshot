@@ -440,6 +440,7 @@ def build(
     ask_after_write,
     update,
     busy_live,
+    busy_read_at,
     fleet_names,
     inbox_flag_minutes,
     message,
@@ -498,7 +499,7 @@ def build(
     _tool_get.register(mcp)
     _tool_files.register(mcp)      # the `get_file` tool: a comment file read by a session with no token (web/tools/files.py)
     _tool_create.register(mcp, evwait_preread=evwait_preread, sender_not_owner=sender_not_owner)
-    _tool_update.register(mcp, ask_after_write=ask_after_write, sender_not_owner=sender_not_owner, update=update, busy_live=busy_live)
+    _tool_update.register(mcp, ask_after_write=ask_after_write, sender_not_owner=sender_not_owner, update=update, busy_live=busy_live, busy_read_at=busy_read_at)
     _tool_complete.register(mcp, sender_not_owner=sender_not_owner)
     _tool_sessions.register(mcp, fleet_names=fleet_names)
     _tool_message.register(mcp, inbox_flag_minutes=inbox_flag_minutes, message=message)

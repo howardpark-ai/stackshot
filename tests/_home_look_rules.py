@@ -1,4 +1,4 @@
-"""tests/_home_look_rules.py: the rules the board-home look check holds every rendering to (tests/home_look_check.py runs them on the page in a browser; tests/home_look_rules_scenario.py feeds them known-bad pages).
+"""tests/_home_look_rules.py: the rules the board-home look check holds every rendering to (tests/home_look_check.py runs them on the page in a browser; tests/home_rows_scenario.py feeds them known-bad pages).
 
 A rule is a plain function over a parsed page (`parse(html)`) or over what a browser measured (a list of dicts), and returns a list of problems, each a line that starts with the rule's name and names the
 element: `[empty-region] div.bnote (main > header.top > div.bnote): ...`. No problem is an empty list. Nothing here needs a browser or a server, so the rules run in a plain scenario suite; only the facts of
