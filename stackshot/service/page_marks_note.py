@@ -11,7 +11,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.github import ghsync as _gh
-from stackshot.model.ids import _norm_id
+from stackshot.model.ids import link_gid
 from stackshot.service import canvas as _canvas
 from stackshot.service import canvas_page as _page
 from stackshot.service import store as _svcstore
@@ -35,7 +35,7 @@ def _one(gid: str, page: str, board: str, number: Any, item: "dict[str, Any] | N
     if not marks:
         return ""
     nums = _page.item_links(page, board)
-    mine = [n for n in nums if _norm_id(f"{_gh.id_prefix()}#{n}") == gid]
+    mine = [n for n in nums if link_gid(n) == gid]
     shown = marks.get(mine[0]) if mine else None
     if shown is None and len(nums) <= 1:
         shown = marks.get(None)
@@ -52,7 +52,7 @@ def for_canvas(page: str, board: str, number: Any = None) -> list[str]:
             return []
         out = []
         for n in _page.item_links(page, board):
-            gid = _norm_id(f"{_gh.id_prefix()}#{n}")
+            gid = link_gid(n)
             try:
                 one = _one(gid, page, board, number)
             except Exception:      # noqa: BLE001  (an item that cannot be read: nothing to compare for it)

@@ -34,10 +34,15 @@ _BLOCKS = frozenset(("address", "article", "aside", "blockquote", "body", "br", 
 _SKIP = frozenset(("head", "script", "style", "title", "noscript", "template"))
 
 
-def _item_of(href: str, board: str) -> int | None:
-    """The item number when `href` is a link to an item of `board` (the board's address, /items/N or the shell's /?item=<board name>/N, a trailing slash, query or fragment allowed), else None."""
-    m = re.fullmatch(item_head(board.rstrip("/")) + r"(\d+)/?(?:[?#].*)?", href.strip(), re.I | re.S)
-    return int(m.group(1)) if m else None
+def key(letter: str, digits: str) -> "int | str":
+    """The key a link or a `data-for` names an item by: the number N when it has no letter (board#N), else `<letter><N>` in lower case (an item of a board whose ids carry a letter, s48: the store id itself)."""
+    return f"{letter.lower()}{int(digits)}" if letter else int(digits)
+
+
+def _item_of(href: str, board: str) -> "int | str | None":
+    """The item key (`key`) when `href` is a link to an item of `board` (the board's address, /items/<id> or the shell's /?item=<board name>/<id>, a trailing slash, query or fragment allowed), else None."""
+    m = re.fullmatch(item_head(board.rstrip("/")) + r"([a-z]?)(\d+)/?(?:[?#].*)?", href.strip(), re.I | re.S)
+    return key(m.group(1), m.group(2)) if m else None
 
 
 _NOT_SHOWN = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
@@ -52,7 +57,7 @@ class _Anchors(HTMLParser):
     def __init__(self, board: str) -> None:
         super().__init__(convert_charrefs=True)
         self.board = board
-        self.found: list[int] = []
+        self.found: list[int | str] = []
         self.inert = 0
         self.head = False
         self._shut: list[list] = []          # the hidden elements still open, innermost last, as [tag, depth of that tag inside it]
@@ -85,8 +90,8 @@ class _Anchors(HTMLParser):
                 self._shut.pop()
 
 
-def item_links(page: str, board: str) -> list[int]:
-    """The item numbers of every distinct clickable link to an item of `board` in the page's first part, in the order they stand; empty when there is none."""
+def item_links(page: str, board: str) -> list[int | str]:
+    """The item keys (`key`) of every distinct clickable link to an item of `board` in the page's first part, in the order they stand; empty when there is none."""
     if not board.strip():
         return []
     p = _Anchors(board)
@@ -95,8 +100,8 @@ def item_links(page: str, board: str) -> list[int]:
     return list(dict.fromkeys(p.found))
 
 
-def item_link(page: str, board: str) -> int | None:
-    """The item number of the first clickable link to an item of `board` in the page's first part, None when there is none."""
+def item_link(page: str, board: str) -> int | str | None:
+    """The item key (`key`) of the first clickable link to an item of `board` in the page's first part, None when there is none."""
     found = item_links(page, board)
     return found[0] if found else None
 
@@ -266,16 +271,16 @@ class _OptionMarks(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.blocks: dict[int | None, list[str]] = {}
-        self._open: list[tuple[str, int | None, bool]] = []
+        self.blocks: dict[int | str | None, list[str]] = {}
+        self._open: list[tuple[str, int | str | None, bool]] = []
 
     def _mark(self, tag, attrs, push):
         d = {k: (v or "") for k, v in attrs}
         scope = self._open[-1][1] if self._open else None
         in_decision = (self._open[-1][2] if self._open else False) or "data-decision" in d
-        m = re.search(r"(\d+)\s*$", d.get("data-for", ""))
+        m = re.search(r"([a-z]?)(\d+)\s*$", d.get("data-for", ""), re.I)
         if m:
-            scope = int(m.group(1))
+            scope = key(m.group(1), m.group(2))
         if "data-option" in d and d["data-option"].strip() and not in_decision:
             self.blocks.setdefault(scope, []).append(d["data-option"].strip().upper())
         if push:
@@ -294,7 +299,7 @@ class _OptionMarks(HTMLParser):
                 return
 
 
-def option_marks(page: str) -> dict[int | None, list[str]]:
+def option_marks(page: str) -> dict[int | str | None, list[str]]:
     """The option letters the page marks (see _OptionMarks), in the order they stand, per item number; key None holds the marks that name no item. Empty for a page that marks none."""
     p = _OptionMarks()
     p.feed(_HIDDEN.sub("", page))

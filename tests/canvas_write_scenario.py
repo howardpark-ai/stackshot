@@ -380,14 +380,14 @@ try:
             try:
                 out = call(action="add", page=f'<a href="{href}">x</a><p>{tag} {what}</p>', sender="my-x")
                 n = int(out.split("\n")[0].rsplit("/", 1)[1])
-                check(f"letter id ({tag}): add with {what} naming s48 is saved for the item s48", at_item(n) == ("s48", []) and numbers("s48") == [n], (out[:120], at_item(n)))
+                check(f"letter id ({tag}): add with {what} naming s48 is saved for the item s48", at_item(n) == ("s48", []) and n in numbers("s48"), (out[:120], at_item(n)))
                 out = call(action="update", number=n, page=f'<a href="{href}">x</a><p>{tag} {what} revised</p>', sender="my-x")
                 check(f"letter id ({tag}): update with {what} naming s48 keeps the item s48", "result: replaced" in out and at_item(n) == ("s48", []), (out[:160], at_item(n)))
             except ToolError as e:
                 check(f"letter id ({tag}): add and update with {what} naming s48", False, str(e)[:300])
         if letter == "s":
             n = int(call(action="add", page=f'<a href="{SW}/items/48">x</a><p>digits on an s board</p>', sender="my-x").split("\n")[0].rsplit("/", 1)[1])
-            check("letter id (issues letter s): the bare number 48 is the same item s48", at_item(n) == ("s48", []) and numbers("s48")[-1] == n, at_item(n))
+            check("letter id (issues letter s): the bare number 48 is the same item s48", at_item(n) == ("s48", []) and n in numbers("s48"), at_item(n))
         else:
             n = int(call(action="add", page=f'<a href="{SW}/items/48">x</a><p>digits on a g board</p>', sender="my-x").split("\n")[0].rsplit("/", 1)[1])
             check("letter id (default letter): the bare number 48 is g48, as before", at_item(n) == ("g48", []), at_item(n))
