@@ -49,7 +49,7 @@ OTHERS = {"beta", "gamma", "fresh"}
 
 from stackshot.core import boards as _boards
 from stackshot.audit import all_boards
-from stackshot.tools import unit_freshness
+from stackshot.tools import unit_freshness, memo_files_clean
 from stackshot.fleet import client
 from stackshot.projects import projects as _projects
 
@@ -103,6 +103,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "autospawn-load": p_listing,
     "job-alert": p_listing,
     "board-check": p_readable_in,
+    "memo-files-clean": lambda: {n for n, _c, _t in memo_files_clean.run(False, plan=True)} - {"main"},
 }
 STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stands for in a function that does much more than list the boards
     "minute-runner": [("install.sh", "boards.board_units()")],
