@@ -51,36 +51,46 @@ for verb, (kind, mark, _reason) in PATHS.items():
 check("held: the hook's held read asks every board and the nag hook uses it", hasattr(client, "held_all") and "held_all(" in open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8").read())
 check("`--board all` is taken by exactly the get/post verbs marked all-boards", {v for k, v in client.ALL_BOARD_CALLS} == {v for v, (k, m, _) in PATHS.items() if k != "hook" and m == ALL}, client.ALL_BOARD_CALLS)
 
-# ---- `ack`: drive the real drain over two boards (only urlopen is fake): a line on the second board is acknowledged to that board's address and token, never to the own board
-import contextlib, io, json, pathlib, tempfile, urllib.parse, urllib.error, shutil, fcntl
+# ---- `ack`: drive the real drain over two boards (only urlopen is fake, in a process of its own so the scratch config is the one it reads): a line on the second board is acknowledged to that board's address and token, never to the own board
+import contextlib, io, json, pathlib, tempfile, urllib.parse, shutil, fcntl, subprocess
+DRIVER = r"""
+import contextlib, io, json, os, sys, urllib.parse
+sys.path.insert(0, sys.argv[1])
+from stackshot.fleet import client
+seen = []
+class R:
+    status = 200
+    def __init__(self, b): self._b = b.encode()
+    def read(self): return self._b
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+def urlopen(req, timeout=0):
+    u = urllib.parse.urlsplit(req.full_url); hdr = {k.lower(): v for k, v in req.header_items()}
+    body = json.loads(req.data) if req.data else None
+    seen.append([u.hostname, u.path, hdr.get("authorization", ""), body])
+    beta = u.hostname.startswith("beta")
+    if u.path == "/client/inbox-waiting": return R(json.dumps({"keys": [], "hub": 0, "msg": 1 if beta else 0, "waiting": beta, "held": {}}))
+    if u.path == "/client/drain": return R(json.dumps({"deliveries": [{"text": "line", "ids": ["b-line-1"]}] if beta else []}))
+    return R("{}")
+client.urllib.request.urlopen = urlopen
+sys.stdin = io.StringIO(json.dumps({"session_id": "11111111-2222-4333-8444-555555555555"}))
+with contextlib.redirect_stdout(io.StringIO()): client.hook("drain")
+print(json.dumps(seen))
+"""
 _dir = tempfile.mkdtemp(prefix="allboardsack-"); _lock = open(os.path.join(_dir, ".lock"), "w"); fcntl.flock(_lock, fcntl.LOCK_EX)
 try:
     T = pathlib.Path(_dir); (T / "main-secrets").mkdir(); (T / "main-secrets/client.token").write_text("alpha-token-0123456789\n"); (T / "registry").mkdir()
     (T / "stackshot.toml").write_text(f'[paths]\nsecrets = "{T}/main-secrets"\n[client]\nurl = "http://alpha.invalid:1"\n[instance]\nboard_url = "https://board.invalid/alpha"\n[board_create]\nboards_dir = "{T}/boards"\n')
     (T / "boards/beta/puller").mkdir(parents=True); (T / "boards/beta/secrets").mkdir(); (T / "boards/beta/secrets/client.token").write_text("beta-token-0123456789\n")
     (T / "boards/beta/puller/stackshot.toml").write_text(f'[paths]\nsecrets = "{T}/boards/beta/secrets"\n[client]\nurl = "http://beta.invalid:1"\n')
-    os.environ.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), STACKSHOT_CLI_REGISTRY=str(T / "registry"))
-    for k in ("STACKSHOT_URL", "STACKSHOT_CLIENT_PASS", "BOARD_MCP_CONFIG"): os.environ.pop(k, None)
-    seen: list[tuple[str, str, str, object]] = []
-    class _R:
-        def __init__(self, b): self._b = b.encode()
-        def read(self): return self._b
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-    def _urlopen(req, timeout=0):
-        u = urllib.parse.urlsplit(req.full_url); hdr = {k.lower(): v for k, v in req.header_items()}
-        body = json.loads(req.data) if req.data else None
-        seen.append((u.hostname, u.path, hdr.get("authorization", ""), body))
-        if u.path == "/client/inbox-waiting": return _R(json.dumps({"keys": [], "hub": 0, "msg": 1 if u.hostname.startswith("beta") else 0, "waiting": u.hostname.startswith("beta"), "held": {}}))
-        if u.path == "/client/drain": return _R(json.dumps({"deliveries": [{"text": "line", "ids": ["b-line-1"]}] if u.hostname.startswith("beta") else []}))
-        return _R("{}")
-    client.urllib.request.urlopen = _urlopen
-    _in = sys.stdin; sys.stdin = io.StringIO(json.dumps({"session_id": "11111111-2222-4333-8444-555555555555"}))
-    try:
-        with contextlib.redirect_stdout(io.StringIO()): client.hook("drain")
-    finally: sys.stdin = _in
-    acks = [(h, a, b) for h, p, a, b in seen if p == "/client/ack"]
-    check("ack: a line drained from the second board is acknowledged once, to that board's address with that board's token", acks == [("beta.invalid", "Bearer beta-token-0123456789", {"delivered": ["b-line-1"], "failed": []})], acks)
+    env = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_URL", "STACKSHOT_CLIENT_PASS", "BOARD_MCP_CONFIG")}
+    env.update(STACKSHOT_CONFIG=str(T / "stackshot.toml"), STACKSHOT_CLI_REGISTRY=str(T / "registry"))
+    r = subprocess.run([sys.executable, "-c", DRIVER, STACK], env=env, capture_output=True, text=True, timeout=120)
+    try: seen = json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception: seen = []; print(r.stdout[-300:], r.stderr[-600:])
+    acks = [[h, a, b] for h, p, a, b in seen if p == "/client/ack"]
+    check("ack: the drain reached both boards (the drive ran)", {h for h, *_ in seen} == {"alpha.invalid", "beta.invalid"}, [(h, p, b) for h, p, _a, b in seen])
+    check("ack: a line drained from the second board is acknowledged once, to that board's address with that board's token", acks == [["beta.invalid", "Bearer beta-token-0123456789", {"delivered": ["b-line-1"], "failed": []}]], [(h, p) for h, p, *_ in seen])
     check("ack: nothing is acknowledged to the own board for a line it never handed out", not [1 for h, _a, _b in acks if h.startswith("alpha")], acks)
 finally:
     shutil.rmtree(_dir, ignore_errors=True)
