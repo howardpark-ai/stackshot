@@ -5,7 +5,7 @@ user-facing agent that is not the mover is refused: its part becomes its own ite
 needs=["decision", "my-engineer"] or one comma-separated string. An item has one mover: a session named that is not a
 background agent of the item's project counts as a mover, and two of them, or decision beside one, are refused (name
 the one who moves it now, and who takes it after his answer in then=); a background agent of this project never counts
-as a second mover; empty means the item's mover (mover=, else the project's builder, else the front agent) moves it.
+as a second mover; empty means the item's mover (mover=, else the project's builder, else the front agent, which `[front] back` refuses) moves it.
 With needs= and no mover=, the first session named becomes the mover (a stored mover that needs still names stays).
 The lane follows the first of decision, external, a session (your call · on others · on agent). A session named is
 told when added, is asked about the item at each turn end and hears its date, recycle and after notices; it passes
@@ -201,11 +201,11 @@ of a create is recorded as its creator). Optional fields, stored as given (each 
 goal=<the end-state in one sentence, what {{OWNER}} would ask "is it done?" about>; mover=<who moves the item: on
 an alive item now, on a waiting item whoever takes it when the wait ends; {{OWNER}}, a session name or the project's
 background agent (a project's lead); the front agent (the one session {{OWNER}} talks to) only by
-itself: a create or update from another session that sets mover to one gets the project's builder instead (see
+itself, and never while `[front] back` is set: a write that sets mover to the board's front agent is then refused, otherwise a create or update from another session that sets it gets the project's builder instead (see
 the mover parameter)>; then=<who takes it
 after {{OWNER}}'s answer or step; it stands only while he moves the item, and on an item a session moves or
 waits on it is dropped with a note in the reply: to hand an item on, set mover=<session>; then=<front agent> from
-another session gets the builder the same way, except that a project's lead may set then to the configured front agent, and the answer hands it the item>;
+another session is refused while `[front] back` is set, else gets the builder the same way, except that, only while `[front] back` is not set, a project's lead may set then to the configured front agent, and the answer hands it the item>;
 wait_kind=time | anchor | item | relay | event; wait_anchor=<url of the anchor an anchor wait watches>, which must be
 on the project's anchors list first (add it with the anchors tool, scoped to this item), else the write is refused;
 wait_event=<what you expect there (an anchor wait), or the party or event {{OWNER}} relays (a relay wait), or the
@@ -417,7 +417,7 @@ is who takes the item when the wait ends.
 To move a parked item to another mover, send mover=<session> in one write (clear_wait and a new park are not needed): the
 park keeps its kind, basis and date, and the new mover takes the item when the wait ends (for a wait on an event, when the
 event arrives). The front agent (the one session
-{{OWNER}} talks to) only by itself: it gets no hand-off notice, so a create or update from another session that sets
+{{OWNER}} talks to) only by itself: with `[front] back` set a write that names the board's front agent as mover is refused, naming its back session; otherwise it gets no hand-off notice, so a create or update from another session that sets
 mover=<front agent> gets the project's builder instead (the reply and History say so; send it again to keep it; an update by the item's
 mover (no front agent) or the project's builder that names a live front agent of the project holding the item's first open named step, as the item stands before the
 write and left open by it, hands it back: kept as sent at once, and a mover is told as a turn;
@@ -429,10 +429,10 @@ session needs names for the mover it replaces is swapped for the new one.
 
 ## param THEN
 Who takes the item after {{OWNER}}'s answer or step (it becomes the mover then): a session name or id, or the
-project's background agent (its lead), or the configured front agent when the lead hands him a decision step. It stands only while he is the mover: on an item a session moves, or one that waits
+project's background agent (its lead), or, only while `[front] back` is not set, the configured front agent when the lead hands him a decision step. It stands only while he is the mover: on an item a session moves, or one that waits
 on a session, a then is dropped and the reply says so; to hand an item on, set mover=<session>. A front agent only by
-itself: a create or update from another session that sets then=<front agent> gets the project's builder instead, as
-for mover; the exception is the project's lead (a background agent of the item's project) naming the configured front agent: kept as sent.
+itself: with `[front] back` set, then=<front agent> is refused, naming its back session; otherwise a create or update from another session that sets then=<front agent> gets the project's builder instead, as
+for mover; the exception, only while `[front] back` is not set, is the project's lead (a background agent of the item's project) naming the configured front agent: kept as sent.
 
 ## param CONTACT
 The item's contact: the front agent (a user-facing agent) that {{OWNER}} talks to about it, by its name. Leave it out

@@ -263,7 +263,7 @@ check("needs: a user-facing agent is still refused there", "is a user-facing age
 
 # ---- the tool text says it
 form = _wt_text._MODEL_FORM
-check("tool text: mover and then say a front agent is named only by itself and another session's write is refused", "the front agent (the one session" in form and "only by itself" in form and "gets the project's builder instead" in form and "then=<front agent> from another session gets the builder the same way" in form, form[:800])
+check("tool text: mover and then say a front agent is named only by itself and another session's write is refused", "the front agent (the one session" in form and "only by itself" in form and "gets the project's builder instead" in form and "then=<front agent> from another session is refused while `[front] back` is set, else gets the builder the same way" in form, form[:800])
 
 snap = json.loads(pathlib.Path(SCR, "tool_text.snapshot.json").read_text(encoding="utf-8"))
 snap_s = json.dumps(snap)

@@ -378,7 +378,7 @@ shape_off()
 
 # the tool texts: the new sentence sits at a sentence boundary and splits none of the old ones
 _TXT = pathlib.Path(__file__).resolve().parent.parent / "stackshot" / "web" / "tools" / "text"
-_NEW = "While `[front] back` is set, a write that puts the board's front agent in mover, then, needs or observers"
+_NEW = "While `[front] back` is set, the board's front agent takes no part in mover, then, needs, observers or a next line"
 for _f, _whole in (("create.md", ("by mover= or a step behind an open step.", "With no mover= an alive\nitem is moved by the project's builder")),
                    ("update.md", ("Every open item has a mover (the one party whose\nmove it is now:", "A list of waits still needs its until."))):
     _t = (_TXT / _f).read_text()

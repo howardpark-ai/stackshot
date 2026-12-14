@@ -23,7 +23,7 @@ options he has not answered, a your-call or your-step, mover={{OWNER}}, a step l
 item already holds an end in any field (an old ask_by included, past or ahead), nor beside a date of your own or "none"
 for one, nor in a write that clears or drops a wait or its end: the wait is judged as before, so one with no end is
 refused, and an end the item holds is never replaced. A list of waits still needs its until.
-While `[front] back` is set, a write that puts the board's front agent in mover, then, needs or observers, or opens a new next line with its name (`<front>: ...`), is refused, a default the server filled included; name the back session instead (what the item already holds stays).
+While `[front] back` is set, the board's front agent takes no part in mover, then, needs, observers or a next line: a write that names it there (`<front>: ...` for a next line), a default the server filled included, is refused, naming its back session; what the item already holds stays. What only {{OWNER}} can decide reaches him on the board (needs=decision with its ask), and work for the front agent's side goes to its back session.
 The dates you give yourself keep the cap rules. Every open item has a mover (the one party whose
 move it is now: a session, {{OWNER}}, an outside party, or the item it waits `after`). An open item waits on its real
 dates only (until, due): no expected time is derived for any item, and a parked item waits until its date or its
@@ -241,7 +241,7 @@ the nightly run takes 9 minutes" (short `- ` bullets, never a paragraph; every l
 {{CLOSE_FORM}}A new or reworded open step that opens with a front agent is refused on an item another session moves:
 open it with the mover's name, or send `For <agent>,` to its project page (a step it already holds stays). With no
 builder there, its front agents may take the item by mover= or a step behind an open step
-(the item moves to it, told, when the step before is done). A date alone is a wait: the item waits until that date. Work: Written by the mover or a session named in needs. A plain write by a background agent that is not in needs adds it there, and `then` follows the first session in needs; a write that sets needs itself, parks the item or only files it does not, nor does one on an item left for him to move before and after it: to leave an item again, pass needs without yourself. {{ITEM_FORM}} A new subject, a changed Goal sentence or a first Goal that leaves an open item titled as a question, a statement or a should sentence gets one reply line: send subject= as the task. {{NEXT_FORM}}
+(the item moves to it, told, when the step before is done; never the board's front agent while `[front] back` is set). A date alone is a wait: the item waits until that date. Work: Written by the mover or a session named in needs. A plain write by a background agent that is not in needs adds it there, and `then` follows the first session in needs; a write that sets needs itself, parks the item or only files it does not, nor does one on an item left for him to move before and after it: to leave an item again, pass needs without yourself. {{ITEM_FORM}} A new subject, a changed Goal sentence or a first Goal that leaves an open item titled as a question, a statement or a should sentence gets one reply line: send subject= as the task. {{NEXT_FORM}}
 ask="none" clears it (so does clear_ask=true). An ask or options written alone (no needs, mover, wait, status or step in the
 same call) on an open item that is not on his call is accepted and adds the decision need itself, as needs=["decision"]
 beside the ask would: he becomes the mover, and the reply says "added the decision need; the question is on his move
@@ -269,7 +269,7 @@ cannot run now. Parked
 at its date the server releases it, tells the sessions in its needs (else its mover; refresh the ask
 then) and returns it to the lane its needs give it. Meanwhile it reads as parked (a waiting state), not as work moving
 on agent; needs and due stay as they are. A write to an item whose needs hold decision drops its park (its date stays).
-Park his call instead, from a decision item or a doing item: needs=["<session>"] (the session that picks it up at the date; a front agent will do), until=<YYYY-MM-DD or YYYY-MM-DDTHH:MM>, wait_kind="time" (or event, relay, item where the wait stands on more than the date), wait_basis="<what the date is,
+Park his call instead, from a decision item or a doing item: needs=["<session>"] (the session that picks it up at the date; a front agent will do only while `[front] back` is not set; with it set a needs naming the board's front agent is refused), until=<YYYY-MM-DD or YYYY-MM-DDTHH:MM>, wait_kind="time" (or event, relay, item where the wait stands on more than the date), wait_basis="<what the date is,
 with its date YYYY-MM-DD>" and mover={{OWNER}}; the ask and options stay on the item, and at the date they come back to him: a decision item returns with its ask and options, a doing item with its ask if it had one. Without wait_kind an
 item with him as mover and a date is refused as having nothing for him to do. A park of {{CAP_DAYS}} days or less needs his recorded words (said=[Acked-by …], or his answer on the item; when his words are his own board answer or comment on this item, pass them as a plain text said, and the server checks them against that record, no transcript needed); a longer one needs a wait_basis. {{OWNER}} parks on his word. A park always names what it
 waits for: {{OWNER}}'s words, the items that must close first (after), a notice from an anchor scoped to the item, a
@@ -297,16 +297,15 @@ unless the thread it waits on is anchored to it (anchors(project, add=[url], ite
 that one with a backstop date (until, at most [waiting] cap_days out unless his words are on the item), since the notice may
 never come; the server releases the park when the project's router (or the project's builder or fallback agent)
 passes or merges a notice from that anchor (never when it drops one; in a project nobody rules, when any notice from
-it arrives), and tells the sessions in its needs (else the project's builder, else the front agent). clear_hold=true
+it arrives), and tells the sessions in its needs (else the project's builder, else the front agent, only while `[front] back` is not set). clear_hold=true
 releases it now (its date goes with it); until="none" drops the date: an item that waits on
 nothing else is active again, and a park stays only when an after, an anchor or a recycle still holds it. mover hands
 the item over: set mover=<session> (then=<who takes it after {{OWNER}}'s answer or step>, kept only while he is the
-mover; on an item a session moves it is dropped with a note) and the new mover is told; a
-front agent gets no hand-off notice, so an update from another session that sets mover or then to a front agent gets the project's builder instead (the reply and History say so; send it again to keep it as
+mover; on an item a session moves it is dropped with a note) and the new mover is told; with `[front] back` set the board's front agent is refused here, a hand-back included (see the note on `[front] back` above); otherwise a front agent gets no hand-off notice, so an update from another session that sets mover or then to a front agent gets the project's builder instead (the reply and History say so; send it again to keep it as
 sent; the one exception is a hand-back: the front agent holds the item's first open named step as the item stands before this write (a step
 line this call adds does not count, and the call leaves that step open), the front agent is a live front agent of the item's project, and the sender is
 the project's builder or the item's mover when that is no front agent: it is kept as sent at once, and a mover is told it is handed back, as a turn; with no builder it is refused, except from a listed session to a front agent of the item's project; a sibling
-front agent is kept on {{OWNER}}'s words in said, see mover; and the item's project's lead (a background agent of it) may set then to the configured front agent, which is kept as sent: the answer or the wait's end hands it the item; mover and needs keep the rule); take over another session's item only when
+front agent is kept on {{OWNER}}'s words in said, see mover; and, only while `[front] back` is not set, the item's project's lead (a background agent of it) may set then to the configured front agent, which is kept as sent: the answer or the wait's end hands it the item; mover and needs keep the rule); take over another session's item only when
 asked; a session about to be retired first hands over or completes its open items. mover={{OWNER}} alone is refused on
 an item that is doing: it needs step=… or needs=decision with ask=… in the same write (the refusal says so). An update
 that leaves an open item in a state that is {{OWNER}}'s (his step, or needs holding decision) and names no mover sets
