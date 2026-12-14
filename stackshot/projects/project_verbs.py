@@ -1167,6 +1167,15 @@ def _role_taken(ag: dict, name: str, role: str) -> str:
     return next((n for n, a in ag.items() if n != name and role != pr.FRONT and isinstance(a, dict) and a.get("role") == role), "")
 
 
+def _door_refuse(field: str, name: str) -> None:
+    """While `[front] back` is set, the board's front agent takes no background place (a background entry of an agents map, its `lead` or `builder` role, the board's builder or audit agent): refused 400 with the way out, name the back session
+    (front_turn.door_refusal, the text the item fields give). Its own front entry, its keeper mark and its `front` board field stand. A failed read lets the write through (front_turn answers "")."""
+    from stackshot.service import front_turn as _ft
+    why = _ft.door_refusal(field, [name])
+    if why:
+        raise VerbError(400, why)
+
+
 def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", role: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None) -> dict:
     """List an agent on the project's agents map with its mandate line (`front` False = a background agent), at the end of the map. `surface` is where a front agent talks with him: "" or "sala" (the default, never stored) or "slack"
     (an agent that answers his Slack app messages, stored as `surface` on its entry); another value, a slack agent that is a background agent, the project's first agent (its keeper), or one named -main is refused (400). The record first, then the page's `agents:` block (mirror): there
@@ -1200,6 +1209,8 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
                 return {"pid": pid, "name": have, "marked": ""}
             raise VerbError(409, f"{have} is already listed on the project as {'front' if cur.get('front') else 'background'}{' on ' + pr.surface_of(cur) if pr.off_sala(cur) else ''}: {str(cur.get('mandate_line', ''))[:120]!r}; "
                                  "to change its mandate line use agent_mandate; to change its side or its surface, retire it or rename it, then list it again")
+        if not front:
+            _door_refuse("background agents", name)
         clash = _boards.one_board_refusal(name)                                 # an agent belongs to exactly one board: another board's record that lists it refuses here, at write time
         if clash:
             raise VerbError(409, clash)
@@ -1288,6 +1299,7 @@ def agent_background(project: str, name: str, *, by: str = "", io: Any = None, n
             return {"pid": pid, "result": "already background", "name": have, "lines": []}
         if pr.off_sala(ag[have]):
             raise VerbError(400, f"{have} is a {pr.surface_of(ag[have])} agent: only a sala session can be a background agent")
+        _door_refuse("background agents", have)
         before = copy.deepcopy(ctx.ents)
         ag[have] = {**{k: v for k, v in ag[have].items() if k != "role"}, "front": False}      # a stored `front` role is no longer true; the new role is not guessed (`agent_role` sets it)
         e["agents"] = ag
@@ -1330,6 +1342,8 @@ def agent_role(project: str, name: str, role: str, *, by: str = "", io: Any = No
         why = role_refusal(bool(ag[have].get("front")), role)
         if why:
             raise VerbError(400, f"{have}: {why}")
+        if role != pr.FRONT:
+            _door_refuse(role, have)
         held = _role_taken(ag, have, role)
         if held:
             raise VerbError(409, f"{held} is the {role} of {pr.page_key(e) or pid} already: a project has one {role}; give that agent another role first")
@@ -1360,6 +1374,8 @@ def board_set(field: str, name: str, *, by: str = "", dry: bool = False, mandate
         raise VerbError(400, f"a mandate line and a keeper flag belong to the field {_bf.FRONT_AGENT}")
     if field == _bf.FRONT_AGENT and name and not mandate_line:
         raise VerbError(400, f"{_bf.FRONT_AGENT} needs a mandate line (the front's line, as its project's map would hold it)")
+    if name and field in (_bf.BUILDER, _bf.AUDIT_AGENT):
+        _door_refuse(field, name)
     with prj.locked():
         d = prj._read()
         try:

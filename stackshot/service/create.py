@@ -429,6 +429,7 @@ def create_item(
             print(f"create: admission not asked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     if meta.get("mover") or meta.get("then") or _needs_sessions(meta):     # step 2: a hand-off at creation to a session with no pane is refused: an item created with no mover is nobody's hand-off, the project's builder or -main agent takes it (D1)
         fc.call_depending(*_faults.MOVER_HANDOFF, fc.marked(_faults.MOVER), _gates.gate_handoff, "", None, {"status": "open", "subject": subject, "metadata": meta}, by or owner)
+    fc.call(_gates.gate_door_item, {"status": "open", "metadata": meta})      # `[front] back`: the front agent is no mover, then, needs, observer or step opener of the new item, by default or by name
     fc.raise_now()                         # every gate has run: what was found is refused together, nothing is stored
     h.record_fixes(meta, fixes)             # what the server fixed in this create (server_fixes.py): the mark and a History line
     if list_note:

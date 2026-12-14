@@ -15,6 +15,11 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
   8. No front at all: nothing refused or routed.
   9. sole_front's explicit-name rule: a stored front name another board owns is not resolved with `agent` empty; a copied registry skips the step.
   10. The door's log line names no agent.
+  11. With `agent` empty and the board's record storing a front name the roster files under another board: door_refusal refuses it and door_for answers the back session.
+  12. The replay of the founder-board case, a create by the front agent naming itself mover (and as the opener of its own step), on three board shapes: the roster lists the front on this board, files it under
+      another board, has no entry for it. Each is refused, names the back session and stores nothing.
+  13. Every slot and path: create, update and the request a message files refuse mover, then, needs, observers and a next line that opens with the front agent's name, whoever sends; a name the item holds stays;
+      the front agent as sender, the back session and tell_him pass.
 
     tests/run-suite front_door_board   -> exit 0 / 1"""
 import json, logging, os, pathlib, re, sys, time
@@ -71,6 +76,8 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import create as _wt_create
+from stackshot.web.tools import update as _wt_update
+from stackshot.service import request_item as _ri
 from fastmcp.exceptions import ToolError
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _web_page_debts._owing_note = lambda debtor: ""
@@ -220,6 +227,107 @@ _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
 
 # ---- 10. the door's own log line does not name the agent
 check("10 door_for's logged line carries no agent name", all(FRONT not in l for l in names), names)
+
+# ---- 11. pinned from the review of the configured-name change: `agent` empty, the record stores the front name, the roster files it under another board
+_roster_read.load_roster = load_fixture_roster
+(T / "store/project-record.json").write_text(json.dumps({"board": {"front": FRONT}}))
+_cfg.CFG["front"] = {"back": BACK}; alive(True)
+check("11 agent empty: sole_front does not resolve the other board's front", _anc.sole_front() == "", _anc.sole_front())
+why = _front_turn.door_refusal("observers", [FRONT])
+check("11 agent empty: the stored name is guarded (door_refusal answers a refusal naming the back session)", FRONT in why and BACK in why, why)
+check("11 agent empty: door_for answers the back session", _front_turn.door_for(FRONT) == BACK, _front_turn.door_for(FRONT))
+(T / "store/project-record.json").unlink()
+
+# ---- 12. the replay of the founder-board case on three board shapes
+def stored(): return sorted(f"{p.parent.name}{p.stem}" for p in (T / "store").glob("*/*.json") if p.parent.name.isalpha() and len(p.parent.name) == 1 and p.stem.isdigit())      # an item file is store/<letter>/<number>.json: its id is letter and number
+SEQ = [0]
+def subj(tag):
+    SEQ[0] += 1
+    return f"[home] {tag} number {SEQ[0]}"
+def mk(tag, **kw):
+    """stackshot_create with the defaults of a plain item: -> (refusal text or "", the reply, the files it stored)."""
+    before = stored()
+    args = dict(subject=subj(tag), description=DESC, project="projects/delta", sender=BUILD, mover=BUILD, next=f"{BUILD}: look at it"); args.update(kw)
+    try:
+        r = _wt_create.stackshot_create(**args); why = ""
+    except Exception as e:  # noqa: BLE001
+        r, why = "", str(e)
+    return why, r, [x for x in stored() if x not in before]
+def shape_roster(kind):
+    if kind == "listed":      # the owner's main board: the roster lists the front on this board; `agent` empty, the record stores the name
+        _roster_read.load_roster = lambda: _roster.Roster(board="stackshot-dev", entries={
+            FRONT: _roster.Entry(name=FRONT, board="stackshot-dev", kind="user", front=True),
+            BACK: _roster.Entry(name=BACK, board="stackshot-dev", kind="project", front=False), BUILD: _roster.Entry(name=BUILD, board="stackshot-dev", kind="project", front=False)})
+        (T / "store/project-record.json").write_text(json.dumps({"board": {"front": FRONT}})); _cfg.CFG["front"] = {"back": BACK}
+    elif kind == "other board":      # the dev board: the roster files the front under another board; `agent` set
+        _roster_read.load_roster = load_fixture_roster; _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+    else:      # the founder board: the roster has no entry for the front; `agent` set
+        _roster_read.load_roster = founder_roster; _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+def shape_off():
+    p = T / "store/project-record.json"
+    if p.exists(): p.unlink()
+for kind in ("listed", "other board", "no entry"):
+    shape_roster(kind); alive(True)
+    check(f"12 [{kind}] the door names the front agent", _front_turn._door_front() == FRONT, _front_turn._door_front())
+    why, r, new = mk("the front moves it itself", sender=FRONT, mover=FRONT, next=f"{FRONT}: do it")
+    check(f"12 [{kind}] a create by the front agent naming itself mover is refused, naming the back session", "Refused" in why and BACK in why and FRONT in why and not new, (why, new))
+    why, r, new = mk("the front opens its own step", sender=FRONT, mover="", next=f"{FRONT}: do it")
+    check(f"12 [{kind}] a create by the front agent whose next opens with its name (no mover given) is refused", "Refused" in why and BACK in why and not new, (why, new))
+    for slot, kw in (("mover", dict(mover=FRONT, next=f"{FRONT}: do it")), ("then", dict(then=FRONT)), ("needs", dict(needs=[FRONT])), ("observers", dict(observers=[FRONT])),
+                     ("next", dict(next=f"{BUILD}: look at it\n{FRONT}: and then this"))):
+        why, r, new = mk(f"{kind} {slot}", **kw)
+        check(f"12 [{kind}] a create by another session with {slot} naming the front agent is refused", "Refused" in why and BACK in why and not new, (why, new))
+    for who, kw in (("the back session as sender", dict(sender=BACK)), ("the front agent as the sender of an item another session moves", dict(sender=FRONT)),
+                    ("the back session in observers", dict(observers=[BACK]))):
+        why, r, new = mk(f"{kind} allowed", **kw)
+        check(f"12 [{kind}] a create with {who} is stored", r.startswith("created") and not why, (why, r))
+    shape_off()
+
+# ---- 13. every slot and path, on the dev board's shape
+shape_roster("other board"); alive(True)
+why, r, new = mk("kept item")
+check("13 the item the updates work on is stored", bool(new), (why, r))
+GID = new[0]
+def meta_of(): return rd(GID)["metadata"]
+def upd(sender, **kw):
+    try: return "", _wt_update.stackshot_update(GID, sender=sender, **kw)
+    except Exception as e: return str(e), ""  # noqa: BLE001
+why, r, new2 = mk("closing item"); CLOSER = new2[0]      # a next line that hands the item on needs a check that closes it
+was = json.dumps(rd(GID), sort_keys=True)
+for slot, kw in (("mover", dict(mover=FRONT)), ("then", dict(then=FRONT)), ("needs", dict(needs=[BUILD, FRONT])), ("observers", dict(observers=[FRONT])),
+                 ("next", dict(next=f"{BUILD}: look at it\n{FRONT}: and then this", check=f"item_closed {CLOSER}")),
+                 ("next, a line only the front's name opens", dict(next=f"{FRONT}: take it from here", check=f"item_closed {CLOSER}"))):
+    for sender in (BUILD, FRONT):
+        why, r = upd(sender, **kw)
+        check(f"13 an update by {'the front agent' if sender == FRONT else 'another session'} with {slot} naming the front agent is refused", "Refused" in why and BACK in why and FRONT in why, (why[-400:], r))
+check("13 the refused updates changed nothing", json.dumps(rd(GID), sort_keys=True) == was)
+why, r = upd(BUILD, observers=[BACK])
+check("13 an update with observers naming the back session is stored", not why and BACK in meta_of().get("observers", []), (why, r))
+why, r = upd(FRONT, observers=[BACK, BUILD]); check("13 the front agent as sender may set observers that are not itself", "Refused" not in why, why)
+m = json.loads(was)
+item_held = {"status": "open", "metadata": {**m["metadata"], "observers": [FRONT], "needs": [FRONT], "then": FRONT, "mover": FRONT, "next": f"{FRONT}: held"}}
+check("13 gate_door_item: a name the item held before stays", refused(gates.gate_door_item, item_held, item_held) == "", refused(gates.gate_door_item, item_held, item_held))
+for slot in ("mover", "then", "needs", "observers", "next"):
+    probe = {"status": "open", "metadata": {"project": "projects/delta", **({"needs": [FRONT]} if slot == "needs" else {}), **({"observers": [FRONT]} if slot == "observers" else {}),
+                                             **({"next": f"{FRONT}: x"} if slot == "next" else {}), **({"mover": FRONT} if slot == "mover" else {}), **({"then": FRONT} if slot == "then" else {})}}
+    why = refused(gates.gate_door_item, probe, None)
+    check(f"13 gate_door_item refuses a new {slot}, naming the back session", why.startswith("Refused: ") and BACK in why and slot in why, why)
+check("13 gate_door_item passes an item that names no front agent", refused(gates.gate_door_item, {"status": "open", "metadata": {"mover": BUILD, "next": f"{BUILD}: x", "observers": [BACK]}}, None) == "")
+_cfg.CFG["front"] = {"agent": FRONT}
+check("13 no back session: gate_door_item refuses nothing", refused(gates.gate_door_item, {"status": "open", "metadata": {"mover": FRONT}}, None) == "")
+_cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
+# the request a message files
+before = stored()
+try: _ri._create(subj("request"), BUILD, FRONT, "projects/delta", "m-1", {"by": BUILD, "to": FRONT}); why = ""
+except ToolError as e: why = str(e)
+check("13 the request item a message would file for the front agent is refused", "Refused" in why and BACK in why and stored() == before, (why, stored()))
+check("13 for_handoff files none for the front agent and says nothing", _ri.for_handoff(FRONT, "please do this", BUILD, "m-2", {}) == ("", False) and stored() == before)
+rid = _ri._create(subj("request"), BUILD, BACK, "projects/delta", "m-3", {"by": BUILD, "to": BACK})
+check("13 the request item for the back session is filed", bool(rid) and stored() != before, rid)
+# the front agent as the sender of its own messages
+check("13 a message from the front agent to the back session is not rerouted", _front_turn.door_for(BACK) == "" and _msg._door_back(BACK, "the export ships Friday.", FRONT) == "")
+check("13 the person's tell_him may name the front agent", BACK not in refused(gates.gate_tell_him, [FRONT], []))
+shape_off()
 
 print(f"{len(ran)-len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

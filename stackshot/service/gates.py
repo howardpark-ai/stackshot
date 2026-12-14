@@ -59,7 +59,7 @@ from stackshot.model import model as _model
 from stackshot.model import migration as _mig
 from stackshot.model import model_guards as _mg
 from stackshot.service import front_turn as _front_turn
-from stackshot.model.needs import _after_of, _canon_needs, _needs_kinds, _NEEDS_KINDS, _needs_list, _needs_sessions, _waits_decision
+from stackshot.model.needs import _after_of, _canon_needs, _needs_kinds, _NEEDS_KINDS, _needs_list, _needs_sessions, _observers_of, _waits_decision
 from stackshot.model import nextlines as _nl
 from stackshot.model import note_read as _noteread
 from stackshot.model import said as _said
@@ -351,6 +351,21 @@ def refuse_door(field: str, names: Any, current: Any = ()) -> None:
     why = _front_turn.door_refusal(field, new) if new else ""
     if why:
         raise ToolError("Refused: " + why)
+
+
+def gate_door_item(item: dict[str, Any], before: "dict[str, Any] | None" = None) -> None:
+    """The door's guard on the item as a write leaves it (`item`; `before`: as it stood, None for a create): while `[front] back` is set, the board's front agent is the mover, the `then`, in the needs or the observers of
+    no item and opens no new step of its `next` (`<front>: ...`), whichever way the name got there: a field the write sent (refuse_door already refused those, with the field named), a default the server filled (a mover or then it
+    derived, a needs it added) or a next line. A name the item already held stays (`before`). Runs for every create and update (service/create.py, service/update.py), so the request item a message files (service/request_item.py) is
+    judged too. Raises ToolError, naming the back session."""
+    if not _front_turn.door_back():
+        return
+    m, b = item.get("metadata") or {}, (before or {}).get("metadata") or {}
+    old = {_steps.key(x["text"]) for x in _steps.view(b) if x["status"] == _steps.OPEN}
+    opened = [_steps.opener(x["text"]) for x in _steps.view(m) if x["status"] == _steps.OPEN and _steps.key(x["text"]) not in old]
+    for field, now, was in (("mover", [m.get("mover")], [b.get("mover")]), ("then", [m.get("then")], [b.get("then")]), ("needs", _needs_sessions(m), _needs_sessions(b)),
+                            ("observers", _observers_of(m), _observers_of(b)), ("next", opened, [])):
+        refuse_door(field, [_model.norm_who(n) for n in now if n], [_model.norm_who(n) for n in was if n])
 
 
 def fix_front_mover(field: str, value: str, sender: str, project: str, current: str, meta: "dict[str, Any] | None", said_l: "Callable[[], list[dict[str, Any]]] | None" = None, verb: str = "update", item: "dict[str, Any] | None" = None, marked: "frozenset[int] | None" = frozenset(), ends: bool = False) -> "tuple[str, str, list[tuple[str, str, str]]]":
