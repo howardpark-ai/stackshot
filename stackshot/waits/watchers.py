@@ -412,6 +412,11 @@ END_LINE_TAKE = "The item's mover picks it up now; the sessions named in its nee
 END_LINE_DROP = "It is no longer wanted: its mover closes it as not planned."
 END_PLAIN = "it was waiting"      # the Stakes when what ended the wait does not fit the ask
 END_NO_DATE = "no date"
+END_DRAFT_QUESTION = "whether to send the reply drafted on {item}, whose wait ended"      # a send decision whose step a park closed: the draft is still the question
+END_DRAFT_SEND = "Send"
+END_SENT_PENDING = "he already answered Send on the reply draft and it is waiting to be sent"      # the draft is not asked again: a second Send could send it twice
+END_DRAFT_STAKES = "the reply draft is still waiting for your Send, Change it or Don't send"
+END_DRAFT_OPTIONS = (("Send", "Send the reply as drafted."), ("Change it", "Change the wording first."), ("Don't send", "Drop the reply."))
 _END_RX = re.compile(r"(?:Decide: )?" + re.escape(END_QUESTION).replace(re.escape("{item}"), r"(?P<item>\S+)"))
 
 

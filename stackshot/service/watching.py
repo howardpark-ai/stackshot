@@ -22,6 +22,8 @@ from stackshot.core import members as _members
 from stackshot.core.store import _item_files
 from stackshot.fleet.sessions_registry import _session_label
 from stackshot.github import ghsync as _gh
+from stackshot.model import ask_leaves as _askl
+from stackshot.model import draft as _draft
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model.bullet_text import _clip_line
@@ -87,13 +89,24 @@ def _front_to_background(post: str, meta: dict[str, Any]) -> str:
 
 
 def watch_ask(gid: str, meta: dict[str, Any], what: str) -> tuple[str, list[dict[str, Any]]]:
-    """The question the owner gets when HE is the post-wake mover of a time, item or anchor wait: the ask and options the item already carries when they are valid, else one in the
-    ask's shape with two buttons (take it up, drop it)."""
+    """The question the owner gets when HE is the post-wake mover of a time, item or anchor wait: the ask and options the item already carries when they are valid. With none that parses, the
+    question he had before, in this order: the ask the server took off his move (`metadata.ask_left`, its options with it); a draft the item still holds (a send decision whose step the park closed:
+    Send / Change it / Don't send); else one in the ask's shape with two buttons (take it up, drop it) whose Stakes name the stored ask that did not parse, or what ended the wait."""
     ask, opts = str(meta.get("ask") or ""), _hooks().rmod_options_of({"metadata": meta}, raw=True)
     if _hooks().rmod_parse_ask(ask) is not None:      # a valid ask with no options is a yes/no: it comes back as written
         return ask, opts
-    shaped = lambda stakes: f"Decide: {_watch.END_QUESTION.format(item=_gh.shown(gid))} · Recommend: {_watch.END_TAKE} · Stakes: {stakes} · By: {_watch.END_NO_DATE}"
-    ask = shaped(_clip_line(what, 90))
+    left = meta.get(_askl.LEFT) if isinstance(meta.get(_askl.LEFT), dict) else {}
+    if left and _hooks().rmod_parse_ask(str(left.get("ask") or "")) is not None:      # the ask that was taken off his move and never replaced
+        lopts = [o for o in left.get("options") or [] if isinstance(o, dict) and o.get("label")]
+        return str(left["ask"]), lopts
+    shaped = lambda stakes, head=_watch.END_QUESTION.format(item=_gh.shown(gid)), rec=_watch.END_TAKE: f"Decide: {head} · Recommend: {rec} · Stakes: {stakes} · By: {_watch.END_NO_DATE}"
+    sent_pending = _draft.to_send({"metadata": meta})      # he already answered Send and the session has not sent it: asking again could send it twice
+    if _draft.kept({"metadata": meta}) and not sent_pending:      # a draft is a text waiting for his Send: the question is about it
+        ask = shaped(_watch.END_DRAFT_STAKES, _watch.END_DRAFT_QUESTION.format(item=_gh.shown(gid)), _watch.END_DRAFT_SEND)
+        if _hooks().rmod_parse_ask(ask) is not None:
+            return ask, [{"label": l, "line": t, "recommended": l == _watch.END_DRAFT_SEND} for l, t in _watch.END_DRAFT_OPTIONS]
+    was = " ".join(str(meta.get("ask") or "").replace(" \u00b7 ", ", ").split())      # an ask that did not parse is still the question the item had: it goes in the Stakes
+    ask = shaped(_watch.END_SENT_PENDING) if sent_pending else shaped(_clip_line(f"it was waiting on: {was}", 120)) if was else shaped(_clip_line(what, 90))
     if _hooks().rmod_parse_ask(ask) is None:
         ask = shaped(_watch.END_PLAIN)
     return ask, [{"label": _watch.END_TAKE, "line": _watch.END_LINE_TAKE, "recommended": True},
@@ -197,6 +210,8 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         elif _members.is_member(post):
             ask, opts = watch_ask(gid, meta, what)
             _watch.turn_to_owner(meta, mod.then, ask, opts, what, now, picker=post)      # he picks it up: the `then` that stands beside him survives the wake
+            if _draft.kept(it) and not _draft.to_send(it) and any(_draft.names_text(o.get("label")) for o in opts):
+                meta.pop(_draft.RETIRED, None)      # the question offers the draft the park retired: his page shows it again
             mover = _members.first_name()
         elif cause == "time" and _ends_on_the_date(meta, mod):
             back = _front_to_background(post, meta)      # (an item that waits on his decision with no stored front mover has him as `post`: it never gets here)
