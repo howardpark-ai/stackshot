@@ -20,6 +20,8 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
       another board, has no entry for it. Each is refused, names the back session and stores nothing.
   13. Every slot and path: create, update and the request a message files refuse mover, then, needs, observers and a next line that opens with the front agent's name, whoever sends; a name the item holds stays;
       the front agent as sender, the back session and tell_him pass.
+  15. The answer hand-over: a stored `then` naming the front agent, from before the door or any stored value, never makes it the mover (the back session or nobody takes the item); another session still does.
+  16. A `next` line that names nobody, written by the front agent itself, is refused (it would be the front agent's own step); the same line from another session or the back session, and a line naming another session, pass.
 
     tests/run-suite front_door_board   -> exit 0 / 1"""
 import json, logging, os, pathlib, re, sys, time
@@ -327,6 +329,51 @@ check("13 the request item for the back session is filed", bool(rid) and stored(
 # the front agent as the sender of its own messages
 check("13 a message from the front agent to the back session is not rerouted", _front_turn.door_for(BACK) == "" and _msg._door_back(BACK, "the export ships Friday.", FRONT) == "")
 check("13 the person's tell_him may name the front agent", BACK not in refused(gates.gate_tell_him, [FRONT], []))
+shape_off()
+
+# ---- 15. the answer hand-over: a `then` stored before the door existed (or any stored value) never makes the front agent the mover; on the three board shapes
+from stackshot.service import answer_handover as ah
+for kind in ("listed", "other board", "no entry"):
+    shape_roster(kind); alive(True)
+    meta = {"project": "projects/delta", "mover": OWNER, "then": FRONT, "needs": ["decision"]}
+    got = ah._decision_hand_over(meta, OWNER, FRONT)
+    check(f"15 [{kind}] the owner's answer on an item whose stored then is the front agent does not make it the mover", got != FRONT and meta.get("mover") != FRONT and meta.get("then") != FRONT, (got, meta))
+    check(f"15 [{kind}] …and the front agent is not named first in needs", not any(_anc.same_session(x, FRONT) for x in (meta.get("needs") or [])[:1]), meta)
+    meta = {"project": "projects/delta", "mover": OWNER, "then": FRONT, "needs": ["decision"]}
+    ah._hand_to_mover(meta, FRONT)
+    check(f"15 [{kind}] the one hand-over itself hands the back session the item, or nobody, never the front agent", meta.get("mover") != FRONT and meta.get("mover") in (BACK, OWNER, None), meta)
+    check(f"15 [{kind}] …and the front agent is not in its needs", not any(_anc.same_session(x, FRONT) for x in (meta.get("needs") or [])), meta)
+    meta = {"project": "projects/delta", "mover": BUILD, "then": BUILD, "needs": ["decision"]}
+    got = ah._decision_hand_over(meta, OWNER, BUILD)
+    check(f"15 [{kind}] another session as then still takes the item", got == BUILD and meta.get("mover") == BUILD and "then" not in meta, (got, meta))
+    shape_off()
+shape_roster("other board"); _cfg.CFG["front"] = {"agent": FRONT}
+meta = {"project": "projects/delta", "mover": OWNER, "then": FRONT, "needs": ["decision"]}
+check("15 no back session: a stored then naming the front agent takes the item as before", ah._decision_hand_over(meta, OWNER, FRONT) == FRONT and meta.get("mover") == FRONT, meta)
+shape_off()
+
+# ---- 16. a bare sub-line of `next` (`- ...`) written by the front agent itself is its own step: the same door
+for kind in ("listed", "other board", "no entry"):
+    shape_roster(kind); alive(True)
+    why, r, new = mk(f"{kind} plain line", sender=FRONT, mover=BUILD, next=f"{BUILD}: look\n- do it")
+    check(f"16 [{kind}] a create by the front agent with a bare sub-line (its own step, no actor) is refused, naming the back session", "Refused" in why and BACK in why and not new, (why, new))
+    why, r, new = mk(f"{kind} plain line other", sender=BUILD, mover=BUILD, next=f"{BUILD}: look\n- do it")
+    check(f"16 [{kind}] the same line from another session is stored", r.startswith("created") and not why, (why, r))
+    why, r, new = mk(f"{kind} plain line, back", sender=BACK, mover=BUILD, next=f"{BUILD}: look\n- do it")
+    check(f"16 [{kind}] the same line from the back session is stored", r.startswith("created") and not why, (why, r))
+    why, r, new = mk(f"{kind} plain line to another", sender=FRONT, mover=BUILD, next=f"{BUILD}: do it")
+    check(f"16 [{kind}] the front agent's line that names another session is stored", r.startswith("created") and not why, (why, r))
+    shape_off()
+shape_roster("other board"); alive(True)
+why, r, new = mk("plain line updates"); GID2 = new[0]; why, r, new2 = mk("plain line closer"); CLOSER2 = new2[0]
+was2 = json.dumps(rd(GID2), sort_keys=True)
+try: r = _wt_update.stackshot_update(GID2, sender=FRONT, next=f"{BUILD}: look\n- do this too", check=f"item_closed {CLOSER2}"); why = ""
+except Exception as e: r, why = "", str(e)  # noqa: BLE001
+check("16 an update by the front agent that adds a next line naming nobody is refused, naming the back session", "Refused" in why and BACK in why, (why[-400:], r))
+check("16 …and the refused update changed nothing", json.dumps(rd(GID2), sort_keys=True) == was2)
+try: r = _wt_update.stackshot_update(GID2, sender=BUILD, next=f"{BUILD}: look at it\n- do this too", check=f"item_closed {CLOSER2}"); why = ""
+except Exception as e: r, why = "", str(e)  # noqa: BLE001
+check("16 the same update from another session is not refused by the door", BACK not in why, why[-400:])
 shape_off()
 
 # the tool texts: the new sentence sits at a sentence boundary and splits none of the old ones

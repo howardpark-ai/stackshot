@@ -9,6 +9,9 @@ Covers (the settings are read from a file with a `[front]` table; the record and
   3. agent_role: a background entry that already names the front agent (listed before `back` was set) is refused a `lead` or `builder` role; another agent takes one.
   4. board_set: the front agent as the board's builder or audit agent is refused, as its `front` it is stored, the back session is stored as builder.
   5. No `back`: none of it is refused.
+  6. The command line installs the hook; every importer of the page verbs that names a guarded verb installs it too (agent_rename included), and roles_migrate installs it for a writer it is handed as well as for its own.
+  7. agent_rename: a background entry renamed to the front agent's name is refused, and so is a rename that carries the board's builder or audit agent field onto it; any other rename, and a front entry, go through.
+  8. A hand edit of a page's `agents:` block (a write through the brain tools, not through the verbs) that lists the front agent as a background agent is not read: the registry row, the entry derived from the page and the project's listing carry none of it.
 
     tests/run-suite front_door_pages   -> exit 0 / 1"""
 import json, logging, os, pathlib, re, sys
@@ -135,12 +138,15 @@ e = refused(lambda: _cli.run(cli_ns(cmd="board-set", name=FRONT)))
 check("6 tools/project.py board-set builder = the front agent is refused from a bare process", door_text(e), e and e.message)
 bare()
 from stackshot.tools import roles_migrate as _rm
-_rm.apply([])                                   # no rows: it takes the default writer, which is where it installs the hook
+_rm.apply([])                                   # no rows: it takes the default writer
 check("6 roles_migrate installs the hook when it takes its default writer", pv.DOOR_REFUSAL == _front_turn.door_refusal)
+bare()
+_rm.apply([], write=lambda *a, **k: None)       # a writer handed in: the verbs it calls (or a later default) still need the hook
+check("6 roles_migrate installs the hook when it is handed a writer", pv.DOOR_REFUSAL == _front_turn.door_refusal)
 
 # ---- 7. every module that imports project_verbs and names one of the four guarded verbs installs the hook (or is the server's service/projects.py, which does)
 PKG = pathlib.Path(STACK) / "stackshot"
-GUARDED = re.compile(r"\b(agent_add|agent_background|agent_role|board_set)\b")
+GUARDED = re.compile(r"\b(agent_add|agent_background|agent_role|agent_rename|board_set)\b")
 IMPORTS = re.compile(r"^\s*(from stackshot\.projects import [^\n]*\bproject_verbs\b|from stackshot\.projects\.project_verbs import|import stackshot\.projects\.project_verbs)", re.M)
 bare_ones = []; importers = []
 for f in sorted(PKG.rglob("*.py")):
@@ -151,6 +157,64 @@ for f in sorted(PKG.rglob("*.py")):
 check("7 every importer of project_verbs that names a guarded verb installs the door hook", not bare_ones, bare_ones)
 check("7 the scan found the command line and the server importers", {"tools/project.py", "tools/roles_migrate.py", "service/projects.py"} <= set(importers), importers)
 
+# ---- 8. agent_rename, on two board shapes: `[front] agent` set, and the front named only by the board's record
+def tried(fn):
+    try: return fn()
+    except pv.VerbError as e: return {"changed": False, "error": str(e.message)}      # a step that sets the next one up: the checks after it say what failed
+def shape(kind):
+    """The settings of a board: `agent` set (the board's own settings file), or empty with the front stored in the record (the owner's main board)."""
+    C.get = real if kind == "agent set" else (lambda *k, **kw: "" if k == ("front", "agent") else real(*k, **kw))
+page("projects/six", "  dev-main: talks to the owner about six\n  background:\n    dev-helper: helps")
+page("projects/seven", "  dev-main: talks to the owner about seven")
+pages.cmd_registry(quiet=True)
+pv.board_set("front", FRONT, by="cli")
+for kind in ("agent set", "record only"):
+    shape(kind)
+    try:
+        e = refused(lambda: pv.agent_rename("projects/six", "dev-helper", FRONT, by="cli"))
+        check(f"8 [{kind}] a background agent renamed to the front agent's name is refused, naming the back session", door_text(e), e and e.message)
+        check(f"8 [{kind}] …and the entry keeps its old name", "dev-helper" in listed("projects/six") and FRONT not in listed("projects/six"), list(listed("projects/six")))
+        r = tried(lambda: pv.agent_rename("projects/six", "dev-helper", "dev-helper-2", by="cli"))
+        check(f"8 [{kind}] a background agent renamed to another name goes through", r["changed"] and "dev-helper-2" in listed("projects/six"), r)
+        r = tried(lambda: pv.agent_rename("projects/six", "dev-helper-2", "dev-helper", by="cli"))
+        check(f"8 [{kind}] …and back", r["changed"] and "dev-helper" in listed("projects/six"), r)
+        r = tried(lambda: pv.agent_rename("projects/seven", "dev-main", "dev-main-2", by="cli"))
+        check(f"8 [{kind}] a front entry renamed to another name goes through", r["changed"] and "dev-main-2" in listed("projects/seven"), r)
+        tried(lambda: pv.agent_rename("projects/seven", "dev-main-2", "dev-main", by="cli"))
+        pv.board_set("builder", "dev-main", by="cli")
+        e = refused(lambda: pv.agent_rename("projects/seven", "dev-main", FRONT, by="cli"))
+        check(f"8 [{kind}] a rename that would carry the board's builder field onto the front agent is refused, naming the back session", door_text(e), e and e.message)
+        check(f"8 [{kind}] …and the entry and the builder field stay", "dev-main" in listed("projects/seven") and BF.get("builder") == "dev-main", BF.fields())
+        tried(lambda: pv.board_set("builder", "", by="cli"))
+    finally:
+        C.get = real
+
+# ---- 9. a hand edit of a page's `agents:` block (the brain tools write the page file, not the verbs): the front agent listed there as a background agent is not read
+for kind in ("agent set", "record only"):
+    shape(kind)
+    try:
+        key = "projects/eight-" + kind.split()[0]
+        page(key, "  dev-main: talks to the owner\n  background:\n    " + FRONT + ": helps\n    dev-helper: helps")
+        page(key + "-f", "  " + FRONT + ": talks to the owner")
+        pages.cmd_registry(quiet=True)
+        fms = pages.read_pages()[0]
+        row = pages.page_row(key, fms[key], fms)
+        check(f"9 [{kind}] the registry row of the edited page does not list the front agent as a background agent", FRONT not in (row.get("agents") or {}) and FRONT not in (row.get("back_agents") or {}), row.get("agents"))
+        check(f"9 [{kind}] …the other agents stay", "dev-main" in row.get("agents", {}) and "dev-helper" in row.get("back_agents", {}), row.get("agents"))
+        ent = pv.derive_entry("", key, row, fms, None, "2026-01-01T00:00:00Z")
+        check(f"9 [{kind}] the entry derived from it does not list the front agent", FRONT not in (ent.get("agents") or {}), ent.get("agents"))
+        check(f"9 [{kind}] the project's listing does not show it", FRONT not in listed(key), list(listed(key)))
+        fms = pages.read_pages()[0]
+        row = pages.page_row(key + "-f", fms[key + "-f"], fms)
+        check(f"9 [{kind}] a page that lists the front agent as a front agent is read as before", FRONT in (row.get("agents") or {}), row.get("agents"))
+    finally:
+        C.get = real
+C.get = lambda *k, **kw: "" if k == ("front", "back") else real(*k, **kw)
+try:
+    fms = pages.read_pages()[0]; key = "projects/eight-agent"
+    check("9 no back session: the page is read as before", FRONT in (pages.page_row(key, fms[key], fms).get("agents") or {}))
+finally:
+    C.get = real
 
 print(f"front_door_pages: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)
