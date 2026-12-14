@@ -976,8 +976,8 @@ def probe_front_tell_off():
 check("13 …and not with mover_tell off", probe_front_tell_off() is True)
 def probe_front_repeat():
     front_told(); n0 = len(sent); mtick(now0 + 10 * MIN); n1 = len(sent); mtick(now0 + 50 * MIN); n2 = len(sent); mtick(now0 + 56 * MIN); n3 = len(sent)
-    return [n0, n1, n2] == [1, 1, 1] and n3 == 2 and mover_of(1) == "home-main"
-check("13 …and not again inside MOVER_EVERY, again after it", probe_front_repeat() is True)
+    return ([n0, n1, n2] == [1, 1, 1] and n3 == 2 and mover_of(1) == "home-main") or [n0, n1, n2, n3]
+x13 = probe_front_repeat(); check("13 …and not again inside MOVER_EVERY, again after it", x13 is True, x13)
 def probe_front_renamed_text():
     front_told(); put(2, act=90); mtick(); one = [x[2] for x in to_mover("home-peer")]
     return len(one) == 1 and "update it or hand it back" in one[0] and "no write for over an hour" not in one[0]
@@ -1013,11 +1013,11 @@ FP = audit_ticks_svc._hooks().audit_mod("front_pickup")
 def fp_marks_clear():
     for q in (T / "state").glob("*front-pickup*"): q.unlink()
 def probe_front_after_pickup():
-    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90); FP.mark("1", now0 - 45 * MIN)
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90); FP.mark("a1", now0 - 45 * MIN)
     held = mtick() == [] and sent == []
-    fp_marks_clear(); FP.mark("1", now0 - 61 * MIN); late = mtick()
-    fp_marks_clear(); return held and late == ["a1"] and len(to_mover("home-main")) == 1
-check("13 a front agent the pick-up started a turn for within the hour is not told by the mover tell as well (told again once the mark is an hour old)", probe_front_after_pickup() is True)
+    fp_marks_clear(); FP.mark("a1", now0 - 61 * MIN); late = mtick()
+    fp_marks_clear(); return (held and late == ["a1"] and len(to_mover("home-main")) == 1) or (held, late, len(to_mover("home-main")))
+x13 = probe_front_after_pickup(); check("13 a front agent the pick-up started a turn for within the hour is not told by the mover tell as well (told again once the mark is an hour old)", x13 is True, x13)
 def probe_front_after_busy_tell():
     wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90, busy_tell={"at": now0 - 20 * MIN}); return mtick() == [] and sent == []
 check("13 …nor one the busy-stretch tell told within the hour", probe_front_after_busy_tell() is True)
@@ -1032,20 +1032,20 @@ def probe_unreadable_marks():
 check("13 a pick-up record that cannot be read: no front agent is told that tick (a non-front mover still is)", probe_unreadable_marks() is True)
 def probe_handon_same_tick():
     wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90)
-    got_skip = mtick(skip={"1"}) == [] and sent == []
+    got_skip = mtick(skip={"a1"}) == [] and sent == []
     seen, order = [], []
     saved = {n: getattr(audit_ticks_svc, n) for n in ("_hourly_tick", "_hand_idle_tick", "_mover_tell_tick", "_front_handon_tick", "_front_pickup_tick", "_busy_tell_tick", "_anchor_daily_tick")}
     try:
         audit_ticks_svc._hourly_tick = lambda *a, **k: None; audit_ticks_svc._hand_idle_tick = lambda *a, **k: None; audit_ticks_svc._anchor_daily_tick = lambda *a, **k: None; audit_ticks_svc._busy_tell_tick = lambda *a, **k: None
         audit_ticks_svc._front_pickup_tick = lambda *a, **k: order.append("pickup")
-        def handon(acted=None, **k): order.append("handon"); acted.add("1")
+        def handon(acted=None, **k): order.append("handon"); acted.add("a1")
         def tell(*a, **k): order.append("tell"); seen.append(set(k.get("skip", ())))
         audit_ticks_svc._front_handon_tick = handon; audit_ticks_svc._mover_tell_tick = tell
         audit_ticks_svc._silence_tick()
     finally:
         for n, v in saved.items(): setattr(audit_ticks_svc, n, v)
-    return got_skip and order == ["handon", "pickup", "tell"] and seen == [{"1"}]
-check("13 an item the front hand-on acted on at this tick is not told at the same tick: the tell runs after the hand-on and the pick-up and is given what they acted on", probe_handon_same_tick() is True)
+    return (got_skip and order == ["handon", "pickup", "tell"] and seen == [{"a1"}]) or (got_skip, order, seen)
+x13 = probe_handon_same_tick(); check("13 an item the front hand-on acted on at this tick is not told at the same tick: the tell runs after the hand-on and the pick-up and is given what they acted on", x13 is True, x13)
 def probe_log_when_told():
     wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, mover="home-main", act=90)
     with _Err() as e: got = mtick()

@@ -980,7 +980,7 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
         except Exception:  # noqa: BLE001  — a record that cannot be read: no front agent is told this tick
             marks = None
         held = set(skip)
-        rows = [(g, r) for g, r in rows if not r["front_open"] or (marks is not None and g not in held and not _fp.marked_recently(marks, g, now) and not _fp.told_lately(items[g].get("metadata") or {}, now))]
+        rows = [(g, r) for g, r in rows if not r["front_open"] or (marks is not None and g not in held and not _fp.marked_recently(marks, g, now) and not _fp.told_lately(items[g].get("metadata") or {}, now, False))]
     if not rows:
         return []
     done: list[str] = []
