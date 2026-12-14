@@ -1091,7 +1091,7 @@ def simulate(free_from, hours=8):
     """A front agent's item idle from 50 minutes before t0 that its agent never touches, run through the hand-over, the front hand-on, the pick-up, the mover tell and the busy-stretch tell (the real functions, in the audit tick's order) every
     600 s for `hours`, each pass reading the clock on its own (a second later than the one before). → (the (second, tag, text) of every message to the front agent, the second the item reached a builder or None)."""
     wipe(); off(); on(); fp_marks_clear(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, mover="home-main", act=50)
-    panes["home-main"] = "idle"; panes["team-aux"] = "busy"
+    panes["team-aux"] = "busy"
     isf, nobody = (lambda m, p: m == "home-main"), (lambda w: False)
     msgs, went = [], None
     real_tell = telling.tell_woken
@@ -1107,6 +1107,7 @@ def simulate(free_from, hours=8):
         msgs.extend((at - now0, x[3], x[2]) for x in sent[n0:] if x[1] == U["home-main"])
     for k in range(int(hours * 6) + 1):
         t = now0 + 600.0 * k
+        panes["home-main"] = "idle" if t - now0 >= 6000.0 else "busy"      # the front agent is in a turn for the first 100 minutes: only the mover tell speaks to it then
         panes["team-back"] = "idle" if free_from is not None and t - now0 >= free_from else "busy"
         if k and k % 6 == 0 and mover_of(1) == "home-main":      # the hourly line, written again every hour (the audit's own pass is not what is under test)
             d = rd(1); d["metadata"]["hourly_audit"] = {"log": [{"at": t - 300, "text": "Audit: idle, nothing verified", "kind": "audit_idle"}]}; (T / "store/a/1.json").write_text(json.dumps(d))
@@ -1124,7 +1125,7 @@ def probe_sim_builder_free():
     msgs, went = simulate(6000.0)
     first = msgs[0][0] if msgs else None
     return (spaced(msgs) and went is not None and first is not None and went - first <= 7500 and mover_of(1) == "team-back") or (spaced(msgs), went, [(m[0], m[1]) for m in msgs])
-x13 = probe_sim_builder_free(); check("13 a front item nobody works on, no builder free for the first 100 minutes: the agent is told at most once in any hour, and the hand-on gives the item to the builder within about two hours of the first message", x13 is True, x13)
+x13 = probe_sim_builder_free(); check("13 a front item nobody works on, its agent and the builder busy for the first 100 minutes: the agent is told at most once in any hour, and the hand-on gives the item to the builder within about two hours of the first message", x13 is True, x13)
 def probe_sim_no_builder():
     msgs, went = simulate(None)
     return (spaced(msgs) and went is None and len(msgs) >= 5 and mover_of(1) == "home-main") or (spaced(msgs), went, [(m[0], m[1]) for m in msgs])
