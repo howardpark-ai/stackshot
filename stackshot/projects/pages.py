@@ -1692,14 +1692,10 @@ def cmd_nag():
         told = st.pop("note_asks", None)
         if told: st["said_asks"] = told     # said now: the end of this turn takes them (take_said_asks)
         save_state(sid, st)
-    if not UNREACHABLE:        # the notices held for this session while it was busy are handed over with the turn: printed first, then acknowledged (the server leases them and offers them again if the ack never comes: at least once). A server that did not answer a moment ago is not asked again (the hook must not wait on the network twice)
-        try:
-            from stackshot.fleet import client as _client
-            held, ids = _client.held_for(sid, name)
-            if held:
-                print(held, flush=True)
-                _client.held_ack(sid, ids)
-        except Exception: pass
+    try:        # the notices held for this session while it was busy are handed over with the turn: printed first, then acknowledged (the server leases them and offers them again if the ack never comes: at least once). Every board is asked; the own board is not asked again when it did not answer a moment ago (the hook must not wait on the network twice), and another board's notice does not wait for it
+        from stackshot.fleet import client as _client
+        _client.held_all(sid, name, lambda text: print(text, flush=True), skip_own=bool(UNREACHABLE))
+    except Exception: pass
     if pilot and is_pending(sid) and reads_local():
         # a keeper that was spawned, not revived: it had no name at its session start (the fresh pane), so
         # it gets its pages at the first prompt after the name is known. A session started before this marker existed has none
