@@ -623,6 +623,24 @@ def part_page_agent_report():
     check("…a page that lists it only while retired does not count", len(front_findings("old-front")) == 1)
     check("the configured front that an active page lists as a front agent: no finding", not front_findings("alpha-main"), front_findings("alpha-main"))
     check("no [front] agent set: no finding", not front_findings(""), front_findings(""))
+    # the board's own record (roster) names the front where no page lists it: the live lookup's answer (contact_main, sole_front with the live registry) reaches it, so the report makes no finding for it
+    from stackshot.core import roster as _R
+    from stackshot.projects import roster_read as _RD
+    def roster_with(front_agent=None):
+        rec = {"proj-a": {"name": "alpha", "page": "projects/alpha", "agents": {"alpha-main": {"front": True, "mandate_line": "talks to the member", "role": "front"}}}}
+        fields = {"front": front_agent} if front_agent else {}
+        return _R.build_roster("lab-home", rec, {"projects/alpha": {"agents": {}, "back_agents": {}}}, {}, fields=fields)
+    real_load = _RD.load_roster
+    try:
+        _RD.load_roster = lambda: roster_with("front-a")
+        check("the configured front that no page lists but the roster names: no finding", not front_findings("front-a"), front_findings("front-a"))
+        check("…also when its only page is retired", not front_findings("front-a", {"projects/old": one("old", agents={"front-a": "was the front"}, status="retired")}), front_findings("front-a", {"projects/old": one("old", agents={"front-a": "was the front"}, status="retired")}))
+        _RD.load_roster = lambda: roster_with()
+        check("the configured front that neither a page nor the roster names: the finding stays", len(front_findings("front-a")) == 1, front_findings("front-a"))
+        check("…a front listed only on a retired page and not in the roster: the finding stays", len(front_findings("old-front")) == 1, front_findings("old-front"))
+        check("…a front an active page lists, the roster silent: no finding", not front_findings("alpha-main"), front_findings("alpha-main"))
+    finally:
+        _RD.load_roster = real_load
     return ran, fails
 
 
