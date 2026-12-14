@@ -552,6 +552,7 @@ def board_files(plan, req, owner_cfg: dict, members_file: str) -> tuple[str, str
         ("gbrain", "mirror_url", toml_str("")),
         ("server", "port", str(req.port)),
         ("board", "kind", toml_str(req.kind)),
+        ("github", "issues_letter", toml_str("s")),          # no GitHub mirror: the board writes its items <board name>#N (stored s/<n>.json), not s<n>
     ):
         t = patch(t, sec, key, val)
     t = write_members(t, None, [])                           # the board's people are the members the front door's file lists for it: the example's member names nobody
