@@ -89,6 +89,8 @@ from stackshot.web import publish as _web_publish
 from stackshot.web import page_debts as _web_page_debts
 from stackshot.service import migrations as migsvc
 from stackshot.service import telling
+from stackshot.model import draft as _draft
+from stackshot.model import ask_leaves as _askl
 from stackshot.waits import waiting as _WT  # the wait is stored as one date, until: these read it as the old fields were read
 hd_ = lambda m: bool(m.get("hold") or _WT.stored_until(m))
 wk_ = lambda m: _WT.wake_value(m)
@@ -375,6 +377,32 @@ item(404, needs=["decision"], ask="not a valid ask", options=OPTS)
 upd(404, wake=day(3), **PARK)
 wake_all()
 check("6d wake: a stored ask that does not parse still gets the generic question with its two buttons", mt(404)["needs"] == ["decision"] and "whose wait ended" in mt(404)["ask"] and len(mt(404)["options"]) == 2, mt(404))
+# a decision open on an item that is parked and wakes again comes back as that decision, never as an unrelated question
+SDRAFT = "Hi Sam,\n\nThursday works for me.\n\nOliver"
+SOPTS = [{"label": "Send", "line": "Send the reply as written", "recommended": True}, {"label": "Change it", "line": "Change the wording first", "recommended": False},
+         {"label": "Don't send", "line": "Drop the reply", "recommended": False}]
+item(501, needs=[OWN], mover=OWN, next=f"{OWN}: send the reply to Sam (the text is in the draft)", draft=SDRAFT)
+upd(501, wake=day(3), **PARK, next=f"{BACK}: wait for Thursday")
+check("6g park: a send step with its draft and no ask parks (setup)", not mt(501).get("ask") and mt(501).get("draft") == SDRAFT, mt(501))
+wake_all()
+w501 = rd(501)
+check("6g wake: a send step closed by the park comes back as a decision that names the reply draft, not as the generic question about the item",
+      mt(501)["needs"] == ["decision"] and "what to do with" not in mt(501)["ask"] and "draft" in mt(501)["ask"].lower(), mt(501))
+check("6g wake: ...with Send, Change it and Don't send, and the draft shown again (not retired)",
+      [o["label"] for o in mt(501).get("options") or []] == ["Send", "Change it", "Don't send"] and bool(_draft.of(w501)), mt(501))
+item(502, needs=["decision"], ask=ASK, options=OPTS)
+upd(502, wake=day(3), **PARK)
+raw502 = rd(502); m502 = raw502["metadata"]
+m502[_askl.LEFT] = {"at": now0, "ask": m502.pop("ask"), "how": "word", "why": "the ask is wrong", "by": "", "options": m502.pop("options")}
+(T / "store/a/502.json").write_text(json.dumps(raw502))
+wake_all()
+check("6g wake: an ask the server took off (ask_left) comes back with its own words and options",
+      mt(502)["needs"] == ["decision"] and mt(502)["ask"] == ASK and [o["label"] for o in mt(502)["options"]] == ["Go", "Wait"], mt(502))
+item(503, needs=["decision"], ask="a question in an older shape", options=OPTS)
+upd(503, wake=day(3), **PARK)
+wake_all()
+check("6g wake: an older stored ask that does not parse gets the generic question, with the original words in its Stakes",
+      mt(503)["needs"] == ["decision"] and "whose wait ended" in mt(503)["ask"] and "a question in an older shape" in mt(503)["ask"], mt(503))
 item(112, needs=[BACK])
 refused_nw("6d no date: a decision with a hold and no wake time is still refused", 112, lambda: upd(112, needs=["decision"], ask=ASK, hold=True), "hold")
 
