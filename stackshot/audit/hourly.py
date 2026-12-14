@@ -50,7 +50,7 @@ No pull request is read from GitHub here: the audit uses recorded data only (a n
 verified the line reads `Audit hh:mm: idle, nothing verified` followed by one short clause of the reasons (`idle_why`: the mover's pane busy but with other items on agents, or idle, turn over with a background shell running, asleep or not given; no subagent tied to the item; no recorded event in the hour), and its log entry carries kind `audit_idle`, which audit/hand_idle.py reads to hand the item on (by the kind, never the words).
 
 An idle line also names the wait the item's words state, when they state one the server can name (`wait_hint`, wait_end.py `idle_hint`: a step's status line and its next lines are read for an item, a pull request, a machine or
-a link the item waits on, in English and Korean, or a dated park): the line ends with the update call that sets it (". The item waits in its words: update(after=[...])"), and the reasons give way to it inside the log's clip.
+a link the item waits on, in English and Korean, or a dated park; a status line that waits on CI, a review or a person with no event to name gets a template, `wait_end.unread_wait_hint`): the line ends with the update call that sets it (". The item waits in its words: update(after=[...])"), and the reasons give way to it inside the log's clip.
 
 Pure: no server import, no file, no clock read but the zone for the hour and minute in the line. Stdlib plus the repo's modules."""
 from __future__ import annotations

@@ -265,7 +265,7 @@ def _wait_end_sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
 
 
 def idle_wait_hint(gid: str, item: "dict[str, Any]", mover: str, now: float, memo: "list[Any] | None" = None) -> str:
-    """The update call that sets the wait an idle item's words state (wait_end.idle_hint: its steps' status lines and its next lines, an item, a pull request, a machine or a link, or a dated park), "" when they state none
+    """The update call that sets the wait an idle item's words state (wait_end.idle_hint: its steps' status lines and its next lines, an item, a pull request, a machine or a link, or a dated park, or the template for a CI, review or person wait in a status line), "" when they state none
     or the item is not one a mover moves. Read-only: it writes nothing and sends nothing. `memo`: a list the caller keeps for the tick, so the facts (the fleet's machines, the anchors) are read once."""
     meta = item.get("metadata") if isinstance(item, dict) else None
     if not isinstance(meta, dict) or not mover or _members.is_member(mover):

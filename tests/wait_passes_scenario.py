@@ -992,6 +992,63 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     check("13 …and of the item that holds for another item it is the after call", hint == 'update(after=["board#' '812"])', hint)
     hint = WE.idle_hint("g8306", mt(8306), "team-back", FACTS, lambda r: OPEN.get(r, ""), lambda a, b: a == b, now, zone, CAP)
     check("13 …nothing for words that name no wait the server can set", hint == "", hint)
+    # a CI / review / person wait in a status line (the shapes of live items that sat idle over an hour): a pull request named with a wait word and no merge or release word reads as a merge wait; wait words with no event are told with a hint
+    KO_REV, KO_PASSED, KO_DEPLOY, KO_NEWW, KO_CONF, KO_IN = "\uac80\uc218", "\ud1b5\uacfc", "\ubc30\ud3ec", "\uc0c8", "\ud655\uc778", "\uc911"
+    SHOP = FACTS._replace(item_prs=lambda gid: ["acme/shop#1247"])
+    def sgaps(i, facts=FACTS): return WE.item_gaps(f"g{i}", rd(i)["metadata"], "team-back", "alive", facts, lambda ref: OPEN.get(ref, ""), lambda a, b: a == b, now)
+    def shint(i, facts=FACTS): return WE.idle_hint(f"g{i}", mt(i), "team-back", facts, lambda r: OPEN.get(r, ""), lambda a, b: a == b, now, zone, CAP)
+    tagged(8501, ["team-back: ship the fix"], [f"{KO_REV} {KO_PASSED}, {KO_DEPLOY} {KO_WAIT} (PR 1245)"])
+    g = sgaps(8501)
+    check("13 (a) review passed, deploy wait, a bare PR number: a pr question (old behaviour, unchanged)", len(g) == 1 and g[0].kind == WE.PR and g[0].plan == {} and "#1245" in g[0].evidence, g)
+    tagged(8502, ["team-back: ship the fix"], [f"PR 1247 {KO_NEWW} {KO_REV}·CI {KO_WAIT}"])
+    g = sgaps(8502)
+    check("13 (b) a PR with a CI / review wait and no merge or release word is read: a pr question naming the form (a bare number)", len(g) == 1 and g[0].kind == WE.PR and g[0].plan == {} and "owner/repo#1247" in g[0].evidence and g[0].plan.get("src") is None, g)
+    g = sgaps(8502, SHOP)
+    check("13 (b) …the same line with the item anchored to that pull request is an event wait on its merge", len(g) == 1 and g[0].plan.get("op") == "event" and g[0].plan.get("phrase") == "pr_merged acme/shop#1247" and g[0].plan.get("src") == "tag", g)
+    tagged(8503, ["team-back: ship the fix"], [f"{KO_WAIT} {KO_IN}: acme/shop#1247 CI"])
+    g = sgaps(8503)
+    check("13 (e) a wait opener ('waiting:') with an anchored pull request and CI: an event wait on its merge, the opener not stripped", len(g) == 1 and g[0].plan.get("op") == "event" and g[0].plan.get("phrase") == "pr_merged acme/shop#1247", g)
+    check("13 (e) …its call is the update that sets the merge wait", bool(g) and WE.fix_call(g[0], "2099-01-01") == 'update(wait_kind="event", wait_event="pr_merged acme/shop#1247", until="2099-01-01")', g)
+    tagged(8504, ["team-back: ship the fix"], ["waiting on acme/shop#1247 CI"])
+    g = sgaps(8504)
+    check("13 an English 'waiting on owner/repo#N CI' is read the same way", len(g) == 1 and g[0].plan.get("phrase") == "pr_merged acme/shop#1247", g)
+    tagged(8505, ["team-back: update the docs", "team-back: ship the fix"], ["", "waiting on acme/shop#1247 CI"])
+    g = sgaps(8505)
+    check("13 …with other open work lined BEFORE it, the item cannot wait as a whole: a question", len(g) == 1 and g[0].plan == {} and "other work is open" in g[0].evidence, g)
+    for n_, line_ in enumerate(["PR 1247 opened after CI", "reviewing PR 1247, CI green", "not waiting for PR 1247", "PR 1247 \ub300\uae30 \uc5c6\uc74c", "opened acme/shop#1247 for review"]):
+        tagged(8510 + n_, ["team-back: ship the fix"], [line_])
+        check(f"13 …a status line that names a PR with no present wait word is no wait: {line_[:34]!r}", sgaps(8510 + n_) == [], sgaps(8510 + n_))
+    tagged(8520, ["team-back: ship the fix"], ["PR 1247 waiting for CI"]); mt_ = mt(8520); mt_["steps"][0]["tag"]["state"] = "done"
+    check("13 …a status line of a done step is not read", WE.item_gaps("g8520", mt_, "team-back", "alive", FACTS, lambda r: "", lambda a, b: a == b, now) == [], None)
+    # wait words no event can be named for: no gap, but the idle hint says what to set instead of leaving the wait in prose
+    for n_, (line_, what) in enumerate([(f"CI {KO_WAIT}", "CI"), (f"{KO_NEWW} {KO_REV} {KO_WAIT}", "review"), (f"Kim {KO_CONF} {KO_WAIT}(1204)", "person")]):
+        tagged(8530 + n_, ["team-back: ship the fix"], [line_])
+        gg_, hh_ = sgaps(8530 + n_), shint(8530 + n_)
+        check(f"13 ({what}) {line_!r} names no event the server can read: no gap", gg_ == [], gg_)
+        want = 'update(needs=["<person>"], mover="<person>")' if what == "person" else 'update(wait_kind="event", wait_event="pr_merged <owner/repo>#N", until="YYYY-MM-DD")'
+        check(f"13 ({what}) …its idle hint says what to set: {want[:34]}", hh_ == want, hh_)
+    check("13 (b) the idle hint of a bare-number PR wait names the number, so the mover anchors it", shint(8502) == 'update(wait_kind="event", wait_event="pr_merged <owner/repo>#1247", until="YYYY-MM-DD")', shint(8502))
+    check("13 (a) …and a deploy wait on a bare PR number keeps the hint it had: none (only a question)", shint(8501) == "", shint(8501))
+    check("13 (e) …a wait the reader turns into an event gives that call, not the template", shint(8503, SHOP).startswith('update(wait_kind="event", wait_event="pr_merged acme/shop#1247"'), shint(8503, SHOP))
+    # false hits: a status line that waits for nothing, 'held·ack' in a next line, a wait word of the past
+    tagged(8540, ["team-back: held·ack on the notice"], ["verifying the patch"])
+    check("13 'held·ack' in a next line of an item whose status is no wait: no gap and no hint", sgaps(8540) == [] and shint(8540) == "", (sgaps(8540), shint(8540)))
+    for n_, line_ in enumerate(["waited for CI, then fixed it", "not waiting on anyone", "CI green, nothing to wait for", f"CI {KO_PASSED}", f"{KO_REV} {KO_WAIT} \uc5c6\uc74c"]):
+        tagged(8545 + n_, ["team-back: ship the fix"], [line_])
+        check(f"13 …no hint for a past, negated or finished wait: {line_[:30]!r}", sgaps(8545 + n_) == [] and shint(8545 + n_) == "", (sgaps(8545 + n_), shint(8545 + n_)))
+    item(812, "home-other: build the thing", mover="home-other")
+    tagged(8550, ["team-back: write the code"], ["Waiting for board " "812, which merged yesterday"])
+    g = sgaps(8550)
+    check("13 'Waiting for board N, which merged yesterday' is read as a wait before and after this change (old behaviour, noted only)", len(g) == 1 and g[0].plan.get("op") == "after", g)
+    # the shapes of the ledger items: a status line that folds into / follows / is held until another item, and the Korean next that waits on a bare number
+    tagged(8560, ["team-back: fix the check", "team-back: run it and report"], ["Folds into ledger (board " "812) st.1", ""])
+    tagged(8561, ["team-back: fix the rows"], ["Follows ledger stage 3 (board " "812)"])
+    check("13 'Folds into ledger (board N) st.1' and 'Follows ledger stage 3 (board N)' are still an after fix", [x.plan.get("op") for x in sgaps(8560)] == ["after"] and [x.plan.get("op") for x in sgaps(8561)] == ["after"], (sgaps(8560), sgaps(8561)))
+    KO_FIX, KO_BECOMES = "\uc218\uc815\uc774", "\uba38\uc9c0\ub418\uba74"
+    tagged(8562, [f"team-back: when the 1159 {KO_FIX} {KO_BECOMES}"], ["Held until ledger stage 3 decides"])
+    check("13 a Korean next 'when the 1159 fix is merged' with the status 'Held until ledger stage 3 decides' (no item or PR named): no gap, as before", sgaps(8562) == [], sgaps(8562))
+    shint_ = shint(8562)
+    check("13 …and no hint of a CI / review / person wait either", "wait_kind" not in shint_ and "needs=" not in shint_, shint_)
     # the pass sets it, through the same gates as a next line, and says the status line in History
     for pth in (T / "store/g").glob("*.json"): pth.unlink()
     item(812, "home-other: build the thing"); item(813, "home-other: build another thing")
