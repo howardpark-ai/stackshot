@@ -1061,22 +1061,26 @@ check("a run records `sending_from` (no earlier than its start, no later than it
 rw2 = go(f25s, now=now + 2)
 check("…and a repeat keeps its first run's stamps", all(f["sending_from"] == rw["sending_from"] and f["run_started"] == rw["started"] for f in rw2["findings"] if "sent" in f) and rw2["repeats"] == len(rw["findings"]), rw2["findings"])
 
-# a run that starts just before a local midnight and a second one just after it: the same stretch, whatever the calendar says
-rec_clear()
-T0 = now - (now + ZONE_OFFSET) % 86400 - 2                      # the last local midnight minus 2 seconds: at or before `now`, at most a day and 2 seconds back, whatever day the suite runs
-assert T0 <= now and now - T0 <= 86400 + 2, (now, T0)
-f25m = {k: dict(v, metadata=dict(v["metadata"])) for k, v in f25s.items()}                      # the items as they stood at T0: every write is older than the first run
-for _it in f25m.values(): _it["written_by"] = "home-agent"
-f25m["a2"]["updated"] = f25m["a2"]["written_at"] = T0 - 3 * 86400                                   # older than the prior record's start, T0 - 2 days
-f25m["a3"]["updated"] = f25m["a3"]["written_at"] = T0 - H
-(T / "state/audit" / f"run-{AR._date_of(T0 - 2 * 86400)}.json").write_text(json.dumps({"started": T0 - 2 * 86400, "finished": T0 - 2 * 86400 + 60, "items_read": 10, "by_session": {}, "by_category": {},
-      "findings": [{"id": "board#2", "project": "projects/alpha", "owner": "home-agent", "mover": "home-agent", "category": "stale", "detail": "y"}]}))
-rm1 = go(f25m, now=T0)
-rm2 = go(f25m, now=T0 + 4)
-days = [r["date"] for r in audit.runs()[:2]]
-check("a second run 4 seconds later, across local midnight, is the newer record of the next day", days == [AR._date_of(T0 + 4), AR._date_of(T0)] and days[0] != days[1] and rm2["started"] == T0 + 4 and audit.last()["started"] == T0 + 4, (days, audit.last()))
-check("…it does not chase again what the first chased, and does not send again what the first sent", not any("board#2" in t for t in digest()) and item_msgs() == [] and rm2["repeats"] == len(rm1["findings"]) and ("board#2", True) in [(x["id"], x["chased"]) for x in rm2["stuck"]],
-      (digest(), item_msgs(), rm2["stuck"]))
+# a run that starts just before a local midnight and a second one just after it: the same stretch, whatever the calendar says. It is run as the suite would be run at three clock times (the real
+# one, 02:00:30 local and midday): the item's wake is two hours before the suite's own clock, and must be set again relative to the run's own first time, or the second run, which reaches that
+# wake, makes a new finding of a stale item the first run did not have (the suite failed every day for the minute from 02:00:00 local, 22:00:00 UTC).
+for label, real in (("at the real clock", now), ("at 02:00:30 local", now - (now + ZONE_OFFSET) % 86400 + 2 * H + 30), ("at midday local", now - (now + ZONE_OFFSET) % 86400 + 12 * H)):
+    rec_clear()
+    T0 = real - (real + ZONE_OFFSET) % 86400 - 2                    # the last local midnight minus 2 seconds: at or before `real`, at most a day and 2 seconds back, whatever day the suite runs
+    assert T0 <= real and real - T0 <= 86400 + 2, (real, T0)
+    f25m = {k: dict(v, metadata=dict(v["metadata"])) for k, v in f25s.items()}                      # the items as they stood at T0: every write is older than the first run
+    for _it in f25m.values(): _it["written_by"] = "home-agent"
+    f25m["a2"]["metadata"]["wake"] = local(real - 2 * H)                                             # as the suite run at `real` builds it (f25s above is built at the real clock)
+    f25m["a2"]["updated"] = f25m["a2"]["written_at"] = T0 - 3 * 86400                                   # older than the prior record's start, T0 - 2 days
+    f25m["a3"]["updated"] = f25m["a3"]["written_at"] = T0 - H
+    (T / "state/audit" / f"run-{AR._date_of(T0 - 2 * 86400)}.json").write_text(json.dumps({"started": T0 - 2 * 86400, "finished": T0 - 2 * 86400 + 60, "items_read": 10, "by_session": {}, "by_category": {},
+          "findings": [{"id": "board#2", "project": "projects/alpha", "owner": "home-agent", "mover": "home-agent", "category": "stale", "detail": "y"}]}))
+    rm1 = go(f25m, now=T0)
+    rm2 = go(f25m, now=T0 + 4)
+    days = [r["date"] for r in audit.runs()[:2]]
+    check(f"a second run 4 seconds later, across local midnight, is the newer record of the next day ({label})", days == [AR._date_of(T0 + 4), AR._date_of(T0)] and days[0] != days[1] and rm2["started"] == T0 + 4 and audit.last()["started"] == T0 + 4, (days, audit.last()))
+    check(f"…it does not chase again what the first chased, and does not send again what the first sent ({label})", not any("board#2" in t for t in digest()) and item_msgs() == [] and rm2["repeats"] == len(rm1["findings"]) and ("board#2", True) in [(x["id"], x["chased"]) for x in rm2["stuck"]],
+          (digest(), item_msgs(), rm2["stuck"]))
 rec_clear()
 
 go = _go_base                                # …and the run is the daily run again
