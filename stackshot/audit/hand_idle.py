@@ -13,6 +13,7 @@ this module reads that mark and decides which items are handed on. It decides an
   mark_handed / mark_none                       the record `metadata.hand_idle` ({"handed_at", "from", "to", "none_at", "mover_told_at"}) that keeps the limits
   handed_recently / none_told_recently          the 24-hour limits
   mover_due / mover_first / mark_mover_told / idle_hours   the hourly tell of the mover of an item no builder was free to take (`MOVER_EVERY`), and which of its tells is the first of a stretch (`MOVER_STRETCH`)
+  skips(items, now, front, queue, same)         [(gid, gate)] of the items with an idle line that the hand-over leaves alone and the `GATE_*` text of the gate that did it (the mover tell tick logs each once an hour)
   tell_enabled / tell_due / tell_all             the idle mover's tell (`[audit] mover_tell`, on by default), its own tick that runs whether or not `hand_idle` is on: the same clock, no builder asked for, no item moved (`audit_ticks._mover_tell_tick`)
 
 An item is handed on when all of these hold:
@@ -285,7 +286,7 @@ def tell_enabled() -> bool:
 def tell_due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None = None, behind: str = "",
              same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
     """The row of the open item `gid` whose mover is to be told now that the item has had no update for over an hour (the item is on an agent, not waiting and not queued behind another, its newest audit line says idle,
-    nothing verified, nothing has moved it since, and the mover was not told within `MOVER_EVERY`), else None. The owner is never told. The item is not handed to anyone."""
+    nothing verified, nothing has moved it since, and the mover was not told within `MOVER_EVERY`), else None. A front agent's item with a step of the owner's or of its own open counts too (the row's `front_open`): the hand-over leaves it where it is, the tell does not. The owner is never told. The item is not handed to anyone."""
     row = _idle_look(items, gid, now, front, behind, same, anchored, front_tell=True)[0]
     if row is None or not row["mover_due"] or _members.is_member(row["mover"]):
         return None
