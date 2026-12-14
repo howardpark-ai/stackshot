@@ -6,6 +6,26 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.10 - 2026-12-14
+
+### Fixes
+
+- fix(note_read): park an item on a Korean park-until note on the owner's step (#1220)
+- fix(fleet): a notice for a session renamed while asleep waits in the inbox that wakes it (#1221)
+- fix(fleet): a line no queue can deliver is a failed tell, and a sleeper's row takes its link row's name (#1222)
+- fix(fleet): a renamed session is found by its old name where matching used the name alone (#1223)
+- fix(projects): a renamed session takes its project entry with it (#1224)
+- fix(inbox): a hold or release by an old session name follows the session after a rename (#1225)
+- fix(fleet): find a renamed session by its old name in the message log and retired-recipient checks (#1226)
+- fix(busy-hold): say when the subagent list was read in the refusal of a park (#1230)
+
+### Other
+
+- docs(changelog): v0.1.9 (#1219)
+- test(session_names): fail CI on a session found or compared by its name (#1227)
+- test(fleet): one rename test for every lookup of a session by name (#1228)
+- test(session-names): scan name keys and carried names, count hits per allowed function (#1229)
+
 ## v0.1.9 - 2026-12-13
 
 ### Fixes
