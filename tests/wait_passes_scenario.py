@@ -865,6 +865,146 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     got_unread = found(8215, failing_facts)
     check("12 facts that cannot be read still propose a stored issue link as the wait_anchor", len(got_unread) == 1 and f'wait_anchor="{ISSUE}"' in got_unread[0]["fix"], got_unread)
 
+    # 13 a wait written only in a step's status line (its tag), in English or Korean, and the dated and the follow-up shapes of it (the Korean as \\u escapes: no Hangul in the source)
+    for pth in (T / "store/g").glob("*.json"): pth.unlink()
+    KO_HOLD, KO_AFTER, KO_WAIT, KO_MERGE, KO_UNTIL, KO_NONE = "\ubcf4\ub958", "\uc774\ud6c4", "\ub300\uae30", "\uba38\uc9c0", "\uae4c\uc9c0", "\ubd88\ud544\uc694"
+    KO_STAGE = "\uc6d0\uc7a5 3\ub2e8\uacc4"
+    def tagged(i, lines, tags, states=None, **meta):
+        """An item whose open steps are `lines`, each with its status line from `tags` ("" for none): the steps as the update tool stores them."""
+        st = [{"text": ln, "status": "open", "by": "", "at": 0, **({"tag": {"text": tg, "state": (states or {}).get(n, "in progress"), "ts": now}} if tg else {})} for n, (ln, tg) in enumerate(zip(lines, tags))]
+        return item(i, "\n".join(lines), steps=st, **meta)
+    def tgaps(i, mover="team-back"):
+        return WE.item_gaps(f"g{i}", rd(i)["metadata"], mover, "alive", FACTS, lambda ref: OPEN.get(ref, ""), lambda a, b: a == b, now)
+    # the real shape: two open steps, a Korean status line "held until the ledger stage 3 (item N)" on the first, no wait stored
+    tagged(8301, ["team-back: write the ledger export", "team-back: then post the summary"], [f"{KO_HOLD}: {KO_STAGE} (item 812) {KO_AFTER}", ""])
+    g = tgaps(8301)
+    check("13 a Korean status line that holds the step until an open item, the other step only its follow-up: an after fix on that item",
+          len(g) == 1 and g[0].kind == WE.ITEM and g[0].plan.get("op") == "after" and g[0].plan["ids"] == ["g812"] and g[0].plan.get("src") == "tag", g)
+    check("13 …its evidence names the status line, not a next line", bool(g) and "status line of step 1" in g[0].evidence and "next line" not in g[0].evidence, g)
+    check("13 …its call is the update that sets the wait", bool(g) and WE.fix_call(g[0], "2099-01-01") == 'update(after=["board#' '812"])', g)
+    tagged(8302, ["team-back: write the ledger export", "team-back: then post the summary"], ["held until / follows ledger stage 3 (item 812)", ""])
+    g = tgaps(8302)
+    check("13 the English status line \"held until / follows ... (item N)\" reads the same", len(g) == 1 and g[0].plan.get("op") == "after" and g[0].plan["ids"] == ["g812"], g)
+    tagged(8303, ["team-back: write the ledger export", "team-back: then post the summary"], ["held until / follows ledger stage 3 (item 812)", "waiting too: item 812 first"])
+    g = tgaps(8303)
+    check("13 …a second step whose own words wait on the same item is a follow-up too", len(g) == 1 and g[0].plan.get("op") == "after", g)
+    tagged(8304, ["team-back: post the summary to the channel", "team-back: write the ledger export"], ["", "held until / follows ledger stage 3 (item 812)"])
+    g = tgaps(8304)
+    check("13 …open work lined BEFORE the waiting step leaves it a question: the item cannot wait as a whole", len(g) == 1 and g[0].plan == {} and "other work" in g[0].evidence, g)
+    tagged(8318, ["team-back: write the ledger export", "team-back: post the summary to the channel"], ["held until / follows ledger stage 3 (item 812)", ""])
+    g = tgaps(8318)
+    check("13 …but a step lined AFTER the waiting one cannot run before it: the item waits as a whole", len(g) == 1 and g[0].plan.get("op") == "after" and g[0].plan["ids"] == ["g812"], g)
+    tagged(8305, ["team-back: write the ledger export", "home-other: review it"], ["held until / follows ledger stage 3 (item 812)", ""])
+    check("13 …another session's open step is never a follow-up of this wait", [x.plan for x in tgaps(8305)] == [{}], tgaps(8305))
+    tagged(8306, ["team-back: write the ledger export"], [f"{KO_HOLD}: (item 999) {KO_AFTER}"])
+    check("13 a status line that names an item that is not open is no wait", tgaps(8306) == [], tgaps(8306))
+    tagged(8307, ["team-back: write the ledger export"], [f"item 812 {KO_WAIT} {KO_NONE}"])
+    check("13 …a Korean status line that says the wait is not needed is no wait", tgaps(8307) == [], tgaps(8307))
+    tagged(8308, ["team-back: write the ledger export"], ["wait for item 812 to close"], states={0: "done"})
+    check("13 …a status line whose step reads done is not read", tgaps(8308) == [], tgaps(8308))
+    tagged(8309, ["team-back: write the ledger export"], ["blocked by item 812"], after=["g812"])
+    check("13 …an item that stores the wait already is no gap", tgaps(8309) == [], tgaps(8309))
+    # a step whose line is gone from next keeps its tag and reads dropped: the work was done, its status line is old
+    d = item(8310, "team-back: ship the rest", steps=[{"text": "team-back: write method", "status": "open", "by": "", "at": 0, "tag": {"text": "write method blocked, waiting for item 812", "state": "in progress", "ts": now}},
+                                                      {"text": "team-back: ship the rest", "status": "open", "by": "", "at": 0}])
+    check("13 a step left open whose line is gone from next (it reads dropped) is not read for its status line", tgaps(8310) == [], tgaps(8310))
+    # a pull request waited on in the status line
+    tagged(8311, ["team-back: roll the fix out"], ["waiting for other/repo#7 to merge"])
+    g = tgaps(8311)
+    check("13 a status line that waits for another repository's pull request to merge: an event wait on its merge", len(g) == 1 and g[0].kind == WE.PR and g[0].plan.get("op") == "event" and g[0].plan["phrase"] == "pr_merged other/repo#7", g)
+    check("13 …its call sets the event wait with a backstop day", bool(g) and WE.fix_call(g[0], "2099-01-01") == 'update(wait_kind="event", wait_event="pr_merged other/repo#7", until="2099-01-01")', g)
+    tagged(8312, ["team-back: roll the fix out"], [f"other/repo#7 {KO_MERGE} {KO_WAIT}"])
+    g = tgaps(8312)
+    check("13 …the same in Korean (merge, wait)", len(g) == 1 and g[0].kind == WE.PR and g[0].plan.get("phrase") == "pr_merged other/repo#7", g)
+    tagged(8313, ["team-back: write the notes", "team-back: roll the fix out"], ["", "waiting for other/repo#7 to merge"])
+    g = tgaps(8313)
+    check("13 …beside other work it is a question, never a proof that would tick the step done by the merge", len(g) == 1 and g[0].plan == {} and "other work" in g[0].evidence and "step_proof" not in g[0].evidence, g)
+    # the words of next: Korean after an id, and the old English behaviour kept
+    item(8314, f"team-back: item 812 {KO_AFTER} \ub0b4\ubcf4\ub0b4\uae30")
+    check("13 a next line that says \"item 812\" is prose (only a status line reads that form)", tgaps(8314) == [], tgaps(8314))
+    item(8315, f"team-back: board#" f"812 {KO_AFTER} \ub0b4\ubcf4\ub0b4\uae30")
+    g = tgaps(8315)
+    check("13 …with board#N it is an after fix", len(g) == 1 and g[0].plan.get("op") == "after" and g[0].plan.get("src") is None, g)
+    item(8316, f"team-back: board#" f"812 {KO_NONE}, \ub0b4\ubcf4\ub0b4\uae30")
+    check("13 …and a Korean line that says no wait is needed is not", tgaps(8316) == [], tgaps(8316))
+    # the live shapes of one afternoon (work line only, no wait stored), rebuilt as synthetic items: the status line in the words the movers wrote, the ids of this scratch board
+    tagged(8320, ["team-back: find why the check missed the reply and fix it", "team-back: run the check on the case and report before and after"], ["Folds into ledger (board 812) st.1", ""])
+    g = tgaps(8320)
+    check("13 live shape A: a status line \"Folds into ledger (board N) st.1\" and a second step of the mover: an after fix on that item", len(g) == 1 and g[0].plan.get("op") == "after" and g[0].plan["ids"] == ["g812"] and g[0].plan.get("src") == "tag", g)
+    tagged(8321, ["team-back: fix the panel rows"], ["Follows ledger stage 3 (board 812)"])
+    g = tgaps(8321)
+    check("13 live shape B: \"Follows ledger stage 3 (board N)\" on the only step: an after fix", len(g) == 1 and g[0].plan.get("op") == "after" and g[0].plan["ids"] == ["g812"], g)
+    tagged(8322, [f"team-back: board#" f"812 \uc218\uc815\uc774 \ud569\uccd0\uc9c0\uba74 \uc794\uc190\uc9c8 PR\ub85c \ub9cc\ub4e4\uae30", "team-back: \uc794\uc190\uc9c8 PR\uc744 \uac80\uc99d\ud558\uace0 \ub9b4\ub9ac\uc2a4\ud558\uae30"], ["Held until ledger stage 3 decides", ""])
+    g = tgaps(8322)
+    check("13 live shape C: a Korean next line that waits for another item's fix to be merged (\"when it is merged\"), the status line naming no item, a second step of the mover: an after fix from the line", len(g) == 1 and g[0].plan.get("op") == "after" and g[0].plan["ids"] == ["g812"] and g[0].plan.get("src") is None, g)
+    tagged(8323, ["team-back: start the follow-up PR"], [f"PR 785 {KO_MERGE} {KO_WAIT}; then the follow-up PR starts"], )
+    check("13 live shape D: a status line that waits for a pull request merge by a bare number the item is not anchored to is a question naming the form, never a guess", [x.plan for x in tgaps(8323)] == [{}], tgaps(8323))
+    # a status line that says HOW the work goes, or that a step is finished, is no wait on the item it names (present-tense waits only)
+    NEG = [("implementing, following the board#" "812 approach", "English: following ... approach"),
+           ("follows the pattern of board#" "812, writing the code now", "English: follows the pattern of"),
+           ("folded into the work of board#" "812 already, testing it", "English: folded into the work of"),
+           ("item 812 \uc218\uc815 \ud6c4 \uac80\uc99d \uc911", "Korean: verifying after fixing 812"),
+           ("item 812 \uc774\ud6c4 \uc218\uc815 \uc644\ub8cc", "Korean: fix done after 812"),
+           ("rebased after item 812 landed, verifying", "English: rebased after 812 landed"),
+           ("item 812 \uc774\ud6c4 \uc791\uc5c5 \uc2dc\uc791\ud588\uc74c", "Korean: started the work after 812"),
+           ("\uc5b4\uc81c item 812 \ud6c4\uc5d0 \ubc30\ud3ec\ud588\uace0 \uc9c0\uae08 \uac80\uc99d \uc911", "Korean: deployed after 812 yesterday, verifying now")]
+    NEG += [("Finished after item 812 was closed", "finished after 812 was closed"), ("board 812 merged yesterday", "812 merged yesterday"),
+            ("board 812 \ubcd1\ud569 \uc644\ub8cc, \uc9c0\uae08 \uac80\uc99d \uc911", "Korean: 812 merge done, verifying"), ("board 812 \uc774\ubbf8 \ubcd1\ud569\ub418\uc5c8\uace0 \uc791\uc5c5 \uc911", "Korean: 812 already merged, working")]
+    NEG += [("Built the parser after item 812 changed the schema; verifying", "built ... after 812 changed"),
+            ("Done after board 812 merged", "done after 812 merged"),
+            ("Tested after board 812 landed", "tested after 812 landed"),
+            ("Rebased after item 812, verifying", "a past word before a bare after")]
+    for n_, (line_, what_) in enumerate(NEG):
+        tagged(8330 + n_, ["team-back: write the code"], [line_])
+        check(f"13 NEGATIVE ({what_}): a status line on a one-step item that only says how the work goes or that it is done sets no wait", tgaps(8330 + n_) == [], tgaps(8330 + n_))
+    for n_, line_ in enumerate(["Fixed the parser, held until board " "812 merges", "Finished the draft, waiting for item " "812 to close", "Deployed to staging, blocked by board " "812",
+                                "Not started, blocked by item " "812", "Not started yet, held until board " "812 closes", "Waiting for board " "812 (already in review)", "Waiting for item " "812 to be merged",
+                                "Waiting for board " "812, built the rest", "Waiting on item " "812; tested the rest", "Blocked by board " "812, finished the draft", "Waiting for board " "812, done otherwise", "Waiting for board " "812. Done with the rest",
+                                "Folds into ledger (board " "812), verified the rest", "Waiting for board " "812; fixed after board 813 merged", "Waiting for board " "812 - updated the rest"]):
+        tagged(8350 + n_, ["team-back: write the code"], [line_])
+        gg_ = tgaps(8350 + n_)
+        check(f"13 …a past word of an EARLIER clause, a negated one, or an aside after the id does not hide the wait: {line_[:40]!r}", len(gg_) == 1 and gg_[0].plan.get("op") == "after", gg_)
+    for n_, line_ in enumerate(["Follows ledger stage 3 (board " "812)", "Folds into ledger (board " "812) st.1", "blocked by board#" "812", "item 812 \uc218\uc815\uc774 \ud569\uccd0\uc9c0\uba74 \uc2dc\uc791", "item 812 \uae4c\uc9c0 \ub300\uae30"]):
+        tagged(8340 + n_, ["team-back: write the code"], [line_])
+        gg_ = tgaps(8340 + n_)
+        check(f"13 …the present-tense waits still read: {line_[:30]!r} sets an after fix", len(gg_) == 1 and gg_[0].plan.get("op") == "after", gg_)
+    # the dated words, the hint of an idle line: until a day within the cap, a day beyond it
+    zone = CFG.tz(); soon = dt.datetime.fromtimestamp(now + 3 * DAY, zone); far = dt.datetime.fromtimestamp(now + 30 * DAY, zone)
+    en = lambda d: d.strftime("%b ") + str(d.day)
+    ko = lambda d: f"{d.month}\uc6d4 {d.day}\uc77c{KO_UNTIL} {KO_HOLD}"
+    CAP = _WT.cap_days()
+    h = WE.dated_wait(f"hold until {en(soon)}", now, zone, CAP)
+    check("13 an English prose wait until a day within the cap days: a bare until with its reason", h.startswith(f'update(until="{soon.date().isoformat()}", wait_reason='), h)
+    h = WE.dated_wait(ko(far), now, zone, CAP)
+    check("13 …a Korean one beyond the cap days: a time wait with its basis", h.startswith(f'update(until="{far.date().isoformat()}", wait_kind="time", wait_basis='), h)
+    pastday = dt.datetime.fromtimestamp(now - 100 * DAY, zone)
+    check("13 dated_wait: a deadline ('by'), a day something happened ('on') and an 'after' give no park", all(WE.dated_wait(t_, now, zone, CAP) == "" for t_ in (f"Deployed on {en(soon)}, verifying", f"report by {en(soon)}", f"start after {en(soon)}", f"report by {soon.date().isoformat()}", f"{soon.month}\uc6d4 {soon.day}\uc77c \uc804\uae4c\uc9c0 \ubcf4\uace0")), None)
+    check("13 …a day without a year that went by 100 days ago is no park: it does not roll to the next year", WE.dated_wait(f"hold until {en(pastday)}", now, zone, CAP) == "" and WE.dated_wait(f"till {en(pastday)}", now, zone, CAP) == "", None)
+    fixed_now = dt.datetime(2026, 12, 14, 12, tzinfo=zone).timestamp()
+    check("13 dated_wait: an explicit-year day in the past is no park, and never rolls to the next year", WE.dated_wait("hold until 2026-01-05", fixed_now, zone, CAP) == "" and WE.dated_wait("hold until 2025-12-20", fixed_now, zone, CAP) == "", None)
+    check("13 …a day without a year more than half a year back rolls to the next one ('until Jan 13' said in December); one a few weeks back is past", WE.dated_wait("hold until Jan 13", fixed_now, zone, CAP).startswith('update(until="2027-01-13"') and WE.dated_wait("hold until Nov 20", fixed_now, zone, CAP) == "", WE.dated_wait("hold until Jan 13", fixed_now, zone, CAP))
+    check("13 …'until' and 'till' with an ISO day still do", WE.dated_wait(f"hold till {soon.date().isoformat()}", now, zone, CAP).startswith("update(until="), None)
+    check("13 …a day that has passed, or words with no day, give none", WE.dated_wait("hold until Jan 1", now + 400 * DAY, zone, CAP) == "" and WE.dated_wait("write it up", now, zone, CAP) == "", None)
+    tagged(8317, ["team-back: write the ledger export"], [f"wait until {en(soon)}"])
+    hint = WE.idle_hint("g8317", mt(8317), "team-back", FACTS, lambda r: OPEN.get(r, ""), lambda a, b: a == b, now, zone, CAP)
+    check("13 the hint of an item that waits for a day in its status line is the dated park", hint.startswith(f'update(until="{soon.date().isoformat()}"'), hint)
+    hint = WE.idle_hint("g8301", mt(8301), "team-back", FACTS, lambda r: OPEN.get(r, ""), lambda a, b: a == b, now, zone, CAP)
+    check("13 …and of the item that holds for another item it is the after call", hint == 'update(after=["board#' '812"])', hint)
+    hint = WE.idle_hint("g8306", mt(8306), "team-back", FACTS, lambda r: OPEN.get(r, ""), lambda a, b: a == b, now, zone, CAP)
+    check("13 …nothing for words that name no wait the server can set", hint == "", hint)
+    # the pass sets it, through the same gates as a next line, and says the status line in History
+    for pth in (T / "store/g").glob("*.json"): pth.unlink()
+    item(812, "home-other: build the thing"); item(813, "home-other: build another thing")
+    tagged(8401, ["team-back: write the ledger export", "team-back: then post the summary"], [f"{KO_HOLD}: {KO_STAGE} (item 812) {KO_AFTER}", ""])
+    wipe()
+    r = AR.filing_pass(now=now, items=store_items(), anchors={}, env=env(**FIXING))
+    m = mt(8401)
+    check("13 the filing pass sets after from the status line", m.get("after") == ["g812"] and m.get("wait_kind") == "item" and m.get("mover") == BACK, m)
+    check("13 …History says the status line of the step", len(log(8401)) == 1 and "status line of step 1" in log(8401)[0] and "after=" in log(8401)[0], log(8401))
+    sent.clear()
+    r = AR.filing_pass(now=now + 600, items=store_items(), anchors={}, env=env(**FIXING))
+    check("13 …a second pass changes nothing", len(log(8401)) == 1 and not r["wait_end"]["fixed"], (r, log(8401)))
+
     print(f"{'FAILED' if fails else 'ok'}: wait end scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))
     sys.exit(1 if fails else 0)
 

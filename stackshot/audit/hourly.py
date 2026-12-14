@@ -4,7 +4,7 @@ Part of the rule that no item an agent moves goes more than an hour without an u
 writes the line itself, so the owner never sees an item on an agent idle for over an hour. A mover's own status write with new text is that update (kind `update`, model/last_activity.py `update_signals`, stamped by service/writes.py): the line is owed only after 45 minutes without one. This is the audit side; handing an idle item on is audit/hand_idle.py. Together they replace the 45-minute news ask. On by default (`[audit] hourly_line`).
 
   enabled()                                    `[audit] hourly_line`, on unless a TOML false
-  due(items, gid, now, env, pane, same, subagents, anchored, queue)   the line an item is owed now, None when none: {"text", "verified", "kind"}
+  due(items, gid, now, env, pane, same, subagents, anchored, queue, wait_hint, merging)   the line an item is owed now, None when none: {"text", "verified", "kind"}
   pass_(items, now, env, pane, same, subagents, anchored)      [(gid, line)] of every open item that is owed one; reads only
   last_line(meta)                              the newest audit line on an item (its log entry), None when it has none
   unread_run(meta)                             how many of its newest lines in a row said "the mover's subagents could not be read" (the audit's fault), and whether the run was told
@@ -38,13 +38,19 @@ What the pass verifies, from data the server already holds, and says in the line
   - a pull request tied to the item had a new head commit, a verification verdict (a comment whose first line is a `verify:` line, anchors/event_log.py `is_verdict`), a merge, a CI result, a review or a comment
     by a person in the last hour (a verdict whose outcome is FAIL is no verified work: the line is idle and names it, `verdict FAIL on PR n, not verified`; a newer event of any kind takes its place), as `metadata.last_pr_event` keeps it (model/last_activity.py `pr_event`): the mover's later update, step or state change takes `last_activity` over and does not hide it.
 
-The first two are live states; the third is a recorded event, one the activity record already counts. A line that rests on live states alone says so in its words
+  - a pull request tied to the item sits in the merge queue the server holds (the `merging` reader, service/audit_ticks.py: the marker the queueing writes and the release queue, service/green_tick.py `queued`): a live state, "its
+    pull request owner/repo#n is queued to merge". A pull request that is green and not queued is not verified (it is what the green tick tells its mover about), and a GitHub auto-merge or merge-queue entry is not read here (no network).
+
+The first, second and this fourth are live states; the third is a recorded event, one the activity record already counts. A line that rests on live states alone says so in its words
 (`… (live state only, nothing recorded on the item)`). A line that verified something is the hourly update the item promises, so it is stamped as the item's `last_activity` (kind `audit`, the words
 `audit verified …`, `stamp_signal`; newest wins, so it never replaces a newer real event) and the On agent row reads its time and words. A line that verified nothing is no update and stamps nothing; a phrase that
 rests on a recorded event alone stamps nothing, since that event is in the record already at its own time. The audit's write still moves no `activity` clock (model/activity.py): only `last_activity`.
 
 No pull request is read from GitHub here: the audit uses recorded data only (a new head commit is one of the recorded events: it breaks a busy stretch, audit/busy_tell.py). When nothing is
 verified the line reads `Audit hh:mm: idle, nothing verified` followed by one short clause of the reasons (`idle_why`: the mover's pane busy but with other items on agents, or idle, turn over with a background shell running, asleep or not given; no subagent tied to the item; no recorded event in the hour), and its log entry carries kind `audit_idle`, which audit/hand_idle.py reads to hand the item on (by the kind, never the words).
+
+An idle line also names the wait the item's words state, when they state one the server can name (`wait_hint`, wait_end.py `idle_hint`: a step's status line and its next lines are read for an item, a pull request, a machine or
+a link the item waits on, in English and Korean, or a dated park): the line ends with the update call that sets it (". The item waits in its words: update(after=[...])"), and the reasons give way to it inside the log's clip.
 
 Pure: no server import, no file, no clock read but the zone for the hour and minute in the line. Stdlib plus the repo's modules."""
 from __future__ import annotations
@@ -118,11 +124,12 @@ def idle_marked(meta: dict[str, Any] | None, now: float | None = None) -> bool:
 
 
 def verified(item: dict[str, Any], meta: dict[str, Any], mover: str, now: float, pane: Callable[[str], str] | None, same: Any = None, tied: Callable[[], bool] | None = None,
-             alone: Callable[[], bool] | None = None) -> tuple[list[str], list[str]]:
+             alone: Callable[[], bool] | None = None, merging: Callable[[], str] | None = None) -> tuple[list[str], list[str]]:
     """What the audit can verify about the item now: (all the short phrases, the ones that rest on a recorded event). Both empty: nothing verified. `pane(mover)` → the status of the mover's
     pane ("busy", "idle", "shell", "sleeping", or "" when unknown); one that raises is read as unknown. A busy pane says the mover works, not on which item, so it counts for this item only when `alone()` says it is the
     mover's one item on an agent (None reads as alone: a caller that gives no view of the mover's other items). `tied()` → True when a subagent that is running is tied to THIS item (audit/subagent_tie.py: its description or
-    brief names the item or a pull request anchored to it); None, or one that raises, verifies no subagent. A step status in progress is no proof of one (the mover wrote it, and it can sit on several items
+    brief names the item or a pull request anchored to it); None, or one that raises, verifies no subagent. `merging()` → the phrase for a pull request anchored to the item that is waiting in the merge queue
+    ("its pull request owner/repo#n is queued to merge"), "" when none is, None or one that raises verifies none: a live state, read from the server's own record of what it queued (audit_ticks), never from GitHub. A step status in progress is no proof of one (the mover wrote it, and it can sit on several items
     while one subagent runs). A recorded event is one in the past: a record dated ahead of `now` is no event."""
     out: list[str] = []
     recorded: list[str] = []
@@ -135,6 +142,11 @@ def verified(item: dict[str, Any], meta: dict[str, Any], mover: str, now: float,
         if tied is not None and tied():
             out.append("a subagent is running on it")
     except Exception:  # noqa: BLE001  (a subagent that cannot be read verifies nothing)
+        pass
+    try:
+        if merging is not None and (queued := merging()):
+            out.append(queued)
+    except Exception:  # noqa: BLE001  (a queue that cannot be read verifies nothing)
         pass
     rec = _la.pr_event(item, now)
     if rec and rec["kind"] in _la.PR_VERIFIED and now - rec["at"] <= HOUR:      # the newest event is a FAIL verdict: nothing verified, and `failed_why` says so
@@ -197,29 +209,38 @@ def failed_why(item: dict[str, Any], now: float) -> str:
     return rec["what"] if rec and rec["kind"] == _la.VERDICT_FAIL and now - rec["at"] <= HOUR else ""
 
 
-def _clause(why: list[str]) -> str:
-    """` (a; b; c)` for the reasons that fit in `WHY_MAX` characters (whole reasons, the first ones kept: the first that does not fit ends it), "" for none."""
+def _clause(why: list[str], room: int = WHY_MAX) -> str:
+    """` (a; b; c)` for the reasons that fit in `room` (at most `WHY_MAX`) characters (whole reasons, the first ones kept: the first that does not fit ends it), "" for none."""
     kept: list[str] = []
     for w in why:
-        if not w or len("; ".join([*kept, w])) > WHY_MAX:
+        if not w or len("; ".join([*kept, w])) > min(room, WHY_MAX):
             break
         kept.append(w)
     return f" ({'; '.join(kept)})" if kept else ""
 
 
-def text(now: float, what: list[str], recorded: list[str] | None = None, why: list[str] | None = None) -> str:
-    """The line: `Audit hh:mm: verified a, b` or `Audit hh:mm: idle, nothing verified`, the time in the instance zone. A line that rests on live states alone (nothing in `recorded`) says so. An idle line may carry `why` (`idle_why`) after those words, `idle, nothing verified (the mover's pane is idle; no subagent …)`: the words themselves never change."""
+HINT_MAX = 150      # a fix call longer than this is left off the idle line (a call cut in the middle is no call)
+HINT_LEAD = ". The item waits in its words: "
+
+
+def text(now: float, what: list[str], recorded: list[str] | None = None, why: list[str] | None = None, hint: str = "") -> str:
+    """The line: `Audit hh:mm: verified a, b` or `Audit hh:mm: idle, nothing verified`, the time in the instance zone. A line that rests on live states alone (nothing in `recorded`) says so. An idle line may carry `why` (`idle_why`) after those words, `idle, nothing verified (the mover's pane is idle; no subagent …)`: the words themselves never change. `hint`: the update call that sets the wait the item's words state (wait_end.idle_hint), after the reasons, so the line ends on what to write; the reasons give way to it (the stored line keeps 240 characters)."""
     hm = dt.datetime.fromtimestamp(now, _cfg.tz()).strftime("%H:%M")
     if not what:
-        return f"{PREFIX}{hm}: {IDLE}" + _clause(why or [])
+        head = f"{PREFIX}{hm}: {IDLE}"
+        if hint and len(hint) <= HINT_MAX:
+            tail = HINT_LEAD + hint
+            return head + _clause(why or [], _log.CLIP - len(head) - len(tail) - 3) + tail
+        return head + _clause(why or [])
     return f"{PREFIX}{hm}: verified " + ", ".join(what) + ("" if recorded else LIVE_ONLY)
 
 
 def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None, pane: Callable[[str], str] | None = None, same: Any = None,
-        subagents: Callable[[str], list[dict[str, Any]]] | None = None, anchored: dict[str, Any] | None = None, queue: dict[str, str] | None = None) -> dict[str, Any] | None:
+        subagents: Callable[[str], list[dict[str, Any]]] | None = None, anchored: dict[str, Any] | None = None, queue: dict[str, str] | None = None,
+        wait_hint: Callable[[str, dict[str, Any], str], str] | None = None, merging: Callable[[str, Any], str] | None = None) -> dict[str, Any] | None:
     """The line the open item `gid` is owed now (see the module doc), or None. → {"text", "verified" (the phrases), "recorded" (those that rest on a recorded event), "kind" (audit, audit_idle or audit_unknown), "mover", and for an unknown line of the mover's subagents that could not be read "unread": the reader's reason}. `env.is_front(name, project)` says who is a front agent (None reads none as front). `queue` is {item: the item it is queued behind} (`silence.queued`, model/queued.py; None reads it here).
     `subagents(mover)` → the mover's running subagents ([{"text": description and brief, ...}], as `_mover_subagents` gives them from the agent-state snapshot; None reads none; one that raises reads the mover's subagents as unknown), `anchored` {item id: the pull requests ("owner/repo#n") anchored to it}: a subagent counts for the item only when it names
-    the item or one of those pull requests."""
+    the item or one of those pull requests. `wait_hint(gid, item, mover)` → the update call that sets the wait the item's words state ("" when they state none; one that raises gives none): an idle line carries it. `merging(gid, anchored pull requests)` → the phrase of a queued pull request of the item ("" none): it verifies the item."""
     item = items.get(gid) or {}
     if item.get("status") != "open":
         return None
@@ -277,7 +298,7 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
     ties = [_tie.tied_to(s, cands) for s in subs]      # each by its description first, its brief only when the description names none of them
     tied_here = readable and any(gid in t for t in ties)
     # a busy pane verifies the item when it is the mover's one item on an agent, or the mover is a front agent (the owner's own session: its items are never handed on, and its pane in a turn is the old, honest claim)
-    what, recorded = verified(it, meta, mover, now, pane, same, lambda: tied_here, lambda: is_front or not elsewhere)
+    what, recorded = verified(it, meta, mover, now, pane, same, lambda: tied_here, lambda: is_front or not elsewhere, (lambda: merging(gid, anch.get(gid, ()))) if merging is not None else None)
     if what:
         return {"text": text(now, what, recorded), "verified": what, "recorded": recorded, "kind": KIND_OK, "mover": mover}
     why = ""
@@ -297,12 +318,19 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
         state = str(pane(mover) or "") if pane is not None else ""      # the same reading `verified` made; one that raises is unknown
     except Exception:  # noqa: BLE001
         pass
+    hint = ""
+    if wait_hint is not None:
+        try:
+            hint = str(wait_hint(gid, it, mover) or "")
+        except Exception:  # noqa: BLE001  (words that cannot be read give no hint)
+            hint = ""
     running = sum(1 for t in ties if t)      # the running subagents, each tied to some other item of the mover's (an untied one made the line unknown above)
-    return {"text": text(now, [], [], ([failed] if (failed := failed_why(it, now)) else []) + idle_why(state, elsewhere, running)), "verified": [], "recorded": [], "kind": KIND_IDLE, "mover": mover}
+    return {"text": text(now, [], [], ([failed] if (failed := failed_why(it, now)) else []) + idle_why(state, elsewhere, running), hint), "verified": [], "recorded": [], "kind": KIND_IDLE, "mover": mover}
 
 
 def pass_(items: dict[str, dict[str, Any]], now: float, env: Any = None, pane: Callable[[str], str] | None = None, same: Any = None,
-          subagents: Callable[[str], list[dict[str, Any]]] | None = None, anchored: dict[str, Any] | None = None) -> list[tuple[str, dict[str, Any]]]:
+          subagents: Callable[[str], list[dict[str, Any]]] | None = None, anchored: dict[str, Any] | None = None,
+          wait_hint: Callable[[str, dict[str, Any], str], str] | None = None, merging: Callable[[str, Any], str] | None = None) -> list[tuple[str, dict[str, Any]]]:
     """[(gid, line)] of every open item that is owed a line now, in id order; reads only. An item that cannot be read is left out (the server logs nothing for it: the board's other passes report it)."""
     out: list[tuple[str, dict[str, Any]]] = []
     queue = _silence.queued(items, now, env, EVERY)      # over the span a line waits for, not the board's hour: an item idle 45 minutes beside its mover's active one is queued here, as the board shows it a quarter hour on
@@ -310,7 +338,7 @@ def pass_(items: dict[str, dict[str, Any]], now: float, env: Any = None, pane: C
         if items[gid].get("status") != "open":
             continue
         try:
-            line = due(items, gid, now, env, pane, same, subagents, anchored, queue)
+            line = due(items, gid, now, env, pane, same, subagents, anchored, queue, wait_hint, merging)
         except Exception:  # noqa: BLE001
             continue
         if line is not None:

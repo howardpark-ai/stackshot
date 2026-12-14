@@ -356,6 +356,30 @@ def _mover_subagents(who: str, now: float | None = None, snap: Any = None) -> "l
     return subs
 
 
+def _queued_fresh(gt: Any, repo: str, n: int, now: float) -> bool:
+    """Is `repo#n` queued by what the server holds, within `green_tick.MARKER_HOURS`: the marker its own queue entry wrote was touched in that time (the file's time is that pull request's own, so a neighbour's
+    new entry never keeps it fresh). release.sh's queue file is not read: it lists numbers only, with no time per entry, so its file time moves with every entry of any pull request and could keep a stuck one
+    "fresh" for ever. No network: whether the pull request is still open is not asked."""
+    try:
+        return now - gt.marker_path(repo, n).stat().st_mtime < gt.MARKER_HOURS * 3600.0
+    except OSError:
+        return False
+
+
+def _queued_phrase(prs: Any, now: float) -> str:
+    """"its pull request owner/repo#n is queued to merge" for the first of `prs` ("owner/repo#n", the pull requests anchored to an item) that the server holds in a merge queue (the marker its queueing
+    writes, touched within the marker's hours; release.sh's queue file has no time per entry and is not read, and GitHub is not asked, so an auto-merge or merge-queue entry set on GitHub alone is not seen), "" when none is."""
+    from stackshot.service import green_tick as _gt  # noqa: PLC0415  (a service the runner owns: read here only when an item is idle)
+    for key in sorted(str(k) for k in (prs or ())):
+        repo, _sep, n = key.rpartition("#")
+        try:
+            if repo and n.isdigit() and _queued_fresh(_gt, repo, int(n), now):
+                return f"its pull request {key} is queued to merge"
+        except Exception:  # noqa: BLE001  (a queue that cannot be read verifies nothing)
+            continue
+    return ""
+
+
 def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None, pane: "Callable[[str], str] | None" = None,
                  subagents: "Callable[[str], list[dict[str, Any]]] | None" = None, anchored: "dict[str, Any] | None" = None) -> list[str]:
     """The hourly audit line (audit/hourly.py, `[audit] hourly_line`, on by default), run from the ten-minute audit tick: an open item on an agent with no activity for 45 minutes (`hourly.EVERY`, so the line lands inside the hour), and no audit line in the last
@@ -398,11 +422,14 @@ def _hourly_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | N
             print(f"audit: anchors not read for the hourly line: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     written: list[str] = []
     rows: list[dict[str, Any]] = []      # what the pass wrote, for the audit-fault alarm (`_unread_alarm`)
-    for gid, _line in _hourly.pass_(items, now, env, pane, _handoff.ho_same, subagents, anchored):
+    facts_memo: list[Any] = []      # the wait facts, read once for the pass and only if an idle line is written
+    hint = lambda g, it, who: _wait_fixes.idle_wait_hint(g, it, who, now, facts_memo)      # noqa: E731  — the update call the item's words about a wait call for, on an idle line
+    merging = lambda g, prs: _queued_phrase(prs, now)      # noqa: E731  — a pull request of the item in the merge queue the server holds: the item moves
+    for gid, _line in _hourly.pass_(items, now, env, pane, _handoff.ho_same, subagents, anchored, hint, merging):
         try:
             with _writes.ITEM_LOCK:
                 item = _svcstore._load(gid)
-                line = _hourly.due({**items, gid: item}, gid, now, env, pane, _handoff.ho_same, subagents, anchored)      # read again under the lock: the item may have been written, held or closed since
+                line = _hourly.due({**items, gid: item}, gid, now, env, pane, _handoff.ho_same, subagents, anchored, None, hint, merging)      # read again under the lock: the item may have been written, held or closed since
                 if line is None:
                     continue
                 meta = item.setdefault("metadata", {})
@@ -990,6 +1017,7 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
     if not rows:
         return []
     done: list[str] = []
+    facts_memo: list[Any] = []      # the wait facts, read once for the tick and only if an item is told
     told: dict[str, list[tuple[str, str]]] = {}      # mover -> (item, line) of its message
     for gid, row in rows:
         try:
@@ -1011,9 +1039,11 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
                     else:
                         _stall.note(meta, now, (f"no activity for an hour and nothing verified, but {who} has started it, so it stays with {who} and goes to no builder while it is awake: " if cur["started"] else "no activity for an hour and nothing verified: ") + f"the audit tells {who} every hour until it works on the item or hands it back")
                 _writes.save(gid, item, note="audit: idle mover told")
+                hint = _wait_fixes.idle_wait_hint(gid, item, mover, now, facts_memo)      # what its steps' words wait on, as the update call that sets it (wait_end.idle_hint)
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
-            told.setdefault(mover, []).append((gid, f"{lead}: your item has had no write for over an hour (a step is open on it, and the item is not handed to anyone); write a step done or a work line on it, or hand the step on" if cur["front_open"]
-                                               else f"{lead}: your item has had no update for over an hour; update it or hand it back"))
+            told.setdefault(mover, []).append((gid, (f"{lead}: your item has had no write for over an hour (a step is open on it, and the item is not handed to anyone); write a step done or a work line on it, or hand the step on" if cur["front_open"]
+                                                     else f"{lead}: your item has had no update for over an hour; update it or hand it back")
+                                               + (f". Its steps wait in words, which the audit does not read as a wait: set it with {hint}" if hint else "")))
             done.append(gid)
             print(f"audit: {gid} idle, mover {mover} told", file=sys.stderr, flush=True)
         except Exception as e:  # noqa: BLE001  — one item never stops the others

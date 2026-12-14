@@ -1131,5 +1131,38 @@ def probe_sim_no_builder():
     return (spaced(msgs) and went is None and len(msgs) >= 5 and mover_of(1) == "home-main") or (spaced(msgs), went, [(m[0], m[1]) for m in msgs])
 x13 = probe_sim_no_builder(); check("13 with no builder free the same item is told at most once an hour for eight hours (the busy-stretch tell at four hours lands inside no hour of a tell) and is handed to nobody", x13 is True, x13)
 
+# ---- the tell names the wait the item's own words state (a status line on a step, not read before as a wait)
+from stackshot.service import item_read as _ir13
+def _named13(ref):      # this suite's items are a<N>: item 2 is a2, when that item exists and is open
+    f = T / "store/a/2.json"
+    return "a2" if str(ref).lower() == "board" + "#2" and f.exists() and json.loads(f.read_text()).get("status") == "open" else ""
+_ir13._open_item_named = _named13
+def _tag13(text, state="in progress"): return {"text": text, "state": state, "ts": now0 - 100 * MIN}
+def _st13(lines_, tags): return [{"text": ln, "status": "open", "by": "", "at": 0, **({"tag": _tag13(tg)} if tg else {})} for ln, tg in zip(lines_, tags)]
+def told_words(mover, lines_, tags, act=90):
+    """The one message an idle item whose steps `lines_` carry the status lines `tags` sends its mover (a second open item 2 is there to wait for)."""
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); panes["team-back"] = "idle"
+    put(2, mover="home-peer", act=5, idle_line=False)
+    put(1, mover=mover, act=act, next="\n".join(f"{mover}: {x}" for x in lines_), steps=_st13([f"{mover}: {x}" for x in lines_], tags)); mtick()
+    return [x[2] for x in to_mover(mover)]
+def probe_tell_words_front():
+    one = told_words("home-main", ["fix the check", "run it on the case and report"], ["Folds into ledger (board 2) st.1", ""])
+    return len(one) == 1 and "no write for over an hour" in one[0] and "update(after=[" in one[0] or one
+check("13 the front agent's item whose first step reads 'Folds into ledger (board 2)' and stores no wait (the case the front tell was built for, with the words a back agent writes): the tell carries the call that sets the wait", probe_tell_words_front() is True, probe_tell_words_front())
+def probe_tell_words_back():
+    one = told_words("home-peer", ["fix the rows"], ["\ubcf4\ub958: \uc6d0\uc7a5 3\ub2e8\uacc4 (item 2) \uc774\ud6c4"])
+    return len(one) == 1 and "update it or hand it back" in one[0] and "update(after=[" in one[0] or one
+check("13 …a back agent's started item with a Korean status line naming the item: the same call", probe_tell_words_back() is True, probe_tell_words_back())
+def probe_tell_words_none():
+    one = told_words("home-peer", ["fix the rows"], ["working on the panel"])
+    return len(one) == 1 and "update(" not in one[0] or one
+check("13 …a status line that states no wait leaves the tell as it was", probe_tell_words_none() is True, probe_tell_words_none())
+def probe_tell_words_closed():
+    wipe(); off(); panes["team-back"] = "idle"
+    put(1, mover="home-peer", act=90, next="home-peer: fix the rows", steps=_st13(["home-peer: fix the rows"], ["Folds into ledger (board 2) st.1"])); mtick()
+    one = [x[2] for x in to_mover("home-peer")]
+    return len(one) == 1 and "update(" not in one[0] or one
+check("13 …and a target that is not an open item gives no call (a wait is never invented)", probe_tell_words_closed() is True, probe_tell_words_closed())
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

@@ -338,7 +338,7 @@ CENSUS = {
         ("model/ask_leaves.py", "_CITE_RX"), ("model/ask_leaves.py", "_REF"), ("model/brief_text.py", "_ID"), ("model/ids.py", "_ID_FORM"), ("model/model_guards.py", "_BOARD_REF_RX"),
         ("model/model_guards.py", "_DATE"), ("projects/pages.py", "_item_ref"), ("projects/pages.py", "_reply_id"), ("router/router.py", "_MQ_BOARD"),
         ("tools/board_report.py", "_REF_RX"), ("tools/cap_words.py", "main"), ("tools/cap_words.py", "pairs"), ("tools/rebullet_descriptions.py", "parse_ids"),
-        ("tools/refusal_report.py", "_item_key"), ("waits/reports.py", "_IDS"), ("web/plan_steps.py", "_REF"), ("web/middleware.py", "_ID_LIKE"), ("web/middleware.py", "_LINK_RX"),
+        ("tools/refusal_report.py", "_item_key"), ("waits/reports.py", "_IDS"), ("waits/wait_end.py", "_ITEM_WORD"), ("web/plan_steps.py", "_REF"), ("web/middleware.py", "_ID_LIKE"), ("web/middleware.py", "_LINK_RX"),
         ("web/middleware.py", "_unlink_ids"), ("web/render.py", "_BOARD_MENTION"), ("web/tools/get.py", "_BOARD_REF_RX"), ("web/ui/render_parts.py", "_BOARD_MENTION"))},
     **{("stackshot/" + f, o): NORM for f, o in (
         ("fleet/client.py", "_select_board"), ("model/ids.py", "_item_gid"), ("model/ids.py", "_norm_id"), ("model/model_guards.py", "add"), ("projects/pages.py", "_other_item_facts"), ("projects/pages.py", "tid_of"),

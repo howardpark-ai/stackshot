@@ -77,7 +77,7 @@ FIX = {
     "step-handover": "split the delivery into a step of its own or give it step_proof, or hand the item to the session the next step names (mover=)",
     "wait-end": ("say what ends the wait: after=[\"board#N\"]; wait_kind=event with wait_event=<pr_merged|pr_released owner/repo#n | box_online <machine> | recycle | fleet_op <verb>> and until=YYYY-MM-DD; "
                  "wait_kind=anchor with wait_anchor=<link> (add the link with the anchors tool); wait_kind=relay with wait_event=<who> and until (news only " + _cfg.owner() + " relays); step_proof for a step a pull request's merge or release finishes; "
-                 "or rewrite the line as the action to take now"),
+                 "or rewrite the line (or the step's status line) as the action to take now"),
     "wait-loop": "end the newest link of the loop: clear that item's `after`, or reword its step as the action to take now, and say what it does instead",
     "event-missing": "add an event type for it to event_waits.py, or tell the mover to wait on a time or a relay",
     "ask-options": f"rewrite the ask with options ({_render.OPTIONS_MIN} to {_render.OPTIONS_MAX} answers {_cfg.owner()} could pick, one recommended and named in the Recommend part), or reword the Decide part as a yes/no whose Recommend answers yes or no",

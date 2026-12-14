@@ -1182,6 +1182,59 @@ sent.clear()
 tick(subagents=lambda who: [])
 check("28 subagents that read fine (none running) tell the mover nothing: an idle line, not an unread one", mover_tells() == [] and lines(1)[-1]["kind"] == "audit_idle", (mover_tells(), lines(1)))
 
+# ================================================================ 29. an idle line names the wait the item's words state, and a queued pull request verifies
+def tagged29(i, lines_, tags, **meta):
+    """An item idle 90 minutes whose open steps are `lines_`, each with its status line from `tags` ("" for none)."""
+    st = [{"text": ln, "status": "open", "by": "", "at": 0, **({"tag": {"text": tg, "state": "in progress", "ts": now0 - 95 * MIN}} if tg else {})} for ln, tg in zip(lines_, tags)]
+    put(i, next="\n".join(lines_), steps=st, **meta)
+clean_pane(); panes["home-peer"] = "idle"
+for pth in (T / "store/a").glob("*.json"): pth.unlink()
+put(2, mover="home-peer2", act=10)                                 # the open item the status lines wait on
+from stackshot.service import item_read as _ir29
+_ir29._open_item_named = lambda ref: {"board" + "#2": "a2"}.get(str(ref).lower(), "")      # this suite's items are a<N>: item 2 as a status line names it is a2
+tagged29(1, ["home-peer: fix the check", "home-peer: run it on the case and report"], ["Folds into ledger (board 2) st.1", ""])
+tagged29(3, ["home-peer: fix the rows"], ["\ubcf4\ub958: \uc6d0\uc7a5 3\ub2e8\uacc4 (item 2) \uc774\ud6c4"])
+tagged29(4, ["home-peer: fix the rows"], ["working on the panel"])
+tagged29(8, ["home-peer: fix the rows"], ["Waiting for board 2, built the rest"])
+tagged29(9, ["home-peer: fix the rows"], ["Built the parser after item 2 changed the schema; verifying"])
+tagged29(5, ["home-peer: fix the rows"], ["wait until " + time.strftime("%b ", time.gmtime(now0 + 3 * 86400)) + str(time.gmtime(now0 + 3 * 86400).tm_mday)])
+sent.clear()
+tick()
+t1, t3, t4, t5 = (lines(i)[-1]["text"] for i in (1, 3, 4, 5))
+t8, t9 = (lines(i)[-1]["text"] for i in (8, 9))
+check("29 a past verb after a clause break does not hide the wait on the id: the line ends with the after call", "update(after=[" in t8, t8)
+check("29 …and one right after the id (the id's own news) states no wait: no call", "update(" not in t9, t9)
+check("29 an idle item whose status line says it folds into another open item: the line ends with the update call that sets the wait", t1.startswith(f"Audit {hm(now0)}: idle, nothing verified") and "update(after=[" in t1 and t1.endswith("])") and "2" in t1.rsplit("update(", 1)[1], t1)
+check("29 …in Korean too (on hold, the item, after)", "update(after=[" in t3, t3)
+check("29 …a status line that states no wait leaves the line as it was", t4.startswith(f"Audit {hm(now0)}: idle, nothing verified (") and "update(" not in t4 and HR.HINT_LEAD not in t4, t4)
+check("29 …a dated wait in the status line names the dated park", 'update(until="' in t5 and "wait_reason" in t5, t5)
+check("29 …every line stays inside the log's clip, and the wait words never change the kind", all(len(lines(i)[-1]["text"]) <= HL.CLIP and lines(i)[-1]["kind"] == "audit_idle" for i in (1, 3, 4, 5)), [len(x) for x in (t1, t3, t4, t5)])
+check("29 …the pass wrote nothing but the lines: no message, and the item's wait fields are as they were", sent == [] and "after" not in mt(1) and "wait_kind" not in mt(1), (sent, mt(1)))
+long_why = ["x" * 150, "y" * 40]
+check("29 the reasons give way to the call inside the clip, the call is kept whole", (lambda t: len(t) <= HL.CLIP and t.endswith('update(after=["a"])'))(HR.text(now0, [], [], long_why, 'update(after=["a"])')), HR.text(now0, [], [], long_why, 'update(after=["a"])'))
+check("29 …and a call longer than the limit is left off, not cut", "update" not in HR.text(now0, [], [], ["a"], "update(" + "z" * 200 + ")"), None)
+# a pull request in the merge queue the server holds verifies the item; one not queued does not
+clean_pane(); panes["home-peer"] = "idle"
+for pth in (T / "store/a").glob("*.json"): pth.unlink()
+import os
+import pathlib as _pl29
+from stackshot.service import green_tick as _gt29
+put(6, mover="home-peer"); put(7, mover="home-peer")
+ANCH["a6"] = {"acme/widgets#44"}; ANCH["a7"] = {"acme/widgets#45"}
+mk = _gt29.marker_path("acme/widgets", 44); mk.parent.mkdir(parents=True, exist_ok=True); mk.write_text("")
+tick()
+check("29 a pull request anchored to the item and queued to merge: the line is verified, in a live phrase", lines(6)[-1]["kind"] == "audit" and "its pull request acme/widgets#44 is queued to merge" in lines(6)[-1]["text"] and lines(6)[-1]["text"].endswith(HR.LIVE_ONLY), lines(6))
+check("29 …one that is not queued verifies nothing", lines(7)[-1]["kind"] == "audit_idle", lines(7))
+os.utime(mk, (now0 - 7 * 3600, now0 - 7 * 3600))
+tick(now0 + 50 * MIN)
+check("29 …a marker older than the limit (7 hours) verifies nothing: the pull request may have closed since", lines(6)[-1]["kind"] == "audit_idle", lines(6)[-1])
+# release.sh's queue file lists numbers with no time per entry: a neighbour's new entry moves its file time, so it must not keep a stuck pull request fresh
+qf = _gt29._cfg.state("releases", "queue"); qf.parent.mkdir(parents=True, exist_ok=True); qf.write_text("44\n45\n"); os.utime(qf, (now0, now0))
+tick(now0 + 130 * MIN)
+check("29 …a pull request that stands in release.sh's queue file, whose file time a neighbour's entry keeps fresh, and whose own marker is stale: still no verification", lines(6)[-1]["kind"] == "audit_idle" and lines(7)[-1]["kind"] == "audit_idle", (lines(6)[-1], lines(7)[-1]))
+qf.unlink()
+mk.unlink(); mk.parent.rmdir()
+
 clean_pane()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

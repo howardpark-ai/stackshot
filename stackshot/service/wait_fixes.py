@@ -264,6 +264,23 @@ def _wait_end_sent_back(meta: dict[str, Any], kinds: "tuple[str, ...]") -> None:
             _sf.decline(meta, _sf.WAIT_END, tok)
 
 
+def idle_wait_hint(gid: str, item: "dict[str, Any]", mover: str, now: float, memo: "list[Any] | None" = None) -> str:
+    """The update call that sets the wait an idle item's words state (wait_end.idle_hint: its steps' status lines and its next lines, an item, a pull request, a machine or a link, or a dated park), "" when they state none
+    or the item is not one a mover moves. Read-only: it writes nothing and sends nothing. `memo`: a list the caller keeps for the tick, so the facts (the fleet's machines, the anchors) are read once."""
+    meta = item.get("metadata") if isinstance(item, dict) else None
+    if not isinstance(meta, dict) or not mover or _members.is_member(mover):
+        return ""
+    try:
+        if memo is None:
+            memo = []
+        if not memo:
+            memo.append(_wait_end_facts())
+        return _we.idle_hint(gid, meta, mover, memo[0], _item_read._open_item_named, _handoff.ho_same, now, _hooks().zone(), _wt.cap_days())
+    except Exception as e:  # noqa: BLE001  (a hint is extra: it never stops a line)
+        print(f"wait end: {gid} no hint: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
+
+
 @_rlive.reading()      # one write: the read of another repository's checkout made before the lock is the one the gate uses
 def _wait_end_fix(gid: str, plan: "dict[str, Any]", now: float) -> "dict[str, Any]":
     """The ten-minute filing pass's fix of a wait a next line states in words (audit_run.wait_end_pass; server_fixes.WAIT_END; wait_end.py): the item is read again under the lock and the gap found again
@@ -357,7 +374,8 @@ def _wait_end_fix(gid: str, plan: "dict[str, Any]", now: float) -> "dict[str, An
                 _wait_gates._anchor_wait_gate(was["metadata"], meta, gid)
                 what = f"anchor wait on {_clip_line(url, 50)}"
             elif op == "proof":
-                if _we.line_hash(_steps.view(meta)[int(plan["pos"]) - 1]["text"]) != tok.rpartition("|")[2]:
+                step = _steps.view(meta)[int(plan["pos"]) - 1]
+                if _we.line_hash(_we.tag_text(step) if plan.get("src") == "tag" else step["text"]) != tok.rpartition("|")[2]:      # a status line's token holds the hash of the status line
                     return no("the step changed")
                 _proofs.step_proof_set(meta, _steps.view(meta), [{"step": int(plan["pos"]), "proof": str(plan["proof"])}])
                 what = f"step {plan['pos']} proof {plan['proof']}"
@@ -371,7 +389,7 @@ def _wait_end_fix(gid: str, plan: "dict[str, Any]", now: float) -> "dict[str, An
                 _wait_gates._anchor_wait_gate(was["metadata"], meta, gid)
                 what = f"wait_anchor={_clip_line(plan.get('url'), 50)}"
             _wait_gates._watch_on_write(gid, was, meta, {}, set(), "", False)       # the wait's stamp, and the event wait's gate (a wait for what has already happened is refused)
-            _sf.record(meta, _sf.WAIT_END, tok, _we.history({**plan, "pos": gap.pos}, gap.line, gap.pos, back, _sr._session_label(mover) or mover), now)
+            _sf.record(meta, _sf.WAIT_END, tok, _we.history({**plan, "pos": gap.pos, "src": gap.plan.get("src")}, gap.line, gap.pos, back, _sr._session_label(mover) or mover), now)
             _writes.save(gid, item, note="wait set")
             saved = True
         except ToolError as e:
