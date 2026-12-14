@@ -144,6 +144,13 @@ def resolve_board(request: Request) -> str:
     return own_name() if named_boards(request) == {own_name()} else ""
 
 
+def render_read(request: Request) -> bool:
+    """True for a request carrying this board's own read-only render cookie, which web/auth/render_cookie.py has checked (known to this board, not revoked, not expired, a page view). Such a request is answered at
+    the board's own address, not moved to the `/` shell: the shell is the server at `/` (another board's, with its own cookie file), which refuses this board's cookie."""
+    from stackshot.web.auth import render_cookie as _rc
+    return bool(request.scope.get(_rc.MARK))
+
+
 def needs_board(request: Request) -> Response | None:
     """The answer of a page that draws one board's view, for a request that did not name the board by its address, on a server that offers the shell; None where the page is drawn: no shell, or the request names this board (by its
     address, which the page moves to the shell itself, or by `?board=`). A request that names no board is a 302 to `/`, every board, never to one of them; a name that is not this board's is the one 404 `root` gives."""
@@ -244,6 +251,8 @@ def item_redirect(request: Request, key: str) -> Response | None:
         if not named_boards(request):
             return PlainTextResponse("not found", status_code=404)      # the root's `/items/<key>` names no board: malformed, as `/?item=<key>` is, never this server's own board's
         return needs_board(request)      # `/items/<key>?board=<name>`: drawn for that board, another name is a 404
+    if render_read(request):      # a render cookie reads the item's page at the board's own address (my_boards_links.render_read)
+        return None
     sent = request.query_params.get("sent") or ""
     return RedirectResponse(item_open(key, sent if _SENT.fullmatch(sent) else ""), status_code=302, headers=_HEADERS)
 
@@ -262,4 +271,6 @@ def canvas_redirect(request: Request, number: int | str, version: str | None = N
         return None
     if not request.scope.get("board_own_address"):
         return needs_board(request)
+    if render_read(request):      # a render cookie reads the canvas page at the board's own address (my_boards_links.render_read)
+        return None
     return RedirectResponse(canvas_at(number, version), status_code=302, headers=_HEADERS)

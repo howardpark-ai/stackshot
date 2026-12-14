@@ -306,10 +306,11 @@ async def landed_page(request: Request):
     from starlette.concurrency import run_in_threadpool
 
     from stackshot.web.routes import my_boards as _mb
-    if request.scope.get("board_own_address") and _mb.enabled():      # `/<board>/closed`: the Closed page lives in the `/` shell, at `/closed?board=<board>` (that address has no such mark, so no loop)
-        return _mb.closed_redirect(request)
-    if _mb.enabled():      # the shell's Closed page: plain /closed is every board of the person's, /closed?board=a,b a subset (the Closed card of `/`), each board nested in its sections
-        return await _mb.closed_review(request)
+    own = bool(request.scope.get("board_own_address"))
+    if _mb.enabled() and not (own and _mb.render_read(request)):      # a render cookie reads the board's own Closed page at `/<board>/closed`, not its place in the shell (my_boards_links.render_read)
+        if own:      # `/<board>/closed`: the Closed page lives in the `/` shell, at `/closed?board=<board>` (that address has no such mark, so no loop)
+            return _mb.closed_redirect(request)
+        return await _mb.closed_review(request)      # the shell's Closed page: plain /closed is every board of the person's, /closed?board=a,b a subset (the Closed card of `/`), each board nested in its sections
     rmod = _ui_mods()[0]
 
     kw = {"page": request.query_params.get("page")}        # the Closed page pages its Completed section (?page=N)
