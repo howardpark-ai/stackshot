@@ -837,19 +837,33 @@ unless the same call writes a fresh ask. The take-down is the author's-word path
     check("5 fields_changed reads the draft (white space aside) and the options", AL.fields_changed(m1, m0) == ["options"] and AL.fields_changed(m2, m0) == [] and AL.fields_changed({**m0, "draft": "x"}, m0) == ["draft"], None)
     mm = {"ask": ASK, "options": OPTS2, "draft": DRAFT, AL.REC: {"by": "home-agent", "at": 100.0, "text": ASK}}
     AL.stamp(mm, m0, "home-agent", 250.0)
-    check("5 stamp keeps the later time beside the ask's own when only the fields changed", mm[AL.REC] == {"by": "home-agent", "at": 100.0, "text": ASK, "fields_at": 250.0} and AL.stale_fields(mm) == (100.0, 250.0), mm)
+    check("5 stamp keeps the later time beside the ask's own when only the fields changed", mm[AL.REC] == {"by": "home-agent", "at": 100.0, "text": ASK, "fields_at": 250.0, "moved_at": 250.0} and AL.stale_fields(mm) == (100.0, 250.0), mm)
     mn = {"ask": ASK2, "options": OPTS2, "draft": DRAFT, AL.REC: {"by": "home-agent", "at": 100.0, "text": ASK, "fields_at": 250.0}}
     AL.stamp(mn, m0, "home-agent", 300.0)
     check("5 a new ask is a new record: its own time, no field time", mn[AL.REC]["at"] == 300.0 and "fields_at" not in mn[AL.REC] and AL.stale_fields(mn) is None, mn)
 
+    # ---- 5b. links-only add: the stale-page time is stamped, the ask-edited time is not moved
+    def stamped(before, after, rec, t):
+        m = {**after, AL.REC: dict(rec)}
+        AL.stamp(m, before, "home-agent", t)
+        return m
+    R0 = {"by": "home-agent", "at": 100.0, "text": ASK}
+    LK = [{"label": "Mockup", "url": "https://example.com/a"}]; LK2 = [{"label": "Other", "url": "https://example.com/b"}]
+    ms = stamped(m0, {**m0, "links": LK}, R0, 250.0)
+    check("5b a links-only add (no links before) stamps fields_at for the stale-page audit but leaves the ask-edited time at the ask's own", ms[AL.REC]["fields_at"] == 250.0 and ms[AL.REC]["moved_at"] == 100.0 and AL.stale_fields(ms) is None, ms[AL.REC])
+    check("5b links replaced / removed, a changed draft or options move it", all(AL.stale_fields(stamped(b, a, R0, 250.0)) == (100.0, 250.0) for b, a in (({**m0, "links": LK}, {**m0, "links": LK2}), ({**m0, "links": LK}, m0), (m0, {**m0, "draft": "x"}), (m0, m1))), None)
+    check("5b a later links-only add keeps an earlier move", AL.stale_fields(stamped(m0, {**m0, "links": LK}, {**R0, "fields_at": 200.0, "moved_at": 200.0}, 250.0)) == (100.0, 200.0), None)
+    check("5b a record saved before moved_at (fields_at only) still counts, and a later links-only add keeps that time",
+          AL.stale_fields({**m0, AL.REC: {**R0, "fields_at": 200.0}}) == (100.0, 200.0) and AL.stale_fields(stamped(m0, {**m0, "links": LK}, {**R0, "fields_at": 200.0}, 250.0)) == (100.0, 200.0), None)
+
     # ---- 6. the audit
     H = 3600
     OWNER_N = "Oliver"
-    def stored(i, status="open", at=None, fields_at=None, rec=True, ask=ASK, needs=("decision",), **kw):
+    def stored(i, status="open", at=None, fields_at=None, moved_at=None, rec=True, ask=ASK, needs=("decision",), **kw):
         at = now - 5 * H if at is None else at
         m = {"owner": OWNER_S, "project": "projects/alpha", "state": "your-call", "needs": list(needs), "mover": OWNER_N, "ask": ask, "options": OPTS, "next": "Oliver: decide", **kw}
         if rec:
-            m[AL.REC] = {"by": "home-agent", "at": at, "text": ask, **({"fields_at": fields_at} if fields_at is not None else {})}
+            m[AL.REC] = {"by": "home-agent", "at": at, "text": ask, **({"fields_at": fields_at} if fields_at is not None else {}), **({"moved_at": moved_at} if moved_at is not None else {})}
         d = {"id": str(i), "subject": f"[home] item a{i}", "description": DESC, "status": status, "updated": now - H, "state_updated": now - H, "confirmed": now - H,
              "written_at": now - H, "written_by": "home-agent", "metadata": m}
         return f"a{i}", d
@@ -871,6 +885,9 @@ unless the same call writes a fresh ask. The take-down is the author's-word path
     check("6 the category is one the filing pass raises, classed and listed", "ask-edited" in AC.CHECKS_FILING and "ask-edited" in AC.NO_PERSON_NEED
           and any(a[0] == "ask-edited" for g in __import__("stackshot.audit.audit_overview", fromlist=["x"]).GROUPS for a in g["audits"]), None)
     check("6 a fresh one (no field time) is not found", not found(stored(2)), None)
+    only_links = stored(9, fields_at=now - 2 * H, moved_at=now - 5 * H)
+    check("6 …nor one whose only change was links added to an ask that had none (fields_at set, moved_at not after the ask)", not found(only_links), None)
+    check("6 …but one whose moved_at is after the ask's own is found", bool(found(stored(10, fields_at=now - 2 * H, moved_at=now - 2 * H))), None)
     check("6 …nor one whose field time is not after the ask's own", not found(stored(3, fields_at=now - 5 * H)) and not found(stored(4, fields_at=now - 6 * H)), None)
     check("6 …nor one with no record (an ask stored before the record)", not found(stored(5, rec=False)), None)
     check("6 …nor one off his move (no decision need)", not found(stored(6, fields_at=now - 2 * H, needs=())), None)
