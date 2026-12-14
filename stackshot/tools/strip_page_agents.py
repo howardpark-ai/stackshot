@@ -10,10 +10,14 @@ lines, the body and the timeline are never touched.
   tools/strip_page_agents.py --seed              with --apply, first list in the record the agents the page names and the record's entry lacks (the record's own agent_add, which writes no page)
   tools/strip_page_agents.py --json              the result as one JSON object
   tools/strip_page_agents.py KEY ...             only these pages (full keys, e.g. projects/foo)
+  tools/strip_page_agents.py --drop-unlisted KEY ...   strip a page whose block names only agents the record does not list at all (old session names), without listing them in the record; the pages must be named
 
 A page is stripped only when the record already lists every agent its map names (by name, case aside). A page whose project has no record entry, or whose entry lists fewer agents, is skipped and
 named, with the missing agents; `--seed` adds them to the record first. `--seed` does it only for a project that has its own page: the agents of a sub-page are never added to the project above, so a
-sub-page that names an agent the project's record lacks is skipped whatever the flags. A page in a brain marked shared is skipped (stackshot writes nothing there). A page with no `agents:` block is left alone
+sub-page that names an agent the project's record lacks is skipped whatever the flags. `--drop-unlisted` is for a page whose block holds only old or renamed names while the record, the truth, holds the new ones: such a page is stripped and the dead names are not seeded (it cannot be used with --seed,
+and it needs the pages named). Every name of the block must be one the record's project lacks, and none may be a live session (`sala sessions --json`), an alias of a session that is not an agent of the page's own
+project, listed as an agent of another project of the record, or held on another board; one such name skips the page with the name and the reason, and so does a sala that cannot be read. A block that has even one name
+the record lists is skipped as without the flag. A dry run prints the names it would drop, never the mandate text. A page in a brain marked shared is skipped (stackshot writes nothing there). A page with no `agents:` block is left alone
 and only counted. A page changed by someone else between the read and the put is refused by the page store's revision check and reported as failed: nothing is overwritten.
 
 Idempotent: a second run finds no block and changes nothing. While `[pages] copy_project_lines` is on, the next record verb on a project writes its agents block back onto the page: the run says so.
@@ -121,8 +125,44 @@ def record_names(key: str) -> tuple[set[str], str]:
     return {str(n).casefold() for n in (v.get("agents") or {})}, str(v.get("via") or "")
 
 
-def work_page(io: Any, key: str, content: str, rev: str, reg: dict, apply: bool, seed: bool) -> dict[str, Any]:
-    """One page that has an agents block → its result {key, state, detail, agents, missing, seeded}."""
+class DropGuard:
+    """What --drop-unlisted checks a dead name against: `rows` = the rows of `sala sessions --json` (None when sala cannot be read: then nothing is known and every name is refused),
+    `elsewhere` = the casefolded names another board's roles file holds. `refusals(key, names)` → one line per name that must not be dropped, [] when all may go."""
+    def __init__(self, rows: list[dict[str, Any]] | None, elsewhere: set[str]):
+        self.rows, self.elsewhere = rows, {str(n).casefold() for n in elsewhere}
+
+    def refusals(self, key: str, names: list[str]) -> list[str]:
+        if self.rows is None:
+            return ["sala cannot be read, so a live session cannot be ruled out"]
+        own = {str(n).casefold() for n in ((_pr.resolve(key) or {}).get("agents") or {})}
+        listed = {str(n).casefold() for e in _pr.entries().values() for n in (e.get("agents") or {})}
+        live = {str(r["name"]).casefold() for r in self.rows if isinstance(r, dict) and r.get("name")}
+        alias_of = {str(a).casefold(): str(r["name"]) for r in self.rows if isinstance(r, dict) and r.get("name") for a in (r.get("aliases") or []) if isinstance(a, str)}
+        out = []
+        for n in names:
+            c = n.casefold()
+            if c in live:
+                out.append(f"{n} is a live session")
+            elif c in alias_of and alias_of[c].casefold() not in own:
+                out.append(f"{n} is an alias of {alias_of[c]}, which is not an agent of this project")
+            elif c in listed:
+                out.append(f"{n} is listed in the record of another project")
+            elif c in self.elsewhere:
+                out.append(f"{n} is held on another board")
+        return out
+
+
+def drop_guard() -> DropGuard:
+    from stackshot.anchors import anchors as _anc
+    try:
+        elsewhere = set(_boards.other_roles()[0])
+    except Exception:  # noqa: BLE001 — a board that cannot be read adds nothing; the others' names still count
+        elsewhere = set()
+    return DropGuard(_anc.sala_rows(), elsewhere)
+
+
+def work_page(io: Any, key: str, content: str, rev: str, reg: dict, apply: bool, seed: bool, drop: DropGuard | None = None) -> dict[str, Any]:
+    """One page that has an agents block → its result {key, state, detail, agents, missing, seeded}. `drop` (--drop-unlisted): a page whose every name the record lacks is stripped without listing them, if the guard allows."""
     names, mand, back = page_names(content)
     res: dict[str, Any] = {"key": key, "state": STRIP, "detail": "", "agents": names, "missing": [], "seeded": []}
     fm = _pages.frontmatter_text(content)
@@ -135,7 +175,13 @@ def work_page(io: Any, key: str, content: str, rev: str, reg: dict, apply: bool,
         return {**res, "state": FAILED, "detail": bad}
     have, via = record_names(key)
     res["missing"] = [n for n in names if n.casefold() not in have]
-    if res["missing"]:
+    if res["missing"] and drop is not None and len(res["missing"]) == len(names):
+        bad = drop.refusals(key, names)
+        if bad:
+            return {**res, "state": SKIPPED, "detail": "not dropped: " + "; ".join(bad) + note}
+        res["detail"] = f"drops names the record does not list (no live session, no other project's): {', '.join(names)}"
+        res["missing"] = []
+    elif res["missing"]:
         own = via == "page"
         sub = via == "sub_page" or (not via and _prj.is_sub_page(key, reg))
         if not seed or sub:
@@ -166,14 +212,15 @@ def work_page(io: Any, key: str, content: str, rev: str, reg: dict, apply: bool,
     problem = read_back_problem(content, after)
     if problem:
         return {**res, "state": FAILED, "detail": f"written, but the read-back says: {problem}"}
-    return {**res, "state": STRIPPED, "detail": ("listed in the record first: " + ", ".join(res["seeded"]) if res["seeded"] else "the record lists every agent") + note}
+    return {**res, "state": STRIPPED, "detail": ("listed in the record first: " + ", ".join(res["seeded"]) if res["seeded"] else res["detail"] or "the record lists every agent") + note}
 
 
-def run_here(apply: bool, seed: bool, only: list[str]) -> dict[str, Any]:
+def run_here(apply: bool, seed: bool, only: list[str], drop: bool = False) -> dict[str, Any]:
     """The pages of this process's own board (its config's page store and record) → {board, apply, pages: [result], counts, warnings}."""
     if seed:
         from stackshot.service import front_turn
         front_turn.install_door()   # agent_add refuses the front agent a background place while [front] back is set
+    guard = drop_guard() if drop else None
     io = _page_debt.page_io()
     reg_raw = _prj.registry_raw()
     keys = sorted(k for k, row in reg_raw.items() if isinstance(row, dict) and row.get("agents") and (not only or k in only))
@@ -188,7 +235,7 @@ def run_here(apply: bool, seed: bool, only: list[str]) -> dict[str, Any]:
         if block_of(content) == "":
             no_block += 1
             continue
-        out.append(work_page(io, k, content, rev, reg_raw, apply, seed))
+        out.append(work_page(io, k, content, rev, reg_raw, apply, seed, guard))
     counts = {s: sum(1 for r in out if r["state"] == s) for s in (STRIP, STRIPPED, SKIPPED, FAILED)}
     counts["no_block"] = no_block
     warnings = []
@@ -209,9 +256,9 @@ def lines_of(res: dict[str, Any]) -> list[str]:
     return out
 
 
-def run_board(b: _boards.Board, apply: bool, seed: bool, only: list[str]) -> dict[str, Any]:
+def run_board(b: _boards.Board, apply: bool, seed: bool, only: list[str], drop: bool = False) -> dict[str, Any]:
     """One board in a child process on its own config (the page store, the record and the brains are the config's)."""
-    argv = [sys.executable, _os.path.abspath(__file__), "--here", "--json"] + (["--apply"] if apply else []) + (["--seed"] if seed else []) + only
+    argv = [sys.executable, _os.path.abspath(__file__), "--here", "--json"] + (["--apply"] if apply else []) + (["--seed"] if seed else []) + (["--drop-unlisted"] if drop else []) + only
     env = {**_os.environ, **({"STACKSHOT_CONFIG": b.config} if b.config else {})}
     r = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=3600)
     try:
@@ -229,15 +276,20 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--board", default="", metavar="NAME", help="one board only (`main` is this config's own; another name is a folder of the boards folder); default: every board")
     ap.add_argument("--apply", action="store_true", help="write (default: list only)")
     ap.add_argument("--seed", action="store_true", help="first list in the record the agents it lacks (only with --apply writes; a dry run says what it would list)")
+    ap.add_argument("--drop-unlisted", action="store_true", help="strip a named page whose block names only agents the record does not list (old session names), without listing them; refused for a live session, an alias, a name another project or board holds")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--here", action="store_true", help="the board of this process's own config only (what each board's child process runs)")
     a = ap.parse_args(argv)
+    if a.drop_unlisted and a.seed:
+        ap.error("--drop-unlisted and --seed cannot go together: --seed lists the page's names in the record, --drop-unlisted is for names that must not be listed")
+    if a.drop_unlisted and not a.keys:
+        ap.error("--drop-unlisted needs the pages to strip named (full keys, e.g. projects/foo)")
     if a.here:
         why = _cfg.record_host_refusal("python3 ~/stackshot/stackshot/tools/strip_page_agents.py", argv)      # the record lives on the server box: a copy elsewhere may be far behind it
         if why:
             print(f"strip_page_agents: {why}", file=sys.stderr)
             return 1
-        res = run_here(a.apply, a.seed, a.keys)
+        res = run_here(a.apply, a.seed, a.keys, a.drop_unlisted)
         if a.json:
             print(json.dumps(res))
         else:
@@ -251,7 +303,7 @@ def main(argv: list[str]) -> int:
     for name, why in unreadable:
         if not a.board or name.casefold() == a.board.casefold():
             print(f"strip_page_agents: board {name} cannot be read ({why})", file=sys.stderr)
-    results = [run_board(b, a.apply, a.seed, a.keys) for b in boards]
+    results = [run_board(b, a.apply, a.seed, a.keys, a.drop_unlisted) for b in boards]
     totals = {k: sum(r["counts"][k] for r in results) for k in (STRIP, STRIPPED, SKIPPED, FAILED, "no_block")}
     broken = [r["board"] for r in results if r.get("error")]
     if a.json:

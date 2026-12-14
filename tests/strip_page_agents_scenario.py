@@ -176,6 +176,64 @@ def main():
     rc, out, err = run(TOOL, "--board", "main", "projects/alpha/sub2")
     check("a page named on the command line is the only one looked at", rc == 0 and "projects/alpha/sub2" in out and "projects/alpha " not in out and "projects/few" not in out, out)
 
+    # ---- 8. --drop-unlisted: a page whose block names only names the record does not list (the old session names) is stripped without listing them
+    MAND = "SECRETMANDATE"
+    def old_page(slug, rec_main, old_names):          # the record is made from the page with the new name, then the page goes back to the old names
+        page(A, slug, pg(slug.split("/")[1].title(), f"agents:\n  {rec_main}: new\n"))
+        p.cmd_registry(quiet=True); pv.adopt(slug, by="home-sparrow-main", io=IO, now="2026-11-06T01:00:00Z")
+        body = "agents:\n" + "".join(f"  {n}: {MAND}\n" for n in old_names)
+        page(A, slug, pg(slug.split("/")[1].title(), body)); p.cmd_registry(quiet=True)
+    old_page("projects/dead", "dead-new-main", ["dead-old-main", "dead-old-bot"])
+    old_page("projects/livedead", "livedead-new-main", ["livedead-old-main"])
+    old_page("projects/aliasown", "aliasown-new-main", ["aliasown-old-main"])
+    old_page("projects/aliasoth", "aliasoth-new-main", ["aliasoth-old-main"])
+    old_page("projects/listedelse", "listedelse-new-main", ["home-sparrow-docs"])
+    old_page("projects/elsewhere", "elsewhere-new-main", ["elsewhere-old-main"])
+    old_page("projects/mixed", "mixed-main", ["mixed-main", "mixed-old"])
+    KEYS = ["dead", "livedead", "aliasown", "aliasoth", "listedelse", "elsewhere", "mixed"]
+    P8 = [f"projects/{k}" for k in KEYS]
+    snap = {k: (A / "brain" / (k + ".md")).read_bytes() for k in P8}; ra8 = recsha(A)
+    D = "--drop-unlisted"
+    rc, out, err = run(TOOL, "--board", "main", D)
+    check("--drop-unlisted without a page named is refused (exit 2)", rc == 2 and "--drop-unlisted needs the pages to strip named" in err, (rc, out, err[-200:]))
+    rc, out, err = run(TOOL, "--board", "main", D, "--seed", "projects/dead")
+    check("--drop-unlisted with --seed is refused (exit 2): the point is not to list the old names", rc == 2 and "--drop-unlisted and --seed" in err, (rc, out, err[-200:]))
+    rc, out, err = run(TOOL, "--board", "main", "--apply", *P8)
+    check("without the flag nothing changes: every such page is skipped as before, with the record's count", rc == 0 and all(re.search(rf"(?m)^skip +{k} ", out) for k in P8) and "lists 0 of its 2 agents" in out
+          and all((A / "brain" / (k + ".md")).read_bytes() == snap[k] for k in P8), (rc, out, err[-200:]))
+    rc, out, err = run(TOOL, "--board", "main", D, *P8)
+    check("sala unreadable: nothing is stripped or planned (a live session cannot be ruled out), each page says so", rc == 0 and not re.search(r"(?m)^strip +projects", out) and out.count("sala cannot be read") == 6, (rc, out, err[-200:]))
+    # the fleet tool is read from here on: a fake `sala sessions --json`
+    fleet = T / "links"; fleet.mkdir()
+    fake = T / "fake-sala"
+    fake.write_text("#!/bin/sh\ncat <<'EOF2'\n" + json.dumps({"sessions": [{"name": "livedead-old-main"}, {"name": "aliasown-new-main", "aliases": ["aliasown-old-main"]},
+                    {"name": "home-sparrow-main", "aliases": ["aliasoth-old-main"]}]}) + "\nEOF2\n"); fake.chmod(0o755)
+    (B / "state").mkdir(exist_ok=True); (B / "state/roles-own.json").write_text(json.dumps({"generated": "2026-12-01T00:00:00Z", "sessions": {"elsewhere-old-main": {"role": "agent"}}}))
+    cfg_a_p = pathlib.Path(cfg_a); cfg_a_p.write_text(cfg_a_p.read_text().replace('session_links = ""', f'session_links = "{fleet}"', 1)); os.environ["STACKSHOT_SALA"] = str(fake)
+    rc, out, err = run(TOOL, "--board", "main", D, *P8)
+    check("dry run: pages with only old names are 'strip' and name the names, with no mandate text", rc == 0 and re.search(r"(?m)^strip +projects/dead  agents: dead-old-main, dead-old-bot  → .*dead-old-main, dead-old-bot", out)
+          and re.search(r"(?m)^strip +projects/aliasown ", out) and MAND not in out, (rc, out, err[-200:]))
+    check("dry run: a live session, an alias of another project's session, a name another project lists and a name another board holds are refused with the reason",
+          re.search(r"(?m)^skip +projects/livedead .*livedead-old-main is a live session", out) and re.search(r"(?m)^skip +projects/aliasoth .*aliasoth-old-main is an alias of home-sparrow-main", out)
+          and re.search(r"(?m)^skip +projects/listedelse .*home-sparrow-docs is listed in the record of another project", out) and re.search(r"(?m)^skip +projects/elsewhere .*elsewhere-old-main is held on another board", out), out)
+    check("dry run: a block with one name the record lists is skipped as without the flag", re.search(r"(?m)^skip +projects/mixed .*lists 1 of its 2 agents", out), out)
+    check("dry run: no page and not the record changed", all((A / "brain" / (k + ".md")).read_bytes() == snap[k] for k in P8) and recsha(A) == ra8)
+    rc, out, err = run(TOOL, "--board", "main", D, "--apply", *P8)
+    check("apply: dead and aliasown are stripped; the refused pages and the mixed one are not", rc == 0 and re.search(r"(?m)^stripped +projects/dead ", out) and re.search(r"(?m)^stripped +projects/aliasown ", out)
+          and all(re.search(rf"(?m)^skip +projects/{k} ", out) for k in KEYS[1:2] + KEYS[3:]), (rc, out, err[-200:]))
+    check("apply: the stripped pages have no block and nothing else changed; the skipped pages are untouched", "agents" not in _p.frontmatter_text(text(A, "projects/dead")) and "agents" not in _p.frontmatter_text(text(A, "projects/aliasown"))
+          and text(A, "projects/dead") == snap["projects/dead"].decode().replace(f"agents:\n  dead-old-main: {MAND}\n  dead-old-bot: {MAND}\n", "")
+          and all((A / "brain" / (k + ".md")).read_bytes() == snap[k] for k in P8 if k not in ("projects/dead", "projects/aliasown")))
+    check("apply: the record is unchanged: the old names are not listed in it", recsha(A) == ra8 and "dead-old-main" not in (A / "store/project-record.json").read_text())
+    c8, r8 = IO.get("projects/livedead")
+    old_shared = S._brains.shared_refusal; S._brains.shared_refusal = lambda k: "brain 'x' is marked shared"
+    try:
+        try: res = S.work_page(IO, "projects/livedead", c8, r8, S._prj.registry_raw(), False, False, drop=S.DropGuard(None, set()))
+        except Exception as e: res = {"state": "error", "detail": repr(e)}
+    finally: S._brains.shared_refusal = old_shared
+    check("a page of a shared brain stays skipped with the flag", res["state"] == "skipped" and "shared" in res["detail"], res)
+    os.environ.pop("STACKSHOT_SALA", None)
+
 
 try:
     main()
