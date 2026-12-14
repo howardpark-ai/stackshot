@@ -329,5 +329,18 @@ check("13 a message from the front agent to the back session is not rerouted", _
 check("13 the person's tell_him may name the front agent", BACK not in refused(gates.gate_tell_him, [FRONT], []))
 shape_off()
 
+# the tool texts: the new sentence sits at a sentence boundary and splits none of the old ones
+_TXT = pathlib.Path(__file__).resolve().parent.parent / "stackshot" / "web" / "tools" / "text"
+_NEW = "While `[front] back` is set, a write that puts the board's front agent in mover, then, needs or observers"
+for _f, _whole in (("create.md", ("by mover= or a step behind an open step.", "With no mover= an alive\nitem is moved by the project's builder")),
+                   ("update.md", ("Every open item has a mover (the one party whose\nmove it is now:", "A list of waits still needs its until."))):
+    _t = (_TXT / _f).read_text()
+    _i = _t.find(_NEW)
+    _before = _t[:_i].rstrip(" ")
+    check(f"14 {_f}: the front-door sentence is there once", _t.count(_NEW) == 1, _t.count(_NEW))
+    check(f"14 {_f}: it follows the end of a sentence or a line", _i > 0 and (_before.endswith((".", ")")) or _before.endswith("\n")), _before[-40:])
+    check(f"14 {_f}: the old sentences it sits beside are whole", all(w in _t for w in _whole), _whole)
+check("14 message.md: the sentence ends its paragraph line", "The same door holds on items:" in (_TXT / "message.md").read_text())
+
 print(f"{len(ran)-len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
