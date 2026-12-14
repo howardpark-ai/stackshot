@@ -16,7 +16,7 @@ The gaps (each a `Gap`, `kind` in KINDS), read from the mover's own open steps a
   delivery  a step that delivers a pull request (`ship PR #7`) and carries no proof: fix its `step_proof` when delivery is the whole step
   event     the wait is for an event no event type reports (a scheduled job, an upstream release, a CI or deploy finishing, a service coming back): a message to the builder, never a fix
 
-The same words are read in the status line of an own open step (`steps[i].tag`, the `work` text; `line_gaps(tag=True)`: item, pr, box and url only, never a proof), and in Korean as well as English. A status line that names a pull request with a waiting word and no merge or release word is a pr gap for the merge (a CI or review wait); one that waits on CI, a review or a person with nothing to name has no gap, but `unread_wait_hint` gives the idle line a template. An item-level fix
+The same words are read in the status line of an own open step (`steps[i].tag`, the `work` text; `line_gaps(tag=True)`: item, pr, box and url only, never a proof), and in Korean as well as English. A status line that names a pull request with a waiting word in its sentence (either order, any comma clause: `_implicit_wait`) and no merge or release word is a pr gap for the merge (a CI or review wait); one that waits on CI, a review or a person with nothing to name has no gap, but `unread_wait_hint` gives the idle line a template. An item-level fix
 is also made when the item's other open step only follows the same wait (`follows_only`). `idle_hint` gives the update call for the hourly idle line and the mover tell.
 
 A gap the server cannot fix with certainty is a question to the mover (the `wait-end` finding), never a guess: an "or", several items, a bare `#n` the item is not anchored to, a machine or pull request that is not what the line seems to
@@ -216,6 +216,38 @@ _PURE_WAIT = re.compile(
     r"(?:\s+(?:to\s+|is\s+|gets\s+|has\s+)?(?:be\s+|been\s+)?(?:merge|merged|release|released|land|landed|lands|live|ship|shipped|deployed|go live))?\s*\.?", re.I)
 
 
+_SENTENCE_END = re.compile(r"[.;!?\n](?=\s|$)")      # a stop ends a sentence only before a space or the end: not the dots of a version, a host or a file name
+_PR_REF_TEXT = re.compile(r"(?:(?:PR|pull request)s?\s*#?)?[^\s,;)]+", re.I)
+_PR_TOPIC_AFTER = re.compile(r"\s+(?:notes?|description|body|thread|comments?|title|diff|discussion|labels?)\b", re.I)      # "the 5pm sync with PR 1247 notes": the pull request is the topic of what is waited for
+_PR_TOPIC_BEFORE = re.compile(r"\b(?:with|about|regarding|re)\s+(?:the\s+)?$", re.I)
+_WAIT_OVER = re.compile(r"\b(?:over|ended|cleared|lifted|no\s+longer)\b", re.I)
+
+
+def _implicit_wait(plain: str, start: int) -> bool:
+    """Does the sentence of the pull request that starts at `start` hold a wait word that waits for it (a status line that names no merge or release)? The wait word may come before or after it, in the same comma clause or another
+    of the sentence, but not in another sentence. It is no wait when the clause of the wait word negates it, is past or says it is over, when the pull request is only the topic of what is waited for, or when the
+    clause waits on a person and names no CI or review and not the pull request."""
+    ends = [m.end() for m in _SENTENCE_END.finditer(plain[:start])]
+    lo = ends[-1] if ends else 0
+    m_end = _SENTENCE_END.search(plain, start)
+    hi = m_end.start() if m_end else len(plain)
+    ref_end = start + len(_PR_REF_TEXT.match(plain, start).group(0)) if _PR_REF_TEXT.match(plain, start) else start
+    if re.match(r"\s+", plain[ref_end:ref_end + 60]) and _PAST_AFTER.match(plain[ref_end:ref_end + 60].lstrip()):
+        return False      # "PR 1247 merged already": the pull request's own news, as for an item (`_wait_before`)
+    if _PR_TOPIC_AFTER.match(plain[ref_end:hi]) or _PR_TOPIC_BEFORE.search(plain[lo:start]):
+        return False
+    pos = lo
+    for clause in plain[lo:hi].split(","):
+        c_lo, pos = pos, pos + len(clause) + 1
+        for m in _WAIT_WORD.finditer(clause):
+            if _mg._negated(clause, m.start()) or _KO_NO_WAIT.search(clause) or _PAST_BEFORE.search(clause[m.end():]) or _WAIT_OVER.search(clause):
+                continue
+            if _PERSON_WAIT.search(clause) and not _CI_REVIEW.search(clause) and not c_lo <= start < c_lo + len(clause):
+                continue      # "<pull request> review passed, waiting for Kim's reply": the wait is on the person, not on the merge
+            return True
+    return False
+
+
 def pr_refs(text: str) -> list[tuple[str, int, str]]:
     """The pull requests a line names → [(repo as written ("" for a bare #n), n, position-in-line start)], URL and `owner/repo#n` forms first, then a bare PR #n."""
     out: list[tuple[str, int, int]] = []
@@ -329,9 +361,9 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx", tag: bool = False) ->
     if refs:
         has_proof = _sp.has_proof(text, ctx.proofs, _steps.key)
         gated = bool(list(_sp.gates(pbody)))
-        waiting = [r for r in refs if gated or _wait_before(pplain, r[2], tag=tag) or _wait_after(pplain, r[2] + len(re.match(r"\S*", pplain[r[2]:]).group(0)))]
+        waiting = [r for r in refs if gated or _wait_before(pplain, r[2], tag=tag) or _wait_after(pplain, r[2] + len(re.match(r"\S*", pplain[r[2]:]).group(0))) or (tag and _implicit_wait(pplain, r[2]))]      # a status line also reads a wait word of its sentence, in any comma clause ("PR 1249 review passed, deploy wait")
         if implicit:
-            waiting = [r for r in waiting if _WAIT_WORD.search(re.split(r"[.;!?\n]", pplain[:r[2]])[-1] + re.split(r"[.;!?\n]", pplain[r[2]:])[0])]      # the wait word stands in the clause of the pull request itself
+            waiting = [r for r in refs if _implicit_wait(pplain, r[2])]      # the wait word stands in the sentence of the pull request, before or after it, in any comma clause
         ev_kind = _pr_event(pbody) or (_sp.PR_MERGED if implicit else "")
         if waiting and not has_proof and (ev_kind or _EV_RELEASED.search(pbody) or _EV_MERGED.search(pbody)) and not _sp.delivers(pbody)[0]:
             repo, n, _p = waiting[0]
@@ -719,6 +751,7 @@ def dated_wait(text: Any, now: float, zone: Any, cap_days: float) -> str:
 
 _CI_REVIEW = re.compile(r"\b(?:CI|build|review(?:s|er|ers)?|checks?)\b|\uac80\uc218|\ub9ac\ubdf0|\ube4c\ub4dc", re.I)      # CI, build, review, checks; Korean: review (inspection), review (loanword), build
 _PERSON_WAIT = re.compile(r"\b(?:confirm\w*|approv\w*|reply|replies|answer\w*|decision|decides?|sign-?off|feedback|go-?ahead)\b|\ud655\uc778|\uc2b9\uc778|\ub2f5\ubcc0|\ud68c\uc2e0|\uacb0\uc815|\ub2f5\uc7a5", re.I)      # a person's word: confirm, approve, reply, answer, decide, sign-off; Korean: confirm, approve, answer, reply, decide, reply (answer)
+_WAIT_NAME = re.compile(r"\bwaits?\s+[A-Z][a-z]+\b")      # "wait Kim's install", "waits Kim to install": a wait on a person named (case counts; "waiting for X" and "wait for it" are not read: a CI or a tool is named the same way)
 _PR_NUM = re.compile(r"(?:\b(?:PR|pull request)s?\s*#?|(?<![\w/#-])#)(\d+)\b", re.I)
 
 
@@ -733,7 +766,7 @@ def unread_wait_hint(read: str) -> str:
         if _CI_REVIEW.search(clause):
             n = _PR_NUM.search(line)
             return f'update(wait_kind="event", wait_event="pr_merged <owner/repo>#{n.group(1) if n else "N"}", until="YYYY-MM-DD")'
-        if _PERSON_WAIT.search(clause):
+        if _PERSON_WAIT.search(clause) or _WAIT_NAME.search(clause):
             return 'update(needs=["<person>"], mover="<person>")'
     return ""
 

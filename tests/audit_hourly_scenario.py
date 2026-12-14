@@ -1201,6 +1201,12 @@ tagged29(10, ["home-peer: fix the rows"], ["CI \ub300\uae30"])
 tagged29(11, ["home-peer: fix the rows"], ["\uc0c8 \uac80\uc218 \ub300\uae30"])
 tagged29(12, ["home-peer: fix the rows"], ["Kim \ud655\uc778 \ub300\uae30(1204)"])
 tagged29(13, ["home-peer: held\u00b7ack on the notice"], ["verifying the patch"])
+tagged29(14, ["home-peer: ship the fix"], ["PR 1249 \uac80\uc218 \ud1b5\uacfc, \ubc30\ud3ec \ub300\uae30"])      # live: the pull request first, its wait in the next comma clause
+tagged29(15, ["home-peer: ship the fix"], ["PR 1253 \uac80\uc218 \uc911, CI \ub3c4\ub294 \uc911"])      # live: review and CI run, nothing waits
+tagged29(16, ["home-peer: ship the fix"], ["0.5.2 published; wait Kim's install"])
+from stackshot.service import wait_fixes as _wf29
+_wf_facts29 = _wf29._wait_end_facts
+_wf29._wait_end_facts = lambda: _wf_facts29()._replace(item_prs=lambda gid: ["acme/widgets#1249"] if gid == "a14" else [])      # item 14 is anchored to the pull request its status line names
 tagged29(5, ["home-peer: fix the rows"], ["wait until " + time.strftime("%b ", time.gmtime(now0 + 3 * 86400)) + str(time.gmtime(now0 + 3 * 86400).tm_mday)])
 sent.clear()
 tick()
@@ -1214,6 +1220,11 @@ check("29 …a status line that states no wait leaves the line as it was", t4.st
 check("29 …a dated wait in the status line names the dated park", 'update(until="' in t5 and "wait_reason" in t5, t5)
 t10, t11, t12, t13 = (lines(i)[-1]["text"] for i in (10, 11, 12, 13))
 check("29 an idle item whose status line waits on CI or a review only (no event the server can read): the line carries the call that sets a merge wait", all(HR.HINT_LEAD + 'update(wait_kind="event", wait_event="pr_merged <owner/repo>#N"' in t for t in (t10, t11)), (t10, t11))
+_wf29._wait_end_facts = _wf_facts29
+t14, t15, t16 = (lines(i)[-1]["text"] for i in (14, 15, 16))
+check("29 an idle item whose status line names a pull request first and its wait in the next comma clause: the line carries the call that sets a merge wait on it", HR.HINT_LEAD + 'update(wait_kind="event", wait_event="pr_merged acme/widgets#1249"' in t14, t14)
+check("29 …a status line of a review and a CI that run: no call, an idle line as before", "update(" not in t15 and HR.HINT_LEAD not in t15 and lines(15)[-1]["kind"] == "audit_idle", t15)
+check("29 …'wait <Name>'s ...': the line says to set needs and mover to that person", HR.HINT_LEAD + 'update(needs=["<person>"], mover="<person>")' in t16, t16)
 check("29 …a wait on a person: the line says to set needs and mover to that person", HR.HINT_LEAD + 'update(needs=["<person>"], mover="<person>")' in t12, t12)
 check("29 …'held\u00b7ack' in a next line of an item whose status is no wait: no hint", HR.HINT_LEAD not in t13 and "update(" not in t13, t13)
 check("29 …these lines stay inside the clip and are still idle lines", all(len(t) <= HL.CLIP and lines(i)[-1]["kind"] == "audit_idle" for i, t in ((10, t10), (11, t11), (12, t12), (13, t13))), [len(x) for x in (t10, t11, t12, t13)])
