@@ -1062,15 +1062,15 @@ rw2 = go(f25s, now=now + 2)
 check("…and a repeat keeps its first run's stamps", all(f["sending_from"] == rw["sending_from"] and f["run_started"] == rw["started"] for f in rw2["findings"] if "sent" in f) and rw2["repeats"] == len(rw["findings"]), rw2["findings"])
 
 # a run that starts just before a local midnight and a second one just after it: the same stretch, whatever the calendar says. It is run as the suite would be run at three clock times (the real
-# one, 02:00:30 local and midday): the item's wake is two hours before the suite's own clock, and must be set again relative to the run's own first time, or the second run, which reaches that
-# wake, makes a new finding of a stale item the first run did not have (the suite failed every day for the minute from 02:00:00 local, 22:00:00 UTC).
+# one, 02:00:30 local and midday). The first run of the section is T0, a second before midnight; an item woken at the suite's clock minus 2 hours (02:00 local when the suite runs then) is not yet
+# past its wake at T0 and is at T0 + 4, so the second run found a stale item the first had not (the suite failed every day for the minute from 02:00 local, 22:00 UTC).
 for label, real in (("at the real clock", now), ("at 02:00:30 local", now - (now + ZONE_OFFSET) % 86400 + 2 * H + 30), ("at midday local", now - (now + ZONE_OFFSET) % 86400 + 12 * H)):
     rec_clear()
     T0 = real - (real + ZONE_OFFSET) % 86400 - 2                    # the last local midnight minus 2 seconds: at or before `real`, at most a day and 2 seconds back, whatever day the suite runs
     assert T0 <= real and real - T0 <= 86400 + 2, (real, T0)
     f25m = {k: dict(v, metadata=dict(v["metadata"])) for k, v in f25s.items()}                      # the items as they stood at T0: every write is older than the first run
     for _it in f25m.values(): _it["written_by"] = "home-agent"
-    f25m["a2"]["metadata"]["wake"] = local(real - 2 * H)                                             # as the suite run at `real` builds it (f25s above is built at the real clock)
+    f25m["a2"]["metadata"]["wake"] = local(T0 - 2 * H)                                               # past at both runs, whatever the clock: two hours before the first run (f25s's own wake is two hours before the suite's clock, which can fall between the two runs)
     f25m["a2"]["updated"] = f25m["a2"]["written_at"] = T0 - 3 * 86400                                   # older than the prior record's start, T0 - 2 days
     f25m["a3"]["updated"] = f25m["a3"]["written_at"] = T0 - H
     (T / "state/audit" / f"run-{AR._date_of(T0 - 2 * 86400)}.json").write_text(json.dumps({"started": T0 - 2 * 86400, "finished": T0 - 2 * 86400 + 60, "items_read": 10, "by_session": {}, "by_category": {},
