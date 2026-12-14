@@ -81,6 +81,59 @@ def turn_sender_cap_per_hour() -> int:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else RESULT_TURN_CAP_PER_HOUR
 
 
+def door_back() -> str:
+    """`[front] back`: the one back session that stands at the board's front agent's door (the name of a session). "" when the key is missing, is no name or is not set: nothing changes for the instance (a message or notice for the front agent goes to it as before)."""
+    raw = _cfg.get("front", "back", default="")
+    return raw.strip() if isinstance(raw, str) else ""
+
+
+def door_alive(back: str) -> bool:
+    """Can a line still reach the back session `back`? Its row is in the sessions index under that name or id, is running or gone for less than the grace, is no retired name-line session and its pane is not dead (liveness.pane_dead).
+    False on any failure and for a session the index does not know: the door then stays open to the front agent (fail open)."""
+    try:
+        from stackshot.fleet import liveness as _lv
+        from stackshot.fleet import sessions_registry as _sr
+        idx = _sr._sessions_index()
+        rows = [r for k, r in idx.items() if isinstance(r, dict) and (k == back or str(r.get("name") or "") == back)]
+        if not rows:
+            return False
+        roles = _anc.session_roles()
+        held = next((k for k in roles if k.casefold() == back.casefold()), "")
+        if held and roles[held].get("retired") and not any(_lv.running(r) for r in rows):
+            return False
+        return any(_lv.present(r) and not _lv.pane_dead(r) for r in rows)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def door_for(agent: str) -> str:
+    """The back session a message or notice for `agent` goes to instead, when `agent` is the board's front agent (anchors.sole_front: `[front] agent`, else the board's record) and `[front] back` names a back session that is alive (`door_alive`); else "".
+    "" for any other agent, for the back session itself, with no `back` key and on any failure: today's routing stands."""
+    try:
+        back = door_back()
+        if not back or not str(agent or "").strip():
+            return ""
+        front = _anc.sole_front()
+        if not front or not _anc.same_session(agent, front) or _anc.same_session(agent, back):
+            return ""
+        return back if door_alive(back) else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def door_refusal(field: str, names: Iterable[str]) -> str:
+    """The refusal line of a new write that puts the board's front agent in `field` (observers, then, needs or mover) while `[front] back` is set: "" when no name in `names` is the front agent or no `back` is set."""
+    try:
+        back = door_back()
+        front = _anc.sole_front() if back else ""
+        if not back or not front or not any(_anc.same_session(n, front) for n in names if str(n or "").strip()):
+            return ""
+        return (f"{front} is the board's front agent and takes no part in `{field}`: its one direct door is its back session, {back}. Name {back} instead (or leave the field out); "
+                f"what only the person can decide reaches him on the board, and {back} passes on to {front} what he must hear.")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _gids(subject: Iterable[str] | str) -> list[str]:
     """The item ids of a subject (a list, or a comma or space separated string): only the store's own spelling, a letter and digits."""
     parts = re.split(r"[,\s]+", subject) if isinstance(subject, str) else [str(x) for x in subject]

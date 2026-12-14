@@ -57,7 +57,7 @@ from stackshot.model import wait_tells as _wtell
 from stackshot.model import work as _work
 from stackshot.model.bullet_text import RX_MD_LINK, RX_NAKED_URL, _clip_line, goal_of, goal_words, stated_goal
 from stackshot.model.ids import _norm_id, name_read as _name_read
-from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_list, _needs_of, _needs_sessions, _needs_store, _waits_decision
+from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_kinds, _needs_list, _needs_of, _observers_of, _needs_sessions, _needs_store, _waits_decision
 from stackshot.projects import pages as _pages
 from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import size_notice as _size_notice
@@ -312,13 +312,13 @@ def update_unlocked(
             needs, needs_set = [*was_needs, "decision"], True
             ask_note = "\n(added the decision need; the question is on his move now)"
     if needs_set:
-        if (got_needs := fc.call(_gates.gate_needs, needs, proj_for, own_for, _model.norm_who(meta.get("then")))) is not None:
+        if (got_needs := fc.call(_gates.gate_needs, needs, proj_for, own_for, _model.norm_who(meta.get("then")), _needs_sessions(meta))) is not None:
             _needs_store(meta, got_needs)
     if agent.strip():                                  # the older form: that session becomes the one named in needs; "none" takes the sessions out
         kinds = _needs_kinds(meta)
         if agent.strip().lower() in h.ask_none:
             _needs_store(meta, _canon_needs(kinds))
-        elif (got_agent := fc.call(_gates.gate_needs_session, agent, proj_for, own_for, _model.norm_who(meta.get("then")), sender.strip(), _gates.lazy_said(said, sender.strip()))) is not None:
+        elif (got_agent := fc.call(_gates.gate_needs_session, agent, proj_for, own_for, _model.norm_who(meta.get("then")), sender.strip(), _gates.lazy_said(said, sender.strip()), "update", _needs_sessions(meta))) is not None:
             _needs_store(meta, _canon_needs([*kinds, got_agent], _anc.names()))
     reword, step = _server_step_reworded(item_was, reword, step)      # a reword of the line the server keeps from step= is the new step text, as the same call would give it
     step_written = step      # the step text this call wrote, for the note on a step with no link (the name `step` is reused below for the owner's notice)
@@ -383,7 +383,7 @@ def update_unlocked(
     if clear_obs:
         meta.pop("observers", None)
     elif observers is not None and (observers if isinstance(observers, list) else observers.strip()):
-        if (got_obs := fc.call(_gates.gate_observers, observers)) is not None:
+        if (got_obs := fc.call(_gates.gate_observers, observers, _observers_of(meta))) is not None:
             meta["observers"] = got_obs
     # after=[] and after="none" clear it, and so does clear_after=true: a client (claude.ai's connector, found once) drops
     # an empty list before it reaches the server, so the flag is the form that survives it, like clear_needs and clear_due

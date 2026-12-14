@@ -1832,6 +1832,15 @@ def tell_or_hold(gid: str, owner: str, note: str, hold: str, tag: str = "wake") 
     return tell_woken(gid, owner, note, tag=tag)
 
 
+def door_target(owner: str, gid: str = "", tag: str = "") -> str:
+    """The back session a notice for `owner` goes to instead (`[front] back`, front_turn.door_for), when `owner` is the board's front agent and that session is alive; else "" (the notice goes to `owner` as before: no `back` key, another recipient, or a back
+    session that is dead or offline). The one exception is the person's board answer (`tag` answer): it goes to the front agent when he asked it to tell him about the item (the item's `tell_him`, front_turn.asked), the case he opened it at the front agent for."""
+    back = _front_turn.door_for(owner)
+    if back and tag == "answer" and _front_turn.asked(owner, gid):
+        return ""
+    return back
+
+
 def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict[str, Any] | None" = None) -> "threading.Thread | None":
     """The wake pass's one line to the item's mover, through push.py in the background (as the keeper relay sends). A
     failure is a stderr line and, since the owner's one rule, a record on the item (record_undelivered), never an exception: the
@@ -1843,6 +1852,8 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     if not owner:
         print(f"{tag}: {gid} has no owner to tell", file=sys.stderr, flush=True)
         return None
+    if back := door_target(owner, gid, tag):      # the board's front agent has one door, its back session (`[front] back`): the notice goes there, and the front gate below sees no front agent
+        owner = back
     if front_gate(gid, owner, note, tag, getattr(FRONT_HINT, "kind", "")):
         return None
     kind = getattr(FRONT_HINT, "kind", "") or FRONT_TAG_KIND.get(tag, "progress")      # the gate's own kind, read here: the push thread below has no hint of its own

@@ -58,6 +58,7 @@ from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import migration as _mig
 from stackshot.model import model_guards as _mg
+from stackshot.service import front_turn as _front_turn
 from stackshot.model.needs import _after_of, _canon_needs, _needs_kinds, _NEEDS_KINDS, _needs_list, _needs_sessions, _waits_decision
 from stackshot.model import nextlines as _nl
 from stackshot.model import note_read as _noteread
@@ -343,6 +344,15 @@ def handed_back(value: str, sender: str, builder: list[str], meta: "dict[str, An
         return False
 
 
+def refuse_door(field: str, names: Any, current: Any = ()) -> None:
+    """A new write that puts the board's front agent in `field` (observers, then, needs, mover) is refused while `[front] back` names its one back session (front_turn.door_refusal); a name the field already stores (`current`) is no new write. Raises ToolError."""
+    cur = [str(c).strip() for c in (current or []) if str(c).strip()] if not isinstance(current, str) else [current.strip()]
+    new = [n for n in names if str(n or "").strip() and not any(_anc.same_session(n, c) for c in cur)]
+    why = _front_turn.door_refusal(field, new) if new else ""
+    if why:
+        raise ToolError("Refused: " + why)
+
+
 def fix_front_mover(field: str, value: str, sender: str, project: str, current: str, meta: "dict[str, Any] | None", said_l: "Callable[[], list[dict[str, Any]]] | None" = None, verb: str = "update", item: "dict[str, Any] | None" = None, marked: "frozenset[int] | None" = frozenset(), ends: bool = False) -> "tuple[str, str, list[tuple[str, str, str]]]":
     """The front-mover rule as a fix (server_fixes.FRONT_MOVER): a mover or then that another session sets to a front agent becomes the project's builder, since the front agent gets
     no hand-off notice. → (the value to use, the note for the reply, the fixes to record on the item: (fix, token, History line), a line of "" = take the mark off). The value is the one sent when it is
@@ -354,6 +364,8 @@ def fix_front_mover(field: str, value: str, sender: str, project: str, current: 
     owner's words (`sibling_quote`, the wake cap's reading). The value is then kept as sent, builder or none, with a note; the hand-off record carries his quoted words and its notice (handoff_notify) tells the sibling. With no
     such words a sibling's swap note says how to send them (`verb`: the call, update or create, the note names)."""
     h = _hooks()
+    if field in ("mover", "then") and _model.clean(value) and _model.clean(value).lower() not in h.ask_none:
+        refuse_door(field, [_model.clean(value)], [current])      # before the builder swap: the front agent is no mover or then, whoever writes it
     case = _front_mover_case(field, value, sender, project, current)
     if case is None:
         return value, "", []
@@ -442,7 +454,7 @@ def gate_front_step(gid: str, item: dict[str, Any], before: list[dict[str, Any]]
         print(f"front-step gate: {gid or 'a new item'} not judged ({e.__class__.__name__}: {e}); the write passes", file=sys.stderr, flush=True)
 
 
-def gate_needs_session(name: str, project: str, owner: str, also: str = "", by: str = "", said_l: "Callable[[], list[dict[str, Any]]] | None" = None, verb: str = "update") -> str:
+def gate_needs_session(name: str, project: str, owner: str, also: str = "", by: str = "", said_l: "Callable[[], list[dict[str, Any]]] | None" = None, verb: str = "update", current: Any = ()) -> str:
     """A session name for an item's needs → the name stored. Allowed: the item's mover itself; a background agent (or the name-line
     session of a one-session page, which no agents map retires) of any project (anchors.session_roles, which roles.json builds on); the keeper of
     the item's own page (a sub-page's `agent:`). Refused: another user-facing agent (its part is its own item, linked with after=), a retired
@@ -450,6 +462,7 @@ def gate_needs_session(name: str, project: str, owner: str, also: str = "", by: 
     with the owner's words in `said_l` (`lazy_said`, read as `sibling_quote` reads them): the sibling is stored; without them the refusal ends with how to send them."""
     h = _hooks()
     name = name.strip()
+    refuse_door("needs", [name], current)      # the front agent is named in no new needs (`[front] back`), the item's own mover included
     nm = _anc.names()
     me = _anc.canonical(name, nm)
     same = lambda x: bool(x) and (x == name or _anc.canonical(x, nm) == me)
@@ -480,7 +493,7 @@ def gate_needs_session(name: str, project: str, owner: str, also: str = "", by: 
                     f"those (for {hub}: {choices}), decision, or external")
 
 
-def gate_needs(needs: Any, project: str, owner: str, also: str = "") -> list[str]:
+def gate_needs(needs: Any, project: str, owner: str, also: str = "", current: Any = ()) -> list[str]:
     """needs as given (a list, or a string with commas) → the list stored, in its canonical order. Refuses a word that is neither
     a kind from [metadata.needs] enum nor an allowed session."""
     if isinstance(needs, str):
@@ -498,11 +511,11 @@ def gate_needs(needs: Any, project: str, owner: str, also: str = "") -> list[str
         elif x.lower() in _NEEDS_KINDS:
             raise ToolError(f"Refused: needs {x!r} is not allowed here; the kinds are {kinds}")
         else:
-            out.append(gate_needs_session(x, project, owner, also))
+            out.append(gate_needs_session(x, project, owner, also, current=current))
     return _canon_needs(out, _anc.names())
 
 
-def gate_observers(observers: Any) -> list[str]:
+def gate_observers(observers: Any, current: Any = (), door: bool = True) -> list[str]:
     """observers as given (a list, or a comma-separated string) → the names stored: sessions the fleet, a page or a cloud id names."""
     h = _hooks()
     if isinstance(observers, str):
@@ -516,6 +529,8 @@ def gate_observers(observers: Any) -> list[str]:
             continue
         me = _anc.canonical(x, nm)
         known = _anc.is_id(x) or x in roles or nm.get(me, "") or any(n == x for n in nm.values())
+        if door:
+            refuse_door("observers", [x], current)      # the front agent is no new observer (`[front] back`); tell_him is no observers list (door=False)
         if not known:
             raise ToolError(f"Refused: observer {x!r} names no session: a pane's name, a transcript id, a cse_… id, or a session a project page lists")
         name = h.store_ref(nm.get(me, "") or x)
@@ -530,7 +545,7 @@ def gate_tell_him(names: Any, said_l: list[dict[str, Any]]) -> list[str]:
     if not any(e.get("checked") and e.get("tag") == "Acked-by" and e.get("kind") != _said.ACTED for e in said_l or []):
         raise ToolError(f"Refused: tell_him records that {_model.member_word()} asked a front agent to tell him about this item, so the write carries his own words: said=[{{tag: Acked-by, quote: his sentence verbatim, msg: the uuid of his message}}], "
                         "checked against the transcript (an unchecked one is not enough). Without it nothing is recorded; tell_him=\"none\" takes an ask back without it.")
-    return gate_observers(names)
+    return gate_observers(names, door=False)
 
 
 def gate_work_writer(gid: str, writer: str, owner: str, meta: dict[str, Any], finishing: bool = False) -> None:
