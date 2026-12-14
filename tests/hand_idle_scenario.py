@@ -904,6 +904,50 @@ def probe_why_reads_once():
     got = HI.pick_free_why(["team-back"], {}, lambda w: "idle", dead_, lambda a, b: a == b, "home-peer")
     return calls == ["team-back"] and got == ("", ["team-back (asleep)"])
 check("12 pick_free_why asks `dead` once per candidate, so a failing sleep read prints one line", probe_why_reads_once() is True)
+# ---- 12b. a started item whose mover sleeps on after its tell goes to a free builder once the tell is SLEEPER_BOUND old
+def sleeper_told(free=True):
+    """A started item on a sleeping mover, told at now0 (its sleep began 30 minutes before); a builder is idle when `free`."""
+    wipe(); sleep_reset(); on(); put(1, act=90, steps=STEPS_IP); sleep("home-peer", now0 - 30 * MIN)
+    if free: panes["team-back"] = "idle"
+    mtick()
+def probe_sleeper_handed():
+    sleeper_told(); n_before = len(to_builder("team-back")); got = tick(now0 + HI.SLEEPER_BOUND)
+    sleep_reset(); h = history(1)
+    return (HI.SLEEPER_BOUND == 2 * H and n_before == 0 and got == ["a1"] and mover_of(1) == "team-back" and len(to_builder("team-back")) == 1
+            and len(h) == 2 and h[1].startswith("handed to team-back:") and "home-peer was asleep and was told" in h[1] and "after 2 hours" in h[1] and "(it was with home-peer)" in h[1])
+rule("12b a started item whose mover slept on 2 hours after its tell goes to a free builder, and its History line says the mover was asleep and told", probe_sleeper_handed, [(HI, "sleeper_told_long", lambda *a: False)])
+def probe_sleeper_too_soon():
+    sleeper_told(); got = tick(now0 + 2 * H - MIN); sleep_reset()
+    return got == [] and mover_of(1) == "home-peer" and len(to_builder("team-back")) == 0
+rule("12b a sleeper told less than the bound ago keeps its item", probe_sleeper_too_soon, [(HI, "SLEEPER_BOUND", 0.0)])
+def probe_awake_started():
+    wipe(); sleep_reset(); on(); put(1, act=90, steps=STEPS_IP); panes["team-back"] = "idle"; mtick()
+    got = tick(now0 + 3 * H); return got == [] and mover_of(1) == "home-peer"
+rule("12b a started item whose mover is awake stays with it, however long ago it was told", probe_awake_started, [(audit_ticks_svc, "_sleep_since", lambda who, idx=None: 1.0 if who == "home-peer" else 0.0)])
+def probe_sleeper_never_told():
+    wipe(); sleep_reset(); on(); put(1, act=90, steps=STEPS_IP); panes["team-back"] = "idle"; sleep("home-peer", now0 - 30 * MIN)
+    got = tick(now0 + 3 * H); sleep_reset(); return got == [] and mover_of(1) == "home-peer"
+rule("12b a sleeper that was never told is not handed on yet (the tell comes first)", probe_sleeper_never_told, [(HI, "sleeper_told_long", lambda meta, since, now: True)])
+def probe_sleeper_told_before_sleep():
+    wipe(); sleep_reset(); on(); put(1, act=90, steps=STEPS_IP, hand_idle={"mover_told_at": now0 - 3 * H}); panes["team-back"] = "idle"; sleep("home-peer", now0 - 30 * MIN)
+    got = tick(now0 + 3 * H); sleep_reset(); return got == [] and mover_of(1) == "home-peer"
+check("12b a tell from before the present sleep does not count", probe_sleeper_told_before_sleep() is True)
+def probe_sleeper_not_again():
+    wipe(); sleep_reset(); on(); put(1, act=90, steps=STEPS_IP, hand_idle={"mover_told_at": now0, "handed_at": now0 + H, "from": "x", "to": "team-back"}); panes["team-back"] = "idle"; sleep("home-peer", now0 - 30 * MIN)
+    got = tick(now0 + HI.SLEEPER_BOUND); sleep_reset(); return got == [] and mover_of(1) == "home-peer"
+rule("12b an item handed on within the day is not handed again by the sleeper bound", probe_sleeper_not_again, [(HI, "handed_recently", lambda meta, now: False)])
+def probe_sleeper_no_builder():
+    sleeper_told(free=False); all_busy(); got = tick(now0 + HI.SLEEPER_BOUND); n = len(to_mover()); sleep_reset()
+    return got == [] and mover_of(1) == "home-peer" and n == 1
+check("12b with no builder free the sleeper's item stays and the sleeper is not told again", probe_sleeper_no_builder() is True)
+def probe_sleeper_note():
+    sleeper_told(); h = history(1); sleep_reset()
+    return len(h) == 1 and "has started it and is asleep" in h[0] and "goes to a free builder if home-peer is still asleep 2 hours on" in h[0]
+check("12b the first tell of a sleeper's started item says the item goes on if the mover still sleeps after 2 hours", probe_sleeper_note() is True)
+def probe_awake_note():
+    wipe(); sleep_reset(); off(); put(1, act=90, steps=STEPS_IP); mtick(); h = history(1)
+    return len(h) == 1 and "has started it, so it stays with home-peer and goes to no builder while it is awake" in h[0]
+check("12b the first tell of an awake mover's started item still says it goes to no builder", probe_awake_note() is True)
 _fleet_sessions_registry._sessions_index = _real_index
 sleep_reset()
 

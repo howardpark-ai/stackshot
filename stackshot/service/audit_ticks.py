@@ -654,7 +654,7 @@ def _other_passes_skip(items: "dict[str, dict[str, Any]]", now: float, env: Any)
     skip: set[str] = set()
     _hi, _bt, _silence = _hooks().audit_mod("hand_idle"), _hooks().audit_mod("busy_tell"), _hooks().audit_mod("silence")
     if _hi.enabled() and not _handoff.handoff_paused():
-        skip |= {g for g, _r in _hi.due_all(items, now, getattr(env, "is_front", None), _same_session(), _anchored_check())}
+        skip |= {g for g, _r in _hi.due_all(items, now, getattr(env, "is_front", None), _same_session(), _anchored_check(), _sleep_since)}
     if _bt.enabled():
         isf = getattr(env, "is_front_or_unread", None) or getattr(env, "is_front", None)
         skip |= {g for g, _r in _bt.due_all(items, now, isf, _silence.queued(items, now, env), _bt.hours())}
@@ -847,7 +847,7 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     env = env if env is not None else _silence_env()
     front = env.is_front if hasattr(env, "is_front") else None
     same, anchored = _same_session(), _anchored_check()      # an item its mover STARTED is not due (hand_idle.started_reason, read as the balancer reads it): it stays with the mover, whom the mover tell tells
-    rows = _hi.due_all(items, now, front, same, anchored)
+    rows = _hi.due_all(items, now, front, same, anchored, _sleep_since)      # a started item of a mover that sleeps on after its tell (`hand_idle.SLEEPER_BOUND`) is due too
     if not rows:
         return []
     if status is None or dead is None:
@@ -882,24 +882,26 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
             if to:
                 def still(item: dict[str, Any], st: "_ho.Step") -> bool:      # under the item lock, on the fresh read: still due, and still with the mover it was found with; the stamp goes on the metadata the move saves
-                    cur = _hi.due({**items, st.gid: item}, st.gid, now, front, same, anchored)
+                    cur = _hi.due({**items, st.gid: item}, st.gid, now, front, same, anchored, _sleep_since)
                     if cur is None or not _handoff.ho_same(cur["mover"], st.frm):
                         return False
                     _hi.mark_handed(item.setdefault("metadata", {}), now, st.frm, st.to)
                     return True
-                st = _ho.Step("move", gid, f"{_hi.WHY} (it was with {_sr._session_label(row['mover'])})", row["mover"], to, via="orphan")
+                was = _sr._session_label(row["mover"])
+                why = f"{_hi.WHY}; {was} was asleep and was told, so after {int(_hi.SLEEPER_BOUND // 3600)} hours it went on" if row.get("sleeper") else _hi.WHY      # the History line and the notice say why it left a mover that had started it
+                st = _ho.Step("move", gid, f"{why} (it was with {was})", row["mover"], to, via="orphan")
                 if not _handoff.handoff_exec([st], now, verify=False, recheck=still):
                     continue
                 handed.append(gid)
                 busy.append(to)
                 _admission.stamp(to, now)
                 if main:
-                    told.setdefault(main, []).append((gid, f"{lead}: no activity for an hour and nothing the audit could verify, so it went from {_sr._session_label(row['mover'])} to {_sr._session_label(to)}"))
+                    told.setdefault(main, []).append((gid, f"{lead}: no activity for an hour and nothing the audit could verify, so it went from {_sr._session_label(row['mover'])} to {_sr._session_label(to)}" + (", its mover being asleep after the tell" if row.get("sleeper") else "")))
                 print(f"audit: {gid} idle, handed from {row['mover']} to {to}", file=sys.stderr, flush=True)
             elif not row["told_none"] or row["mover_due"]:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)
-                    cur = _hi.due({**items, gid: item}, gid, now, front, same, anchored)
+                    cur = _hi.due({**items, gid: item}, gid, now, front, same, anchored, _sleep_since)
                     if cur is None or not _handoff.ho_same(cur["mover"], row["mover"]):
                         continue
                     first_none, tell_mover = not cur["told_none"], cur["mover_due"] and not _members.is_member(cur["mover"])      # under the lock, on the fresh read: what is still owed
@@ -983,7 +985,10 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
                 _hi.mark_mover_told(meta, now)
                 if cur["mover_first"]:      # one History line for the first tell of a stretch; the hourly repeats write none
                     who = _sr._session_label(mover)
-                    _stall.note(meta, now, (f"no activity for an hour and nothing verified, but {who} has started it, so it stays with {who} and goes to no builder: " if cur["started"] else "no activity for an hour and nothing verified: ") + f"the audit tells {who} every hour until it works on the item or hands it back")
+                    if cur["started"] and slept:      # a started item of a sleeper: the tell is the one it gets, and the item goes on if it still sleeps after the bound
+                        _stall.note(meta, now, f"no activity for an hour and nothing verified, but {who} has started it and is asleep: the audit tells {who} once, and the item goes to a free builder if {who} is still asleep {int(_hi.SLEEPER_BOUND // 3600)} hours on")
+                    else:
+                        _stall.note(meta, now, (f"no activity for an hour and nothing verified, but {who} has started it, so it stays with {who} and goes to no builder while it is awake: " if cur["started"] else "no activity for an hour and nothing verified: ") + f"the audit tells {who} every hour until it works on the item or hands it back")
                 _writes.save(gid, item, note="audit: idle mover told")
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
             told.setdefault(mover, []).append((gid, f"{lead}: your item has had no update for over an hour; update it or hand it back"))
