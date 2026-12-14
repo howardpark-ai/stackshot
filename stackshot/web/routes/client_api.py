@@ -295,6 +295,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         to, text, sender = (str(body.get(k) or "").strip() for k in ("to", "text", "sender"))
         if not (to and text and sender):
             return 400, {"error": "to, text and sender are required: the recipient, the message and the sending session"}
+        if _messaging._only_informs(text):      # a SendMessage that says in a fixed phrase that nothing is needed (and asks nothing) hands nothing over
+            return 200, {"result": ""}
         try:
             return 200, {"result": _agent_names._name_on_handover(to, text, sender, via=f"SendMessage on {machine}").strip()}
         except ToolError as e:

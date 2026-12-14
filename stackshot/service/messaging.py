@@ -170,6 +170,18 @@ def _own_no_action(text: str) -> "re.Match[str] | None":
     return next(iter(_own_no_actions(text)), None)
 
 
+def _only_informs(raw: str, fyi: bool = False) -> bool:
+    """Does this message only inform, so that it hands nothing over? True for a message sent with fyi=true, and for one that says in a fixed phrase (`_NOT_FOR_OWNER`, as its own statement: "no reply needed", "no action needed", "FYI")
+    that nothing is needed AND whose rest asks nothing (the same test a build report passes, reports.report_doubt with `noted`: no question mark, no word of trouble or waiting, nobody named to act). A message that asks something
+    of its recipient is no note whatever phrase it carries, so a request that ends "no reply needed" still hands its item over. Such a message names the recipient in no item's needs."""
+    if fyi:
+        return True
+    try:
+        return _own_no_action(raw) is not None and not _reports.report_doubt(_without_no_action(raw), (), noted=True)
+    except Exception:  # noqa: BLE001  — the test is an extra: on any failure the message is read as a handover, as before
+        return False
+
+
 def _without_no_action(text: str) -> str:
     """`text` with each phrase that `_own_no_actions` finds blanked out (the status-shape test reads the rest); a phrase used inside a request stays."""
     out, at = [], 0
@@ -1731,7 +1743,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     if not origin and not held:
         _handoff.handoff_told_text(to, text, outcome, err)      # a message to an item's mover that names the item is a notice about it: its hand-off is delivered, or waits in the inbox
     named = ""
-    if name_items and not origin and outcome.startswith(("delivered", "queued", "inbox")):   # a session's handover to a background agent names it on the items the text names
+    if name_items and not origin and not _only_informs(raw, fyi) and outcome.startswith(("delivered", "queued", "inbox")):   # a session's handover to a background agent names it on the items the text names
         try:
             named = _agent_names._name_on_handover(to, raw, sender, idx)   # the sender's own words, as before the rewrite above
         except Exception as e:  # noqa: BLE001  — the message went; a naming that fails is a stderr line, never a failed delivery
