@@ -390,6 +390,13 @@ check("6g wake: a send step closed by the park comes back as a decision that nam
       mt(501)["needs"] == ["decision"] and "what to do with" not in mt(501)["ask"] and "draft" in mt(501)["ask"].lower(), mt(501))
 check("6g wake: ...with Send, Change it and Don't send, and the draft shown again (not retired)",
       [o["label"] for o in mt(501).get("options") or []] == ["Send", "Change it", "Don't send"] and bool(_draft.of(w501)), mt(501))
+item(504, needs=[OWN], mover=OWN, next=f"{OWN}: send the reply to Sam (the text is in the draft)", draft=SDRAFT)
+upd(504, wake=day(3), **PARK, next=f"{BACK}: wait for Thursday")
+r504 = rd(504); r504["metadata"]["draft_answered"] = True      # he picked Send and the session has not sent the text yet
+(T / "store/a/504.json").write_text(json.dumps(r504))
+wake_all()
+check("6g wake: a draft he already answered Send on is not offered again (a second Send could send it twice) and stays retired",
+      mt(504)["needs"] == ["decision"] and "drafted" not in mt(504)["ask"] and "already answered" in mt(504)["ask"] and not _draft.of(rd(504)) and _draft.to_send(rd(504)), mt(504))
 item(502, needs=["decision"], ask=ASK, options=OPTS)
 upd(502, wake=day(3), **PARK)
 raw502 = rd(502); m502 = raw502["metadata"]
