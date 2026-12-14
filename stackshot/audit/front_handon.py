@@ -42,6 +42,8 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[
     meta = (items.get(gid) or {}).get("metadata")
     if _hi.handed_recently(meta if isinstance(meta, dict) else {}, now):
         return None      # handed on in the last 24 hours (by this or by the idle pass): the hand-over's own guard
+    if _fp.told_lately(meta if isinstance(meta, dict) else {}, now, busy=False):
+        return None      # its mover was told within the hour (audit/hand_idle.py `mover_told_at`, said "not handed to anyone"): the hand-on waits until the hour is out, and runs before the tell's next turn
     return row
 
 

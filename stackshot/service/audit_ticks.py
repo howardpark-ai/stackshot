@@ -980,6 +980,10 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
         except Exception:  # noqa: BLE001  — a record that cannot be read: no front agent is told this tick
             marks = None
         held = set(skip)
+        _bt, _hourly = _hooks().audit_mod("busy_tell"), _hooks().audit_mod("hourly")
+        if _bt.enabled() and _hourly.enabled():      # the busy-stretch tell, which runs next, tells such an item at this tick: one message
+            isf = getattr(env, "is_front_or_unread", None) or getattr(env, "is_front", None)
+            held |= {g for g, _r in _bt.due_all(items, now, isf, queue, _bt.hours())}
         rows = [(g, r) for g, r in rows if not r["front_open"] or (marks is not None and g not in held and not _fp.marked_recently(marks, g, now) and not _fp.told_lately(items[g].get("metadata") or {}, now, False))]
     if not rows:
         return []

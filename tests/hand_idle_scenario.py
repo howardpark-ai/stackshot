@@ -1061,5 +1061,28 @@ def probe_log_raises():
     return got == ["a1"] and "skipped idle lines not named: OSError" in e.text
 check("13 a failure in the skip log does not cost the minute's tell", probe_log_raises() is True)
 
+
+# ---- 13c. the busy-stretch tell and the front hand-on keep to the same one message an hour
+BT = audit_ticks_svc._hooks().audit_mod("busy_tell"); FH = audit_ticks_svc._hooks().audit_mod("front_handon")
+def btick(at=None):
+    at = now0 if at is None else at
+    CLK.t = at
+    try: return audit_ticks_svc._busy_tell_tick(now=at)
+    finally: CLK.t = None
+def probe_busy_same_tick():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=250)
+    isf = lambda m, p: m == "home-main"
+    due = [g for g, _r in BT.due_all(rd_all(), now0, isf, {}, BT.hours())]
+    told = mtick(); busy = btick()
+    return (due == ["a1"] and len(to_mover("home-main")) == 1 and (told == [] or busy == [])) or (due, told, busy, len(to_mover("home-main")))
+x13 = probe_busy_same_tick(); check("13 a front item the busy-stretch tell tells at this tick is not also told by the mover tell: one message", x13 is True, x13)
+def probe_handon_after_tell():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90); mtick()
+    isf, idle, here = (lambda m, p: m == "home-main"), (lambda w: True), (lambda w: False)
+    early = FH.due(rd_all(), "a1", now0 + 10 * MIN, isf, idle, here, HI._same_name)
+    late = FH.due(rd_all(), "a1", now0 + 61 * MIN, isf, idle, here, HI._same_name)
+    return (len(to_mover("home-main")) == 1 and early is None and late is not None) or (len(to_mover("home-main")), early, late)
+x13 = probe_handon_after_tell(); check("13 a front item its mover was told of (\"not handed to anyone\") is not handed on inside the hour, and is once the hour is out", x13 is True, x13)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

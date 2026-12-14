@@ -129,9 +129,9 @@ def marked_recently(marks: dict[str, float], gid: str, now: float) -> bool:
     return at is not None and at <= now + GAP and now - at < GAP
 
 
-def told_lately(meta: dict[str, Any], now: float, mover: bool = True) -> bool:
+def told_lately(meta: dict[str, Any], now: float, mover: bool = True, busy: bool = True) -> bool:
     """Did the busy-stretch tell (audit/busy_tell.py, `metadata.busy_tell.at`) or the idle mover's tell (audit/hand_idle.py, `metadata.hand_idle.mover_told_at`) tell the item's agent within `GAP`? The rules nudge one item at most once an hour between them."""
-    for key, field in ((_bt.KEY, "at"),) + (((_hi.KEY, "mover_told_at"),) if mover else ()):      # the idle mover's tell (hand_idle `mover_told_at`) counts the same way, unless `mover` is False (the mover tell asking whether the others told)
+    for key, field in (((_bt.KEY, "at"),) if busy else ()) + (((_hi.KEY, "mover_told_at"),) if mover else ()):      # the idle mover's tell (hand_idle `mover_told_at`) counts the same way, unless `mover` is False (the mover tell asking whether the others told); `busy` False leaves the busy-stretch tell's clock out (the hand-on asking whether the mover tell told)
         rec = meta.get(key)
         at = _number(rec.get(field)) if isinstance(rec, dict) else None
         if at is not None and at <= now + GAP and now - at < GAP:
