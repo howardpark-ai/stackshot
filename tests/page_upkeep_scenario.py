@@ -122,6 +122,25 @@ for the item, or when the page cannot be read.
     out = notes(add(f'<section data-for="item#10">{marks("B", "A")}</section>', 10, 11))
     check("data-for written as an item id", len(out) == 1 and "#10" in out[0], out)
 
+    # a board whose item ids carry a letter (s48): the link and the `data-for` of a block name the item by the same key, so the block is found for it (the letter in either case, the board name before it allowed)
+    (T / "store/s").mkdir(exist_ok=True)
+    s48 = json.loads((T / "store/g/10.json").read_text()); s48["id"] = "s48"; s48["subject"] = "[home] letter item"      # two options, A and B
+    (T / "store/s/48.json").write_text(json.dumps(s48))
+
+    def add_s(body, *links):
+        page = "".join(f'<a href="{BOARD}/items/{n}">item {n}</a> ' for n in links)
+        return notes(TOOL.stackshot_canvas(action="add", page=f"<html><body>{page}<p>Which plan? I recommend red.</p>{body}</body></html>", sender="my-x"))
+    for what, f_ in (("s48", "s48"), ("upper case S48", "S48"), ("the board name before it", "north#s48")):
+        out = add_s(f'<div data-for="{f_}">{marks("B", "A")}</div><div data-for="11">{marks("A", "B", "C")}</div>', "s48", 11)
+        check(f"letter id: a block with data-for {what} is the block of item s48 (its B, A against the item's A, B)", len(out) == 1 and "s48" in out[0] and "B, A" in out[0] and "#11" not in out[0], out)
+    out = add_s(f'<div data-for="s48">{marks("A", "B")}</div><div data-for="11">{marks("B", "A", "C")}</div>', "s48", 11)
+    check("letter id: the block of s48 that agrees is silent, and item 11's block is still its own", len(out) == 1 and "#11" in out[0] and "s48" not in out[0], out)
+    out = add_s(f'<div data-for="48">{marks("B", "A")}</div><div data-for="11">{marks("A", "B", "C")}</div>', "s48", 11)
+    check("letter id: data-for=\"48\" (no letter) is another item than s48 on this board, so s48 has no block and is silent", out == [], out)
+    from stackshot.service import canvas_page as _cp
+    keys = set(_cp.option_marks('<div data-for="S48"><p data-option="A">x</p></div><div data-for="7"><p data-option="B">y</p></div>'))
+    check("letter id: option_marks keys a block by the key item_links gives its link (s48 lower case, 7 a number)", keys == {"s48", 7} and _cp.item_links(f'<a href="{BOARD}/items/S48">x</a>', BOARD) == ["s48"], keys)
+
     # item side
     mk(20, 3); add(marks("C", "A", "B"), 20)
     line = _on.for_item("g20")

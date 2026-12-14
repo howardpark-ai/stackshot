@@ -10,6 +10,8 @@ Covers, for each board X (served at `/<X>/...`, with the `/` shell on):
   * the same cookie still gets 200 at `/<X>/canvas/<n>/raw`, `/<X>/items/<id>/brief`, and, on X's own server, at `/?board=X&canvas=<n>` and `/?item=X/<id>`;
   * a person's own sign-in (no read-only marker) is still sent to the shell: `/<X>/canvas/<n>` is one 302 to `/?board=X&canvas=<n>`, `/<X>/` to `/?board=X`, `/<X>/items/<id>` to `/?item=X/<id>`;
   * a cookie another board issued is refused 403 ("not known to this board", or "does not verify" with another key) on every one of those addresses, `/?board=X&canvas=<n>` and `/?item=X/<id>` included;
+  * at the shell's own addresses (no `/<X>` in front: `/closed`, `/closed?board=...`, `/items/<id>`) the cookie gets the shell's answer, not the board's own page: the one 404 or the shell's Closed page, and `item_redirect` and
+    `canvas_redirect` with the guard's mark on a root-address request answer as without it;
   * the write, API, MCP, sign-in and attachment addresses are refused 403 for the board's own cookie; expiry and revocation refuse it 403 on the addresses above.
 
     tests/run-suite render_cookie_boards      -> exit 0 / 1"""
@@ -144,6 +146,35 @@ def child(phase: str, board: str, root: pathlib.Path) -> int:
                 for p, want in ((f"/?board={other}&canvas=1", 404), (f"/projects?board={other}", 404), (f"/{other}/canvas/1", 403), (f"/{other}/", 403), (f"/{other}/closed", 403)):
                     r = get(p, own)
                     check(f"own cookie: GET {p} (another board) is {want}", r.status_code == want and "storedcanvasword" not in r.text, (r.status_code, r.headers.get("location")))
+        # the shell's own addresses (no `/<board>` in front) are not the board's own address: the cookie is not read there as it is at `/<board>/...`
+        from starlette.requests import Request
+        from stackshot.web.routes import my_boards_links as _mbl
+
+        def at_root(path, query="", marked=True):
+            """A request for a root address (no `board_own_address` mark) that carries the guard's mark of a read-only cookie, as the guard would have set it; `marked=False` is the same request with none."""
+            scope = {"type": "http", "method": "GET", "path": path, "raw_path": path.encode(), "query_string": query.encode(), "headers": [], "scheme": "https", "server": ("stackshot.example.invalid", 443)}
+            return Request({**scope, _rc.MARK: "rid"} if marked else scope)
+
+        r = get("/closed", own)
+        check("own cookie: GET /closed (at the root address) is the shell's Closed page, which lists every board (this board's own page, `/<board>/closed`, does not)", r.status_code == 200 and all(b in r.text for b in BOARDS), (r.status_code, [b for b in BOARDS if b in r.text]))
+        r = get("/closed?board=nosuchboard", own)
+        check("own cookie: GET /closed?board=<no such board> is the one 404", r.status_code == 404, r.status_code)
+        r = get("/items/48", own)
+        check("own cookie: GET /items/48 (the root's, no board named) is the one 404, not the item's page", r.status_code == 404 and "an item" not in r.text, (r.status_code, r.text[:80]))
+        for other in BOARDS:
+            if other != board:
+                r = get(f"/closed?board={other}", own)
+                check(f"own cookie: GET /closed?board={other} (at the root address) is the shell's Closed page, which lists the boards, not this board's own page", r.status_code == 200 and all(b in r.text for b in BOARDS), (r.status_code, [b for b in BOARDS if b in r.text]))
+                got = _mbl.item_redirect(at_root("/items/48", f"board={other}"), "48")
+                check(f"item_redirect with the mark at the root address `/items/48?board={other}` is the one 404, as without the mark", got is not None and got.status_code == 404, got and got.status_code)
+        got = _mbl.item_redirect(at_root("/items/48"), "48")
+        check("item_redirect with the mark at the root address `/items/48` (no board named) is the one 404, as without the mark", got is not None and got.status_code == 404, got and got.status_code)
+        got = _mbl.item_redirect(at_root("/items/48", f"board={board}"), "48")
+        check("item_redirect with the mark at the root address `/items/48?board=<this board>` draws the page (None), as without the mark", got is None, got and got.status_code)
+        got = _mbl.item_redirect(at_root("/items/48", marked=False), "48")
+        check("item_redirect without the mark at the root address `/items/48` is the one 404 too", got is not None and got.status_code == 404, got and got.status_code)
+        got = _mbl.canvas_redirect(at_root("/canvas/1"), 1)
+        check("canvas_redirect with the mark at the root address `/canvas/1` is a 302 to `/` (the mark does not draw it)", got is not None and got.status_code == 302 and got.headers.get("location") == "/", got and (got.status_code, got.headers.get("location")))
         # a person's own sign-in is still moved to the shell
         for p, to in ((f"{pre}/canvas/1", f"/?board={board}&canvas=1"), (f"{pre}/", f"/?board={board}"), (f"{pre}/items/48", f"/?item={board}/48"),
                       (f"{pre}/closed", f"/closed?board={board}")):

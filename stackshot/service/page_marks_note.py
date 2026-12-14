@@ -1,7 +1,7 @@
 """page_marks_note.py: the notice for a decision item whose option letters, their order or their count differ from the options its canvas shows.
 
 The canvas that designs a decision is the one source of its options, in logical order, and the item's options follow it. A canvas marks an option with `data-option="<letter>"` on the element that
-shows it, and a block of a shared canvas with `data-for="<item number>"` on an element around that item's options (canvas_page.option_marks). The board letters an item's options by place (A, B, C ...),
+shows it, and a block of a shared canvas with `data-for="<item id>"` (a number, or a letter and a number such as s48) on an element around that item's options (canvas_page.option_marks). The board letters an item's options by place (A, B, C ...),
 so the item's letters are the first n capitals. Said on a canvas write (for each decision item the page links) and on an item write (for the item): a `notice:` line, never a refusal, and nothing is
 changed. A canvas with no marked options, an item with none, a canvas that cannot be read, or any trouble gives no line."""
 from __future__ import annotations
