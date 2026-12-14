@@ -135,8 +135,8 @@ def body_of(text: Any) -> str:
 _WAITW = re.compile(r"\b(?:wait(?:s|ing|ed)?|await(?:s|ing|ed)?|until|till|once|when|after|pending|blocked)\b", re.I)
 _WAIT_ON = re.compile(r"\b(?:wait(?:s|ing|ed)?\s+(?:for|on)|await(?:s|ing|ed)?|until|till|once|after|when|pending|blocked on)\b", re.I)
 _WAIT_ON_TAG = re.compile(r"^\W*(?:[\w .-]{0,24}:\s*)?(?:(?:it|this|step\s*\d+)\s+)?(?:(?:is|are|currently|still)\s+)*(?:held(?:\s+(?:until|for|on))?|on\s+hold|hold(?:ing)?\s+(?:for|until|on)|follows|(?:fold|roll)s\s+into|blocked\s+by|depends\s+on|gated\s+(?:on|by))\b", re.I)      # a status line states a wait in fewer words ("held until", "follows ledger stage 3", "folds into the ledger"): read only there, and only as the STATE the line opens with (the present tense: not "following the approach of", "folded into", "follows the pattern of")
-_PAST_BEFORE = re.compile(r"\b(?:rebased|rebasing|fixed|started|finished|deployed|already)\b", re.I)      # "rebased after 812 landed, verifying", "I fixed ... after 812": the step is past the id, not waiting for it
-_PAST_AFTER = re.compile(r"\b(?:landed|already)\b", re.I)      # "after 812 landed": it happened
+_PAST_BEFORE = re.compile(r"\b(?:rebased|rebasing|fixed|finished|deployed|built|tested|verified|implemented|updated|done|merged|closed)\b", re.I)      # a past word of the clause: before a bare "after" / "once" / "when" ("rebased after 812, verifying": it is past the id), or between a waiting word and the id; one of an earlier clause ("Fixed the parser, held until board 812 merges") is read by neither
+_PAST_AFTER = re.compile(r"(?:(?:had|was|were|already)\s+)?(?:landed|merged|closed|changed|shipped|released|finished|completed|resolved|fixed|done|passed|updated|built|tested|verified|implemented|deployed|rebased|ended)\b", re.I)      # right after the id: "after 812 landed", "after item 812 changed the schema", "Done after board 812 merged": it happened ("until 812 is merged" and "(already in review)" do not start with one)
 _HOW_WORK = re.compile(r"\b(?:pattern|approach|work|design|convention|example|style|format|way|method|model|rules?|spec|lead)\b", re.I)      # "follows the pattern of board N": how the work is done, not a wait
 # Korean, as escapes (no Hangul in the source). The waiting word comes AFTER the thing waited on ("<ref> <after / until / when it closes>"), or names the wait before it ("on hold: <ref>").
 _KO_WAIT = re.compile(r"\ub300\uae30|\uae30\ub2e4|\ubcf4\ub958|\ub9c9\ud600|\ub9c9\ud798|\ucc28\ub2e8|\uc120\ud589|\uc758\uc874|\ud6c4\uc18d|\ud6c4\ud589")      # wait, wait for, on hold, blocked (twice), blocked off, prerequisite, depends on, follow-up (twice)
@@ -147,19 +147,30 @@ _KO_CLAUSE_END = re.compile(r"[.;!?\n,]")
 _ITEM_WORD = _gh.NamedRx(r"(?<![\w#/-])(?:item|<B>)\s*#?(\d+)\b", re.I)      # "item 1166", "board 1166": read as an item of this board on a status line only (a line of next that says "item 3 of the list" is prose)
 
 
+def _past_before(seg: str, m: re.Match[str]) -> bool:
+    """Does a past word make the waiting word `m` of `seg` no wait: one between it and the id, or (for a bare "after" / "once" / "when", which read as past or as future) one earlier in its own comma clause."""
+    if _PAST_BEFORE.search(seg[m.end():]):
+        return True
+    return m.group(0).lower() in ("after", "once", "when") and bool(_PAST_BEFORE.search(seg[:m.start()].split(",")[-1]))
+
+
 def _wait_before(plain: str, start: int, reach: int = 90, tag: bool = False) -> bool:
-    """Does a waiting word stand in the clause before `start` (not negated)? `tag`: a status line, which also reads "held until", "on hold", "follows" and "blocked by"."""
+    """Does a waiting word stand in the clause before `start` (not negated)? `tag`: a status line, which also reads "held until", "on hold", "follows" and "blocked by", and takes a past word (see `_past_before`,
+    `_PAST_AFTER`) as the line telling what happened."""
     seg = plain[max(0, start - reach):start]
     seg = re.split(r"[.;!?\n]", seg)[-1]
-    if tag and (_PAST_BEFORE.search(seg) or _PAST_AFTER.search(_KO_CLAUSE_END.split(plain[start:start + 40])[0])):
-        return False      # a status line that tells what happened is no wait
+    if tag and _PAST_AFTER.match(re.sub(r"^\S+(?:\s+\d+)?\S*\s*", "", plain[start:start + 60])):
+        return False      # "after item 812 changed the schema": the id's own news, not a wait on it
     for m in _WAIT_ON.finditer(seg):
-        if not _mg._negated(seg, m.start()):
+        if not _mg._negated(seg, m.start()) and not (tag and _past_before(seg, m)):
             return True
     if tag:
-        m = _WAIT_ON_TAG.match(seg)
-        if m and not _HOW_WORK.search(seg[m.end():]) and not _HOW_WORK.search(_KO_CLAUSE_END.split(plain[start:start + 40])[0]) and not _mg._negated(seg, m.start()):
-            return True
+        parts = seg.split(",")
+        for i in range(len(parts)):      # a status line opens with its state, but may follow an earlier clause ("Deployed to staging, blocked by board 812")
+            cand = ",".join(parts[i:])
+            m = _WAIT_ON_TAG.match(cand)
+            if m and not _HOW_WORK.search(cand[m.end():]) and not _HOW_WORK.search(_KO_CLAUSE_END.split(plain[start:start + 40])[0]) and not _PAST_BEFORE.search(cand[m.end():]):
+                return True
     return bool(_KO_WAIT.search(seg)) and not _KO_NO_WAIT.search(seg)
 
 
@@ -663,14 +674,14 @@ def _call_list(items: Any) -> str:
 
 
 _MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
-_DATE_EN = re.compile(r"\b(?:until|till|by|on|after)\s+(?:the\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b|\b(?:until|till|by|on|after)\s+(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", re.I)
-_DATE_ISO = re.compile(r"\b(?:until|till|by|on|after)\s+(\d{4})-(\d{2})-(\d{2})\b", re.I)
-_DATE_KO = re.compile(r"(\d{1,2})\s*\uc6d4\s*(\d{1,2})\s*\uc77c\s*(?:\uae4c\uc9c0|\uc774\ud6c4|\ub418\uba74|\uc804\uae4c\uc9c0|\ub300\uae30|\ubcf4\ub958)")      # "<m> month <d> day" then until / after / when it is / wait / hold
+_DATE_EN = re.compile(r"\b(?:until|till)\s+(?:the\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b|\b(?:until|till)\s+(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", re.I)
+_DATE_ISO = re.compile(r"\b(?:until|till)\s+(\d{4})-(\d{2})-(\d{2})\b", re.I)
+_DATE_KO = re.compile(r"(\d{1,2})\s*\uc6d4\s*(\d{1,2})\s*\uc77c\s*(?:\uae4c\uc9c0|\uc774\ud6c4|\ub418\uba74|\ub300\uae30|\ubcf4\ub958)")      # "<m> month <d> day" then until / after / when it is / wait / hold
 
 
 def dated_wait(text: Any, now: float, zone: Any, cap_days: float) -> str:
     """The park a line of words states with a date still ahead ("until Dec 21", "<m> month <d> day until", "until 2026-12-21") as the update call that sets it, "" when it names none. A date beyond the wait cap's days is a
-    time wait with its basis; a nearer one a bare until with its reason. A day without a year is of this year, or of the next when this year's went by over half a year ago; a day that is today or past is no wait."""
+    time wait with its basis; a nearer one a bare until with its reason. Only "until" / "till" (and the Korean forms) state a park: "by Dec 20" is a deadline and "on Mar 3" a day it happened. A day without a year is of this year, or of the next when this year's went by over half a year ago; a day that is today or past is no wait."""
     plain = _mg._plain(str(text or ""))
     today = dt.datetime.fromtimestamp(now, zone).date()
     found: list[tuple[int, int, int]] = []
@@ -685,7 +696,7 @@ def dated_wait(text: Any, now: float, zone: Any, cap_days: float) -> str:
         try:
             day = dt.date(y, mo, d)
             if (today - day).days > 183 and y == today.year:
-                day = dt.date(y + 1, mo, d)      # a day without a year that went by half a year ago is the next one's ("Jan 5" in December)
+                day = dt.date(y + 1, mo, d)      # a day without a year that went by over half a year ago is the next one's ("until Jan 13" said in December); one that went by less is past
         except ValueError:
             continue
         if day <= today:

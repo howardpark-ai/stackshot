@@ -357,25 +357,18 @@ def _mover_subagents(who: str, now: float | None = None, snap: Any = None) -> "l
 
 
 def _queued_fresh(gt: Any, repo: str, n: int, now: float) -> bool:
-    """Is `repo#n` queued by what the server holds, within `green_tick.MARKER_HOURS`: its marker was touched in that time, or release.sh's queue file (numbers only, no time per entry, and an entry stays until the
-    release takes it) was written in that time and lists it. A queue file older than the limit counts for nothing: it may hold a pull request that closed long ago. No network: whether the pull request is still open is not asked."""
-    import os  # noqa: PLC0415
-    limit = gt.MARKER_HOURS * 3600.0
+    """Is `repo#n` queued by what the server holds, within `green_tick.MARKER_HOURS`: the marker its own queue entry wrote was touched in that time (the file's time is that pull request's own, so a neighbour's
+    new entry never keeps it fresh). release.sh's queue file is not read: it lists numbers only, with no time per entry, so its file time moves with every entry of any pull request and could keep a stuck one
+    "fresh" for ever. No network: whether the pull request is still open is not asked."""
     try:
-        if now - gt.marker_path(repo, n).stat().st_mtime < limit:
-            return True
-    except OSError:
-        pass
-    try:
-        fresh = now - os.stat(gt._cfg.state("releases", "queue")).st_mtime < limit
+        return now - gt.marker_path(repo, n).stat().st_mtime < gt.MARKER_HOURS * 3600.0
     except OSError:
         return False
-    return fresh and n in gt.release_queue() and bool(gt._own_repo()) and gt._cfg.canon_repo(repo) == gt._own_repo()
 
 
 def _queued_phrase(prs: Any, now: float) -> str:
     """"its pull request owner/repo#n is queued to merge" for the first of `prs` ("owner/repo#n", the pull requests anchored to an item) that the server holds in a merge queue (the marker its queueing
-    writes, and release.sh's queue file when written within the marker's hours; GitHub is not asked, so an auto-merge or merge-queue entry set on GitHub alone is not seen), "" when none is."""
+    writes, touched within the marker's hours; release.sh's queue file has no time per entry and is not read, and GitHub is not asked, so an auto-merge or merge-queue entry set on GitHub alone is not seen), "" when none is."""
     from stackshot.service import green_tick as _gt  # noqa: PLC0415  (a service the runner owns: read here only when an item is idle)
     for key in sorted(str(k) for k in (prs or ())):
         repo, _sep, n = key.rpartition("#")

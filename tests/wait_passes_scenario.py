@@ -948,9 +948,18 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
            ("rebased after item 812 landed, verifying", "English: rebased after 812 landed"),
            ("item 812 \uc774\ud6c4 \uc791\uc5c5 \uc2dc\uc791\ud588\uc74c", "Korean: started the work after 812"),
            ("\uc5b4\uc81c item 812 \ud6c4\uc5d0 \ubc30\ud3ec\ud588\uace0 \uc9c0\uae08 \uac80\uc99d \uc911", "Korean: deployed after 812 yesterday, verifying now")]
+    NEG += [("Built the parser after item 812 changed the schema; verifying", "built ... after 812 changed"),
+            ("Done after board 812 merged", "done after 812 merged"),
+            ("Tested after board 812 landed", "tested after 812 landed"),
+            ("Rebased after item 812, verifying", "a past word before a bare after")]
     for n_, (line_, what_) in enumerate(NEG):
         tagged(8330 + n_, ["team-back: write the code"], [line_])
         check(f"13 NEGATIVE ({what_}): a status line on a one-step item that only says how the work goes or that it is done sets no wait", tgaps(8330 + n_) == [], tgaps(8330 + n_))
+    for n_, line_ in enumerate(["Fixed the parser, held until board " "812 merges", "Finished the draft, waiting for item " "812 to close", "Deployed to staging, blocked by board " "812",
+                                "Not started, blocked by item " "812", "Not started yet, held until board " "812 closes", "Waiting for board " "812 (already in review)", "Waiting for item " "812 to be merged"]):
+        tagged(8350 + n_, ["team-back: write the code"], [line_])
+        gg_ = tgaps(8350 + n_)
+        check(f"13 …a past word of an EARLIER clause, a negated one, or an aside after the id does not hide the wait: {line_[:40]!r}", len(gg_) == 1 and gg_[0].plan.get("op") == "after", gg_)
     for n_, line_ in enumerate(["Follows ledger stage 3 (board " "812)", "Folds into ledger (board " "812) st.1", "blocked by board#" "812", "item 812 \uc218\uc815\uc774 \ud569\uccd0\uc9c0\uba74 \uc2dc\uc791", "item 812 \uae4c\uc9c0 \ub300\uae30"]):
         tagged(8340 + n_, ["team-back: write the code"], [line_])
         gg_ = tgaps(8340 + n_)
@@ -964,6 +973,10 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     check("13 an English prose wait until a day within the cap days: a bare until with its reason", h.startswith(f'update(until="{soon.date().isoformat()}", wait_reason='), h)
     h = WE.dated_wait(ko(far), now, zone, CAP)
     check("13 …a Korean one beyond the cap days: a time wait with its basis", h.startswith(f'update(until="{far.date().isoformat()}", wait_kind="time", wait_basis='), h)
+    pastday = dt.datetime.fromtimestamp(now - 100 * DAY, zone)
+    check("13 dated_wait: a deadline ('by'), a day something happened ('on') and an 'after' give no park", all(WE.dated_wait(t_, now, zone, CAP) == "" for t_ in (f"Deployed on {en(soon)}, verifying", f"report by {en(soon)}", f"start after {en(soon)}", f"report by {soon.date().isoformat()}", f"{soon.month}\uc6d4 {soon.day}\uc77c \uc804\uae4c\uc9c0 \ubcf4\uace0")), None)
+    check("13 …a day without a year that went by 100 days ago is no park: it does not roll to the next year", WE.dated_wait(f"hold until {en(pastday)}", now, zone, CAP) == "" and WE.dated_wait(f"till {en(pastday)}", now, zone, CAP) == "", None)
+    check("13 …'until' and 'till' with an ISO day still do", WE.dated_wait(f"hold till {soon.date().isoformat()}", now, zone, CAP).startswith("update(until="), None)
     check("13 …a day that has passed, or words with no day, give none", WE.dated_wait("hold until Jan 1", now + 400 * DAY, zone, CAP) == "" and WE.dated_wait("write it up", now, zone, CAP) == "", None)
     tagged(8317, ["team-back: write the ledger export"], [f"wait until {en(soon)}"])
     hint = WE.idle_hint("g8317", mt(8317), "team-back", FACTS, lambda r: OPEN.get(r, ""), lambda a, b: a == b, now, zone, CAP)

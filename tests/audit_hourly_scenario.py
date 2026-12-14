@@ -1223,6 +1223,11 @@ check("29 …one that is not queued verifies nothing", lines(7)[-1]["kind"] == "
 os.utime(mk, (now0 - 7 * 3600, now0 - 7 * 3600))
 tick(now0 + 50 * MIN)
 check("29 …a marker older than the limit (7 hours) verifies nothing: the pull request may have closed since", lines(6)[-1]["kind"] == "audit_idle", lines(6)[-1])
+# release.sh's queue file lists numbers with no time per entry: a neighbour's new entry moves its file time, so it must not keep a stuck pull request fresh
+qf = _gt29._cfg.state("releases", "queue"); qf.parent.mkdir(parents=True, exist_ok=True); qf.write_text("44\n45\n"); os.utime(qf, (now0, now0))
+tick(now0 + 130 * MIN)
+check("29 …a pull request that stands in release.sh's queue file, whose file time a neighbour's entry keeps fresh, and whose own marker is stale: still no verification", lines(6)[-1]["kind"] == "audit_idle" and lines(7)[-1]["kind"] == "audit_idle", (lines(6)[-1], lines(7)[-1]))
+qf.unlink()
 mk.unlink(); mk.parent.rmdir()
 
 clean_pane()
