@@ -109,19 +109,26 @@ def door_alive(back: str) -> bool:
         return False
 
 
+def _door_front() -> str:
+    """The front agent the door guards: the one front agent anchors.sole_front resolves, else, with `[front] back` set, the name `[front] agent` (or the board's record) gives as it stands, so a board whose roster has no entry for the configured name still guards its door. "" with no `back`."""
+    if not door_back():
+        return ""
+    return _anc.sole_front() or _anc.front_value()
+
+
 def door_for(agent: str) -> str:
-    """The back session a message or notice for `agent` goes to instead, when `agent` is the board's front agent (anchors.sole_front: `[front] agent`, else the board's record) and `[front] back` names a back session that is alive (`door_alive`); else "".
+    """The back session a message or notice for `agent` goes to instead, when `agent` is the board's front agent (anchors.sole_front, else the name `[front] agent` or the board's record gives: `_door_front`) and `[front] back` names a back session that is alive (`door_alive`); else "".
     "" for any other agent, for the back session itself, with no `back` key and on any failure: today's routing stands."""
     try:
         back = door_back()
         if not back or not str(agent or "").strip():
             return ""
-        front = _anc.sole_front()
+        front = _door_front()
         if not front or not _anc.same_session(agent, front) or _anc.same_session(agent, back):
             return ""
         return back if door_alive(back) else ""
     except Exception as exc:  # noqa: BLE001
-        log.warning("front door: door_for gave no door after %s; the message goes to %s as before", type(exc).__name__, agent)
+        log.warning("front door: door_for gave no door after %s; the message goes where it was addressed", type(exc).__name__)
         return ""
 
 
@@ -129,7 +136,7 @@ def door_refusal(field: str, names: Iterable[str]) -> str:
     """The refusal line of a new write that puts the board's front agent in `field` (observers, then, needs or mover) while `[front] back` is set: "" when no name in `names` is the front agent or no `back` is set."""
     try:
         back = door_back()
-        front = _anc.sole_front() if back else ""
+        front = _door_front() if back else ""
         if not back or not front or not any(_anc.same_session(n, front) for n in names if str(n or "").strip()):
             return ""
         return (f"{front} is the board's front agent and takes no part in `{field}`: its one direct door is its back session, {back}. Name {back} instead (or leave the field out); "
