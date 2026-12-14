@@ -1,4 +1,4 @@
-"""behind_door_members.py: the members of a board behind a front door, read from the front door's members file (the part of `core/behind_door.py` that reads that file).
+"""behind_door_members.py: the members of a board behind a front door, read from the front door's registry: its database where the config has one, else its members file (the part of `core/behind_door.py` that reads them).
 
 `people(cfg)` is the members the file lists for this board, `members(cfg)` their names, `boards_of(address, cfg)` the boards one member is on, `members_file_absent(cfg)` whether
 nothing at all is at the file's path. Which file, and which board's name to read it under, come from `behind_door_settings.settings`; what is said in the log goes through `behind_door_log._tell`, and
@@ -15,6 +15,7 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import board_addresses as _addresses
 from stackshot.core import board_names as _names
 from stackshot.core import frontdoor_files as _files
+from stackshot.registry import connect as _regdb
 
 RACY_SECONDS = 2.0                           # a members file younger than this when it was read is read again next time, whatever its stamp says (a rewrite inside the clock's tick)
 
@@ -36,14 +37,18 @@ def _nothing_at(p: str) -> bool:
 
 
 def _read_members(path: str) -> dict[str, _files.Member]:
-    """The front door's members file, `{member: Member}` (`frontdoor_files.read_member_records`), read again only when its stamp changed (one stat per call), and always when it was written within RACY_SECONDS of being read.
-    A file that cannot be read is nobody (said once in the log), never everybody."""
+    """The front door's members, `{member: Member}` (`frontdoor_files.read_member_records`). A members file is read again only when its stamp changed (one stat per call), and always when it was
+    written within RACY_SECONDS of being read. With a registry database nothing is kept here: the file's stamp says nothing about the database, whose reader keeps its own read for
+    `cache_seconds`, so a member removed there is gone from the next read of it.
+    Members that cannot be read are nobody (said once in the log), never everybody."""
     p = os.path.expanduser(path)
-    try:
-        st = os.stat(p)
-        sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
-    except OSError:
-        st, sig = None, (0, 0, 0, 0)
+    st, sig = None, (0, 0, 0, 0)
+    if not _regdb.configured():
+        try:
+            st = os.stat(p)
+            sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
+        except OSError:
+            pass
     have = _cache.get(p)
     if have is not None and st is not None and have[0] == sig and have[1]:
         return have[2]
@@ -76,9 +81,10 @@ def people(cfg: dict[str, Any] | None = None) -> tuple[tuple[str, tuple[str, ...
 def members_file_absent(cfg: dict[str, Any] | None = None) -> bool:
     """Whether this board reads its members from a front door's file (`[behind_frontdoor]` members_file and board_name, both usable) and nothing at all is at that
     path: a machine that only reads the board's text and never held the file. A file that is there and cannot be read or is not valid, a link that leads nowhere, a
-    folder, or a path that cannot be looked at is not absent. For naming only (`members.naming`): who is a member and who may sign in never asks this."""
+    folder, or a path that cannot be looked at is not absent. Where the config names a registry database the file is no source and its absence says nothing: the members are the
+    database's (or its last-good copy's, or nobody), so this is False. For naming only (`members.naming`): who is a member and who may sign in never asks this."""
     s = _door.settings(cfg)
-    if not s.members or not s.members_file or not _door.name_ok(s.board):
+    if not s.members or not s.members_file or not _door.name_ok(s.board) or _regdb.configured(cfg):
         return False
     try:
         os.lstat(os.path.expanduser(s.members_file))

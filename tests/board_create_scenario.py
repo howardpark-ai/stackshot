@@ -193,7 +193,7 @@ def part_plan():
     fake = Fake()
     st = settings()
     req = bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051)
-    def tree(): return sorted(str(p) for p in T.rglob("*") if "registry-file-reads" not in str(p))      # the file-read counter (registry/file_reads.py) is not a write of the plan
+    def tree(): return sorted(str(p) for p in T.rglob("*"))
     before = tree()
     plan = bc.make_plan(st, req, fake, lambda: "b" * 32, MINT)
     check("plan: planning writes nothing", before == tree() and not BOARDS.exists())

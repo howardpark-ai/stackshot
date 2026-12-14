@@ -1,13 +1,13 @@
 """Scenario test for the registry import and the database writers (stackshot/registry/store.py and exchange.py, `stackshot registry import`, core/invites.py `_change`, core/board_addresses.py
-`_under_lock`, core/config_notes.py), stage 4 step A of the registry on Postgres: everything is built, nothing is switched on.
+`_under_lock`).
 Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in that folder and no TCP, stopped and removed when the suite ends. No other cluster is ever connected to.
 
 Covers: the import's dry run (one line per member and per board, no sign-in address and no board address in it, nothing written); `--write` loads the files in one transaction and sets
 `registry_state.loaded` as its last statement (a failure on the way leaves the tables empty and the state not loaded); after the load the database read gives `read_member_records` of a live-shaped file
 (aliases, names that fold to one, an entry on no board, the older list form, the file's order) and the same board addresses; a second import changes nothing; a loaded database that differs from the
-files is not overwritten without `--replace`; with `write_to_database` on, an invite, a join, a first sign-in record, a removal and a board rename write the database first and leave the database and both
+files is not overwritten without `--replace`; with a `[registry_database]` table, an invite, a join, a first sign-in record, a removal and a board rename write the database first and leave the database and both
 exported files equal; a failed export does not fail the write, is logged by its class only and is caught up by the next write; a database that is not loaded refuses the write and changes nothing;
-with the switch off a write changes the files only, as before; the two switches set apart are told in `config_notes`; no log line or answer holds the password.
+leftover `read_from_database = false` / `write_to_database = false` lines change none of that; with no table a write changes the files only; no log line or answer holds the password.
 
     tests/run-suite registry_write        -> exit 0 / 1
 Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
@@ -54,7 +54,7 @@ os.environ["STACKSHOT_CONFIG"] = str(CONFIG)
 os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
 
 from stackshot import cli
-from stackshot.core import board_addresses as ba, config as cfgmod, config_notes, frontdoor_files as ffiles, invites as inv, registry_snapshot as snap
+from stackshot.core import board_addresses as ba, config as cfgmod, frontdoor_files as ffiles, invites as inv, registry_snapshot as snap
 from stackshot.registry import connect as rconn, exchange, reader as rreader, store
 
 snap.serving()
@@ -83,10 +83,12 @@ def write_files():
     MEMBERS.write_text(json.dumps(LIVE, indent=2), encoding="utf-8"); MEMBERS.chmod(0o600)
     ADDRESSES.write_text(json.dumps(ADDRS), encoding="utf-8")
 
-def table(read, write):
-    return {"read_from_database": read, "write_to_database": write, "host": str(SOCK), "port": PORT, "password_file": str(PWFILE), "cache_seconds": 0}
-def switch(read, write):
-    cfgmod.CFG["registry_database"] = table(read, write); rreader.reset()
+def table(**more):
+    return {"host": str(SOCK), "port": PORT, "password_file": str(PWFILE), "cache_seconds": 0, **more}
+def use_database(**more):
+    cfgmod.CFG["registry_database"] = table(**more); rreader.reset()
+def use_files():
+    cfgmod.CFG.pop("registry_database", None); rreader.reset()
 
 def admin(dbname="postgres"): return psycopg.connect(f"host={SOCK} port={PORT} dbname={dbname} user=postgres", autocommit=True)
 def dump():
@@ -107,10 +109,10 @@ def pg_ctl(*args):
     return subprocess.run([f"{PG}/pg_ctl", "-D", str(DATA), "-w", "-t", "60", *args], capture_output=True, text=True, env=ENV, timeout=120)
 OPTS = f"-c listen_addresses= -c unix_socket_directories={SOCK} -c port={PORT} -c fsync=off -c log_statement=none"
 
-def run_import(*, write=False, replace=False, read=False, writes=False, members=None):
+def run_import(*, write=False, replace=False, members=None):
     """The import through `exchange.import_` with the config of the suite: (exit status, the text said)."""
     lines: list[str] = []
-    rc = exchange.import_(str(members or MEMBERS), lines.append, write=write, replace=replace, cfg={"registry_database": table(read, writes)})
+    rc = exchange.import_(str(members or MEMBERS), lines.append, write=write, replace=replace, cfg={"registry_database": table()})
     return rc, "\n".join(lines)
 
 def run_cli(**ns):
@@ -161,7 +163,7 @@ try:
     check("a load that fails on the way (after the rows, at the loaded flag) leaves every table empty and the state not loaded", rc == 2 and dump() == pristine, (rc, out))
 
     # ---------------------------------------------------------------- the load
-    switch(False, False)
+    use_files()
     expect_records = ffiles.read_member_records(str(MEMBERS))
     expect_addresses = ba.read_strict(str(MEMBERS))
     rc, out = run_import(write=True)
@@ -170,13 +172,13 @@ try:
     check("registry_state.loaded is true after the load", after[5][0][1] is True, after[5])
     check("the tables hold 7 members, in the file's order", [r[1] for r in sorted(after[0], key=lambda r: r[2])] ==
           ["Ada", "Ada test", "Idle", "trial-admin@example.invalid", "Pat", "old@example.invalid", "Invitee"], after[0])
-    switch(True, False)
+    use_database()
     got_records = ffiles.read_member_records(str(MEMBERS))
     check("the database read gives what read_member_records gave of the file: aliases, folded names, a member on no board, the order",
           got_records == expect_records and list(got_records) == list(expect_records) and ffiles.members_source(str(MEMBERS)) == ("database", None), (list(got_records), list(expect_records)))
     check("the alias that folds to another member's is dropped from Pat in the database read too, and Idle keeps its alias and no board", got_records["Pat"].aliases == () and got_records["Idle"].aliases == ("Idler",) and got_records["Idle"].boards == ())
     check("the board addresses read from the database are the file's", ba.stored(str(MEMBERS)) == expect_addresses == ADDRS, ba.stored(str(MEMBERS)))
-    switch(False, False)
+    use_files()
 
     # ---------------------------------------------------------------- a second import changes nothing
     rc, out = run_import(write=True)
@@ -193,8 +195,8 @@ try:
     check("--write on a loaded database that differs is refused, and nothing changes", rc == 1 and "not overwritten" in out and dump() == after, (rc, out[-300:]))
     short.unlink()
 
-    # ---------------------------------------------------------------- the writers, switches on
-    switch(True, True)
+    # ---------------------------------------------------------------- the writers, with the table
+    use_database()
     st_main = inv.Settings(admins=("Ada",), board="main", members_file=str(MEMBERS))
     changed, joined = inv.register("new@example.invalid", "Ada", st_main)
     reg = db_registry()
@@ -266,15 +268,18 @@ try:
     check("an address change with the database not loaded is refused the same way", "not loaded" in said and dump() == before, said)
     with admin("registry") as c: c.execute("UPDATE registry_state SET loaded = true")
 
-    # ---------------------------------------------------------------- the switch off: the files only, as before
-    switch(False, False)
-    before = dump()
+    # ---------------------------------------------------------------- the old switch lines change nothing
+    use_database(read_from_database=False, write_to_database=False)
     inv.register("sixth@example.invalid", "Ada", st_main)
-    ba.rename(str(MEMBERS), "main", "main-three", boards=("main", "stackshot-dev"), other_ids=frozenset(), declared={})
-    check("with write_to_database off a write changes the files and not the database", "sixth@example.invalid" in json.loads(MEMBERS.read_text()) and json.loads(ADDRESSES.read_text())["main"] == "main-three" and dump() == before)
-    cfgmod.CFG.pop("registry_database", None); rreader.reset()
+    ba.rename(str(MEMBERS), "main", "main-two", boards=("main", "stackshot-dev"), other_ids=frozenset(), declared={})
+    check("with both old switch lines false a write still goes to the database, and the files follow", "sixth@example.invalid" in dict(db_registry().members) and db_registry().addresses["main"] == "main-two" and files_equal_database())
+
+    # ---------------------------------------------------------------- no table: the files only
+    use_files()
+    before = dump()
     inv.register("seventh@example.invalid", "Ada", st_main)
-    check("with no [registry_database] table a write is the file's, as before", "seventh@example.invalid" in json.loads(MEMBERS.read_text()) and dump() == before)
+    ba.rename(str(MEMBERS), "main", "main-three", boards=("main", "stackshot-dev"), other_ids=frozenset(), declared={})
+    check("with no [registry_database] table a write changes the files and not the database", "seventh@example.invalid" in json.loads(MEMBERS.read_text()) and json.loads(ADDRESSES.read_text())["main"] == "main-three" and dump() == before)
 
     # ---------------------------------------------------------------- the import over a changed file, replaced
     rc, out = run_import(write=True)
@@ -282,14 +287,6 @@ try:
     rc, out = run_import(write=True, replace=True)
     check("--write --replace loads the files over it, and then the database equals the files", rc == 0 and "loaded" in out and run_import()[1].count(": new") == 0 and ": differs" not in run_import()[1]
           and ": database only" not in run_import()[1], (rc, out[-300:]))
-
-    # ---------------------------------------------------------------- the two switches go together
-    both, only_read, only_write, none = (table(True, True), table(True, False), table(False, True), table(False, False))
-    notes = {k: config_notes._registry_switch_notes({"registry_database": t}) for k, t in (("both", both), ("read", only_read), ("write", only_write), ("none", none))}
-    check("both switches on, or both off, or no table: no note", notes["both"] == [] and notes["none"] == [] and config_notes._registry_switch_notes({}) == [], notes)
-    check("only the read switch on is told as an error naming both keys", len(notes["read"]) == 1 and "ERROR" in notes["read"][0] and "read_from_database is true and write_to_database is not" in notes["read"][0], notes["read"])
-    check("only the write switch on is told as an error naming both keys", len(notes["write"]) == 1 and "ERROR" in notes["write"][0] and "write_to_database is true and read_from_database is not" in notes["write"][0], notes["write"])
-    check("the notes of the whole config carry it", any("drift" in n for n in cfgmod.notes({"registry_database": only_read})))
 
     # ---------------------------------------------------------------- the secret
     check("no log line holds the password", not any(PASSWORD in l for l in LOGS.lines), [l for l in LOGS.lines if PASSWORD in l][:2])

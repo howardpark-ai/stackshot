@@ -20,13 +20,16 @@ verify_secret_file (the board the sign-in service asks). `notes` says what is mi
 identity_secret_file, which is not checked here: without it the board takes the call as the account of the door's own credential. See docs/front-door.md, *Inviting a person*.
 
 Every change of the members file is made under a lock, as one rename, and never one that loses part of the file (a name written twice) or makes it too large to read.
-With `[registry_database] write_to_database` on, the change is made in the registry database first and the file is rewritten from it afterwards (`_change_database`)."""
+With a `[registry_database]` table the entries are the registry database's, read from it or from its last good copy and never from the file (`_document`); a change is made in the database first
+and the file is rewritten from it afterwards (`_change_database`)."""
 from __future__ import annotations
 
 import contextlib
+import copy
 import datetime
 import fcntl
 import json
+import logging
 import os
 import re
 import stat
@@ -41,6 +44,7 @@ from stackshot.core import behind_door_settings as _door
 from stackshot.core import config as _cfg
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import readonly as _ro
+from stackshot.core import registry_snapshot as _snapshot
 from stackshot.core.frontdoor_config import NAME
 from stackshot.registry import connect as _regdb
 from stackshot.registry import exchange as _regexchange
@@ -169,17 +173,19 @@ class _Object(dict):
         self.pairs = pairs
 
 
-def _document(path: str, reader: str) -> _Object:
-    """The registry the invite reads answer from, as the members file would write it: from the registry database when `[registry_database] read_from_database` is on and the database is loaded
-    (with the migration that holds an entry's other fields, `invited` among them); else the members file (`_document_file`), counted as a file read as source under the name `reader`
-    (`registry/file_reads.py`). FileError when the file is the source and cannot be used."""
-    from stackshot.registry import reader as _regreader
-    got = _regreader.read()
-    pairs = got.documents() if got is not None else None
-    if pairs is not None:
-        return _Object(pairs)
-    _files._note_file_read(path, reader)
-    return _document_file(path)
+def _document(path: str) -> _Object:
+    """The registry the invite reads answer from, as the members file would write it: with a registry database, the database's members or those of its last good copy
+    (`frontdoor_files.database_members`), never the file; without one, the members file (`_document_file`). FileError when the source cannot be used, which includes a database below the
+    migration that holds an entry's other fields, `invited` among them."""
+    got = _files.database_members(path)
+    if got is None:
+        return _document_file(path)
+    pairs, _age, _source, whole = got
+    if not whole:
+        why = "the registry database is below the migration that holds invitations: run tools/registry_provision.py --migrate"
+        _snapshot.say_once(logging.ERROR, f"registry: {why}")
+        raise _files.FileError(why)
+    return _Object(copy.deepcopy(pairs))
 
 
 def _document_file(path: str) -> _Object:
@@ -279,16 +285,16 @@ def _write(real: str, doc: _Object) -> None:
 
 
 def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str = "member_change", actor: str = "", account: str = "", board: str = "") -> Any:
-    """Run `edit` on the members file read under the lock: it returns (the answer, whether it changed the document). InviteError when the file cannot be read or written.
+    """Run `edit` on the members read under the lock (the database's where there is one, `_change_database`, else the file's): it returns (the answer, whether it changed the document).
+    InviteError when they cannot be read or written.
     A change that is written leaves one line in the access log (core/access_log.py): `event`, who made it, whose entry, and what changed field by field."""
     if _ro.is_read_only():
         raise InviteError(_ro.REFUSAL)
-    if _regdb.write_enabled():
+    if _regdb.configured():
         return _change_database(path, edit, event, actor, account, board)
     real = os.path.realpath(os.path.expanduser(path))
     try:
         with _locked(real):
-            _files._note_file_read(real, "invites_change")
             doc = _document_file(real)
             if _twice(doc):
                 raise InviteError(f"the members file {real} writes a name twice, so changing it here would lose one: fix the file first")
@@ -307,7 +313,7 @@ def _change(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str =
 
 
 def _change_database(path: str, edit: Callable[[_Object], tuple[Any, bool]], event: str, actor: str, account: str, board: str) -> Any:
-    """`_change` with `[registry_database] write_to_database` on: `edit` runs on the members as the registry database holds them, under the lock of its state row, and the database is written first
+    """`_change` with a registry database: `edit` runs on the members as the registry database holds them, under the lock of its state row, and the database is written first
     (one transaction). Only then are both files rewritten from the database (`registry/exchange.py`): a file that cannot be written is logged by its class and does not fail the change. InviteError
     when the database cannot be read or written (naming its class, never a password or a row)."""
     try:
@@ -355,7 +361,7 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
     address = str(email or "").strip().lower()
     account = sub if isinstance(sub, str) else ""
     try:
-        held = _held(_document(path, "invites_admit"), address)
+        held = _held(_document(path), address)
     except _files.FileError as e:
         _log._tell(str(e))
         return UNREADABLE
@@ -392,8 +398,8 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
 
 
 def invited(path: str, address: str) -> bool:
-    """Whether the members file `path` holds an invited entry for `address`. FileError when the file cannot be used."""
-    return bool(_invitations(_document(path, "invites_invited"), address.strip().lower()))
+    """Whether the members of `path` hold an invited entry for `address`. FileError when their source cannot be used."""
+    return bool(_invitations(_document(path), address.strip().lower()))
 
 
 def session_account(email: str, sub: str) -> str:
@@ -411,7 +417,7 @@ def session_holds(email: str, sub: str) -> bool:
     if path is None:
         return True
     try:
-        held = _held(_document(path, "invites_session_holds"), email.strip().lower())
+        held = _held(_document(path), email.strip().lower())
     except _files.FileError as e:
         _log._tell(str(e))
         return False
@@ -424,7 +430,7 @@ def has_former(address: str, s: Settings) -> bool:
     """Whether the entry of `address` lists earlier accounts in `former_subs` (they are refused on this registration). False when the file cannot be read."""
     try:
         path = s.members_file
-        return any(_former(v) for v in _invitations(_document(path, "invites_has_former"), address.strip().lower()))
+        return any(_former(v) for v in _invitations(_document(path), address.strip().lower()))
     except _files.FileError:
         return False
 

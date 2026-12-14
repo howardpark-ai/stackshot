@@ -15,7 +15,8 @@ by `rename`), then the `address` key of its `[[frontdoor.backends]]` table, then
 
 Every address is one `board_names.valid` accepts and is unique, compared lower-case, among the addresses of all boards and the ids of all backends (a board's own id is free to it).
 The file is `{"<board id>": "<address>"}`, read by its stamp (one stat per call), written under a lock as one rename, and never a part of it written. Nothing here runs at start-up:
-the file is made by the first `rename` or `apply_defaults`. With `[registry_database] write_to_database` on the database is written first and the file is rewritten from it (`_under_database`).
+the file is made by the first `rename` or `apply_defaults`. With a `[registry_database]` table the database holds the addresses and the file is not read: a change writes the database
+first and the file is rewritten from it (`_under_database`).
 """
 from __future__ import annotations
 
@@ -33,7 +34,6 @@ from stackshot.core import board_names as _names
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import readonly as _ro
 from stackshot.core import registry_snapshot as _snapshot
-from stackshot.registry import file_reads as _file_reads
 from stackshot.registry import connect as _regdb
 from stackshot.registry import exchange as _regexchange
 from stackshot.registry import store as _regstore
@@ -74,15 +74,22 @@ def _parse(text: str, where: str) -> dict[str, str]:
     return out
 
 
-def read_strict(members_file: str, counted: bool = True) -> dict[str, str]:
-    """`{board id: address}` from the file; {} when there is none. AddressError when it is there and wrong (a write never goes over a file it cannot read).
-    A read is counted as a file read as source (`registry/file_reads.py`) unless `counted` is false (the import, a loader run by hand)."""
-    if counted:
-        _file_reads.note("addresses_strict")
-    return _read_file(members_file)
+def read_strict(members_file: str) -> dict[str, str]:
+    """`{board id: address}` as the registry holds them now, with no copy standing in: what a command reads before it plans or shows a change. With a registry database, the database's, and
+    AddressError when it cannot be read or is not loaded; without one, the file's (`read_file`)."""
+    if not _regdb.configured():
+        return read_file(members_file)
+    from stackshot.registry import reader as _reader
+    got = _reader.read()
+    if got is None or got.state != "database":
+        _snapshot.log.warning("registry: the board addresses cannot be read from the database now, and no copy stands in for this read: refused")
+        raise AddressError("the registry database cannot be read, or is not loaded")
+    return dict(got.addresses)
 
 
-def _read_file(members_file: str) -> dict[str, str]:
+def read_file(members_file: str) -> dict[str, str]:
+    """`{board id: address}` from the FILE, never the database (the registry of a config with no database, and what the import loads); {} when there is none. AddressError when it is there and
+    wrong (a write never goes over a file it cannot read)."""
     p = path_for(members_file)
     try:
         with open(p, "rb") as f:
@@ -115,30 +122,24 @@ def _last_good(members_file: str) -> dict[str, str]:
 
 
 def _database(members_file: str) -> dict[str, str] | None:
-    """The addresses of the registry database when `[registry_database] read_from_database` is on and the database is loaded (`registry/reader.py`): kept as its own last-good copy (kind "addresses-db",
-    never the file's); when the database cannot be read, that copy; None otherwise (the switch is off, the database is empty or not loaded, or it cannot be read and there is no usable copy)."""
+    """None when the config has no `[registry_database]` table. With one: the database's addresses, kept as their own last-good copy (kind "addresses-db", never the file's); that copy when the
+    database cannot be read or is not loaded; {} when there is no usable copy (the boards keep their ids)."""
     from stackshot.registry import reader as _reader
     got = _reader.read()
-    if got is None or got.state == "not-loaded":
+    if got is None:
         return None
     p = path_for(members_file)
     if got.state == "database":
-        _snapshot.keep("addresses-db", p, json.dumps(got.addresses, sort_keys=True))
+        _snapshot.database_answered("addresses", p, json.dumps(got.addresses, sort_keys=True))
         return dict(got.addresses)
-    copy = _snapshot.last_good("addresses-db", p)
-    if copy is None:
-        return None
-    try:
-        return _parse(copy[0], "the last good copy of the registry database")
-    except AddressError:
-        return None
+    stood = _snapshot.stand_in("addresses", p, got.state, lambda text: _parse(text, "the last good copy of the registry database"), got.quiet)
+    return stood[0] if stood else {}
 
 
 def stored(members_file: str) -> dict[str, str]:
-    """What `read_strict` gives, read again only when the file's stamp changed (one stat per call). A file that is missing or cannot be read gives the last good copy of it when there is
-    one that is not too old (`core/registry_snapshot.py`), else {} (the boards keep their ids), never a guess. Each good read, and each look at an unchanged file, keeps that copy.
-    With `[registry_database] read_from_database` on, a loaded registry database answers first, its last-good copy when it cannot be read, and the file only when neither does (`_database`).
-    `read_strict`, the writers' reader, never reads the database: the writers still write the file."""
+    """The addresses for showing and routing. With a registry database, `_database`; the file is not read. Without one, what `read_file` gives, read again only when the file's stamp changed
+    (one stat per call). A file that is missing or cannot be read gives the last good copy of it when there is one that is not too old (`core/registry_snapshot.py`), else {} (the boards keep
+    their ids), never a guess. Each good read, and each look at an unchanged file, keeps that copy."""
     if (db := _database(members_file)) is not None:
         return db
     p = path_for(members_file)
@@ -147,14 +148,13 @@ def stored(members_file: str) -> dict[str, str]:
     except OSError:
         _cache.pop(p, None)
         return _last_good(members_file)
-    _file_reads.note("addresses")
     sig = (st.st_mtime_ns, st.st_ctime_ns, st.st_size, st.st_ino)
     have = _cache.get(p)
     if have is not None and have[0] == sig:
         _snapshot.keep("addresses", p, json.dumps(have[1], sort_keys=True))
         return have[1]
     try:
-        data = _read_file(members_file)
+        data = read_file(members_file)
     except AddressError:
         return _last_good(members_file)
     _cache[p] = (sig, data)
@@ -287,15 +287,16 @@ def _write(real: str, data: dict[str, str]) -> None:
 
 
 def _under_lock(members_file: str, edit: Any) -> Any:
-    """Run `edit(current dict) -> (answer, new dict or None)` with the file read under the lock; a new dict is written. AddressError on a refusal or a file that cannot be read or written."""
+    """Run `edit(current dict) -> (answer, new dict or None)` on the addresses read under the lock; a new dict is written. In the database where there is one (`_under_database`), else in the
+    file. AddressError on a refusal, or on addresses that cannot be read or written."""
     if _ro.is_read_only():
         raise AddressError(_ro.REFUSAL)
-    if _regdb.write_enabled():
+    if _regdb.configured():
         return _under_database(members_file, edit)
     real = path_for(members_file)
     try:
         with _locked(real):
-            answer, new = edit(read_strict(members_file))
+            answer, new = edit(read_file(members_file))
             if new is not None:
                 _write(real, new)
             return answer
@@ -304,7 +305,7 @@ def _under_lock(members_file: str, edit: Any) -> Any:
 
 
 def _under_database(members_file: str, edit: Any) -> Any:
-    """`_under_lock` with `[registry_database] write_to_database` on: `edit` runs on the addresses the registry database holds, under the lock of its state row, and the database is written first
+    """`_under_lock` with a registry database: `edit` runs on the addresses the registry database holds, under the lock of its state row, and the database is written first
     (one transaction); both files are rewritten from it afterwards, and a file that cannot be written is logged by its class and does not fail the change. AddressError on a refusal, or when the
     database cannot be read or written (naming its class)."""
     try:

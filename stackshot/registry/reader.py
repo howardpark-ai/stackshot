@@ -1,22 +1,23 @@
-"""reader.py: the registry as the database holds it, for the readers of the members and the board addresses (stage 3: nothing loads the tables yet).
+"""reader.py: the registry as the database holds it, for the readers of the members and the board addresses.
 
-    read()    a `Read`: `state` is "database" (the database is loaded and holds members: `members` and `addresses` are its content), "not-loaded" (it answers, but is empty or not loaded: no source,
-              the files are the registry) or "down" (it cannot be reached or read: the last-good copy of the database's content stands in, then the files); None when the switch is off
+    read()    a `Read`: `state` is "database" (the database is loaded and holds members: `members` and `addresses` are its content), "not-loaded" (it answers, but is empty or not loaded) or
+              "down" (it cannot be reached or read). For the last two the last-good copy of the database's content stands in, and without a usable copy the read is refused; no registry file is
+              read. None when the config has no `[registry_database]` table: the files are the registry, which one log line says
     reset()   forget the cached read (a test, or a reload of the config)
 
-Only when `[registry_database] read_from_database` is true. One read takes one short connection (`connect.py`) and one read-only transaction, so members and addresses are of one moment. The result,
+One read takes one short connection (`connect.py`) and one read-only transaction, so members and addresses are of one moment. The result,
 a success is cached for `cache_seconds` (default 5), so a busy sign-in makes at most one connection per window. A failure is cached for at least 30 s (`FAILURE_WINDOW`), so a dead or
 stalled database costs its bounded wait once per 30 s, not once per request. Every statement and lock wait is ended by the server after the connect timeout (default 2 s), and the whole read runs in a
 worker thread the reader gives twice the connect seconds (default 4 s): a read that has not returned by then (a dead socket) counts as "down" and the thread is left to end on its own. A failure is logged once when it starts (the class of the error, never a password or a connection string) and once when it ends; a password file that does not exist, on a box that is not the server host, is no failure worth a line (the read is "down" all the same).
 """
 from __future__ import annotations
 
-import copy
 import logging
 import threading
 import time
 from dataclasses import dataclass, field
 
+from stackshot.core import registry_snapshot as _snapshot
 from stackshot.registry import connect as _connect
 from stackshot.registry.store import entry_of
 
@@ -31,12 +32,7 @@ class Read:
     members: Pairs = field(default_factory=list)  # (member, entry) in the file's order, an entry shaped as `store.entry_of` shapes it (boards, then aliases and emails when not empty, then the member's other keys from `members.extra`)
     addresses: dict[str, str] = field(default_factory=dict)
     extras: dict[str, dict] | None = None        # member -> the other fields of its entry (an `invited` object), whole; None when the database is below the migration that holds them
-
-    def documents(self) -> Pairs | None:
-        """The members as the members file holds them, every field of an entry kept (what the invite tool reads); None when this read does not carry the other fields."""
-        if self.state != "database" or self.extras is None:
-            return None
-        return [(n, copy.deepcopy({**e, **self.extras.get(n, {})})) for n, e in self.members]       # an entry is already shaped as the file writes it (`entry_of`: no empty aliases or emails)
+    quiet: bool = False                          # "down" in a way that is expected on this box (`_quiet`): a tool that does not serve says it below the warning level
 
 
 _lock = threading.Lock()
@@ -90,7 +86,7 @@ def _bounded(s: _connect.Settings) -> Read:
 
 
 def _quiet(e: Exception) -> bool:
-    """A password file that is not there on a box that is not the server host: a shared config names a file only the server host keeps, so the failure is expected and the read falls back without a line."""
+    """A password file that is not there on a box that is not the server host: a shared config names a file only the server host keeps, so the failure is expected and is no warning."""
     if not isinstance(e, _connect.PasswordFileMissing):
         return False
     try:
@@ -107,15 +103,16 @@ def _fetch() -> Read:
             raise _connect.PasswordError("[registry_database] needs host and password_file")
         got = _bounded(s)
     except Exception as e:      # noqa: BLE001  (a refusal, a timeout, a missing driver, a bad password file, a missing table: all "down")
-        if not _failing and not _quiet(e):
+        quiet = _quiet(e)
+        if not _failing and not quiet:
             if isinstance(e, ImportError):       # the interpreter has no database driver (the system python, not the `server` extra's environment)
                 why = ("the database driver is not installed for this python" + (f" (module {e.name})" if e.name else "")
                        ) + '; run the tool through "uv run --project <checkout> --extra server python <tool>"'
             else:
                 why = str(e) if isinstance(e, _connect.PasswordError) else type(e).__name__
-            log.warning("registry database: not readable (%s); the last-good copy, then the files, stand in", why)
+            log.warning("registry database: not readable (%s); its last-good copy stands in, and without one the read is refused", why)
         _failing = True
-        return Read("down")
+        return Read("down", quiet=quiet)
     if _failing:
         log.warning("registry database: readable again")
     _failing = False
@@ -124,8 +121,11 @@ def _fetch() -> Read:
 
 def read() -> Read | None:
     global _cached
-    if not _connect.enabled():
+    if not _connect.configured():
+        _snapshot.say_once(logging.WARNING if _snapshot.is_serving() else logging.INFO, "registry: the config has no [registry_database] table, so the registry files are the registry")
         return None
+    if off := _connect.switched_off_note():
+        _snapshot.say_once(logging.WARNING, f"registry: {off}")
     s = _connect.settings()
     ttl = s.cache if s else _connect.DEFAULT_CACHE
     with _lock:

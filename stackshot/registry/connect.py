@@ -1,7 +1,8 @@
 """connect.py: how a process connects to the registry database, the one way.
 
     read_password(path)   the password of a private regular file; PasswordError (naming the path and the reason, never the content)
-    enabled()             `read_from_database` is true;  write_enabled()  `write_to_database` is true (stage 4: the writers write the database first, `store.py`, `exchange.py`)
+    configured()          the config has a `[registry_database]` table, so the database is the registry (without one, members.json and board-addresses.json are the registry)
+    switched_off_note()   what to tell of a table that still has an old switch line set false ("" when it has none)
     settings()            the `[registry_database]` table as `Settings`, or None when the table is not set up (the password is read by `connect`, not here)
     connect(s, statement_timeout=None)
                           an open psycopg 3 connection (autocommit) as the role `registry`, with a server-side statement_timeout and lock_timeout (default: the connect timeout, in ms); the driver is imported here, so the base install needs none
@@ -83,15 +84,21 @@ def _number(v: Any, default: float, low: float) -> float:
     return float(v)
 
 
-def enabled(cfg: dict[str, Any] | None = None) -> bool:
-    """`[registry_database] read_from_database`: true only when set to the boolean true. Default off: the registry files are read as before."""
-    return _cfg.get(TABLE, "read_from_database", default=False, cfg=cfg) is True
+def configured(cfg: dict[str, Any] | None = None) -> bool:
+    """Whether the config has a `[registry_database]` table, a half-set or empty one included. With one the database is the registry: the readers read it and its last-good copy, never a registry
+    file, and the writers write it first and rewrite both files from it. Without one the files are the registry. The table's old `read_from_database` and `write_to_database` keys decide nothing."""
+    return isinstance(_cfg.get(TABLE, cfg=cfg), dict)
 
 
-def write_enabled(cfg: dict[str, Any] | None = None) -> bool:
-    """`[registry_database] write_to_database`: true only when set to the boolean true. Default off: the registry files are the only thing a write changes. On: the database is written first and
-    both files are rewritten from it. The two switches go on and off together (`config_notes` says so when exactly one is on)."""
-    return _cfg.get(TABLE, "write_to_database", default=False, cfg=cfg) is True
+def switched_off_note(cfg: dict[str, Any] | None = None) -> str:
+    """"" unless the table holds one of the old switch lines and it is not true. Such a config asked for the files and is on the database all the same, so the log and `doctor` say it."""
+    t = _cfg.get(TABLE, cfg=cfg)
+    off = [k for k in ("read_from_database", "write_to_database") if isinstance(t, dict) and k in t and t[k] is not True]
+    if not off:
+        return ""
+    return (f"[{TABLE}] {' and '.join(off)} {'are' if len(off) > 1 else 'is'} not true, and ignored: the table is there, so the database is the registry and the registry files are not "
+            "read (a database that is not loaded refuses everyone, an old one still knows removed members). Run `stackshot registry import` (a dry run): when every entry is `same`, set both switch "
+            "lines to true. To stay on the files, remove the table; if other configs use the database, its next write overwrites what this one writes to the files")
 
 
 def settings(cfg: dict[str, Any] | None = None) -> Settings | None:

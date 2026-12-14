@@ -389,6 +389,14 @@ Covers:
         os.remove(comes)
         third = mem.names()
         check("absent file: the file appearing and going is read at the next call", (first, second, third) == (["Robin", "Rob"], ["Pat"], ["Robin", "Rob"]), (first, second, third))
+
+        # where the config names a registry database the file is no source: its absence is not "absent", so the configured owner is never added as an extra person
+        cfgmod.CFG = running(os.path.join(T, "database-only.json"))
+        cfgmod.CFG["registry_database"] = {"host": "127.0.0.1", "port": 1, "dbname": "registry", "user": "registry"}
+        dmem._cache.clear()
+        with contextlib.redirect_stderr(io.StringIO()):
+            got = (dmem.members_file_absent(), mem.names(), mem.naming() == mem.members())
+        check("absent file: with a registry database named, no file is not absent and the owner is not added", got[0] is False and "Robin" not in got[1] and "Rob" not in got[1], got)
     finally:
         cfgmod.CFG = saved_cfg
         for d in locked:

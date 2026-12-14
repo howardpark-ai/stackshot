@@ -1,10 +1,13 @@
-"""frontdoor_files.py: the files the front door and a board behind it read: a secret file and the members file.
+"""frontdoor_files.py: what the front door and a board behind it read: a secret file and the members.
 
     read_secret(path, ...)   -> the one value in a secret file, or FileError naming the path and the reason (never the content)
-    read_members(path)       -> {member: [backend names]} from the members file, read at each call
-    members_file_fault(path) -> why the file itself cannot be used ("" when it can), whatever the last-good copy holds
-    members_fallback_age(path) -> None when the members file is read, else the age of the last-good copy that stands in for it
-    read_member_records(path) -> {member: Member} the same file with each member's aliases and sign-in addresses, no name or address in two members
+    read_members(path)       -> {member: [backend names]}, read at each call
+    members_file_fault(path) -> why the members' source cannot be used as it should ("" when it can), whatever the last-good copy holds
+    members_fallback_age(path) -> None when the source is read, else the age of the last-good copy that stands in for it
+    read_member_records(path) -> {member: Member} the same members with each one's aliases and sign-in addresses, no name or address in two members
+
+The members come from the registry database when the config has a `[registry_database]` table, and from the members file `path` when it has none (`registry/connect.py: configured`). With a
+database, `path` only names which registry the last-good copy is of: the file is never opened.
 
 A secret file is read through one opened descriptor, as a brain's `secret_file` is (`projects/brains.py: secret`): it must be a regular file, private
 to its owner (a file group or others can read is refused, the one wording of `core/config.py: secret_mode_text`), at most MAX_BYTES, text whose first
@@ -24,7 +27,7 @@ from dataclasses import dataclass
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
 from stackshot.core import registry_snapshot as _snapshot
-from stackshot.registry import file_reads as _file_reads
+from stackshot.registry import connect as _regdb
 
 MAX_BYTES = 64 * 1024            # a secret or a members file larger than this is refused unread (a secret is a few dozen bytes; a stray big file is no secret)
 MIN_SECRET = 16                  # a signing secret, a bearer token or an OAuth client secret shorter than this is not used
@@ -125,7 +128,7 @@ def read_member_records(path: str, notes: list[str] | None = None) -> dict[str, 
     another member's key or an earlier member already has is dropped from the later one. An entry on no board (empty `boards`) comes after every member who is on one: it takes no alias or address from
     them, by its key or by its lists. Each thing dropped, a blank alias or address or one that is no text included, is a line appended to `notes`, when one is given; so is a key with a character outside
     printable ASCII (U+0020 to U+007E), which the front door's headers cannot carry (the member cannot sign in through it; the entry is read like any other).
-    Read at each call. When the file is missing or cannot be used, the last good copy of it stands in (`core/registry_snapshot.py`, up to its maximum age). FileError when neither can be used: the caller treats that as no one being a member."""
+    Read at each call, from the registry database or from the file as the module's head says. When that source cannot be used, its last good copy stands in (`core/registry_snapshot.py`, up to its maximum age). FileError when neither can be used: the caller treats that as no one being a member."""
     return member_records(_members_object(path), notes)
 
 
@@ -197,41 +200,32 @@ def _members_pairs(raw: str, path: str) -> list[tuple[str, object]]:
     return [(str(k).strip(), v) for k, v in d.items() if str(k).strip()]
 
 
-def _database_members(path: str) -> tuple[list[tuple[str, object]], str, float | None] | None:
-    """The members from the registry database when `[registry_database] read_from_database` is on (`registry/reader.py`): (pairs, "database", None) from a loaded database, which is then kept as its own
-    last-good copy (kind "members-db": never the file's); (pairs, "last-good", age) from that copy when the database cannot be read; None when the switch is off, the database answers but is empty or
-    not loaded (the files are the registry), or it cannot be read and there is no usable copy."""
+def database_members(path: str) -> tuple[list[tuple[str, object]], float | None, str, bool] | None:
+    """None when the config has no `[registry_database]` table. With one: (pairs, None, "database", whole) from a loaded database, or (pairs, age, "last-good", True) from the database's last good
+    copy when it cannot be read or is not loaded. FileError when there is no usable copy. `whole` says each entry carries all its fields, an `invited` object included: a database below the
+    migration that holds them is not whole, and such a read is not kept as the copy."""
     from stackshot.registry import reader as _reader
     got = _reader.read()
-    if got is None or got.state == "not-loaded":
+    if got is None:
         return None
     if got.state == "database":
-        _snapshot.keep("members-db", path, json.dumps({k: v for k, v in got.members}))
-        return list(got.members), "database", None
-    copy = _snapshot.last_good("members-db", path)
-    if copy is None:
-        return None
-    try:
-        return _members_pairs(copy[0], path), "last-good", copy[1]
-    except FileError:
-        return None
-
-
-def _note_file_read(path: str, reader: str) -> None:
-    """Count one read of the members file as source (`registry/file_reads.py`), only when the file is there: a missing file is not relied on, so it is not counted."""
-    if os.path.exists(os.path.expanduser(path)):
-        _file_reads.note(reader)
+        whole = got.extras is not None
+        _snapshot.database_answered("members", path, json.dumps(dict(got.members)) if whole else None)
+        return list(got.members), None, "database", whole
+    stood = _snapshot.stand_in("members", path, got.state, lambda text: _members_pairs(text, path), got.quiet)
+    if stood is None:
+        why = "is not loaded" if got.state == "not-loaded" else "cannot be read"
+        raise FileError(f"the registry database {why} and there is no usable last-good copy of it")
+    return stood[0], stood[1], "last-good", True
 
 
 def _members_loaded(path: str) -> tuple[list[tuple[str, object]], float | None, str]:
-    """(the (key, value) pairs of the members, the age of the copy that stands in or None, the source: "database", "last-good" or "file"). With the database switch on, the database first, then its
-    last-good copy (`_database_members`); otherwise, and when those give nothing, the members file, read as it always was: a good read is kept as the last-good snapshot
-    (`core/registry_snapshot.py`), and when the file is missing or unusable the snapshot instead: (its pairs, its age in seconds) while it is not older than the maximum age.
-    FileError (the file's own) when none can be used."""
-    db = _database_members(path)
+    """(the (key, value) pairs of the members, the age of the copy that stands in or None, the source: "database", "last-good" or "file"). With a registry database, `database_members`; the file
+    is not read. Without one, the members file: a good read is kept as the last-good snapshot (`core/registry_snapshot.py`), and when the file is missing or unusable the snapshot instead:
+    (its pairs, its age in seconds) while it is not older than the maximum age. FileError when nothing can be used."""
+    db = database_members(path)
     if db is not None:
-        return db[0], db[2], db[1]
-    _note_file_read(path, "members")
+        return db[0], db[1], db[2]
     try:
         raw = _read_text(path, "members_file")
         pairs = _members_pairs(raw, path)
@@ -253,8 +247,14 @@ def _members_object(path: str) -> list[tuple[str, object]]:
 
 
 def members_file_fault(path: str) -> str:
-    """Why the members file itself cannot be used ("" when it can), whatever the last-good copy holds: what a doctor check says. When the copy stands in, the line says so and for how long."""
-    _file_reads.note("members_file_fault")
+    """Why the members' source cannot be used as it should ("" when it can), whatever the last-good copy holds: what a doctor check says. The source is the registry database where there is one,
+    else the members file. When the copy stands in, the line says so and for how long."""
+    if _regdb.configured():
+        try:
+            age = members_fallback_age(path)
+        except FileError as e:
+            return str(e)
+        return "" if age is None else f"the registry database cannot be read or is not loaded; its last-good copy stands in (age {int(age)}s, kept for {int(_snapshot.max_age())}s)"
     try:
         _members_pairs(_read_text(path, "members_file"), path)
         return ""
@@ -264,7 +264,7 @@ def members_file_fault(path: str) -> str:
 
 
 def members_fallback_age(path: str) -> float | None:
-    """None when the members file itself is read; the age in seconds of the last-good snapshot that stands in for it. FileError when neither can be used."""
+    """None when the members' source (the database, or the file) is read; the age in seconds of the last-good snapshot that stands in for it. FileError when neither can be used."""
     return _members_loaded(path)[1]
 
 
@@ -275,9 +275,9 @@ def members_source(path: str) -> tuple[str, float | None]:
 
 
 def read_members(path: str) -> dict[str, list[str]]:
-    """{member: [backend names]}: a JSON object whose keys are the members' identities (as the proxy sets the identity header) and whose values are lists of backend names
-    (`{"alice": ["a"], "bob": ["a", "b", "brain"]}`), or objects with a `boards` list (`read_member_records`). Read at each call, so a change applies to the next request; the last good copy stands in for a file that cannot be used, as there. A member whose value is no list of
-    names is a member of nothing. Every key as the file has it (the front door looks an identity up exactly). FileError when the file is missing, too large or not a JSON object: the caller treats that as no one being a member."""
+    """{member: [backend names]}. The members file is a JSON object whose keys are the members' identities (as the proxy sets the identity header) and whose values are lists of backend names
+    (`{"alice": ["a"], "bob": ["a", "b", "brain"]}`), or objects with a `boards` list (`read_member_records`); the registry database gives the same shape. Read at each call, so a change applies to the next request (a database read stands for its `cache_seconds`); the last good copy stands in for a source that cannot be used, as there. A member whose value is no list of
+    names is a member of nothing. Every key as the source has it (the front door looks an identity up exactly). FileError when neither the source nor a copy can be used: the caller treats that as no one being a member."""
     return {k: list(_names(v.get("boards") if isinstance(v, dict) else v)) for k, v in _members_object(path)}
 
 

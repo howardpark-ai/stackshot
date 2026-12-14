@@ -285,10 +285,18 @@ def probe_all_boards(name: str, main: dict[str, Any]) -> tuple[str, str]:
         return "skip", f"the server extra is not installed here ({e.name}): run it as `uv run --extra server stackshot board check ... --live`"
     try:
         mf = fc.parse(main)[0].members_file
-        try:
-            members = json.loads(_read(Path(os.path.expanduser(mf)))) if mf else {}
-        except (OSError, ValueError):
-            members = {}
+        from stackshot.registry import connect as regdb, store as regstore
+        if regdb.configured(main):       # the main instance's registry is its database: the members file beside it is only the export of it
+            s = regdb.settings(main)
+            if s is None:
+                return "skip", "the main config's [registry_database] needs host and password_file"
+            with regdb.connect(s) as conn:
+                members = dict(regstore.read(conn).members)
+        else:
+            try:
+                members = json.loads(_read(Path(os.path.expanduser(mf)))) if mf else {}
+            except (OSError, ValueError):
+                members = {}
         for key, rec in members.items():
             if isinstance(rec, dict) and name in (rec.get("boards") or []) and rec.get("emails"):
                 real = fc.parse
