@@ -34,6 +34,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.github import pr_state as _prs
 from stackshot.model import activity as _activity
 from stackshot.model import field_gates as _fg
+from stackshot.model import live_read as _live_read
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import states as _states
@@ -435,11 +436,39 @@ def check_close(gid: str, it: dict[str, Any], check: str, now: float) -> None:
     and the after releases are the record. The owner's one rule: a close that nobody was told of is a wait that ended unseen, so the
     item's mover is told (tell_check_closed); a close with his words on the item is a row on his For you list (_foryou_on_save)."""
     label = _close_write(gid, it, check, now)
-    _close_after(gid, it, label)
+    if label is not None:
+        _close_after(gid, it, label)
 
 
-def _close_write(gid: str, it: dict[str, Any], check: str, now: float) -> str:
+def _live_read_held(gid: str, it: dict[str, Any], check: str, now: float) -> str | None:
+    """A done check that passes on an item marked `State handling:` never closes it by itself: the close would carry no read of the live data (model/live_read.py). The check is cleared (it has passed; a pass
+    that stayed would write this every minute), the item stays open with its steps, and its mover is told once to read the live data and complete with a `Live data read:` line. The one close the check may still make is
+    a delivered one whose held outcome_text already has that line (the mover's own close passed the gate). → the check's label when the item is held open, None when the close may go on."""
+    held = (it.get("metadata") or {}).get("delivered") if check.startswith("delivered ") and isinstance((it.get("metadata") or {}).get("delivered"), dict) else {}
+    if not _live_read.fault(gid, it, "done", str((held or {}).get("outcome_text") or "")):
+        return None
+    meta = dict(it.get("metadata") or {})
+    for k in ("check", "idle", "waiting", "watch_reason"):
+        meta.pop(k, None)
+    label = check_label(check)
+    it["metadata"] = meta
+    it["updated"] = it["state_updated"] = now
+    _writes.save(gid, it, note=f"done check passed: {label}; the item stays open because it is marked `{_live_read.MARK}`: it closes with a complete that carries a `{_live_read.PROOF}` line", activity=_activity.EVENT)
+    print(f"check: {gid} not closed, {label} passed but the item is marked {_live_read.MARK} — {it.get('subject')}", file=sys.stderr, flush=True)
+    mover = _telling.holder(it)
+    if mover:
+        try:
+            _telling.tell_woken(gid, _hooks().session_id(mover), f"[stackshot] {_gh.shown(gid)}: the check {label} passed, but the item is marked `{_live_read.MARK}`, so the server does not close it. Read the live data behind the screen, "
+                                f"then complete it with a `{_live_read.PROOF}` line in outcome_text ({_live_read.hint()}). {_anc.notice_title(it)} → {_telling.notice_link(gid)}", tag="check")
+        except Exception as e:  # noqa: BLE001
+            print(f"check: {gid} held open but its mover was not told: {e}", file=sys.stderr, flush=True)
+    return label
+
+
+def _close_write(gid: str, it: dict[str, Any], check: str, now: float) -> str | None:
     """The write of check_close: the item changed and saved under the item lock (a pass that read the item again, `check_unchanged`, holds the lock already and it is re-entered). → the check's label."""
+    if _live_read_held(gid, it, check, now) is not None:
+        return None
     _telling.CLOSE_WAS.item = json.loads(json.dumps(it))      # the close is told to the mover, which the close drops
     meta = dict(it.get("metadata") or {})
     held = meta.get("delivered") if check.startswith("delivered ") and isinstance(meta.get("delivered"), dict) else {}      # the mover's close, kept while the reply was not drawn
@@ -566,7 +595,10 @@ def check_tick(now: float | None = None) -> list[str]:
         if not err and ok:
             with _writes.ITEM_LOCK:         # the recheck and the write are one step: nothing writes the item between them
                 fresh = check_unchanged(gid, it)
-                label = _close_write(gid, fresh, check, now) if fresh is not None else ""
+                label = _close_write(gid, fresh, check, now) if fresh is not None else ""      # None: held open
+            if fresh is not None and label is None:      # held open: the item is marked State handling (live_read.py)
+                CHECK_LOGGED.pop(gid, None)
+                continue
             if fresh is not None:
                 _close_after(gid, fresh, label)
                 closed.append(gid)

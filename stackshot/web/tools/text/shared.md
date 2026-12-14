@@ -518,9 +518,9 @@ when a step was dropped; also for outcome="done" sent with the reason or the bul
 given, and says so in the reply; with an open step (named by number), no step done or no step at all, with any argument besides
 outcome, reason, outcome_text (or description), superseded_by, said, done and dropped, marking a step of his, on an
 item that waits on {{OWNER}} in any form (needs=decision or his name, an ask, options he has not answered, a your-call or your-step, mover={{OWNER}}, a step line of his still open), or with a done check
-not passed, nothing is written and the item stays open. An item whose description has a bullet that opens `State handling:` (the mark of work that shows or changes stored state) is closed done only with a line in outcome_text that opens
-`Live data read:` and says what the builder read in the real data behind the screen (a count, a row id, a time; at least 10 characters after the colon), e.g. `- Live data read: 14 rows in the orders table at 09:12`; without it the close is refused, and a
-dropped or superseded close and every item with no such bullet are never judged.
+not passed, nothing is written and the item stays open. An item whose description has a bullet that opens `State handling:` (or `State-handling:`; the mark of work that shows or changes stored state) is closed done only with a line in outcome_text that opens
+`Live data read:` and says what the builder read in the real data behind the screen (a count, a row id, a time; at least 10 letters or digits after the colon, so padding such as dashes does not count), e.g. `- Live data read: 14 rows in the orders table at 09:12`; without it the close is refused, a close with no outcome_text
+gets the same hint, and a dropped or superseded close and every item with no such bullet are never judged. The server never closes a marked item by itself (a merged or released pull request that was its last step, a done check that passed): it stays open and its mover is told to read the data and complete it.
 {{ASK_RULE}}
 
 ## param OUTCOME_TEXT

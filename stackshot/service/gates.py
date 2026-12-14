@@ -43,6 +43,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
+from stackshot.model import live_read as _live_read
 from stackshot.model import brief_text as _brief_text, draft as _draft, timeline as _timeline
 from stackshot.model import faults as _faults
 from stackshot.model import draft_head as _draft_head
@@ -1880,23 +1881,6 @@ def _reason_cut(reason: str, rmax: int) -> str:
     return f' Send reason="{cut}"' if cut and '"' not in cut else ""
 
 
-_RX_STATE_HANDLING = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?state[- ]handling(?:\*\*)?\s*:", re.I | re.M)      # the mark: a description bullet that opens `State handling:`
-_RX_LIVE_READ = re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?live data read(?:\*\*)?\s*:[ \t]*(\S[^\n]*)$", re.I | re.M)      # the proof: an outcome_text line that opens `Live data read:`
-LIVE_READ_MIN = 10      # characters the line must carry after its colon: a count, a row id, a time
-
-
-def live_read_fault(gid: str, item: dict[str, Any], outcome: str, outcome_text: str) -> str:
-    """The refusal of a done close of a state-handling item (its description has a bullet `State handling: <what state the screen shows>`) whose outcome_text has no line `Live data read: <what was read>` of at least LIVE_READ_MIN characters after the colon, else "".
-    An item with no such bullet and a close that is dropped or superseded are never judged; a default outcome_text the server fills in has no such line, so it is refused too."""
-    if outcome != "done" or not _RX_STATE_HANDLING.search(str(item.get("description") or "")):
-        return ""
-    if any(len(m.group(1).strip()) >= LIVE_READ_MIN for m in _RX_LIVE_READ.finditer(outcome_text or "")):
-        return ""
-    return (f"Refused: {gid} is marked `State handling:` in its description, so a done close needs the live data read behind the screen: add a line to outcome_text that starts `Live data read:` "
-            f"and says what you read (a count, a row id, a time; at least {LIVE_READ_MIN} characters after the colon), e.g. `- Live data read: 14 rows in the orders table at 09:12`. "
-            "Read the real data the screen shows (the database, the file, the API), not the test fixture, then send the close again.")
-
-
 def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, superseded_by: str, outcome_text: str, no_default: str = "") -> str:
     """Refuse a close that does not say how the item ended → the replacing item's id, normalised, or "". Every fault of the close is kept and refused together (model/faults.py)."""
     h = _hooks()
@@ -1907,7 +1891,7 @@ def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, supers
     if missing:
         form = (f"accepted form: complete(item_id=\"{gid}\", sender=\"my-x\", outcome=\"done\", reason=\"<one line: the end state and why it closes>\", outcome_text=\"- <how it ended>\"); "
                 "outcome is done | dropped | superseded, and superseded takes superseded_by=\"<board name>#M\" too")
-        faults.append(f"Refused: closing {gid} needs {', '.join(missing)}; {form}." + (f" {no_default}." if no_default else "") + (h.relaunch if {"outcome", "reason", "outcome_text"} <= set(missing) else ""))
+        faults.append(f"Refused: closing {gid} needs {', '.join(missing)}; {form}." + (f" {no_default}." if no_default else "") + (f" {gid} is marked `State handling:`, so its outcome_text also needs the live data read: {_live_read.hint()}." if "outcome_text" in missing and outcome in ("", "done") and _live_read.marked(item) else "") + (h.relaunch if {"outcome", "reason", "outcome_text"} <= set(missing) else ""))
     if outcome == "unrecorded":
         faults.append("Refused: outcome unrecorded means the item closed before the model with no outcome in its record; only the migration writes it. A close says how it ended: "
                       f"{' | '.join(h.outcomes)}")
@@ -1922,7 +1906,7 @@ def gate_close(gid: str, item: dict[str, Any], outcome: str, reason: str, supers
                           "the detail goes in the outcome_text bullets (and the project page's timeline)." + _reason_cut(reason, rmax))
     if outcome_text.strip():
         faults.extend(_fg.description_faults(outcome_text, "outcome_text"))
-    if outcome_text.strip() and (lf := live_read_fault(gid, item, outcome, outcome_text)):
+    if outcome_text.strip() and (lf := _live_read.fault(gid, item, outcome, outcome_text)):
         faults.append(lf)
     rep = ""
     if superseded_by.strip():

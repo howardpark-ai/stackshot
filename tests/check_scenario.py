@@ -673,5 +673,22 @@ check("the create and update descriptions carry the check field and the gate", a
       and "is refused unless the item carries a check or an until date" in d and "the hand-off's backstop" in d for d in (_wt_update._UPDATE_DESC, cd or _wt_text._CHECK_FORM)), (len(cd), _wt_update._UPDATE_DESC[-300:]))
 check("the close form still sits inside the first 2048 characters of the update description", 0 < _wt_text._lead(_wt_update._UPDATE_DESC).find("drops outcome, outcome_text, reason and superseded_by.") < 2048 - 40)
 
+# ---- 8. an item marked `State handling:` is never closed by a passed done check (model/live_read.py); a delivered close whose held outcome_text has the line still is
+MARKED = "- Goal: A thing\n- State handling: the orders list shows rows from the orders table"
+def mark_item(i, desc=MARKED):
+    q = T / f"store/a/{i}.json"; d = json.loads(q.read_text()); d["description"] = desc; q.write_text(json.dumps(d))
+item(80, next="team-back: build it", check="item_closed a81"); item(81, next="x"); item(82, next="team-back: build it", check="item_closed a83"); item(83, next="x")
+mark_item(80)
+told.clear()
+_update_svc._update("a81", status="completed", outcome="done", reason="the end state", outcome_text="- shipped it", sender="home-owner")
+tick(2)
+check("8: a passed done check leaves a marked item open, clears the check, keeps its steps, and writes no outcome", rd(80)["status"] == "open" and "check" not in rd(80)["metadata"] and rd(80)["metadata"].get("next") == "team-back: build it" and "outcome" not in rd(80)["metadata"], rd(80)["metadata"])
+check("8: …its mover is told once to read the live data and complete with a Live data read line", len([t for t in told if t[1] == "a80"]) == 1 and "Live data read:" in [t for t in told if t[1] == "a80"][0][3], told)
+tick(2)
+check("8: …a later pass does not tell again", len([t for t in told if t[1] == "a80"]) == 1 and rd(80)["status"] == "open", told)
+_update_svc._update("a83", status="completed", outcome="done", reason="the end state", outcome_text="- shipped it", sender="home-owner")
+tick(2)
+check("8: …an unmarked item with the same check closes as before", rd(82)["status"] == "completed" and rd(82)["metadata"].get("outcome") == "done", rd(82)["metadata"])
+
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": check scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
