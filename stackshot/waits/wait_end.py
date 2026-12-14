@@ -16,6 +16,9 @@ The gaps (each a `Gap`, `kind` in KINDS), read from the mover's own open steps a
   delivery  a step that delivers a pull request (`ship PR #7`) and carries no proof: fix its `step_proof` when delivery is the whole step
   event     the wait is for an event no event type reports (a scheduled job, an upstream release, a CI or deploy finishing, a service coming back): a message to the builder, never a fix
 
+The same words are read in the status line of an own open step (`steps[i].tag`, the `work` text; `line_gaps(tag=True)`: item, pr, box and url only, never a proof), and in Korean as well as English. An item-level fix
+is also made when the item's other open step only follows the same wait (`follows_only`). `idle_hint` gives the update call for the hourly idle line and the mover tell.
+
 A gap the server cannot fix with certainty is a question to the mover (the `wait-end` finding), never a guess: an "or", several items, a bare `#n` the item is not anchored to, a machine or pull request that is not what the line seems to
 say, an item with other work open. An item waits only wholly, so an item-level fix needs the line to be the item's only open step. An item that is held, already waits, or is moved by the owner is never fixed by its lines; a fix the mover sends back
 (clear_after, clear_wait, step_proof=none) is recorded by token (server_fixes.WAIT_END) and the line is left alone. A waiting item that the owner, nobody or an outside party moves is read only for a wait nothing ends or a date that passed, as a question.
@@ -131,21 +134,36 @@ def body_of(text: Any) -> str:
 
 _WAITW = re.compile(r"\b(?:wait(?:s|ing|ed)?|await(?:s|ing|ed)?|until|till|once|when|after|pending|blocked)\b", re.I)
 _WAIT_ON = re.compile(r"\b(?:wait(?:s|ing|ed)?\s+(?:for|on)|await(?:s|ing|ed)?|until|till|once|after|when|pending|blocked on)\b", re.I)
+_WAIT_ON_TAG = re.compile(r"\b(?:held(?:\s+(?:until|for|on))?|on\s+hold|hold(?:ing)?\s+(?:for|until|on)|follow(?:s|ing)|(?:fold|roll)(?:s|ed)?\s+into|blocked\s+by|depends\s+on|gated\s+(?:on|by))\b", re.I)      # a status line states a wait in fewer words ("held until", "follows ledger stage 3", "folds into the ledger"): read only there, where such words are not prose about other things
+# Korean, as escapes (no Hangul in the source). The waiting word comes AFTER the thing waited on ("<ref> <after / until / when it closes>"), or names the wait before it ("on hold: <ref>").
+_KO_WAIT = re.compile(r"\ub300\uae30|\uae30\ub2e4|\ubcf4\ub958|\ub9c9\ud600|\ub9c9\ud798|\ucc28\ub2e8|\uc120\ud589|\uc758\uc874|\ud6c4\uc18d|\ud6c4\ud589")      # wait, wait for, on hold, blocked (twice), blocked off, prerequisite, depends on, follow-up (twice)
+_KO_AFTER_REF = re.compile(r"\uc774\ud6c4|\ub4a4|\uae4c\uc9c0|\ud6c4(?:\uc5d0|(?![\uac00-\ud7a3]))|\ub418\uba74|\uc9c0\uba74|\ub05d\ub098\uba74|\ub2eb\ud788\uba74|\ub530\ub77c|\ud569\uccd0|" + _KO_WAIT.pattern)      # after, behind, until, after (alone or "after it"), when it is, when it becomes, when it ends, when it closes, following, and the waiting words (and: merged into)
+_KO_NO_WAIT = re.compile(r"\ud574\uc81c|\ubd88\ud544\uc694|\uc5c6|\ub05d\ub0ac|\ub05d\ub0a8|\ud480\ub838|\uc885\ub8cc|\uc54a")      # lifted, not needed, none / without, ended (twice), freed, finished, not: a clause with one of them says the wait is over or none
+_KO_CLAUSE_END = re.compile(r"[.;!?\n,]")
+_ITEM_WORD = re.compile(r"(?<![\w#/-])(?:item|board)\s*#?(\d+)\b", re.I)      # "item 1166", "board 1166": read as an item of this board on a status line only (a line of next that says "item 3 of the list" is prose)
 
 
-def _wait_before(plain: str, start: int, reach: int = 90) -> bool:
-    """Does a waiting word stand in the clause before `start` (not negated)?"""
+def _wait_before(plain: str, start: int, reach: int = 90, tag: bool = False) -> bool:
+    """Does a waiting word stand in the clause before `start` (not negated)? `tag`: a status line, which also reads "held until", "on hold", "follows" and "blocked by"."""
     seg = plain[max(0, start - reach):start]
     seg = re.split(r"[.;!?\n]", seg)[-1]
-    for m in _WAIT_ON.finditer(seg):
-        if not _mg._negated(seg, m.start()):
-            return True
-    return False
+    for rx in (_WAIT_ON, _WAIT_ON_TAG) if tag else (_WAIT_ON,):
+        for m in rx.finditer(seg):
+            if not _mg._negated(seg, m.start()):
+                return True
+    return bool(_KO_WAIT.search(seg)) and not _KO_NO_WAIT.search(seg)
 
 
-def _item_refs(text: Any) -> list[tuple[str, list[str]]]:
-    """[(line, [board#N ...])] of the lines that wait on an open item in words: the deferrals model_guards reads (once, after, when, until ... board#N) and a waiting word right before the id ("wait for board#N",
-    "waiting on board#N", "pending board#N"), not negated. One entry per line, the ids in the order written."""
+def _wait_after(plain: str, start: int, reach: int = 40) -> bool:
+    """Does a waiting word of Korean follow `start` in its clause (a comma, a stop or a line end ends it) with nothing in it that says the wait is over?"""
+    seg = _KO_CLAUSE_END.split(plain[start:start + reach])[0]
+    return bool(_KO_AFTER_REF.search(seg)) and not _KO_NO_WAIT.search(seg)
+
+
+def _item_refs(text: Any, tag: bool = False) -> list[tuple[str, list[str]]]:
+    """[(line, [board#N ...])] of the lines that wait on an open item in words: the deferrals model_guards reads (once, after, when, until ... board#N), a waiting word right before the id ("wait for board#N",
+    "waiting on board#N", "pending board#N") or, in Korean, after it ("board#N <after / until>"), not negated. One entry per line, the ids in the order written. `tag`: a status line, which also names an item as "item N"
+    and reads "held until", "follows" and "blocked by" as waiting words."""
     out: dict[str, list[str]] = {}
     for line, refs in _mg.deferral_refs(text):
         out.setdefault(line, []).extend(r for r in refs if r not in out.get(line, []))
@@ -154,9 +172,12 @@ def _item_refs(text: Any) -> list[tuple[str, list[str]]]:
         if not line or line.startswith("("):
             continue
         plain = _mg._plain(line)
-        for m in _mg._BOARD_REF_RX.finditer(plain):
-            ref = f"board#{m.group(1)}"
-            if _wait_before(plain, m.start()) and ref not in out.get(line, []):
+        found = [(m.start(), m.end(), m.group(1)) for m in _mg._BOARD_REF_RX.finditer(plain)]
+        if tag:
+            found += [(m.start(), m.end(), m.group(1)) for m in _ITEM_WORD.finditer(plain)]
+        for start, end, n in sorted(found):
+            ref = f"board#{n}"
+            if (_wait_before(plain, start, tag=tag) or _wait_after(plain, end)) and ref not in out.get(line, []):
                 out.setdefault(line, []).append(ref)
     return list(out.items())
 
@@ -165,8 +186,8 @@ def _item_refs(text: Any) -> list[tuple[str, list[str]]]:
 _REPO_REF = re.compile(r"(?<![\w/.-])([\w.-]+/[\w.-]+)#(\d+)\b")
 _PR_URL = re.compile(r"https?://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)", re.I)
 _BARE_PR = re.compile(r"(?:\b(?:PR|pull request)s?\s*#?(\d+)\b)|(?<![\w/#-])#(\d+)\b", re.I)      # a # after a word character or a hyphen is no bare PR: ab-#7 is a board id (a board name may end in a hyphen)
-_EV_RELEASED = re.compile(r"\b(?:released?|live|ship(?:s|ped)?|deploy(?:s|ed)?|go(?:es)?\s+live)\b", re.I)
-_EV_MERGED = re.compile(r"\b(?:merged?|merges|lands?|landed)\b", re.I)
+_EV_RELEASED = re.compile(r"\b(?:released?|live|ship(?:s|ped)?|deploy(?:s|ed)?|go(?:es)?\s+live)\b|\ub9b4\ub9ac\uc2a4|\ubc30\ud3ec|\ucd9c\uc2dc", re.I)      # the Korean: release, deploy, launch
+_EV_MERGED = re.compile(r"\b(?:merged?|merges|lands?|landed)\b|\uba38\uc9c0|\ubcd1\ud569", re.I)      # the Korean: merge (loanword), merge (own word)
 _PURE_WAIT = re.compile(
     r"wait(?:s|ing)?\s+(?:for|on|until)\s+(?:the\s+)?(?:(?:PR|pull request)\s*)?(?:#\d+|[\w.-]+/[\w.-]+#\d+|https?://github\.com/\S+?/pull/\d+)"
     r"(?:\s+(?:to\s+|is\s+|gets\s+|has\s+)?(?:be\s+|been\s+)?(?:merge|merged|release|released|land|landed|lands|live|ship|shipped|deployed|go live))?\s*\.?", re.I)
@@ -249,15 +270,17 @@ def _g(kind: str, pos: int, text: Any, entity: str, evidence: str, plan: dict, c
     return Gap(kind, pos, _clip(_steps.strip_opener(_steps.first_line(text)), 90), entity, evidence, plan, token(kind, entity or "-", text), cls)
 
 
-def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx") -> Gap | None:
-    """The gap of one step, or None. The first kind that fits wins: an item in prose, a pull request, a machine, a link, a delivery, an event no type reports."""
+def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx", tag: bool = False) -> Gap | None:
+    """The gap of one step, or None. The first kind that fits wins: an item in prose, a pull request, a machine, a link, a delivery, an event no type reports. `tag`: `text` is the status line of step `pos`, not the step:
+    read for an item, a pull request, a machine and a link only (a status line says where the work is, it delivers nothing and names no class of event), and worded as the status line."""
+    where = f"the status line of step {pos}" if tag else f"next line {pos}"
     facts = ctx.facts
     body = body_of(text)
     plain = _mg._plain(body)
     if not body:
         return None
     # --- an item in prose
-    for line, refs in _item_refs(text):
+    for line, refs in _item_refs(text, tag):
         open_ids = []
         for r in refs:
             g = ctx.open_item(r)
@@ -267,7 +290,7 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx") -> Gap | None:
             continue
         entity = ", ".join(r for r, _g_ in open_ids)       # board#N, the form the lines are read into: the token a fix and a send-back are bound to keeps it
         shown = ", ".join(_gh.as_shown(r) for r, _g_ in open_ids)      # the words name the items as the board shows them (<board name>#N once it has a name)
-        ev = f"next line {pos} ({_clip(body, 70)!r}) waits for {shown} and the item stores no `after`, so nothing tells it when {shown} closes"
+        ev = f"{where} ({_clip(body, 70)!r}) waits for {shown} and the item stores no `after`, so nothing tells it when {shown} closes"
         alternative = bool(re.search(r"\bor\b", _mg._plain(line), re.I))
         if len(open_ids) > 1 or alternative:
             return _g(ITEM, pos, text, entity, ev + (": the line has an alternative" if alternative else ": it names several items"), {})
@@ -279,13 +302,13 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx") -> Gap | None:
     if refs:
         has_proof = _sp.has_proof(text, ctx.proofs, _steps.key)
         gated = bool(list(_sp.gates(body)))
-        waiting = [r for r in refs if gated or _wait_before(plain, r[2])]
+        waiting = [r for r in refs if gated or _wait_before(plain, r[2], tag=tag) or _wait_after(plain, r[2] + len(re.match(r"\S*", plain[r[2]:]).group(0)))]
         ev_kind = _pr_event(body)
         if waiting and not has_proof and (ev_kind or _EV_RELEASED.search(body) or _EV_MERGED.search(body)) and not _sp.delivers(body)[0]:
             repo, n, _p = waiting[0]
             key, why = _resolve_pr(repo, n, ctx.anchored(), facts)
             ref_s = f"{repo}#{n}" if repo else f"PR #{n}"
-            ev = f"next line {pos} ({_clip(body, 70)!r}) waits for {ref_s} and the item stores no event wait or step proof, so nothing tells it when that happens"
+            ev = f"{where} ({_clip(body, 70)!r}) waits for {ref_s} and the item stores no event wait or step proof, so nothing tells it when that happens"
             if len({(r[0].lower(), r[1]) for r in waiting}) > 1:
                 return _g(PR, pos, text, ref_s, ev + ": it names several pull requests", {})
             if not ev_kind:
@@ -296,18 +319,20 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx") -> Gap | None:
             phrase = f"{kind} {key}"
             if sole:
                 return _g(PR, pos, text, key, ev, {"op": "event", "phrase": phrase, "kind": kind, "key": key})
-            if _PURE_WAIT.fullmatch(body.strip()):
+            if _PURE_WAIT.fullmatch(body.strip()) and not tag:      # a status line says where the step is: a proof on the step would tick it done by the merge
                 return _g(PR, pos, text, key, ev, {"op": "proof", "proof": phrase, "pos": pos})
+            if tag:
+                return _g(PR, pos, text, key, ev + "; other work is open on the item, so it cannot wait as a whole: split the wait into its own item or step", {})
             return _g(PR, pos, text, key, ev + "; other work is open on the item: give the step its proof, step_proof=[{\"step\": " + str(pos) + ", \"proof\": \"" + phrase + "\"}]", {})
     # --- a machine
     if _BOX_UP.search(body) and _WAITW.search(body):
         boxes = _boxes_in(body, facts)
         known = sorted({f for f in facts.machines.values()}, key=str.lower)
-        ev0 = f"next line {pos} ({_clip(body, 70)!r}) waits for a machine to come online and the item stores no event wait, so nothing tells it when that happens"
+        ev0 = f"{where} ({_clip(body, 70)!r}) waits for a machine to come online and the item stores no event wait, so nothing tells it when that happens"
         if len(boxes) == 1:
             fleet = boxes[0]
             if fleet.lower() in facts.online:
-                return _g(BOX, pos, text, fleet, f"next line {pos} ({_clip(body, 70)!r}) waits for {fleet} to come online and {fleet} is online now: the wait has already ended", {})
+                return _g(BOX, pos, text, fleet, f"{where} ({_clip(body, 70)!r}) waits for {fleet} to come online and {fleet} is online now: the wait has already ended", {})
             if sole:
                 return _g(BOX, pos, text, fleet, ev0, {"op": "event", "phrase": f"{_ew.BOX_ONLINE} {fleet}", "kind": _ew.BOX_ONLINE, "key": fleet})
             return _g(BOX, pos, text, fleet, ev0 + "; other work is open on the item, so it cannot wait as a whole", {})
@@ -319,15 +344,17 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx") -> Gap | None:
     # --- a link
     for m in re.finditer(r"https?://[^\s<>)\]]+", body):
         url = m.group(0).rstrip(".,;:!?")
-        if _PR_URL.match(url) or not _wait_before(plain, m.start()):
+        if _PR_URL.match(url) or not _wait_before(plain, m.start(), tag=tag):
             continue
         base = _anc_split(url)
         if not facts.anchor_url(base):
             continue
-        ev = f"next line {pos} ({_clip(body, 70)!r}) waits for something in {_clip(base, 60)} and the item stores no anchor wait, so nothing tells it when that happens"
+        ev = f"{where} ({_clip(body, 70)!r}) waits for something in {_clip(base, 60)} and the item stores no anchor wait, so nothing tells it when that happens"
         if sole:
             return _g(URL, pos, text, base, ev, {"op": "anchor", "url": base, "event": _clip(body, 120)})
         return _g(URL, pos, text, base, ev + "; other work is open on the item, so it cannot wait as a whole", {})
+    if tag:
+        return None
     # --- a delivery step with no proof
     kind, ref = _sp.delivers(body)
     if kind and not _sp.has_proof(text, ctx.proofs, _steps.key) and not ctx.other_after(pos):
@@ -337,7 +364,7 @@ def line_gaps(pos: int, text: str, sole: bool, ctx: "Ctx") -> Gap | None:
     # --- an event no event type reports
     cls = event_class(body)
     if cls and _mg.wait_lines(text)[0]:
-        return Gap(EVENT, pos, _clip(body, 90), "", f"next line {pos} ({_clip(body, 70)!r}) waits on {cls} and no event type tells the server when that happens", {}, token(EVENT, cls, text), cls)
+        return Gap(EVENT, pos, _clip(body, 90), "", f"{where} ({_clip(body, 70)!r}) waits on {cls} and no event type tells the server when that happens", {}, token(EVENT, cls, text), cls)
     return None
 
 
@@ -507,7 +534,8 @@ def item_gaps(gid: str, meta: dict[str, Any], mover: str, state: str, facts: Fac
     if state != "alive" or _watch.stored_kind(meta) or meta.get("hold") or _mg_after(meta):
         return gaps
     mine = own_steps(meta, mover, same)
-    all_open = [s for s in _steps.view(meta) if s["status"] == _steps.OPEN]
+    view = _steps.view(meta)
+    all_open = [s for s in view if s["status"] == _steps.OPEN]
     sole = len(all_open) == 1 and len(mine) == 1
     after = frozenset(str(x) for x in (meta.get("after") if isinstance(meta.get("after"), list) else []))
     proofs = meta.get("step_proof") if isinstance(meta.get("step_proof"), dict) else {}
@@ -517,20 +545,61 @@ def item_gaps(gid: str, meta: dict[str, Any], mover: str, state: str, facts: Fac
         if not memo:
             memo.append(frozenset(str(k).lower() for k in (facts.item_prs(gid) or ())))
         return memo[0]
-    view = _steps.view(meta)
 
     ctx = Ctx(gid, facts, open_item, after, proofs, anchored, lambda pos: other_after(view, pos, mover, same))
     done = handled_hashes(meta)
+    own_pos = {pos for pos, _t in mine}
     for pos, text in mine:
         if done and line_hash(text) in done:
             continue            # a step the server fixed or the mover sent back: read again with other facts it would be another entity, not another step
-        try:
-            g = line_gaps(pos, text, sole, ctx)
-        except Exception:  # noqa: BLE001  (a line the patterns cannot read is no gap)
-            g = None
-        if g is not None and not pending(g.token):
-            gaps.append(g)
+        for src, read in (("", text), ("tag", tag_text(view[pos - 1]))):
+            if not read or (src and (done and line_hash(read) in done or _sp.has_proof(text, proofs, _steps.key))):
+                continue
+            try:
+                g = line_gaps(pos, read, sole, ctx, bool(src))
+                if g is not None and not g.plan and not sole and "other work is open" in g.evidence and follows_only(view, pos, own_pos, g.entity, bool(src)):
+                    g = line_gaps(pos, read, True, ctx, bool(src))      # the other open steps only follow the same wait: the item can wait as a whole
+            except Exception:  # noqa: BLE001  (a line the patterns cannot read is no gap)
+                g = None
+            if g is not None and src and g.plan:
+                g = g._replace(plan={**g.plan, "src": "tag"})
+            if g is not None and not pending(g.token):
+                gaps.append(g)
+            if g is not None:
+                break           # the step's own words first; its status line only when they name no wait
     return gaps
+
+
+def tag_text(step: dict[str, Any]) -> str:
+    """The status line of an open step as words to read: "" when it has none or reads done."""
+    t = _steps.tag_of(step)
+    return "" if not t or str(t.get("state") or "").lower() == "done" else str(t.get("text") or "").strip()
+
+
+_FOLLOW_LEAD = re.compile(r"^\s*(?:\(?\s*)?(?:then|afterwards?|after\s+that|follow[- ]?up|next|later)\b|^\s*(?:\uadf8\s*\ud6c4|\uc774\ud6c4|\ud6c4\uc18d|\ud6c4\ud589|\uadf8\s*\ub2e4\uc74c|\uc774\uc5b4\uc11c|\ub2e4\uc74c)", re.I)      # a step that opens as "then", "after that", "follow-up" (Korean: after that, afterwards, follow-up twice, then, next)
+
+
+def follows_only(view: list[dict[str, Any]], pos: int, own: set[int], entity: str, tag: bool = False) -> bool:
+    """Is every other open step of the item the mover's (or nobody's) and only the follow-up of the wait of step `pos` on `entity`? A step is a follow-up when it comes AFTER the waiting step in the item's lines (the
+    steps run in order: what is lined after a step that waits cannot run before it ends), when it is a conditional ("if ..."), opens as "then" / "after that", or its own words or status line wait on the same item or
+    pull request (its number written in them). Open work lined BEFORE the waiting step, another session's step, the owner's: not, the item cannot wait as a whole."""
+    n = re.search(r"#?(\d+)\D*$", str(entity or ""))
+    others = [i + 1 for i, s in enumerate(view) if s["status"] == _steps.OPEN and i + 1 != pos]
+    if not others or any(o not in own for o in others):
+        return False
+    order = _steps.open_order(view)
+    at = order.index(pos - 1) if pos - 1 in order else -1
+    later = {i + 1 for i in order[at + 1:]} if at >= 0 else set()
+    num = re.compile(rf"(?<![\w.-]){n.group(1)}(?!\d)") if n else None
+    for o in others:
+        step = view[o - 1]
+        body = body_of(step["text"])
+        read = f"{body} {tag_text(step)}"
+        waits = bool(_WAIT_ON.search(read) or _WAIT_ON_TAG.search(read) or _KO_WAIT.search(read) or _KO_AFTER_REF.search(read))
+        if o in later or _mg.reads_as_follow_up(body) or _FOLLOW_LEAD.search(body) or (num and num.search(read) and waits):
+            continue
+        return False
+    return True
 
 
 def _mg_after(meta: dict[str, Any]) -> bool:
@@ -546,7 +615,7 @@ def backstop_day(now: float, days: float, zone: Any) -> str:
 
 def history(plan: dict[str, Any], gap_line: str, pos: int, back: str, mover: str) -> str:
     """The History line of a fix (stall.note keeps 240 characters): what the line was, what was set, where the item goes, and the way back."""
-    quote = f"next line {pos} ({_clip(gap_line, 40)!r})" if pos else "the stored wait"
+    quote = (f"the status line of step {pos}" if plan.get("src") == "tag" else f"next line {pos}") + f" ({_clip(gap_line, 40)!r})" if pos else "the stored wait"
     op = plan.get("op")
     if op == "after":
         return f"wait set: {quote} waited for an open item; after={plan.get('shown')}, back to {mover} when it closes or on {back}. clear_after=true sends it back and the server leaves that line alone"
@@ -559,6 +628,81 @@ def history(plan: dict[str, Any], gap_line: str, pos: int, back: str, mover: str
     if op == "backstop":
         return f"backstop set: the wait had no day to come back on; until={back}. clear_wait=true sends it back and the server leaves that wait alone"
     return f"wait completed: the anchor wait named none; wait_anchor={_clip(plan.get('url'), 50)} (the item's one usable scoped anchor; a scoped link the anchors tool does not take is left out). clear_wait=true sends it back and the server leaves that wait alone"
+
+
+# ---------------------------------------------------------------------------------------------------------------- the fix as a call (the idle line and the tell to a mover carry it)
+def fix_call(gap: Gap, back: str) -> str:
+    """The update call that sets the wait a gap's plan stands for, as the mover would write it ("" for a gap with no plan: a question the mover answers). `back`: the backstop day the server would set
+    (backstop_day), the one an event or anchor wait is written with."""
+    plan = gap.plan or {}
+    op = plan.get("op")
+    if op == "after":
+        return "update(after=" + _call_list(plan.get("shown")) + ")"
+    if op == "event":
+        return f'update(wait_kind="event", wait_event="{plan.get("phrase")}", until="{back}")'
+    if op == "anchor":
+        return f'update(wait_kind="anchor", wait_anchor="{plan.get("url")}", wait_event="{_clip(plan.get("event"), 60)}", until="{back}")'
+    if op == "proof":
+        return 'update(step_proof=[{"step": ' + str(plan.get("pos") or gap.pos) + ', "proof": "' + str(plan.get("proof")) + '"}])'
+    return ""
+
+
+def _call_list(items: Any) -> str:
+    return "[" + ", ".join('"' + str(x) + '"' for x in (items or ())) + "]"
+
+
+_MONTHS = {m: i + 1 for i, m in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"))}
+_DATE_EN = re.compile(r"\b(?:until|till|by|on|after)\s+(?:the\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b|\b(?:until|till|by|on|after)\s+(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", re.I)
+_DATE_ISO = re.compile(r"\b(?:until|till|by|on|after)\s+(\d{4})-(\d{2})-(\d{2})\b", re.I)
+_DATE_KO = re.compile(r"(\d{1,2})\s*\uc6d4\s*(\d{1,2})\s*\uc77c\s*(?:\uae4c\uc9c0|\uc774\ud6c4|\ub418\uba74|\uc804\uae4c\uc9c0|\ub300\uae30|\ubcf4\ub958)")      # "<m> month <d> day" then until / after / when it is / wait / hold
+
+
+def dated_wait(text: Any, now: float, zone: Any, cap_days: float) -> str:
+    """The park a line of words states with a date still ahead ("until Dec 21", "<m> month <d> day until", "until 2026-12-21") as the update call that sets it, "" when it names none. A date beyond the wait cap's days is a
+    time wait with its basis; a nearer one a bare until with its reason. A day without a year is of this year, or of the next when this year's went by over half a year ago; a day that is today or past is no wait."""
+    plain = _mg._plain(str(text or ""))
+    today = dt.datetime.fromtimestamp(now, zone).date()
+    found: list[tuple[int, int, int]] = []
+    for m in _DATE_ISO.finditer(plain):
+        found.append((int(m.group(1)), int(m.group(2)), int(m.group(3))))
+    for m in _DATE_EN.finditer(plain):
+        mon, day = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
+        found.append((today.year, _MONTHS[mon[:3].lower()], int(day)))
+    for m in _DATE_KO.finditer(plain):
+        found.append((today.year, int(m.group(1)), int(m.group(2))))
+    for y, mo, d in found:
+        try:
+            day = dt.date(y, mo, d)
+            if (today - day).days > 183 and y == today.year:
+                day = dt.date(y + 1, mo, d)      # a day without a year that went by half a year ago is the next one's ("Jan 5" in December)
+        except ValueError:
+            continue
+        if day <= today:
+            continue
+        iso = day.isoformat()
+        if (day - today).days > cap_days:
+            return f'update(until="{iso}", wait_kind="time", wait_basis="<what {iso} is>")'
+        return f'update(until="{iso}", wait_reason="<why {iso}>")'
+    return ""
+
+
+def idle_hint(gid: str, meta: dict[str, Any], mover: str, facts: Facts, open_item: Callable[[str], str], same: Callable[[str, str], bool], now: float, zone: Any, cap_days: float) -> str:
+    """What to write so the item stops reading as idle although it waits: the update call of the first gap of its words (a step's status line and its next lines: item_gaps), else the dated park of an own open step's
+    words. "" when no words of the item state a wait the server can name. Read-only."""
+    try:
+        for g in item_gaps(gid, meta, mover, "alive", facts, open_item, same, now):
+            call = fix_call(g, backstop_day(now, cap_days, zone))
+            if call:
+                return call
+        for _pos, text in own_steps(meta, mover, same):
+            view = _steps.view(meta)[_pos - 1]
+            for read in (body_of(text), tag_text(view)):
+                call = dated_wait(read, now, zone, cap_days) if read else ""
+                if call:
+                    return call
+    except Exception:  # noqa: BLE001  (words the patterns cannot read give no hint)
+        return ""
+    return ""
 
 
 def mover_message(rows: list[str]) -> str:
