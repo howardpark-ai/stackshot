@@ -397,13 +397,17 @@ def check_name(name: str) -> str:
 
 
 def check_brain_url(url: str, brain_port: int = 0) -> tuple[str, str]:
-    """(the existing brain's MCP address, its health address) for `--brain-url`, or CreateError. An http or https address with a host, no user or password in it, no query and no fragment; it is
-    refused together with `--brain-port` (the port of a brain this command would make). The health address is the same sibling a made brain has: `/mcp` becomes `/health`, else `/health` is added."""
+    """(the existing brain's MCP address, its health address) for `--brain-url`, or CreateError. An http or https address with a host, no user or password in it, no query and no fragment, and
+    printable ASCII only with no space, quote or backslash (it is written into the front door entry); it is refused together with `--brain-port` (the port of a brain this command would make).
+    The health address is the same sibling a made brain has: `/mcp` becomes `/health`, else `/health` is added."""
     from urllib.parse import urlsplit, urlunsplit
     if brain_port:
         raise CreateError("--brain-url and --brain-port cannot be given together: --brain-port is the port of a brain this command makes, and --brain-url names one that already runs")
+    url = url.strip()
+    if any(not 0x21 <= ord(c) <= 0x7e or c in '"\\' for c in url):
+        raise CreateError(f"--brain-url {url!r} holds a character that cannot be written in the front door entry: use printable ASCII only, with no space, quote or backslash")
     try:
-        u = urlsplit(url.strip())
+        u = urlsplit(url)
         host, _ = u.hostname, u.port
     except ValueError:
         raise CreateError(f"--brain-url {url!r} is not an address: write the http or https address of the brain's MCP endpoint, for example http://127.0.0.1:3002/mcp") from None

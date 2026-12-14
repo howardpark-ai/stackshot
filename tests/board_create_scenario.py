@@ -786,7 +786,7 @@ def part_existing_brain():
     # refusals
     e = raised(bc.make_plan, st, bc.Request("ext", ("a@example.com",), 8071, "", 8099, "shared", URL), fake)
     check("existing: --brain-url and --brain-port together are refused", isinstance(e, bc.CreateError) and "--brain-url and --brain-port" in str(e), e)
-    for bad in ("not-a-url", "ftp://127.0.0.1/mcp", "http://", "//127.0.0.1:3002/mcp", "http://u:pw@127.0.0.1:3002/mcp", "http://127.0.0.1:3002/mcp?token=x", "http://127.0.0.1:99999/mcp", "127.0.0.1:3002/mcp"):
+    for bad in ("not-a-url", "ftp://127.0.0.1/mcp", "http://", "//127.0.0.1:3002/mcp", "http://u:pw@127.0.0.1:3002/mcp", "http://127.0.0.1:3002/mcp?token=x", "http://127.0.0.1:99999/mcp", "127.0.0.1:3002/mcp", 'http://h:1/a"b', "http://h:1/a b", "http://h:1/a\x1bb", "http://h:1/a\\b", "http://h:1/a\tb", "http://h:1/\u00e9"):
         e = raised(bc.make_plan, st, bc.Request("ext", ("a@example.com",), 8071, "", 0, "shared", bad), fake)
         check(f"existing: {bad!r} is refused", isinstance(e, bc.CreateError) and "--brain-url" in str(e) and "pw" not in str(e) and not (BOARDS / "ext").exists(), e)
     # a run
@@ -824,6 +824,10 @@ def part_existing_brain():
     lines = brain_lines("ext")
     check("existing: board check fails for the missing brain token, naming the file and gbrain's token command, and for no other brain piece", len(lines) == 1 and "brain token" in lines[0]
           and str(home / "secrets/brain.token") in lines[0] and "gbrain auth create" in lines[0], lines)
+    for blank, label in (("", "empty"), ("  \n\t\n", "whitespace-only")):
+        (home / "secrets/brain.token").write_text(blank); (home / "secrets/brain.token").chmod(0o600)
+        lines = brain_lines("ext")
+        check(f"existing: an {label} brain.token fails board check like a missing one", len(lines) == 1 and "brain token" in lines[0] and "missing or empty" in lines[0], lines)
     (home / "secrets/brain.token").write_text("gbrain_" + "t" * 30 + "\n"); (home / "secrets/brain.token").chmod(0o600)
     check("existing: with the token in place board check has nothing to say of the brain", brain_lines("ext") == [], brain_lines("ext"))
     check("existing: and a repeat run with the token there still changes nothing", bc.make_plan(st, req, fake, lambda: "f" * 32, MINT).done)
