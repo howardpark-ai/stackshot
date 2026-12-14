@@ -264,6 +264,7 @@ def part_anchor_roster():
   15 one read         a router tick, its digest and the own-relay check each read the roster once
   16 retired holder   a stored or worded builder that is retired is passed over by the router's builder, the stand-in and the front gate, and a router tick delivers to the live agent
   17 one record       with the project record on disk, the registry and the roster name the same agents with the same front flags, so the router's registry tests agree with its roster targets
+  18 retired project  a project whose page status is retired (closed) is not asked of the roster: its builder and front lookups give the page answer they gave and write no fallback line; a live one is asked as before
 
     tests/run-suite anchor_lookups            → exit 0 / 1
     tests/run-suite anchor_lookups --table    → also prints front, lead and builder of every fixture project"""
@@ -283,10 +284,10 @@ def part_anchor_roster():
     for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "brain/infra", "secrets"): (T / d).mkdir(parents=True)
     (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 
-    def page(key, front=(), back=(), keeper="", name=""):
+    def page(key, front=(), back=(), keeper="", name="", status="active"):
         """One fixture page: `front` agent names, `back` (name, mandate) pairs."""
         q = T / "brain" / (key + ".md"); q.parent.mkdir(parents=True, exist_ok=True)
-        lines = ["type: project", f"title: {key}", "status: active"] + ([f"display-name: {name}"] if name else [])
+        lines = ["type: project", f"title: {key}", f"status: {status}"] + ([f"display-name: {name}"] if name else [])
         if front or back:
             lines.append("agents:")
             lines += [f"  {n}: talks to the member" for n in front]
@@ -312,6 +313,7 @@ def part_anchor_roster():
     page("projects/kilo", front=["lab-kilo-main"])
     page("projects/lima", name="lab-lima")
     page("projects/mike", front=["lab-mike-main", "lab-mike-desk"])
+    page("projects/november", front=["lab-november-main"], back=[("lab-november-engineer", "builds it")], status="closed")
 
     sys.path.insert(0, STACK); logging.disable(logging.INFO)
     fails = []; ran = []
@@ -635,6 +637,20 @@ def part_anchor_roster():
     RR.project_of_name("lab-lima-worker", {})
     check("15: the search for a retired name's project reads it once", len(reads) == 1, len(reads))
     with_roster(build())
+
+    # ---- 18. a retired project is not asked of the roster: the page answer, no line
+    K = "projects/november"
+    check("18: the fixture's premise: the page is closed and the roster lists the project on no board", A.registry()[K].get("status") == "closed" and build().board_of_project(K) is None, build().board_of_project(K))
+    got, ln = ask(A.builder_of, K)
+    check("18: builder_of answers by the page's mandate wording, with no line", got == ["lab-november-engineer"] and not ln, (got, ln))
+    got, ln = ask(A.fallback_main, K)
+    check("18: the front a notice falls to is the page's, with no line", got == "lab-november-main" and not ln, (got, ln))
+    got, ln = ask(C.fronts, K)
+    check("18: the contact choices are the page's, with no line", list(got) == ["lab-november-main"] and not ln, (got, ln))
+    got, ln = ask(lambda: (RL.builder(K), RT.Context().builder(K)))
+    check("18: the router's builder lookups answer by wording, with no line", got == ("lab-november-engineer",) * 2 and not ln, (got, ln))
+    got, ln = ask(A.builder_of, "projects/bravo")
+    check("18: a live project is asked of the roster still, with its line", got == ["lab-bravo-engineer"] and ln == ["roster fallback: builder_of projects/bravo"], (got, ln))
 
     # ---- 16. a retired builder
     from stackshot.router import routing

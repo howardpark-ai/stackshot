@@ -934,6 +934,8 @@ def roster_fronts(project: str, reg: dict[str, dict[str, Any]], pages: Callable[
     key = str(project or "").strip().strip("/")
     if not key:
         return pages()
+    if _kp.retired(key, reg):                  # a retired project is on no board of the roster: its answer is the page's, as the roster's miss gave, without the fallback line
+        return pages()
     if front_pages(key, reg) != [key]:
         _roster_read.fell_back(reader, key, "hub")
         return pages()
@@ -962,6 +964,8 @@ def _role_holder(project: str, role: str, worded: Callable[[], list[str]], reade
     and a stored holder is passed over when it is `gone`, or is a front agent of some project, as background_ranked passes one over: a front agent gets no hand-off notice."""
     key = str(project or "").strip().strip("/")
     if not key:
+        return worded()
+    if _kp.retired(key, registry()):           # as roster_fronts: a retired project is on no board of the roster, so the wording answers with no fallback line
         return worded()
     if hub_of(key) != key:
         _roster_read.fell_back(reader, key, "hub")
