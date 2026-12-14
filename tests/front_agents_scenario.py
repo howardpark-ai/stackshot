@@ -147,7 +147,7 @@ def part_front_roster():
   2  roster silent    the roster lists no front agent for the project: the page lists answer, with one `roster fallback: <reader> <key>` line (the reader's name)
   3  other board      the roster places the project on another board: never answered from the roster at hand; the page lists answer, the line ends `: other-board`
   4  surface agent    a project whose only roster front agent is a surface (slack) agent: no keeper from the roster (it is nobody's keeper of an item), fallback
-  5  hub              a sub-page whose chain has a hub or a top-level page of its own: the roster does not say what a hub's front agents serve, so the page lists answer, the line ends `: hub`
+  5  hub              a sub-page whose chain has a hub or a top-level page of its own: the roster is asked for the page's key, then the hub's; the page lists answer only when both are empty, the line names the page
   6  roster fault     the roster path raises: the page lists answer, the line ends with the exception class
   7  409 texts        a question on a project the roster and the page lists give no front agent and no lead: 409, the roster named, the fix `client.py post project-agent ... --front`, the old `under agents:` wording gone
   8  item-sync        item_sync's front (and its owner) is the roster's
@@ -247,11 +247,20 @@ def part_front_roster():
     check("4: a roster whose only front agent is a surface agent gives no keeper: the page lists answer", got == ["lab-delta-docs"], got)
     check("4: …with the line", take() == ["roster fallback: lab-reader projects/delta"])
 
-    # ---- 5. a sub-page with a hub: the roster cannot say what the hub's front agents serve
+    # ---- 5. a sub-page with a hub: the roster is asked for the page's own key, then the hub's
+    REC_HUB = {ALPHA: {"name": "lab-alpha", "page": "projects/alpha", "agents": {"lab-delta-main": ag(True)}}}
     with_roster(roster(REC_SUB)); take()
     got = IR._front_keepers("projects/alpha/sub", "lab-reader")
-    check("5: a sub-page keeps the page lists' answer (its own, its top-level page's and its hub's front agents)", got == ["lab-alpha-main", "lab-alpha-docs"], got)
-    check("5: …with the line naming the hub case", take() == ["roster fallback: lab-reader projects/alpha/sub: hub"])
+    check("5: a sub-page whose own roster entry lists a front agent answers that, not the page lists'", got == ["lab-delta-main"], got)
+    check("5: …with no line", take() == [])
+    with_roster(roster(REC_HUB)); take()
+    got = IR._front_keepers("projects/alpha/sub", "lab-reader")
+    check("5: a sub-page with no front agent of its own answers its hub's from the roster", got == ["lab-delta-main"], got)
+    check("5: …with no `: hub` line", take() == [])
+    with_roster(roster({})); take()
+    got = IR._front_keepers("projects/alpha/sub", "lab-reader")
+    check("5: neither the page nor its hub has a roster answer: the page lists answer (its own, its top-level page's and its hub's front agents)", got == ["lab-alpha-main", "lab-alpha-docs"], got)
+    check("5: …with the line naming the page and no `: hub`", take() == ["roster fallback: lab-reader projects/alpha/sub"])
 
     # ---- 6. a roster that cannot be read
     def boom(): raise RuntimeError("no roster")
