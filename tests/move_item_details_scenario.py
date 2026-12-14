@@ -335,4 +335,122 @@ Two throwaway boards (each its own config, store, state and counter) in one scra
     sys.exit(1 if fails else 0)
 
 
-_parts.main(__file__, "move_item_details", [("log", part_log, []), ("project", part_project, [])])
+def part_names():
+    """Scenario test for the names an item holds when it moves (tools/move_item.py, `unlisted names:` and `--map OLD=NEW`; docs/front-door/280-moving-items-to-another-board.md).
+Two throwaway boards in one scratch folder, no real home, no secrets, no network. The target lists an agent, a background agent and a human member; the old board's items hold an old name, a bare uuid
+in needs, an unlisted contact and a step-line actor.
+
+  1  the dry run lists, per open item, each mover, needs, contact, observers and step actor that the target does not know (a uuid always), says they are copied unchanged, and counts a completed item apart
+  2  an item whose names are an agent, a background agent or a member of the target is not listed; the list never blocks (exit 0), and a dry run writes nothing
+  3  `--map` to a name the target does not know is refused (exit 2, nothing written)
+  4  the dry run with `--map` shows the rewrite; the apply rewrites mover, needs, observers and the step actor on the copy only (the stub keeps its words), leaves the unmapped contact, and the read-back is OK
+  5  an apply without `--map` copies every name unchanged; a completed item is never rewritten
+
+    tests/run-suite move_item_details         -> exit 0 / 1"""
+    import contextlib, io, json, os, pathlib, re, sys, time
+
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    sys.path.insert(0, SCR); sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools"))
+    import _scratch, _instance
+
+    tmp = _scratch.mkdtemp(prefix="movenames-"); T = pathlib.Path(tmp)
+    BOARDS = T / "boards"
+    now0 = time.time(); DAY = 86400.0
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:1500]}" if got is not None else ""))
+
+    def board_toml(name):
+        toml = _instance.apply(_instance.base_toml())
+        toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
+        b = f"{BOARDS}/{name}"
+        for key, val in (("repo", b), ("store", f"{b}/store"), ("markdown", f"{b}/board.md"), ("brain", f"{b}/brain"), ("state", f"{b}/state"), ("secrets", f"{b}/secrets"),
+                         ("project_touch", f"{b}/touch"), ("rules", f"{b}/RULES.md"), ("timezone", "Asia/Dubai")):
+            toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+        toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{b}/no-such-root"]', toml); assert n == 1
+        toml += f'\n[behind_frontdoor]\nboard_name = "{name}"\n' if "[behind_frontdoor]" not in toml else ""
+        if name == "beta":
+            toml += '\n[[members]]\nname = "human-one"\nemails = ["human-one@example.com"]\n'
+        return toml
+
+    PAGE = {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "status": "active", "board": [], "board_open": 0}
+    for name in ("alpha", "beta"):
+        b = BOARDS / name
+        for d in ("store/s", "state", "brain/projects", "secrets"): (b / d).mkdir(parents=True)
+        (b / "stackshot.toml").write_text(board_toml(name), encoding="utf-8")
+        (b / "store/anchors.json").write_text("{}")
+        (b / "store/next-id").write_text("1" if name == "alpha" else "39")
+    A, B = BOARDS / "alpha", BOARDS / "beta"
+    (A / "store/projects.json").write_text(json.dumps({"pages": {"projects/p": PAGE}}))
+    (B / "store/projects.json").write_text(json.dumps({"pages": {"projects/p": {**PAGE, "agents": {"new-agent": "does the work", "back-agent": "runs in the background"}, "back_agents": {"back-agent": "runs in the background"}}}}))
+    os.environ.update(STACKSHOT_CONFIG=str(A / "stackshot.toml"), STACKSHOT_AUTH="off"); os.environ.pop("STACKSHOT_URL", None)
+
+    import logging; logging.disable(logging.INFO)
+    import move_item as M
+
+    UU = "123e4567-e89b-12d3-a456-426614174000"
+    def put(i, status="open", **meta):
+        line = meta.pop("line", "")
+        base = {"project": "projects/p", **meta}
+        if line:
+            base.update(next=line, steps=[{"text": line, "status": "open", "by": "x", "at": now0}])
+        d = {"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- Done when done", "status": status, "updated": now0 - DAY, "state_updated": now0 - DAY - 60, "confirmed": now0 - DAY, "metadata": base}
+        (A / f"store/s/{i}.json").write_text(json.dumps(d))
+    def rd(board, i): return json.loads((board / f"store/s/{i}.json").read_text())
+    def snap(board): return {str(p.relative_to(board / "store")): p.read_bytes() for p in sorted((board / "store").rglob("*")) if p.is_file()}
+    def run(*argv):
+        buf = io.StringIO(); err = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+            rc = M.main(["--boards-dir", str(BOARDS), *argv])
+        return rc, buf.getvalue() + err.getvalue()
+    FB = ["--from-board", "alpha", "--to-board", "beta"]
+
+    put(1, mover="old-agent", needs=["decision", UU], contact="old-contact", observers=["old-agent", "new-agent"], line="old-agent: do the thing")
+    put(2, mover="new-agent", needs=["decision", "back-agent"], contact="new-agent", observers=["human-one"], line="human-one: look at it")
+    put(3, status="completed", mover="old-agent", needs=[UU], contact=UU, observers=[UU], outcome="done")
+    put(4, mover="old-agent", line="Note: no actor here")
+    before = (snap(A), snap(B))
+
+    rc, dry = run(*FB, "--item", "1", "--item", "2", "--item", "3", "--item", "4")
+    lines = dry.splitlines(); at = next((i for i, l in enumerate(lines) if l.startswith("unlisted names:")), None)
+    sec = ""
+    if at is not None:
+        j = at + 1
+        while j < len(lines) and lines[j].startswith("  ") and "would become" not in lines[j]: j += 1
+        sec = "\n".join(lines[at:j])
+    check("dry: exit 0, the section is there and says the values are copied unchanged", rc == 0 and "unlisted names:" in dry and "copied unchanged" in sec, dry)
+    row1 = next((l for l in sec.splitlines() if "alpha#s1:" in l), "")
+    check("dry: item 1 lists its mover, the uuid in needs, the contact and the step actor", all(x in row1 for x in ("mover 'old-agent'", f"needs '{UU}'", "contact 'old-contact'", "step actor 'old-agent'", "observers 'old-agent'")), row1)
+    check("dry: a decision word, an agent, a background agent and a member are not listed; `Note:` is no actor", "alpha#s2:" not in sec and "decision" not in row1 and "new-agent" not in row1.replace("-> 'new-agent'", "") and "alpha#s4:" in sec and "step actor" not in next((l for l in sec.splitlines() if "alpha#s4:" in l), ""), sec)
+    check("dry: the completed item is counted, not listed", "completed items with such names: 1" in sec and "alpha#s3:" not in sec, sec)
+    check("dry: nothing was written", (snap(A), snap(B)) == before, None)
+
+    rc, bad = run(*FB, "--item", "1", "--map", "old-agent=nobody-here", "--apply")
+    check("map to an unknown name: exit 2, refused with the name, nothing written", rc == 2 and "nobody-here" in bad and (snap(A), snap(B)) == before, (rc, bad))
+    rc, bad = run(*FB, "--item", "1", "--map", "no-equals")
+    check("map without OLD=NEW is refused", rc == 2 and "OLD=NEW" in bad, (rc, bad))
+
+    rc, dry2 = run(*FB, "--item", "1", "--map", "old-agent=new-agent", "--map", UU + "=human-one")
+    check("dry with --map: shows the rewrite, exit 0, writes nothing", rc == 0 and "old-agent' -> 'new-agent' (--map)" in dry2 and f"--map {UU} -> human-one: 1 open item(s) rewritten on the copy" in dry2 and (snap(A), snap(B)) == before, dry2)
+
+    rc, out = run(*FB, "--item", "1", "--item", "3", "--map", "old-agent=new-agent", "--map", UU + "=human-one", "--apply")
+    new1 = next(p for p in (B / "store/s").glob("*.json") if json.loads(p.read_text())["metadata"].get("moved_from", {}).get("gid") == "s1")
+    new3 = next(p for p in (B / "store/s").glob("*.json") if json.loads(p.read_text())["metadata"].get("moved_from", {}).get("gid") == "s3")
+    c1, c3 = json.loads(new1.read_text())["metadata"], json.loads(new3.read_text())["metadata"]
+    check("apply with --map: exit 0 and the read-back is OK", rc == 0 and "read-back: OK" in out and "FAILED" not in out, out)
+    check("apply with --map: mover, needs, observers and the step actor are rewritten on the copy, the unmapped contact stays", c1["mover"] == "new-agent" and c1["needs"] == ["decision", "human-one"] and c1["observers"] == ["new-agent"]
+          and c1["next"] == "new-agent: do the thing" and c1["steps"][0]["text"] == "new-agent: do the thing" and c1["contact"] == "old-contact", c1)
+    st1 = rd(A, 1)["metadata"]
+    check("apply with --map: the old board's stub keeps the old words", st1["observers"] == ["old-agent", "new-agent"] and st1["contact"] == "old-contact" and st1["moved_to"]["board"] == "beta" and "old-agent" in json.dumps(st1["steps"]), st1)
+    check("apply with --map: a completed item is copied unchanged", c3["needs"] == [UU] and c3["contact"] == UU and c3["observers"] == [UU] and c3["mover"] == "old-agent", c3)
+
+    rc, out2 = run(*FB, "--item", "4", "--apply")
+    c4 = next(json.loads(p.read_text())["metadata"] for p in (B / "store/s").glob("*.json") if json.loads(p.read_text())["metadata"].get("moved_from", {}).get("gid") == "s4")
+    check("apply without --map: exit 0, the unlisted name is copied unchanged", rc == 0 and c4["mover"] == "old-agent" and "unlisted names: 1 value(s)" in out2 and "read-back: OK" in out2, out2)
+
+    print(f"\n{len(ran)} checks, {len(fails)} failed")
+    sys.exit(1 if fails else 0)
+
+
+_parts.main(__file__, "move_item_details", [("log", part_log, []), ("project", part_project, []), ("names", part_names, [])])
