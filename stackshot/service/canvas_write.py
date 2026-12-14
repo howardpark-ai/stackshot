@@ -26,7 +26,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.github import ghsync as _gh
-from stackshot.model.ids import _norm_id
+from stackshot.model.ids import link_gid
 from stackshot.service import canvas as _c
 from stackshot.service import decision_block as _decision
 from stackshot.service import page_marks_note as _options
@@ -93,7 +93,7 @@ def _checked(text: Any, title: Any) -> tuple[bytes, str, str]:
     found = _page.item_link(text, base)
     if found is None:
         raise _refuse(f'the page has no item link in its first part: open it with <a href="{_gh.item_link(str(_cfg.get("instance", "board_url") or ""), "N")}"><board name>#N</a>, the link to the item it is for (the text <board name>#N alone is not a link)')
-    return data, name, _norm_id(f"board#{found}")
+    return data, name, link_gid(found)
 
 
 def _is_decision(item: str) -> bool:
@@ -140,7 +140,7 @@ def _now(rec: dict[str, Any]) -> tuple[float, str]:
 def _item_of(data: bytes, fallback: str | None) -> str | None:
     """The item the page's own link names, `fallback` when it names none (a page moved in, an old version without an item)."""
     found = _page.item_link(data.decode("utf-8", "replace"), board()) if board() else None
-    return _norm_id(f"board#{found}") if found is not None else fallback
+    return link_gid(found) if found is not None else fallback
 
 
 def _also_of(data: bytes | str, item: str | None) -> list[str]:
@@ -148,7 +148,7 @@ def _also_of(data: bytes | str, item: str | None) -> list[str]:
     text = data if isinstance(data, str) else data.decode("utf-8", "replace")
     if not board():
         return []
-    ids = [_norm_id(f"{_gh.id_prefix()}#{n}") for n in _page.item_links(text, board())]
+    ids = [link_gid(n) for n in _page.item_links(text, board())]
     return [i for i in ids if i != item]
 
 

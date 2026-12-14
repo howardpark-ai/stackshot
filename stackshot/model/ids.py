@@ -82,6 +82,11 @@ def _norm_id(item_id: str | int, bare: bool = False) -> str:
     return _gh.resolve(g)
 
 
+def link_gid(key: int | str) -> str:
+    """The store id an item link or a `data-for` names (canvas_page.key): a number N is board#N, a `<letter><N>` is that store id itself (s48 on a board whose ids carry the letter); a migrated or re-keyed item's old id gives its id now."""
+    return _norm_id(f"{_gh.id_prefix()}#{key}") if isinstance(key, int) else _norm_id(key)
+
+
 _ITEM_KEY = r"([a-z][0-9]+|[1-9][0-9]*|board-tmp-[a-z0-9-]*[a-z0-9]-[1-9][0-9]*)"
 _ITEM_PATH = re.compile(r"items/" + _ITEM_KEY + r"(\.html|/)?")   # /items/<gid>: a lowercase letter and digits,
                                                                  # an issue-numbered item's bare number (/items/<n> is board#N), or a
