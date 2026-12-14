@@ -16,7 +16,7 @@ running server reports at /healthz?format=json (`running_commit`, read once when
 A unit younger than 10 minutes is left alone (a deploy's restart window). A running commit AHEAD of last-good (a deploy whose main run has not passed yet) is
 not stale. A running commit BEHIND last-good is stale only if a file that differs between the two (`git diff --name-only <running> <last-good>`) is one deploy.sh restarts
 that unit for: `deploy.sh --restarts-for` (read-only; file names on stdin, the restart flags it sets on stdout) runs the deploy's own file rules, so a release of tests or docs, which
-deploy.sh deliberately restarts nothing for, leaves the unit fresh. When git or deploy.sh cannot answer, the unit is stale as before. A board's puller has no healthz and reloads its own code, so it is checked for being installed and running only. A stale, unreachable, missing or down unit also sends one message that asks nothing to [release] report_to, the place release.sh reports to, once per unit and
+deploy.sh deliberately restarts nothing for, leaves the unit fresh. When git or deploy.sh cannot answer, the unit is stale as before. A board's minute runner is expected only where install.sh makes it: the main board's [runner] process is "unit" and the host is not a read-only standby (on any other host a board folder gets no runner unit and none is reported missing). A board's puller has no healthz and reloads its own code, so it is checked for being installed and running only. A stale, unreachable, missing or down unit also sends one message that asks nothing to [release] report_to, the place release.sh reports to, once per unit and
 reason, again after 24 hours while it stays so. Exit 0 when every unit is fresh or in its window, 1 when one is stale or unreachable or last-good cannot be read.
 `--dry-run` prints the lines and sends and records nothing.
 """
@@ -164,10 +164,38 @@ def real_board_state(unit: str) -> tuple[str, str, float | None]:
     return props.get("LoadState", ""), props.get("ActiveState", ""), (max(0.0, _uptime() - mono / 1e6) if mono > 0 else None)
 
 
-def real_expected() -> list[tuple[str, str, str]]:
+def read_only_standby(show=None) -> bool:
+    """The question install.sh asks (units/scope.sh standby()): STACKSHOT_READ_ONLY is exactly 1 in this process's environment, or in the one the user manager gives stackshot.service (a token of its
+    Environment=, or the last STACKSHOT_READ_ONLY= line of an EnvironmentFile it lists). `show` (name, property) -> text is the systemctl read, replaceable in a test."""
+    if os.environ.get("STACKSHOT_READ_ONLY") == "1":
+        return True
+    show = show or (lambda n, prop: _systemctl("show", n, "-p", prop, "--value"))
+    v = ""
+    if "STACKSHOT_READ_ONLY=1" in show(MAIN_UNIT, "Environment").split():
+        v = "1"
+    for line in show(MAIN_UNIT, "EnvironmentFiles").splitlines():
+        f = line.rsplit(" (ignore_errors=", 1)[0].strip()
+        try:
+            got = [l for l in Path(f).read_text(encoding="utf-8").splitlines() if re.match(r"\s*STACKSHOT_READ_ONLY=", l)] if f else []
+        except OSError:
+            continue
+        if got:
+            v = got[-1].split("=", 1)[1].strip().strip("\"'").strip()
+    return v == "1"
+
+
+def minute_units_wanted(runner_process: str, standby: bool) -> bool:
+    """Whether install.sh makes the minute runner units at all on this host: the MAIN board's [runner] process is "unit" (the default when unset) and the host is not a read-only standby. At "inline"
+    the server runs the runner itself and on a standby `stackshot minute` exits 4, so no unit is made there and none can be missing."""
+    return runner_process == "unit" and not standby
+
+
+def real_expected(runner_process: str | None = None, standby: bool | None = None) -> list[tuple[str, str, str]]:
     from stackshot.core import boards as _boards
+    from stackshot.core import config as _config
     rows, _skipped = _boards.board_units()
-    return [(b, kind, unit) for b, kind, unit, _cfg in rows]
+    want = minute_units_wanted(_config.runner_process() if runner_process is None else runner_process, read_only_standby() if standby is None else standby)
+    return [(b, kind, unit) for b, kind, unit, _cfg in rows if kind != "minute" or want]
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

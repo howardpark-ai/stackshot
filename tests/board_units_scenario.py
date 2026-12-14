@@ -91,6 +91,7 @@ def units(*extra):
 
 # the second run is on the folder as the first left it, plus a board made in between
 shutil_zeta = BOARDS / "zeta"; moved = T / "zeta-held"; shutil_zeta.rename(moved)
+UD.mkdir(parents=True); (UD / "beta-tunnel.service").write_text("[Service]\nExecStart=/bin/true\n")      # this host's own ssh tunnel unit for beta (a board reached through a tunnel); the other boards have none
 rc, out, calls = units()
 check("units: ran", rc == 0, (rc, out[-900:]))
 read = lambda n: (UD / n).read_text() if (UD / n).is_file() else ""
@@ -99,25 +100,47 @@ m = read("stackshot-minute-beta.service")
 check("units: beta's runner is installed with beta's own config, ordered after beta's server", f"STACKSHOT_CONFIG={BOARDS}/beta/stackshot.toml" in m and "After=stackshot-board-beta.service" in m and "ReloadPropagatedFrom=stackshot-board-beta.service" in m and "of the board beta" in m, m[:900])
 p = read("stackshot-puller-beta.service")
 check("units: beta's puller runs with beta's puller config", f"STACKSHOT_CONFIG={BOARDS}/beta/puller/stackshot.toml" in p and "of the board beta" in p, p[:600])
+check("units: a tunnel unit of the host is kept as a dependency of that board's puller", "After=network-online.target beta-tunnel.service\n" in p and "Requires=beta-tunnel.service\n" in p, p[:700])
+check("units: no tunnel unit, no tunnel line (another board, the main puller, a runner)", not any("tunnel" in l.split("#")[0] for l in (read("stackshot-puller-gamma.service") + read("stackshot-puller.service") + m).splitlines())
+      and "After=network-online.target\n" in read("stackshot-puller-gamma.service") and "\n\n[Service]" in read("stackshot-puller-gamma.service"), read("stackshot-puller-gamma.service")[:700])
 check("units: gamma (pull only) has a puller and no runner", (UD / "stackshot-puller-gamma.service").is_file() and not (UD / "stackshot-minute-gamma.service").exists(), sorted(x.name for x in UD.iterdir()))
 check("units: delta (inline runner) has a puller and no runner", (UD / "stackshot-puller-delta.service").is_file() and not (UD / "stackshot-minute-delta.service").exists(), sorted(x.name for x in UD.iterdir()))
 check("units: no placeholder is left in a board's unit", "@" not in "".join(l.split("#")[0] for l in (m + p).splitlines()), m + p)
 check("units: the board units are enabled", any("enable" in c and "stackshot-minute-beta.service" in c for c in calls) and any("enable" in c and "stackshot-puller-gamma.service" in c for c in calls), calls)
 rc, out, calls = units()
-check("units, a second run: every board unit is unchanged", rc == 0 and "stackshot-minute-beta.service: unchanged" in out and "stackshot-puller-gamma.service: unchanged" in out and "installed" not in out, out[-900:])
+check("units, a second run: every board unit is unchanged", rc == 0 and "stackshot-puller-beta.service: unchanged" in out and "stackshot-minute-beta.service: unchanged" in out and "stackshot-puller-gamma.service: unchanged" in out and "installed" not in out, out[-900:])
 moved.rename(BOARDS / "zeta")                       # a board made after the last install
 check("a board made after the last install has no unit yet", not (UD / "stackshot-minute-zeta.service").exists())
 rc, out, calls = units()
 check("units, after a board was added: its runner and its puller appear on their own", rc == 0 and (UD / "stackshot-minute-zeta.service").is_file() and (UD / "stackshot-puller-zeta.service").is_file()
       and "STACKSHOT_CONFIG=" + str(BOARDS / "zeta/stackshot.toml") in read("stackshot-minute-zeta.service"), (rc, out[-900:]))
+(UD / "gamma-tunnel.service").write_text("[Service]\nExecStart=/bin/true\n")      # a tunnel unit that came after the first install: the next run puts the lines in, and the one after says unchanged
+rc, out, calls = units()
+check("units: a tunnel unit made later reaches that board's puller on the next run", rc == 0 and "stackshot-puller-gamma.service: installed" in out and "Requires=gamma-tunnel.service\n" in read("stackshot-puller-gamma.service")
+      and "stackshot-puller-beta.service: unchanged" in out, out[-900:])
+rc, out, calls = units()
+check("units: and the run after that is unchanged", rc == 0 and "installed" not in out and "stackshot-puller-gamma.service: unchanged" in out, out[-900:])
 rc, out, calls = units("--restart")
 check("units --restart with nothing changed restarts no board unit", rc == 0 and not any("restart" in c and "-zeta" in c for c in calls), calls)
 (BOARDS / "beta/stackshot.toml").write_text((BOARDS / "beta/stackshot.toml").read_text() + "\n# touched\n")
 check("a board's config change is not a unit change", units()[0] == 0 and "stackshot-minute-beta.service: unchanged" in units()[1])
 
 # ---------------------------------------------------------------- 3. the freshness check
-expected = UF.real_expected()
+expected = UF.real_expected("unit", False)
 check("real_expected is the boards' own list", {(b, k, u) for b, k, u in expected} == {(b, k, u) for b, k, u, _c in boards.board_units()[0]}, expected)
+for why, rp, sb in (("the main board's runner is inline", "inline", False), ("the host is a read-only standby", "unit", True)):
+    ex = UF.real_expected(rp, sb)       # install.sh makes no minute unit there, so none can be missing; the pullers are still made
+    check(f"real_expected: {why}: no runner is expected, every puller is", ex and not any(k == "minute" for _b, k, _u in ex) and {u for _b, k, u in ex} == {u for _b, k, u, _c in boards.board_units()[0] if k == "puller"}, ex)
+    f, _ = UF.judge_board_units(ex, lambda u: ("loaded", "active", 3 * UF.WINDOW_S) if "puller" in u else ("not-found", "inactive", None), main_age=3 * UF.WINDOW_S)
+    check(f"freshness: {why}: a board folder with no runner unit is not unit_missing", f == [], [x.line for x in f])
+os.environ.pop("STACKSHOT_READ_ONLY", None)
+sh = {"Environment": "A=1 STACKSHOT_READ_ONLY=1", "EnvironmentFiles": ""}
+check("read_only_standby: the server unit's Environment= says 1", UF.read_only_standby(lambda n, p: sh[p]), None)
+envf = T / "ro.env"; envf.write_text("X=1\nSTACKSHOT_READ_ONLY=1\n")
+check("read_only_standby: an EnvironmentFile says 1", UF.read_only_standby(lambda n, p: {"Environment": "", "EnvironmentFiles": f"{envf} (ignore_errors=no)"}[p]), None)
+envf.write_text("STACKSHOT_READ_ONLY=0\n")
+check("read_only_standby: the file's last line wins over Environment=", not UF.read_only_standby(lambda n, p: {"Environment": "STACKSHOT_READ_ONLY=1", "EnvironmentFiles": f"{envf} (ignore_errors=no)"}[p]), None)
+check("read_only_standby: nothing set is not a standby", not UF.read_only_standby(lambda n, p: ""), None)
 WIN = UF.WINDOW_S
 ST: dict[str, tuple[str, str, float | None]] = {}      # unit -> (LoadState, ActiveState, age)
 for _b, _k, u in expected: ST[u] = ("loaded", "active", 3 * WIN)

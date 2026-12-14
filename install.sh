@@ -171,6 +171,9 @@ if name.startswith("stackshot-splitter."):      # the splitter's values come fro
         sys.exit("%s: not rendered: %s" % (name[:-3], "; ".join(why)))
     s = s.replace("\t\t@BOARD_ROUTES@\n", sp.board_routes_text())       # a line of its own: the other boards' blocks, or nothing
     pairs += [("@%s@" % k, v) for k, v in sp.values(settings).items()] + [("@CADDYFILE@", caddyfile)]
+tunnel = board + "-tunnel.service" if board and os.path.isfile(os.path.join(os.environ.get("UNIT_DIR", ""), board + "-tunnel.service")) else ""      # a board reached through this host's own ssh tunnel unit: kept as a dependency, as the hand-made unit had it
+s = s.replace("@TUNNEL_REQUIRES@\n", "Requires=%s\n" % tunnel if tunnel else "")
+pairs.append(("@TUNNEL_AFTER@", " " + tunnel if tunnel else ""))
 for k, v in pairs:
     s = s.replace(k, v)
 if name.endswith(".Caddyfile.in"):      # a Caddyfile names its matchers with an @, so only a placeholder's own shape counts there
@@ -218,7 +221,7 @@ for n, why in skipped: print("skipped\t%s\t%s" % (n, why), file=sys.stderr)' "$C
     done <<<"$rows"
 }
 put() {      # put <name> <dir> [file name, else <name>]  → installs when the rendered text differs
-    local name="$1" dir="$2" file="${3:-$1}" tmp; tmp="$(mktemp)"; render "$name" > "$tmp"
+    local name="$1" dir="$2" file="${3:-$1}" tmp; tmp="$(mktemp)"; UNIT_DIR="$UNIT_DIR" render "$name" > "$tmp"
     [ -z "${BOARD_NAME:-}" ] || name="$file"      # one board's own unit (board_units): its file name is what is said and what a restart acts on
     if [ -f "$dir/$file" ] && cmp -s "$tmp" "$dir/$file"; then rm -f "$tmp"; echo "  $name: unchanged"; return 0; fi
     install -D -m 0644 "$tmp" "$dir/$file"

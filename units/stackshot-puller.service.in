@@ -2,11 +2,14 @@
 # waits for the sessions live here and hands each line to the CLI's own inbox; its poll is also this machine's sign of life.
 # Rendered once for this machine's own board (stackshot-puller.service) and once for every other board of [board_create] boards_dir that has a puller/stackshot.toml (stackshot-puller-<board>.service,
 # STACKSHOT_CONFIG that file): install.sh reads core/boards.py board_units(), and tools/unit_freshness.py looks for the same list.
+# A board reached through an ssh tunnel of this host: when ~/.config/systemd/user/<board>-tunnel.service exists at install time, the board's puller is ordered after it and Requires= it (the tunnel is the
+# host's own unit, never made here); with no such unit the two lines are left out, and so they are for this machine's own board.
 # Install: ./install.sh units  (or ./install.sh puller on a box that only fetches)
 # Needs this machine's token (<secrets>/client.token; `stackshot client mint <machine>` on the server box) and the server's address.
 [Unit]
 Description=stackshot puller@BOARD_DESC@ (fetches this machine's notices and messages from the stackshot server)
-After=network-online.target
+After=network-online.target@TUNNEL_AFTER@
+@TUNNEL_REQUIRES@
 
 [Service]
 Environment=STACKSHOT_CONFIG=@CONFIG@
