@@ -156,7 +156,11 @@ name = t.rsplit("/", 1)[1]
 s = open(t, encoding="utf-8").read()
 # a line that carries @AUDIT_AT@ is written once per time of [audit] at (audit_at is the comma-joined list), so the timer has one OnCalendar line for each
 s = "".join("".join(l.replace("@AUDIT_AT@", t) for t in audit_at.split(",")) if "@AUDIT_AT@" in l else l for l in s.splitlines(keepends=True))
-pairs = [("@CHECKOUT@", checkout), ("@CONFIG@", config), ("@HOME@", home), ("@UV@", uv), ("@PORT@", port), ("@TZ@", tz), ("@AUDIT_PROJECT@", audit_project)]
+board = os.environ.get("BOARD_NAME", "")      # set for one board's own minute runner or puller (put below): its name, its config, its server unit
+if board:
+    config = os.environ["BOARD_CONFIG"]
+pairs = [("@CHECKOUT@", checkout), ("@CONFIG@", config), ("@HOME@", home), ("@UV@", uv), ("@PORT@", port), ("@TZ@", tz), ("@AUDIT_PROJECT@", audit_project),
+         ("@BOARD_DESC@", " of the board " + board if board else ""), ("@SERVER_UNIT@", "stackshot-board-%s.service" % board if board else "stackshot.service")]
 if name.startswith("stackshot-splitter."):      # the splitter's values come from the module that also says whether this config allows a splitter at all
     sys.path.insert(0, checkout)
     os.environ["STACKSHOT_CONFIG"] = config
@@ -195,8 +199,27 @@ FRONTU=()      # installed by `units`, never enabled or started by this script
 [ "$SIGNIN" = 1 ] && FRONTU+=(stackshot-signin.service)
 [ -z "$SPLITTER_WHY" ] && FRONTU+=(stackshot-splitter.Caddyfile stackshot-splitter.service)
 changed=()
+BOARDU=()      # the per-board unit files this run made or checked, enabled and started with the rest
+board_units() {   # board_units <minute|puller|both>: each other board's own runner and puller unit, from core/boards.py board_units() (the list tools/unit_freshness.py checks), rendered from the main board's templates
+    local want="$1" rows b kind unit cfg tpl
+    rows="$(STACKSHOT_CONFIG="$CONFIG" python3 -c 'import sys; sys.path.insert(0, sys.argv[1])
+from stackshot.core import boards
+rows, skipped = boards.board_units()
+for r in rows: print("\t".join(r))
+for n, why in skipped: print("skipped\t%s\t%s" % (n, why), file=sys.stderr)' "$CHECKOUT")" || { echo "  boards: not read; no per-board unit made" >&2; return 0; }
+    while IFS=$'\t' read -r b kind unit cfg; do
+        [ -n "$b" ] || continue
+        case "$kind" in
+            minute) [ "$want" != puller ] && [ $MINUTE = 1 ] || continue; tpl=stackshot-minute.service ;;
+            puller) tpl=stackshot-puller.service ;;
+            *) continue ;;
+        esac
+        BOARD_NAME="$b" BOARD_CONFIG="$cfg" put "$tpl" "$UNIT_DIR" "$unit"; BOARDU+=("$unit")
+    done <<<"$rows"
+}
 put() {      # put <name> <dir> [file name, else <name>]  → installs when the rendered text differs
     local name="$1" dir="$2" file="${3:-$1}" tmp; tmp="$(mktemp)"; render "$name" > "$tmp"
+    [ -z "${BOARD_NAME:-}" ] || name="$file"      # one board's own unit (board_units): its file name is what is said and what a restart acts on
     if [ -f "$dir/$file" ] && cmp -s "$tmp" "$dir/$file"; then rm -f "$tmp"; echo "  $name: unchanged"; return 0; fi
     install -D -m 0644 "$tmp" "$dir/$file"
     rm -f "$tmp"; changed+=("$name"); echo "  $name: installed → $dir/$file"
@@ -350,6 +373,7 @@ case "$VERB" in
             fi
         fi
         for n in "${USERU[@]}"; do [ "$VERB" = units ] || [ "$n" = stackshot-puller.service ] || continue; put "$n" "$UNIT_DIR"; done
+        if [ "$VERB" = units ]; then board_units both; else board_units puller; fi      # every other board's own runner and puller (a board made after the last run gets them now)
         if [ "$VERB" = units ]; then front_units; fi
         systemctl --user daemon-reload
         [ "$VERB" = units ] && { systemctl --user enable --quiet stackshot.service stackshot-reload.path 2>/dev/null || true; }
@@ -376,10 +400,11 @@ case "$VERB" in
             case " ${changed[*]:-} " in *" stackshot-unit-freshness.timer "*) systemctl --user restart stackshot-unit-freshness.timer 2>/dev/null || true ;; esac
         fi
         systemctl --user enable --quiet stackshot-puller.service 2>/dev/null || true
+        for n in ${BOARDU[@]+"${BOARDU[@]}"}; do systemctl --user enable --quiet "$n" 2>/dev/null || true; done
         if [ "$START" = 1 ]; then          # start what this verb runs, or restart it if it is running (covers --restart too)
             failed=()
             start() {   # start <name>
-                if [ "$1" = stackshot-minute.service ]; then systemctl --user reset-failed "$1" 2>/dev/null || true; fi      # past its start limit a plain restart is refused: clear the count first
+                if [[ "$1" == stackshot-minute.service || "$1" == stackshot-minute-*.service ]]; then systemctl --user reset-failed "$1" 2>/dev/null || true; fi      # past its start limit a plain restart is refused: clear the count first
                 systemctl --user restart "$1" && echo "  started $1" || { echo "  FAILED to start $1" >&2; failed+=("$1"); }
             }
             if [ "$VERB" = units ]; then
@@ -388,6 +413,7 @@ case "$VERB" in
                 if [ $MINUTE = 1 ]; then start stackshot-minute.service; fi      # after the server: it waits for /healthz only at its own start
             fi
             start stackshot-puller.service
+            for n in ${BOARDU[@]+"${BOARDU[@]}"}; do start "$n"; done     # a board's own runner after the servers, as the main one
             if [ "$VERB" = units ]; then front_restart || failed+=("a front door unit"); fi
             if [ ${#failed[@]} -gt 0 ]; then echo "not started: ${failed[*]}" >&2; exit 1; fi
         elif [ ${#changed[@]} -gt 0 ]; then
@@ -396,7 +422,7 @@ case "$VERB" in
                     case "$n" in
                         stackshot-reload.service|stackshot-portal-sync.service|stackshot-audit.service|stackshot-audit.timer|stackshot-standby-push.service|stackshot-standby-push.timer|stackshot-pages-mirror.service|stackshot-pages-mirror.timer|stackshot-memo-files-clean.service|stackshot-memo-files-clean.timer|stackshot-unit-freshness.service|stackshot-unit-freshness.timer) ;;   # the audit's: a restart of its service would cue an audit, the push's would push; the timers are re-armed above
                         stackshot-frontdoor.service|stackshot-signin.service|stackshot-splitter.service|stackshot-splitter.Caddyfile) ;;   # front_restart below: only one that runs already
-                        stackshot-minute.service) systemctl --user reset-failed "$n" 2>/dev/null || true; systemctl --user restart "$n" && echo "  restarted $n" ;;   # reset-failed first: past its start limit a plain restart is refused
+                        stackshot-minute.service|stackshot-minute-*.service) systemctl --user reset-failed "$n" 2>/dev/null || true; systemctl --user restart "$n" && echo "  restarted $n" ;;   # reset-failed first: past its start limit a plain restart is refused
                         *) systemctl --user restart "$n" && echo "  restarted $n" ;;
                     esac
                 done
