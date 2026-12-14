@@ -6,8 +6,8 @@ this module reads that mark and decides which items are handed on. It decides an
 (`[audit] hand_idle`).
 
   enabled()                                     `[audit] hand_idle`, on unless a TOML false
-  due(items, gid, now, front, same, anchored)   {"mover", "project", "line_at", "told_none", "started"} when the item is to be handed on now, else None
-  due_all(items, now, front)                    [(gid, row)] of every such item, in id order; reads only
+  due(items, gid, now, front, same, anchored, slept)   {"mover", "project", "line_at", "told_none", "started"} (and "sleeper" for a started item of a sleeping mover) when the item is to be handed on now, else None
+  due_all(items, now, front, same, anchored, slept)                    [(gid, row)] of every such item, in id order; reads only
   busy_movers(items, now)                       the movers of the open items that are on an agent (a builder among them is not free)
   pick_free(candidates, busy, status, dead, same, frm)   the first candidate that is free, "" when none is
   mark_handed / mark_none                       the record `metadata.hand_idle` ({"handed_at", "from", "to", "none_at", "mover_told_at"}) that keeps the limits
@@ -23,7 +23,7 @@ An item is handed on when all of these hold:
   - it is open and on an agent as the board shows it, not held, and its hand-off, if it has one, was taken (an untaken hand-off is the hand-off audit's);
   - if its mover is a front agent, no step of the owner's or of that agent's own is open on it (`_front_step_open`): such an item is left where it is by THIS pass: an open step of the owner's is his work and stays, and an open step of the agent's own is the front hand-on's (audit/front_handon.py: a free background agent takes it, or the pick-up, audit/front_pickup.py, starts the agent's turn). An item a front agent moves with no open step of either (the owner has answered and nothing is left to do) is idle like any other and goes to the project's builder;
   - its mover has NOT STARTED it (`started_reason`, the balancer's own reading: a taken hand-off, a step of the mover with status in progress or done, a step marked done, a running subagent, an anchor, a pull request event). A mover that carries many items and works
-    one at a time looks idle on the ones it began, and a builder that knows nothing of them would only hand them back: a started item stays with its mover, is never handed on, and gets the hourly mover tell below (the tell's one History line says the mover has started it);
+    one at a time looks idle on the ones it began, and a builder that knows nothing of them would only hand them back: a started item stays with its mover and gets the hourly mover tell below (the tell's one History line says the mover has started it). One bounded exception: a mover that is ASLEEP (`slept`, the audit's sleep mark) was told once since its sleep began (`told_since`) and that tell is `SLEEPER_BOUND` (2 hours) old, so the tell did not wake it: the item is then handed on like an unstarted one (`sleeper_told_long`; the History line says the mover was asleep and told and the item went on after the bound). An awake mover's started item is never handed on;
   - it was not handed on by this pass in the last 24 hours (`DAY`). An item handed on once and idle again after that may be handed again.
 
 A builder is free when it is not the mover of any open item that is on an agent (an item it is to take counts: an untaken hand-off names it as mover) and the fleet's last agent-state push says
@@ -92,6 +92,7 @@ CONGESTED_HELD = 2                # a mover with this many STARTED items hands i
 CONGESTED_MIN = 15.0              # minutes without activity that make an item of such a mover untouched
 PR_KINDS = _la.PR_VERIFIED      # the kinds of `last_activity` that are an event on a tied pull request: a build is in flight (a FAIL verdict is none)
 MOVER_EVERY = _hourly.HOUR - 300.0      # an idle item that no builder was free to take tells its mover again after this long (an hour less the ten-minute tick's slack, so the tell lands once an hour, not every second hour)
+SLEEPER_BOUND = 2 * _hourly.HOUR      # a started item whose mover sleeps and was told since it fell asleep goes on to a free builder once that tell is this old
 MOVER_STRETCH = 2 * _hourly.HOUR       # a gap of more than this between two tells of the mover is a new idle stretch: its first tell gets a History line, the repeats none
 WHY = "no activity for an hour, nothing verified"      # the reason the History line and the new mover's notice carry
 
@@ -199,25 +200,40 @@ def _idle_row(items: dict[str, dict[str, Any]], gid: str, now: float, front: Cal
             "mover_due": mover_due(meta, now), "mover_first": mover_first(meta, now)}
 
 
+def sleeper_told_long(meta: dict[str, Any] | None, since: float, now: float) -> bool:
+    """Was the mover of a started item told since its present sleep began (`since`, 0.0 when it is awake) and `SLEEPER_BOUND` ago or longer? Then the tell did not wake it and the item is handed on. A torn stamp counts as never."""
+    if not since or not told_since(meta, since, now):
+        return False
+    return now - _record(meta)["mover_told_at"] >= SLEEPER_BOUND
+
+
 def due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None = None,
-        same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
-    """The row of the open item `gid` when it is to be handed on now (see the module doc), else None. `front(name, project)` says who is a front agent (None reads none as front). An item its mover STARTED is never due: it
-    stays with the mover, who is told by the hourly tell (`tell_due`)."""
+        same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None,
+        slept: Callable[[str], float] | None = None) -> dict[str, Any] | None:
+    """The row of the open item `gid` when it is to be handed on now (see the module doc), else None. `front(name, project)` says who is a front agent (None reads none as front). An item its mover STARTED stays with the mover,
+    who is told by the hourly tell (`tell_due`), unless the mover is asleep and was told since its sleep began `SLEEPER_BOUND` ago or longer: `slept(mover)` is the second its sleep began (0.0 awake; None reads none as asleep), and the row then
+    carries `sleeper` True."""
     row = _idle_row(items, gid, now, front, "", same, anchored)
-    if row is None or row["started"] or handed_recently((items.get(gid) or {}).get("metadata"), now):
+    meta = (items.get(gid) or {}).get("metadata")
+    if row is None or handed_recently(meta, now):
         return None
+    if row["started"]:
+        if slept is None or not sleeper_told_long(meta, slept(row["mover"]), now):
+            return None
+        return {**row, "sleeper": True}
     return row
 
 
 def due_all(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, str], bool] | None = None,
-            same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> list[tuple[str, dict[str, Any]]]:
+            same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None,
+            slept: Callable[[str], float] | None = None) -> list[tuple[str, dict[str, Any]]]:
     """[(gid, row)] of every item that is to be handed on now, in id order; reads only. An item that cannot be read is left out."""
     out: list[tuple[str, dict[str, Any]]] = []
     for gid in sorted(items, key=_ac._num):
         if items[gid].get("status") != "open":
             continue
         try:
-            row = due(items, gid, now, front, same, anchored)
+            row = due(items, gid, now, front, same, anchored, slept)
         except Exception:  # noqa: BLE001
             continue
         if row is not None:
