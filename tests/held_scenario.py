@@ -880,8 +880,7 @@ try: down = client.held_for(X, "work-osprey-x"); down_ack = client.held_ack(X, [
 finally: client.post = _real_post
 check("7h: …and empty when the server cannot be reached (a hook never fails a session)", down == ("", []) and down_ack is False)
 with open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8") as f: nag = f.read().split("def cmd_nag", 1)[1].split("def cmd_check", 1)[0]
-check("7i: the UserPromptSubmit hook every client install wires (pages.py nag) asks for the held lines, prints them, then acknowledges the ids", "held_for(sid, name)" in nag and "print(held" in nag and "held_ack(sid, ids)" in nag
-      and nag.index("print(held") < nag.index("held_ack("))
+check("7i: the UserPromptSubmit hook every client install wires (pages.py nag) asks every board for the held lines (client.held_all: prints them, then acknowledges the ids to the board they came from)", "held_all(sid, name" in nag and "print(text" in nag)
 check("7i2: …and does not ask when the server was already found unreachable in this run (UNREACHABLE)", "if not UNREACHABLE" in nag)
 
 # at least once: a line the hook never acknowledged is offered again after its lease

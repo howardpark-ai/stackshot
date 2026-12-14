@@ -21,11 +21,12 @@ ALL, OWN = "all-boards", "own-board-by-design"
 PATHS = {      # verb -> (kind of call, mark, reason)
     "inbox-waiting": ("get", ALL, "the wake check: a line on any board must wake a sleeper"),
     "inbox-holds": ("get", ALL, "a tool that frees keys no ledger row accounts for must see the holds of every board"),
+    "holds": ("get", ALL, "the audit of parked items must list the items parked on any board (`holds` is also the short form of `get holds`)"),
     "inbox-hold": ("post", ALL, "a pane relaunch holds the session's inbox on every board a line can wait on"),
     "inbox-release": ("post", ALL, "the release lifts what the hold made, on every board"),
     "drain": ("hook", ALL, "the session's own hook drains the own board, and each other board only when a line waits there for it, and confirms each to its board"),
 }
-FAMILY = re.compile(r'"(inbox-[a-z-]+|drain)"')
+FAMILY = re.compile(r'"(inbox-[a-z-]+|drain|holds)"')
 
 
 def family(source: str) -> set[str]:
@@ -46,6 +47,9 @@ for verb, (kind, mark, _reason) in PATHS.items():
     if kind == "hook": check(f"{verb}: a hook verb takes no flag and asks every board itself", mark == ALL and verb in client.NO_BOARD_FLAG and hasattr(client, "_drain_boards"), verb)
     elif mark == ALL: check(f"{verb}: marked all-boards, so `--board all` is taken", flagged, verb)
     else: check(f"{verb}: marked own-board-by-design, so `--board all` is not taken", not flagged, verb)
+# the `held` post (the UserPromptSubmit hook) and the `ack` post are not verbs of the command line: the hook asks every board itself (client.held_all), and an ack goes to the board its line came from
+check("held: the hook's held read asks every board and the nag hook uses it", hasattr(client, "held_all") and "held_all(" in open(os.path.join(STACK, "stackshot/projects/pages.py"), encoding="utf-8").read())
+check("ack: the only caller on the command line confirms to the board it drained (_drain_one inside _drain_boards)", "_drain_one" in open(os.path.join(STACK, "stackshot/fleet/client.py"), encoding="utf-8").read())
 check("`--board all` is taken by exactly the get/post verbs marked all-boards", {v for k, v in client.ALL_BOARD_CALLS} == {v for v, (k, m, _) in PATHS.items() if k != "hook" and m == ALL}, client.ALL_BOARD_CALLS)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
