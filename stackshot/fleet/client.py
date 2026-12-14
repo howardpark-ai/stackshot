@@ -516,7 +516,7 @@ runs on every box.
   client.py seen                its Stop hook: a sign of life (the hook's JSON on stdin)
   client.py drain               its UserPromptSubmit hook on a machine with no puller: print what waits in the server's inbox
                                 for this session, so it reaches the session with the prompt, and confirm it
-                                `drain` asks every board this machine keeps, the own board first (a line waits on the board it was sent on), prints what each holds and confirms it to that board; a board that does not answer is left for the next prompt. (This registers the session on each board it asks, as the call does.)
+                                `drain` drains this machine's own board as ever, and each other board it keeps only when `get inbox-waiting` says a line waits there for the session (so the session is never registered on a board it was not on); it prints what each holds and confirms it to that board. A board that does not answer is named in a line, never read as nothing waiting. All its calls share 8 seconds.
                                 The three hook verbs never fail a hook: they answer within a few seconds and exit 0 whatever
                                 happened, printing only what the session should read.
 
@@ -526,7 +526,7 @@ call, anywhere on the line: this machine's own board by its name (`<own>`; `main
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
-`--board all` (the four inbox calls only: get inbox-waiting, get inbox-holds, post inbox-hold, post inbox-release) asks every board this machine keeps, own board included; no board may be named `all`. A board that gives no answer is never read as "nothing there".
+`--board all` (the four inbox calls only: get inbox-waiting, get inbox-holds, post inbox-hold, post inbox-release) asks every board this machine keeps, own board included; no board may be named `all`. A board that gives no answer is never read as "nothing there". `get holds` (the open items on hold) and the `held` and `ack` posts take no `all`: without `--board <name>` they go to this machine's own board only.
 A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
 (`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
 `roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
@@ -1946,32 +1946,42 @@ def _hook_session() -> dict:
     return out
 
 
-def _drain_one(s: dict, timeout: float) -> None:
-    """The drain of the board the process is on now: print what waits for the session and confirm it to that same board."""
-    status, d = post("drain", {"uuid": s["uuid"], "name": s.get("name", "")}, timeout)
+def _drain_one(s: dict, left) -> None:
+    """The drain of the board the process is on now: print what waits for the session and confirm it to that same board. `left()`: the seconds of the budget still left, each call's timeout."""
+    status, d = post("drain", {"uuid": s["uuid"], "name": s.get("name", "")}, left())
     ids = []
     for x in (d.get("deliveries") or []) if status == 200 and isinstance(d, dict) else []:
         print(x.get("text") or ""); ids += x.get("ids") or []
-    if ids: post("ack", {"delivered": ids, "failed": []}, timeout)
+    if ids and left() > 0: post("ack", {"delivered": ids, "failed": []}, left())
 
 
-DRAIN_BUDGET = 8.0      # seconds in all for the drain of every board: a board reached after it is left for the next prompt
+DRAIN_BUDGET = 8.0      # seconds in all for every call of the drain, the own board's included: each call's timeout is what is left of it, and a board reached when none is left is named, not asked
 
 
 def _drain_boards(s: dict, timeout: float) -> None:
-    """`drain` on every board this machine keeps, the own board first: a line waits on the board it was sent on, so the session's hook asks each, prints each one's lines and confirms them to the board they came from. A board that does not answer is skipped (its lines wait for the next prompt)."""
+    """`drain` for the session on every board this machine keeps. The own board drains as ever. Another board is asked first, by the read `get inbox-waiting`, whether anything waits for the session, and drained only when
+    something does: the server's drain registers a session it does not know, and the session is not to be registered on a board it was never on. A board that says nothing waits is skipped; one that does not answer (or that is
+    left when the budget is gone) is named in a line, never read as "nothing waits"."""
     end = time.monotonic() + DRAIN_BUDGET
-    _drain_one(s, timeout)                    # the own board, as ever: a fault in listing the others never keeps its lines back
+    def left() -> float: return max(0.0, min(timeout, end - time.monotonic()))
+    try: _drain_one(s, left)                  # the own board, as ever: a fault in listing the others never keeps its lines back
+    except Exception: pass
     try: others = sorted(_boards()[2].items())
     except Exception: return
+    keys = ",".join(k for k in (str(s.get("name") or "").strip(), s["uuid"]) if k)
+    silent: list[str] = []
     was = dict(_CALL)
     try:
         for name, b in others:
-            if time.monotonic() > end: break
             try:
-                if not _activate(name, b): _drain_one(s, timeout)
-            except Exception: pass
+                if left() < 0.2 or _activate(name, b): silent.append(name); continue
+                status, body = get("inbox-waiting", keys, timeout=left())
+                doc = json.loads(body) if status == 200 else None
+                if not isinstance(doc, dict): silent.append(name); continue
+                if doc.get("waiting") and left() > 0: _drain_one(s, left)
+            except Exception: silent.append(name)
     finally: _CALL.clear(); _CALL.update(was)
+    if silent: print(f"[stackshot: no answer from the board {', '.join(silent)}: a line waiting there is not known, it is not nothing]")
 
 
 def hook(verb: str, timeout: float = 4.0) -> int:

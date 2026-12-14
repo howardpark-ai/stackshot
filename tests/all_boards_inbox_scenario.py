@@ -11,7 +11,7 @@ Covers:
   * a board that cannot be reached (down, a refusal, no token) is no answer, never "nothing waits": with another board's answer the merged answer names it in `unreachable` and `note`; with no answer at all the
     call fails as the single-board call fails ([status] text, exit 1); a board that is down while a line waits on another does not hide that line;
   * `post inbox-hold` and `post inbox-release --board all` reach every board with that board's token, print each board's outcome, and exit 1 when any board refused or was not reached;
-  * `--board all` on any other call is refused; `drain` asks every board, prints each one's lines and confirms them to the board they came from, and skips one that is down.
+  * `--board all` on any other call is refused; `drain` drains the own board as ever and another board only when a line waits there (the session is never registered on a board it was not on), confirms each board's lines to that board, names a board that does not answer, and stops within its time cap.
 
     tests/run-suite all_boards_inbox        -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, sys, urllib.error, urllib.parse
@@ -53,6 +53,8 @@ HOLDS: dict[str, list] = {n: [] for n in URL}                  # board -> rows o
 DOWN: set[str] = set()                                         # boards whose address does not answer
 REFUSE: set[str] = set()                                       # boards that answer every post with a 400
 DRAIN: dict[str, list] = {n: [] for n in URL}                  # board -> deliveries its drain hands out
+REGISTERED: set[str] = set()                                   # boards whose drain was called: the real server registers a session it does not know there
+SLOW: dict[str, float] = {n: 0.0 for n in URL}                 # board -> seconds its answer takes (cut at the call's timeout, as a socket's would be)
 calls: list[dict] = []
 printed: list[str] = []
 
@@ -70,6 +72,9 @@ def fake_urlopen(req, timeout=0):
     body = json.loads(req.data) if req.data else None
     board = HOST[u.hostname]
     calls.append({"board": board, "path": u.path, "auth": hdr.get("authorization", ""), "body": body, "timeout": timeout})
+    if SLOW[board]:
+        import time as _t; _t.sleep(min(SLOW[board], timeout or SLOW[board]))
+        if SLOW[board] > (timeout or 1e9): raise urllib.error.URLError("timed out")
     if board in DOWN: raise urllib.error.URLError("connection refused")
     if body is not None and board in REFUSE: raise urllib.error.HTTPError(req.full_url, 400, "x", {}, io.BytesIO(json.dumps({"error": "refused here"}).encode()))
     if u.path == "/client/inbox-waiting":
@@ -84,7 +89,9 @@ def fake_urlopen(req, timeout=0):
         return _Resp(200, json.dumps({"holds": [r for r in HOLDS[board] if not key or r["key"] == key], "now": 1000 + len(board)}))
     if u.path == "/client/inbox-hold": return _Resp(200, json.dumps({"held": {"msg": body["keys"], "hub": body["keys"]}, "expires": 2000}))
     if u.path == "/client/inbox-release": return _Resp(200, json.dumps({"released": {"msg": body["keys"], "hub": []}}))
-    if u.path == "/client/drain": return _Resp(200, json.dumps({"deliveries": DRAIN[board]}))
+    if u.path == "/client/drain":
+        REGISTERED.add(board)
+        return _Resp(200, json.dumps({"deliveries": DRAIN[board]}))
     if u.path == "/client/ack": return _Resp(200, "{}")
     return _Resp(200, "{}")
 
@@ -214,16 +221,40 @@ for argv in (("get", "items", "x"), ("post", "ack"), ("message", "a", "b", "--se
 rc, out, err, c = run("drain", "--board", "all")
 check("--board all on a hook verb is refused", rc == 1 and not c, (rc, err))
 
-# ---- drain asks every board
+# ---- drain: the own board as ever; another board only when a line waits there for the session (so it never registers the session on a board it was not on)
 SID = "11111111-2222-4333-8444-555555555555"
-DRAIN["alpha"] = [{"text": "line on alpha", "ids": ["a1"]}]; DRAIN["gamma"] = [{"text": "line on gamma", "ids": ["g1", "g2"]}]; DOWN.add("beta")
+for n in URL: DOWN.discard(n)
+REGISTERED.clear(); WAIT["gamma"][SID] = {"msg": 2}      # a line waits on gamma only; beta and zeta have none and do not know the session
+DRAIN["alpha"] = [{"text": "line on alpha", "ids": ["a1"]}]; DRAIN["gamma"] = [{"text": "line on gamma", "ids": ["g1", "g2"]}]; DRAIN["beta"] = [{"text": "must not be read", "ids": ["b1"]}]
 rc, out, err, c = run("drain", stdin=json.dumps({"session_id": SID}))
 drains = [x["board"] for x in c if x["path"] == "/client/drain"]
-check("drain: every board that answers is asked, the own board first, the down one is skipped", rc == 0 and drains == ["alpha", "beta", "gamma", "zeta"] and out.split("\n")[:2] == ["line on alpha", "line on gamma"], (rc, out, drains))
+check("drain: the own board and the board with a waiting line are drained, in that order; no other", rc == 0 and drains == ["alpha", "gamma"] and out.split("\n")[:2] == ["line on alpha", "line on gamma"], (rc, out, drains))
+check("drain: a board where nothing waits is only read (inbox-waiting), never drained: the session is not registered there", REGISTERED == {"alpha", "gamma"} and "beta" not in REGISTERED and "zeta" not in REGISTERED
+      and sorted(x["board"] for x in c if x["path"] == "/client/inbox-waiting") == ["beta", "gamma", "zeta"], (REGISTERED, [(x["board"], x["path"]) for x in c]))
 acks = {x["board"]: x["body"]["delivered"] for x in c if x["path"] == "/client/ack"}
-check("drain: each board's lines are confirmed to the board they came from", acks == {"alpha": ["a1"], "gamma": ["g1", "g2"]}, acks)
+check("drain: each board's lines are confirmed to the board they came from, on that board only", acks == {"alpha": ["a1"], "gamma": ["g1", "g2"]}, acks)
 check("drain: a board's call carries that board's token", all(x["auth"] == "Bearer " + TOK[x["board"]] for x in c), c)
-DOWN.clear(); DRAIN.update({n: [] for n in URL})
+check("drain: every board answered, so no 'no answer' line", "no answer" not in out, out)
+WAIT["gamma"].clear()
+REGISTERED.clear(); DRAIN["alpha"] = []
+rc, out, err, c = run("drain", stdin=json.dumps({"session_id": SID}))
+check("drain: nothing waits on any other board: only the own board is drained, and nothing is registered elsewhere", rc == 0 and REGISTERED == {"alpha"} and out == "", (rc, out, REGISTERED))
+DOWN.add("beta"); WAIT["gamma"][SID] = {"msg": 1}; DRAIN["gamma"] = [{"text": "line on gamma", "ids": ["g1"]}]; REGISTERED.clear()
+rc, out, err, c = run("drain", stdin=json.dumps({"session_id": SID}))
+check("drain: a board that does not answer is named, never read as nothing waiting, and the others are still drained", rc == 0 and "line on gamma" in out and "no answer from the board beta" in out and "gamma" not in out.split("no answer")[1] and "beta" not in REGISTERED, (rc, out))
+DOWN.clear(); WAIT["gamma"].clear(); DRAIN.update({n: [] for n in URL})
+
+# ---- the 8 seconds are a real cap: a slow board cannot hold the hook past it (the budget is made short here)
+import time
+client.DRAIN_BUDGET = 1.0
+for n in URL: SLOW[n] = 10.0
+WAIT["gamma"][SID] = {"msg": 1}
+t0 = time.monotonic(); rc, out, err, c = run("drain", stdin=json.dumps({"session_id": SID})); took = time.monotonic() - t0
+check("drain: with every board slow it returns within the budget plus a small margin", rc == 0 and took < 1.0 + 1.0, took)
+check("drain: no call was given more than the time left", all(x["timeout"] <= 1.0 + 0.01 for x in c), [(x["board"], x["timeout"]) for x in c])
+check("drain: the boards not reached in time are named", "no answer from the board" in out and "beta" in out and "zeta" in out, out)
+for n in URL: SLOW[n] = 0.0
+client.DRAIN_BUDGET = 8.0; WAIT["gamma"].clear()
 
 # ---- no secret printed
 check("no token appears in anything a command printed", all(t not in "".join(printed) for t in TOK.values()), None)

@@ -516,7 +516,7 @@ runs on every box.
   client.py seen                its Stop hook: a sign of life (the hook's JSON on stdin)
   client.py drain               its UserPromptSubmit hook on a machine with no puller: print what waits in the server's inbox
                                 for this session, so it reaches the session with the prompt, and confirm it
-                                `drain` asks every board this machine keeps, the own board first (a line waits on the board it was sent on), prints what each holds and confirms it to that board; a board that does not answer is left for the next prompt. (This registers the session on each board it asks, as the call does.)
+                                `drain` drains this machine's own board as ever, and each other board it keeps only when `get inbox-waiting` says a line waits there for the session (so the session is never registered on a board it was not on); it prints what each holds and confirms it to that board. A board that does not answer is named in a line, never read as nothing waiting. All its calls share 8 seconds.
                                 The three hook verbs never fail a hook: they answer within a few seconds and exit 0 whatever
                                 happened, printing only what the session should read.
 
@@ -526,7 +526,7 @@ call, anywhere on the line: this machine's own board by its name (`<own>`; `main
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
-`--board all` (the four inbox calls only: get inbox-waiting, get inbox-holds, post inbox-hold, post inbox-release) asks every board this machine keeps, own board included; no board may be named `all`. A board that gives no answer is never read as "nothing there".
+`--board all` (the four inbox calls only: get inbox-waiting, get inbox-holds, post inbox-hold, post inbox-release) asks every board this machine keeps, own board included; no board may be named `all`. A board that gives no answer is never read as "nothing there". `get holds` (the open items on hold) and the `held` and `ack` posts take no `all`: without `--board <name>` they go to this machine's own board only.
 A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
 (`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
 `roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
