@@ -96,7 +96,7 @@ def _tell_aside(gid: str, sid: str, line: str, tail: str, contact: bool = False)
     item: a front agent of another project that he happens to be talking to keeps the routing-log line alone. It fails closed: a session that is a front agent, or whose role could not be read, is never sent the plain push; when the gate does not handle
     it (it failed) the line goes onto the item's History for the contact and nobody is told. Any other session gets the plain send, as the sessions in the needs do. A held line is cut at `held.LINE_MAX`: the item's link, the tail, is kept and his words are cut.
     → whether the session was handed the line (sent, or filed for its next turn)."""
-    if _telling.front_role(sid) is False:
+    if _telling.front_role(sid) is False or _telling.door_target(sid, gid, "answer"):      # the board's front agent has one door, its back session (`[front] back`): his answer goes there unless he asked the front agent about the item
         _telling.tell_woken(gid, sid, line, tag="answer")
         return True
     fyi = line if len(line) <= _held.LINE_MAX or not line.endswith(tail) else line[:-len(tail)][:max(0, _held.LINE_MAX - len(tail) - 2)].rstrip() + " …" + tail

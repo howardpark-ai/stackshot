@@ -840,6 +840,38 @@ def _reroute_pass(sname: str, front: str, project: str, back: str, hold: "_Hold 
     return _Pass(back, front, project, None, f"Rerouted: {sname} sends nothing to front agents, so it went to {back}, the background agent of {project}, instead of {front}", hold)
 
 
+_DOOR_ANSWER = "[answer]"
+
+
+def _door_back(to: str, text: str, sender: str) -> str:
+    """The back session a message for `to` goes to (`[front] back`, front_turn.door_for) when `to` is the board's front agent and that session is alive, else "". The door lets a message through to the front agent when it comes from the person himself or from
+    the back session, when its first line carries the person's mark and the text names an open item of his (`_his_items_named`), when its first line is `[answer]` or it answers a question the front agent put to the sender (`asked_by`), and inside a call handled again as with the switches off (`_SWITCHES_OFF`: the back session could not take it)."""
+    if _SWITCHES_OFF.get():
+        return ""
+    back = _front_turn.door_for(to)
+    sender = re.split(r" \(", str(sender or "").strip(), maxsplit=1)[0].strip()
+    if not back or (sender and (_members.is_member(sender) or _anc.same_session(sender, back))):
+        return ""
+    first = next((ln for ln in text.splitlines() if ln.strip()), "")
+    if (_members.mark_in(first) or _FOR_OWNER in first) and _his_items_named(text):
+        return ""
+    lead_ = first.strip().casefold()
+    if lead_.startswith(_DOOR_ANSWER) and (len(lead_) == len(_DOOR_ANSWER) or lead_[len(_DOOR_ANSWER)] in " \t"):          # a reply that opens `[answer]`, alone or before a space or a tab, is an answer to the front agent: `[answer]xyz` is not
+        return ""
+    try:
+        if sender and asked_by(to, sender, _sr._sessions_index(), reply_to=_REPLY_TO.get()):          # a reply to a question the front agent itself put to the sender (within ASKED_LOOKBACK_HOURS)
+            return ""
+    except Exception:  # noqa: BLE001
+        pass
+    return back
+
+
+def _door_pass(sender: str, front: str, project: str, back: str) -> "_Pass":
+    """The pass of a message for the board's front agent `front` to its back session `back` (`[front] back`). The reply starts with the lead; a back session that cannot take it sends the call again as with the switches off, to the front agent."""
+    who = _front_person(front)
+    return _Pass(back, front, project, None, f"Sent to {back}, {front}'s back session, instead of {front}: {front} takes only what {who} has to hear. To reach {front} yourself, put {_marks_said()} on the first line and name an open item of {who}'s", None)
+
+
 def _reroute_hold(why: str, project: str, to: str = "") -> "_Hold":
     """The hold of a message that could not be rerouted: `why` it could not, and what to do instead."""
     return _Hold(f"it could not be rerouted: {why}", project, _REROUTE_TAIL, say_why=True, to=to)
@@ -1089,6 +1121,8 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
         return _Turn(script=True)
     if sender.strip() and result_turn(name, sender, text, idx, roles, fyi):          # the work the agent handed over comes back: a turn, however late (off unless the agent is listed in [front] result_turn_agents)
         return _Turn()
+    if door := _door_back(to, text, sender):          # the board's front agent has one door, its back session (`[front] back`, none by default): what is not for the person goes there, after the listed scripts and result turns above
+        return _door_pass(sender, name, project, door)
     mark = _members.mark_in(first) or _FOR_OWNER      # any member's mark counts: the one this message carries, the first member's when none
     if mark not in first:
         if (sender.strip() and _members.is_member(sender)) or _held._owner_mark().search(text):
@@ -1539,7 +1573,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
     front_fyi = bool(fyi) and not re.match(_cfg.page_dirs_re() + "/", to) and bool(_front_fyi_name(to, raw, idx))      # an fyi for a front agent is not refused for its missing mark: the front gate below takes it
     if not re.match(_cfg.page_dirs_re() + "/", to):
         _want_for_front(to, idx, sender, auth, bool(origin))      # a want for a background agent when its front agent's project has none, whatever the gate or the fyi path then does with the message
-        skip_ = front_fyi and not (not origin and _to_background_sender(sender, idx))          # an fyi of a sender that sends nothing to front agents is rerouted by the gate like any other message
+        skip_ = front_fyi and not (not origin and _to_background_sender(sender, idx)) and not _door_back(to, raw, "" if origin else sender)          # an fyi of a sender that sends nothing to front agents is rerouted by the gate like any other message
         reported = None if skip_ else _gate_front(to, raw, idx, "" if origin else sender, f"{sender} (a script on {origin})" if origin else "", fyi)     # a front agent is given a turn only by what needs the person: the rest is passed to its builder, written onto an item, held, or refused (_gate_front)
         if isinstance(reported, _Turn):          # the result of work the front agent handed over, or a listed script's message: delivered below as a turn, past every hold
             result_turn_, script_turn_, reported = not reported.script, reported.script, None
@@ -1554,6 +1588,8 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                 if lsender:
                     _refuse_unseen_decision(lsender, to, raw, sender)
                     reported = _reroute_front(lsender, tname, page, _live_background(page), _holdable(tname, idx), tname)      # None: nothing can carry it, so it goes the way it goes without the switch
+                if reported is None and not _FORWARDING.get() and (door_ := _door_back(tname, raw, sender)):      # the board's front agent has one door (`[front] back`)
+                    reported = _door_pass(sender, tname, page, door_)
                 if reported is None:
                     reported = _builder_report(tname, raw, sender, idx, roles_, via=to.rstrip("/"))
     if isinstance(reported, _Pass):          # not for the person, or rerouted: the project's background agent takes it, and the reply says so
