@@ -1802,7 +1802,7 @@ def holds(expr, event, ref, proven=False, large=False, shards_ok=True, ready=Fal
         raise ValueError(f"an `if:` outside the subset this test reads: {expr!r} -> {e!r}")
     return eval(e, {"__builtins__": {}})
 EVENTS = {"a pull request": ("pull_request", "refs/pull/7/merge", False), "a large pull request": ("pull_request", "refs/pull/7/merge", False, True),
-          "a ready pull request": ("pull_request", "refs/pull/7/merge", False, True, True, True),   # not a draft: the plan job's selection is every suite (so `large`), and the whole of the merge queue's run follows   # a pull request whose selection is small, and one whose selection the plan job calls large (SHARD_MIN suites or more)
+          "a ready pull request": ("pull_request", "refs/pull/7/merge", False, False, True, True),   # not a draft, opened, reopened or marked ready: its first run selects as a draft's and a push's do (a small selection here; a large one is checked below)   # a pull request whose selection is small, and one whose selection the plan job calls large (SHARD_MIN suites or more)
           "a push to main": ("push", "refs/heads/main", False),   # main's push the merge queue did not prove: the proof job said `proven` is not true
           "a proven push to main": ("push", "refs/heads/main", True),   # main's push whose commit the merge queue proved (the proof job's output `proven` is true)
           "a push to a queue branch": ("push", "refs/heads/queue/main/g1", False), "a manual run": ("workflow_dispatch", "refs/heads/some-branch", False),   # a push to a queue branch: the salamander merge queue's entry branch
@@ -1817,7 +1817,7 @@ def what_runs(event, ref, proven=False, large=False, shards_ok=True, ready=False
     return {"proof": holds(prj.get("if", "True"), event, ref, proven, large, ready=ready), "shards": holds(pj.get("if", "True"), event, ref, proven, large, ready=ready), "measure": holds(mj.get("if", "True"), event, ref, proven, large, ready=ready),
             "suites job": holds(uj["if"], event, ref, proven, large, ready=ready), "measured steps": [n for n in MEASURED_ONLY if step[n]], "selection": step[SELECTION], "manual": step[MANUAL], "sharded": step[SHARDED]}
 def expected(kind, queue_suites):
-    return {**expected_before(kind, queue_suites), "sharded": kind in ("a large pull request", "a ready pull request")}
+    return {**expected_before(kind, queue_suites), "sharded": kind == "a large pull request"}
 def expected_before(kind, queue_suites):
     """what each kind of event must run: a merge-queue entry the full plain run with its check that every suite ran, main's push the full run too unless the queue proved the commit (then the proof job and the verdict step alone: no shards),
     a pull request and a manual run as ever; a queue branch by the rules file's `suites`"""
@@ -1830,9 +1830,7 @@ def expected_before(kind, queue_suites):
         return {"proof": True, "shards": False, "measure": False, "suites job": True, "selection": False, "manual": False, "measured steps": [n for n in MEASURED_ONLY if n not in SHARDS_REPORTS]}
     if kind == "a merge-queue entry":   # the gate: every suite, plainly, in shards, and the check that every suite ran once and none failed
         return {"proof": False, **full, "measured steps": list(MEASURED_ONLY)}
-    if kind == "a ready pull request":   # not a draft: the merge queue's run on the pull request's merge with main (the plan of every suite, the six shards, the reports, the check that every suite ran, the verdict step), no selection
-        return {"proof": False, **full, "measured steps": list(MEASURED_ONLY)}
-    if kind == "a pull request":   # a small selection: the plan job makes it and the suites job runs it, no shard
+    if kind in ("a pull request", "a ready pull request"):   # a small selection (a ready pull request's first run too: only the merge queue's run is every suite): the plan job makes it and the suites job runs it, no shard
         return {"proof": False, "shards": True, "measure": False, "suites job": True, "measured steps": [], "selection": True, "manual": False}
     if kind == "a large pull request":   # a large selection: the plan job, the six shards (plain), and the suites job only judging them
         return {"proof": False, "shards": True, "measure": True, "suites job": True, "measured steps": [], "selection": False, "manual": False}
@@ -2073,7 +2071,8 @@ check("plan step: a pull request's whole selection is planned in the six lists a
       rc1 == 0 and exactly(pa, every) and pa["large"] == ["true"] and rc2 == 0 and exactly(pb, every[:3]) and pb["large"] == ["false"] and rc3 == 0 and exactly(pc, []) and pc["large"] == ["false"], (rc1, rc2, rc3, pb.get("large")))
 check("plan step: a selection with anything but names and spaces fails the step before anything is planned or written; main's push and an entry plan every suite whatever SELECTED holds and write no `large`",
       rc4 == 2 and pd == {} and rc5 == rc6 == 0 and exactly(pe, every) and exactly(pf, every) and "large" not in pe and "large" not in pf, (rc4, pd, out4[-200:], rc5, rc6))
-# A ready pull request (not a draft) runs every suite on its merge with main, as an entry does; a draft keeps the selection. The select step's shell is run for real both ways, with a stub that logs which suitemap commands it was asked for
+# A ready pull request's first run (opened, reopened, marked ready) selects its suites as a draft's and a push's do, through `suitemap.py select ... --base HEAD^1`; a failed selection is every suite; only the merge queue's run is every suite by design.
+# The select step's shell is run for real, with a stub that logs which suitemap commands it was asked for. READY is the env the step used to read to run every suite on a ready pull request: it is still given as `true` below, and the step must not look at it.
 LOGBIN = T / "logbin"; LOGBIN.mkdir()
 LOGF = T / "uv.log"
 (LOGBIN / "uv").write_text(f"""#!/bin/sh
@@ -2081,35 +2080,43 @@ echo "$@" >> "{LOGF}"
 exec {STUB}/uv "$@"
 """)
 os.chmod(LOGBIN / "uv", 0o755)
-def select_logged2(ready):   # READY is the step's own env in the workflow; here it is given by hand
+FAILBIN = T / "failbin"; FAILBIN.mkdir()   # a `uv` whose `suitemap.py select` fails, as a broken map or a broken diff would
+(FAILBIN / "uv").write_text(f"""#!/bin/sh
+echo "$@" >> "{LOGF}"
+case "$*" in *suitemap.py*select*) echo "select: broken" >&2; exit 1;; esac
+exec {STUB}/uv "$@"
+""")
+os.chmod(FAILBIN / "uv", 0o755)
+def select_logged2(ready, bindir=LOGBIN):   # READY was the step's own env in the workflow; here it is given by hand, and the step must ignore it
     LOGF.write_text("")
     out = T / "gh_output"; out.write_text("")
-    e = {"PATH": f"{LOGBIN}:{os.environ['PATH']}", "HOME": str(T), "GITHUB_OUTPUT": str(out), "SUITEMAP_STRACE": "0", "STUB_ROOT": str(CHECKOUT), "READY": ready}
+    e = {"PATH": f"{bindir}:{os.environ['PATH']}", "HOME": str(T), "GITHUB_OUTPUT": str(out), "SUITEMAP_STRACE": "0", "STUB_ROOT": str(CHECKOUT), "READY": ready}
     r = subprocess.run(["bash", "-e", "-c", select_step["run"]], capture_output=True, text=True, env=e, cwd=str(NOMAP_DIR))
-    return r.returncode, out.read_text().splitlines(), LOGF.read_text().splitlines()
-rd_rc, rd_lines, rd_log = select_logged2("true")
-dr_rc, dr_lines, dr_log = select_logged2("false")
-check("select step, a ready pull request (READY=true): the selection is every suite, as one `selected=` line, and `suitemap.py select` is never asked (the whole run needs no map and no diff)",
-      rd_rc == 0 and len(rd_lines) == 1 and sorted(rd_lines[0].split("=", 1)[1].split()) == sorted(every) and not any(" select " in " " + l + " " for l in rd_log) and any(" list" in l for l in rd_log), (rd_rc, rd_log, rd_lines[:1]))
-check("select step, a draft (READY=false): the selection is made by `suitemap.py select ... --base HEAD^1` as before",
-      dr_rc == 0 and any(" select " in " " + l + " " and "--base HEAD^1" in l for l in dr_log), (dr_rc, dr_log))
-check("tests.yml: the select step reads READY from `github.event.pull_request.draft == false && github.event.action != 'synchronize'` (the one full run of a ready pull request), and the pull_request trigger lists ready_for_review (a draft marked ready runs at once) with opened, synchronize and reopened",
-      select_step["env"]["READY"].replace(" ", "").startswith("${{github.event.pull_request.draft==false&&github.event.action!='synchronize'}}") and y[True]["pull_request"]["types"] == ["opened", "synchronize", "reopened", "ready_for_review"], (select_step.get("env"), y[True]["pull_request"]))
-# a ready pull request is tested whole ONCE: the full-run condition is the same text in every place that decides it, true for opened, reopened and ready_for_review of a non-draft, false for a push (synchronize) to a ready pull request and for a draft
+    return r.returncode, out.read_text().splitlines(), LOGF.read_text().splitlines(), r.stdout + r.stderr
+rd_rc, rd_lines, rd_log, rd_out = select_logged2("true")
+dr_rc, dr_lines, dr_log, dr_out = select_logged2("false")
+fl_rc, fl_lines, fl_log, fl_out = select_logged2("true", FAILBIN)
+asked_select = lambda log: any(" select " in " " + l + " " and "--base HEAD^1" in l for l in log)
+check("select step, a ready pull request's first run: the selection is made by `suitemap.py select ... --base HEAD^1`, exactly as a draft's and a push's are (the old READY=true shortcut to every suite is gone)",
+      rd_rc == 0 and dr_rc == 0 and asked_select(rd_log) and asked_select(dr_log) and len(rd_lines) == 1, (rd_rc, rd_log, rd_lines[:1]))
+check("select step: a ready pull request and a draft get the same line, whatever READY holds",
+      rd_lines == dr_lines, (rd_lines[:1], dr_lines[:1]))
+check("select step, a ready pull request whose selection fails: every suite runs (one `selected=` line holding every suite) and the failure is said as a warning",
+      fl_rc == 0 and asked_select(fl_log) and len(fl_lines) == 1 and sorted(fl_lines[0].split("=", 1)[1].split()) == sorted(every) and "::warning::the suite selection failed: running every suite" in fl_out, (fl_rc, fl_log, fl_out[-300:], fl_lines[:1]))
+check("tests.yml: the select step reads no READY (a ready pull request's first run has no shortcut to every suite), and the pull_request trigger is unchanged: opened, synchronize, reopened and ready_for_review",
+      "READY" not in (select_step.get("env") or {}) and "READY" not in select_step["run"] and y[True]["pull_request"]["types"] == ["opened", "synchronize", "reopened", "ready_for_review"], (select_step.get("env"), y[True]["pull_request"]))
+# the draft/action condition decides nothing about which suites run any more: the only `if:` that still reads it is the notice of the tip of main (a notice, never a gate)
 FULL_EXPR = "github.event.pull_request.draft == false && github.event.action != 'synchronize'"
-def full_for(draft, action): return (draft is False) and action != "synchronize"
-check("tests.yml: every place that decides the full run of a pull request uses one form (draft == false && action != 'synchronize'): the select step, the tip step, the report upload, the reports download, the check and the verdict step, and none tests the draft alone",
-      json.dumps(y).count("github.event.pull_request.draft") == json.dumps(y).count(FULL_EXPR) == 6, (json.dumps(y).count("github.event.pull_request.draft"), json.dumps(y).count(FULL_EXPR)))
-check("the full-run condition: opened, reopened and ready_for_review of a ready pull request are full; a push (synchronize) to it, and any event of a draft, are not",
-      [full_for(False, a) for a in ("opened", "reopened", "ready_for_review", "synchronize")] == [True, True, True, False] and not any(full_for(True, a) for a in ("opened", "reopened", "ready_for_review", "synchronize")))
-sync_run = what_runs(*EVENTS["a pull request"][:3], ready=full_for(False, "synchronize"))
+check("tests.yml: no step or job `if:` that decides which suites run or what is judged reads the draft flag or the event's action: only the step that looks at main's tip does, in the one form",
+      json.dumps(y).count("github.event.pull_request.draft") == json.dumps(y).count(FULL_EXPR) == 1 and "github.event.pull_request.draft" in json.dumps(next(st for st in pj["steps"] if st.get("name") == "the merge is on the tip of main")), json.dumps(y).count("github.event.pull_request.draft"))
+sync_run = what_runs(*EVENTS["a pull request"][:3], ready=False)
 check("a push to a ready pull request runs what a draft's push runs (the selection, no verdict step, no reports), and its `suites` job still runs, as the required check", sync_run == got["a pull request"] and sync_run["suites job"] is True and sync_run["measured steps"] == [], sync_run)
-# the plan of a ready pull request (every suite named as its selection) is the plan an entry gets: the same six lists of the same suites, balanced by the same map
+# a selection of every suite (a failed selection, a harness change) is planned as an entry's run is: the same six lists of the same suites, balanced by the same map
 rd_plan = plan_only(every, "--map", str(TIMES))[1]
-check("plan --only <every suite> (a ready pull request) gives the same shard lists and matrix as the plan of an entry (no --only), and says large=true so the shards run",
+check("plan --only <every suite> (a selection that is every suite) gives the same shard lists and matrix as the plan of an entry (no --only), and says large=true so the shards run",
       all(rd_plan[f"shard{i}"] == sorted(real("plan", "--of", str(sm.SHARDS), "--map", str(TIMES)).stdout.split(f"shard{i}=")[1].split("\n")[0].split()) for i in range(sm.SHARDS)) and rd_plan["matrix"] == plan_lines("--map", str(TIMES))[1]["matrix"] and rd_plan["large"] == ["true"], rd_plan.get("large"))
 tip_step = next(st for st in pj["steps"] if st.get("name") == "the merge is on the tip of main")
-check("tests.yml: the step that looks at main's tip runs for a ready pull request only, and never fails the run (continue-on-error)",
+check("tests.yml: the step that looks at main's tip runs for a ready pull request's first run only, and never fails the run (continue-on-error)",
       tip_step.get("continue-on-error") is True and holds(tip_step["if"], "pull_request", "refs/pull/7/merge", ready=True) is True and holds(tip_step["if"], "pull_request", "refs/pull/7/merge", ready=False) is False and holds(tip_step["if"], "merge_group", EVENTS[MG][1], ready=True) is False, tip_step)
 def tip_run(main_moved):
     """a repo with an origin whose main is a commit, HEAD a merge of a branch onto it (parent 1 = main's tip); optionally main moves after the merge"""
@@ -2125,8 +2132,12 @@ tip_ok, tip_mv = tip_run(False), tip_run(True)
 check("the tip-of-main step: says so when the merge is on main's tip, and warns (does not fail) when main has moved since",
       tip_ok[0] == 0 and "on the tip of main" in tip_ok[1] and "::warning::" not in tip_ok[1] and tip_mv[0] == 0 and "::warning::main has moved" in tip_mv[1], (tip_ok, tip_mv))
 ready_run = what_runs(*EVENTS["a ready pull request"][:4], ready=True)
-check("a ready pull request runs what a merge-queue entry runs (every job, the shards' reports, the check that every suite ran, the verdict step named `run every suite, measured` in the job `suites`), and a draft does not run the verdict step or the reports",
-      {k: v for k, v in ready_run.items() if k != "sharded"} == {k: v for k, v in got[MG].items() if k != "sharded"} and got["a pull request"]["measured steps"] == [] and got["a large pull request"]["measured steps"] == [], (ready_run, got[MG]))
+ready_large = what_runs("pull_request", "refs/pull/7/merge", False, True, True, ready=True)
+every_job_ok = all(holds(uj["if"], *EVENTS[k][:5], ready=r) is True for k in EVENTS for r in (False, True))
+check("a ready pull request's first run runs what a draft's and a push's do, a small selection in the `suites` job or a large one in the shards, with no reports, no check that every suite ran and no verdict step (only the merge queue's run has them); its `suites` job, the required check, is never skipped, for any event",
+      ready_run == got["a pull request"] and ready_large == got["a large pull request"] and ready_run["measured steps"] == [] and ready_large["measured steps"] == [] and ready_run["measure"] is False and ready_large["measure"] is True and every_job_ok, (ready_run, ready_large, got["a pull request"]))
+check("a merge-queue entry is untouched by that: it still runs every suite (the plan, the six shards, the reports, the check that every suite ran, the verdict step), whatever the draft flag says",
+      what_runs(*EVENTS[MG][:4], ready=True) == got[MG] == what_runs(*EVENTS[MG][:4], ready=False) and got[MG]["measured steps"] == MEASURED_ONLY and got[MG]["measure"] is True and got[MG]["selection"] is False, got[MG])
 sel_step = next(st for st in uj["steps"] if st.get("name") == SELECTION)
 def selection_sh(**env): return step_sh(sel_step, SUITE_T="900", **env)
 def would(out): return sorted(next((l for l in out.splitlines() if l.startswith("WOULD run -T 900 ")), "").split("WOULD run -T 900 ")[-1].split())
@@ -2333,7 +2344,7 @@ for what, new in VERD_MUT.items():
     check(f"mutation: with {what} in tests.yml, the verdict wiring check fails (and the text did contain it)", WF_TEXT.count(VERD_OLD) == 1 and mutated != WF_TEXT and not verdict_wired(yaml.safe_load(mutated)), what)
 MUT_STRUCT = {
     "the check step's `complete` call": (WF_TEXT.replace("suitemap.py complete \"$@\"", "suitemap.py list"), "check step"),
-    "the check step's own condition": (WF_TEXT.replace("        id: check\n        if: needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && (github.event.pull_request.draft == false && github.event.action != 'synchronize')))\n", "        id: check\n        if: github.event_name == 'pull_request'\n"), "check step"),
+    "the check step's own condition": (WF_TEXT.replace("        id: check\n        if: needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group')\n", "        id: check\n        if: github.event_name == 'pull_request'\n"), "check step"),
 }
 for what, (mutated, _) in MUT_STRUCT.items():
     yy = yaml.safe_load(mutated)
