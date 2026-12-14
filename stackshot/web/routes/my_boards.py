@@ -37,7 +37,7 @@ from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved 
     ACCT, acct_slot, account_title, _LOGOUT_ICON, _LOGOUT_JS, logout_ui,
     account_name, _SLOT, with_account, _scope_href, closed_of, closed_href,
     home_href, closed_of_in, own_name, own_closed, own_view, page_at,
-    _SENT, bare_item, item_at, own_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
+    _SENT, render_read, bare_item, item_at, own_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
     named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope,
 )
 
@@ -72,6 +72,8 @@ def view_redirect(request: Request, path: str) -> Response | None:
     if not enabled():
         return None
     if request.scope.get("board_own_address"):
+        if render_read(request):      # a render cookie reads the board's own page, not its place in the shell (my_boards_links.render_read)
+            return None
         return RedirectResponse(own_view(path), status_code=302, headers=_HEADERS)
     return needs_board(request)
 
@@ -207,7 +209,7 @@ async def root(request: Request) -> Response:
     person's, the one board `?board=a` names, or the combination `?board=a,b` names, all drawn in place; at this board's own address (`/<name>` or `/<name>/`, the mark BoardAddress puts on the request) a redirect to `/?board=<name>`.
     alone. The sentence when the person is on no board."""
     from stackshot.web.routes import board_pages as _bp
-    if not enabled():
+    if not enabled() or (render_read(request) and request.scope.get("board_own_address")):      # a render cookie reads the board's own home at `/<name>/`, not its place in the shell (my_boards_links.render_read)
         return await _bp.board_home(request)
     own = bool(request.scope.get("board_own_address"))
     who = _signin._ui_signed_address(request)

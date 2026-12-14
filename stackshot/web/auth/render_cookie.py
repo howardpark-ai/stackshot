@@ -6,7 +6,8 @@ logged nowhere. <state>/render-cookies.json keeps the id, the issue and expiry t
 
 The board checks the cookie in one place: `RenderCookieGuard`, a pure ASGI wrapper around the HTTP app (installed by web/app.py). A request whose cookie is signed and carries `ro` is served only when the cookie
 is in the state file, not revoked and not expired (read from the file on each such request, so no cache outlives a revocation), and only for GET or HEAD of a path in `PAGE_VIEWS`; any other request gets a plain
-403 and a line in the access log (id, method, path; never the value). A request with no `ro` cookie is not looked at. The cookie is never renewed (signin._ui_renewed skips it) and no route that mints a
+403 and a line in the access log (id, method, path; never the value). A request with no `ro` cookie is not looked at. A request it lets through carries MARK in its scope, and then the board answers a page at the board's own address (`/<name>/canvas/<n>`, `/<name>/items/<id>`, `/<name>/`, `/<name>/closed`, `/<name>/projects`) itself instead of
+redirecting to its place in the `/` shell: that shell is served by the server at `/`, whose own state file does not hold this board's cookies, so the redirect would end in a 403 there. The cookie is never renewed (signin._ui_renewed skips it) and no route that mints a
 cookie or a token is in `PAGE_VIEWS`.
 
 The module imports the sign-in (starlette): the command needs the server extra, as `stackshot server` does."""
@@ -46,6 +47,7 @@ PAGE_VIEWS = (
 )
 _PAGE_RX = re.compile("|".join(f"(?:{p})" for p in PAGE_VIEWS))
 
+MARK = "render_cookie_id"      # the scope key the guard sets on a request it let through: the id of the board's own read-only cookie
 REFUSE_WRITE = "refused: a render cookie reads pages only (GET and HEAD); this request would change something"
 REFUSE_PATH = "refused: a render cookie reads pages only; this address is not a page view"
 REFUSE_STATE = "refused: this render cookie is revoked or has expired; issue a new one on the server box"
@@ -252,6 +254,8 @@ class RenderCookieGuard:
             return
         text, why, rid = judge(scope)
         if not text:
+            if rid:      # a read-only cookie this board knows, for a page view: the mark the shell redirects read (`my_boards_links.render_read`); only this guard sets it, a request cannot
+                scope = {**scope, MARK: rid}
             await self.app(scope, receive, send)
             return
         _note(why, rid, str(scope.get("method") or "GET"), str(scope.get("path") or "/"))
