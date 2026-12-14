@@ -1098,6 +1098,49 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     for n_, line_ in enumerate(["stage 2 live; step 14 verified, waits ...", "stage 2 live; step 14 verified, waits", "did not wait Kim's install", "waited Kim's install already", "wait for it"]):
         tagged(8650 + n_, ["team-back: ship the fix"], [line_])
         check(f"13 …no object, a negated or past wait, or no name: no gap and no hint: {line_[:40]!r}", sgaps(8650 + n_) == [] and shint(8650 + n_) == "", (sgaps(8650 + n_), shint(8650 + n_)))
+    # 13b the leftovers of the review of the sentence reading above: each protection of `_implicit_wait` and of the wait-on-a-person hint has a line that fails without it
+    KO_NOT_DOING = "\uc548 \ud568"      # "not doing": '<deploy> <wait> not doing' = "not waiting for deploy"
+    tagged(8660, ["team-back: ship the fix"], [f"PR 1249 {KO_REV} {KO_PASSED}, {KO_DEPLOY} {KO_WAIT} {KO_NOT_DOING}"])
+    check("13b a status line that says 'not waiting for deploy' in Korean is no wait on the pull request it names, and gives no hint", sgaps(8660) == [] and shint(8660) == "", (sgaps(8660), shint(8660)))
+    tagged(8661, ["team-back: ship the fix"], [f"item 812 {KO_WAIT} {KO_NOT_DOING}"])
+    check("13b …nor a wait on an item (the same word list is read for an item)", sgaps(8661) == [], sgaps(8661))
+    tagged(8662, ["team-back: ship the fix"], [f"PR 1249 {KO_REV} {KO_PASSED}, {KO_DEPLOY} {KO_WAIT}\uc548\ud568"])
+    check("13b …written without the space too", sgaps(8662) == [], sgaps(8662))
+    # the same two letters inside a longer word are no 'not doing': 'draft' and 'alternative' end in them, and 'together' starts with the second
+    for n_, word_ in ((8710, "\uc2dc\uc548"), (8711, "\ub300\uc548")):
+        tagged(n_, ["team-back: ship the fix"], [f"PR 1249 CI {KO_WAIT} {word_} \ud568\uaed8"])
+        g = sgaps(n_)
+        check(f"13b a wait on a pull request stays a wait when '{word_}' (ending in the letters of 'not') and 'together' follow: {word_!r}", len(g) == 1 and "#1249" in g[0].evidence, g)
+    # a wait word is read in the sentence of the pull request it governs: with two pull requests in a line, the one whose sentence has no wait word is not named
+    tagged(8663, ["team-back: ship the fix"], ["PR 1249 review passed. PR 1250 waiting for CI"])
+    g = sgaps(8663)
+    check("13b two pull requests, the wait word in the sentence of the second only: the gap names the second and not the first", len(g) == 1 and "#1250" in g[0].evidence and "#1249" not in g[0].evidence, g)
+    tagged(8664, ["team-back: ship the fix"], ["PR 1249 waiting for CI; PR 1250 review passed"])
+    g = sgaps(8664)
+    check("13b …and the first when the wait word stands in its sentence", len(g) == 1 and "#1249" in g[0].evidence and "#1250" not in g[0].evidence, g)
+    # a stop ends a sentence only before a space or the end: the dots of a version or a host name do not
+    for n_, line_ in enumerate(["waiting for CI of 0.5.2 build, PR 1249 is open", "waiting for CI on example.com, PR 1249 is open"]):
+        tagged(8665 + n_, ["team-back: ship the fix"], [line_])
+        check(f"13b a dot inside a version or a host name does not end the sentence: {line_[:44]!r} still waits on the pull request", len(sgaps(8665 + n_)) == 1 and sgaps(8665 + n_)[0].kind == WE.PR, sgaps(8665 + n_))
+    # a pull request that is the topic of what is waited for: each word after it, and each word before it, on its own
+    for n_, w_ in enumerate(["description", "body", "thread", "comments", "title", "diff", "discussion", "labels"]):
+        tagged(8670 + n_, ["team-back: ship the fix"], [f"waiting for the PR 1247 {w_}"])
+        check(f"13b 'waiting for the PR N {w_}': the topic of the wait, no gap on the pull request", sgaps(8670 + n_) == [], sgaps(8670 + n_))
+    for n_, w_ in enumerate(["with", "about", "regarding", "re"]):
+        tagged(8680 + n_, ["team-back: ship the fix"], [f"waiting for the call {w_} PR 1247"])
+        check(f"13b 'waiting for the call {w_} PR N': the topic of the wait, no gap on the pull request", sgaps(8680 + n_) == [], sgaps(8680 + n_))
+    # a wait that is over, in each word of `_WAIT_OVER`
+    for n_, w_ in enumerate(["over", "ended", "cleared", "lifted"]):
+        tagged(8690 + n_, ["team-back: ship the fix"], [f"PR 1249 review passed, the wait {w_}"])
+        check(f"13b 'the wait {w_}' is no wait on the pull request", sgaps(8690 + n_) == [], sgaps(8690 + n_))
+    # a wait on a person that names CI or a review is still a wait for the merge (the exemption is for the person's word alone)
+    tagged(8695, ["team-back: ship the fix"], ["PR 1249 open, waiting for Kim to approve the CI run"])
+    g = sgaps(8695)
+    check("13b a wait on a person in another clause that names CI or a review stays a wait on the pull request", len(g) == 1 and g[0].kind == WE.PR and "#1249" in g[0].evidence, g)
+    # 'wait <Product>' is no wait on a person (a name is told from a product by the list `_NOT_PERSON`; any other capitalised word after 'wait' still is one)
+    for n_, line_ in enumerate(["wait Docker", "wait Docker to start", "waits Redis restart"]):
+        tagged(8700 + n_, ["team-back: ship the fix"], [line_])
+        check(f"13b 'wait <product>' gives no person hint: {line_!r}", shint(8700 + n_) == "", shint(8700 + n_))
     # the pass sets it, through the same gates as a next line, and says the status line in History
     for pth in (T / "store/g").glob("*.json"): pth.unlink()
     item(812, "home-other: build the thing"); item(813, "home-other: build another thing")

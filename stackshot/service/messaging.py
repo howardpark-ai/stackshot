@@ -845,7 +845,8 @@ _DOOR_ANSWER = "[answer]"
 
 def _door_back(to: str, text: str, sender: str) -> str:
     """The back session a message for `to` goes to (`[front] back`, front_turn.door_for) when `to` is the board's front agent and that session is alive, else "". The door lets a message through to the front agent when it comes from the person himself or from
-    the back session, when its first line carries the person's mark and the text names an open item of his (`_his_items_named`), when its first line is `[answer]` or it answers a question the front agent put to the sender (`asked_by`), and inside a call handled again as with the switches off (`_SWITCHES_OFF`: the back session could not take it)."""
+    the back session, when its first line carries the person's mark and the text names an open item of his (`_his_items_named`), when its first line is `[answer]` or it answers a question the front agent put to the sender (`asked_by`), and inside a call handled again as with the switches off (`_SWITCHES_OFF`: the back session could not take it).
+    The answer is the back session's name (the caller sends the message there, with `_door_pass`'s lead) or "" (the message goes on to `to` as sent). Callers: the send path (the redirect and its lead), and the fyi paths, which ask it so that an fyi the door would redirect is not skipped as a front-agent fyi."""
     if _SWITCHES_OFF.get():
         return ""
     back = _front_turn.door_for(to)

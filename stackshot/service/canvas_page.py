@@ -5,7 +5,7 @@ Saved (service/canvas_write.py calls these):
                                   `data-href`, a `<link>`, or an anchor in the head, a title, a textarea, a noscript or a template, or one that is hidden. The first part is the first FIRST_PART
                                   characters once the head, comments, styles and scripts are taken out, so a link written into a script or a comment does not stand for one a reader can click.
     notices(page, board, decision)  what to tell the writer about a decision page (never a refusal): its visible text is longer than one screen, or its first line carries no question or no recommendation.
-    option_marks(page)            the option letters the page marks (`data-option`, in blocks `data-for`), per item number; page_marks_note.py compares them with an item's options.
+    option_marks(page)            the option letters the page marks (`data-option`, in blocks `data-for`), per item key (`key`: a number, or `s48` for a letter id); page_marks_note.py compares them with an item's options.
     visible_lines(page, board)    the page's visible text, one line per block, the item link's own text left out (it is a way to the item, not what the page says).
 
 Served (web/routes/canvas.py calls this on the raw address; the stored bytes never change):
@@ -265,7 +265,7 @@ def visible_lines(page: str, board: str) -> list[str]:
 
 
 class _OptionMarks(HTMLParser):
-    """The option letters a page marks, per item: an element with `data-option="<letter>"` shows that option; the nearest element around it with `data-for="<item number>"` (the number, or the
+    """The option letters a page marks, per item: an element with `data-option="<letter>"` shows that option; the nearest element around it with `data-for="<item id>"` (the id the board prints: a number, or a letter and a number such as s48 on a board whose ids carry a letter; or the
     item's id written as `<board name>#N`) says which item the block belongs to. A mark with no such element around it is the page's own (key None). A mark inside a decision block
     (`data-decision`, service/decision_block.py) is that block's option label, not a letter, and is left out."""
 
@@ -300,7 +300,7 @@ class _OptionMarks(HTMLParser):
 
 
 def option_marks(page: str) -> dict[int | str | None, list[str]]:
-    """The option letters the page marks (see _OptionMarks), in the order they stand, per item number; key None holds the marks that name no item. Empty for a page that marks none."""
+    """The option letters the page marks (see _OptionMarks), in the order they stand, per item key; key None holds the marks that name no item. Empty for a page that marks none."""
     p = _OptionMarks()
     p.feed(_HIDDEN.sub("", page))
     p.close()

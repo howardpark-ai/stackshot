@@ -469,6 +469,39 @@ from it counts as the item's. A board with its own issues_letter, a GitHub mirro
     check("a board that is not behind the front door is as written", read(made_toml(behind=False))["github"]["issues_letter"] == "g")
     check("a local board address with a local base_url, and a public board address, are as written", read(made_toml(base=LOCAL))["instance"]["board_url"] == LOCAL and read(made_toml(board_url="https://other.example.net"))["instance"]["board_url"] == "https://other.example.net")
 
+    # ---- 1b. what keeps a board on the letter g: the stored ids are g<n> (a bare N is g<n>), so the letter is not moved to the board's own
+    def with_ids_letter(letter):
+        t, n = re.subn(r'(?m)^letter = "[^"]*"', f'letter = "{letter}"', made_toml(), count=1); assert n == 1
+        return t
+    check("a board whose [ids] letter is g keeps the issues letter g (its items are g<n>, and a bare N is g<n>)", read(with_ids_letter("g"))["github"]["issues_letter"] == "g")
+    no_letter = re.sub(r'(?m)^issues_letter = .*\n', "", with_ids_letter("g"))
+    check("a board whose [ids] letter is g is left as written (no issues letter is put in its [github]); one whose letter is s gets it", "issues_letter" not in read(no_letter)["github"] and read(no_letter.replace('letter = "g"', 'letter = "s"', 1))["github"].get("issues_letter") == "s")
+    check("a board whose [ids] letter is G (capital) keeps the issues letter g too", read(with_ids_letter("G"))["github"]["issues_letter"] == "g")
+    check("an [ids] letter that is no one letter (two letters, a digit) leaves the issues letter g", all(read(with_ids_letter(x))["github"]["issues_letter"] == "g" for x in ("sx", "1")))
+    check("an issues letter written as G (capital) is the letter g, as before: it moves to the [ids] letter", read(made_toml({"issues_letter": '"G"'}))["github"]["issues_letter"] == "s")
+    check("a GitHub mirror written as 1 or yes (not only true) is as written", all(read(made_toml({k: v}))["github"]["issues_letter"] == "g" for k, v in (("sync", '"yes"'), ("issue_ids", "1"))))
+    (T / "store/g").mkdir(); (T / "store/g/.lock.json").write_text("{}")
+    check("a store folder g that holds only a hidden file does not hold g items: the board moves to its own letter", read(made_toml())["github"]["issues_letter"] == "s")
+    (T / "store/g/.lock.json").unlink(); (T / "store/g").rmdir()
+
+    # ---- 1c. the two places that read another board's config file themselves read it through the same defaults
+    other = T / "other.toml"; other.write_text(made_toml(), encoding="utf-8")
+    from types import SimpleNamespace
+    from stackshot.service import job_alert as _ja
+    check("job_alert: another board's item is named <board>#N by that board's config as read (its issues letter is s, not the example's g)",
+          _ja._jobalert_shown_there(SimpleNamespace(config=other), NAME, "s48") == f"{NAME}#48", _ja._jobalert_shown_there(SimpleNamespace(config=other), NAME, "s48"))
+    other.write_text(made_toml({"issues_letter": '"a"'}), encoding="utf-8")
+    check("job_alert: a board with its own issues letter a names its a items <board>#N and its s items by their ids", _ja._jobalert_shown_there(SimpleNamespace(config=other), NAME, "a7") == f"{NAME}#7" and _ja._jobalert_shown_there(SimpleNamespace(config=other), NAME, "s48") == "s48")
+    sys.path.insert(0, str(pathlib.Path(STACK, "tools")))
+    import move_item as _mi
+    (T / "store/g").mkdir(); (T / "store/g/7.json").write_text(json.dumps({"id": "g7"}))
+    other.write_text(made_toml(), encoding="utf-8")
+    held = _mi._board_from(NAME, other)
+    check("move_item: a board that holds g items reads issue letter g", held.issue_letter == "g", held.issue_letter)
+    (T / "store/g/7.json").unlink(); (T / "store/g").rmdir()
+    made = _mi._board_from(NAME, other)
+    check("move_item: a board-create board reads issue letter s (its items are <board>#N), its board address the public one", made.issue_letter == "s" and made.local_letter == "s" and made.board_url == PUB, (made.issue_letter, made.board_url))
+
     # ---- 2. the board running on it
     check("a base_url with no host does not replace a local board address", all(read(made_toml(base=b))["instance"]["board_url"] == LOCAL for b in ("https://", "http://", "https:///x")))
     check("a name that only starts with 127. is not a local address; 127.1 and the 127/8 block, localhost, ::1, 0.0.0.0 are",

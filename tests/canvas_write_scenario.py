@@ -395,6 +395,12 @@ try:
     _gh_cfg["issues_letter"] = "g"
     n = int(call(action="add", page=f'<a href="{SW}/items/s48">x</a><a href="{SW}/items/7">y</a><p>two</p>', sender="my-x").split("\n")[0].rsplit("/", 1)[1])
     check("letter id: a page linking s48 then 7 has s48 as its item and g7 as the other", at_item(n) == ("s48", ["g7"]), at_item(n))
+    for what, tagged_ in (("an upper-case tag and HREF", f'<A HREF="{SW}/items/s48">x</A>'), ("an upper-case letter in the id", f'<a href="{SW}/items/S48">x</a>')):
+        try:
+            n = int(call(action="add", page=f'{tagged_}<p>{what}</p>', sender="my-x").split("\n")[0].rsplit("/", 1)[1])
+            check(f"letter id: a link with {what} names s48 (the key is lower case)", at_item(n) == ("s48", []), at_item(n))
+        except ToolError as e:
+            check(f"letter id: a link with {what} names s48 (the key is lower case)", False, str(e)[:300])
     for what, href in (("a letter with no number", f"{SW}/items/s"), ("two letters", f"{SW}/items/sx48"), ("a letter after the number", f"{SW}/items/48s"),
                        ("another board's name", f"{BOARD}/?item=south/s48"), ("another site", "https://other.example.org/items/s48"), ("a canvas address", f"{SW}/canvas/s48")):
         refused(f"letter id: {what} is no item link", LINK_REFUSAL, action="add", page=f'<a href="{href}">x</a><p>x</p>')
