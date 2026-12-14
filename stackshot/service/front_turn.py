@@ -18,6 +18,7 @@ subject, an item it names, and by nothing else; a closed item no longer matches 
 Imports point down only: it reads the store and the model; `telling` is imported where used, because telling's gate reads this module too."""
 from __future__ import annotations
 
+import logging
 import math
 import re
 from typing import Iterable
@@ -28,6 +29,8 @@ from stackshot.model import model as _model
 from stackshot.core import members as _members
 from stackshot.model.needs import _tell_him_of, _waits_decision
 from stackshot.service.store import _load
+
+log = logging.getLogger(__name__)
 
 _GID = re.compile(r"^[a-z]\d+$")
 
@@ -117,7 +120,8 @@ def door_for(agent: str) -> str:
         if not front or not _anc.same_session(agent, front) or _anc.same_session(agent, back):
             return ""
         return back if door_alive(back) else ""
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        log.warning("front door: door_for gave no door after %s; the message goes to %s as before", type(exc).__name__, agent)
         return ""
 
 
@@ -130,7 +134,8 @@ def door_refusal(field: str, names: Iterable[str]) -> str:
             return ""
         return (f"{front} is the board's front agent and takes no part in `{field}`: its one direct door is its back session, {back}. Name {back} instead (or leave the field out); "
                 f"what only the person can decide reaches him on the board, and {back} passes on to {front} what he must hear.")
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        log.warning("front door: door_refusal(%s) gave no refusal after %s; the write is not guarded", field, type(exc).__name__)
         return ""
 
 

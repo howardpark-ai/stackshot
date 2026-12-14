@@ -163,7 +163,8 @@ try:
     check("5: the page it names is the project the roster lists it on", anchors._general_resolve(FRT, anchors.registry()) == (FRT, "recd-record"), anchors._general_resolve(FRT, anchors.registry()))
     for what, name in (("a surface (Slack) agent", SURF), ("an agent of another board", AWAY), ("a name the roster has no entry for", GHOST)):
         check(f"5: {what} named as the front does not resolve on the live registry, front or back", anchors._general_resolve(name, anchors.registry()) == ("", "") and anchors._general_resolve(name, anchors.registry(), back=True) == ("", ""), (name, anchors._general_resolve(name, anchors.registry(), back=True)))
-        check(f"5: …nor as the one `[front] agent`: {what}", with_settings({**CLEAR, ("front", "agent"): name}, anchors.sole_front) == "")
+        want = AWAY if name == AWAY else ""      # the one `[front] agent` is the operator's word that it is this board's front, so an entry of another board resolves; a surface agent and an unknown name still do not
+        check(f"5: …as the one `[front] agent`: {what}", with_settings({**CLEAR, ("front", "agent"): name}, anchors.sole_front) == want)
     check("5: a background session of this board resolves for the lead step only", anchors._general_resolve(BACK, anchors.registry()) == ("", "") and anchors._general_resolve(BACK, anchors.registry(), back=True)[0] == BACK)
     check("5: a plain dict registry keeps the page answer for every one of them", all(anchors._general_resolve(n, dict(anchors.registry()), back=b) == ("", "") for n in (FRT, SURF, AWAY, GHOST, BACK) for b in (False, True)))
 finally:

@@ -1090,14 +1090,14 @@ def _general_resolve(value: str, reg: dict[str, dict[str, Any]], back: bool = Fa
     return "", ""
 
 
-def _board_agent(name: str, reg: dict[str, dict[str, Any]], back: bool) -> tuple[str, str]:
+def _board_agent(name: str, reg: dict[str, dict[str, Any]], back: bool, any_board: bool = False) -> tuple[str, str]:
     """(the agent, the project the roster lists it on or "") for an agent that belongs to this board and that no page lists: an entry of this board the roster marks front, and with `back` any session of this board it lists. A
-    name the roster has no entry for (a setting's misspelling), an agent of another board and a surface agent (a Slack agent is never the main agent nor a notice's recipient, as front_agents has it) give ("", ""),
+    name the roster has no entry for (a setting's misspelling), an agent of another board (unless `any_board`: the name is this board's own `[front] agent` setting, the operator's word that it is this board's front) and a surface agent (a Slack agent is never the main agent nor a notice's recipient, as front_agents has it) give ("", ""),
     and so does a roster that cannot be read: a fault of the roster never costs the caller its answer."""
     try:
         ros = _roster()
         e = ros.entries.get(name)
-        if e is None or e.board != ros.board or e.kind == "surface" or not (e.front or back):
+        if e is None or (e.board != ros.board and not any_board) or e.kind == "surface" or not (e.front or back):
             return "", ""
         keys = sorted((bool((reg.get(m.project) or {}).get("hub")), m.project.count("/"), m.project) for m in e.projects if m.front or back)
         return name, keys[0][2] if keys else ""
@@ -1182,7 +1182,13 @@ def sole_front(reg: dict[str, dict[str, Any]] | None = None) -> str:
     project's items, it can be named as one, and it ends the fallback chain of fallback_main. An agent's name or a page key (as general_<scope>); it counts while the board's record names it as the front or some page lists it as a front
     agent (a lookup handed a copy of the registry keeps the page answer). "" when the key is not set or names none: nothing changes for the instance."""
     value = front_value()
-    return _general_resolve(value, registry() if reg is None else reg)[0] if value else ""
+    if not value:
+        return ""
+    reg = registry() if reg is None else reg
+    got = _general_resolve(value, reg)[0]
+    if not got and isinstance(reg, LiveRegistry) and value == str(_cfg.get("front", "agent") or "").strip():
+        got = _board_agent(value, reg, False, any_board=True)[0]      # the explicit setting stands though the roster files the agent under another board (a board run as its own server)
+    return got
 
 
 def contact_main(project: str, reg: dict[str, dict[str, Any]] | None = None, without: str = "") -> str:
