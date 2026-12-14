@@ -81,9 +81,10 @@ def people(cfg: dict[str, Any] | None = None) -> tuple[tuple[str, tuple[str, ...
 def members_file_absent(cfg: dict[str, Any] | None = None) -> bool:
     """Whether this board reads its members from a front door's file (`[behind_frontdoor]` members_file and board_name, both usable) and nothing at all is at that
     path: a machine that only reads the board's text and never held the file. A file that is there and cannot be read or is not valid, a link that leads nowhere, a
-    folder, or a path that cannot be looked at is not absent. For naming only (`members.naming`): who is a member and who may sign in never asks this."""
+    folder, or a path that cannot be looked at is not absent. Where the config names a registry database the file is no source and its absence says nothing: the members are the
+    database's (or its last-good copy's, or nobody), so this is False. For naming only (`members.naming`): who is a member and who may sign in never asks this."""
     s = _door.settings(cfg)
-    if not s.members or not s.members_file or not _door.name_ok(s.board):
+    if not s.members or not s.members_file or not _door.name_ok(s.board) or _regdb.configured(cfg):
         return False
     try:
         os.lstat(os.path.expanduser(s.members_file))

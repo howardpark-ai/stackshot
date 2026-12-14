@@ -409,7 +409,7 @@ Skipped, with the reason printed, where there are no Postgres server binaries (i
 
 
 def part_registry_snapshot():
-    """tests/registry_snapshot_scenario.py: the last-good copy of the registry files (`stackshot/core/registry_snapshot.py`) and what stands on it.
+    """The registry_snapshot part of tests/registry_reads_scenario.py: the last-good copy of the registry files (`stackshot/core/registry_snapshot.py`) and what stands on it.
 
 Hermetic: one scratch folder (tests/_scratch.py) holds the config (its `paths.state` is a folder of the scratch), the members file, the board-addresses file and the verify secret;
 a stand-in board on a loopback port answers `GET /frontdoor/verify` as a board does for a bearer token; the sign-in service is an ASGI app called in this process. Nothing of this
