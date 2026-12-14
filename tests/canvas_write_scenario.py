@@ -353,6 +353,59 @@ check("shared: an old record without also reads and is found for its item only",
 call(action="update", number=n_old, page=shared(41, 42), sender="my-x")
 check("shared: an old record updated with a second link gains it", rec(n_old)["also"] == ["g42"] and numbers("g42") == [n_old], rec(n_old))
 
+# ---------------------------------------------------------------- 9b. a board whose item ids carry a letter (s48): every address the board prints for the item names it
+# Two such boards: one keeps the default issues letter and holds the items under s (the page address is /items/s48, and a bare 48 is g48, no item), one has s as its issues letter (/items/48 is s48 too).
+(T / "store/s").mkdir(exist_ok=True)
+(T / "store/s/48.json").write_text(json.dumps({"id": "s48", "subject": "[home] letter item", "description": "A thing. It lives here. Finished when it works.", "status": "open",
+                                              "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600, "metadata": {"owner": OWNER, "project": "projects/alpha", "next": "the next step", "needs": []}}))
+_gh_cfg = _cfg.CFG.setdefault("github", {}); _had_letter = _gh_cfg.get("issues_letter")
+_real_prefix2 = _cfg.path_prefix
+_cfg.path_prefix = lambda cfg=None: "/north"
+SW = f"{BOARD}/north"
+CANON2 = f"{BOARD}/?item=north/"
+
+
+def letter_forms(n):
+    return {"items/<id>": f"{SW}/items/{n}", "?item=<board>/<id>": f"{CANON2}{n}", "items/<id>/ + fragment": f"{SW}/items/{n}/#x", "?item=<id>": f"{BOARD}/?item={n}"}
+
+
+def at_item(n_canvas):
+    return rec(n_canvas)["item"], rec(n_canvas)["also"]
+
+
+try:
+    for letter, tag in (("g", "default letter, items under s"), ("s", "issues letter s")):
+        _gh_cfg["issues_letter"] = letter
+        for what, href in letter_forms("s48").items():
+            try:
+                out = call(action="add", page=f'<a href="{href}">x</a><p>{tag} {what}</p>', sender="my-x")
+                n = int(out.split("\n")[0].rsplit("/", 1)[1])
+                check(f"letter id ({tag}): add with {what} naming s48 is saved for the item s48", at_item(n) == ("s48", []) and numbers("s48") == [n], (out[:120], at_item(n)))
+                out = call(action="update", number=n, page=f'<a href="{href}">x</a><p>{tag} {what} revised</p>', sender="my-x")
+                check(f"letter id ({tag}): update with {what} naming s48 keeps the item s48", "result: replaced" in out and at_item(n) == ("s48", []), (out[:160], at_item(n)))
+            except ToolError as e:
+                check(f"letter id ({tag}): add and update with {what} naming s48", False, str(e)[:300])
+        if letter == "s":
+            n = int(call(action="add", page=f'<a href="{SW}/items/48">x</a><p>digits on an s board</p>', sender="my-x").split("\n")[0].rsplit("/", 1)[1])
+            check("letter id (issues letter s): the bare number 48 is the same item s48", at_item(n) == ("s48", []) and numbers("s48")[-1] == n, at_item(n))
+        else:
+            n = int(call(action="add", page=f'<a href="{SW}/items/48">x</a><p>digits on a g board</p>', sender="my-x").split("\n")[0].rsplit("/", 1)[1])
+            check("letter id (default letter): the bare number 48 is g48, as before", at_item(n) == ("g48", []), at_item(n))
+    # a page that links the letter item and a numbered one: both are the page's items, the first is its own
+    _gh_cfg["issues_letter"] = "g"
+    n = int(call(action="add", page=f'<a href="{SW}/items/s48">x</a><a href="{SW}/items/7">y</a><p>two</p>', sender="my-x").split("\n")[0].rsplit("/", 1)[1])
+    check("letter id: a page linking s48 then 7 has s48 as its item and g7 as the other", at_item(n) == ("s48", ["g7"]), at_item(n))
+    for what, href in (("a letter with no number", f"{SW}/items/s"), ("two letters", f"{SW}/items/sx48"), ("a letter after the number", f"{SW}/items/48s"),
+                       ("another board's name", f"{BOARD}/?item=south/s48"), ("another site", "https://other.example.org/items/s48"), ("a canvas address", f"{SW}/canvas/s48")):
+        refused(f"letter id: {what} is no item link", LINK_REFUSAL, action="add", page=f'<a href="{href}">x</a><p>x</p>')
+        refused(f"letter id: update with {what} is no item link", LINK_REFUSAL, action="update", number=1, page=f'<a href="{href}">x</a><p>x</p>')
+finally:
+    _cfg.path_prefix = _real_prefix2
+    if _had_letter is None:
+        _gh_cfg.pop("issues_letter", None)
+    else:
+        _gh_cfg["issues_letter"] = _had_letter
+
 # ---------------------------------------------------------------- 10. the standby, and two writers
 _ro._RO = True
 try:
