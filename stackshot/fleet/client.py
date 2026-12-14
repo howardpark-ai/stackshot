@@ -481,14 +481,15 @@ runs on every box.
                                 for a machine's provisioning script: report how its setup run ended. The server keeps the latest
                                 result for this machine (the token's); a failed run shows on the machine's column of the board's
                                 Machines panel, with the step named. Prints one line. Exit 0 recorded · 1 refused or not reached.
-  client.py post inbox-hold <key> [<key> ...] [--kind msg|hub] [--minutes N]
-  client.py post inbox-release <key> [<key> ...] [--kind msg|hub]
+  client.py post inbox-hold <key> [<key> ...] [--kind msg|hub] [--minutes N] [--board <name> | all]
+  client.py post inbox-release <key> [<key> ...] [--kind msg|hub] [--board <name> | all]
                                 hold a session's inbox so a line is not handed out while its pane is relaunched, and lift it: the keys are the session's transcript id
                                 and its name; without --kind both sources (msg and hub) are named, as the file hold does. The server keeps these holds in a file of their
                                 own and honors them together with the ones a tool on its box writes into held-<source>.txt. A hold lasts --minutes (above 0, at most 1440; 0 is refused; without it [client] inbox_hold_minutes,
                                 10), and holding again refreshes it; one never released is taken out within a minute after its time is up. At most 500 keys are held at a time. A release lifts only holds made by this call: a key that is held in
                                 another tool's file stays held and is named in `held_elsewhere`. Prints the server's JSON ({held, expires} or
                                 {released, held_elsewhere?}). Exit 0 · 1 refused or not reached.
+                                `--board all`: the call goes to every board this machine keeps; prints {"ok", "boards": {name: {status, result | error}}}; exit 1 when any board refused or was not reached (keep the ledger row).
   client.py get item-record <id> [--board <name>]
                                 one item's stored record exactly as the board's file holds it, open or closed, nothing derived, with the anchors that name it: {"id": the store's id, "shown": "<board name>#N", "record":
                                 {subject, status, metadata: {steps, phase, mover, wait fields …}, …}, "anchors": [{url, items, added, by, page, pages}]}. 400 a bad id, 404 an id that names no item, 503 a file that does not read. Reads only.
@@ -501,17 +502,21 @@ runs on every box.
   client.py get roster          the board's roster of agents, roster.json as the server publishes it: {"schema": 1, "generated": <UTC>, "board": <this board's name>, "agents": {name: {board, kind, front, aliases, projects: [{project, id, front, roles}]}}, "projects": {key or id: {board, id}}, "drift": [{kind, agent, board, detail}]}.
                                 `projects` lists every non-retired page key, sub-pages included, each with the one board that holds its top-level project: look a key up exactly.
                                 503 when it is not there or does not read. Reads only.
-  client.py get inbox-holds [<key>]
+  client.py get inbox-holds [<key>] [--board <name> | all]
                                 what is held: {"holds": [{kind, key, origin (api | file | resume: which file holds it), since, expires}], "now"}, since and expires (epoch, null for none) only for a hold
                                 made by post inbox-hold. With a key, that key's rows. Reads only.
-  client.py get inbox-waiting <name>[,<transcript id>]
+                                `--board all`: every board is asked; the rows of all, each with its `board`, and `unreachable` + `note` when a board gave no answer (never read as nothing held); no board answered: the failure of a single read.
+  client.py get inbox-waiting <name>[,<transcript id>] [--board <name> | all]
                                 does a line wait in the server's inbox for that session (a line whose address, transcript id, name or permanent id is one of the keys),
                                 held or not: {"keys", "hub": n, "msg": n, "waiting": bool, "held": {"hub", "msg"}}. Reads only.
+                                `--board all`: every board is asked; waiting is true when any board that answered says so, hub and msg add up, `boards` has each answer, and `unreachable` + `note` name a board that gave no answer
+                                (never read as nothing waiting); no board answered: the failure of a single read ([status] text, exit 1), so a caller fails safe.
   client.py register            a session's SessionStart hook: tell the server this session exists (the hook's JSON on stdin
                                 names it; its name, Remote Control link and version come from the CLI's own registry)
   client.py seen                its Stop hook: a sign of life (the hook's JSON on stdin)
   client.py drain               its UserPromptSubmit hook on a machine with no puller: print what waits in the server's inbox
                                 for this session, so it reaches the session with the prompt, and confirm it
+                                `drain` drains this machine's own board as ever, and each other board it keeps only when `get inbox-waiting` says a line waits there for the session (so the session is never registered on a board it was not on); it prints what each holds and confirms it to that board. A board that does not answer is named in a line, never read as nothing waiting. All its calls share 8 seconds.
                                 The three hook verbs never fail a hook: they answer within a few seconds and exit 0 whatever
                                 happened, printing only what the session should read.
 
@@ -521,6 +526,7 @@ call, anywhere on the line: this machine's own board by its name (`<own>`; `main
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
+`--board all` (the four inbox calls only: get inbox-waiting, get inbox-holds, post inbox-hold, post inbox-release) asks every board this machine keeps, own board included; no board may be named `all`. A board that gives no answer is never read as "nothing there". `get holds` (the open items on hold) and the `held` and `ack` posts take no `all`: without `--board <name>` they go to this machine's own board only.
 A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
 (`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
 `roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
@@ -535,7 +541,7 @@ import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
     _here = _os.path.dirname(_os.path.abspath(__file__))
     _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
-import datetime, getpass, glob, hashlib, json, os, re, secrets, socket, stat, subprocess, sys, urllib.error, urllib.parse, urllib.request
+import datetime, getpass, glob, hashlib, json, os, re, secrets, socket, stat, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
@@ -668,6 +674,85 @@ def get_of(name: str, what: str, key: str, timeout: float) -> tuple[int, str]:
         _CALL.clear(); _CALL.update(was)
 
 
+ALL_BOARDS = "all"      # `--board all`: every board this machine keeps (the own board and each of `[board_create] boards_dir`), for the calls of ALL_BOARD_CALLS
+ALL_BOARD_CALLS = (("get", "inbox-waiting"), ("get", "inbox-holds"), ("post", "inbox-hold"), ("post", "inbox-release"))     # the calls that take it (tests/all_boards_paths_scenario.py lists every inbox call and why it is or is not here)
+
+
+def _every_board() -> list[tuple[str, object]]:
+    """[(name, Board or None for this machine's own)]: the own board first, then every other board of core/boards.py's listing (client_only) by name."""
+    main, _alias, others = _boards()
+    return [(main, None), *sorted(others.items())]
+
+
+def _on_each_board(call, deadline: float = 0.0) -> list[tuple[str, int, object]]:
+    """`call()` (a function that makes one get or post and returns (status, answer)) on each board in turn, with that board's address and token → [(board, status, answer)]. A board that cannot be called from here
+    (no token or address) or that raises is (board, 0, why): no answer. The process's board is put back after. `deadline` (a time.monotonic() value, 0 = none): a board reached after it is not called (no answer)."""
+    was = dict(_CALL); out: list[tuple[str, int, object]] = []
+    try:
+        for name, b in _every_board():
+            if deadline and time.monotonic() > deadline: out.append((name, 0, "not asked: out of time")); continue
+            why = _activate(name, b)
+            if why: out.append((name, 0, why)); continue
+            try: status, d = call()
+            except Exception as e: status, d = 0, f"{type(e).__name__}: {str(e)[:120]}"
+            out.append((name, int(status), d))
+    finally: _CALL.clear(); _CALL.update(was)
+    return out
+
+
+def _fail_text(d: object) -> str:
+    return str(d.get("error") if isinstance(d, dict) and d.get("error") else d)[:300]
+
+
+def _ask_all(what: str, key: str, timeout: float = 10.0) -> tuple[list[tuple[str, dict]], list[tuple[str, str]], int, str]:
+    """One read on every board → (the boards that answered 200 with a JSON object, [(board, why)] of those that did not, the status and text of the first board's failure or 0 and "", the first failure's text).
+    A board that did not answer is never read as an empty answer."""
+    got: list[tuple[str, dict]] = []; down: list[tuple[str, str]] = []; first = (0, "")
+    for name, status, body in _on_each_board(lambda: get(what, key, timeout=timeout)):
+        try: doc = json.loads(body) if status == 200 and isinstance(body, str) else None
+        except Exception: doc = None
+        if isinstance(doc, dict): got.append((name, doc))
+        else:
+            down.append((name, f"[{status}] {str(body)[:200]}"))
+            if not first[0] and not first[1]: first = (status, str(body))
+    return got, down, first[0], first[1]
+
+
+def _unreachable_note(down: list[tuple[str, str]]) -> dict:
+    return {"unreachable": [n for n, _ in down], "note": "no answer from " + ", ".join(f"{n} ({why})" for n, why in down) + ": what waits or is held there is unknown, not nothing"} if down else {}
+
+
+def inbox_waiting_all(key: str) -> int:
+    """`get inbox-waiting <keys> --board all`: waiting is true when any board that answered says so; hub and msg add up; `held` is true per source when any board holds it; `boards` has each answer. A board with no answer is named in
+    `unreachable` and `note`; when no board answered, the failure is the one the single-board read prints ([status] text on stdout, exit 1) so a caller fails safe."""
+    got, down, status, text = _ask_all("inbox-waiting", key)
+    if not got: print(f"[{status}] {text}"); return 1
+    out = {"keys": got[0][1].get("keys", []), "hub": sum(int(d.get("hub") or 0) for _, d in got), "msg": sum(int(d.get("msg") or 0) for _, d in got),
+           "waiting": any(bool(d.get("waiting")) for _, d in got),
+           "held": {s: any(bool((d.get("held") or {}).get(s)) for _, d in got) for s in ("hub", "msg")},
+           "boards": {n: d for n, d in got}, **_unreachable_note(down)}
+    print(json.dumps(out, ensure_ascii=False)); return 0
+
+
+def inbox_holds_all(key: str) -> int:
+    """`get inbox-holds [<key>] --board all`: the holds of every board that answered, each row with a `board`; `unreachable` and `note` name a board with no answer; no board answered: the single-board failure (exit 1)."""
+    got, down, status, text = _ask_all("inbox-holds", key)
+    if not got: print(f"[{status}] {text}"); return 1
+    rows = [{**r, "board": n} for n, d in got for r in (d.get("holds") or []) if isinstance(r, dict)]
+    print(json.dumps({"holds": rows, "now": max((d.get("now") or 0) for _, d in got), **_unreachable_note(down)}, ensure_ascii=False)); return 0
+
+
+def _post_all(what: str, body: dict, verb: str, timeout: float) -> int:
+    """`post <what> --board all`: the same post to every board → {"ok": bool, "boards": {board: {"status", "result" | "error"}}} on stdout. Exit 0 only when every board took it; 1 when any refused or was not reached (so a caller keeps its ledger row)."""
+    boards: dict[str, dict] = {}
+    for name, status, d in _on_each_board(lambda: post(what, body, timeout)):
+        boards[name] = {"status": status, "result": d} if status == 200 and isinstance(d, dict) else {"status": status, "error": _fail_text(d)}
+    ok = bool(boards) and all(v["status"] == 200 for v in boards.values())
+    print(json.dumps({"ok": ok, "boards": boards}, ensure_ascii=False))
+    if not ok: print(f"stackshot: {verb} on: {', '.join(n for n, v in boards.items() if v['status'] != 200)}", file=sys.stderr)
+    return 0 if ok else 1
+
+
 def _known_line() -> str:
     main, _alias, others = _boards()
     return f"known boards: {', '.join([main, *sorted(others)])}; the flag is {BOARD_FLAG} <name>"
@@ -791,6 +876,11 @@ def _select_board(argv: list[str]) -> tuple[list[str], int | None]:
         return a, None
     if len(flags) > 1: print(f"stackshot: {BOARD_FLAG} is given more than once", file=sys.stderr); return a, 1
     flag = flags[0] if flags else ""
+    if flag.lower() == ALL_BOARDS:       # every board: only for the inbox calls (the call itself asks each board); no board may be named so (core/board_names.py keeps the word)
+        if (cmd, a[2] if len(a) > 2 else "") not in ALL_BOARD_CALLS:
+            print(f"stackshot: {BOARD_FLAG} {ALL_BOARDS} is for: " + ", ".join(f"{c} {v}" for c, v in ALL_BOARD_CALLS) + f" ({_known_line()})", file=sys.stderr); return a, 1
+        _CALL.clear(); _CALL.update(cli=True, board="", every=True)
+        return a, None
     pos = 2 if cmd == "file" else 3            # where the item id stands: `get item-record <id>`, `file <id> <file id>`
     key = a[3] if cmd == "get" and len(a) > 3 and a[2] in ID_READS else a[2] if cmd == "file" and len(a) > 2 else ""
     parts = _split_item(key) if key else None
@@ -1384,6 +1474,7 @@ def inbox_hold(argv: list[str]) -> int:
     body: dict = {"keys": keys}
     if opt.get("kind"): body["kinds"] = [opt["kind"]]
     if opt.get("minutes"): body["minutes"] = opt["minutes"]
+    if _CALL.get("every"): return _post_all("inbox-hold", body, "hold not made", 30.0)
     return _post_json("inbox-hold", body, "hold not made", 30.0)
 
 
@@ -1394,6 +1485,7 @@ def inbox_release(argv: list[str]) -> int:
     keys, opt = got
     body: dict = {"keys": keys}
     if opt.get("kind"): body["kinds"] = [opt["kind"]]
+    if _CALL.get("every"): return _post_all("inbox-release", body, "hold not lifted", 30.0)
     return _post_json("inbox-release", body, "hold not lifted", 30.0)
 
 
@@ -1854,6 +1946,46 @@ def _hook_session() -> dict:
     return out
 
 
+def _drain_one(s: dict, left) -> bool:
+    """The drain of the board the process is on now: print what waits for the session and confirm it to that same board. `left()`: the seconds of the budget still left, each call's timeout. False when the drain call itself
+    did not answer 200 (its lines, if any, are not known to be taken)."""
+    status, d = post("drain", {"uuid": s["uuid"], "name": s.get("name", "")}, left())
+    ids = []
+    for x in (d.get("deliveries") or []) if status == 200 and isinstance(d, dict) else []:
+        print(x.get("text") or ""); ids += x.get("ids") or []
+    if ids and left() > 0: post("ack", {"delivered": ids, "failed": []}, left())      # no time left: not confirmed, so offered again at the next prompt (at least once)
+    return status == 200 and isinstance(d, dict)
+
+
+DRAIN_BUDGET = 8.0      # seconds in all for every call of the drain, the own board's included: each call's timeout is what is left of it, and a board reached when none is left is named, not asked
+
+
+def _drain_boards(s: dict, timeout: float) -> None:
+    """`drain` for the session on every board this machine keeps. The own board drains as ever. Another board is asked first, by the read `get inbox-waiting`, whether anything waits for the session, and drained only when
+    something does: the server's drain registers a session it does not know, and the session is not to be registered on a board it was never on. A board that says nothing waits is skipped; one that does not answer (or that is
+    left when the budget is gone) is named in a line, never read as "nothing waits"."""
+    end = time.monotonic() + DRAIN_BUDGET
+    def left() -> float: return max(0.0, min(timeout, end - time.monotonic()))
+    try: _drain_one(s, left)                  # the own board, as ever: a fault in listing the others never keeps its lines back
+    except Exception: pass
+    try: others = sorted(_boards()[2].items())
+    except Exception: return
+    keys = ",".join(k for k in (str(s.get("name") or "").strip(), s["uuid"]) if k)
+    silent: list[str] = []
+    was = dict(_CALL)
+    try:
+        for name, b in others:
+            try:
+                if left() < 0.2 or _activate(name, b): silent.append(name); continue
+                status, body = get("inbox-waiting", keys, timeout=left())
+                doc = json.loads(body) if status == 200 else None
+                if not isinstance(doc, dict): silent.append(name); continue
+                if doc.get("waiting") and not (left() > 0 and _drain_one(s, left)): silent.append(name)      # a line waits there and was not drained: named, not forgotten
+            except Exception: silent.append(name)
+    finally: _CALL.clear(); _CALL.update(was)
+    if silent: print(f"[stackshot: no answer from the board {', '.join(silent)}: a line waiting there is not known, it is not nothing]")
+
+
 def hook(verb: str, timeout: float = 4.0) -> int:
     """register · seen · drain, called from a session's hooks. Always 0: a hook must never stall or fail a session because
     the server is away."""
@@ -1863,11 +1995,7 @@ def hook(verb: str, timeout: float = 4.0) -> int:
         if verb == "register": post("register", s, timeout)
         elif verb == "seen": post("seen", {"uuid": s["uuid"]}, timeout)
         elif verb == "drain":
-            status, d = post("drain", {"uuid": s["uuid"], "name": s.get("name", "")}, timeout)
-            ids = []
-            for x in (d.get("deliveries") or []) if status == 200 and isinstance(d, dict) else []:
-                print(x.get("text") or ""); ids += x.get("ids") or []
-            if ids: post("ack", {"delivered": ids, "failed": []}, timeout)
+            _drain_boards(s, timeout)
     except Exception:
         pass
     return 0
@@ -2164,6 +2292,8 @@ def main(argv: list[str]) -> int:
     if cmd == "list":
         for name, v in sorted(_clients().items()): print(f"{name}  since {str(v.get('created', ''))[:16]}")
         return 0
+    if cmd == "get" and len(argv) > 2 and _CALL.get("every"):      # --board all (_select_board let only these two through)
+        return (inbox_waiting_all if argv[2] == "inbox-waiting" else inbox_holds_all)(argv[3] if len(argv) > 3 else "")
     if cmd == "get" and len(argv) > 2:
         status, body = get(argv[2], argv[3] if len(argv) > 3 else "")
         print(body if status == 200 else f"[{status}] {body}"); return 0 if status == 200 else 1
