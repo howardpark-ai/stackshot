@@ -361,8 +361,8 @@ def gate_door_item(item: dict[str, Any], before: "dict[str, Any] | None" = None)
     if not _front_turn.door_back():
         return
     m, b = item.get("metadata") or {}, (before or {}).get("metadata") or {}
-    old = {_steps.key(x["text"]) for x in _steps.view(b) if x["status"] == _steps.OPEN}
-    opened = [_steps.opener(x["text"]) for x in _steps.view(m) if x["status"] == _steps.OPEN and _steps.key(x["text"]) not in old]
+    old = {_steps.key(x["text"]) for x in _steps.open_in_line_order(_steps.view(b))}
+    opened = [_steps.opener(x["text"]) for x in _steps.open_in_line_order(_steps.view(m)) if _steps.key(x["text"]) not in old]
     for field, now, was in (("mover", [m.get("mover")], [b.get("mover")]), ("then", [m.get("then")], [b.get("then")]), ("needs", _needs_sessions(m), _needs_sessions(b)),
                             ("observers", _observers_of(m), _observers_of(b)), ("next", opened, [])):
         refuse_door(field, [_model.norm_who(n) for n in now if n], [_model.norm_who(n) for n in was if n])

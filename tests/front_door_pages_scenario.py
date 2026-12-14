@@ -115,5 +115,7 @@ try:
 finally:
     C.get = real
 
+check("0 the page verbs reach the door text through the hook service/projects.py installs", pv.DOOR_REFUSAL == _front_turn.door_refusal)
+
 print(f"front_door_pages: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)

@@ -1167,11 +1167,14 @@ def _role_taken(ag: dict, name: str, role: str) -> str:
     return next((n for n, a in ag.items() if n != name and role != pr.FRONT and isinstance(a, dict) and a.get("role") == role), "")
 
 
+# The door's refusal text for a field and the names written to it ("" = none), installed by service/projects.py at its import (front_turn.door_refusal): this package does not import from service/.
+DOOR_REFUSAL: "Callable[[str, list[str]], str]" = lambda field, names: ""
+
+
 def _door_refuse(field: str, name: str) -> None:
     """While `[front] back` is set, the board's front agent takes no background place (a background entry of an agents map, its `lead` or `builder` role, the board's builder or audit agent): refused 400 with the way out, name the back session
     (front_turn.door_refusal, the text the item fields give). Its own front entry, its keeper mark and its `front` board field stand. A failed read lets the write through (front_turn answers "")."""
-    from stackshot.service import front_turn as _ft
-    why = _ft.door_refusal(field, [name])
+    why = DOOR_REFUSAL(field, [name])
     if why:
         raise VerbError(400, why)
 
