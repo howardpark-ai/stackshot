@@ -756,6 +756,103 @@ esac
 """
 
 
+def part_existing_brain():
+    """`--brain-url`: a board attached to a brain that already runs. No brain database, login, password, unit, spend watcher, brain.env or [brain_db]; the front door entry and the board's
+    `[behind_frontdoor] brains` as for a made brain; the brain token is the owner's to put in place, and `board check` says so while it is missing."""
+    shutil.rmtree(BOARDS, ignore_errors=True); reset_members()
+    URL = "http://127.0.0.1:3002/mcp"
+    st = settings()
+    fake = Fake()
+    m0 = len(MINT.calls)
+    req = bc.Request("ext", ("alice@example.com", "bob@example.com"), 8071, "", 0, "shared", URL)
+    before = sorted(str(p) for p in T.rglob("*"))
+    plan = bc.make_plan(st, req, fake, lambda: "e" * 32, MINT)
+    check("existing: planning writes nothing and asks the database server nothing", before == sorted(str(p) for p in T.rglob("*")) and not fake.calls and len(MINT.calls) == m0, fake.calls)
+    s = states(plan)
+    skipped = ("secret", "brain process", "spend counter", "brain secret", "brain schema", "brain database", "spend cap")
+    check("existing: the pieces of a made brain are marked `skipped (existing brain)`", all(s[k] == "skipped (existing brain)" for k in skipped), s)
+    text = bc.render_plan(plan)
+    check("existing: the plan text says skipped (existing brain) once per piece", text.count("[skipped (existing brain)]") == len(skipped), text)
+    check("existing: the other lines are as for a made board", all(s[k] == "new" for k in ("board id", "config", "data repository", "process", "machine token", "verify secret", "members")), s)
+    check("existing: the brain token is not made: the plan says the owner puts it there, with gbrain's token command, and a dry run is not `done`-blocked by it",
+          s["brain token"] == "stub" and "NOT made" in text and "put a bearer token" in text and "gbrain auth create" in text and "board check" in text, text)
+    backends = tomllib.loads(plan.edge)["frontdoor"]["backends"]
+    brain = backends[1]
+    check("existing: the front door brain entry has the given url, a derived health_url, the board and the token file", len(backends) == 2 and brain["name"] == "ext-brain" and brain["kind"] == "brain"
+          and brain["board"] == "ext" and brain["url"] == URL and brain["health_url"] == "http://127.0.0.1:3002/health" and brain["token_file"].endswith("/ext/secrets/brain.token"), backends)
+    check("existing: an https url with a path that is not /mcp gets /health beside it, a trailing slash is dropped",
+          bc.check_brain_url("https://brain.example.org/v1/mcp/") == ("https://brain.example.org/v1/mcp", "https://brain.example.org/v1/health")
+          and bc.check_brain_url("http://h:3002/api") == ("http://h:3002/api", "http://h:3002/api/health"))
+    # refusals
+    e = raised(bc.make_plan, st, bc.Request("ext", ("a@example.com",), 8071, "", 8099, "shared", URL), fake)
+    check("existing: --brain-url and --brain-port together are refused", isinstance(e, bc.CreateError) and "--brain-url and --brain-port" in str(e), e)
+    for bad in ("not-a-url", "ftp://127.0.0.1/mcp", "http://", "//127.0.0.1:3002/mcp", "http://u:pw@127.0.0.1:3002/mcp", "http://127.0.0.1:3002/mcp?token=x", "http://127.0.0.1:99999/mcp", "127.0.0.1:3002/mcp"):
+        e = raised(bc.make_plan, st, bc.Request("ext", ("a@example.com",), 8071, "", 0, "shared", bad), fake)
+        check(f"existing: {bad!r} is refused", isinstance(e, bc.CreateError) and "--brain-url" in str(e) and "pw" not in str(e) and not (BOARDS / "ext").exists(), e)
+    # a run
+    out = []
+    apply_run = lambda: bc.apply(bc.make_plan(st, req, fake, lambda: "e" * 32, MINT), st, req, fake, lambda p: render(p, req), pathlib.Path(STACK), out.append, MINT)
+    apply_run()
+    home = BOARDS / "ext"
+    files = sorted(str(p.relative_to(home)) for p in home.rglob("*") if ".git" not in p.parts)
+    check("existing: nothing of a made brain is written", not any(n in " ".join(files) for n in ("brain-db.password", "brain.env", "brain.token", "stackshot-brain-", "stackshot-spend-", "brain-spend.log", "gbrain")), files)
+    check("existing: the board's own files are written", all((home / f).exists() for f in ("board.id", "stackshot.toml", "data/RULES.md", "data/.git", "stackshot-board-ext.service", "secrets/oauth.env",
+                                                                                        "secrets/frontdoor.token", "secrets/frontdoor-verify.key", "state/roster.json")), files)
+    check("existing: the database server was never called and no gbrain step ran", not fake.calls and not fake.roles and not fake.dbs and len(MINT.calls) == m0 and not fake.extras, (fake.calls, MINT.calls))
+    cfg = tomllib.loads((home / "stackshot.toml").read_text())
+    check("existing: the config has no [brain_db] and no brain port, and lists the board's brain backend", "brain_db" not in cfg and cfg["behind_frontdoor"]["board_name"] == "ext"
+          and "ext-brain" in cfg["behind_frontdoor"]["brains"] and cfg["server"]["port"] == 8071 and "serve_port" not in (home / "stackshot.toml").read_text(), cfg.get("behind_frontdoor"))
+    members = json.loads(MEMBERS.read_text())
+    check("existing: the members are on the board and on its brain backend", all({"ext", "ext-brain"} <= set(m["boards"]) for k, m in members.items() if k != "zed") and len(members) == 3, members)
+    # the repeat
+    snap, mem = tree(BOARDS), MEMBERS.read_bytes()
+    again = bc.make_plan(st, req, fake, lambda: "f" * 32, MINT)
+    check("existing: a repeat's plan is done, though the token is not there", again.done and again.board_id == "e" * 32 and not (home / "secrets/brain.token").exists(), states(again))
+    apply_run()
+    check("existing: a repeat run changes nothing", tree(BOARDS) == snap and MEMBERS.read_bytes() == mem and not fake.calls, fake.calls)
+    # a board is not changed from one kind of brain to the other
+    e = raised(bc.make_plan, st, bc.Request("ext", ("alice@example.com",), 8071), fake)
+    check("existing: the same board without --brain-url is refused", isinstance(e, bc.CreateError) and "existing brain" in str(e) and "--brain-url" in str(e), e)
+    made = Fake(); make(name="mine", port=8081, fake=made, ident=lambda: "9" * 32)
+    e = raised(bc.make_plan, st, bc.Request("mine", ("alice@example.com",), 8081, "", 0, "shared", URL), made)
+    check("existing: a board made with its own brain is refused with --brain-url", isinstance(e, bc.CreateError) and "brain of its own" in str(e), e)
+    # board check: the missing token is the one thing a board with an existing brain fails for, and a made board is not asked for it
+    from stackshot.tools import board_check as chk
+    def brain_lines(name):
+        fails, _ = chk.check(BOARDS / name / "stackshot.toml", False, T / "no-units", main_config=T / "no-main.toml")
+        return [ln for ln in fails if "brain" in ln.lower() and "[paths] brain" not in ln]
+    lines = brain_lines("ext")
+    check("existing: board check fails for the missing brain token, naming the file and gbrain's token command, and for no other brain piece", len(lines) == 1 and "brain token" in lines[0]
+          and str(home / "secrets/brain.token") in lines[0] and "gbrain auth create" in lines[0], lines)
+    (home / "secrets/brain.token").write_text("gbrain_" + "t" * 30 + "\n"); (home / "secrets/brain.token").chmod(0o600)
+    check("existing: with the token in place board check has nothing to say of the brain", brain_lines("ext") == [], brain_lines("ext"))
+    check("existing: and a repeat run with the token there still changes nothing", bc.make_plan(st, req, fake, lambda: "f" * 32, MINT).done)
+    check("existing: board check asks a board with its own brain for no brain token (it has [brain_db])", brain_lines("mine") == [], brain_lines("mine"))
+    # the command
+    code, out = run_cli("cliext", "carol@example.com", "--port", "8091", "--brain-url", URL, server=fake)
+    check("existing cli: the dry run exits 0, lists the skipped pieces and the entry, and writes nothing", code == 0 and out.count("skipped (existing brain)") == len(skipped) and 'url = "http://127.0.0.1:3002/mcp"' in out
+          and 'health_url = "http://127.0.0.1:3002/health"' in out and "dry run: nothing was written" in out and not (BOARDS / "cliext").exists(), (code, out))
+    code, out = run_cli("cliext", "carol@example.com", "--port", "8091", "--brain-url", URL, "--brain-port", "8099", server=fake)
+    check("existing cli: both options exit 2 with the reason and write nothing", code == 2 and "--brain-url and --brain-port" in out and not (BOARDS / "cliext").exists(), (code, out))
+    code, out = run_cli("cliext", "carol@example.com", "--port", "8091", "--brain-url", "nonsense", "--yes", server=fake)
+    check("existing cli: a url that is none exits 1 with --yes and writes nothing", code == 1 and "not an http or https address" in out and not (BOARDS / "cliext").exists(), (code, out))
+    m1 = len(MINT.calls)
+    code, out = run_cli("cliext", "carol@example.com", "--port", "8091", "--brain-url", URL, "--yes", server=fake)
+    check("existing cli: --yes makes the board and says the token is the owner's to put in place", code == 0 and "is made, attached to the existing brain at " + URL in out and "brain.token" in out
+          and "stackshot-brain-cliext.service" not in out.split("is made")[1] and (BOARDS / "cliext/stackshot.toml").exists() and not (BOARDS / "cliext/secrets/brain.token").exists(), (code, out))
+    snap = tree(BOARDS)
+    code, out = run_cli("cliext", "carol@example.com", "--port", "8091", "--brain-url", URL, "--yes", server=fake)
+    check("existing cli: a repeat with --yes says there is nothing to do and changes nothing", code == 0 and "nothing to do" in out and tree(BOARDS) == snap, (code, out))
+    check("existing cli: no brain step ran, and the database server was never asked", not fake.calls and len(MINT.calls) == m1, fake.calls)
+    help_text = io.StringIO()
+    with contextlib.redirect_stdout(help_text):
+        try:
+            cli.main(["board-create", "--help"])
+        except SystemExit:
+            pass
+    check("existing cli: the help names --brain-url", "--brain-url" in help_text.getvalue() and "already runs" in help_text.getvalue(), help_text.getvalue()[:400])
+
+
 def part_minter():
     prog = T / "fake-gbrain"
     prog.write_text(FAKE_GBRAIN); prog.chmod(0o755)
@@ -997,13 +1094,23 @@ def part_psql():
         make(st=st, fake=NoVector(st.server), ident=lambda: "9" * 32)
         again = bc.make_plan(st, bc.Request("lab", ("alice@example.com", "bob@example.com"), 8051), bc.PsqlServer(st.server))
         check("psql: the command's run on the real server is complete and a repeat is done", again.done and again.login == "brain_" + "9" * 32, states(again))
+        # a board attached to an existing brain, on the real server: the run and its repeat make no login or database, and the server's own are as they were
+        held = bc.PsqlServer(st.server)
+        ext_login = "brain_" + "8" * 32
+        url_req = bc.Request("ext", ("alice@example.com", "bob@example.com"), 8071, "", 0, "shared", "http://127.0.0.1:3002/mcp")
+        for _run in ("run", "repeat"):
+            plan = bc.make_plan(st, url_req, held, lambda: "8" * 32, MINT)
+            bc.apply(plan, st, url_req, held, lambda p: render(p, url_req), pathlib.Path(STACK), lambda m: None, MINT)
+        check("psql: a board with --brain-url, run and repeated, makes no login or database, and the other board's stay", held.state(ext_login, ext_login) == (False, False)
+              and held.state("brain_" + "9" * 32, "brain_" + "9" * 32) == (True, True) and bc.make_plan(st, url_req, held, lambda: "8" * 32, MINT).done
+              and not (BOARDS / "ext/secrets/brain-db.password").exists(), states(plan))
     finally:
         if started:
             run(os.path.join(bindir, "pg_ctl"), "-D", str(data), "-m", "immediate", "-w", "stop")
 
 
 try:
-    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_refusals, part_failures, part_cli, part_minter, part_socket, part_handover_text, part_psql):
+    for part in (part_name, part_plan, part_run, part_runnable, part_repeat, part_existing_member, part_refusals, part_failures, part_cli, part_existing_brain, part_minter, part_socket, part_handover_text, part_psql):
         try:
             part()
         except Exception:      # noqa: BLE001

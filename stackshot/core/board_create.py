@@ -5,6 +5,9 @@ The shape is a plan and then its steps. `make_plan` reads what exists and return
 plan marks new, in an order where a failure leaves nothing behind (the database first, then the files; a board this run began is taken apart again), and a
 second run finds everything `present` and changes nothing.
 
+With `--brain-url` (`Request.brain_url`) the board is attached to a brain that already runs and no brain is made: of the files below the brain's password, unit, `brain.env`, token, spend log and spend unit, `gbrain/` and the config's `[brain_db]` are left out,
+the database server is not asked, the plan marks those lines `skipped`, and `secrets/brain.token` is the owner's to put in place (`stackshot board check` fails until it is).
+
 A board lives in one folder, `<boards_dir>/<name>`:
 
     board.id                          the board's id, 32 hex digits, made once; the brain's login and database are `brain_` plus it
@@ -393,6 +396,26 @@ def check_name(name: str) -> str:
     return name
 
 
+def check_brain_url(url: str, brain_port: int = 0) -> tuple[str, str]:
+    """(the existing brain's MCP address, its health address) for `--brain-url`, or CreateError. An http or https address with a host, no user or password in it, no query and no fragment; it is
+    refused together with `--brain-port` (the port of a brain this command would make). The health address is the same sibling a made brain has: `/mcp` becomes `/health`, else `/health` is added."""
+    from urllib.parse import urlsplit, urlunsplit
+    if brain_port:
+        raise CreateError("--brain-url and --brain-port cannot be given together: --brain-port is the port of a brain this command makes, and --brain-url names one that already runs")
+    try:
+        u = urlsplit(url.strip())
+        host, _ = u.hostname, u.port
+    except ValueError:
+        raise CreateError(f"--brain-url {url!r} is not an address: write the http or https address of the brain's MCP endpoint, for example http://127.0.0.1:3002/mcp") from None
+    if u.scheme not in ("http", "https") or not host:
+        raise CreateError(f"--brain-url {url!r} is not an http or https address: write the address of the brain's MCP endpoint, for example http://127.0.0.1:3002/mcp")
+    if u.username is not None or u.password is not None or u.query or u.fragment:
+        raise CreateError("--brain-url holds a user, a password, a query or a fragment: give the plain address; the brain's token goes in secrets/brain.token")
+    path = u.path.rstrip("/")
+    health = (path[: -len("/mcp")] if path.endswith("/mcp") else path) + "/health"
+    return urlunsplit((u.scheme, u.netloc, path, "", "")), urlunsplit((u.scheme, u.netloc, health, "", ""))
+
+
 @dataclass(frozen=True)
 class Request:
     name: str
@@ -401,6 +424,7 @@ class Request:
     base_url: str = ""
     brain_port: int = 0           # the port of the board's own gbrain; 0 = the board's port plus one
     kind: str = "shared"          # [board] kind written to the new board's config: "shared" (the default) or "personal" (one member: check_kind)
+    brain_url: str = ""           # the MCP address of a brain that already runs (check_brain_url): the board is attached to it and no brain is made; "" = make one
 
     @property
     def brain(self) -> int:
@@ -410,6 +434,7 @@ class Request:
 # ------------------------------------------------------------------------------------------------ the plan
 
 NEW, PRESENT, UNKNOWN, STUB = "new", "present", "unknown", "stub"
+SKIPPED = "skipped (existing brain)"      # a piece of a made brain that a board attached to an existing brain does not have
 
 
 @dataclass(frozen=True)
@@ -434,10 +459,11 @@ class Plan:
     web_address: str = ""            # the name in the board's web address
     joins: tuple[tuple[str, tuple[str, ...]], ...] = ()    # (an existing member, the backend names it lacks) for each member that holds an address given
     admin: str = ""                  # the board's admin as a member name (the key of the members file), what [invites] admins lists
+    brain_url: str = ""              # the existing brain's MCP address ("" = this command makes the board's brain)
 
     @property
     def done(self) -> bool:
-        return all(ln.state in (PRESENT, STUB) for ln in self.lines)
+        return all(ln.state in (PRESENT, STUB, SKIPPED) for ln in self.lines)
 
 
 VERIFY_KEY = "frontdoor-verify.key"      # the board's verify secret, in its secrets folder; the board's `[behind_frontdoor] verify_secret_file` names it (cli.board_files)
@@ -455,11 +481,12 @@ def brain_backend_name(name: str) -> str:
     return f"{name}-brain"
 
 
-def edge_text(name: str, port: int, home: Path, brain_port: int) -> str:
+def edge_text(name: str, port: int, home: Path, brain_port: int, brain_url: str = "") -> str:
+    brain_url, brain_health = check_brain_url(brain_url) if brain_url else (f"http://127.0.0.1:{brain_port}/mcp", f"http://127.0.0.1:{brain_port}/health")
     return (f'[[frontdoor.backends]]\nname = "{name}"\nkind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\nhealth_url = "http://127.0.0.1:{port}/healthz"\n'
             f'token_file = "{home / "secrets" / "frontdoor.token"}"\n\n'
-            f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nboard = "{name}"\nurl = "http://127.0.0.1:{brain_port}/mcp"\n'
-            f'health_url = "http://127.0.0.1:{brain_port}/health"\ntoken_file = "{home / "secrets" / "brain.token"}"\n\n'
+            f'[[frontdoor.backends]]\nname = "{brain_backend_name(name)}"\nkind = "brain"\nboard = "{name}"\nurl = "{brain_url}"\n'
+            f'health_url = "{brain_health}"\ntoken_file = "{home / "secrets" / "brain.token"}"\n\n'
             f'# The board answers at /{name}/... once its config names it (its name is its web address: nothing else is set) and the edge sends that path to it. '
             f'In the site block, after the check for /mcp (the splitter\'s Caddyfile gets it generated: a re-render, `install.sh units`, and a restart of the splitter apply it; by hand for any other edge):\n'
             f'#   handle /{name}/* {{\n#       reverse_proxy 127.0.0.1:{port}\n#   }}\n')
@@ -551,9 +578,13 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     name = check_name(req.name)
     if not 0 < req.port < 65536:
         raise CreateError(f"not a TCP port: {req.port}")
-    if not 0 < req.brain < 65536:
+    existing = bool(req.brain_url)
+    brain_url = ""
+    if existing:
+        brain_url = check_brain_url(req.brain_url, req.brain_port)[0]
+    elif not 0 < req.brain < 65536:
         raise CreateError(f"not a TCP port: {req.brain}")
-    if req.brain == req.port:
+    elif req.brain == req.port:
         raise CreateError(f"the brain's port {req.brain} is the board's own port: pass another --brain-port")
     base = Path(os.path.expanduser(s.boards_dir))
     home = base / name
@@ -566,7 +597,7 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     other = _port_holder(base, name, req.port)
     if other:
         raise CreateError(f"the port {req.port} is already used by the board {other!r} ({base / other / 'stackshot.toml'}): pass a port no other board holds")
-    other = _port_holder(base, name, req.brain)
+    other = "" if existing else _port_holder(base, name, req.brain)
     if other:
         raise CreateError(f"the brain's port {req.brain} is already used by the board {other!r} ({base / other / 'stackshot.toml'}): pass a --brain-port no other board holds")
     id_new = not board_id
@@ -582,47 +613,66 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
         text = p["config"].read_text(encoding="utf-8")
         if f"port = {req.port}\n" not in text and f"port = {req.port}\r\n" not in text:
             raise CreateError(f"the board {name!r} exists with another port ({p['config']}): this command does not change a board; pass its own port")
+        if existing != ("\n[brain_db]" not in text):
+            raise CreateError(f"the board {name!r} exists " + ("with a brain of its own" if existing else "attached to an existing brain") + f" ({p['config']}): this command does not change a board; "
+                              + ("leave --brain-url out" if existing else "pass its --brain-url again"))
     lines.append(Line("config", f"{p['config']}  (server port {req.port})", has(p["config"])))
     lines.append(Line("data repository", f"{p['data']}  (git, RULES.md)", PRESENT if (p["data"] / ".git").exists() and (p["data"] / "RULES.md").exists() else NEW))
     lines.append(Line("process", f"{p['unit']}  (the unit text only: not installed, enabled or started)", has(p["unit"])))
-    lines.append(Line("secret", f"{p['password']}  (the brain login's password, 0600)", has(p["password"])))
-    if p["brain_unit"].exists() and f"--port {req.brain} " not in p["brain_unit"].read_text(encoding="utf-8"):
-        raise CreateError(f"the board {name!r} exists with another brain port ({p['brain_unit']}): this command does not change a board; pass its own --brain-port")
-    lines.append(Line("brain process", f"{p['brain_unit']}  (the unit text of `gbrain serve --http` on 127.0.0.1:{req.brain}: not installed, enabled or started)", has(p["brain_unit"])))
-    lines.append(Line("spend counter", f"{p['spend_log']} and {p['spend_unit']}  (the board's spend log, and the unit text of the watcher that pauses the brain's autopilot at the daily cap: not installed, enabled or started)",
-                      PRESENT if p["spend_log"].exists() and p["spend_unit"].exists() else NEW))
+    if existing:
+        lines.append(Line("secret", f"{p['password']}  (the brain login's password)", SKIPPED))
+        lines.append(Line("brain process", f"{p['brain_unit']}  (the board's own `gbrain serve --http`)", SKIPPED))
+        lines.append(Line("spend counter", f"{p['spend_log']} and {p['spend_unit']}  (the spend log and the watcher: the existing brain has its own)", SKIPPED))
+    else:
+        lines.append(Line("secret", f"{p['password']}  (the brain login's password, 0600)", has(p["password"])))
+        if p["brain_unit"].exists() and f"--port {req.brain} " not in p["brain_unit"].read_text(encoding="utf-8"):
+            raise CreateError(f"the board {name!r} exists with another brain port ({p['brain_unit']}): this command does not change a board; pass its own --brain-port")
+        lines.append(Line("brain process", f"{p['brain_unit']}  (the unit text of `gbrain serve --http` on 127.0.0.1:{req.brain}: not installed, enabled or started)", has(p["brain_unit"])))
+        lines.append(Line("spend counter", f"{p['spend_log']} and {p['spend_unit']}  (the board's spend log, and the unit text of the watcher that pauses the brain's autopilot at the daily cap: not installed, enabled or started)",
+                          PRESENT if p["spend_log"].exists() and p["spend_unit"].exists() else NEW))
     _tok, write_env, write_door, token_note = machine_token(p)
     lines.append(Line("machine token", f"{p['oauth_env']} (the machine token, and placeholders for the Google client id and secret to fill in) and {p['door_token']} (the same token, for the front door's token_file); "
                                        f"both 0600, never overwritten, no value printed" + (f"  [note: {token_note}]" if token_note else ""), NEW if write_env or write_door else PRESENT))
     lines.append(Line("verify secret", f"{p['verify']}  (the secret the sign-in service signs its token check with: random, 0600, never overwritten, no value printed; the board's [behind_frontdoor] verify_secret_file names it "
                                        f"and the sign-in service's own verify_secret_file must hold the same value)", has(p["verify"])))
-    lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address with its password, read by that unit, 0600)", has(p["brain_env"])))
-    if p["token"].exists():
-        tok_state, tok_where = PRESENT, ""
-    elif minter is None:
-        tok_state, tok_where = UNKNOWN, f"  [the gbrain program {s.gbrain_program!r} is not found: set [{TABLE}] gbrain_program]"
+    if existing:
+        lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address and the embeddings key)", SKIPPED))
+        lines.append(Line("brain schema", "`gbrain init` and `gbrain apply-migrations`: the existing brain has its own", SKIPPED))
+        if p["token"].exists():
+            lines.append(Line("brain token", f"{p['token']}  (put there by hand)", PRESENT))
+        else:
+            lines.append(Line("brain token", f"{p['token']}  (NOT made by this command: put a bearer token of the existing brain there, 0600, minted with gbrain's token command "
+                                             f"on the brain's host, `gbrain auth create <name> --scopes read,write`; `stackshot board check {name}` fails until the file is there)", STUB))
+        lines.append(Line("brain database", f"none: the board uses the existing brain at {brain_url}; no login or database is made and the database server is not asked", SKIPPED))
+        reached, address = True, ""
     else:
-        tok_state, tok_where = NEW, ""
-    lines.append(Line("brain schema", f"`gbrain init` and `gbrain apply-migrations` run by the database server's admin login ({s.server.admin_user or 'admin'}: the vector extension, row-level-security and event-trigger steps need a superuser), "
-                                      f"then every object it made is handed to {login}, so the brain runs as that login alone (no superuser, no BYPASSRLS)", tok_state))
-    lines.append(Line("brain token", f"{p['token']}  (a bearer token of read and write scope only, no admin, 0600; its value is never printed){tok_where}", tok_state))
+        lines.append(Line("brain secret", f"{p['brain_env']}  (the brain's database address with its password, read by that unit, 0600)", has(p["brain_env"])))
+        if p["token"].exists():
+            tok_state, tok_where = PRESENT, ""
+        elif minter is None:
+            tok_state, tok_where = UNKNOWN, f"  [the gbrain program {s.gbrain_program!r} is not found: set [{TABLE}] gbrain_program]"
+        else:
+            tok_state, tok_where = NEW, ""
+        lines.append(Line("brain schema", f"`gbrain init` and `gbrain apply-migrations` run by the database server's admin login ({s.server.admin_user or 'admin'}: the vector extension, row-level-security and event-trigger steps need a superuser), "
+                                          f"then every object it made is handed to {login}, so the brain runs as that login alone (no superuser, no BYPASSRLS)", tok_state))
+        lines.append(Line("brain token", f"{p['token']}  (a bearer token of read and write scope only, no admin, 0600; its value is never printed){tok_where}", tok_state))
 
-    reached, address, db_state = True, "", NEW
-    if not s.server.usable() or server is None:
-        reached, db_state = False, UNKNOWN
-        address = "(no database server is set: [board_create.brain_server] host, port and admin_user)"
-    else:
-        try:
-            have_login, have_db = server.state(login, login)
-            address = server.address(login, login)
-            db_state = PRESENT if have_login and have_db else NEW
-            if (have_login or have_db) and not p["password"].exists():
-                raise CreateError(f"the database server already holds {login}, and its password file {p['password']} is not there: nothing here can recover the password; "
-                                  f"drop the login and database by hand, or put the password back")
-        except BrainServerError as e:
+        reached, address, db_state = True, "", NEW
+        if not s.server.usable() or server is None:
             reached, db_state = False, UNKNOWN
-            address = f"(the database server was not reached: {e})"
-    lines.append(Line("brain database", f"login and database {login}, comment {name!r}, connection rights taken from all others; {address}", db_state))
+            address = "(no database server is set: [board_create.brain_server] host, port and admin_user)"
+        else:
+            try:
+                have_login, have_db = server.state(login, login)
+                address = server.address(login, login)
+                db_state = PRESENT if have_login and have_db else NEW
+                if (have_login or have_db) and not p["password"].exists():
+                    raise CreateError(f"the database server already holds {login}, and its password file {p['password']} is not there: nothing here can recover the password; "
+                                      f"drop the login and database by hand, or put the password back")
+            except BrainServerError as e:
+                reached, db_state = False, UNKNOWN
+                address = f"(the database server was not reached: {e})"
+        lines.append(Line("brain database", f"login and database {login}, comment {name!r}, connection rights taken from all others; {address}", db_state))
 
     new_members, joins, admin, problem, said = _members_state(s.members_file, req.members, name)
     where = f"{s.members_file or '(none)'}  (+ its .lock file), each on {name!r} and {brain_backend_name(name)!r}: " + "; ".join(said or req.members)
@@ -631,8 +681,12 @@ def make_plan(s: Settings, req: Request, server: BrainServer | None, make_id: Ca
     lines.append(Line("address", f"{web_address}  (the board's name is the name in its web address: one value, nothing separate is written)", STUB))
     lines.append(Line("front door entry", "printed below, not written (add it to the front door's config by hand)", STUB))
     lines.append(Line("front door brain entry", f"printed below as the backend {brain_backend_name(name)!r}, not written: add it to the front door's config by hand", STUB))
-    lines.append(Line("spend cap", "an unset key in the board's [brain_db]: set spend_cap_usd_per_day to turn the cap on; with no value the brain's model steps are refused", STUB))
-    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain), address, not home.exists(), reached, new_members, web_address, joins, admin)
+    if existing:
+        lines.append(Line("spend cap", "none: the board's config has no [brain_db]", SKIPPED))
+    else:
+        lines.append(Line("spend cap", "an unset key in the board's [brain_db]: set spend_cap_usd_per_day to turn the cap on; with no value the brain's model steps are refused", STUB))
+    return Plan(name, board_id, home, login, tuple(lines), edge_text(name, req.port, home, req.brain, brain_url), address, not home.exists(), reached, new_members, web_address, joins, admin,
+                brain_url)
 
 
 def render_plan(plan: Plan) -> str:
@@ -829,26 +883,28 @@ def _remove_but(home: Path, keep: Path) -> None:
 def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, render: Callable[[Plan], tuple[str, str]], checkout: Path,
           say: Callable[[str], None] = print, minter: TokenMinter | None = None) -> None:
     """Make what the plan marks new. CreateError names a step that failed; a board this run began is then taken apart, so nothing is left half made."""
-    if not plan.server_reached or server is None:
+    existing = bool(plan.brain_url)
+    if not existing and (not plan.server_reached or server is None):
         raise CreateError("the database server is not reached, so nothing is made: " + next((ln.where for ln in plan.lines if ln.what == "brain database"), ""))
     p = paths_of(plan.home, plan.name)
-    if minter is None and not p["token"].exists():
+    if not existing and minter is None and not p["token"].exists():
         raise CreateError(f"the gbrain program {s.gbrain_program!r} is not found, so nothing is made: set [{TABLE}] gbrain_program")
     fresh = plan.home_is_new
     login = plan.login
-    had_login, had_db = server.state(login, login)
+    had_login, had_db = (False, False) if existing else server.state(login, login)
     try:
         _private_dir(plan.home)
         _private_dir(p["secrets"])
         _write_new(p["id"], plan.board_id + "\n")
         import secrets as _secrets
-        _write_new(p["password"], _secrets.token_hex(16) + "\n")
-        password = p["password"].read_text(encoding="utf-8").strip()
-        if not (had_login and had_db):
-            server.create(login, login, plan.name, password)
-            say(f"  brain database {login}: made")
-        else:
-            say(f"  brain database {login}: present")
+        if not existing:
+            _write_new(p["password"], _secrets.token_hex(16) + "\n")
+            password = p["password"].read_text(encoding="utf-8").strip()
+            if not (had_login and had_db):
+                server.create(login, login, plan.name, password)
+                say(f"  brain database {login}: made")
+            else:
+                say(f"  brain database {login}: present")
         config, rules = render(plan)
         _write_new(p["config"], config, 0o600)
         _git_init(p["data"], rules)
@@ -859,12 +915,14 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
         if write_door:
             _write_new(p["door_token"], mtoken + "\n", 0o600)
         _write_new(p["verify"], _secrets.token_hex(32) + "\n")
-        _write_new(p["brain_env"], _env_file(plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1), server.env(login, password)), 0o600)
-        _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain, p["spend_log"].with_name("brain-ai-calls.jsonl")), 0o644)
-        _write_new(p["spend_log"], "", 0o600)
+        if not existing:
+            _write_new(p["brain_env"], _env_file(plan.address.replace(f'//{login}@', f'//{login}:{password}@', 1), server.env(login, password)), 0o600)
+            _write_new(p["brain_unit"], brain_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["brain_env"], p["gbrain_home"], req.brain, p["spend_log"].with_name("brain-ai-calls.jsonl")), 0o644)
+            _write_new(p["spend_log"], "", 0o600)
         _write_new(p["roster"], _empty_roster_text(plan.name), 0o644)       # the board's roster starts empty (core/roster.py): its server rewrites it once it has agents
-        _write_new(p["spend_unit"], spend_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["config"], p["spend_log"], p["gbrain_home"], checkout), 0o644)
-        if not p["token"].exists():
+        if not existing:
+            _write_new(p["spend_unit"], spend_unit_text(plan.name, shutil.which(s.gbrain_program) or s.gbrain_program, p["config"], p["spend_log"], p["gbrain_home"], checkout), 0o644)
+        if not existing and not p["token"].exists():
             assert minter is not None
             server.prepare(login)
             say("  brain extension vector: made by the admin login")
@@ -876,7 +934,7 @@ def apply(plan: Plan, s: Settings, req: Request, server: BrainServer | None, ren
     except BaseException as e:
         left = ""
         if fresh:
-            if not (had_login or had_db):            # the login and database were this run's own (a held one without its password file was refused in the plan)
+            if not existing and not (had_login or had_db):            # the login and database were this run's own (a held one without its password file was refused in the plan)
                 try:
                     server.drop(login, login)
                 except CreateError as de:
