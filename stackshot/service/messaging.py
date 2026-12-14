@@ -170,6 +170,11 @@ def _own_no_action(text: str) -> "re.Match[str] | None":
     return next(iter(_own_no_actions(text)), None)
 
 
+# Korean, for `_only_informs`: a phrase that says nothing is needed (a note on its own), and the words that ask or report trouble (the English tests of reports.report_doubt do not see these).
+_KO_NOTE = re.compile("\ud68c\uc2e0 ?\ubd88\ud544\uc694|\ud68c\uc2e0 ?\ud544\uc694 ?\uc5c6|\ub2f5\ubcc0 ?\ubd88\ud544\uc694|\uc870\uce58 ?\ubd88\ud544\uc694|\ucc38\uace0\ub9cc|\ucc38\uace0\uc6a9")
+_KO_ASK = re.compile("\uc8fc\uc138\uc694|\ubd80\ud0c1|\ud655\uc778|\uc218\uc815|\uace0\uccd0|\ud574 ?\uc8fc|\ubc14\ub78d\ub2c8\ub2e4|\uc694\uccad|\uae68\uc84c|\uc2e4\ud328|\uc624\ub958|\ub9c9\ud614|\uae30\ub2e4\ub9ac")
+
+
 def _only_informs(raw: str, fyi: bool = False) -> bool:
     """Does this message only inform, so that it hands nothing over? True for a message sent with fyi=true, and for one that says in a fixed phrase (`_NOT_FOR_OWNER`, as its own statement: "no reply needed", "no action needed", "FYI")
     that nothing is needed AND whose rest asks nothing (the same test a build report passes, reports.report_doubt with `noted`: no question mark, no word of trouble or waiting, nobody named to act). A message that asks something
@@ -177,7 +182,10 @@ def _only_informs(raw: str, fyi: bool = False) -> bool:
     if fyi:
         return True
     try:
-        return _own_no_action(raw) is not None and not _reports.report_doubt(_without_no_action(raw), (), noted=True)
+        rest = _KO_NOTE.sub(" ", _without_no_action(raw))
+        if _own_no_action(raw) is None and rest == _without_no_action(raw):      # neither an English nor a Korean no-action phrase
+            return False
+        return not _KO_ASK.search(rest) and not _reports.report_doubt(rest, (), noted=True)
     except Exception:  # noqa: BLE001  — the test is an extra: on any failure the message is read as a handover, as before
         return False
 

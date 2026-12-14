@@ -195,6 +195,20 @@ item(117, needs=[])
 st, res = _rt_client._client_post("testbox", "handover", {"to": NOTES, "text": "a117 is a false positive, no reply needed", "sender": MAIN})
 check("117 the SendMessage route reads a note the same way: nothing named", st == 200 and res["result"] == "" and not needs(117), (st, res, needs(117)))
 
+# ---- 3c. Korean and mixed texts: an English note phrase never hides a Korean ask; a Korean note alone still informs
+KO = [("FYI \uc774 \ube4c\ub4dc\uac00 \uae68\uc84c\uc73c\ub2c8 \uace0\uccd0 \uc8fc\uc138\uc694", False), ("FYI, \ud655\uc778 \ubd80\ud0c1\ub4dc\ub9bd\ub2c8\ub2e4 {g}", False), ("FYI {g} \uc218\uc815 \ubc14\ub78d\ub2c8\ub2e4", False), ("no action needed, \ubc30\ud3ec\uac00 \uc2e4\ud328\ud588\uc2b5\ub2c8\ub2e4 {g}", False),
+      ("FYI \uc624\ub958\uac00 \ub0ac\uc2b5\ub2c8\ub2e4 {g}", False), ("{g}: \uc694\uccad\ub4dc\ub9bd\ub2c8\ub2e4, FYI", False), ("FYI {g} \ub9c9\ud614\uc2b5\ub2c8\ub2e4", False), ("FYI {g} \uc751\ub2f5\uc744 \uae30\ub2e4\ub9ac\ub294 \uc911\uc785\ub2c8\ub2e4", False),
+      ("\ubc30\ud3ec \uc644\ub8cc. FYI", True), ("\ud68c\uc2e0 \ubd88\ud544\uc694", True), ("no action needed", True), ("\ucc38\uace0\ub9cc \ud558\uc138\uc694", True)]
+for k, (txt, want) in enumerate(KO):
+    t = txt.replace("{g}", "a120")
+    check(f"120.{k} only-informs {t!r} is {want}", _messaging._only_informs(t) is want, (t, _messaging._only_informs(t)))
+item(121, needs=[])
+out = _messaging._message(NOTES, "a121: FYI \ud655\uc778 \ubd80\ud0c1\ub4dc\ub9bd\ub2c8\ub2e4", MAIN)
+check("121 a Korean ask after FYI hands the item over", needs(121) == [NOTES] and "(named " in out, (out, needs(121)))
+item(122, needs=[])
+out = _messaging._message(NOTES, "a122 \ud68c\uc2e0 \ubd88\ud544\uc694", MAIN)
+check("122 a Korean note alone names nobody", not needs(122) and "named" not in out, (out, needs(122)))
+
 # ---- 4. the switch
 set_cfg(one_mover=False)
 item(30, needs=[BBUILD])
