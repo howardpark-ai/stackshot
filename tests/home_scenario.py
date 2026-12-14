@@ -721,7 +721,7 @@ check("home answer: the page carries the item page's own notices (one text per ?
       and render.Board(str(T / "store")).sent_html({"sent": "stale"}).count("Read it again below") == 1
       and "p.className='isent '+m[0]" in _hj and "textContent" in _hj and "history.replaceState(null,'',location.pathname+pageScope('?board=')+location.hash)" in _hj and "innerHTML" not in _hj, _notes.keys())
 check("home answer: the notice of a move from a row is one link to the item (built with DOM calls, a new tab with noopener, at the item page's own address), and a notice with no accepted id stays plain text",
-      "if(lab){var a=document.createElement('a');a.className='isentl';a.setAttribute('href',bd?['',bd,'items',id].join('/'):'/items/'+id);a.setAttribute('target','_blank');a.setAttribute('rel','noopener');a.textContent=tx;p.appendChild(a)}else p.textContent=tx;" in _hj
+      "if(lab){var a=document.createElement('a');a.className='isentl';var lk=bd||ob;a.setAttribute('href',lk?['',lk,'items',id].join('/'):'/items/'+id);a.setAttribute('target','_blank');a.setAttribute('rel','noopener');a.textContent=tx;p.appendChild(a)}else p.textContent=tx;" in _hj
       and _hj.index("if(id&&/^(?:[a-z]") < _hj.index("if(lab){var a=") and "innerHTML" not in _hj and render.id_href("g48") == "/items/48" and render.id_href("a5") == "/items/a5", _hj)
 check("home answer: the notice's link keeps the notice's colors, takes a pointer and the board's hover underline, and fills the notice's padding; the item page's own notice stays plain text",
       ".isent a.isentl{display:block;margin:-6px -10px;padding:6px 10px;border-radius:6px;color:inherit;cursor:pointer}.isent a.isentl:hover,.isent a.isentl:focus-visible{text-decoration:underline}" in h

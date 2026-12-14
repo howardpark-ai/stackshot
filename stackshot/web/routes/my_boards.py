@@ -24,7 +24,6 @@ from starlette.responses import HTMLResponse, PlainTextResponse, RedirectRespons
 
 from stackshot.core import behind_door_settings as _door
 from stackshot.core import behind_door_members as _door_members
-from stackshot.model.ids import _ITEM_KEY
 from stackshot.web import i18n as _i18n
 from stackshot.web import all_boards as _all_boards
 from stackshot.web import all_boards_view as _view
@@ -38,7 +37,7 @@ from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved 
     ACCT, acct_slot, account_title, _LOGOUT_ICON, _LOGOUT_JS, logout_ui,
     account_name, _SLOT, with_account, _scope_href, closed_of, closed_href,
     home_href, closed_of_in, own_name, own_closed, own_view, page_at,
-    _SENT, item_at, own_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
+    _SENT, bare_item, item_at, own_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
     named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope,
 )
 
@@ -50,14 +49,6 @@ def _row(name: str, title: str) -> str:
 def _own(name: str) -> bool:
     """Whether this server serves the board `name` (its id or its address): its rows are drawn here, every other board's are placed from that board's own server."""
     return name in (_door.settings().board, _door_members.own_address())
-
-
-def _item_query(request: Request) -> str:
-    """`&item=<key>` for a bare board address that asks for an item (`/<name>?item=<key>`), so the redirect to `/?board=<name>` keeps the item the page opens in its brief panel on load; "" for none, a
-    key the panel would not take, or an answer's `sent` marker (the panel opens no item then)."""
-    q = request.query_params
-    k = q.get("item") or ""
-    return "&item=" + quote(k, safe="") if k and "sent" not in q and re.fullmatch(_ITEM_KEY, k) else ""
 
 
 def canvas_view(request: Request, scope: tuple[str, ...]) -> Response:
@@ -156,7 +147,7 @@ def page(boards: tuple[tuple[str, str], ...], member: bool = False, reads: list 
         chips = _view.chips([n for n, _t in boards], lambda n: _scope_href(n, view), scope, _view.totals_tip(reads), view)
         body = board.sent_notes_html() + (_view.closed_body(reads, _own, closed_of_in([n for n, _t in boards])) if closed else _view.body(reads, _own, heading))
         tail = R.row_scripts(f"<script>{R._brief.JS}</script>") + (f"<script>{R._LANDED_JS}</script>" if closed else "")      # an item's title opens the side panel here, on any board's row (ui/brief_assets.py); the Closed page's own script: Clear, Clear all and Undo in place, each post to the board its form names
-        panel = R._brief.panel_html()
+        panel = R._brief.panel_html(next((r.name for r in reads if _own(r.name)), ""))      # the name this server's own rows' links carry (a page of other boards only has none: every row is placed and names its board)
         conn = _live.banner(board.when(board.now))
     else:
         body = f"<h1>{title}</h1>" + ("<ul>" + "".join(_row(n, t) for n, t in boards) + "</ul>" if boards else "<p>" + html.escape(_i18n.t("boards.none")) + "</p>")
@@ -227,12 +218,14 @@ async def root(request: Request) -> Response:
         return RedirectResponse("/ui/login?next=" + quote(nxt, safe="/"), status_code=302, headers=_HEADERS)
     boards = _door_members.boards_of(who) or ()
     member = bool(_signin._ui_email(request))
+    if bare_item(request):      # `?item=<key>` with no board before it is malformed: the one 404, the item is never looked for on a default board
+        return not_found()
     if own:      # this board's page: this board only, asked in place and nothing else; the id is the one the file lists the person on, else the one answer of a board they are not on
         mine = dict(_door_members.board_ids_of(who) or ())
         bid = _door.settings().board
         if bid not in mine:
             return not_found()
-        return RedirectResponse(own_item(request) or _scope_href(mine[bid]) + _item_query(request), status_code=302, headers=_HEADERS)      # the board's bare address is the home filtered to it, not a second page
+        return RedirectResponse(own_item(request) or _scope_href(mine[bid]), status_code=302, headers=_HEADERS)      # the board's bare address is the home filtered to it, not a second page
     scope = asked(request, boards)
     if scope is None:
         return not_found()

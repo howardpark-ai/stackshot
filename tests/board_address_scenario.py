@@ -591,7 +591,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         ("routes/answers.py", "item_answer"): "a route table", ("routes/answers.py", "register"): "the route table, which the prefix is taken off of",
         ("routes/memo_files.py", "register"): "the route table", ("routes/answer_frame.py", "register"): "the route table",
         ("app.py", ""): "_UI_WRITES: the path as the routes see it (the prefix is off)",
-        ("legacy_redirect.py", "bare_home"): "reads the old root item address, to open that item at its address in the shell",
+        ("legacy_redirect.py", "refused"): "reads the old root item address, to leave it unmoved: the one 404",
         ("auth/render_cookie.py", ""): "PAGE_VIEWS: matched against the path with the board's prefix taken off first (is_page_view)",
     }
     BARE = re.compile(r"(?<![A-Za-z0-9_.@}\]-])/items/")
