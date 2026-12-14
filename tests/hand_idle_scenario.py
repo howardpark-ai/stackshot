@@ -744,6 +744,7 @@ def probe_tell_with_hand_idle_on():
     return n0 == 1 and len(to_mover()) == 1
 check("10 with hand_idle on and no builder free the two never tell the same mover twice (one clock)", probe_tell_with_hand_idle_on() is True)
 off()
+REAL_BT = audit_ticks_svc._busy_tell_tick      # section 10 below swaps the tick out and keeps it out
 real_h, real_hd, real_mt = audit_ticks_svc._hourly_tick, audit_ticks_svc._hand_idle_tick, audit_ticks_svc._mover_tell_tick
 order10 = []
 audit_ticks_svc._hourly_tick = lambda *a, **k: order10.append("hourly"); audit_ticks_svc._hand_idle_tick = lambda *a, **k: order10.append("hand"); audit_ticks_svc._mover_tell_tick = lambda *a, **k: order10.append("tell")
@@ -1067,7 +1068,7 @@ BT = audit_ticks_svc._hooks().audit_mod("busy_tell"); FH = audit_ticks_svc._hook
 def btick(at=None):
     at = now0 if at is None else at
     CLK.t = at
-    try: return audit_ticks_svc._busy_tell_tick(now=at)
+    try: return REAL_BT(now=at)
     finally: CLK.t = None
 def probe_busy_same_tick():
     wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=250)
