@@ -300,7 +300,7 @@ class _OptionMarks(HTMLParser):
 
 
 def option_marks(page: str) -> dict[int | str | None, list[str]]:
-    """The option letters the page marks (see _OptionMarks), in the order they stand, per item number; key None holds the marks that name no item. Empty for a page that marks none."""
+    """The option letters the page marks (see _OptionMarks), in the order they stand, per item key; key None holds the marks that name no item. Empty for a page that marks none."""
     p = _OptionMarks()
     p.feed(_HIDDEN.sub("", page))
     p.close()

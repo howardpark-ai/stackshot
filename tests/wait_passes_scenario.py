@@ -1093,6 +1093,11 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     check("13b …nor a wait on an item (the same word list is read for an item)", sgaps(8661) == [], sgaps(8661))
     tagged(8662, ["team-back: ship the fix"], [f"PR 1249 {KO_REV} {KO_PASSED}, {KO_DEPLOY} {KO_WAIT}\uc548\ud568"])
     check("13b …written without the space too", sgaps(8662) == [], sgaps(8662))
+    # the same two letters inside a longer word are no 'not doing': 'draft' and 'alternative' end in them, and 'together' starts with the second
+    for n_, word_ in ((8710, "\uc2dc\uc548"), (8711, "\ub300\uc548")):
+        tagged(n_, ["team-back: ship the fix"], [f"PR 1249 CI {KO_WAIT} {word_} \ud568\uaed8"])
+        g = sgaps(n_)
+        check(f"13b a wait on a pull request stays a wait when '{word_}' (ending in the letters of 'not') and 'together' follow: {word_!r}", len(g) == 1 and "#1249" in g[0].evidence, g)
     # a wait word is read in the sentence of the pull request it governs: with two pull requests in a line, the one whose sentence has no wait word is not named
     tagged(8663, ["team-back: ship the fix"], ["PR 1249 review passed. PR 1250 waiting for CI"])
     g = sgaps(8663)
