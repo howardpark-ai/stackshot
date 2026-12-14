@@ -173,31 +173,67 @@ def _same_name(a: Any, b: Any) -> bool:
     return str(a).casefold() == str(b).casefold()
 
 
-def _idle_row(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None, behind: str = "",
-              same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
-    """The row of the open item `gid` when it is on an agent and idle past the hour (every condition of `due` but the 24-hour limit on handing it on), else None. `behind` is the item this one is queued behind, if any.
-    The row's `started` is why the mover is taken to have STARTED the item (`started_reason`, as the balancer reads it: `same` merges names, `anchored(gid, item)` says whether an anchor is scoped to it), "" when it has not."""
+GATE_AGENT = "not on an agent as the board shows it (held, waiting, queued behind another item or with the owner)"
+GATE_PARKED = "parked"
+GATE_UNTAKEN = "its hand-off was not taken yet (the hand-off audit's)"
+GATE_FRONT = "front agent with its own step open"      # also an open step of the owner's
+GATE_STALE = "the idle line is old, or something moved the item after it"
+GATE_HOUR = "under a full hour without activity"
+
+
+def _idle_look(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None, behind: str = "",
+               same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None,
+               front_tell: bool = False) -> tuple[dict[str, Any] | None, str]:
+    """(the row, "") of the open item `gid` when it is on an agent and idle past the hour (every condition of `due` but the 24-hour limit on handing it on); else (None, the gate that left it alone: a `GATE_*` text, "" when its newest audit line is no idle line, which is no skip to name). `behind` is the item this one is queued behind, if any.
+    The row's `started` is why the mover is taken to have STARTED the item (`started_reason`, as the balancer reads it: `same` merges names, `anchored(gid, item)` says whether an anchor is scoped to it), "" when it has not. With `front_tell` (the mover's tell, not the hand-over) a front agent's item with a step of the owner's or of its own open passes this gate and the row says `front_open` True: it is never handed on, only its mover is told."""
     item = items.get(gid) or {}
     if item.get("status") != "open":
-        return None
+        return None, ""
     it, meta, after_open, mover = _ac._item_view(items, gid)
-    if _silence.reading(it, mover, after_open, now, behind) != "agent" or _wt.is_parked(it):
-        return None      # not on an agent as the board shows it (a hold, a park, a stored wait, a queue behind another item, the owner's or an outsider's move), or on hold, or a record the board cannot read
-    if _ho.awaiting_session(it):
-        return None      # an untaken hand-off is the hand-off audit's, front agent or not
-    project = str(meta.get("project") or "")
-    if front is not None and front(mover, project) and _front_step_open(meta, mover, same):
-        return None      # a front agent's item is left where it is while a step of the owner's or of that agent's own is open; one with no such step (an answered item, say) is idle like any other
     if not _hourly.idle_marked(meta, now):
-        return None
+        return None, ""
+    if _silence.reading(it, mover, after_open, now, behind) != "agent":
+        return None, GATE_AGENT      # not on an agent as the board shows it (a hold, a stored wait, a queue behind another item, the owner's or an outsider's move), or a record the board cannot read
+    if _wt.is_parked(it):
+        return None, GATE_PARKED
+    if _ho.awaiting_session(it):
+        return None, GATE_UNTAKEN      # an untaken hand-off is the hand-off audit's, front agent or not
+    project = str(meta.get("project") or "")
+    front_open = False
+    if front is not None and front(mover, project) and _front_step_open(meta, mover, same):
+        if not front_tell:
+            return None, GATE_FRONT      # a front agent's item is left where it is while a step of the owner's or of that agent's own is open; one with no such step (an answered item, say) is idle like any other
+        front_open = True
     line = _hourly.last_line(meta, now)
     if line is None or now - line["at"] > FRESH or _silence.clock(it, mover) > line["at"]:
-        return None      # an old line, or something moved the item after the line was written
+        return None, GATE_STALE      # an old line, or something moved the item after the line was written
     if now - _silence.clock(it, mover) < _hourly.HOUR:
-        return None      # the first audit line is owed after 45 minutes, inside the hour: an item is acted on only after a full hour without activity, as it was when the first line itself waited for the hour
+        return None, GATE_HOUR      # the first audit line is owed after 45 minutes, inside the hour: an item is acted on only after a full hour without activity, as it was when the first line itself waited for the hour
     return {"mover": mover, "project": project, "line_at": line["at"], "told_none": none_told_recently(meta, now), "since": _silence.clock(it, mover),
             "started": started_reason(it, mover, now, same, (lambda x: anchored(gid, x)) if anchored is not None else None),
-            "mover_due": mover_due(meta, now), "mover_first": mover_first(meta, now)}
+            "mover_due": mover_due(meta, now), "mover_first": mover_first(meta, now), "front_open": front_open}, ""
+
+
+def _idle_row(items: dict[str, dict[str, Any]], gid: str, now: float, front: Callable[[Any, str], bool] | None, behind: str = "",
+              same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
+    """The row of `_idle_look` alone: the open item `gid` when it is on an agent and idle past the hour, else None."""
+    return _idle_look(items, gid, now, front, behind, same, anchored)[0]
+
+
+def skips(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, str], bool] | None = None, queue: dict[str, str] | None = None,
+          same: Callable[[Any, Any], bool] = _same_name) -> list[tuple[str, str]]:
+    """[(gid, gate)] of every open item whose newest audit line is `idle, nothing verified` and that the hand-over leaves alone, with the `GATE_*` text of the gate that did it, in id order; reads only. An item that cannot be read is left out."""
+    out: list[tuple[str, str]] = []
+    for gid in sorted(items, key=_ac._num):
+        if items[gid].get("status") != "open":
+            continue
+        try:
+            row, gate = _idle_look(items, gid, now, front, (queue or {}).get(gid, ""), same)
+        except Exception:  # noqa: BLE001
+            continue
+        if row is None and gate:
+            out.append((gid, gate))
+    return out
 
 
 def sleeper_told_long(meta: dict[str, Any] | None, since: float, now: float) -> bool:
@@ -250,7 +286,7 @@ def tell_due(items: dict[str, dict[str, Any]], gid: str, now: float, front: Call
              same: Callable[[Any, Any], bool] = _same_name, anchored: Callable[[str, dict[str, Any]], bool] | None = None) -> dict[str, Any] | None:
     """The row of the open item `gid` whose mover is to be told now that the item has had no update for over an hour (the item is on an agent, not waiting and not queued behind another, its newest audit line says idle,
     nothing verified, nothing has moved it since, and the mover was not told within `MOVER_EVERY`), else None. The owner is never told. The item is not handed to anyone."""
-    row = _idle_row(items, gid, now, front, behind, same, anchored)
+    row = _idle_look(items, gid, now, front, behind, same, anchored, front_tell=True)[0]
     if row is None or not row["mover_due"] or _members.is_member(row["mover"]):
         return None
     return row

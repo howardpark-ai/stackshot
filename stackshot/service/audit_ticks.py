@@ -957,7 +957,7 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
     never told. The record is saved before anything is sent; one History line is written for the first tell of a stretch. Stands still in a read-only copy and while the board is paused. `now`, `items`, `env` are for tests and the tick. → the ids told."""
     _hi = _hooks().audit_mod("hand_idle")
     _silence = _hooks().audit_mod("silence")
-    if not _hi.tell_enabled() or _ro.is_read_only() or _handoff.handoff_paused():
+    if _ro.is_read_only() or _handoff.handoff_paused():
         return []
     now = time.time() if now is None else now
     items = items if items is not None else _hooks().next_report_all(None)
@@ -965,6 +965,10 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
     front = env.is_front if hasattr(env, "is_front") else None
     queue = _silence.queued(items, now, env)      # read once for the pass
     same, anchored = _same_session(), _anchored_check()
+    for gid, gate in _hi.skips(items, now, front, queue, same):      # which gate left an item with an idle line alone: one journal line per item and gate an hour, no message
+        _balance_log_once(gid, "idle:" + gate, now, f"audit: {_gh.shown(gid)} idle line, left alone: {gate}")
+    if not _hi.tell_enabled():
+        return []
     rows = _hi.tell_all(items, now, front, queue, same, anchored)
     if not rows:
         return []
@@ -991,7 +995,8 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
                         _stall.note(meta, now, (f"no activity for an hour and nothing verified, but {who} has started it, so it stays with {who} and goes to no builder while it is awake: " if cur["started"] else "no activity for an hour and nothing verified: ") + f"the audit tells {who} every hour until it works on the item or hands it back")
                 _writes.save(gid, item, note="audit: idle mover told")
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
-            told.setdefault(mover, []).append((gid, f"{lead}: your item has had no update for over an hour; update it or hand it back"))
+            told.setdefault(mover, []).append((gid, f"{lead}: your item has had no write for over an hour (a step of yours or the owner's is open on it, and the item is not handed to anyone); write a step done or a work line on it, or hand the step on" if cur["front_open"]
+                                               else f"{lead}: your item has had no update for over an hour; update it or hand it back"))
             done.append(gid)
             print(f"audit: {gid} idle, mover {mover} told", file=sys.stderr, flush=True)
         except Exception as e:  # noqa: BLE001  — one item never stops the others

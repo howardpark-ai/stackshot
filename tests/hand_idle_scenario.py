@@ -955,5 +955,57 @@ check("12b the first tell of an awake mover's started item still says it goes to
 _fleet_sessions_registry._sessions_index = _real_index
 sleep_reset()
 
+
+# ================================================================ 13. a front agent's idle item: its mover is told, the item stays; every gate that skips an idle line is named once an hour
+def front_told(act=90, **kw):
+    """A front agent's item (a step of its own open) idle for `act` minutes → the ids the mover tell tells."""
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); panes["team-back"] = "idle"; put(1, mover="home-main", act=act, **kw); return mtick()
+def probe_front_tell():
+    got = front_told(); on(); hand = tick(); off()
+    msg = to_mover("home-main")
+    return (got == ["a1"] and len(msg) == 1 and "no write for over an hour" in msg[0][2] and "write a step done or a work line" in msg[0][2] and "hand the step on" in msg[0][2] and msg[0][3] == "stall"
+            and hand == [] and mover_of(1) == "home-main" and to_builder("team-back") == [] and len(sent) == 1)
+check("13 a front agent's item with a step of its own open and an hour of silence tells the front agent (what to do), and is handed to nobody", probe_front_tell() is True)
+def probe_front_before_hour():
+    return front_told(act=50) == [] and sent == []
+check("13 …but not before the hour of silence", probe_front_before_hour() is True)
+def probe_front_tell_off():
+    wipe(); _cfg.CFG["audit"]["mover_tell"] = False
+    try: return front_told() == [] and sent == []
+    finally: _cfg.CFG["audit"].pop("mover_tell", None)
+check("13 …and not with mover_tell off", probe_front_tell_off() is True)
+def probe_front_repeat():
+    front_told(); n0 = len(sent); mtick(now0 + 10 * MIN); n1 = len(sent); mtick(now0 + 50 * MIN); n2 = len(sent); mtick(now0 + 56 * MIN); n3 = len(sent)
+    return [n0, n1, n2] == [1, 1, 1] and n3 == 2 and mover_of(1) == "home-main"
+check("13 …and not again inside MOVER_EVERY, again after it", probe_front_repeat() is True)
+def probe_front_renamed_text():
+    front_told(); put(2, act=90); mtick(); one = [x[2] for x in to_mover("home-peer")]
+    return len(one) == 1 and "update it or hand it back" in one[0] and "no write for over an hour" not in one[0]
+check("13 an item of a non-front mover is told as before", probe_front_renamed_text() is True)
+def probe_skip_log():
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, act=50)
+    with _Err() as e1: mtick()
+    with _Err() as e2: mtick(now0 + 10 * MIN)
+    with _Err() as e3: mtick(now0 + 61 * MIN)
+    return (e1.text.count("a1 idle line, left alone: under a full hour without activity") == 1 and "left alone" not in e2.text and "left alone" not in e3.text and len(to_mover()) == 1 and mover_of(1) == "home-peer")
+check("13 an idle line the pass leaves alone for the hour of silence is named once, not again within the hour", probe_skip_log() is True)
+def probe_skip_log_front():
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); _cfg.CFG["audit"]["mover_tell"] = False
+    try:
+        put(1, mover="home-main", act=90)
+        with _Err() as e1: mtick()
+        with _Err() as e2: mtick(now0 + 30 * MIN)
+        with _Err() as e3: mtick(now0 + 61 * MIN)
+    finally: _cfg.CFG["audit"].pop("mover_tell", None)
+    g = "a1 idle line, left alone: front agent with its own step open"
+    return e1.text.count(g) == 1 and g not in e2.text and e3.text.count(g) == 1 and sent == []
+check("13 the front gate is named once an hour, with mover_tell off too (no message goes out)", probe_skip_log_front() is True)
+def probe_skip_log_none():
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear()
+    put(1, mover="home-main", act=90, hourly_audit={"log": [{"at": now0 - 5 * MIN, "text": "Audit 10:00: ok", "kind": "audit_ok"}]}); put(2, act=90, idle_line=False)
+    with _Err() as e: mtick()
+    return "left alone" not in e.text
+check("13 an item whose newest line is no idle line is named by no gate", probe_skip_log_none() is True)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
