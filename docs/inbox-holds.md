@@ -28,6 +28,18 @@ All four are client API calls, `Authorization: Bearer <machine token>`, and each
 
 Refusals are `400` (a bad key, kind or minutes, or the 500-key cap) or `401` (no machine token). A call that cannot reach the server is no answer: the tool decides what that means for its relaunch or its sleep, and must not take it as "nothing waits" or "held".
 
+## Every board
+
+A machine can keep more than one board (the own board and each folder of `[board_create] boards_dir` with a `puller/stackshot.toml`), and a line waits on the board it was sent on. A call with no `--board` asks the machine's own board only, as before. `--board all` (no board may be named `all`) is the form a wake, sleep or relaunch check uses, so that a line on any board counts:
+
+- **`get inbox-waiting <keys> --board all`** asks every board. `waiting` is true when any board that answered says so; `hub` and `msg` add up; `held` is true per source when any board holds it; `boards` has each board's own answer.
+- **`get inbox-holds [<key>] --board all`** gives the union of the holds, each row with a `board`.
+- **A board with no answer** (not reached, refused, no token or address on this machine) is never read as "nothing waits" or "nothing held". When at least one board answered, the answer carries `unreachable` (the names) and `note`; when none did, the call fails the way a single read fails (`[status] text` on stdout, exit 1), so a caller that fails safe on that does so here.
+- **`post inbox-hold` / `post inbox-release ... --board all`** post to every board and print `{"ok", "boards": {name: {"status", "result" | "error"}}}`. The exit status is 1 when any board refused or was not reached, so a caller keeps its ledger row and tries again; a hold that expired by its time on one board and a repeat on the others are both safe.
+- **`drain`** (the UserPromptSubmit hook, for a machine with no puller) takes no flag and always asks every board: the own board first, then each other board that this machine can call, within 8 seconds in all; each board's lines are printed and confirmed to the board they came from. A board that does not answer is skipped and its lines wait for the next prompt. The server's `drain` registers the session on the board when it is not there yet, so a session that drains registers on each board it asks.
+
+The list of client calls that read or write a board's inbox or hold state, and whether each asks every board or the own board by design, is `PATHS` in `tests/all_boards_paths_scenario.py`; a call added to that family fails the test until it is listed.
+
 ## Sending a line from a box that is not the server's
 
 `stackshot/fleet/push.py` is the delivery script scripts call. By default it runs on the server's own box and writes the line into the local inbox and queue folders. On a box that is not the server's those folders are nobody's, so a line "queued" there is never read. Two settings in `[client]` decide:

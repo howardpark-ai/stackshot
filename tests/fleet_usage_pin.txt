@@ -481,14 +481,15 @@ runs on every box.
                                 for a machine's provisioning script: report how its setup run ended. The server keeps the latest
                                 result for this machine (the token's); a failed run shows on the machine's column of the board's
                                 Machines panel, with the step named. Prints one line. Exit 0 recorded · 1 refused or not reached.
-  client.py post inbox-hold <key> [<key> ...] [--kind msg|hub] [--minutes N]
-  client.py post inbox-release <key> [<key> ...] [--kind msg|hub]
+  client.py post inbox-hold <key> [<key> ...] [--kind msg|hub] [--minutes N] [--board <name> | all]
+  client.py post inbox-release <key> [<key> ...] [--kind msg|hub] [--board <name> | all]
                                 hold a session's inbox so a line is not handed out while its pane is relaunched, and lift it: the keys are the session's transcript id
                                 and its name; without --kind both sources (msg and hub) are named, as the file hold does. The server keeps these holds in a file of their
                                 own and honors them together with the ones a tool on its box writes into held-<source>.txt. A hold lasts --minutes (above 0, at most 1440; 0 is refused; without it [client] inbox_hold_minutes,
                                 10), and holding again refreshes it; one never released is taken out within a minute after its time is up. At most 500 keys are held at a time. A release lifts only holds made by this call: a key that is held in
                                 another tool's file stays held and is named in `held_elsewhere`. Prints the server's JSON ({held, expires} or
                                 {released, held_elsewhere?}). Exit 0 · 1 refused or not reached.
+                                `--board all`: the call goes to every board this machine keeps; prints {"ok", "boards": {name: {status, result | error}}}; exit 1 when any board refused or was not reached (keep the ledger row).
   client.py get item-record <id> [--board <name>]
                                 one item's stored record exactly as the board's file holds it, open or closed, nothing derived, with the anchors that name it: {"id": the store's id, "shown": "<board name>#N", "record":
                                 {subject, status, metadata: {steps, phase, mover, wait fields …}, …}, "anchors": [{url, items, added, by, page, pages}]}. 400 a bad id, 404 an id that names no item, 503 a file that does not read. Reads only.
@@ -501,17 +502,21 @@ runs on every box.
   client.py get roster          the board's roster of agents, roster.json as the server publishes it: {"schema": 1, "generated": <UTC>, "board": <this board's name>, "agents": {name: {board, kind, front, aliases, projects: [{project, id, front, roles}]}}, "projects": {key or id: {board, id}}, "drift": [{kind, agent, board, detail}]}.
                                 `projects` lists every non-retired page key, sub-pages included, each with the one board that holds its top-level project: look a key up exactly.
                                 503 when it is not there or does not read. Reads only.
-  client.py get inbox-holds [<key>]
+  client.py get inbox-holds [<key>] [--board <name> | all]
                                 what is held: {"holds": [{kind, key, origin (api | file | resume: which file holds it), since, expires}], "now"}, since and expires (epoch, null for none) only for a hold
                                 made by post inbox-hold. With a key, that key's rows. Reads only.
-  client.py get inbox-waiting <name>[,<transcript id>]
+                                `--board all`: every board is asked; the rows of all, each with its `board`, and `unreachable` + `note` when a board gave no answer (never read as nothing held); no board answered: the failure of a single read.
+  client.py get inbox-waiting <name>[,<transcript id>] [--board <name> | all]
                                 does a line wait in the server's inbox for that session (a line whose address, transcript id, name or permanent id is one of the keys),
                                 held or not: {"keys", "hub": n, "msg": n, "waiting": bool, "held": {"hub", "msg"}}. Reads only.
+                                `--board all`: every board is asked; waiting is true when any board that answered says so, hub and msg add up, `boards` has each answer, and `unreachable` + `note` name a board that gave no answer
+                                (never read as nothing waiting); no board answered: the failure of a single read ([status] text, exit 1), so a caller fails safe.
   client.py register            a session's SessionStart hook: tell the server this session exists (the hook's JSON on stdin
                                 names it; its name, Remote Control link and version come from the CLI's own registry)
   client.py seen                its Stop hook: a sign of life (the hook's JSON on stdin)
   client.py drain               its UserPromptSubmit hook on a machine with no puller: print what waits in the server's inbox
                                 for this session, so it reaches the session with the prompt, and confirm it
+                                `drain` asks every board this machine keeps, the own board first (a line waits on the board it was sent on), prints what each holds and confirms it to that board; a board that does not answer is left for the next prompt. (This registers the session on each board it asks, as the call does.)
                                 The three hook verbs never fail a hook: they answer within a few seconds and exit 0 whatever
                                 happened, printing only what the session should read.
 
@@ -521,6 +526,7 @@ call, anywhere on the line: this machine's own board by its name (`<own>`; `main
 `get answer` take `<own>#N`, `<other>#N`, `<other>#sN`, `sN` (the board that has such an item: each board is asked, and exactly one may have it, else name it with --board) or a bare `N` (this machine's own board, as ever),
 and send the board `board#N`, the form every board reads. A name that is no board of this machine is refused with the list of boards. A 400 or 404 says which board the call went to and the flag to use when the item may be on another.
 `client.py get item-record <other>#795`, `client.py get item-record 795 --board <other>`, `client.py message <to> <text> --sender <label> --board <other>`.
+`--board all` (the four inbox calls only: get inbox-waiting, get inbox-holds, post inbox-hold, post inbox-release) asks every board this machine keeps, own board included; no board may be named `all`. A board that gives no answer is never read as "nothing there".
 A post that names its project (`--project` of `post question`, `item-open` and `item-sync`; the project word of `job-failed`; the first word of `post project-agent*`) and no board goes to the board that holds the project, as this board's roster
 (`get roster`) says, when that is another board of this machine: `--board` still wins. A roster that is not reached, does not list the project or names a board this machine does not have leaves the call on this machine's own board, as ever, with one
 `roster fallback: client <project>` line on stderr (at most once an hour); a machine with no other board reads no roster. That roster is read with this machine's token even when $STACKSHOT_CLIENT_PASS is set (a pass is not opened to reads). A project on a board whose token is not on this machine is refused as `--board <name>` would be.
