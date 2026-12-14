@@ -985,8 +985,21 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     check("13 …a day without a year more than half a year back rolls to the next one ('until Jan 13' said in December); one a few weeks back is past", WE.dated_wait("hold until Jan 13", fixed_now, zone, CAP).startswith('update(until="2027-01-13"') and WE.dated_wait("hold until Nov 20", fixed_now, zone, CAP) == "", WE.dated_wait("hold until Jan 13", fixed_now, zone, CAP))
     check("13 …'until' and 'till' with an ISO day still do", WE.dated_wait(f"hold till {soon.date().isoformat()}", now, zone, CAP).startswith("update(until="), None)
     check("13 …a day that has passed, or words with no day, give none", WE.dated_wait("hold until Jan 1", now + 400 * DAY, zone, CAP) == "" and WE.dated_wait("write it up", now, zone, CAP) == "", None)
+    # a wait written "<N> days after <X> (<day>)": the wait word comes before the day, the day sits in brackets (item 386: "7 days after the change (Dec 21)")
+    ko_chg, ko_n, ko_after = "\ubcc0\uacbd 7\uc77c \ub4a4", "7\uc77c \ub4a4", "\uc774\uc804 registry \ud30c\uc77c \uc0ad\uc81c"
+    for txt_, iso_ in (("7 days after the change (Dec 21)", "2026-12-21"), ("wait 2 weeks after the merge [Dec 28], then delete the old file", "2026-12-28"), ("7 days after the change (21 Dec)", "2026-12-21"),
+                       (ko_chg + " (12/21)", "2026-12-21"), (ko_chg + " (12\uc6d4 21\uc77c)", "2026-12-21"), (f"PR B \ubc18\uc601 {ko_n}(12\uc6d4 21\uc77c) {ko_after}", "2026-12-21"),
+                       ("7 days after the change (2026-12-21)", "2026-12-21"), ("30 days after the change (Jan 13)", "2027-01-13")):
+        got_ = WE.dated_wait(txt_, fixed_now, zone, CAP)
+        check(f"13 dated_wait: {txt_[:40]!r} (the wait word, then the day in brackets) is a dated wait for {iso_}", got_.startswith(f'update(until="{iso_}"'), got_)
+    check("13 …a day in brackets is far past the cap days: a time wait with its basis", WE.dated_wait("40 days after the change (Jan 22)", fixed_now, zone, CAP).startswith('update(until="2027-01-22", wait_kind="time", wait_basis='), None)
+    check("13 …a bracketed day already past ('3 days after the release (Dec 11)') is no wait", WE.dated_wait("3 days after the release (Dec 11)", fixed_now, zone, CAP) == "", None)
+    nonwait_ = ("since Dec 21, the export has run", "Due Dec 21", "the change shipped (Dec 21)", "the change shipped on Dec 21 (7 days after the report)", "7 days after the change", "PR 1249 merged 7 days ago (Dec 21)",
+                "report 7 days after the change, by Dec 21", "Dec 21 (7 days after the change)", "release notes (Dec 21)", "before Dec 21", "check the log before Dec 21", "7 days after the change (Dec 21 is the deadline)",
+                "\ubcc0\uacbd \ub4a4 \ubcf4\uace0 (12/21)", "12\uc6d4 21\uc77c \uc804\uae4c\uc9c0 \ubcf4\uace0", "12\uc6d4 21\uc77c \uc804", "12/21 \ubc30\ud3ec \ud6c4 \ud655\uc778", "\ubcc0\uacbd 7\uc77c \ub4a4 \ud655\uc778")
+    check("13 …a sentence with a day that is no wait (a due day, 'since', a day something happened, a deadline, no day in brackets) still gives none", [t_ for t_ in nonwait_ if WE.dated_wait(t_, fixed_now, zone, CAP)] == [], [t_ for t_ in nonwait_ if WE.dated_wait(t_, fixed_now, zone, CAP)])
     tagged(8317, ["team-back: write the ledger export"], [f"wait until {en(soon)}"])
-    hint = WE.idle_hint("g8317", mt(8317), "team-back", FACTS, lambda r: OPEN.get(r, ""), lambda a, b: a == b, now, zone, CAP)
+    hint =WE.idle_hint("g8317", mt(8317), "team-back", FACTS, lambda r: OPEN.get(r, ""), lambda a, b: a == b, now, zone, CAP)
     check("13 the hint of an item that waits for a day in its status line is the dated park", hint.startswith(f'update(until="{soon.date().isoformat()}"'), hint)
     hint = WE.idle_hint("g8301", mt(8301), "team-back", FACTS, lambda r: OPEN.get(r, ""), lambda a, b: a == b, now, zone, CAP)
     check("13 …and of the item that holds for another item it is the after call", hint == 'update(after=["board#' '812"])', hint)

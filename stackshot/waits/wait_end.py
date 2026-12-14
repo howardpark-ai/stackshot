@@ -719,10 +719,33 @@ _DATE_EN = re.compile(r"\b(?:until|till)\s+(?:the\s+)?(jan|feb|mar|apr|may|jun|j
 _DATE_ISO = re.compile(r"\b(?:until|till)\s+(\d{4})-(\d{2})-(\d{2})\b", re.I)
 _DATE_KO = re.compile(r"(\d{1,2})\s*\uc6d4\s*(\d{1,2})\s*\uc77c\s*(?:\uae4c\uc9c0|\uc774\ud6c4|\ub418\uba74|\ub300\uae30|\ubcf4\ub958)")      # "<m> month <d> day" then until / after / when it is / wait / hold
 
+_AFTER_LEAD = re.compile(r"(?:\b\d+\s*(?:business\s+)?(?:days?|weeks?)\s+after\b|\d+\s*(?:\uc77c|\uc8fc)\s*(?:\ub4a4|\ud6c4))[^.;!?\n()\[\]\uff08\uff09]{0,60}?[(\[\uff08]\s*([^()\[\]\uff08\uff09]{3,24}?)\s*[)\]\uff09]", re.I)      # "<N> days after <X> (<day>)", "<N> weeks after <X> [<day>]", Korean "<N> day(s) later <X> (<day>)": the wait word, some words, the day alone in brackets
+_BRACKET_DAY = re.compile(r"(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?|(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(\d{1,2})\s*\uc6d4\s*(\d{1,2})\s*\uc77c|(\d{1,2})/(\d{1,2})|(\d{4})-(\d{2})-(\d{2}))(?:\s+\d{1,2}:\d{2})?", re.I)
+
+
+def _after_phrase_days(plain: str, today: dt.date) -> "list[tuple[int, int, int, bool]]":
+    """The days of "<N> days after <X> (<day>)" in `plain` as (year, month, day, written without a year): the bracket must hold the day alone (an optional clock), so "(Dec 21 is the deadline)" and a day in the words are not read."""
+    out: list[tuple[int, int, int, bool]] = []
+    for m in _AFTER_LEAD.finditer(plain):
+        d = _BRACKET_DAY.fullmatch(m.group(1))
+        if not d:
+            continue
+        if d.group(1):
+            out.append((today.year, _MONTHS[d.group(1)[:3].lower()], int(d.group(2)), True))
+        elif d.group(4):
+            out.append((today.year, _MONTHS[d.group(4)[:3].lower()], int(d.group(3)), True))
+        elif d.group(5):
+            out.append((today.year, int(d.group(5)), int(d.group(6)), True))
+        elif d.group(7):
+            out.append((today.year, int(d.group(7)), int(d.group(8)), True))
+        else:
+            out.append((int(d.group(9)), int(d.group(10)), int(d.group(11)), False))
+    return out
+
 
 def dated_wait(text: Any, now: float, zone: Any, cap_days: float) -> str:
-    """The park a line of words states with a date still ahead ("until Dec 21", "<m> month <d> day until", "until 2026-12-21") as the update call that sets it, "" when it names none. A date beyond the wait cap's days is a
-    time wait with its basis; a nearer one a bare until with its reason. Only "until" / "till" (and the Korean forms) state a park: "by Dec 20" is a deadline and "on Mar 3" a day it happened. A day without a year is of this year, or of the next when this year's went by over half a year ago; a day that is today or past is no wait."""
+    """The park a line of words states with a date still ahead ("until Dec 21", "<m> month <d> day until", "until 2026-12-21", "7 days after the change (Dec 21)") as the update call that sets it, "" when it names none. A date beyond the wait cap's days is a
+    time wait with its basis; a nearer one a bare until with its reason. Only "until" / "till" (and the Korean forms), or a day alone in brackets after "<N> days after <X>" (Korean "<N> day(s) later", also "(12/21)"), state a park: "by Dec 20" is a deadline and "on Mar 3" a day it happened. A day without a year is of this year, or of the next when this year's went by over half a year ago; a day that is today or past is no wait."""
     plain = _mg._plain(str(text or ""))
     today = dt.datetime.fromtimestamp(now, zone).date()
     found: list[tuple[int, int, int, bool]] = []      # (year, month, day, written without a year)
@@ -733,6 +756,7 @@ def dated_wait(text: Any, now: float, zone: Any, cap_days: float) -> str:
         found.append((today.year, _MONTHS[mon[:3].lower()], int(day), True))
     for m in _DATE_KO.finditer(plain):
         found.append((today.year, int(m.group(1)), int(m.group(2)), True))
+    found.extend(_after_phrase_days(plain, today))
     for y, mo, d, yearless in found:
         try:
             day = dt.date(y, mo, d)
