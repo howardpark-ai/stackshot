@@ -5,7 +5,7 @@ the ask, never inside the draft. Fixture data, no live store, no network, no ser
      links=[] and "none" clear; a write that passes none keeps them; a bad value is refused with a message that names `links` and shows the form, nothing written; a close drops them; get prints a `links:` block
   2  the drawing: the home row, the item page's Ask block and the brief carry exactly one chip per link beside the ask (escaped, a new tab) and none inside the draft box; an item with no links draws no
      reflinks markup; a link that is the item's mockup shows one chip, not two
-  3  the ask's bookkeeping: a links change is a change of the question's own fields (fields_changed, so the item leaves his move as for a draft or options change), the reference of the question
+  3  the ask's bookkeeping: a links change that replaces or removes a link is a change of the question's own fields (fields_changed, so the item leaves his move as for a draft or options change); links only added to an ask that had none are not (moves_ask) and the ask, his step and its number stay, the reference of the question
      (ask_ref) carries the links so an open form is stale after a change, and an item without links keeps the reference it had
   6  the tool text: create and update teach links; the snapshot carries the parameter
   7  the other clients: nothing outside the web UI draws a card from the item's fields
@@ -78,7 +78,7 @@ GUARDS = _cfg.CFG.setdefault("model", {})
 
 
 
-from stackshot.model import ask_ref as _ask_ref, ref_links as RL, states as _states
+from stackshot.model import ask_ref as _ask_ref, ref_links as RL, states as _states, steps as _steps
 from stackshot.service import gates as _gates
 from stackshot.web.ui import brief as ui_brief
 import inspect
@@ -165,12 +165,37 @@ check("3 ref: links, their order and a label each change the reference; an empty
 _askl_ = __import__("stackshot.model.ask_leaves", fromlist=["x"])
 check("3 fields_changed: links count with the draft and the options", _askl_.fields_changed({**M, "links": LINKS}, M) == ["links"]
       and _askl_.fields_changed({**M, "links": LINKS}, {**M, "links": LINKS}) == [] and _askl_.fields_changed(M, {**M, "links": []}) == [] and _askl_.fields_changed({**M, "links": LINKS, "draft": "x"}, M) == ["draft", "links"], None)
-item(6, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back")
+item(6, needs=["team-back"], mover="team-back", next="team-back: build the strip")
+upd(6, ask=ASK, needs=["decision"], options=OPTS, then="team-back")      # written through the tool, so the server's own step line for the decision is on the item as it is on a real one
 ref_before = ui_render.question_ref(rd(6) | {"gid": "a6"})
+steps6 = lambda k: [(x["text"], x["status"]) for x in _steps.view(mt(k))]
+before6 = (mt(6).get("next"), steps6(6), mt(6).get("mover"), mt(6).get("needs"))
 out = _wt_update.stackshot_update(item_id="a6", sender="home-front", links=LINKS)
-check("3 update: changing the links of a decision on his move takes it off his move in the same call, as a draft or options change does", "this write changed its links" in out and "ask" not in mt(6) and "links" not in mt(6), out[-700:])
-check("3 update: ...the ask, its options, the new links and `decision` in needs all go, and the mover is no longer him (reproduction of the reported write)",
-      all(k not in mt(6) for k in ("ask", "options", "links")) and "decision" not in mt(6).get("needs", []) and mt(6).get("mover") != "Oliver", mt(6))
+check("3 update: links added to a standing ask that had none leave the ask where it is, with no 'taken off' line and no reply about it",
+      "took the ask off" not in out and "changed its links" not in out and mt(6).get("ask") == ASK and mt(6).get("options") == OPTS and mt(6).get("links") == LINKS, out[-700:])
+check("3 update: ...`decision` stays in needs, he stays the mover and his step keeps its place and number (the next lines and the checklist are as they were)",
+      "decision" in mt(6).get("needs", []) and (mt(6).get("next"), steps6(6), mt(6).get("mover"), mt(6).get("needs")) == before6
+      and not any("taken off" in str(x) for x in ((mt(6).get("stall") or {}).get("log") or [])) and "ask_left" not in mt(6), (mt(6), before6))
+check("3 update: ...and the stale-page audit still sees the added link (fields_at is stamped, later than the ask's own time)", "fields_at" in mt(6).get("ask_rec", {}), mt(6).get("ask_rec"))
+for what, first, second, want in (
+        ("replaced", LINKS[:1], LINKS[1:], "this write changed its links"),
+        ("removed", LINKS, [], "this write changed its links"),
+        ("replaced by a longer list that keeps the first", LINKS[:1], LINKS, "this write changed its links")):
+    k = {"replaced": 60, "removed": 61, "replaced by a longer list that keeps the first": 62}[what]
+    item(k, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back", links=first, next="Oliver: pick the strip\nteam-back: build the strip")
+    out = _wt_update.stackshot_update(item_id=f"a{k}", sender="home-front", links=second)
+    check(f"3 update: links {what} on a standing ask still take it off his move in the same call", want in out and "ask" not in mt(k) and "decision" not in mt(k).get("needs", []) and mt(k).get("mover") != "Oliver", (out[-500:], mt(k)))
+item(63, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back")
+out = _wt_update.stackshot_update(item_id="a63", sender="home-front", links=LINKS, ask=ASK.replace("strip", "bar"), options=OPTS)
+check("3 update: links added together with changed ask text keep the item on his move through the fresh ask (the ask is the new text, the links are stored)", mt(63).get("ask") == ASK.replace("strip", "bar") and mt(63).get("links") == LINKS and "decision" in mt(63).get("needs", []), (out[-500:], mt(63)))
+item(64, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back")
+out = _wt_update.stackshot_update(item_id="a64", sender="home-front", links=LINKS, draft="the text to paste")
+check("3 update: links added together with a changed draft still take it off his move", "this write changed its draft" in out and "ask" not in mt(64), (out[-500:], mt(64)))
+item(65, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back")
+out = _wt_update.stackshot_update(item_id="a65", sender="home-front", links=LINKS, options=OPTS[:1] + [{"label": "Later", "line": "Oliver decides next week.", "recommended": False}])
+check("3 update: links added together with changed options still take it off his move", "ask" not in mt(65) and "decision" not in mt(65).get("needs", []), (out[-500:], mt(65)))
+check("3 moves_ask: only links added to an ask that had none are left out of what moves it", _askl_.moves_ask({**M, "links": LINKS}, M) == [] and _askl_.moves_ask({**M, "links": LINKS}, {**M, "links": []}) == []
+      and _askl_.moves_ask({**M, "links": LINKS}, {**M, "links": LINKS[:1]}) == ["links"] and _askl_.moves_ask(M, {**M, "links": LINKS}) == ["links"] and _askl_.moves_ask({**M, "links": LINKS, "draft": "x"}, M) == ["draft"], None)
 item(8, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back", links=LINKS)
 check("3 form: a form drawn before the links changed carries another reference than the card as it stands now", ref_before != ui_render.question_ref(rd(8) | {"gid": "a8"}), None)
 a8 = json.loads(raw(8)); a8["metadata"].pop("links")

@@ -1022,7 +1022,7 @@ def update_unlocked(
             meta[_draft_head.KEY] = head_set
         else:
             meta.pop(_draft_head.KEY, None)
-    if links_set is not None:                                                  # the reference links: a filing edit like the draft; a change counts as the ask's own fields changing (ask_leaves.fields_changed)
+    if links_set is not None:                                                  # the reference links: a filing edit like the draft; a change counts as the ask's own fields changing (ask_leaves.fields_changed), except links added to an ask that had none (ask_leaves.moves_ask)
         if links_set:
             meta["links"] = links_set
         else:
