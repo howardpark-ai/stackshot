@@ -574,8 +574,7 @@ p10 = len(pushes())
 rows10 = {x["item"]: x for x in proofs_svc.sweep_proofs()["items"]}
 a1m = rd(1)
 check("10: a marked item whose only open step is a merged PR's merge stays open: the proof step stays open, no outcome is written",
-      a1m["status"] == "open" and rows10["a1"]["action"] == "told" and [s["status"] for s in a1m["metadata"].get("steps", [])] in ([], ["open"]) and "outcome" not in a1m["metadata"]
-      and a1m["metadata"].get("next"), (rows10.get("a1"), a1m["metadata"]))
+      a1m["status"] == "open" and rows10["a1"]["action"] == "told" and a1m["metadata"].get("steps") is None and a1m["metadata"].get("next") == "home-builder: merge PR #39" and "outcome" not in a1m["metadata"], (rows10.get("a1"), a1m["metadata"]))
 check("10: …its mover is told once to read the live data and complete with a Live data read line", any("State handling:" in p[1] and "Live data read:" in p[1] for p in pushes_for("a1")) and len(pushes_for("a1")) == 1, pushes_for("a1"))
 check("10: …an unmarked item with the same step still closes in the same pass", rd(7)["status"] == "completed", rd(7)["metadata"])
 sweep_again = {x["item"]: x for x in proofs_svc.sweep_proofs()["items"]}

@@ -101,6 +101,7 @@ def part_gates():
     class _Owner:
         def __getattr__(self, name): return getattr(server if MAIN else gates, _own(name))
     G = _Owner()
+    from stackshot.model import live_read as _lr
     GATES = ("fix_front_mover", "gate_front_step", "gate_needs_session", "gate_needs", "gate_observers", "gate_work_writer", "gate_brief_args", "gate_draft_args", "gate_draft", "gate_step", "gate_state_args",
              "gate_model_args", "gate_ask_on_wait", "gate_model", "gate_owner_step", "gate_decision_again", "gate_repark", "gate_clock_renewal", "gate_after", "gate_sender_watch", "gate_self_wait", "gate_busy_hold",
              "ask_pre", "gate_contact", "gate_handoff", "until_in", "gate_close", "gate_said", "gate_cap", "gate_wait_basis", "gate_step_gap")      # every gate that moved (the helpers and constants beside them stay private)
@@ -319,6 +320,9 @@ def part_gates():
             outcome(lambda: G.gate_close("a1", item(description="- Goal: Show the orders\n- State handling: the orders list shows rows"), "done", "the end state", "", t))[0] + (":ok" if outcome(lambda: G.gate_close("a1", item(description="- Goal: Show the orders\n- State handling: the orders list shows rows"), "done", "the end state", "", t))[0] == "ok" else ":" + ("hint" if all(w in outcome(lambda: G.gate_close("a1", item(description="- Goal: Show the orders\n- State handling: the orders list shows rows"), "done", "the end state", "", t))[1] for w in ("Refused: a1 is marked `State handling:` in its description", "starts `Live data read:`", "at least 10 letters or digits after the colon", "e.g. `- Live data read: 14 rows in the orders table at 09:12`", "not the test fixture")) else "other"))
             for t in ("- PR merged", "- PR merged\n- Live data read: too short", "- PR merged\n- Live data read: ----------...", "- PR merged\n- Live data read: 14 rows in orders at 09:12", "- LIVE DATA READ: row 8812 read at 09:12")],
             ('ok', ['refused:hint', 'refused:hint', 'refused:hint', 'ok:ok', 'ok:ok'])),
+        ("live_read.marked: the mark is a description line that opens State handling: (also State-handling:, bold, a bullet), never a mention", lambda: [[
+            _lr.marked({"description": d}) for d in ("State handling: x", "State-handling: x", "**State handling:** x", "**State handling**: x", "- State handling: x", "- Goal: g\n- state handling: x", "- Goal: g\n  * State handling: x")],
+            [_lr.marked({"description": d}) for d in ("State handling in the sync", "- Goal: handles State handling: x in the sync", "1. State handling: x", "- Problem: the State handling: of the list", "", "- Goal: g")]], ('ok', [[True] * 7, [False] * 6])),
         ("gate_close: an item with no State handling mark, and a dropped close of a marked one, need no Live data read line", lambda: [
             G.gate_close("a1", item(description="- Goal: Show the orders\n- Problem: the list is empty"), "done", "the end state", "", "- PR merged"),
             G.gate_close("a1", item(description="- Goal: Show the orders\n- State handling: the orders list shows rows"), "dropped", "no longer needed", "", "- PR closed")], ('ok', ['', ''])),
