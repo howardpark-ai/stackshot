@@ -1049,6 +1049,42 @@ it cannot it asks the mover a specific question; a wait for an event no type rep
     check("13 a Korean next 'when the 1159 fix is merged' with the status 'Held until ledger stage 3 decides' (no item or PR named): no gap, as before", sgaps(8562) == [], sgaps(8562))
     shint_ = shint(8562)
     check("13 …and no hint of a CI / review / person wait either", "wait_kind" not in shint_ and "needs=" not in shint_, shint_)
+    # a pull request first, its wait word in the NEXT comma clause (live: "PR 1249 <review passed>, <deploy wait>" on three items): the sentence holds both, so the line waits for the merge, in either order
+    KO_DOING, KO_RUNNING = "\uc911", "\ub3c4\ub294"
+    ANCH1249 = FACTS._replace(item_prs=lambda gid: ["acme/shop#1249"])
+    tagged(8600, ["team-back: ship the fix"], [f"PR 1249 {KO_REV} {KO_PASSED}, {KO_DEPLOY} {KO_WAIT}"])
+    g = sgaps(8600)
+    check("13 (live) 'PR N <review passed>, <deploy wait>': a pr question naming the pull request (the deploy word is the release event)", len(g) == 1 and g[0].kind == WE.PR and g[0].plan == {} and "#1249" in g[0].evidence and "#1249" in g[0].evidence, g)
+    g = sgaps(8600, ANCH1249)
+    check("13 (live) …anchored to that pull request, an event wait on it (a repository with no release flow: its merge)", len(g) == 1 and g[0].plan.get("op") == "event" and g[0].plan.get("phrase") == "pr_merged acme/shop#1249", g)
+    for n_, line_ in enumerate(["PR 1249 review passed, waiting for CI", "PR 1249 review passed, CI green, waiting", f"PR 1249 {KO_REV} {KO_PASSED}, {KO_WAIT}"]):
+        tagged(8601 + n_, ["team-back: ship the fix"], [line_])
+        g = sgaps(8601 + n_)
+        check(f"13 …the wait word in a later comma clause of the sentence reads as a wait on the pull request: {line_[:40]!r}", len(g) == 1 and g[0].kind == WE.PR and "#1249" in g[0].evidence, g)
+    tagged(8605, ["team-back: ship the fix"], ["waiting for CI, then review, PR 1249 is open"])
+    check("13 …and the wait word in an EARLIER comma clause than the pull request too", len(sgaps(8605)) == 1 and sgaps(8605)[0].kind == WE.PR, sgaps(8605))
+    # the sentence is the reach: a wait word of another sentence is no wait on the pull request
+    for n_, line_ in enumerate(["waiting for CI. PR 1249 is open", "PR 1249 review passed; waiting for the nightly run", "PR 1249 review passed.\nWaiting for Kim's reply"]):
+        tagged(8610 + n_, ["team-back: ship the fix"], [line_])
+        check(f"13 …a wait word in ANOTHER sentence is no wait on the pull request: {line_[:40]!r}", sgaps(8610 + n_) == [], sgaps(8610 + n_))
+    # must stay alive: work that runs, a wait that is past or negated, a pull request that is only the topic, a wait on a person
+    tagged(8620, ["team-back: ship the fix"], [f"PR 1253 {KO_REV} {KO_DOING}, CI {KO_RUNNING} {KO_DOING}"])
+    check("13 (live) 'PR N <review in progress>, <CI running>': no gap and no hint (a subagent runs on it)", sgaps(8620) == [] and shint(8620) == "", (sgaps(8620), shint(8620)))
+    for n_, line_ in enumerate(["Waiting for CI to finish, PR 1247 merged already", "PR 1249 review passed, not waiting on anyone", f"PR 1249 {KO_REV} {KO_PASSED}, {KO_WAIT} \uc5c6\uc74c", "PR 1249 review passed, no longer waiting",
+                                "PR 1249 review passed, the wait is over", "PR 1249 review passed, waiting done", "PR 1249 review passed, waiting for CI is finished"]):
+        tagged(8621 + n_, ["team-back: ship the fix"], [line_])
+        check(f"13 …a past or negated wait, or a merged pull request, is no wait on it: {line_[:44]!r}", sgaps(8621 + n_) == [], sgaps(8621 + n_))
+    tagged(8630, ["team-back: ship the fix"], ["waiting for the 5pm sync with PR 1247 notes"])
+    check("13 a pull request that is only the topic of what is waited for ('the 5pm sync with PR N notes') raises no gap: the object of the wait is the sync", sgaps(8630) == [], sgaps(8630))
+    tagged(8631, ["team-back: ship the fix"], ["PR 1249 review passed, waiting for Kim's reply"])
+    check("13 a wait on a person in another clause than the pull request is no merge wait; its hint is the person's", sgaps(8631) == [] and shint(8631) == 'update(needs=["<person>"], mover="<person>")', (sgaps(8631), shint(8631)))
+    # a wait on a person named in the line, in the words of live items: 'wait <Name>'s ...', 'waits <Name> ...'; with no object ('waits ...') nothing says on what, so no hint
+    for n_, line_ in enumerate(["0.5.2 published; wait Kim's install", "stage 2 live, waits Kim to install"]):
+        tagged(8640 + n_, ["team-back: ship the fix"], [line_])
+        check(f"13 …'wait <Name>' reads as a wait on a person: {line_[:36]!r} gives the person hint", sgaps(8640 + n_) == [] and shint(8640 + n_) == 'update(needs=["<person>"], mover="<person>")', (sgaps(8640 + n_), shint(8640 + n_)))
+    for n_, line_ in enumerate(["stage 2 live; step 14 verified, waits ...", "stage 2 live; step 14 verified, waits", "did not wait Kim's install", "waited Kim's install already", "wait for it"]):
+        tagged(8650 + n_, ["team-back: ship the fix"], [line_])
+        check(f"13 …no object, a negated or past wait, or no name: no gap and no hint: {line_[:40]!r}", sgaps(8650 + n_) == [] and shint(8650 + n_) == "", (sgaps(8650 + n_), shint(8650 + n_)))
     # the pass sets it, through the same gates as a next line, and says the status line in History
     for pth in (T / "store/g").glob("*.json"): pth.unlink()
     item(812, "home-other: build the thing"); item(813, "home-other: build another thing")
