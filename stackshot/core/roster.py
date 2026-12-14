@@ -19,11 +19,12 @@ The data shape:
 Drift kinds (each line names the agent, the board and what differs):
 
     page-only         the page lists the agent, the record's entry for that project does not (or the project has no record entry)
-    record-only       the record lists the agent on a project whose page exists and does not list it
     front-differs     both list the agent and disagree on front or background; where the record's entry lists agents the record's flag stands, elsewhere the entry takes front
     keeper-differs    the record flags one agent as the keeper and the page marks another
     role-missing      the record's entry for the project lists the agent and stores no `role` for it (never guessed: the migration or `agent-role` stores it)
     board-conflict    the agent is on this board and on another board (each other board's `roles-own.json`); this board's entry stands, the first other board's otherwise
+
+An agent the record lists and the page does not is no drift line: once the page's copy of the agents is gone that is the normal state (the record is the one store).
 
 Membership rule (the one project_registry._overlay lays on the page rows, so the old lookup of a project's agents and the roster agree): a record entry that has an `agents` map (an empty one too, as when every
 agent was retired and sits under `former_agents`) gives the project's members alone and each one's front or background flag, and the page's `agents:` line adds nobody and makes nobody front, whoever it names; it is still reported as `page-only` or `front-differs` drift. An entry with no `agents` map,
@@ -50,7 +51,7 @@ SALA = "sala"
 LEAD, BUILDER, KEEPER = "lead", "builder", "keeper"
 USER, PROJECT, SURFACE = "user", "project", "surface"
 
-PAGE_ONLY, RECORD_ONLY, FRONT_DIFFERS, KEEPER_DIFFERS, BOARD_CONFLICT, ROLE_MISSING = "page-only", "record-only", "front-differs", "keeper-differs", "board-conflict", "role-missing"
+PAGE_ONLY, FRONT_DIFFERS, KEEPER_DIFFERS, BOARD_CONFLICT, ROLE_MISSING = "page-only", "front-differs", "keeper-differs", "board-conflict", "role-missing"
 ROLES = ("front", LEAD, BUILDER)
 
 
@@ -263,8 +264,6 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
                 if row:
                     drift.append(Drift(PAGE_ONLY, n, board, f"{proj}: the page lists it, the record's entry {pid} does not (the record rules: not a member)"))
                 continue
-            if row and in_rec and not in_pg:
-                drift.append(Drift(RECORD_ONLY, n, board, f"{proj}: the record lists it, the page does not"))
             if in_pg and not in_rec:
                 drift.append(Drift(PAGE_ONLY, n, board, f"{proj}: the page lists it, the record's entry {pid} does not"))
             front_r = bool(a.get("front", True)) if isinstance(a, Mapping) else None
