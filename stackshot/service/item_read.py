@@ -101,13 +101,12 @@ FRONT_FIX = 'an agent joins the roster as a front agent when it is listed with `
 
 def _front_agents(project: str, reader: str) -> list[str]:
     """The front agents that keep an item the server files on `project`, as the board roster of the project's own board lists them (projects/roster_read.py: a surface agent is not one). The page lists
-    (`_hub_sessions`) answer only where the roster does not: a project it lists no front agent for, a project it places on another board, a project whose page chain has a hub or a top-level page
-    other than its own (the roster records a page's own membership, not what a hub's front agents serve), or a roster that cannot be read. Each of those writes one `roster fallback: <reader> <key>` line."""
+    (`_hub_sessions`) answer only where the roster does not: a project it lists no front agent for, a project it places on another board, or a roster that cannot be read. A sub-page, or a page with a
+    `hub:` line, asks the roster for its own key first, then its hub's; the page lists answer only when both are empty. Each use of the page lists writes one `roster fallback: <reader> <key>` line."""
     key = str(project or "").strip("/")
-    if _anc.front_pages(key, _anc.registry()) != [key]:
-        _roster_read.emit(f"roster fallback: {reader} {key}: hub")
-        return _hub_sessions(project)[3]
-    return _roster_read.front_with_fallback(key, lambda: _hub_sessions(project)[3], reader, sessions_only=True)
+    reg = _anc.registry()
+    hub = _anc.hub_of(key, reg) if _anc.front_pages(key, reg) != [key] else ""      # a page that reads through a hub asks the roster for its own key, then the hub's
+    return _roster_read.front_with_fallback(key, lambda: _hub_sessions(project)[3], reader, sessions_only=True, then=hub)
 
 
 def _front_keepers(project: str, reader: str = "front_keepers") -> list[str]:
