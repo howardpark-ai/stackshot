@@ -165,7 +165,7 @@ def shape(kind):
     """The settings of a board: `agent` set (the board's own settings file), or empty with the front stored in the record (the owner's main board)."""
     C.get = real if kind == "agent set" else (lambda *k, **kw: "" if k == ("front", "agent") else real(*k, **kw))
 page("projects/six", "  dev-main: talks to the owner about six\n  background:\n    dev-helper: helps")
-page("projects/seven", "  dev-main: talks to the owner about seven")
+page("projects/seven", "  dev-solo: talks to the owner about seven")
 pages.cmd_registry(quiet=True)
 pv.board_set("front", FRONT, by="cli")
 for kind in ("agent set", "record only"):
@@ -178,13 +178,13 @@ for kind in ("agent set", "record only"):
         check(f"8 [{kind}] a background agent renamed to another name goes through", r["changed"] and "dev-helper-2" in listed("projects/six"), r)
         r = tried(lambda: pv.agent_rename("projects/six", "dev-helper-2", "dev-helper", by="cli"))
         check(f"8 [{kind}] …and back", r["changed"] and "dev-helper" in listed("projects/six"), r)
-        r = tried(lambda: pv.agent_rename("projects/seven", "dev-main", "dev-main-2", by="cli"))
-        check(f"8 [{kind}] a front entry renamed to another name goes through", r["changed"] and "dev-main-2" in listed("projects/seven"), r)
-        tried(lambda: pv.agent_rename("projects/seven", "dev-main-2", "dev-main", by="cli"))
-        pv.board_set("builder", "dev-main", by="cli")
-        e = refused(lambda: pv.agent_rename("projects/seven", "dev-main", FRONT, by="cli"))
+        r = tried(lambda: pv.agent_rename("projects/seven", "dev-solo", "dev-solo-2", by="cli"))
+        check(f"8 [{kind}] a front entry renamed to another name goes through", r["changed"] and "dev-solo-2" in listed("projects/seven"), r)
+        tried(lambda: pv.agent_rename("projects/seven", "dev-solo-2", "dev-solo", by="cli"))
+        pv.board_set("builder", "dev-solo", by="cli")
+        e = refused(lambda: pv.agent_rename("projects/seven", "dev-solo", FRONT, by="cli"))
         check(f"8 [{kind}] a rename that would carry the board's builder field onto the front agent is refused, naming the back session", door_text(e), e and e.message)
-        check(f"8 [{kind}] …and the entry and the builder field stay", "dev-main" in listed("projects/seven") and BF.get("builder") == "dev-main", BF.fields())
+        check(f"8 [{kind}] …and the entry and the builder field stay", "dev-solo" in listed("projects/seven") and BF.get("builder") == "dev-solo", BF.fields())
         tried(lambda: pv.board_set("builder", "", by="cli"))
     finally:
         C.get = real

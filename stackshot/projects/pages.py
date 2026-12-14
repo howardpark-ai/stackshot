@@ -646,6 +646,17 @@ def split_line(fm):
             return v if "/" in v or not v else _cfg.page_dirs()[0] + "/" + v
     return ""
 
+def _door_page(agents, back):
+    """The door on a page's own `agents:` block (a page written by hand, not through the project verbs): while `[front] back` is set, the board's front agent (`[front] agent`, else the board record's front) is no background
+    agent of any page, so its name is read out of the background entries here, and no row, entry derived from a row or listing carries it. Its front entry and keeper mark stand. Config and the record's stored fields only (this module
+    imports nothing from the service); a failed read leaves the block as written."""
+    try:
+        if not back or not str(_cfg.get("front", "back", default="") or "").strip(): return agents, back
+        front = (str(_cfg.get("front", "agent") or "").strip() or _bf.get(_bf.FRONT)).casefold()
+    except Exception: return agents, back
+    if not front or not any(str(n).casefold() == front for n in back): return agents, back
+    return ({n: v for n, v in agents.items() if not (n in back and str(n).casefold() == front)}, {n: v for n, v in back.items() if str(n).casefold() != front})
+
 def page_row(key, fm, fms, quiet=True):
     """The registry row a page's own lines give (everything but what the publisher adds: `updated`, `mirror`, the keeper problems and the lead agents): the page's title, name, org, tags, type and status, its
     keeper (`session` and `role`: a `keeper:` mark, or one inherited from the page above), its name line (`name_line`: its `display-name:`, which names the project and keeps no one), its `hub`, and its `agents` with the `back_agents` subset. The registry is built from it, and
@@ -654,6 +665,7 @@ def page_row(key, fm, fms, quiet=True):
     if isinstance(board, str): board = [board] if board else []
     who, role = mark_of(key, fms)               # `session` stays the registry's name for the page's keeper mark (a page's `keeper:` line, or the one above it)
     agents, back = split_agents(fm.get("agents"))
+    agents, back = _door_page(agents, back)
     row = {"title": fm.get("title") or key, "name": fm.get("name") or "", "org": fm.get("org") or "", "tags": fm.get("tags") or [], "type": fm.get("type") or "", "session": who,
            "status": fm.get("status") or "", "board": board,
            "board_row": str(fm.get("board_row") or "").strip().lower() in ("true", "yes", "row")}   # a sub-page that earns its own board row

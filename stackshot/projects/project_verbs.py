@@ -1167,7 +1167,7 @@ def _role_taken(ag: dict, name: str, role: str) -> str:
     return next((n for n, a in ag.items() if n != name and role != pr.FRONT and isinstance(a, dict) and a.get("role") == role), "")
 
 
-# The door's refusal text for a field and the names written to it ("" = none), installed by service/projects.py at its import (front_turn.door_refusal): this package does not import from service/.
+# The door's refusal text for a field and the names written to it ("" = none), installed by every entry point that writes a map (the server, tools/project.py, tools/roles_migrate.py) through front_turn.install_door(): this package does not import from service/. Until one does, nothing is refused.
 DOOR_REFUSAL: "Callable[[str, list[str]], str]" = lambda field, names: ""
 
 
@@ -1511,6 +1511,8 @@ def _follow_board_fields(ctx: Ctx, old: str, new: str) -> list[str]:
         if k == _bf.FRONT_AGENT and isinstance(v, dict) and str(v.get("name") or "").casefold() == fold:
             new_sec[k] = {**v, "name": new}; done.append(k)
         elif k != _bf.FRONT_AGENT and isinstance(v, str) and v.casefold() == fold:
+            if k != _bf.FRONT:
+                _door_refuse(k, new)                  # the builder or audit field would carry the front agent's name: a background place
             new_sec[k] = new; done.append(k)
     if done:
         ctx.d["extra"][_bf.SECTION] = _bf.parse(new_sec)
@@ -1544,6 +1546,8 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
             raise VerbError(400, f"{o} cannot be renamed {new}: {why[len('agent ' + new + ' '):]}")
         was = _kp.effective_mark(ag, _page_row(ctx, e))            # the mark as the readers see it: a flag in the record, or only the page's `keeper:` line
         retired = e.get("status") == "archived"                    # a retired project's mark is not moved by a verb (the `keeper` verb refuses it): a flag on the entry stays with it, a page-only mark is not written
+        if not ag[o].get("front"):
+            _door_refuse("background agents", new)            # a background entry renamed to the front agent's name is a background place for it
         e["agents"] = {(new if k == o else k): v for k, v in ag.items()}
         if was == o and retired:
             ctx.warn = (ctx.warn + "; " if ctx.warn else "") + _retired_line(pr.page_key(e) or pid)
