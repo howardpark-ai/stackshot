@@ -32,7 +32,7 @@ A code file that calls the board list (`listing`, `readable_in`, `board_units`, 
 | `portal-sync` | the portal re-sync after a restart | main-only | `units/stackshot-portal-sync.service.in`, `units/stackshot.service.d-portal-sync.conf.in` | It asks the portal to re-read the main instance's tool list. |
 | `pages-mirror` | the pages mirror | main-only | `units/stackshot-pages-mirror.service.in`, `units/stackshot-pages-mirror.timer.in` | It copies the pages folder named by the main config's `[pages]`. |
 | `standby-push` | the push to a standby | main-only | `units/stackshot-standby-push.service.in`, `units/stackshot-standby-push.timer.in` | It sends the main board's state; another board has no standby copy. |
-| `memo-files-clean` | the memo-box clean-up | main-only | `units/stackshot-memo-files-clean.service.in`, `units/stackshot-memo-files-clean.timer.in`, `stackshot/tools/memo_files_clean.py` | Open gap: it reads the main store only, so another board's closed items keep their files. |
+| `memo-files-clean` | the memo-box clean-up | per-board | `units/stackshot-memo-files-clean.service.in`, `units/stackshot-memo-files-clean.timer.in`, `stackshot/tools/memo_files_clean.py` | One daily unit sweeps each board's memo files under that board's own config, so a closed item on any board loses its files after 30 days. |
 | `release-ci` | the release and the checks of a pull request | main-only | `release.sh`, `release.toml` | One repository and one checkout run every board, so a release is one thing; `deploy.sh` restarts each board's units. |
 
 ## The test

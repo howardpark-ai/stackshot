@@ -12,6 +12,8 @@ Starlette's test client, the real `stackshot standby-copy` as a process; no live
                  an unknown item or file is one refusal line
   5  clean       items closed 30 days ago lose their files, an item closed 5 days ago, an open one and one that cannot be read keep them; an upload pending for 24 hours goes, a younger one stays; --dry-run removes nothing;
                  a read-only standby changes nothing; the timer's units and the installer's lines exist
+  5b all boards  the pass reads every board: the main board and `beta` each hold an item closed 40 days ago with a memo file, and one run removes both; --dry-run removes neither; a board that is a read-only standby keeps its files
+                 while the other is cleaned; a board that cannot be read keeps its files, is named on stderr, the others are cleaned and the run exits 1; one board's run failing never stops the next
   6  standby     a copy taken while memo files are stored (60 MB) and an upload is still growing: the run succeeds, holds the locks for no longer than a copy of the same box without the files plus a margin,
                  carries the stored files, and leaves the partial upload out
 
@@ -39,6 +41,7 @@ def write_toml():
     for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
                      (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
         toml, n = re.subn(pat, rep, toml); assert n == 1, pat
+    toml += f'\n[board_create]\nboards_dir = "{T / "boards"}"\n'      # the folder of the other boards (5b): the example config leaves the table out
     (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 
 
@@ -636,6 +639,48 @@ check("the timer's units: the service runs the program, the timer is daily and p
 inst = (pathlib.Path(STACK) / "install.sh").read_text()
 check("install.sh installs the pair on a box that is not a standby and removes it from one",
       "stackshot-memo-files-clean.timer" in inst and "MEMO=1; [ \"${STACKSHOT_READ_ONLY:-}\" = 1 ] && MEMO=0" in inst and 'enable --now --quiet stackshot-memo-files-clean.timer' in inst)
+
+# ---- 5b. clean, every board
+BETA = T / "boards/beta"; (BETA / "store/a").mkdir(parents=True); (BETA / "state/memo-files").mkdir(parents=True)
+(BETA / "stackshot.toml").write_text(f'[paths]\nstore = "{BETA}/store"\nstate = "{BETA}/state"\n')
+os.environ["PYTHONPATH"] = STACK      # the pass starts one process for each board
+BM = BETA / "state/memo-files"
+
+
+def beta_item(i, age):
+    (BETA / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] beta a{i}", "status": "completed", "updated": now - age, "state_updated": now - age, "metadata": {}}))
+
+
+def beta_files(g, age):
+    d = BM / g / ("b" * 32); d.mkdir(parents=True, exist_ok=True); (d / "f.txt").write_bytes(b"x" * 100); aged(BM / g, time.time() - age)
+
+
+def main_files(g):
+    d = stored(g, age=45 * DAY); (STORE / f"a/{g[1:]}.json").write_text(json.dumps({"id": g[1:], "subject": f"[home] a{g[1:]}", "status": "completed", "updated": now - 40 * DAY, "state_updated": now - 40 * DAY, "metadata": {}}))
+    return d
+
+
+beta_item(40, 40 * DAY); beta_files("a40", 45 * DAY); beta_item(41, 5 * DAY); beta_files("a41", 45 * DAY)
+main_files("a30")
+check("--dry-run touches neither board's files", clean.main(["--dry-run"]) == 0 and (MEMO / "a30").is_dir() and (BM / "a40").is_dir())
+(BETA / "store/.synced-at").write_text("")
+check("a board that is a read-only standby keeps its files while the main board is cleaned (exit 0)", clean.main([]) == 0 and not (MEMO / "a30").exists() and (BM / "a40").is_dir())
+(BETA / "store/.synced-at").unlink(); main_files("a31")
+check("one run removes the files of an item closed 40 days ago on the main board and on the other board", clean.main([]) == 0 and not (MEMO / "a31").exists() and not (BM / "a40").exists())
+check("the other board keeps an item closed 5 days ago", (BM / "a41").is_dir())
+GAMMA = T / "boards/gamma"; (GAMMA / "state/memo-files/a50/" ).mkdir(parents=True); (GAMMA / "stackshot.toml").write_text(f'[paths]\nstore = "{GAMMA}/no-such-store"\nstate = "{GAMMA}/state"\n')
+(GAMMA / "state/memo-files/a50/f.txt").write_bytes(b"x"); aged(GAMMA / "state/memo-files/a50", time.time() - 45 * DAY)
+main_files("a32"); beta_item(42, 40 * DAY); beta_files("a42", 45 * DAY)
+check("a board that cannot be read keeps its files, the others are cleaned, and the run exits 1", clean.main([]) == 1 and not (MEMO / "a32").exists() and not (BM / "a42").exists() and (GAMMA / "state/memo-files/a50").is_dir())
+seen = []
+def flaky(board):
+    seen.append(board.name)
+    if board.name == "beta": raise RuntimeError("no answer")
+    return 0, "{}"
+try: res = clean.run(False, runner=flaky)
+except Exception as e: res = repr(e)
+check("one board's run failing never stops the next", isinstance(res, list) and [n for n, _c, _t in res] == seen and "main" in seen and len(seen) >= 2 and [c for n, c, _t in res if n == "beta"] == [None], res)
+__import__("shutil").rmtree(T / "boards")
 
 # ---- 6. standby
 shutil = __import__("shutil")
