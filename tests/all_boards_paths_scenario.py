@@ -23,7 +23,7 @@ PATHS = {      # verb -> (kind of call, mark, reason)
     "inbox-holds": ("get", ALL, "a tool that frees keys no ledger row accounts for must see the holds of every board"),
     "inbox-hold": ("post", ALL, "a pane relaunch holds the session's inbox on every board a line can wait on"),
     "inbox-release": ("post", ALL, "the release lifts what the hold made, on every board"),
-    "drain": ("hook", ALL, "the session's own hook fetches the lines that wait for it, on every board, and confirms each to its board"),
+    "drain": ("hook", ALL, "the session's own hook drains the own board, and each other board only when a line waits there for it, and confirms each to its board"),
 }
 FAMILY = re.compile(r'"(inbox-[a-z-]+|drain)"')
 

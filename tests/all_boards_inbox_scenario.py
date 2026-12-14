@@ -14,7 +14,7 @@ Covers:
   * `--board all` on any other call is refused; `drain` drains the own board as ever and another board only when a line waits there (the session is never registered on a board it was not on), confirms each board's lines to that board, names a board that does not answer, and stops within its time cap.
 
     tests/run-suite all_boards_inbox        -> exit 0 / 1"""
-import contextlib, io, json, os, pathlib, sys, urllib.error, urllib.parse
+import contextlib, io, json, os, pathlib, sys, time, urllib.error, urllib.parse
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 sys.path.insert(0, SCR); sys.path.insert(0, STACK)
@@ -54,6 +54,8 @@ DOWN: set[str] = set()                                         # boards whose ad
 REFUSE: set[str] = set()                                       # boards that answer every post with a 400
 DRAIN: dict[str, list] = {n: [] for n in URL}                  # board -> deliveries its drain hands out
 REGISTERED: set[str] = set()                                   # boards whose drain was called: the real server registers a session it does not know there
+FAILDRAIN: set[str] = set()                                    # boards whose drain call answers 500
+NOTIME: set[str] = set()                                       # boards whose inbox-waiting answer takes the rest of the budget
 SLOW: dict[str, float] = {n: 0.0 for n in URL}                 # board -> seconds its answer takes (cut at the call's timeout, as a socket's would be)
 calls: list[dict] = []
 printed: list[str] = []
@@ -77,6 +79,7 @@ def fake_urlopen(req, timeout=0):
         if SLOW[board] > (timeout or 1e9): raise urllib.error.URLError("timed out")
     if board in DOWN: raise urllib.error.URLError("connection refused")
     if body is not None and board in REFUSE: raise urllib.error.HTTPError(req.full_url, 400, "x", {}, io.BytesIO(json.dumps({"error": "refused here"}).encode()))
+    if u.path == "/client/inbox-waiting" and board in NOTIME: time.sleep(client.DRAIN_BUDGET)
     if u.path == "/client/inbox-waiting":
         keys = [k for k in (q.get("key") or [""])[0].split(",") if k]
         if not keys: raise urllib.error.HTTPError(req.full_url, 400, "x", {}, io.BytesIO(b"key = the session's name"))
@@ -89,6 +92,7 @@ def fake_urlopen(req, timeout=0):
         return _Resp(200, json.dumps({"holds": [r for r in HOLDS[board] if not key or r["key"] == key], "now": 1000 + len(board)}))
     if u.path == "/client/inbox-hold": return _Resp(200, json.dumps({"held": {"msg": body["keys"], "hub": body["keys"]}, "expires": 2000}))
     if u.path == "/client/inbox-release": return _Resp(200, json.dumps({"released": {"msg": body["keys"], "hub": []}}))
+    if u.path == "/client/drain" and board in FAILDRAIN: raise urllib.error.HTTPError(req.full_url, 500, "x", {}, io.BytesIO(b"server error"))
     if u.path == "/client/drain":
         REGISTERED.add(board)
         return _Resp(200, json.dumps({"deliveries": DRAIN[board]}))
@@ -244,8 +248,19 @@ rc, out, err, c = run("drain", stdin=json.dumps({"session_id": SID}))
 check("drain: a board that does not answer is named, never read as nothing waiting, and the others are still drained", rc == 0 and "line on gamma" in out and "no answer from the board beta" in out and "gamma" not in out.split("no answer")[1] and "beta" not in REGISTERED, (rc, out))
 DOWN.clear(); WAIT["gamma"].clear(); DRAIN.update({n: [] for n in URL})
 
+# ---- a board that says a line waits but is not drained is named, not forgotten
+WAIT["gamma"][SID] = {"msg": 1}; DRAIN["gamma"] = [{"text": "line on gamma", "ids": ["g1"]}]
+FAILDRAIN.add("gamma")
+rc, out, err, c = run("drain", stdin=json.dumps({"session_id": SID}))
+check("drain: a board that says a line waits and whose drain call fails is named", rc == 0 and "no answer from the board gamma" in out and "beta" not in out and "line on gamma" not in out, (rc, out))
+FAILDRAIN.clear()
+client.DRAIN_BUDGET = 1.0
+NOTIME.add("gamma")        # the fake spends the budget while it answers gamma's inbox-waiting: a line waits there and no time is left to drain it
+rc, out, err, c = run("drain", stdin=json.dumps({"session_id": SID}))
+check("drain: a board that says a line waits but the budget is gone is named, and not drained", rc == 0 and "no answer from the board" in out and "gamma" in out and "/client/drain" not in [x["path"] for x in c if x["board"] == "gamma"], (rc, out, [(x["board"], x["path"]) for x in c]))
+NOTIME.clear(); client.DRAIN_BUDGET = 8.0; WAIT["gamma"].clear(); DRAIN.update({n: [] for n in URL})
+
 # ---- the 8 seconds are a real cap: a slow board cannot hold the hook past it (the budget is made short here)
-import time
 client.DRAIN_BUDGET = 1.0
 for n in URL: SLOW[n] = 10.0
 WAIT["gamma"][SID] = {"msg": 1}

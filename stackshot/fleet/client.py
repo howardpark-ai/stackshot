@@ -1946,13 +1946,15 @@ def _hook_session() -> dict:
     return out
 
 
-def _drain_one(s: dict, left) -> None:
-    """The drain of the board the process is on now: print what waits for the session and confirm it to that same board. `left()`: the seconds of the budget still left, each call's timeout."""
+def _drain_one(s: dict, left) -> bool:
+    """The drain of the board the process is on now: print what waits for the session and confirm it to that same board. `left()`: the seconds of the budget still left, each call's timeout. False when the drain call itself
+    did not answer 200 (its lines, if any, are not known to be taken)."""
     status, d = post("drain", {"uuid": s["uuid"], "name": s.get("name", "")}, left())
     ids = []
     for x in (d.get("deliveries") or []) if status == 200 and isinstance(d, dict) else []:
         print(x.get("text") or ""); ids += x.get("ids") or []
-    if ids and left() > 0: post("ack", {"delivered": ids, "failed": []}, left())
+    if ids and left() > 0: post("ack", {"delivered": ids, "failed": []}, left())      # no time left: not confirmed, so offered again at the next prompt (at least once)
+    return status == 200 and isinstance(d, dict)
 
 
 DRAIN_BUDGET = 8.0      # seconds in all for every call of the drain, the own board's included: each call's timeout is what is left of it, and a board reached when none is left is named, not asked
@@ -1978,7 +1980,7 @@ def _drain_boards(s: dict, timeout: float) -> None:
                 status, body = get("inbox-waiting", keys, timeout=left())
                 doc = json.loads(body) if status == 200 else None
                 if not isinstance(doc, dict): silent.append(name); continue
-                if doc.get("waiting") and left() > 0: _drain_one(s, left)
+                if doc.get("waiting") and not (left() > 0 and _drain_one(s, left)): silent.append(name)      # a line waits there and was not drained: named, not forgotten
             except Exception: silent.append(name)
     finally: _CALL.clear(); _CALL.update(was)
     if silent: print(f"[stackshot: no answer from the board {', '.join(silent)}: a line waiting there is not known, it is not nothing]")
