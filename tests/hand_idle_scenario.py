@@ -21,7 +21,7 @@ Every rule is a probe that returns whether the rule held on a fixture, run twice
      never for a waiting item or one queued behind another of its mover's, never for the owner; off with `mover_tell = false`; `_silence_tick` runs it and a failure in it stops nothing
 
     tests/run-suite hand_idle       -> exit 0 / 1"""
-import io, json, os, re, sys, pathlib, time, logging
+import io, json, os, re, sys, pathlib, time, logging, threading
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
 tmp = _scratch.mkdtemp(prefix="handidle-"); T = pathlib.Path(tmp)
@@ -744,6 +744,7 @@ def probe_tell_with_hand_idle_on():
     return n0 == 1 and len(to_mover()) == 1
 check("10 with hand_idle on and no builder free the two never tell the same mover twice (one clock)", probe_tell_with_hand_idle_on() is True)
 off()
+REAL_BT, REAL_HO, REAL_PK = audit_ticks_svc._busy_tell_tick, audit_ticks_svc._front_handon_tick, audit_ticks_svc._front_pickup_tick      # section 10 below swaps these ticks out and keeps them out
 real_h, real_hd, real_mt = audit_ticks_svc._hourly_tick, audit_ticks_svc._hand_idle_tick, audit_ticks_svc._mover_tell_tick
 order10 = []
 audit_ticks_svc._hourly_tick = lambda *a, **k: order10.append("hourly"); audit_ticks_svc._hand_idle_tick = lambda *a, **k: order10.append("hand"); audit_ticks_svc._mover_tell_tick = lambda *a, **k: order10.append("tell")
@@ -954,6 +955,181 @@ def probe_awake_note():
 check("12b the first tell of an awake mover's started item still says it goes to no builder", probe_awake_note() is True)
 _fleet_sessions_registry._sessions_index = _real_index
 sleep_reset()
+
+
+# ================================================================ 13. a front agent's idle item: its mover is told, the item stays; every gate that skips an idle line is named once an hour
+def front_told(act=90, **kw):
+    """A front agent's item (a step of its own open) idle for `act` minutes → the ids the mover tell tells."""
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); panes["team-back"] = "idle"; put(1, mover="home-main", act=act, **kw); return mtick()
+def probe_front_tell():
+    got = front_told(); on(); hand = tick(); off()
+    msg = to_mover("home-main")
+    return (got == ["a1"] and len(msg) == 1 and "no write for over an hour" in msg[0][2] and "write a step done or a work line" in msg[0][2] and "hand the step on" in msg[0][2] and msg[0][3] == "stall"
+            and hand == [] and mover_of(1) == "home-main" and to_builder("team-back") == [] and len(sent) == 1)
+check("13 a front agent's item with a step of its own open and an hour of silence tells the front agent (what to do), and is handed to nobody", probe_front_tell() is True)
+def probe_front_before_hour():
+    return front_told(act=50) == [] and sent == []
+check("13 …but not before the hour of silence", probe_front_before_hour() is True)
+def probe_front_tell_off():
+    wipe(); _cfg.CFG["audit"]["mover_tell"] = False
+    try: return front_told() == [] and sent == []
+    finally: _cfg.CFG["audit"].pop("mover_tell", None)
+check("13 …and not with mover_tell off", probe_front_tell_off() is True)
+def probe_front_repeat():
+    front_told(); n0 = len(sent); mtick(now0 + 10 * MIN); n1 = len(sent); mtick(now0 + 50 * MIN); n2 = len(sent); mtick(now0 + 56 * MIN); n3 = len(sent)
+    return ([n0, n1, n2] == [1, 1, 1] and n3 == 2 and mover_of(1) == "home-main") or [n0, n1, n2, n3]
+x13 = probe_front_repeat(); check("13 …and not again inside MOVER_EVERY, again after it", x13 is True, x13)
+def probe_front_renamed_text():
+    front_told(); put(2, act=90); mtick(); one = [x[2] for x in to_mover("home-peer")]
+    return len(one) == 1 and "update it or hand it back" in one[0] and "no write for over an hour" not in one[0]
+check("13 an item of a non-front mover is told as before", probe_front_renamed_text() is True)
+def probe_skip_log():
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, act=50)
+    with _Err() as e1: mtick()
+    with _Err() as e2: mtick(now0 + 10 * MIN)
+    with _Err() as e3: mtick(now0 + 61 * MIN)
+    return (e1.text.count("a1 idle line, left alone: under a full hour without activity") == 1 and "left alone" not in e2.text and "left alone" not in e3.text and len(to_mover()) == 1 and mover_of(1) == "home-peer")
+check("13 an idle line the pass leaves alone for the hour of silence is named once, not again within the hour", probe_skip_log() is True)
+def probe_skip_log_front():
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); _cfg.CFG["audit"]["mover_tell"] = False
+    try:
+        put(1, mover="home-main", act=90)
+        with _Err() as e1: mtick()
+        with _Err() as e2: mtick(now0 + 30 * MIN)
+        with _Err() as e3: mtick(now0 + 61 * MIN)
+    finally: _cfg.CFG["audit"].pop("mover_tell", None)
+    g = "a1 idle line, left alone: front agent with its own step open"
+    return e1.text.count(g) == 1 and g not in e2.text and e3.text.count(g) == 1 and sent == []
+check("13 the front gate is named once an hour, with mover_tell off too (no message goes out)", probe_skip_log_front() is True)
+def probe_skip_log_none():
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear()
+    put(1, mover="home-main", act=90, hourly_audit={"log": [{"at": now0 - 5 * MIN, "text": "Audit 10:00: ok", "kind": "audit_ok"}]}); put(2, act=90, idle_line=False)
+    with _Err() as e: mtick()
+    return "left alone" not in e.text
+check("13 an item whose newest line is no idle line is named by no gate", probe_skip_log_none() is True)
+
+
+# ---- 13b. one message per item per hour between the front pick-up, the busy-stretch tell and the mover tell; the tell never meets a hand-on in a tick
+FP = audit_ticks_svc._hooks().audit_mod("front_pickup")
+def fp_marks_clear():
+    for q in (T / "state").glob("*front-pickup*"): q.unlink()
+def probe_front_after_pickup():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90); FP.mark("a1", now0 - 45 * MIN)
+    held = mtick() == [] and sent == []
+    fp_marks_clear(); FP.mark("a1", now0 - 61 * MIN); late = mtick()
+    fp_marks_clear(); return (held and late == ["a1"] and len(to_mover("home-main")) == 1) or (held, late, len(to_mover("home-main")))
+x13 = probe_front_after_pickup(); check("13 a front agent the pick-up started a turn for within the hour is not told by the mover tell as well (told again once the mark is an hour old)", x13 is True, x13)
+def probe_front_after_busy_tell():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90, busy_tell={"at": now0 - 20 * MIN}); return mtick() == [] and sent == []
+check("13 …nor one the busy-stretch tell told within the hour", probe_front_after_busy_tell() is True)
+def probe_pickup_after_tell():
+    m = {"hand_idle": {"mover_told_at": now0 - 10 * MIN}}; old = {"hand_idle": {"mover_told_at": now0 - 61 * MIN}}
+    return FP.told_lately(m, now0) is True and FP.told_lately(old, now0) is False and FP.told_lately({}, now0) is False
+check("13 the pick-up reads the mover tell's clock: an item told within the hour is not nudged again", probe_pickup_after_tell() is True)
+def probe_unreadable_marks():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90); (T / "state").mkdir(exist_ok=True); (T / "state/front-pickup.json").write_text("{torn")
+    try: return mtick() == [] and sent == []
+    finally: fp_marks_clear()
+check("13 a pick-up record that cannot be read: no front agent is told that tick (a non-front mover still is)", probe_unreadable_marks() is True)
+def probe_handon_same_tick():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90)
+    got_skip = mtick(skip={"a1"}) == [] and sent == []
+    seen, order = [], []
+    saved = {n: getattr(audit_ticks_svc, n) for n in ("_hourly_tick", "_hand_idle_tick", "_mover_tell_tick", "_front_handon_tick", "_front_pickup_tick", "_busy_tell_tick", "_anchor_daily_tick")}
+    try:
+        audit_ticks_svc._hourly_tick = lambda *a, **k: None; audit_ticks_svc._hand_idle_tick = lambda *a, **k: None; audit_ticks_svc._anchor_daily_tick = lambda *a, **k: None; audit_ticks_svc._busy_tell_tick = lambda *a, **k: None
+        audit_ticks_svc._front_pickup_tick = lambda *a, **k: order.append("pickup")
+        def handon(acted=None, **k): order.append("handon"); acted.add("a1")
+        def tell(*a, **k): order.append("tell"); seen.append(set(k.get("skip", ())))
+        audit_ticks_svc._front_handon_tick = handon; audit_ticks_svc._mover_tell_tick = tell
+        audit_ticks_svc._silence_tick()
+    finally:
+        for n, v in saved.items(): setattr(audit_ticks_svc, n, v)
+    return (got_skip and order == ["handon", "pickup", "tell"] and seen == [{"a1"}]) or (got_skip, order, seen)
+x13 = probe_handon_same_tick(); check("13 an item the front hand-on acted on at this tick is not told at the same tick: the tell runs after the hand-on and the pick-up and is given what they acted on", x13 is True, x13)
+def probe_log_when_told():
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, mover="home-main", act=90)
+    with _Err() as e: got = mtick()
+    return got == ["a1"] and "left alone" not in e.text
+check("13 a front agent's item that is being told is not logged as left alone", probe_log_when_told() is True)
+def probe_log_raises():
+    wipe(); off(); put(1, act=90); real = HI.skips
+    def boom(*a, **k): raise OSError("x")
+    HI.skips = boom
+    try:
+        with _Err() as e: got = mtick()
+    finally: HI.skips = real
+    return got == ["a1"] and "skipped idle lines not named: OSError" in e.text
+check("13 a failure in the skip log does not cost the minute's tell", probe_log_raises() is True)
+
+
+# ---- 13c. the busy-stretch tell and the front hand-on keep to the same one message an hour
+BT = audit_ticks_svc._hooks().audit_mod("busy_tell"); FH = audit_ticks_svc._hooks().audit_mod("front_handon")
+def btick(at=None):
+    at = now0 if at is None else at
+    CLK.t = at
+    try: return REAL_BT(now=at)
+    finally: CLK.t = None
+def probe_busy_same_tick():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=250)
+    isf = lambda m, p: m == "home-main"
+    due = [g for g, _r in BT.due_all(rd_all(), now0, isf, {}, BT.hours())]
+    told = mtick(); busy = btick()
+    return (due == ["a1"] and len(to_mover("home-main")) == 1 and (told == [] or busy == [])) or (due, told, busy, len(to_mover("home-main")))
+x13 = probe_busy_same_tick(); check("13 a front item the busy-stretch tell tells at this tick is not also told by the mover tell: one message", x13 is True, x13)
+def probe_handon_after_tell():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90); mtick()
+    isf, idle, here = (lambda m, p: m == "home-main"), (lambda w: True), (lambda w: False)
+    early = FH.due(rd_all(), "a1", now0 + 10 * MIN, isf, idle, here, HI._same_name)
+    late = FH.due(rd_all(), "a1", now0 + 61 * MIN, isf, idle, here, HI._same_name)
+    return (len(to_mover("home-main")) == 1 and early is None and late is not None) or (len(to_mover("home-main")), early, late)
+x13 = probe_handon_after_tell(); check("13 a front item its mover was told of (\"not handed to anyone\") is not handed on inside the hour, and is once the hour is out", x13 is True, x13)
+
+
+# ---- 13d. the real ticks, in the real order, on the ten-minute grid, for a front item nobody works on: one message an hour to the agent, and a builder gets it
+def simulate(free_from, front_from=6000.0, hours=8):
+    """A front agent's item idle from 50 minutes before t0 that its agent never touches, run through the hand-over, the front hand-on, the pick-up, the mover tell and the busy-stretch tell (the real functions, in the audit tick's order) every
+    600 s for `hours`, each pass reading the clock on its own (a second later than the one before). → (the (second, tag, text) of every message to the front agent, the second the item reached a builder or None)."""
+    wipe(); off(); on(); fp_marks_clear(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, mover="home-main", act=50)
+    panes["team-aux"] = "busy"
+    isf, nobody = (lambda m, p: m == "home-main"), (lambda w: False)
+    msgs, went = [], None
+    real_tell = telling.tell_woken
+    def delivering(gid, owner, note, tag="wake", result=None):      # a delivery that works, as the real push does (a failed one would be tried again every half hour)
+        sent.append((gid, owner, note, tag))
+        if result is not None: result.update(ok=True, why="")
+        th = threading.Thread(target=lambda: None); th.start(); return th
+    telling.tell_woken = delivering
+    def run(fn, at, **kw):
+        n0 = len(sent); CLK.t = at
+        try: fn(now=at, **kw)
+        finally: CLK.t = None
+        msgs.extend((at - now0, x[3], x[2]) for x in sent[n0:] if x[1] == U["home-main"])
+    for k in range(int(hours * 6) + 1):
+        t = now0 + 600.0 * k
+        panes["home-main"] = "idle" if t - now0 >= front_from else "busy"      # the front agent is in a turn for the first 100 minutes: only the mover tell speaks to it then
+        panes["team-back"] = "idle" if free_from is not None and t - now0 >= free_from else "busy"
+        if k and k % 6 == 0 and mover_of(1) == "home-main":      # the hourly line, written again every hour (the audit's own pass is not what is under test)
+            d = rd(1); d["metadata"]["hourly_audit"] = {"log": [{"at": t - 300, "text": "Audit: idle, nothing verified", "kind": "audit_idle"}]}; (T / "store/a/1.json").write_text(json.dumps(d))
+        acted = set()
+        run(audit_ticks_svc._hand_idle_tick, t)
+        run(REAL_HO, t + 1, front=isf, present=nobody, acted=acted)
+        run(REAL_PK, t + 2, front=isf, present=nobody, skip=acted)
+        run(audit_ticks_svc._mover_tell_tick, t + 3, skip=acted)
+        run(REAL_BT, t + 4)
+        if went is None and mover_of(1) != "home-main": went = t - now0
+    telling.tell_woken = real_tell
+    return msgs, went
+def spaced(msgs): return all(b[0] - a[0] >= 3590 for a, b in zip(msgs, msgs[1:]))
+def probe_sim_builder_free():
+    msgs, went = simulate(6000.0)
+    first = msgs[0][0] if msgs else None
+    return (spaced(msgs) and went is not None and first is not None and went - first <= 7500 and mover_of(1) == "team-back") or (spaced(msgs), went, [(m[0], m[1]) for m in msgs])
+x13 = probe_sim_builder_free(); check("13 a front item nobody works on, its agent and the builder busy for the first 100 minutes: the agent is told at most once in any hour, and the hand-on gives the item to the builder within about two hours of the first message", x13 is True, x13)
+def probe_sim_no_builder():
+    msgs, went = simulate(None, 0.0)
+    return (spaced(msgs) and went is None and len(msgs) >= 5 and mover_of(1) == "home-main") or (spaced(msgs), went, [(m[0], m[1]) for m in msgs])
+x13 = probe_sim_no_builder(); check("13 with no builder free the same item is told at most once an hour for eight hours (the busy-stretch tell at four hours lands inside no hour of a tell) and is handed to nobody", x13 is True, x13)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

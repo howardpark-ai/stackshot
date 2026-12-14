@@ -682,8 +682,13 @@ store, no network, no model call, no message really sent. The timelines run the 
     check("5 its message is for the holder: no owner mark, no write but the hourly lines for about 4 hours, write a line or say what blocks it, no reply owed", m.startswith("[stackshot] ") and _web_tools_text._FOR_OWNER not in m and "no write on it but the hourly audit lines" in m and "about 4 hours" in m and "No reply is owed" in m and S0()[3] == "stall", m)
     check("5 the History line names the front agent and the record says kind front", len(history(1)) == 1 and "beta-main was told" in history(1)[0] and mt(1).get("busy_tell", {}).get("kind") == "front" and mt(1).get("busy_tell", {}).get("to") == "beta-main", (history(1), mt(1).get("busy_tell")))
     wipe(); put(1, mover="beta-main", act=0); panes["beta-main"] = "idle"
-    told = run(10, 250)
+    _cfg.CFG.setdefault("audit", {})["mover_tell"] = False  # with the idle mover's tell on, it speaks for this item (hand_idle.tell_covers) and the busy-stretch tell stays out
+    try: told = run(10, 250)
+    finally: _cfg.CFG["audit"].pop("mover_tell", None)
     check("5 a front agent's item with idle lines (its pane is not in a turn) is told too: only hourly lines for 4 h, whatever they said", told == ["a1"] and S0()[1] == U["beta-main"] and len(sent) == 1 and all(l["kind"] == "audit_idle" for l in lines(1)), (told, sent))
+    wipe(); put(1, mover="beta-main", act=0); panes["beta-main"] = "idle"
+    told = run(10, 250)
+    check("5 with the idle mover's tell on, the busy-stretch tell leaves a front agent's item with an open step and idle lines to it (no second message)", told == [] and sent == [], (told, sent))
     wipe(); put(1, mover="beta-main", act=0); pane_busy("beta-main")
     run(10, 120); activity_at(1, at(120)); told = run(130, 350)
     check("5 real activity on a front agent's item resets it (nobody is told 4 h after the first activity, the tell comes 4 h after the second)", told == [] and sent == [], (told, sent_at))
