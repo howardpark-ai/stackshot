@@ -78,14 +78,19 @@ def enabled() -> bool:
 _DATA = frozenset({"answer-frame", "files", "raw", "revision"})      # the subpaths of an item or canvas that serve data to a frame or a script: they have no shell page, so an old link keeps its move under the prefix
 
 
+def refused(path: str, query: str) -> bool:
+    """True for an old root item address (`/items/<key>`, `.html` or a closing `/`) on a server that offers the `/` shell: it names no board, so it is malformed, never moved to this server's board's item and never dropped on `/`; no
+    redirect is made for it and the route answers it, the one 404."""
+    from stackshot.web.routes import my_boards as _mb
+    return _mb.enabled() and not names_boards(query) and re.fullmatch(r"/items/[^/]+?(?:\.html|/)?", path) is not None
+
+
 def bare_home(path: str, query: str) -> str | None:
     """Where an old root page address that names no board goes on a server that offers the `/` shell: `/` (every board), `/closed` (with its query) for `/landed`; None where the shell is off, the query names a board (the
-    old move under the prefix keeps it) or the path is a data subpath. A redirect never picks the board the server holds: the person chooses it at `/`. An item's address (`/items/<key>`) is the one exception: it names the item, so it goes to the item's address in the shell (`item_at`), which opens it and sets no board chip."""
+    old move under the prefix keeps it) or the path is a data subpath. A redirect never picks the board the server holds: the person chooses it at `/`. An item's address (`/items/<key>`) names no board, so it is not moved at all (the one 404) in the shell (`item_at`), which opens it and sets no board chip."""
     from stackshot.web.routes import my_boards as _mb
     if not _mb.enabled() or names_boards(query) or _DATA & set(path.split("/")):
         return None
-    if (item := re.fullmatch(r"/items/([^/]+?)(?:\.html|/)?", path)) and re.fullmatch(_ITEM_KEY, item.group(1)):      # an item's old address names the item, so it is opened, never dropped: the item's address in the shell (it names the board in the item and sets no chip)
-        return _mb.item_at(item.group(1))
     return "/closed" + ("?" + query if query else "") if path == "/landed" else "/"
 
 
@@ -94,7 +99,7 @@ def moved(prefix: str, address: str) -> str | None:
     if not prefix or not enabled():
         return None
     path = address.split("?", 1)[0].split("#", 1)[0]
-    if not is_page(path) or shell_page(path, address.partition("?")[2].split("#", 1)[0]):
+    if not is_page(path) or shell_page(path, address.partition("?")[2].split("#", 1)[0]) or refused(path, address.partition("?")[2].split("#", 1)[0]):
         return None
     if (home := bare_home(path, address.partition("?")[2].split("#", 1)[0])) is not None:
         return home
@@ -110,7 +115,7 @@ def target(scope: dict[str, Any], prefix: str) -> str | None:
     if path.startswith("//") or not is_page(path) or not raw.startswith("/") or not raw.isascii() or not raw.isprintable() or " " in raw:
         return None
     query = bytes(scope.get("query_string") or b"").decode("latin-1")
-    if shell_page(path, query):
+    if shell_page(path, query) or refused(path, query):
         return None
     if (home := bare_home(path, query)) is not None:      # no board named: every board, never this server's
         return home

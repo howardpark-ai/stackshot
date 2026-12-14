@@ -213,12 +213,12 @@ HEADS = r"""() => {
   holder.remove(); return out; }"""
 PAIR = r"""() => { const o = {}, s = {}; let side_n = 0, tabbed = 0, marked = 0;
   document.querySelectorAll('li.irow.hrow a.ir-link').forEach(a => { const h = a.getAttribute('href'), li = a.closest('li'); let m;
-    if ((m = /^\/\?item=(a\d+)$/.exec(h))) o[m[1]] = h;
+    if ((m = /^\/\?item=main\/(a\d+)$/.exec(h))) o[m[1]] = h;
     else if ((m = /^\/\?item=side\/(a\d+)$/.exec(h))) { s[m[1]] = h; side_n++; if (a.hasAttribute('target')) tabbed++; if (li.getAttribute('data-bd') === 'side') marked++; } });
   return {both: Object.keys(o).filter(k => k in s), side_n, tabbed, marked}; }"""
 # the panel's key matcher on made-up rows: the other board's good row, a link that names another board, a longer path, an own row
 KEYS = r"""() => { const t = (bd, href) => { const li = document.createElement('li'); li.className = 'irow hrow'; if (bd) li.setAttribute('data-bd', bd); li.innerHTML = '<a class="ir-link" href="' + href + '">x</a>'; document.body.appendChild(li); const r = window.ssBrief.takes(li.firstChild); li.remove(); return r; };
-  return [t('side', '/side/items/a1'), t('side', '/other/items/a1'), t('', '/x/y/items/a1'), t('', '/items/a1'), t('side', '/?board=side&item=side/a1'), t('side', '/?board=other&item=other/a1'), t('', '/?board=main&item=a1'), t('', '/?board=main&item=x/y/a1'), t('side', '/?item=side/a1'), t('side', '/?item=other/a1'), t('', '/?item=a1'), t('', '/?item=x/y/a1'), t('', '/?item=side/a1')]; }"""
+  return [t('side', '/side/items/a1'), t('side', '/other/items/a1'), t('', '/x/y/items/a1'), t('', '/items/a1'), t('side', '/?board=side&item=side/a1'), t('side', '/?board=other&item=other/a1'), t('', '/?board=main&item=a1'), t('', '/?board=main&item=x/y/a1'), t('side', '/?item=side/a1'), t('side', '/?item=other/a1'), t('', '/?item=a1'), t('', '/?item=x/y/a1'), t('', '/?item=side/a1'), t('', '/?item=main/a1'), t('', '/?item=main/x/a1')]; }"""
 OFF = r"""() => [...document.querySelectorAll('section.bsec.off')].map(s => ({id: s.id, count: s.querySelectorAll('.count').length, rows: s.querySelectorAll('li').length, why: (s.querySelector('p.why') || {}).textContent || ''}))"""
 grounds = {}
 
@@ -279,7 +279,7 @@ with sync_playwright() as p:
             shown = pg.evaluate("() => ({main: document.querySelectorAll('details[data-fold$=\".main\"] form.hanswer:not([hidden])').length, side: document.querySelectorAll('details[data-fold$=\".side\"] form.hanswer:not([hidden])').length, hidden: document.querySelectorAll('form.hanswer[hidden]').length})")
             check(f"{tag}: every form is shown once its board's token came (no form stays hidden)", shown["main"] >= 3 and shown["side"] >= 3 and shown["hidden"] == 0, shown)
             # a step that holds a click path: numbered lines, no command template, and the Done help a tooltip that a click opens
-            CP = "() => { const a = document.querySelector('details[data-fold$=\".main\"] a[href=\"/?item=a8\"]'), li = a && a.closest('li'); if (!li) return null; const ol = li.querySelector('ol.stepol'), items = ol ? [...ol.querySelectorAll(':scope>li')] : [], r = ol && ol.getBoundingClientRect(), pop = li.querySelector('.xp-pop'), b = li.querySelector('.xp-b'); return {ol: !!ol, lines: items.map(x => x.textContent.trim()), tops: items.map(x => Math.round(x.getBoundingClientRect().top)), markers: ol ? getComputedStyle(items[0] || ol).listStyleType : '', text: li.innerText, copy: li.querySelectorAll('button.copy, .copy').length, pop: !!pop, hidden: !!pop && (pop.hidden || getComputedStyle(pop).display === 'none'), help_in_text: li.innerText.includes('Finishes the step'), b: !!b, inside: !!r && r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5} }"
+            CP = "() => { const a = document.querySelector('details[data-fold$=\".main\"] a[href=\"/?item=main/a8\"]'), li = a && a.closest('li'); if (!li) return null; const ol = li.querySelector('ol.stepol'), items = ol ? [...ol.querySelectorAll(':scope>li')] : [], r = ol && ol.getBoundingClientRect(), pop = li.querySelector('.xp-pop'), b = li.querySelector('.xp-b'); return {ol: !!ol, lines: items.map(x => x.textContent.trim()), tops: items.map(x => Math.round(x.getBoundingClientRect().top)), markers: ol ? getComputedStyle(items[0] || ol).listStyleType : '', text: li.innerText, copy: li.querySelectorAll('button.copy, .copy').length, pop: !!pop, hidden: !!pop && (pop.hidden || getComputedStyle(pop).display === 'none'), help_in_text: li.innerText.includes('Finishes the step'), b: !!b, inside: !!r && r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5} }"
             pg.evaluate("() => { window.__foldsWere = [...document.querySelectorAll('details.fold')].map(d => d.open); document.querySelectorAll('details.fold').forEach(d => d.open = true) }")      # the folds the block opens are put back as they were below
             cp = pg.evaluate(CP)
             check(f"{tag}: the click path row is found in this board's Your move", cp is not None, cp)
@@ -290,12 +290,12 @@ with sync_playwright() as p:
                       "set the command below to" not in cp["text"].lower() and "command below" not in cp["text"].lower() and cp["copy"] == 0 and "Repository contents" in cp["text"], cp)
                 check(f"{tag}: the Done help is a tooltip: it is there, hidden, and not in the row's text", cp["pop"] and cp["b"] and cp["hidden"] and not cp["help_in_text"], cp)
                 if cp["b"]:
-                    pg.evaluate("() => document.querySelector('details[data-fold$=\".main\"] a[href=\"/?item=a8\"]').closest('li').querySelector('.xp-b').scrollIntoView({block: 'center'})")
-                    pg.click("details[data-fold$='.main'] a[href='/?item=a8'] >> xpath=ancestor::li[1] >> .xp-b"); pg.wait_for_timeout(80)
-                    tip = pg.evaluate("() => { const p = document.querySelector('details[data-fold$=\".main\"] a[href=\"/?item=a8\"]').closest('li').querySelector('.xp-pop'), r = p.getBoundingClientRect(); return {shown: !p.hidden && getComputedStyle(p).display !== 'none', text: p.textContent.trim(), inside: r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5, absolute: ['absolute', 'fixed'].includes(getComputedStyle(p).position)} }")
+                    pg.evaluate("() => document.querySelector('details[data-fold$=\".main\"] a[href=\"/?item=main/a8\"]').closest('li').querySelector('.xp-b').scrollIntoView({block: 'center'})")
+                    pg.click("details[data-fold$='.main'] a[href='/?item=main/a8'] >> xpath=ancestor::li[1] >> .xp-b"); pg.wait_for_timeout(80)
+                    tip = pg.evaluate("() => { const p = document.querySelector('details[data-fold$=\".main\"] a[href=\"/?item=main/a8\"]').closest('li').querySelector('.xp-pop'), r = p.getBoundingClientRect(); return {shown: !p.hidden && getComputedStyle(p).display !== 'none', text: p.textContent.trim(), inside: r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5, absolute: ['absolute', 'fixed'].includes(getComputedStyle(p).position)} }")
                     check(f"{tag}: a click on the help's `?` shows it as a tooltip, inside the window and out of the text's flow, and a second click hides it again", tip["shown"] and tip["text"].startswith("Finishes the step") and tip["inside"] and tip["absolute"], tip)
-                    pg.click("details[data-fold$='.main'] a[href='/?item=a8'] >> xpath=ancestor::li[1] >> .xp-b"); pg.wait_for_timeout(80)
-                    check(f"{tag}: a second click on the help's `?` hides it again", pg.evaluate("() => { const p = document.querySelector('details[data-fold$=\".main\"] a[href=\"/?item=a8\"]').closest('li').querySelector('.xp-pop'); return p.hidden || getComputedStyle(p).display === 'none' }"))
+                    pg.click("details[data-fold$='.main'] a[href='/?item=main/a8'] >> xpath=ancestor::li[1] >> .xp-b"); pg.wait_for_timeout(80)
+                    check(f"{tag}: a second click on the help's `?` hides it again", pg.evaluate("() => { const p = document.querySelector('details[data-fold$=\".main\"] a[href=\"/?item=main/a8\"]').closest('li').querySelector('.xp-pop'); return p.hidden || getComputedStyle(p).display === 'none' }"))
             pg.evaluate("() => { const w = window.__foldsWere || []; document.querySelectorAll('details.fold').forEach((d, i) => { d.open = !!w[i] }); delete window.__foldsWere }")
             pg.evaluate("() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0) }"); pg.wait_for_timeout(80)      # the checks above scrolled the page to the row: the chips row's checks below measure from the top, as before
             xp = pg.evaluate("() => { const b = document.querySelector('nav.bchips .xp-b'), h = document.querySelector('header.top'), s0 = document.querySelector('#boards>section'), r = b && b.getBoundingClientRect(), c = [...document.querySelectorAll('nav.bchips a.bchip')].pop().getBoundingClientRect(); return {in_row: !!b, tips: document.querySelectorAll('main .xp').length, same_line: !!r && Math.abs((r.top + r.bottom) / 2 - (c.top + c.bottom) / 2) < 20, gap: h && s0 ? s0.getBoundingClientRect().top - h.getBoundingClientRect().bottom : -1} }")
@@ -393,12 +393,12 @@ with sync_playwright() as p:
             pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
             pr = pg.evaluate(PAIR)
             check(f"{tag}: the other board's rows carry their board (data-bd), and no title of theirs opens a tab of its own", bool(pr["both"]) and pr["side_n"] >= 3 and pr["tabbed"] == 0 and pr["marked"] == pr["side_n"], pr)
-            check(f"{tag}: the panel's key reads an item address whole and by the row's board: the other board's row names its board, a longer path or another board's name is no item", pg.evaluate(KEYS) == [True, False, False, True, True, False, True, False, True, False, True, False, False], pg.evaluate(KEYS))
+            check(f"{tag}: the panel's key reads an item address whole and by the row's board: the other board's row names its board, a longer path or another board's name is no item", pg.evaluate(KEYS) == [True, False, False, True, True, False, True, False, True, False, True, False, False, True, False], pg.evaluate(KEYS))
             if pr["both"]:
                 n = pr["both"][0]; ASKED.clear()
                 asked_brief = lambda: [a[1] for a in ASKED if a[0] == "GET" and a[1].endswith("/brief")]
                 shot = lambda: pg.evaluate("() => ({shown: !document.getElementById('brief').hidden, path: location.pathname, search: location.search, title: (document.getElementById('brief-title') || {}).textContent || ''})")
-                for sel, want, board_path in ((f'a.ir-link[href="/?item={n}"]', f"main item {n}", f"/items/{n}/brief"), (f'a.ir-link[href="/?item=side/{n}"]', f"side item {n}", f"/side/items/{n}/brief")):
+                for sel, want, board_path in ((f'a.ir-link[href="/?item=main/{n}"]', f"main item {n}", f"/items/{n}/brief"), (f'a.ir-link[href="/?item=side/{n}"]', f"side item {n}", f"/side/items/{n}/brief")):
                     pg.locator(sel).first.scroll_into_view_if_needed(); pg.locator(sel).first.click(force=True); pg.wait_for_timeout(500)
                     st = shot()
                     check(f"{tag}: a click on the title {sel} opens the panel with {want!r}, the path stays /, and no tab opens", st["shown"] and st["path"] == "/" and st["title"] == want and len(ctx.pages) == 1, st)
@@ -477,7 +477,7 @@ with sync_playwright() as p:
                             pg.evaluate("() => document.querySelectorAll('details.fold').forEach(d => d.open = true)")
                             sel = f'#{sect} details[data-fold="closed.{sect}.{who}"] a.ir-link'
                             chips_0, lists_0 = pg.evaluate(CHIPS), pg.evaluate(LISTS)
-                            href = pg.locator(sel).first.get_attribute("href"); key = re.search(r"item=([^&]+)$", href or "").group(1)
+                            href = pg.locator(sel).first.get_attribute("href"); key = re.search(r"item=([a-z0-9][a-z0-9-]*/[^&/]+)$", href or "").group(1)      # the link names its board, and the panel keeps that address whole in the query
                             want_board = (re.search(r"board=([^&]+)", start) or [0, None])[1]
                             where = f"`/closed{start}` {sect} row of {who}"
                             pg.locator(sel).first.scroll_into_view_if_needed(); pg.locator(sel).first.click(force=True); pg.wait_for_timeout(500)
@@ -494,7 +494,7 @@ with sync_playwright() as p:
                 # every list page opens an item in place: the home, the Closed review and a search, on all boards and on one. A tap (a click on a wide screen) on a row's title opens the panel with the item and
                 # changes nothing else: the same path, the query with only `item` added, the same chips (the marked one included), the same rows and headings on the left, no new tab; Escape closes it again
                 LEFT = "() => JSON.stringify({title: document.title, heads: [...document.querySelectorAll('#top h1, #top h2, #top h3, #top .se-summary')].map(e => e.textContent.trim()), rows: [...document.querySelectorAll('#top li.irow')].map(li => (li.querySelector('a.ir-link') || {}).href || li.id)})"
-                OWNROW = 'a.ir-link[href^="/?item=a"]'
+                OWNROW = 'a.ir-link[href^="/?item=main/a"]'
                 for start in ("/", "/?board=main", "/?board=main,side", "/closed", "/closed?board=main", "/closed?board=main,side", "/search?board=main&q=main"):
                     where = f"`{start}`"
                     pg.goto(URL + start.lstrip("/")); pg.wait_for_timeout(400)
@@ -503,10 +503,10 @@ with sync_playwright() as p:
                     row = pg.locator("li.irow " + OWNROW).first
                     check(f"{tag}: {where} has a row of this board with an item to open", row.count() == 1 and len(chips_0) >= 3, (row.count(), chips_0))
                     if row.count() != 1: continue
-                    key = re.search(r"item=([^&]+)$", row.get_attribute("href")).group(1)
+                    key = re.search(r"item=([a-z0-9][a-z0-9-]*/[^&/]+)$", row.get_attribute("href")).group(1)      # the link names its board (a link without one finds no key here), and the query keeps the address whole
                     row.scroll_into_view_if_needed(); (row.tap(force=True) if phone else row.click(force=True)); pg.wait_for_timeout(600)
                     st = pg.evaluate(SEEN); q_now = dict(x.split("=", 1) for x in st["search"].lstrip("?").split("&") if x); q_was = dict(x.split("=", 1) for x in start.partition("?")[2].split("&") if x)
-                    check(f"{tag}: on {where} a {'tap' if phone else 'click'} on a row's title opens the panel with the item, in place (no tab)", st["shown"] and st["title"] == f"main item {key}" and len(ctx.pages) == n_pages, st)
+                    check(f"{tag}: on {where} a {'tap' if phone else 'click'} on a row's title opens the panel with the item, in place (no tab)", st["shown"] and st["title"] == f"main item {key.split('/')[-1]}" and len(ctx.pages) == n_pages, st)
                     check(f"{tag}: on {where} the path is still `{start.partition('?')[0]}` and the query is what it was with only `item={key}` added", st["path"] == start.partition("?")[0] and q_now == {**q_was, "item": key}, (st, q_was))
                     check(f"{tag}: on {where} the chips (the marked one) and the left view (heading, rows, summary) are what they were before the tap", pg.evaluate(CHIPS) == chips_0 and pg.evaluate(LEFT) == left_0, (chips_0, pg.evaluate(CHIPS)))
                     pg.keyboard.press("Escape"); pg.wait_for_timeout(400)

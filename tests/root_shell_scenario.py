@@ -209,11 +209,16 @@ title = "Extra room"
             check(f"{label}: the panel's width script is in the head and its script (the title-link interceptor) ends the page, once", pg.count("window.ssBW=") == 1 and pg.count("window.ssBrief=") == 1
                   and pg.index("window.ssBW=") < pg.index("</head>") and pg.index("window.ssBrief=") > pg.index("</main>"))
             links = re.findall(r'<li class="irow hrow[^"]*"[^>]*>.*?<a class="ir-link" href="([^"]*)"([^>]*)>', pg, re.S)
-            check(f"{label}: a row's title link is the one the panel takes: a class ir-link in an li.irow.hrow, its href this board's item address", links and all(re.fullmatch(r"/items/[a-z0-9]+|/\?item=[a-z0-9]+", h) for h, _a in links), links)
+            check(f"{label}: a row's title link is the one the panel takes: a class ir-link in an li.irow.hrow, its href this board's item address", links and all(re.fullmatch(r"/items/[a-z0-9]+|/\?item=main/[a-z0-9]+", h) for h, _a in links), links)
         from starlette.requests import Request as _Rq
-        iq = lambda qs: _mb._item_query(_Rq({"type": "http", "method": "GET", "path": "/main", "query_string": qs.encode(), "headers": []}))
-        check("the bare board address keeps a key the panel takes on its way to `/?board=`, and nothing else", (iq("item=a1"), iq("item=2467"), iq("item=a1&sent=1"), iq("item=../x"), iq("item="), iq("x=1")) == ("&item=a1", "&item=2467", "", "", "", ""),
-              (iq("item=a1"), iq("item=2467"), iq("item=a1&sent=1"), iq("item=../x"), iq("item="), iq("x=1")))
+        bi = lambda qs: _mb.bare_item(_Rq({"type": "http", "method": "GET", "path": "/", "query_string": qs.encode(), "headers": []}))
+        check("an item address with no board before the key is bare; one that names a board, an answer's notice and no item are not", (bi("item=a1"), bi("item=2467"), bi("item="), bi("item=/a1"), bi("item=main/a1"), bi("item=a1&sent=1"), bi("x=1")) == (True, True, True, True, False, False, False),
+              (bi("item=a1"), bi("item=2467"), bi("item="), bi("item=/a1"), bi("item=main/a1"), bi("item=a1&sent=1"), bi("x=1")))
+        check("the panel's script opens nothing for a bare `?item=<id>` where the page has a board name, and writes the board into the address it makes", "if(ownb()&&i<0)return ''" in _ba.JS and "ownb()+'/'+k" in _ba.JS)
+        import pathlib as _pl
+        _rj = (_pl.Path(_ba.__file__).parent / "render_js.py").read_text(encoding="utf-8")
+        check("the brief's error-state link to an item's page names the board where the page has one (a bare `/items/<id>` is a 404 there)", "page(k.indexOf('/')<0&&ownb()?ownb()+'/'+k:k)" in _ba.JS)
+        check("a sent notice's link to the item names the board (the item's, the page's own or the address's), and the notice reads an `item=<board>/<id>` address", "var lk=bd||ob;" in _rj and "ob=bp&&bp.getAttribute('data-own')" in _rj and "id.indexOf('/')" in _rj)
         check("the panel's script reads the key from a link of this board's own address only: a foreign board's `/<name>/items/<key>` stays a link", "h===page(m[1])" in _ba.JS)
         # a link is a path the route table serves: this server's own board is its home page, answered to the member
         for href, _t in rows(r.text):
@@ -912,7 +917,7 @@ token_file = "{tmp}/secrets/main-token"
                 check(f"{v}?board=main: its count cards go to the shell's home and Closed page, never /main/", cards and all(a.startswith(("/?board=main", "/closed?board=main")) for a in cards), cards)
 
             # every page of the shell that keeps the chips carries the CSS that draws them (a chip row with no rule is one run of unstyled text)
-            for path in ("/?board=main", "/closed?board=main", "/projects?board=main", "/projects/alpha?board=main", "/?board=main&item=a1"):
+            for path in ("/?board=main", "/closed?board=main", "/projects?board=main", "/projects/alpha?board=main", "/?board=main&item=main/a1"):
                 pg = req(path).text
                 check(f"{path} keeps the board chips, and carries the rule that draws them (nav.bchips a.bchip) and the account title's", 'class="bchips"' in pg and "nav.bchips a.bchip{" in pg and "header.top .acct-n" in pg, (req(path).status_code, 'class="bchips"' in pg, "nav.bchips a.bchip{" in pg))
             # the two admin pages are drawn in the shell under the account title, with no board chips and no board's counts (nothing there to pick), and every address they write is a root one
@@ -988,19 +993,23 @@ token_file = "{tmp}/secrets/main-token"
             plain = chips_of("/")
             check("the chip row of `/` is there to compare (the check below is not vacuous)", bool(plain) and plain != chips_of("/?board=main"), (plain, chips_of("/?board=main")))
             r = req("/items/a1")
-            trail = [r.headers.get("location")]
-            while r.status_code in (301, 302) and len(trail) < 4:
-                r = req(trail[-1]); trail.append(r.headers.get("location"))
-            check("the root's /items/a1 opens the item (it was a drop to `/`): it ends at the canonical address in at most the legacy hop and one more", trail[-2] == IT and trail[-1] is None and len(trail) <= 3, trail)
+            check("the root's /items/a1 names no board: the one 404, never this board's item and never a hop", r.status_code == 404 and r.text == "not found" and "location" not in r.headers, (r.status_code, r.headers.get("location")))
+            trail = [req("/main/items/a1").headers.get("location")]
             check("no hop of any old item address carries a `board=`", not any("board=" in str(h) for h in trail) and "board=" not in str(req("/main/items/a1").headers.get("location")), trail)
-            for label, path in (("canonical", IT), ("/main/items/a1", "/main/items/a1"), ("the root's /items/a1", "/items/a1")):
+            for bare in ("/?item=a1", "/?item=2467", "/?item=", "/?board=main&item=a1", "/?item=a1&board=main", "/main?item=a1", "/main/?item=a1"):
+                r = req(bare)
+                check(f"a bare address {bare} is malformed: the one 404 `not found`, no hop, no default board", (r.status_code == 404 and r.text == "not found" and "location" not in r.headers), (bare, r.status_code, r.headers.get("location")))
+            r = req("/main?item=main/a1")
+            check("the canonical `/main?item=main/a1` still opens: the one hop to `/?item=main/a1`", r.status_code == 302 and r.headers.get("location") == IT, (r.status_code, r.headers.get("location")))
+            check("`/?item=main/a1` still opens: 200, the shell page with the panel", req(IT).status_code == 200 and 'data-own="main"' in req(IT).text)
+            for label, path in (("canonical", IT), ("/main/items/a1", "/main/items/a1")):
                 end = path
                 for _ in range(3):
                     got = req(end)
                     if got.status_code not in (301, 302): break
                     end = got.headers["location"]
                 check(f"{label}: chips after opening the item are the chips before (all boards, none picked)", got.status_code == 200 and chips_of(end) == plain, (end, got.status_code))
-            check("an explicit ?board=main in the address still sets the chip", chips_of("/?board=main&item=a1") != plain and chips_of("/?board=main&item=a1") == chips_of("/?board=main"), chips_of("/?board=main&item=a1"))
+            check("an explicit ?board=main in the address still sets the chip", chips_of("/?board=main&item=main/a1") != plain and chips_of("/?board=main&item=main/a1") == chips_of("/?board=main"), chips_of("/?board=main&item=main/a1"))
             for tail in ("/brief", "/answer-frame", "/watch"):
                 r = req("/main/items/a1" + tail)
                 check(f"/main/items/a1{tail} is never redirected", "location" not in r.headers and r.status_code != 302, (r.status_code, r.headers.get("location")))
@@ -1025,9 +1034,9 @@ token_file = "{tmp}/secrets/main-token"
             check("an item that is none is not turned into a shell address", not str(r.headers.get("location", "")).startswith("/?"), (r.status_code, r.headers.get("location")))
             # the links the pages of the shell draw to an item are the shell's address, not the board's page
             item_links = {a.replace("&amp;", "&") for page in seen.values() for a in addresses(page) if re.search(r"items/a?\d+(?:[?#]|$)|[?&;]item=", a)}
-            check("every link to an item a page of the shell draws is `/?item=<key>` (no `board=`), never /main/items/<key>", all(a.startswith("/?item=") for a in item_links), sorted(item_links)[:8])
+            check("every link to an item a page of the shell draws is `/?item=<key>` (no `board=`), never /main/items/<key>", all(a.startswith("/?item=main/") for a in item_links), sorted(item_links)[:8])
             check("opening any of those links leaves the chip row as `/` draws it: following an item link never sets a board chip", all(chips_of(a) == plain for a in sorted(item_links)), [a for a in sorted(item_links) if chips_of(a) != plain][:4])
-            check("a request with `item=` alone leaves the chips as they are, and `board=` alone still sets one", chips_of("/?item=a1") == plain and chips_of("/?board=main") != plain, (chips_of("/?item=a1") == plain, chips_of("/?board=main") != plain))
+            check("a request with `item=` alone leaves the chips as they are, and `board=` alone still sets one", chips_of("/?item=main/a1") == plain and chips_of("/?board=main") != plain, (chips_of("/?item=main/a1") == plain, chips_of("/?board=main") != plain))
             check("... and the pages do draw some (a link rewritten to nothing would pass the check above)", len(item_links) >= 1, sorted({a for page in seen.values() for a in addresses(page) if "item" in a})[:12])
             # the links a page writes to an item are the canonical address (`/?item=<board>/<key>`) where the shell is offered: the audits page's findings, and the answer frame's link to the board
             (T / "state/audit").mkdir(parents=True, exist_ok=True)
@@ -1050,7 +1059,7 @@ token_file = "{tmp}/secrets/main-token"
                     r = req(r.headers["location"])
                 return r
             DROP = ("bsw", "bmenu", "bmi", "bmc", "bmn", "bso", "__bsw")
-            for label, path, titled in (("home", "/", True), ("one board", "/?board=main", True), ("item", "/?board=main&item=a1", True), ("item's brief page", "/main/items/a1/brief", False), ("project", "/projects/alpha?board=main", False),
+            for label, path, titled in (("home", "/", True), ("one board", "/?board=main", True), ("item", "/?board=main&item=main/a1", True), ("item's brief page", "/main/items/a1/brief", False), ("project", "/projects/alpha?board=main", False),
                                         ("projects", "/projects?board=main", False), ("search", "/search?q=item", False), ("Closed", "/closed?board=main", True), ("Audits", "/audits", False), ("Runners", "/runners", False)):
                 r = drawn(path)
                 pg = r.text
@@ -1090,8 +1099,7 @@ token_file = "{tmp}/secrets/main-token"
             with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c3:
                 c3.cookies.set(_signin._UI_COOKIE, COOKIE)
                 pg = c3.get("/items/a1", follow_redirects=False)
-                check("an item's page at the root (a board with no path prefix) opens the item at the canonical address (no `board=`, so no chip): a 302 to /?item=main/a1, never to the board's own page and never dropping the item",
-                      pg.status_code == 302 and pg.headers.get("location") == "/?item=main/a1", (pg.status_code, pg.headers.get("location")))
+                check("an item's page at the root (a board with no path prefix) names no board: the one 404, never a 302 to this board's item", pg.status_code == 404 and pg.text == "not found" and "location" not in pg.headers, (pg.status_code, pg.headers.get("location")))
             from stackshot.core import config as _config
             _real_origins = _config.answer_frame_origins
             _config.answer_frame_origins = lambda cfg=None: ["https://frame.example.invalid"]

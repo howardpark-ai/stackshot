@@ -126,6 +126,11 @@ def own_name() -> str:
     return _door_members.own_address() or _door.settings().board
 
 
+def panel_board() -> str:
+    """This server's board's name for the side panel's script (`data-own` on the panel): the board its rows' item links name, where the board has a members file (the front door's); "" where it has none (no shell, no board name in any address, the panel reads a bare id)."""
+    return own_name() if _door.settings().members_file else ""      # not `enabled()`: that asks the sign-in too, and a page of the shell drawn with the sign-in off (a check, a script) still carries board-naming links
+
+
 def named_boards(request: Request) -> set[str]:
     """The names a request's `?board=` carries (`a,b` and a repeated `board=` alike); blank values name none."""
     return {n for v in request.query_params.getlist("board") for n in v.split(",") if n}
@@ -196,11 +201,20 @@ def own_item(request: Request) -> str:
     return item_at(key) if name == own_name() and "sent" not in q and re.fullmatch(_ITEM_KEY, key) else ""
 
 
+def bare_item(request: Request) -> bool:
+    """True for a `?item=<key>` that names no board (`/?item=2373`, `/<name>?item=a2`): on a server that offers the shell an item's address is `?item=<board>/<key>`, and one without the board is malformed, never read as this
+    server's own board's. False for no `item`, an answer's notice (`sent` is there: the item is shown in the notice and nothing is opened, the board is the `board`/`scope` marker) and an address that names a board."""
+    q = request.query_params
+    if "item" not in q or "sent" in q:
+        return False
+    return not q.get("item", "").partition("/")[0] or "/" not in q.get("item", "")
+
+
 def sent_at(request: Request, key: str, sent: str) -> str:
-    """Where an answer sent from no page of the shell returns to: the item's notice in the shell with the board kept as the chip (`item_at`) when the request named the board, else `/?sent=<code>&item=<key>`: every board, none kept."""
+    """Where an answer sent from no page of the shell returns to: the item's notice in the shell with the board kept as the chip (`item_at`) when the request named the board, else `/?sent=<code>&item=<key>`: every board, none kept (a notice, no item opens; the page's script names the board in the link it draws)."""
     if resolve_board(request):
         return item_at(key, sent)
-    return f"/?sent={quote(sent, safe='')}&item={quote(key, safe='')}"
+    return f"/?sent={quote(sent, safe='')}&item={quote(key, safe='')}"      # a notice, not an item address: it opens nothing, and the redirect names no board the request did not (the page's script links the item through its own board's name, `data-own`)
 
 
 def item_page_at(request: Request, key: str) -> str:
@@ -222,11 +236,13 @@ def own_home() -> str:
 
 def item_redirect(request: Request, key: str) -> Response | None:
     """The answer of an item's page on a server that offers the shell: a 302 to `item_open` (its `?sent=<code>`, an answer's notice, kept), one hop, to a page that carries no mark and so never comes back, and sets no board chip.
-    `/<board>/items/<key>` and the root's `/items/<key>` alike: a bare number at the root is this server's own board's, as `own_name` is for every bare id here. None where the page is drawn: no shell, or a root request with no board address (a server with no prefix), `/items/<key>?board=<name>`
+    `/<board>/items/<key>` moves; the root's `/items/<key>` names no board and is the one 404 (a bare number is never this server's own board's). None where the page is drawn: no shell, `/items/<key>?board=<name>`
     (the item's own page, for the board it names; any other name is the one 404). On a board with its own address the same path moves to `/<board>/items/<key>` and then to the side panel `/?item=<board>/<key>`. Only a GET gets here; the item's `/brief`, `/answer-frame` and every POST are other routes and are never moved."""
     if not enabled():
         return None
-    if not request.scope.get("board_own_address") and named_boards(request):
+    if not request.scope.get("board_own_address"):
+        if not named_boards(request):
+            return PlainTextResponse("not found", status_code=404)      # the root's `/items/<key>` names no board: malformed, as `/?item=<key>` is, never this server's own board's
         return needs_board(request)      # `/items/<key>?board=<name>`: drawn for that board, another name is a 404
     sent = request.query_params.get("sent") or ""
     return RedirectResponse(item_open(key, sent if _SENT.fullmatch(sent) else ""), status_code=302, headers=_HEADERS)

@@ -92,19 +92,20 @@ _ITEMS = _gh.item_page("")      # "/items/", the one spelling (ghsync.item_page)
 _ITEM_PAGE = re.compile(re.escape(_ITEMS) + _ITEM_KEY)      # an item's page address, whole: not its `/brief`, `/answer` or `/files`, which stay at the board's path
 
 
-def item_href(name: str, key: str, foreign: bool) -> str:
-    """An item's address in the `/` shell, written for an attribute: `/?item=<key>`, the page of every board with the item's brief open on load (the panel reads `item`). This server's own board's key is
-    the bare id, another board's is `<name>/<id>`, as the panel keys them (ui/brief_assets.py). No `board=`: that is the list's chip, set by a person's click or an address they write, and an item's link must
-    not set it. Never `/<name>/items/<key>`: that old address moves here."""
-    n = quote(name, safe="")
-    return "/?item=" + (n + "/" if foreign else "") + quote(key, safe="")
+def item_href(name: str, key: str) -> str:
+    """An item's address in the `/` shell, written for an attribute: `/?item=<board>/<key>`, the page of every board with the item's brief open on load (the panel reads `item`). The board is always named, this
+    server's own as much as another's, on every row kind and every page that lists items: two boards each have a `7`, and a link with no board is one a reader cannot place. No `board=`: that is the list's chip,
+    set by a person's click or an address they write, and an item's link must not set it. Never `/<name>/items/<key>`: that old address moves here. The one place an item's address is made here (`item_links` and
+    the placed rows of another board both come through it)."""
+    return "/?item=" + quote(name, safe="") + "/" + quote(key, safe="")
 
 
-def item_links(markup: str, name: str, prefix: str, foreign: bool = False) -> str:
-    """`markup` (drawn by a board's own renderer, with `prefix`) with each link to an item's page (`<a href="<prefix>/items/<id>">`) written as its address in the shell (`item_href`)."""
+def item_links(markup: str, name: str, prefix: str) -> str:
+    """`markup` (drawn by a board's own renderer, with `prefix`) with each link to an item's page (`<a href="<prefix>/items/<id>">`) written as its address in the shell (`item_href`); where `markup` is a whole page with the side panel and the panel has no board name yet, the panel gets `name`."""
     def one(m: re.Match) -> str:
-        return m.group(1) + item_href(name, m.group(2), foreign) + '"'
-    return re.sub(r'(<a\s(?:[^<>]*?\s)?href=")' + re.escape(prefix + _ITEMS) + _ITEM_KEY + '"', one, markup)
+        return m.group(1) + item_href(name, m.group(2)) + '"'
+    out = re.sub(r'(<a\s(?:[^<>]*?\s)?href=")' + re.escape(prefix + _ITEMS) + _ITEM_KEY + '"', one, markup)
+    return re.sub(r'(<aside id="brief"(?:(?! data-own=)[^<>])*?)( hidden>)', lambda m: m.group(1) + ' data-own="' + html.escape(name, quote=True) + '"' + m.group(2), out, count=1)      # a whole page: its side panel is told the board these links name (ui/brief_assets.py reads a link that names it as the page's own key)
 
 
 def place(markup: str, name: str, prefix: str, foreign: bool) -> str:
@@ -156,7 +157,7 @@ def _start(t: _rows.Start, name: str, prefix: str) -> str:
             continue
         if v is not None and k in ("href", "action"):
             at = _ITEM_PAGE.fullmatch(_unprefixed(v, prefix)) if k == "href" and t.tag == "a" and v.startswith("/") else None      # a link to an item's page opens it in the shell (`item_href`)
-            v = item_href(name, at.group(1), True) if at else f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix, k == "href") if v.startswith("/") else v
+            v = item_href(name, at.group(1)) if at else f"#{name}--{v[1:]}" if v.startswith("#") else _address(v, name, prefix, k == "href") if v.startswith("/") else v
         elif v is not None and k in _IDREF:
             v = f"{name}--{v}"
         parts.append(f" {k}" if v is None else f' {k}="{v}"')

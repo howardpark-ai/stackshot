@@ -26,16 +26,19 @@ HEAD = ("<script>(function(){var W=window.ssBW={key:'@KEY@',min:@MIN@,top:@TOP@,
         "W.apply(W.read())})();</script>").replace("@KEY@", WIDTH_KEY).replace("@MIN@", str(MIN_W)).replace("@TOP@", str(TOP_W)).replace("@DEF@", str(DEFAULT_W)).replace("@KEEP@", str(KEEP_BOARD))
 
 
-def panel_html() -> str:
+def panel_html(own_board: str | None = None) -> str:
     """The home page's panel, empty and hidden, drawn once outside the blocks the live refresh swaps; its bar's words are in the page's language."""
     from stackshot.web.ui.render_chrome import _TOTOP_ICON
     totop = _html.escape(_t("chrome.totop"))
     def btn(act: str, key: str, glyph: str, hint: str = "") -> str:
         word = _html.escape(_t(key))
         return f'<button type="button" class="b" data-bact="{act}" aria-label="{word}" title="{word}{hint}">{glyph}</button>'
+    from stackshot.web.routes import my_boards_links as _links      # at the call: the route module reads the sign-in, which reads this one
+    name = _links.panel_board() if own_board is None else own_board      # a page that draws the rows of boards names the one it serves itself (the rows' links name it); any other page asks the server
+    own = f' data-own="{_html.escape(name, quote=True)}"' if name else ""      # this board's name in the `/` shell: a row of this page's own board links `/?item=<this name>/<id>`, and keyOf reads that as the bare id (a row of another board is marked `data-bd`)
     grip = (f'<div id="brief-resize" role="separator" aria-orientation="vertical" tabindex="0" aria-label="{_html.escape(_t("brief.resize"))}" '
             f'aria-valuemin="{MIN_W}" aria-valuemax="{TOP_W}" aria-valuenow="{DEFAULT_W}"></div>')      # on a wide screen only (the CSS hides it below 800 px)
-    return ('<div id="brief-scrim" hidden></div><aside id="brief" role="dialog" aria-labelledby="brief-title" tabindex="-1" hidden>' + grip +
+    return ('<div id="brief-scrim" hidden></div><aside id="brief" role="dialog" aria-labelledby="brief-title" tabindex="-1"' + own + ' hidden>' + grip +
             '<div class="brief-top"><span class="bgrab" aria-hidden="true"></span><div class="brief-bar">'
             + btn("prev", "brief.prev", "&#8249;", " (k)") + btn("next", "brief.next", "&#8250;", " (j)")
             + f'<a class="b" data-bact="full">{_html.escape(_t("brief.full"))}</a>'
@@ -203,7 +206,7 @@ function page(k){var i=k.indexOf('/');return i<0?'@ROOT@/items/'+k:['',k.slice(0
 function keyAt(p,k){var m=ADDR.exec(p+k);if(!m||!ID.test(m[2]))return '';return m[1]&&m[1]!==OWN?m[1]+'/'+m[2]:m[2]}
 function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e}
 function btn(cls,text,fn){var b=el('button',cls,text);b.type='button';if(fn)b.addEventListener('click',fn);return b}
-function link(k,cls,text){var a=el('a',cls,text);a.setAttribute('href',page(k));return a}
+function link(k,cls,text){var a=el('a',cls,text);a.setAttribute('href',page(k.indexOf('/')<0&&ownb()?ownb()+'/'+k:k));return a}      // the page of an item, the board named where the page has a board name (an item address with no board is no address there)
 // another board's article comes drawn for that board: a root-relative address in it that does not already start with the board's name is put under it, so a form posts and a link goes to the board it is of
 function under(n,k){var i=k.indexOf('/');if(i<0)return;var b='/'+k.slice(0,i);all('form',n).forEach(function(f){f.setAttribute('data-base',b);f.setAttribute('data-board',b.slice(1))});      // a form of another board asks that board for its token and returns to this page naming it
 all('[href],[action],[src]',n).forEach(function(e){['href','action','src'].forEach(function(x){var v=e.getAttribute(x);
@@ -217,8 +220,9 @@ return fetch(url,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'
 // ---- the rows of every list this page draws: one selector for them all (the home's lists, the Closed page's New and Last 14 days, this board's rows and another's). A row opens the panel when its title link is one keyOf reads
 var ROW='li.irow';
 function keyOf(li){var a=li&&$('a.ir-link',li),h=a&&(a.getAttribute('href')||''),m=a&&/\/items\/([^\/?#]+)$/.exec(h),x=a&&ADDR.exec(h),b=li&&li.getAttribute('data-bd')||'';      // this board's own address only: a row of another board stays a link, unless this page placed it (data-bd, all_boards_view.place), whose link must name that board
-var s=a&&/^\/\?(?:board=[^&#]+&)?item=([^&#]+)$/.exec(h);if(s){var sk='';try{sk=decodeURIComponent(s[1])}catch(e){}return sk&&(b?sk.indexOf(b+'/')===0&&KEY.test(sk):sk.indexOf('/')<0&&ID.test(sk))?sk:''}      // an item's address in the `/` shell (`/?item=<key>`, all_boards_view.item_href; the older `/?board=<name>&item=<key>` is read too): the key is its `item`, this board's bare and another board's `<name>/<id>`
+var s=a&&/^\/\?(?:board=[^&#]+&)?item=([^&#]+)$/.exec(h);if(s){var sk='';try{sk=decodeURIComponent(s[1])}catch(e){}if(!sk||!KEY.test(sk))return '';if(b)return sk.indexOf(b+'/')===0?sk:'';var i=sk.indexOf('/');return i<0?sk:sk.slice(0,i)===ownb()?sk.slice(i+1):''}      // an item's address in the `/` shell (`/?item=<key>`, all_boards_view.item_href; the older `/?board=<name>&item=<key>` is read too): the key is its `item`, every link names its board; a row without `data-bd` is this page's own board's, so its key is the bare id, and another board's is `<name>/<id>`
 if(!b)return m&&h===page(m[1])&&KEY.test(m[1])?m[1]:'';return x&&ID.test(x[2])&&x[1]===b&&KEY.test(b+'/'+x[2])?b+'/'+x[2]:''}
+function ownb(){var p=document.getElementById('brief');return p&&p.getAttribute('data-own')||''}      // this page's own board's name (panel_html), the name its rows' links carry
 function rows(){return all(ROW).filter(function(li){return li.getClientRects().length&&keyOf(li)})}
 function rowFor(k){return all(ROW).filter(function(li){return keyOf(li)===k})[0]||null}
 function rowForm(li){return li?$('form.hanswer',li):null}
@@ -418,10 +422,10 @@ function mark(){all('li.irow.is-open').forEach(function(li){li.classList.remove(
 function lay(){var on=!!cur,n=on&&MQ.matches;root.classList.toggle('sheet',n);scrim.hidden=!n;if(n)P.setAttribute('aria-modal','true');else P.removeAttribute('aria-modal');
 inerted.forEach(function(e){e.inert=false});inerted=[];
 if(n)[].forEach.call(body.children,function(e){if(e!==P&&e!==scrim&&e!==toast&&!e.inert&&e.tagName!=='SCRIPT'){e.inert=true;inerted.push(e)}})}
-function param(){var q=new URLSearchParams(location.search),k=q.get('item')||'';return !q.has('sent')&&KEY.test(k)?k:''}
+function param(){var q=new URLSearchParams(location.search),k=q.get('item')||'',i=k.indexOf('/');if(ownb()&&i<0)return '';if(i>0&&k.slice(0,i)===ownb())k=k.slice(i+1);return !q.has('sent')&&KEY.test(k)?k:''}      // this board's own item, named in the address (`?item=<this board>/<id>`), is the bare id the page keys it by; where this page has a board name (the shell) a bare `?item=<id>` names no board and opens nothing
 // opening from the list adds one history entry; going on to another item replaces it, so one Back returns to the lists
 // the address keeps the page's own scope (`?board=a,b`; after a row's send that scope is in `scope`, `board` being the marker) and adds the open item: `?board=other&item=other/a2`
-function where(k){var q=new URLSearchParams(location.search);if(q.has('sent')){var s=q.get('scope');['sent','item','board','scope'].forEach(function(x){q.delete(x)});if(s)q.set('board',s)}q.delete('item');if(k)q.set('item',k);
+function where(k){var q=new URLSearchParams(location.search);if(q.has('sent')){var s=q.get('scope');['sent','item','board','scope'].forEach(function(x){q.delete(x)});if(s)q.set('board',s)}q.delete('item');if(k)q.set('item',ownb()&&k.indexOf('/')<0?ownb()+'/'+k:k);
 var t=q.toString().replace(/%2F/g,'/').replace(/%2C/g,',');return location.pathname+(t?'?'+t:'')}
 function address(k){var q=where(k);if(param()===k)return;if(param())history.replaceState(history.state,'',q);else{history.scrollRestoration='manual';history.pushState({brief:1},'',q)}}
 function say(t){toast.textContent=t;toast.removeAttribute('data-k');toast.hidden=false;clearTimeout(tt);tt=setTimeout(function(){toast.hidden=true},4000)}
@@ -499,7 +503,7 @@ var li=rowFor(k);return !!(cur&&cur.k===k&&boxForm())||!!(li&&rowForm(li)&&!li.c
 row:function(f,code){var li=f.closest('li.irow.hrow')||f.closest('li'),k=keyOf(li);if(!k){rowDim(li,noticeOf(code,1));return true}      // a row whose link names no item this script reads is still marked sent in place: the page never reloads for a row
 var p=chosen(f);SENDING[k]={v:''};answered(k,code,{c:p?p.value:'',l:p?label(p):'',t:noteOf(f),rec:noticeOf(code,0)==='ok'?[code]:[],quiet:[]});return true},      // a row's send answered with `code`: the row says Sent in place, as the panel's own send does
 takes:function(a){return !!a&&a.classList.contains('ir-link')&&!!keyOf(a.closest(ROW))}};
-// the canvas frame is told the board's theme (dark or light, when the person chose one; none: the device's), on load, when a panel is drawn and when the theme switch is used
+// send the frame the board's theme (dark or light, if one is set) on load, on panel draw and on theme switch
 function tint(){fitIn(document)}
 if(window.MutationObserver){new MutationObserver(tint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});new MutationObserver(tint).observe(document.body,{childList:true,subtree:true})}
 tint();

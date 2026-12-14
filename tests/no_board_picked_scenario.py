@@ -121,6 +121,7 @@ BARE = (
     "/index.html", "/landed", "/landed?page=2",
 )
 API = re.compile(r"/" + NAME + r"/(?:prefs|colors|audit|runners)\b")
+REFUSED = {"/items/a1", "/items/a1?sent=done"}
 HOPS = (301, 302, 303, 307, 308)
 
 
@@ -155,6 +156,9 @@ def sweep(label, req):
         endp = urlsplit(end)
         if path.endswith(".json"):
             check(f"[{label}] {path}: the data answers as it is", last.status_code == 200 and not locs, chain)
+            continue
+        if path in REFUSED:      # an item's address with no board is malformed: the one 404, never a hop to this board's item, never the page of every board
+            check(f"[{label}] {path}: no board in the address, no item: the one 404 `not found`, no hop", last.status_code == 404 and last.text == "not found" and not locs, chain)
             continue
         ok = last.status_code == 200 and endp.path in (ALL_BOARDS | ACCOUNT) and not names_board(end)
         check(f"[{label}] {path}: ends on a page of every board or of the account ({endp.path}), not a board's", ok, chain)
