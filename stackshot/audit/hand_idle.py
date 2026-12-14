@@ -222,14 +222,14 @@ def _idle_row(items: dict[str, dict[str, Any]], gid: str, now: float, front: Cal
 
 
 def skips(items: dict[str, dict[str, Any]], now: float, front: Callable[[Any, str], bool] | None = None, queue: dict[str, str] | None = None,
-          same: Callable[[Any, Any], bool] = _same_name) -> list[tuple[str, str]]:
+          same: Callable[[Any, Any], bool] = _same_name, front_tell: bool = False) -> list[tuple[str, str]]:
     """[(gid, gate)] of every open item whose newest audit line is `idle, nothing verified` and that the hand-over leaves alone, with the `GATE_*` text of the gate that did it, in id order; reads only. An item that cannot be read is left out."""
     out: list[tuple[str, str]] = []
     for gid in sorted(items, key=_ac._num):
         if items[gid].get("status") != "open":
             continue
         try:
-            row, gate = _idle_look(items, gid, now, front, (queue or {}).get(gid, ""), same)
+            row, gate = _idle_look(items, gid, now, front, (queue or {}).get(gid, ""), same, front_tell=front_tell)
         except Exception:  # noqa: BLE001
             continue
         if row is None and gate:

@@ -1007,5 +1007,59 @@ def probe_skip_log_none():
     return "left alone" not in e.text
 check("13 an item whose newest line is no idle line is named by no gate", probe_skip_log_none() is True)
 
+
+# ---- 13b. one message per item per hour between the front pick-up, the busy-stretch tell and the mover tell; the tell never meets a hand-on in a tick
+FP = audit_ticks_svc._hooks().audit_mod("front_pickup")
+def fp_marks_clear():
+    for q in (T / "state").glob("*front-pickup*"): q.unlink()
+def probe_front_after_pickup():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90); FP.mark("1", now0 - 45 * MIN)
+    held = mtick() == [] and sent == []
+    fp_marks_clear(); FP.mark("1", now0 - 61 * MIN); late = mtick()
+    fp_marks_clear(); return held and late == ["a1"] and len(to_mover("home-main")) == 1
+check("13 a front agent the pick-up started a turn for within the hour is not told by the mover tell as well (told again once the mark is an hour old)", probe_front_after_pickup() is True)
+def probe_front_after_busy_tell():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90, busy_tell={"at": now0 - 20 * MIN}); return mtick() == [] and sent == []
+check("13 …nor one the busy-stretch tell told within the hour", probe_front_after_busy_tell() is True)
+def probe_pickup_after_tell():
+    m = {"hand_idle": {"mover_told_at": now0 - 10 * MIN}}; old = {"hand_idle": {"mover_told_at": now0 - 61 * MIN}}
+    return FP.told_lately(m, now0) is True and FP.told_lately(old, now0) is False and FP.told_lately({}, now0) is False
+check("13 the pick-up reads the mover tell's clock: an item told within the hour is not nudged again", probe_pickup_after_tell() is True)
+def probe_unreadable_marks():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90); (T / "state").mkdir(exist_ok=True); (T / "state/front-pickup.json").write_text("{torn")
+    try: return mtick() == [] and sent == []
+    finally: fp_marks_clear()
+check("13 a pick-up record that cannot be read: no front agent is told that tick (a non-front mover still is)", probe_unreadable_marks() is True)
+def probe_handon_same_tick():
+    wipe(); off(); fp_marks_clear(); put(1, mover="home-main", act=90)
+    got_skip = mtick(skip={"1"}) == [] and sent == []
+    seen, order = [], []
+    saved = {n: getattr(audit_ticks_svc, n) for n in ("_hourly_tick", "_hand_idle_tick", "_mover_tell_tick", "_front_handon_tick", "_front_pickup_tick", "_busy_tell_tick", "_anchor_daily_tick")}
+    try:
+        audit_ticks_svc._hourly_tick = lambda *a, **k: None; audit_ticks_svc._hand_idle_tick = lambda *a, **k: None; audit_ticks_svc._anchor_daily_tick = lambda *a, **k: None; audit_ticks_svc._busy_tell_tick = lambda *a, **k: None
+        audit_ticks_svc._front_pickup_tick = lambda *a, **k: order.append("pickup")
+        def handon(acted=None, **k): order.append("handon"); acted.add("1")
+        def tell(*a, **k): order.append("tell"); seen.append(set(k.get("skip", ())))
+        audit_ticks_svc._front_handon_tick = handon; audit_ticks_svc._mover_tell_tick = tell
+        audit_ticks_svc._silence_tick()
+    finally:
+        for n, v in saved.items(): setattr(audit_ticks_svc, n, v)
+    return got_skip and order == ["handon", "pickup", "tell"] and seen == [{"1"}]
+check("13 an item the front hand-on acted on at this tick is not told at the same tick: the tell runs after the hand-on and the pick-up and is given what they acted on", probe_handon_same_tick() is True)
+def probe_log_when_told():
+    wipe(); off(); audit_ticks_svc._BALANCE_LOGGED.clear(); put(1, mover="home-main", act=90)
+    with _Err() as e: got = mtick()
+    return got == ["a1"] and "left alone" not in e.text
+check("13 a front agent's item that is being told is not logged as left alone", probe_log_when_told() is True)
+def probe_log_raises():
+    wipe(); off(); put(1, act=90); real = HI.skips
+    def boom(*a, **k): raise OSError("x")
+    HI.skips = boom
+    try:
+        with _Err() as e: got = mtick()
+    finally: HI.skips = real
+    return got == ["a1"] and "skipped idle lines not named: OSError" in e.text
+check("13 a failure in the skip log does not cost the minute's tell", probe_log_raises() is True)
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

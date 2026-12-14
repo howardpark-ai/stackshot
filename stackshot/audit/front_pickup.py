@@ -48,6 +48,7 @@ from typing import Any, Callable, Iterable
 
 from stackshot.audit import audit_checks as _ac
 from stackshot.audit import busy_tell as _bt
+from stackshot.audit import hand_idle as _hi
 from stackshot.audit import hourly as _hourly
 from stackshot.audit import silence as _silence
 from stackshot.core import config as _cfg
@@ -129,10 +130,13 @@ def marked_recently(marks: dict[str, float], gid: str, now: float) -> bool:
 
 
 def told_lately(meta: dict[str, Any], now: float) -> bool:
-    """Did the busy-stretch tell (audit/busy_tell.py) tell the item's agent within `GAP`? Its record is `metadata.busy_tell.at`; the two rules nudge one item at most once an hour between them."""
-    rec = meta.get(_bt.KEY)
-    at = _number(rec.get("at")) if isinstance(rec, dict) else None
-    return at is not None and at <= now + GAP and now - at < GAP
+    """Did the busy-stretch tell (audit/busy_tell.py, `metadata.busy_tell.at`) or the idle mover's tell (audit/hand_idle.py, `metadata.hand_idle.mover_told_at`) tell the item's agent within `GAP`? The rules nudge one item at most once an hour between them."""
+    for key, field in ((_bt.KEY, "at"), (_hi.KEY, "mover_told_at")):      # the idle mover's tell (hand_idle `mover_told_at`) counts the same way
+        rec = meta.get(key)
+        at = _number(rec.get(field)) if isinstance(rec, dict) else None
+        if at is not None and at <= now + GAP and now - at < GAP:
+            return True
+    return False
 
 
 def prune(marks: dict[str, float], items: dict[str, dict[str, Any]], now: float) -> dict[str, float]:
