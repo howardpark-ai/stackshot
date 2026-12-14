@@ -29,6 +29,7 @@ The guards, each a key of GUARDS:
                  sessions are not judged; only the lines a write sets (`windows_text`), so a line already stored never holds up a read or an unrelated update (the report counts it)
   next_wait      on an alive item a next line that reads as a wait (the precise list: wait for/on/until, waits for, waiting, blocked on/by, until <date or item>, until X merges/releases,
                  after X merges/releases, once X lands/merges/replies, on hold, and the instance's own [keywords.model_guards] wait_words) is refused; a negation passes; the broad list (when, once, after, until) is accepted and flagged (nothing is stored: audit_checks.wait_words reads the words from next)
+  work_wait      on an alive item a step status line (the update tool's `work`, not one marked done) that reads as a wait: the precise list of next_wait plus reads_as_wait ("waits for Tue records", "in the morning", "once the run finishes"); the same refusal and the same way out (set the wait, or write the line as what is done now). A builder waiting on its own CI or tests is work in hand. Only the line the write sets is judged; the audit's reads-as-wait finding reads a stored line, which is never rewritten
   next_defers    a next line that defers on another open item in words (once / after / when / until / before, then a board#N) while `after` does not name that item: nothing would wake the mover when it
                  closes. Only the lines the write sets are judged (`defers_text`); the report and the brief do not count it
   alarm          an alarming word (the words in `ALARM`) in subject, ask or next, with the everyday word to use
@@ -288,6 +289,23 @@ def reads_as_wait(text: Any) -> str:
             if any(not _negated(plain, m.start()) for m in rx.finditer(plain)):
                 return name
     return ""
+
+
+def work_wait(text: Any) -> "tuple[str, str]":
+    """(the line, the pattern) of the first line of a step status (`work`) that reads as a wait, else ("", ""). A status line says what is done now, as a line of next says the action taken now, so it is read with both
+    wait readings: the precise list of next (wait_lines: wait for/on/until, blocked on, until a date, once X lands, and the instance's own wait words) and reads_as_wait (a wait on a time or an event: "in the morning",
+    "once the run finishes", "waits for Tue records"). A builder waiting on its own CI, tests or review is work in hand under both (the precise list's hit is let go when the line names its own CI)."""
+    for raw in _FENCE_RX.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), str(text or "")).splitlines():
+        line = clean(raw)
+        if not line:
+            continue
+        hits, _broad = wait_lines(line)
+        if hits and not _OWN_CI_RX.search(line):
+            return hits[0]
+        why = reads_as_wait(line)
+        if why:
+            return line, why
+    return "", ""
 
 
 # ---------------------------------------------------------------------------------------------------------------- a bare date whose next waits for that date
@@ -1001,13 +1019,14 @@ def _wait_text(w: "_model.Wait", meta: "dict[str, Any] | None" = None) -> str:
 
 def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str] | None" = None, gid: str = "", after_open: Callable[[dict[str, Any]], Any] | None = None,
           anchored: Callable[[dict[str, Any]], Any] | None = None, needs: list[str] | None = None, hold: bool | None = None, one_mover: bool = True, until_wait: bool = False, date_given: bool = False, hold_given: bool = False, basis_kept: bool = False,
-          next_text: str | None = None, windows_text: str | None = None, creating: bool = False, defers_text: str | None = None,
+          next_text: str | None = None, windows_text: str | None = None, creating: bool = False, defers_text: str | None = None, work_text: str = "",
           named_open: Callable[[str], str] | None = None, canon: Callable[[str], str] | None = None, old_end_ok: bool = False, date_ends: bool = False, said_in: "list[dict[str, Any]] | None" = None) -> tuple[list[Problem], list[str]]:
     """(what the item, as the write leaves it, has wrong, the broad wait words its next uses). `item` is the open item after the write (a dict with status, subject, metadata);
     `touched` the fields the write sets (None: all of them: a create, a report); `needs` and `hold` override what the metadata says (the server's own naming of the writer in
     needs is not a mover the writer made; a hold the old rule drops silently is still a hold the write set). `next_text`: the lines of next the write itself set, when next is kept by writer and the write left
     other sessions' lines in place: the text guards on next judge these, not lines another session wrote and this write did not touch (None: all of next). `windows_text`: the same for the Windows-command guard on his next lines, which
     never rejudges a stored line: an update passes the lines it sets ("" when it leaves next alone, whatever else it judges whole), a create or the report None (all of next). `until_wait`: the wait stands on a stored `until` (a wait on the date alone carries no snooze reason: that guard judges a time wait stated as one). `date_given`, `hold_given`: this write gives the date, and hold=true beside it (the snooze guard judges only a date a write gives to a time wait stated as one). `basis_kept`: the item as stored already holds a time wait (gates.basis_held), whose update keeps a wait_basis sent with a date within the cap instead of dropping it: the snooze refusal then advises the basis. `said_in`: the `said` entries this write carried (gate_said's result), so the snooze refusal can say why none of them is his recorded words; None when the caller does not know. `creating`: the write is a create, whose refusals offer only the fixes a create can make (it takes no state and no clear_mover). `defers_text`, `named_open`, `canon`: the next_defers guard. `defers_text` = the lines of next the write sets ("" when it leaves next alone: a stored line is never rejudged; None, a create or the report, judges all of next);
+    `work_text`: the step status line this write sets (the update tool's `work`, not a done or cleared one), judged with work_wait on an alive item; "" judges none (a create, the report, a write that sets no status line).
     `named_open("board#N")` → the store id of that item when it exists and is open, else "" (the guard is off without it); `canon(id)` → an id as `after` stores it. A closed item is never judged. `old_end_ok`: an ask_by with no wait_kind counts as the wait's end: the update sets nothing of the wait (the audit's wait-end rule asks the mover for the repair), or it gives the ask_by itself (stored as a date that is read). `date_ends`: this write gives a date that replaces such an old ask_by, and that date is the end."""
     if item.get("status") == "completed":
         return [], []
@@ -1103,6 +1122,13 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
                                  f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), or reword the line as the action someone takes now, or write the action; what happened goes on the page. Put file names, commands and code in backticks.")
             else:
                 flags = broad
+    if work_text and mod is not None and mod.state == _model.ALIVE and runs("work"):      # a step status line that says the item waits: the same refusal and the same way out as a line of next
+        wline, wwhy = work_wait(work_text)
+        if wline:
+            shown_w = wline if len(wline) <= 90 else wline[:87] + "..."
+            add("work_wait", f"work line {shown_w!r} reads as a wait ({wwhy}) on an alive item, and a work line says what is done now. Either set the wait itself "
+                             f"(until=YYYY-MM-DD with wait_kind=\"time\" and its reason: {_cfg.owner()}'s words, or for a window the work itself needs wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\"; or after=[…], or wait_kind with its input; for an event the fleet reports (a release, a recycle, a sala op, a job) wait_kind=event with wait_event=<the event> and until=YYYY-MM-DD), "
+                             f"or write the work line as what is done now; what happened goes on the page. Put file names, commands and code in backticks.")
     if not state_run or mod is None:
         return out, flags
     # ---- the state invariants

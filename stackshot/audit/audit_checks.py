@@ -49,6 +49,7 @@ from stackshot.model import states as _states  # noqa: E402
 from stackshot.waits import watchers as _watch  # noqa: E402
 from stackshot.web import render as _render  # noqa: E402
 from stackshot.model import step_proof as _sp  # noqa: E402
+from stackshot.model import work as _work  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.waits import wait_end as _we  # noqa: E402
@@ -493,6 +494,24 @@ def wait_words(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any]
     return hits, ([] if hits else broad)
 
 
+def work_wait_line(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any] | None = None, now: float | None = None) -> tuple[str, str]:
+    """(the stored status line, the pattern) of an ALIVE open item whose step status line (`work`, not one marked done) reads as a wait, as wait_words reads next: model_guards.work_wait, the words the write guard
+    refuses on a write. ("", "") for an item that is closed or waits already. Read-only: a stored line is flagged and never rewritten."""
+    if item.get("status") != "open":
+        return "", ""
+    try:
+        mod = _model.derive(item, now, after_open)
+    except Exception:  # noqa: BLE001  (an item the model cannot read has no words to judge)
+        return "", ""
+    if mod.state != _model.ALIVE:
+        return "", ""
+    for ln in _work.open_lines(item.get("metadata")):
+        line, why = _mg.work_wait(ln["text"])
+        if line:
+            return line, why
+    return "", ""
+
+
 DATE_ONLY_FIX = "park it: until=<date> with wait_kind=\"time\" and wait_basis (what the date is, with its date YYYY-MM-DD) (a park of the wait cap's days or less needs his recorded words, so for a date within them send a bare until with wait_reason); or, if a step can run now, write it as the action and drop the date (until=\"none\")"
 
 
@@ -701,6 +720,8 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
             break
         if hits:
             add(gid, meta, mover, "reads-as-wait", f"next line {_clip(hits[0][0], 90)!r} reads as a wait ({hits[0][1]}) on an item that is alive")
+        elif (wk := work_wait_line(it, after_open, now))[0]:      # the status line of a step says the item waits: the same finding, read from the stored line and never rewritten
+            add(gid, meta, mover, "reads-as-wait", f"work line {_clip(wk[0], 90)!r} reads as a wait ({wk[1]}) on an item that is alive")
         elif dated := date_only_wait(it, meta, mover, after_open, now):      # the daily run's why-not-now shape, in code: no model call, no cap
             add(gid, meta, mover, "why-not-now", dated, fix=DATE_ONLY_FIX)
         elif (clocked := clock_only_wait(it, meta, mover, after_open, now)) and gid not in queue():      # the same, for an item with no wake: its steps open with a time or an event; an item queued behind another of its mover's has not started, so it hides no wait

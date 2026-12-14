@@ -100,6 +100,23 @@ check("1 none is raised for a clean item, a closed one, one that already waits, 
       not any(f["id"] in ("board#6", "board#7", "board#8", "board#9", "board#9041") for f in fs), [f for f in fs if f["id"] in ("board#6", "board#7", "board#8", "board#9", "board#9041")])
 check("1 every finding has the daily run's shape: id, project, owner, mover, category, detail, fix, source code", all(set(f) >= {"id", "project", "owner", "mover", "category", "detail", "fix", "source"} and f["source"] == "code" and f["fix"] for f in fs), fs)
 check("1 the pass raises exactly these and no other", set(got) == {("board#1", "stuck-elsewhere"), ("board#2", "board checks"), ("board#3", "board checks"), ("board#3", "wait-end"), ("board#4", "reads-as-wait")}, got)
+# ---- 1w. a stored step status line that says the item waits is flagged, as a next line is, and nothing is rewritten
+from stackshot.model import steps as _steps
+def with_work(i, text, state="in progress", step_state="open", **kw):
+    n, d = doing(i, 1, nxt="home-agent: build it", **kw)
+    d["metadata"]["steps"] = [{"text": "home-agent: build it", "status": step_state, "by": "home-agent", "at": now - 2 * H, _steps.TAG: {"text": text, "state": state, "ts": now - 2 * H}}]
+    return n, d
+WSTORED = "23:58 after-count waits for Tue records"
+wrules = build(with_work(9201, WSTORED), with_work(9202, "PR open, scan running"), with_work(9203, "builder writing the test"), with_work(9204, "waiting on own CI"),
+               with_work(9205, WSTORED, state="done"), with_work(9206, WSTORED, wait_kind="relay", wait_event="Robin", ask_by=FUT),
+               item(9207, status="completed", wrote=now - 40 * H, state="doing", needs=["home-agent"], next="home-agent: build it", outcome="done"))
+was_json = json.dumps(wrules, sort_keys=True, default=str)
+wfs, _wflags = AC.filing_findings(wrules, {}, now, env())
+check("1w reads-as-wait: a stored status line that says the item waits is a finding, naming the line and the pattern, with the same fix line",
+      any(f["id"].endswith("9201") and f["category"] == "reads-as-wait" and f["detail"].startswith("work line '23:58 after-count waits for Tue records' reads as a wait (") and f["fix"].startswith("set the wait itself") for f in wfs), wfs)
+check("1w reads-as-wait: ordinary status lines, a line marked done, an item that waits and a closed item raise none", [f["id"][-4:] for f in wfs if f["category"] == "reads-as-wait"] == ["9201"], wfs)
+check("1w reads-as-wait: the audit only reads, no stored item is changed", json.dumps(wrules, sort_keys=True, default=str) == was_json, None)
+
 daily, _p, _n = AC.field_findings(rules, {}, now, env(), ten_minute=True)
 check("1 the daily run made the filing kinds the same way before the pass took them over (ten_minute=True: same category, same evidence, same recipient field)",
       all(any((d["id"], d["category"], d["detail"], d.get("to", "")) == (f["id"], f["category"], f["detail"], f.get("to", "")) for d in daily) for f in fs if f["category"] not in ("reads-as-wait", "wait-end")), [(f["id"], f["detail"]) for f in fs])
