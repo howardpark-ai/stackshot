@@ -38,6 +38,7 @@ from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import said_vouch as _said_vouch
 from stackshot.service import canvas as _canvas_svc
 from stackshot.service import catches as _catches
+from stackshot.service import consent_cross as _consent_cross
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
 from stackshot.web import stopping as _stopping
@@ -339,6 +340,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _catches._catch_post(machine, body)
     if what == "anchor-add":    # a plugin hook adds the anchors of a PR or issue a session made, as the anchors tool's add does (client.py post anchor-add)
         return _client_anchor_add(machine, body)
+    if what == _consent_cross.VERB:     # a member's own check of a personal source found something: the verdict (and a ticked summary) crosses to the shared item, nothing else (client.py post consent-verdict)
+        return _consent_cross.cross(machine, body)
     if what == "item-open":     # a script opens one board item for a background agent of a project, once per marker while it is open (client.py post item-open)
         return _item_open._itemopen_post(machine, body)
     if what == "item-sync":     # a script keeps one item for the person in step with a condition: open, refresh, close by its marker (client.py post item-sync)
