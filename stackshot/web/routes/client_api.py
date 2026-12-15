@@ -39,6 +39,7 @@ from stackshot.service import said_vouch as _said_vouch
 from stackshot.service import canvas as _canvas_svc
 from stackshot.service import catches as _catches
 from stackshot.service import consent_cross as _consent_cross
+from stackshot.service import consent_end as _consent_end
 from stackshot.service import consent_twin as _consent_twin
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
@@ -346,6 +347,10 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _consent_cross.cross(machine, body, lambda key, **f: _i18n.t(key, "en", **f))
     if what == "consent-twin":     # a member's personal board keeps the twin of a shared item whose consent is state A: the anchor, then the item that waits on it (client.py post consent-twin)
         return _consent_twin.twin(machine, body, lambda project, anchor, who: _anchors_tool._anchors(project, [anchor], None, None, who), lambda key, **f: _i18n.t(key, "en", **f))
+    if what == "consent-stop":     # the member stops a consent that is given: the record goes to stopped, the item goes on (client.py post consent-stop)
+        return _consent_end.stop(machine, body, lambda key, **f: _i18n.t(key, "en", **f))
+    if what == "consent-twin-end":     # a member's personal board ends the twins whose shared consent is no longer given, log-only until [consent] end_twins_from (client.py post consent-twin-end)
+        return _consent_end.end_twins(machine, body, lambda project, anchor, who: _anchors_tool._anchors(project, None, None, [anchor], who), lambda key, **f: _i18n.t(key, "en", **f))
     if what == "item-open":     # a script opens one board item for a background agent of a project, once per marker while it is open (client.py post item-open)
         return _item_open._itemopen_post(machine, body)
     if what == "item-sync":     # a script keeps one item for the person in step with a condition: open, refresh, close by its marker (client.py post item-sync)

@@ -605,6 +605,22 @@ Underneath it is `POST /client/consent-twin` with the machine token of the perso
 - **What it trusts.** This board cannot read the shared item's record, so `state` is the caller's word, and the sender check is the one the personal-source anchor already has. A twin for an item that is not in state A can only ever watch the member's own account for the member; the shared board decides whether a verdict is taken, at the verdict (`consent-verdict` accepts a flag only for a consent in state A or B).
 - **Tool text.** `tool-text`: a client call only, no MCP tool changes.
 
+### The end of a consent: `consent-stop` and `consent-twin-end`
+
+A consent ends with the item, or when the member stops it; a twin and its anchor end with it, and nothing on the personal board keeps reading the source. The shared item's own record ends on its own: the close
+of an item whose consent was asked or given sets it to `stopped` (stage 1). Two calls add what was missing.
+
+```
+stackshot/fleet/client.py post consent-stop <item> --consent <id> --sender <label> --board <shared board>
+stackshot/fleet/client.py post consent-twin-end --shared <shared board> --active <a1,a2 | -> --sender <label>
+```
+
+- **`POST /client/consent-stop`** (shared board), body `{"item", "consent", "sender"}` and nothing else. The member, or a session in their `[[members]] agents` that the registry holds on the token's machine, stops a consent that is given (state A or B): the record goes to `stopped` with `may_cross` none, one timeline line says so, and the item goes on (it is not returned to a colleague, and no message goes to anyone: the member's own act is a line, not a notice). A later verdict is refused and `get consents` no longer lists the row. 400 `Refused: ...` for a field outside the three, `[consent] enforce_from` unset, a consent that is not on that item or not given, a sender who is not the member or one of their agents or no session of the machine; 404 an item that is not open. A refusal writes nothing.
+- **`POST /client/consent-twin-end`** (personal board), body `{"board", "active", "sender"}` and nothing else; `active` is the item ids that `get consents <member> --board <shared board>` lists just before (`[]` for none). Every open twin whose pointer names `board` and whose item is not in `active` is completed (its own wait goes with it), so a shared item that closed, was stopped or was told its verdict leaves no twin. An empty `active` ends every twin of that board: a caller reads the list first and does not send one it could not read. A twin of another board is never touched. 400 for a field outside the three, `[consent] enforce_from` unset, a board that is not personal, a sender who is not the member or one of their agents or no session of the machine; a refusal writes nothing.
+- **The anchor.** A twin records whether it put its anchor on the project (`consent_twin_anchor`: `added`) or the project listed it already (`had`; a second twin on an anchor a twin added carries `added` on). When a twin ends, its anchor is taken off only if the twin marks it `added` and no other open item waits on it; an anchor the member had before is never touched, and a twin made before this mark is `had` by default.
+- **Log-only first.** The end acts on its own, so it only reports until `[consent] end_twins_from = "YYYY-MM-DD"` (the board's zone) is reached: before that day, or with the key unset, the answer is `{live: false, would_end: [...], ended: []}`, one stderr line names each twin it would end, and nothing is changed. Set the day three days after the first run reads right in the log.
+- **Tool text.** `tool-text`: a client call only, no MCP tool changes.
+
 ## A caller's own key
 
 A caller (the fleet tool) may be trusted by a key of its own instead of by the machine it runs on. Machine tokens stay as they are for the machine routes; what changes is how the New session form's calls
