@@ -35,7 +35,7 @@ from stackshot.waits import watchers as _watch
 
 FIELDS = ("item", "consent", "verdict", "summary", "sender")
 VERDICTS = ("flag", "notice")
-ACTIVE = ("B",)                  # the states that let a verdict cross: the member checks by hand (B); the automatic watch (A) joins in a later stage
+ACTIVE = ("A", "B")              # the states that let a verdict cross: the member's personal board watches (A) or the member checks by hand (B)
 SUMMARY_MAX = 400
 SENDER_MAX = 80
 SHAPE = ("body = {item, consent (the item id the consent names), verdict (flag | notice), summary (optional, one line of at most "
@@ -129,7 +129,7 @@ def cross(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             print(f"consent: {gid}: a verdict named consent {cid[:40]!r}, which is not on this item: refused", file=sys.stderr, flush=True)
             return _refused("no such consent on this item: the id must be the one the item's own consent record names")
         if c["state"] not in ACTIVE:
-            return _refused(f"the consent is {c['state']}, not given: a verdict crosses only while the member checks by hand (state B)")
+            return _refused(f"the consent is {c['state']}, not given: a verdict crosses only while the member's personal board watches or the member checks by hand (state A or B)")
         if not _is_member(sender, c["member"]):
             print(f"consent: {gid}: {sender!r} is not {c['member']} or one of their agents: refused", file=sys.stderr, flush=True)
             return _refused(f"only {c['member']} or a session in their agents tells the item what their own check found")

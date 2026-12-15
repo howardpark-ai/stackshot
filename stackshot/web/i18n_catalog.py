@@ -19,7 +19,7 @@ One flat dict, `CATALOG`, of dotted key -> `str.format` template, kept in i18n_c
     search.*   the search page: its filters, summary lines, notes and result rows
     runners.*  the CI runners page: its cards, table, machine lines, switch buttons and as-of lines (js.runners.* are the words its script says)
     wait_ask.* the questions the server puts on a waiting item, and their three buttons (web/wait_words.py)
-    consent.*  the consent question a member is asked on an item that waits on their personal source, its two answers and the source's name (web/consent_words.py)
+    consent.*  the consent question a member is asked on an item that waits on their personal source, its answers and the source's name (web/consent_words.py)
     page.*     small words several pages share (Archived, none)
     glossary.* the reply line of a save whose text holds a word that stands for several glossary terms (model/glossary_words.py)
     explain.*  the "?" control that holds a page's explainer text (ui/explain.py): its button's name

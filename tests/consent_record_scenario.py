@@ -65,14 +65,14 @@ from stackshot.web.tools import get as _wt_get
 from stackshot.core import config_notes
 
 # ---- 1. the record
-check("a whole record passes, and every state of the list", lambda: not K.faults(C) and all(not K.faults({**C, "state": s}) for s in K.STATES) and K.STATES == ("none", "asked", "B", "declined", "stopped"))
-check("an unknown state is refused, the word named", lambda: any("state" in w and "'A'" in w for w in K.faults({**C, "state": "A"})), None)
+check("a whole record passes, and every state of the list", lambda: not K.faults(C) and all(not K.faults({**C, "state": s}) for s in K.STATES) and K.STATES == ("none", "asked", "A", "B", "declined", "stopped"))
+check("an unknown state is refused, the word named", lambda: any("state" in w and "'Z'" in w for w in K.faults({**C, "state": "Z"})), None)
 check("an unknown may_cross is refused", lambda: bool(K.faults({**C, "may_cross": "all"})))
 check("a missing field and an extra key are refused (a key outside the six could hold the text)", lambda: bool(K.faults({k: v for k, v in C.items() if k != "member"})) and bool(K.faults({**C, "body": "the mail text"})))
 check("a text over one line or over the length is refused: the record never holds content", lambda: bool(K.faults({**C, "source": "a\nb"})) and bool(K.faults({**C, "source": "x" * 201})) and not K.faults({**C, "source": "x" * 200}))
 check("a summary is refused until the member's B", lambda: bool(K.faults({**C, "state": "asked", "may_cross": "summary"})) and not K.faults({**C, "may_cross": "summary"}))
 check("a value that is no object is refused; none passed is no record", lambda: bool(K.faults("B")) and K.parse(None) == (None, []) and K.of({}) is None and K.of({"consent": {"state": "A"}}) is None)
-check("check_fields accepts a whole consent and refuses an unknown state", lambda: _mdl.check_fields({"consent": C}) == [] and any("state" in w for w in _mdl.check_fields({"consent": {**C, "state": "A"}})) and _mdl.check_fields({"goal": "x"}) == [])
+check("check_fields accepts a whole consent and refuses an unknown state", lambda: _mdl.check_fields({"consent": C}) == [] and any("state" in w for w in _mdl.check_fields({"consent": {**C, "state": "Z"}})) and _mdl.check_fields({"goal": "x"}) == [])
 
 # ---- 2. get
 def lines(g, prefix): return [l for l in _wt_get.stackshot_get(g).splitlines() if l.startswith(prefix)]
