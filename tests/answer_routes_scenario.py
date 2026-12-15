@@ -1789,6 +1789,70 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         r = get("/items/a1/answer-frame")
         check("the list emptied again (the key is read live): the page is gone", r.status_code == 404 and framing(r) == OURS and "zebraword" not in r.text, (r.status_code, framing(r)))
 
+        # ---- 13. the viewer's own origins (POST /prefs/frame-origins), the board's list a fallback
+        XA, XB = "https://frame-a.example.test", "https://frame-b.example.test:8443"
+        PJ = {**SAME, "Content-Type": "application/json"}
+        def save_origins(value, cookie=ME, headers=PJ, raw=None):
+            c.cookies.clear()
+            if cookie: c.cookies.set(_signin._UI_COOKIE, cookie)
+            return c.post("/prefs/frame-origins", content=raw if raw is not None else json.dumps({"origins": value}), headers=headers, follow_redirects=False)
+        stored = lambda email=EMAIL: json.loads(uiprefs.path().read_text(encoding="utf-8"))["users"].get(email, {})
+        ancestors = lambda r: r.headers.get_list("content-security-policy")
+        check("setup: the board's list is empty and nobody has an origin of their own", _cfg.answer_frame_origins() == [] and uiprefs.frame_origins_of(EMAIL) == [] and uiprefs.frame_origins_of(EMAIL2) == [] and uiprefs.frame_origins_of("") == [])
+        res = save_origins([XA])
+        check("a signed-in member saves their own origin", res.status_code == 200 and res.json() == {"origins": [XA]} and uiprefs.frame_origins_of(EMAIL) == [XA] and uiprefs.frame_origins_of(EMAIL2) == [], (res.status_code, res.text))
+        ra, pa = frame("a1")
+        check("with the board's list empty, a member with an origin gets the frame: only their origin may frame it, no X-Frame-Options",
+              ra.status_code == 200 and framing(ra) == ([], [f"frame-ancestors 'self' {XA}"]) and json.loads(pa.at["data-origins"]) == [XA], (ra.status_code, framing(ra), pa.at.get("data-origins")))
+        check("the answer varies by cookie, so a shared cache never serves one member's list to another", "cookie" in ra.headers.get("vary", "").lower(), dict(ra.headers))
+        rb = get("/items/a1/answer-frame", cookie=SECOND)
+        check("a member with none gets the board's catch-all and SAMEORIGIN", rb.status_code == 404 and framing(rb) == OURS and "zebraword" not in rb.text, (rb.status_code, framing(rb)))
+        rn = get("/items/a1/answer-frame", cookie=None, headers=NAV)
+        rz = get("/items/a1/answer-framz", cookie=None, headers=NAV)
+        check("not signed in is today's: the catch-all, the same as for an address no route has", (rn.status_code, rn.content, framing(rn)) == (rz.status_code, rz.content, framing(rz)) and framing(rn) == OURS, (rn.status_code, rz.status_code))
+        _cfg.CFG["ui"]["answer_frame_origins"] = [PARENT]
+        FRAMED_ONE = ([], [f"frame-ancestors 'self' {PARENT}"])
+        ra, pa = frame("a1")
+        check("a member's own list wins over a non-empty board list, and the board's origin is not added", framing(ra) == ([], [f"frame-ancestors 'self' {XA}"]) and json.loads(pa.at["data-origins"]) == [XA] and PARENT not in ra.headers.get("content-security-policy", ""), (framing(ra), pa.at.get("data-origins")))
+        rb, pb = frame("a1", cookie=SECOND)
+        check("a member with none falls back to the board's list", rb.status_code == 200 and framing(rb) == FRAMED_ONE and json.loads(pb.at["data-origins"]) == [PARENT], (rb.status_code, framing(rb)))
+        check("…signed out too (no person, the board's list)", get("/items/a1/answer-frame", cookie=None).status_code == 200 and framing(get("/items/a1/answer-frame", cookie=None)) == FRAMED_ONE)
+        _cfg.CFG["ui"]["answer_frame_origins"] = []
+        res = save_origins([XB, XA.upper().replace("HTTPS", "https"), XB, XA + ":443"])
+        check("entries are written as a browser writes them and kept once each", res.status_code == 200 and res.json() == {"origins": [XB, XA]} and stored()["frame_origins"] == [XB, XA], (res.status_code, res.text, stored()))
+        check("…and the page names them in that order", framing(get("/items/a1/answer-frame")) == ([], [f"frame-ancestors 'self' {XB} {XA}"]), framing(get("/items/a1/answer-frame")))
+        keep = stored()
+        for what, value, raw in (("an http origin", ["http://plain.example.test"], None), ("an origin with a path", ["https://frame-c.example.test/p"], None), ("a wildcard", ["*"], None), ("a header break", ["https://frame-c.example.test;script-src"], None),
+                                 ("a number among them", [XA, 7], None), ("one bad among good", [XB, "https://frame-c.example.test/"], None), ("a text, not a list", XA, None), ("no origins key", None, json.dumps({"x": [XA]})), ("a body that is not an object", None, json.dumps([XA]))):
+            res = save_origins(value, raw=raw)
+            check(f"{what} is refused with a message and nothing is changed", res.status_code == 400 and res.text and not res.text.startswith("{") and stored() == keep, (res.status_code, res.text[:200], stored()))
+        check("the refusal says which entry", "https://frame-c.example.test/p" in save_origins(["https://frame-c.example.test/p"]).text.replace("\\", ""))
+        many = [f"https://frame-{i}.example.test" for i in range(9)]
+        res = save_origins(many)
+        check("nine origins are refused", res.status_code == 400 and stored() == keep, (res.status_code, res.text[:200]))
+        res = save_origins(many[:8])
+        check("eight are kept", res.status_code == 200 and stored()["frame_origins"] == many[:8] and uiprefs.frame_origins_of(EMAIL) == many[:8], (res.status_code, res.text[:200]))
+        res = save_origins(many[:2] + [many[0]] * 8)
+        check("the cap counts the entries after repeats are dropped", res.status_code == 200 and uiprefs.frame_origins_of(EMAIL) == many[:2], (res.status_code, res.text[:200]))
+        before_gates = stored()
+        for what, kw, want in (("not signed in", {"cookie": None}, 403), ("a forged cookie", {"cookie": "forged.cookie"}, 403), ("another origin", {"headers": {**PJ, "Origin": PARENT}}, 403),
+                               ("no Origin or Referer", {"headers": {"Content-Type": "application/json"}}, 403), ("a body that is not JSON content", {"headers": {**SAME, "Content-Type": "text/plain"}}, 415), ("a body that is not JSON", {"raw": "origins=x"}, 400)):
+            res = save_origins([XA], **kw)
+            check(f"the setter refuses {what}", res.status_code == want and stored() == before_gates, (what, res.status_code, res.text[:100]))
+        res = save_origins([XA], raw=json.dumps({"origins": [XA], "pad": "x" * 5000}))
+        check("the setter refuses a body over 4 KB", res.status_code == 413 and stored() == before_gates, res.status_code)
+        check("one member's save leaves another's alone", uiprefs.frame_origins_of(EMAIL2) == [] and EMAIL2 not in json.loads(uiprefs.path().read_text(encoding="utf-8"))["users"])
+        uiprefs.set_lang(EMAIL, "ko"); uiprefs.set_lang(EMAIL, "en")
+        res = save_origins([])
+        check("an empty list removes the key and leaves the member's other settings", res.status_code == 200 and res.json() == {"origins": []} and "frame_origins" not in stored() and stored().get("lang") == "en" and uiprefs.frame_origins_of(EMAIL) == [], (res.status_code, stored()))
+        res = save_origins([])
+        check("…again is no error", res.status_code == 200 and "frame_origins" not in stored())
+        r = get("/items/a1/answer-frame")
+        check("with the member's list gone and the board's empty: the catch-all again, read live", r.status_code == 404 and framing(r) == OURS, (r.status_code, framing(r)))
+        res = save_origins([XA], cookie=SECOND)
+        uiprefs.set_frame_origins(EMAIL2, [])
+        check("a member with nothing else and an empty list has no entry", res.status_code == 200 and EMAIL2 not in json.loads(uiprefs.path().read_text(encoding="utf-8"))["users"], res.status_code)
+
     print(("ok" if not fails else "FAILED") + f": answer frame scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
 
 

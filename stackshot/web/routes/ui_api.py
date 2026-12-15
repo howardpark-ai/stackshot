@@ -99,6 +99,26 @@ async def lang_save(request: Request):
     return JSONResponse({"lang": lang}, headers={"Cache-Control": "no-store"})
 
 
+async def frame_origins_save(request: Request):
+    """Save the origins of the signed-in person's own sites that may show the answer frame (GET /items/<key>/answer-frame) in a frame. Body (JSON): {"origins": ["https://chat.example.com", ...]}, a list of at
+    most 8 exactly-https origins (config.frame_origin); an empty list removes the person's setting. Anything else is 400 with the reason. Kept per person on the server (uiprefs.py) and read on every request:
+    the answer frame lets the viewer's own list frame it, and falls back to the board's [ui] answer_frame_origins for a person with none. The gates are the order save's (_prefs_body): signed in to the board
+    (403 otherwise), from the board's own origin (403), a JSON body of at most 4 KB (413, 415, 400). A settings file that cannot be read or written is 503, and nothing is changed. Answers {"origins": [...]}."""
+    email, d, refused = await _prefs_body(request, "frame origins")
+    if refused is not None:
+        return refused
+    if not isinstance(d, dict) or "origins" not in d:
+        return PlainTextResponse('send {"origins": ["https://<host>", ...]}', status_code=400)
+    try:
+        origins = _uiprefs.set_frame_origins(email, d["origins"])
+    except ValueError as e:
+        return PlainTextResponse(f"refused: {e}", status_code=400, headers={"Cache-Control": "no-store"})
+    except OSError as e:
+        print(f"frame origins not saved: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return PlainTextResponse("the frame origins could not be saved on the server; try again", status_code=503, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"origins": origins}, headers={"Cache-Control": "no-store"})
+
+
 async def panel_order_save(request: Request):
     """Save the signed-in person's order of the board's side panel's sections (Machines, Runners, Anchor hub, Audit, Projects), or put it back to the default. Body (JSON):
     {"order": ["runners", "machines", ...]} or {"reset": true}. The order is kept per person on the server (uiprefs.py), so every device shows it. The gates are the
@@ -526,6 +546,7 @@ def register(mcp, *, contact_label, runner_status, phase_sweep_status) -> None:
     _contact_label, _runner_status, _phase_sweep_status = contact_label, runner_status, phase_sweep_status
     mcp.custom_route("/prefs/panel-open", methods=["POST"])(panel_open_save)
     mcp.custom_route("/prefs/lang", methods=["POST"])(lang_save)
+    mcp.custom_route("/prefs/frame-origins", methods=["POST"])(frame_origins_save)
     mcp.custom_route("/prefs/panel-order", methods=["POST"])(panel_order_save)
     mcp.custom_route("/colors/combos", methods=["GET"])(colors_combos_list)
     mcp.custom_route("/colors/combos", methods=["POST"])(colors_combos_save)

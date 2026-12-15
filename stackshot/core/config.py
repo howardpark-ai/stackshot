@@ -869,7 +869,8 @@ def shell_url() -> str:
     return v if shell_url_ok(v) else ""
 
 
-# [ui] answer_frame_origins: the origins whose pages may show the answer frame (GET /items/<key>/answer-frame) in a frame. An entry is written into a response header and
+# [ui] answer_frame_origins: the origins whose pages may show the answer frame (GET /items/<key>/answer-frame) in a frame. This list is the FALLBACK: a signed-in person's own list
+# (web/uiprefs.py frame_origins, POST /prefs/frame-origins) is used first, and this one only for a person with none; it is to be removed in a later release. An entry is written into a response header and
 # into the frame's page as a postMessage target, so it is accepted only as exactly https://<host>[:<port>] with an ASCII host name or IPv4 address: no path (not even "/"),
 # query, fragment, user name, wildcard, IPv6 literal, space or punctuation a header would read as more than one origin.
 _FRAME_ORIGIN = re.compile(r"https://((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?::([1-9][0-9]{0,4}))?", re.I | re.A)

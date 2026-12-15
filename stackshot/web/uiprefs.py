@@ -9,6 +9,8 @@ What is stored, in one small JSON file in the state dir (<state>/ui-prefs.json),
   panel_open   whether the side panel is open (pinned beside the page) on a wide screen, as the person last left it: the same on every page. The default is open and is
                stored as no key; only a person who closed it has `"panel_open": false`, and opening it again removes the key. A key of any other value reads as open, so a file
                written before this key existed needs no migration. Under 800 px the panel is a drawer that starts closed whatever this says, and the drawer is never stored.
+  frame_origins  the https origins of the person's own sites that may show the answer frame (GET /items/<key>/answer-frame) in a frame, at most MAX_FRAME_ORIGINS, each exactly as
+               config.frame_origin writes one. A person with none has no key; saving an empty list removes it. The board's [ui] answer_frame_origins is the fallback for a person with none.
   lang         the language the person reads the pages in, a code of i18n.LANGS. A person who never picked has no key and reads the board's default language (i18n.board_default: its configured locale, else English); a pick, English included, is stored as `"lang": "<code>"` and wins over it.
                A value that is not one of LANGS counts as no pick. Whether that language has a catalog is the page renderer's question (i18n.available), not this file's.
 
@@ -41,6 +43,7 @@ from stackshot.web import i18n as _i18n
 PANEL_SECTIONS: tuple[str, ...] = ("machines", "runners", "anchorhub", "audit-panel", "projects-panel")
 MAX_NAMES = 32          # a request carries at most this many names (the panel has five): more is refused as malformed
 MAX_NAME_LEN = 40
+MAX_FRAME_ORIGINS = 8   # a person's own list of frame origins holds at most this many (after repeats are dropped)
 _LOCK = threading.RLock()
 
 
@@ -204,6 +207,56 @@ def set_lang(email: str, lang: Any) -> str:
         _put_lang(d, email, lang)
         _save(d)
     return lang
+
+
+def _clean_origins(v: Any) -> list[str]:
+    """The valid origins of a stored list (config.frame_origin), once each, at most MAX_FRAME_ORIGINS; anything else in it, or a value that is not a list, is left out. Nothing a header would
+    read as more than an origin comes out, whatever the file holds."""
+    got = (_cfg.frame_origin(o) for o in v) if isinstance(v, list) else ()
+    return list(dict.fromkeys(o for o in got if o))[:MAX_FRAME_ORIGINS]
+
+
+def frame_origins_of(email: str) -> list[str]:
+    """The origins the person allowed to frame the answer frame; [] for someone who set none, for nobody signed in and for a file that cannot be read (a read writes nothing)."""
+    if not email:
+        return []
+    try:
+        with _LOCK:
+            entry = _load()["users"].get(email, {})
+    except OSError:
+        return []
+    return _clean_origins(entry.get("frame_origins"))
+
+
+def set_frame_origins(email: str, origins: Any) -> list[str]:
+    """Save the person's frame origins and return them as stored: each written as config.frame_origin writes it, once each, in the order given. `origins` must be a list of at most MAX_FRAME_ORIGINS
+    exactly-https origins (ValueError naming the first one that is not, or the count; nothing is changed). An empty list removes the key, and a person left with no setting has no entry.
+    Raises OSError when the file cannot be read or written; nothing is changed then."""
+    if not isinstance(origins, list):
+        raise ValueError("origins must be a list of https origins")
+    clean: list[str] = []
+    for o in origins:
+        got = _cfg.frame_origin(o)
+        if not got:
+            raise ValueError(f"{str(o)[:80]!r} is not an https origin: write https://<host> or https://<host>:<port>, with nothing after it")
+        if got not in clean:
+            clean.append(got)
+    if len(clean) > MAX_FRAME_ORIGINS:
+        raise ValueError(f"at most {MAX_FRAME_ORIGINS} origins ({len(clean)} given)")
+    with _LOCK:
+        d = _load()
+        u = d["users"].get(email)
+        if clean:
+            if isinstance(u, dict) and u.get("frame_origins") == clean:
+                return clean
+            d["users"].setdefault(email, {})["frame_origins"] = clean
+        else:
+            if not isinstance(u, dict) or "frame_origins" not in u:
+                return clean
+            u.pop("frame_origins", None)
+            _tidy(d, email)
+        _save(d)
+    return clean
 
 
 def panel_order(email: str) -> list[str]:

@@ -6,13 +6,26 @@ The code is `stackshot/web/routes/answer_frame.py` (who asks, the headers) and `
 
 ## Turning it on
 
+Each person sets the origins of their own sites, signed in to the board:
+
+```
+POST /prefs/frame-origins
+{"origins": ["https://chat.example.com"]}
+```
+
+- The setting is per person, kept on the server beside the language, and read on every request. An empty list removes it. At most 8 entries; a bad entry refuses the whole save (400) with the entry named.
+- The page uses the viewing person's list. A person with none, and a request with no board session, are answered by the board's config list (below); with that empty too the address is answered like one no route has, and no response of the board says anything new about frames.
+- Every answer of the page says `Vary: Cookie`, as which origins it names depends on who asks.
+
+The board's config list is the fallback, still honored in this release and to be removed in a later one. Move your origin to your own setting:
+
 ```toml
 [ui]
 answer_frame_origins = ["https://chat.example.com"]
 ```
 
-- The list is empty by default. While it is empty the address is answered like one no route has, and no response of the board says anything new about frames.
-- Each entry is exactly `https://<host>` or `https://<host>:<port>`: no path, query, trailing slash, wildcard, space, semicolon, comma or quote, no user name, and a name in ASCII (a name in another script in its `xn--` form). A bad entry is a config note (`stackshot doctor`, the server's start) and is ignored: it never reaches a header. The key is read live.
+- That list is empty by default, and the shared board config need not carry a person's site any more.
+- Each entry, in either place, is exactly `https://<host>` or `https://<host>:<port>`: no path, query, trailing slash, wildcard, space, semicolon, comma or quote, no user name, and a name in ASCII (a name in another script in its `xn--` form). A bad entry in the config is a note (`stackshot doctor`, the server's start) and is ignored; in a person's own list it is refused when saved. It never reaches a header. Both are read live.
 - The board has to ask for a sign-in itself (`[auth] ui_open = false`, with auth on). A board served open, or with auth off, issues no board session, so the frame only ever shows its sign-in link.
 - The page that holds the frame has to be on the same site as the board, over https (for example `chat.example.com` beside `board.example.com`). The sign-in cookie is `SameSite=Lax`, which a browser does not send into a frame under another site's page: there the frame always reads as signed out.
 
@@ -52,11 +65,11 @@ The frame posts this to `window.parent`, on load and whenever a field changes:
 - `state` is one of the states above.
 - `typing` is true while the note box has the focus.
 - No message holds a word of the item, the answer, or a token.
-- The target origin is always one of the configured origins, never `*`. A configured origin that is not the parent's receives nothing.
+- The target origin is always one of the origins named for this response (the person's own list, else the configured ones), never `*`. A configured origin that is not the parent's receives nothing.
 
 ## Messages from the page that holds it
 
-Both are taken only when the sender is the parent window and its origin is a configured one. `source` is any string.
+Both are taken only when the sender is the parent window and its origin is one of those. `source` is any string.
 
 | Message | What the frame does |
 |---|---|
@@ -75,7 +88,7 @@ Confirm (or the Send arrow) posts the form to the board's one answer route, `POS
 
 ## What protects it
 
-- Only this route's responses say who else may show them: `Content-Security-Policy: frame-ancestors 'self' <the configured origins>` and no `X-Frame-Options`, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Every other response keeps what `stackshot/web/frame_guard.py` gives it. `frame-ancestors` is checked against every page above the frame, so a configured origin that is itself framed by another site shows nothing.
+- Only this route's responses say who else may show them: `Content-Security-Policy: frame-ancestors 'self' <the viewing person's origins, else the configured ones>` and no `X-Frame-Options`, with `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`. Every other response keeps what `stackshot/web/frame_guard.py` gives it. `frame-ancestors` is checked against every page above the frame, so a configured origin that is itself framed by another site shows nothing.
 - A GET writes nothing to the board's data. Loading the frame counts as a visit for the length of the sign-in, as opening any board page does.
 - What an item says is escaped, and the page's script reads its data from escaped attributes, never from text written into the script.
 - Clicks. A page that may frame the board could try to place something over the frame, or move it, so that a person presses what they did not mean to. Answering takes two presses at two places (a card, then Confirm), nothing is picked beforehand, Confirm stays off until there is a pick or a note, and the parent can only ask for a refresh or a theme. It cannot read the frame, pick, type or send. These lower the risk and do not remove it: list only origins you run and trust as you trust the board.
