@@ -1210,10 +1210,10 @@ def proof_stage(items: dict[str, dict[str, Any]], anchors: dict[str, Any], now: 
     return found, info
 
 
-def folded_stage(items: dict[str, dict[str, Any]], now: float) -> list[dict[str, Any]]:
+def folded_stage(items: dict[str, dict[str, Any]], now: float, front: Any = None) -> list[dict[str, Any]]:
     """The still-open folded-open findings (audit/folded_open.py), for the summary; a read that fails lists none."""
     try:
-        return _fo.folded_findings(items, now)
+        return _fo.folded_findings(items, now, None, front)
     except Exception as e:  # noqa: BLE001  — the listing is no reason to lose the run
         print(f"audit: folded-open findings not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return []
@@ -1609,7 +1609,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
 
     model_found, entries, calls = judge(items, picked, now, env, rubric, t0)
     pw_found, pw = proof_stage(items, anchors, now, env)      # the proof-waits stage: code only, after the model checks and before the pages stage
-    fo_found = folded_stage(items, now)      # the folded-open findings are listed, never sent: the ten-minute tick tells the mover once
+    fo_found = folded_stage(items, now, getattr(env, "is_front", None))      # the folded-open findings are listed, never sent: the ten-minute tick tells the mover once
     pg = pages_stage(env, t0)                       # the page-debt call, once per run, under the same time limit as the judgment calls
     keep, again = carried(prev_judged, items, {s["id"] for s in picked}, by_shown)
     judged = {**keep, **entries}

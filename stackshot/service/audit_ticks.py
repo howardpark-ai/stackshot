@@ -1078,7 +1078,7 @@ def _folded_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]
     now = time.time() if now is None else now
     items = items if items is not None else _hooks().next_report_all(None)
     env = env if env is not None else _silence_env()
-    found = _fo.folded_findings(items, now, _silence.queued(items, now, env))
+    found = _fo.folded_findings(items, now, _silence.queued(items, now, env), getattr(env, "is_front", None))
     done: list[str] = []
     told: dict[str, list[tuple[str, str]]] = {}      # mover -> (item, line) of its message
     for f in found:
@@ -1095,10 +1095,12 @@ def _folded_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]
                     continue
                 who = _sr._session_label(f["mover"])
                 meta["folded_tell"] = {"keys": [*keys, f["key"]][-FOLDED_KEEP:], "at": now}
-                _stall.note(meta, now, f"the audit read {f['where']} as folded into {f['other_id']} ({f['other_state']}) and told {who}: complete this item as superseded by {f['other_id']}, or reword the step")
+                _stall.note(meta, now, (f"the audit read {f['where']} naming {f['other_id']} ({f['other_state']}) and told {who}: the step may already be done by it; check it and tick or drop the step" if f["kind"] == _fo.DONE_ELSEWHERE
+                                        else f"the audit read {f['where']} as folded into {f['other_id']} ({f['other_state']}) and told {who}: complete this item as superseded by {f['other_id']}, or reword the step"))
                 _writes.save(gid, item, note="audit: folded item told")
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({f['project']})"
-            told.setdefault(f["mover"], []).append((gid, f"{lead}: {f['detail']}. If it was folded in, complete this item as superseded by {f['other_id']}; if not, reword the step"))
+            told.setdefault(f["mover"], []).append((gid, (f"{lead}: {f['detail']}. The step may already be done by that item; check it, then tick or drop the step" if f["kind"] == _fo.DONE_ELSEWHERE
+                                                else f"{lead}: {f['detail']}. If it was folded in, complete this item as superseded by {f['other_id']}; if not, reword the step")))
             done.append(gid)
             print(f"audit: {gid} {f['kind']}, mover {f['mover']} told", file=sys.stderr, flush=True)
         except Exception as e:  # noqa: BLE001  — one item never stops the others

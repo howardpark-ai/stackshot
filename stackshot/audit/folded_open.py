@@ -36,8 +36,8 @@ DONE_ELSEWHERE = "step_done_elsewhere"
 KINDS = (FOLDED, DONE_ELSEWHERE)
 TIMELINE_LINES = 3      # the newest timeline lines of the item's own mover that are read
 
-_EN = (r"folded\s+in\s?to|merged\s+in\s?to|superseded\s+by|absorbed\s+in\s?to|replaced\s+by|duplicate\s+of|covered\s+by|moved\s+in\s?to|now\s+tracked\s+in")
-_KO = r"\ud569\ucce4|\ud569\uccd0|\ud1b5\ud569|\ud761\uc218|\ub300\uccb4|\uc911\ubcf5|\ub85c\s*\uc62e\uacbc|\uc5d0\uc11c\s*\uc774\uc5b4"
+_EN = (r"folded\s+in\s?to|merged\s+in\s?to|superseded\s+by|absorbed\s+in\s?to|duplicate\s+of|moved\s+in\s?to|now\s+tracked\s+in")
+_KO = r"\ud569\ucce4|\ud569\uccd0|(?:\ud1b5\ud569|\ud761\uc218|\ub300\uccb4)(?:\ub428|\ub410|\ub418\uc5c8|\ud588)|\uc911\ubcf5(?:\ub428|\ub410|\ub418\uc5c8)|\ub85c\s*\uc62e\uacbc"      # verb forms only: joined / merged / absorbed / replaced / duplicated (done), moved to; the noun forms (integration, replacement, duplicate) name no fold
 _PHRASE_EN = re.compile(r"(?<![\w-])(?:" + _EN + r")(?![\w-])", re.I)
 _PHRASE_KO = re.compile(_KO)
 _NEG_EN = re.compile(r"\b(?:not|never|no\s+longer|instead\s+of|rather\s+than|unless|if|whether)\b|n't\b", re.I)
@@ -49,7 +49,7 @@ _PR_BEFORE = re.compile(r"(?:\bPRs?|\bpull\s+requests?)\s*$", re.I)
 _WINDOW = 40      # the characters either side of a Korean phrase that are read for the id
 
 
-_REF = _gh.NamedRx(r"(?<![\w/-])<B>\s*#\s*[a-z]?(\d+)|(?<![\w#/-])(?:item|issue)\s*#?(\d+)\b|(?<![\w#/-])#(\d+)\b|(?<![\w#/-])([a-z])(\d+)\b", re.I)
+_REF = _gh.NamedRx(r"(?<![\w/-])<B>\s*#\s*[a-z]?(\d+)(?![A-Za-z0-9_])|(?<![\w#/-])(?:item|issue)\s*#?(\d+)(?![A-Za-z0-9_])|(?<![\w#/-])#(\d+)(?![A-Za-z0-9_])|(?<![\w#/-])([a-z])(\d+)(?![A-Za-z0-9_])", re.I)
 # an item id as a line writes it: <board>#N (any name of this board), `item N` / `issue N`, a bare #N (not a pull request), or the store form (g7, with this board's issues letter)
 
 
@@ -155,17 +155,17 @@ def _finding(kind: str, gid: str, it: dict[str, Any], mover: str, where: str, li
             "detail": f"{where} says \"{_ac._clip(line, 140)}\": {_gh.shown(other)} is {state}"}
 
 
-def folded_findings(items: dict[str, dict[str, Any]], now: float, queue: "dict[str, str] | None" = None) -> list[dict[str, Any]]:
+def folded_findings(items: dict[str, dict[str, Any]], now: float, queue: "dict[str, str] | None" = None, front: Any = None) -> list[dict[str, Any]]:
     """The folded / done-elsewhere findings over the open items whose mover is a session, in id order (at most one per item and named item). An item that cannot be read is left out.
-    Gates as the idle mover's tell reads them: an item the board shows waiting, held or queued behind another is left alone, except that a parked item with a folded phrase is still read."""
+    `front(name, project)` says who is a front agent: such a mover is left alone. Gates as the idle mover's tell reads them: an item the board shows waiting, held or queued behind another is left alone, except that a parked item with a folded phrase is still read."""
     out: list[dict[str, Any]] = []
     for gid in sorted(items, key=_ac._num):
         if items[gid].get("status") != "open":
             continue
         try:
             it, meta, after_open, mover = _ac._item_view(items, gid)
-            if _ac._no_session(mover):
-                continue
+            if _ac._no_session(mover) or (front is not None and front(mover, str(meta.get("project") or ""))):
+                continue      # no tell to a front agent: the owner's own agent
             on_agent = _silence.reading(it, mover, after_open, now, (queue or {}).get(gid, "")) == "agent" and not _wt.is_parked(it)
             parked = _wt.is_parked(it)
             if not on_agent and not parked:

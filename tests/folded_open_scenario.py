@@ -14,6 +14,7 @@ no message really sent.
   8  an audit that is off does nothing; the ten-minute tick runs the rule
   9  words that only quote the phrase read nothing: the description, a timeline line another writer wrote, a code span, a pull request number
   10 a parked item with a folded phrase is flagged; a parked item with a step on a completed item is not
+  12 review fixes (front agent, glued ids, Korean verb forms, English phrases, done-elsewhere wording)
   11 the daily run's summary lists the still-open ids
 
 Every rule that a guard decides is a probe that returns whether the rule held, run twice: as the code is (it must hold) and with that one guard reverted (it must fail)."""
@@ -97,17 +98,17 @@ def mt(i): return rd(i)["metadata"]
 def wipe():
     for p_ in (T / "store/g").glob("*.json"): p_.unlink()
     sent.clear()
-def tick(at=None):
+def tick(at=None, env=None):
     """One pass of the folded-open tell at `at` (default now0) → the ids told ([] when the pass does not exist)."""
     at = now0 if at is None else at
     CLK.t = at
-    try: return audit_ticks_svc._folded_tell_tick(now=at)
+    try: return audit_ticks_svc._folded_tell_tick(now=at, env=env)
     except AttributeError: return None
     finally: CLK.t = None
 def to(name): return [x for x in sent if x[1] == U[name]]
 def history(i): return [e["text"] for e in ST.log_of(mt(i))]
-def found(i=7):
-    try: return [f for f in FO.folded_findings({f"g{p.stem}": json.loads(p.read_text()) for p in (T / "store/g").glob("*.json")}, now0) if f["gid"] == f"g{i}"]
+def found(i=7, front=None):
+    try: return [f for f in FO.folded_findings({f"g{p.stem}": json.loads(p.read_text()) for p in (T / "store/g").glob("*.json")}, now0, None, front) if f["gid"] == f"g{i}"]
     except Exception: return None
 class _Err:
     def __enter__(self): self.old, self.buf = sys.stderr, io.StringIO(); sys.stderr = self.buf; return self
@@ -158,7 +159,7 @@ check("1 nobody but the mover is told", all(x[1] == U["builder-a"] for x in sent
 wipe(); put(9, mover="builder-b"); put(7, next="builder-a: item 9 \ud56d\ubaa9\uc73c\ub85c \ud569\ucce4\uc74c, 9\uac00 \ub05d\ub098\uba74 \ub2eb\uae30")
 got = tick()
 check("2 a Korean folded line is flagged once and the mover is told", got == ["g7"] and len(to("builder-a")) == 1 and tick(now0 + 10 * MIN) == [] and len(sent) == 1, (got, sent))
-wipe(); put(9, mover="builder-b"); put(7, next="builder-a: item 9 \ud56d\ubaa9\uc740 7\ubc88 \ud56d\ubaa9\uacfc \uc911\ubcf5\uc774\ub77c \ub2eb\uae30")
+wipe(); put(9, mover="builder-b"); put(7, next="builder-a: item 9 \ud56d\ubaa9\uc740 7\ubc88 \ud56d\ubaa9\uacfc \uc911\ubcf5\ub428 \ub2eb\uae30")
 check("2 a Korean duplicate line is flagged", tick() == ["g7"], sent)
 wipe(); put(9, mover="builder-b"); put(7, next="builder-a: do the thing", work=[{"agent": "builder-a", "text": "item 9 \uc5d0 \ud761\uc218\ub428", "state": "in progress", "ts": now0 - 30 * MIN}])
 check("2 a status line is read too", tick() == ["g7"], (found(), mt(7)))
@@ -167,7 +168,7 @@ check("2 a status line is read too", tick() == ["g7"], (found(), mt(7)))
 check("3 'not folded into' reads nothing", silent("not folded into item 9, keep going"))
 check("3 'no longer' reads nothing", silent("no longer merged into item 9, keep going"))
 check("3 'instead of' reads nothing", silent("instead of superseded by item 9, ship it here"))
-wipe(); put(9, mover="builder-b"); put(7, next="builder-a: item 9 \ud1b5\ud569\uc740 \ud558\uc9c0 \uc54a\uc74c")
+wipe(); put(9, mover="builder-b"); put(7, next="builder-a: item 9 \ud569\uccd0\uc9c0\uc9c0\u0020\uc54a\uc74c")
 check("3 a Korean negation reads nothing", tick() == [] and sent == [], sent)
 rule("3 the guard decides it", lambda: silent("not folded into item 9, keep going"), [(FO, "_negated", lambda *a, **k: False)] if FO else [])
 
@@ -184,7 +185,7 @@ check("5 the item itself reads nothing", tick() == [] and sent == [])
 wipe(); put(9, mover="builder-b", status="completed", act=30, outcome="done"); put(7, act=90, next="builder-a: verify the export on item 9")
 got = tick(); text = to("builder-a")[0][2] if to("builder-a") else ""
 check("6 a step naming an item completed (done) after it was written is flagged", got == ["g7"] and len(to("builder-a")) == 1, (got, sent))
-check("6 the tell says which item, with what outcome, and when", _gh.shown("g9") in text and "completed (done)" in text and "reword the step" in text, text)
+check("6 the tell says which item, with what outcome, and when", _gh.shown("g9") in text and "completed (done)" in text and "tick or drop the step" in text, text)
 check("6 the second tick says nothing", tick(now0 + 10 * MIN) == [], sent)
 check("6 a step that waits on it reads nothing", silent("waits on item 9 to finish", other_status="completed", act=30, outcome="done"))
 check("6 'after' reads as a wait", silent("after item 9, verify the export", other_status="completed", act=30, outcome="done"))
@@ -232,6 +233,34 @@ wipe(); put(9, mover="builder-b"); put(7, next="builder-a: folded into item 9, c
 check("10 a parked item with a folded phrase is flagged", tick() == ["g7"], (mt(7).get("hold"), found()))
 wipe(); put(9, mover="builder-b", status="completed", act=30, outcome="done"); put(7, act=90, next="builder-a: verify the export on item 9", hold=True)
 check("10 a parked item with a step on a completed item is not flagged", tick() == [] and sent == [])
+
+# ================================================================ 12. review fixes: a front agent, an id glued to a particle, Korean verb forms only, the English phrases, the done-elsewhere wording
+def flagged(text, **kw):
+    """Item 7 says `text` in its next, item 9 is open → was it told (once)?"""
+    wipe(); put(9, mover="builder-b"); put(7, next=f"builder-a: {text}", **kw)
+    return tick() == ["g7"] and len(to("builder-a")) == 1
+wipe(); put(9, mover="builder-b"); put(7, mover="home-main", next="home-main: folded into #9, close once 9 ships")
+import stackshot.audit.audit_run as _arun
+check("12 a front agent's item is not told", tick(env=_arun.Env(front=lambda who, project: who == "home-main")) == [] and sent == [], sent)
+check("12 ...the pure rule skips a mover the front test names", found(front=lambda who, project: who == "home-main") == [] and len(found()) == 1, found())
+wipe(); put(9, mover="builder-b"); put(7, next="builder-a: folded into #9, close once 9 ships")
+check("12 ...and an item of a builder still is", tick() == ["g7"], sent)
+check("12 an id glued to the Korean 'into' particle is flagged", flagged("#9\uc73c\ub85c\u0020\ud569\uccd0\uc84c\uc74c, close it"))
+check("12 ...and with a space", flagged("#9 \uc73c\ub85c\u0020\ud569\uccd0\uc84c\uc74c, close it"))
+check("12 a Korean noun phrase reads nothing: integration tests", silent("item 9 \ud1b5\ud569\u0020\ud14c\uc2a4\ud2b8 " + "\ub9c8\ubb34\ub9ac"))
+check("12 ...replacement plan", silent("item 9 \ub300\uccb4\u0020\ubc29\uc548 " + "\uac80\ud1a0"))
+check("12 ...duplicate check", silent("item 9 \uc911\ubcf5\u0020\uac80\uc0ac " + "\ud558\uae30"))
+check("12 a Korean verb form is flagged: integrated", flagged("item 9 \ud1b5\ud569\ub428"))
+check("12 ...replaced", flagged("item 9 \ub300\uccb4\ub428"))
+check("12 ...duplicated", flagged("item 9 \uc911\ubcf5\ub428"))
+check("12 'continued from' is no fold", silent("item 9 \uc5d0\uc11c\u0020\uc774\uc5b4 " + "\uc791\uc5c5"))
+check("12 'covered by #9 tests' reads nothing", silent("covered by #9 tests, ship it"))
+check("12 'replaced by item 9' reads nothing", silent("replaced by item 9 in the next release"))
+check("12 'duplicate of' and 'superseded by' still read", flagged("duplicate of item 9, close it") and flagged("superseded by item 9, close it"))
+wipe(); put(9, mover="builder-b", status="completed", act=30, outcome="done"); put(7, act=90, next="builder-a: verify the export on item 9")
+tick(); text = to("builder-a")[0][2] if to("builder-a") else ""; hist = " ".join(history(7))
+check("12 the done-elsewhere tell says the step may already be done, never 'folded' or 'superseded'", "may already be done" in text and "tick or drop" in text and "folded" not in text and "superseded" not in text, text)
+check("12 ...and so does its History line", "may already be done" in hist and "tick or drop" in hist and "folded" not in hist and "superseded" not in hist, hist)
 
 # ================================================================ 11. the daily listing
 wipe(); put(9, mover="builder-b"); put(7, next="builder-a: folded into item 9, close once 9 ships")
