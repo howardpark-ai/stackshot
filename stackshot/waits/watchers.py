@@ -641,9 +641,11 @@ def chases_line(meta: dict[str, Any], label=str) -> str:
     return f"chases: {len(rows)} (last by {label(str(last.get('by') or ''))}: {last.get('note') or ''})"
 
 
-def matches_line(n: int, last: float, floor: float, when=str) -> str:
+def matches_line(n: int, last: float, floor: float, when=str, unwatched: bool = False) -> str:
     """get's `matches: <n> since <floor>, last <time>` for an open anchor wait: the notices logged for its anchor since the wait's own stamp (service/watching.anchor_matches); with none, `matches: 0 since <floor> (watcher
     alive, nothing seen)`. It counts log lines (a burst of events is one), reads 30 days back at most, and the floor is the wait's stamp, which a wait seen first only now has from then."""
+    if unwatched:      # the hub drops the anchor on this board (service/watching.anchors_unwatched): no watcher, whatever the count
+        return "matches: not watched: this board is shared and cannot read a person's own mailbox or Drive"
     if n <= 0:
         return f"matches: 0 since {when(floor)} (watcher alive, nothing seen)"
     return f"matches: {n} since {when(floor)}, last {when(last)}"

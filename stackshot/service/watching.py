@@ -507,6 +507,25 @@ def watched_anchors(it: dict[str, Any]) -> list[str]:
     return []
 
 
+def _wait_urls(it: dict[str, Any], urls: list[str], store: Any) -> tuple[Any, list[str]]:
+    """(the anchor store, the anchors an open anchor wait waits on): `urls` as the watchers own them, else the anchors scoped to the item (the minute pass releases it by them)."""
+    gid = str(it.get("gid") or it.get("id") or "")
+    try:
+        store = _anc.load() if store is None else store
+    except Exception:  # noqa: BLE001
+        store = {}
+    if not urls and gid:      # an anchor wait the watchers do not own (no stored anchor): the anchors scoped to the item are what it waits on
+        urls = _ascope.scoped_map(store).get(gid, [])
+    return store, urls
+
+
+def anchors_unwatched(it: dict[str, Any], store: Any = None) -> bool:
+    """True when every anchor the item waits on is one the anchor hub drops on this board: it reads a person's own account (anchors.reads_own_account) and this board is not personal
+    (config.board_kind), the rule of the hub's `_personal_only`. Such a wait is never watched, whatever the log holds."""
+    urls = _wait_urls(it, watched_anchors(it), store)[1]
+    return bool(urls) and _cfg.board_kind() != "personal" and all(_anc.reads_own_account(anchor_key(u)) for u in urls)
+
+
 def anchor_matches(it: dict[str, Any], store: Any = None) -> tuple[int, float, float] | None:
     """How an open item's anchor wait is going: (n, last, floor), the notices the anchor receiver logged for the wait's anchor since `watch_floor` (n; the newest one's time as `last`, 0.0 when none), or None
     when the item is not open or does not wait on an anchor. Computed from the routing log on each call, nothing stored. It counts the log's lines, so a burst of events is one line; a read looks back 30 days at
@@ -518,13 +537,7 @@ def anchor_matches(it: dict[str, Any], store: Any = None) -> tuple[int, float, f
     urls = watched_anchors(it)
     if not urls and _watch.stored_kind(meta) not in ("", "anchor"):      # a time, item, relay, event or list wait has no anchor to count
         return None
-    gid = str(it.get("gid") or it.get("id") or "")
-    try:
-        store = _anc.load() if store is None else store
-    except Exception:  # noqa: BLE001
-        store = {}
-    if not urls and gid:      # an anchor wait the watchers do not own (no stored anchor): the anchors scoped to the item are what it waits on (the minute pass releases it by them)
-        urls = _ascope.scoped_map(store).get(gid, [])
+    store, urls = _wait_urls(it, urls, store)
     if not urls:
         return None
     proj = str(meta.get("project") or "")
