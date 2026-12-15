@@ -38,7 +38,7 @@ from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved 
     account_name, _SLOT, with_account, _scope_href, closed_of, closed_href,
     home_href, closed_of_in, own_name, own_closed, own_view, page_at,
     _SENT, render_read, bare_item, item_at, own_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
-    named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope,
+    named_boards, resolve_board, needs_board, sent_at, own_home, is_own_scope, elsewhere,
 )
 
 
@@ -53,10 +53,17 @@ def _own(name: str) -> bool:
 
 def canvas_view(request: Request, scope: tuple[str, ...]) -> Response:
     """`GET /?board=<name>&canvas=<n>[&v=<id>]`, for a person the sign-in and the board list have let in: the canvas's bar and its one sandboxed frame (ui/canvas.py `shell` with `in_shell`), the same page the old shell address
-    drew, at the `/` shell. The page's bytes are never here: the frame's address is the canvas's raw path under the board's name, which keeps its own headers (web/canvas_guard.py). This server's own board alone; any other name,
-    no board named, and a canvas or version the store lacks are the one 404 `root` gives."""
+    drew, at the `/` shell. The page's bytes are never here: the frame's address is the canvas's raw path under the board's name, which keeps its own headers (web/canvas_guard.py). This server's own board is drawn here. Another board of
+    the person's keeps its canvases in its own server, not this one: a well-formed number (and version) is one 302 to that board's own address with `?at=board`, the mark `canvas_redirect` there reads as "draw it here" so it never comes
+    back, and that server tells a canvas it lacks as the old address does. No board named, a malformed number or version, a name that is none of the person's, and any other board for a render cookie (it opens its own board's pages only) are the one 404 `root` gives."""
+    from stackshot.service import canvas as _canvas
     from stackshot.web.routes import canvas as _routes_canvas
     from stackshot.web.ui import canvas as _ui_canvas
+    if elsewhere(scope) and not render_read(request):      # a board of the person's that another server holds: its store is there, so the page is drawn at that board's own address (`canvas_redirect` draws it there and does not come back)
+        n, v = request.query_params.get("canvas") or "", request.query_params.get("v") or None
+        if not re.fullmatch(_canvas.NUMBER, n) or (v is not None and _canvas.version_time(v) is None):
+            return not_found()
+        return RedirectResponse(f"/{quote(scope[0], safe='')}/canvas/{n}" + (f"/versions/{v}" if v else "") + "?at=board", status_code=302, headers=_HEADERS)
     if scope != (resolve_board(request),):
         return not_found()
     got = _routes_canvas.lookup(request.query_params.get("canvas") or "", request.query_params.get("v") or None)

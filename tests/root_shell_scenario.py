@@ -1381,6 +1381,19 @@ token_file = "{tmp}/secrets/main-token"
                 check(f"{q} is the one 404", (r.status_code, r.text) == (404, "not found"), (r.status_code, r.text[:60]))
             old, new = req("/main/canvas/7", COOKIE_BEA), req(SHELL, COOKIE_BEA)
             check("a signed-in person who is not on the board gets the one 404 at both addresses", (old.status_code, old.text) == (404, "not found") and (new.status_code, new.text) == (404, "not found") and WORD not in new.text and "Release plan" not in new.text, (old.status_code, new.status_code, new.text[:80]))
+            # a board of the person's that another server holds (bea is on `side` only): the shell sends her to that board's own address, which draws the page there and never sends her back
+            for q, want in (("/?board=side&canvas=7", "/side/canvas/7?at=board"), (f"/?board=side&canvas=7&v={V1}", f"/side/canvas/7/versions/{V1}?at=board"), ("/?board=side&canvas=99", "/side/canvas/99?at=board")):
+                r = req(q, COOKIE_BEA)
+                check(f"{q} for a member of that board is one 302 to {want}", r.status_code == 302 and r.headers.get("location") == want, (r.status_code, r.headers.get("location")))
+            for q in ("/?board=side&canvas=abc", "/?board=side&canvas=007", f"/?board=side&canvas=7&v=x", "/?board=side&canvas="):
+                r = req(q, COOKIE_BEA)
+                check(f"{q} for a member of that board is the one 404", (r.status_code, r.text) == (404, "not found"), (r.status_code, r.text[:60], r.headers.get("location")))
+            r = req("/?board=side&canvas=7")
+            check("another board's canvas is the one 404 for a person who is not on that board", (r.status_code, r.text) == (404, "not found"), (r.status_code, r.headers.get("location")))
+            r = req("/main/canvas/7?at=board")
+            check("the mark `at=board` at this board's own address draws the shell there: 200, one frame, no redirect", r.status_code == 200 and "location" not in r.headers and r.text.count("<iframe") == 1, (r.status_code, r.headers.get("location")))
+            r = req("/main/canvas/99?at=board")
+            check("... and a canvas the store lacks is the one 404 there", (r.status_code, r.text) == (404, "not found"), (r.status_code, r.text[:60]))
             r = req(SHELL, None, headers=NAV)
             check("signed out in a browser, the shell view is the sign-in", r.status_code == 302 and r.headers.get("location", "").startswith("/ui/login"), (r.status_code, r.headers.get("location")))
             r = req(SHELL, None, headers={"sec-fetch-mode": "cors"})

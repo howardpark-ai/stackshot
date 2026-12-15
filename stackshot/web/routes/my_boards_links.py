@@ -231,6 +231,11 @@ def item_page_at(request: Request, key: str) -> str:
     return item_at(key) if resolve_board(request) else ROOT
 
 
+def elsewhere(scope) -> bool:
+    """True for a page whose scope is exactly one board that is not this server's: its pages and canvases are another server's."""
+    return len(tuple(scope)) == 1 and tuple(scope) != (own_name(),)
+
+
 def is_own_scope(scope) -> bool:
     """True for a page whose scope is exactly this server's board (`/?board=<name>`): the one page of the shell that may draw one board's search and Projects."""
     return tuple(scope) == (own_name(),)
@@ -271,6 +276,8 @@ def canvas_redirect(request: Request, number: int | str, version: str | None = N
         return None
     if not request.scope.get("board_own_address"):
         return needs_board(request)
+    if request.query_params.get("at") == "board":      # the `/` shell's server sent the person here for a board it does not hold (`canvas_view`): the page is drawn at this address, never sent back
+        return None
     if render_read(request):      # a render cookie reads the canvas page at the board's own address (my_boards_links.render_read)
         return None
     return RedirectResponse(canvas_at(number, version), status_code=302, headers=_HEADERS)
