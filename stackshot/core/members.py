@@ -58,7 +58,7 @@ class Person:
     github: str = ""                   # the GitHub login this person comments from (`[[members]] github`); "" = none written here (the first person then falls back to `[github] owner_login`)
     slack_command: str = ""            # the command that posts an urgent row for this person (`[[members]] slack_command`); "" = the shared `[for_you] slack_command`
     admin: bool = False                # `[[members]] admin = true`: this person runs the board (see `admins`); a front door's list and the old keys write none
-    personal_board: str = ""           # `[[members]] personal_board`: the name of this person's own personal board; "" = none written (nothing reads it yet but the consent refusal's wording)
+    personal_board: str = ""           # `[[members]] personal_board`: the name of this person's own personal board; "" = none written (`get consents` and the settle of a consent read it: without one no state A is offered and nothing is listed)
 
     @property
     def placeholder(self) -> bool:

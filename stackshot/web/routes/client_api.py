@@ -39,6 +39,7 @@ from stackshot.service import said_vouch as _said_vouch
 from stackshot.service import canvas as _canvas_svc
 from stackshot.service import catches as _catches
 from stackshot.service import consent_cross as _consent_cross
+from stackshot.service import consent_twin as _consent_twin
 from stackshot.service import contacts as _contacts
 from stackshot.service import event_waits as _evwaits
 from stackshot.web import stopping as _stopping
@@ -65,6 +66,7 @@ from stackshot.service import update as _update_svc
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_rename, _project_agent_retire, _project_list
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
+from stackshot.web import i18n as _i18n
 from stackshot.web import client_item as _client_item
 from stackshot.web import client_search as _client_search
 from stackshot.web.routes import canvas as _rt_canvas
@@ -342,6 +344,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _client_anchor_add(machine, body)
     if what == "consent-verdict":     # a member's own check of a personal source found something: the verdict (and a ticked summary) crosses to the shared item, nothing else (client.py post consent-verdict)
         return _consent_cross.cross(machine, body)
+    if what == "consent-twin":     # a member's personal board keeps the twin of a shared item whose consent is state A: the anchor, then the item that waits on it (client.py post consent-twin)
+        return _consent_twin.twin(machine, body, lambda project, anchor, who: _anchors_tool._anchors(project, [anchor], None, None, who), lambda key, **f: _i18n.t(key, "en", **f))
     if what == "item-open":     # a script opens one board item for a background agent of a project, once per marker while it is open (client.py post item-open)
         return _item_open._itemopen_post(machine, body)
     if what == "item-sync":     # a script keeps one item for the person in step with a condition: open, refresh, close by its marker (client.py post item-sync)

@@ -333,6 +333,11 @@ runs on every box.
                                 record names (`consent:` in `get`), `--verdict flag` marks the item's wait on that source as arrived and `--verdict notice` writes one timeline line that a verdict arrived; no source text crosses, and
                                 `--summary` (one line of at most 400 characters) only when the member ticked a summary for this request (`may_cross` summary), else it is refused. Refused too: a consent that is not on that item or not
                                 given (state B), and a `--sender` who is not the consent's member or a session in that member's `[[members]] agents`. Prints the server's line and exits 0; 1 and the reason on stderr otherwise.
+  client.py post consent-twin <item> --shared <shared board> --anchor <id> --source "<name>" --condition "<what>" --member <name> --project <page key> --sender <label>
+                                on a member's personal board: keep the twin of a shared item whose consent is state A (a row of `get consents` on that shared board: `--item`, `--anchor`, `--source`, `--condition`, `--member`). The twin is an item
+                                of `--project` that waits on the member's own anchor, so this board's watcher reads that source and the member's check tells the shared item a verdict (post consent-verdict); it holds no text of the source. A repeat
+                                for the same shared item answers the twin that exists and files nothing. Refused, nothing written: a board that is not personal or has `[consent] enforce_from` unset, a `--member` who is not this board's, an anchor that is
+                                not one of the member's own accounts, a `--sender` who is not the member or a session in the member's `[[members]] agents`, a project with no page or no front agent. Prints the twin's id and whether it was made; 1 and the reason on stderr otherwise.
   client.py post item-open <marker> --project <key|id|slug> --subject "<action and object>" --mover <agent> --step "<agent>: <what it does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
                                 for a timer's script that finds work for a project's background agent (a project that lists none is a front-only project: the item is filed with its -main agent): open ONE board item for it and print its id (exit 0). <marker> = <kind>:<what> (for example
                                 test_trim:stackshot), the item's mark: while an item with that marker is open on the same project a repeat call prints the same id and files nothing; once it is closed a call files a new item. A project holds at most 10 open items filed by this route: past it a new marker is refused until one closes. --mover must be a
@@ -1908,6 +1913,25 @@ def consent_verdict(argv: list[str], timeout: float = 20.0) -> int:
     print(d.get("result") or "ok"); return 0
 
 
+CONSENT_TWIN_USAGE = ('usage: client.py post consent-twin <item> --shared <shared board> --anchor <id> --source "<name>" --condition "<what>" --member <name> --project <page key> --sender <the member or one of the member\'s agents>\n'
+                      '       on the member\'s personal board: keep the twin of a shared item whose consent is state A (a row of `get consents`); a repeat answers the twin that exists')
+
+
+def consent_twin(argv: list[str], timeout: float = 30.0) -> int:
+    """`post consent-twin <item> --shared B --anchor A --source S --condition C --member M --project P --sender X`: on a personal board, keep the twin of a shared item (state A row of `get consents`) -> exit 0 and
+    "<twin id> made|exists" on stdout; 1 and the reason on stderr when refused, not reached or misused. The body's `state` is always A: the caller runs this for a row `get consents` returned, and the shared board stays the authority."""
+    if not argv or argv[0].startswith("--"): print(CONSENT_TWIN_USAGE, file=sys.stderr); return 1
+    names = ("shared", "anchor", "source", "condition", "member", "project", "sender")
+    opt = _opts(list(argv[1:]), names, CONSENT_TWIN_USAGE)
+    if opt is None: return 1
+    if not argv[0].strip() or not all(opt.get(k, "").strip() for k in names): print(CONSENT_TWIN_USAGE, file=sys.stderr); return 1
+    body = {"item": argv[0].strip(), "state": "A", "board": opt["shared"].strip(), **{k: opt[k].strip() for k in names if k != "shared"}}
+    status, d = post("consent-twin", body, timeout)
+    if status != 200 or not isinstance(d, dict) or not d.get("twin"):
+        print(f"stackshot: twin not kept [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
+    print(f"{d['twin']} {'made' if d.get('made') else 'exists'}"); return 0
+
+
 ITEM_SYNC_USAGE = ('usage: client.py post item-sync <kind>:<what> open --project <key|id|slug> --subject "<action and object>" --mover <the person> --then <agent> --step "<what the person does>" '
                    '--line "<fact>" [--line "<fact>" ...] [--sender <label>]\n'
                    '       client.py post item-sync <kind>:<what> refresh --line "<fact>" [--line "<fact>" ...] [--sender <label>]\n'
@@ -2309,6 +2333,9 @@ def main(argv: list[str]) -> int:
     if cmd == "post" and len(argv) > 2 and argv[2] == "consent-verdict":
         try: return consent_verdict(argv[3:])
         except Exception as e: print(f"stackshot: verdict not sent ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "post" and len(argv) > 2 and argv[2] == "consent-twin":
+        try: return consent_twin(argv[3:])
+        except Exception as e: print(f"stackshot: twin not kept ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
     if cmd == "post" and len(argv) > 2 and argv[2] == "item-sync":
         try: return item_sync(argv[3:])
         except Exception as e: print(f"stackshot: item not synced ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
