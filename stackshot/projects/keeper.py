@@ -264,12 +264,12 @@ def named_lead(key: str, reg: dict) -> str:
             return ""
         own = (reg.get(key) or {}).get("back_agents") or {}
         if isinstance(own, dict) and own:
-            return builder_in({n: {"front": False, "mandate_line": m} for n, m in own.items()}) or str(next(iter(own)))
+            return builder_in({n: {"mandate_line": m} for n, m in own.items()}) or str(next(iter(own)))
         for i in range(len(parts), 1, -1):
             page = "/".join(parts[:i])
             hits = {str(n): m for r in reg.values() if isinstance(r, dict) for n, m in (r.get("back_agents") or {}).items() if _names(str(m), page)}
             if hits:
-                return builder_in({n: {"front": False, "mandate_line": m} for n, m in hits.items()}) or next(iter(hits))
+                return builder_in({n: {"mandate_line": m} for n, m in hits.items()}) or next(iter(hits))
         return ""
     except Exception:  # noqa: BLE001
         return ""

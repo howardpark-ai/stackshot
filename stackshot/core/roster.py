@@ -267,7 +267,7 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
             if in_pg and not in_rec:
                 drift.append(Drift(PAGE_ONLY, n, board, f"{proj}: the page lists it, the record's entry {pid} does not"))
             stored = a.get("role") if isinstance(a, Mapping) else None
-            front_r = ((stored == "front") if stored in ROLES else bool(a.get("front", True))) if isinstance(a, Mapping) else None      # the stored role says it, the flag only where none is stored (project_registry.agent_is_front, which core/ cannot import)
+            front_r = ((stored == "front") if stored in ROLES else a.get("front") is True) if isinstance(a, Mapping) else None      # the stored role says it, the flag only where none is stored, and none at all is background (project_registry.agent_is_front, which core/ cannot import)
             front_p = pg.get(n)
             if front_r is not None and front_p is not None and front_r != front_p:
                 drift.append(Drift(FRONT_DIFFERS, n, board, f"{proj}: the record says {'front' if front_r else 'background'}, the page says {'front' if front_p else 'background'}"))

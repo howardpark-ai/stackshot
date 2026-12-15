@@ -262,7 +262,7 @@ check("9: the project served is the one with the longest matching prefix that ha
 check("9: a name no prefix matches lays nothing", BF.lay_front_agent(E9, {"front_agent": {"name": "zz-front", "mandate_line": "m", "keeper": False}}) is E9)
 check("9: a front already listed on any entry lays nothing", BF.lay_front_agent({**E9, "b4": {"page": "x/four", "agents": {"AB-cd-ef": {}}}}, {"front_agent": {"name": "ab-cd-ef", "mandate_line": "m", "keeper": False}})["b2"] == E9["b2"])
 two = BF.lay_front_agent({"b1": {"page": "x/one", "agent_prefix": "ab", "agents": {"ab-k": {"keeper": True}}}}, {"front_agent": {"name": "ab-f", "mandate_line": "m", "keeper": True}})
-check("9: the keeper flag is not laid where another agent of the map holds it", "keeper" not in two["b1"]["agents"]["ab-f"] and two["b1"]["agents"]["ab-f"]["front"] is True, two)
+check("9: the keeper flag is not laid where another agent of the map holds it", "keeper" not in two["b1"]["agents"]["ab-f"] and two["b1"]["agents"]["ab-f"]["role"] == "front" and "front" not in two["b1"]["agents"]["ab-f"], two)
 # board-set: the object, its refusals
 set_record({BCK: BROW}, {})
 pv.board_set("front", FRC)

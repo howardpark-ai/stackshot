@@ -637,7 +637,7 @@ sys.exit(2)
     IO = page_debt.page_io()
     REC = T / "store/project-record.json"
     def ents(): return pr.entries()
-    def agents(pid): return {n: (a["front"], a["mandate_line"]) for n, a in (ents()[pid].get("agents") or {}).items()}
+    def agents(pid): return {n: (a.get("role") == "front", a["mandate_line"]) for n, a in (ents()[pid].get("agents") or {}).items()}
     def pid_of(key): return json.loads((T / "store/projects.json").read_text())["pages"][key]["id"]
 
     # ---- 1. the mark and its loader

@@ -108,7 +108,7 @@ def part_project_verbs():
     prj.add_pending(A, "home-sparrow-y", {"front": False, "role": "y", "mandate_line": "a background one"}, by="home-sparrow-main", at="2026-11-02T00:00:00Z")
     prj.add_pending(Z, "home-zeta-old", {"front": False, "role": "old", "mandate_line": "a stale one"}, by="home-zeta-main", at="2026-10-01T00:00:00Z")
     def ents(): return pr.entries()
-    def agents(pid): return {n: (a["front"], a["mandate_line"]) for n, a in (ents()[pid].get("agents") or {}).items()}
+    def agents(pid): return {n: (pr.agent_is_front(a), a["mandate_line"]) for n, a in (ents()[pid].get("agents") or {}).items()}
     def fmagents(rel):
         f, b = p.split_agents(p.frontmatter_text(text(rel)).get("agents")); return list(f.items()), list(b.items())
 
@@ -190,8 +190,8 @@ def part_project_verbs():
     check("agent add: the record has the agent (with who and when) and the page's block was written from it", agents(A)["home-sparrow-triage"] == (True, "sorts the incoming") and ents()[A]["agents"]["home-sparrow-triage"]["by"] == "home-sparrow-main"
           and res["mirror"]["state"] == "written" and "home-sparrow-triage" in dict(fmagents("projects/alpha")[0]), (res["mirror"], fmagents("projects/alpha")))
     check("agent add: a background agent lands under background: on the page", pv.agent_add(A, "home-sparrow-scribe", False, "writes", io=IO)["mirror"]["state"] == "written" and "home-sparrow-scribe" in dict(fmagents("projects/alpha")[1]))
-    check("agent add: a front agent is stored with role front (beside its flag); a background agent with no role stores none, and neither is read as the other", ents()[A]["agents"]["home-sparrow-triage"].get("role") == "front" and ents()[A]["agents"]["home-sparrow-triage"]["front"] is True
-          and "role" not in ents()[A]["agents"]["home-sparrow-scribe"] and ents()[A]["agents"]["home-sparrow-scribe"]["front"] is False and pr.agent_is_front(ents()[A]["agents"]["home-sparrow-triage"]) and not pr.agent_is_front(ents()[A]["agents"]["home-sparrow-scribe"]), ents()[A]["agents"])
+    check("agent add: a front agent is stored with role front and no front flag; a background agent with no role stores neither, and neither is read as the other", ents()[A]["agents"]["home-sparrow-triage"].get("role") == "front" and "front" not in ents()[A]["agents"]["home-sparrow-triage"]
+          and "role" not in ents()[A]["agents"]["home-sparrow-scribe"] and "front" not in ents()[A]["agents"]["home-sparrow-scribe"] and pr.agent_is_front(ents()[A]["agents"]["home-sparrow-triage"]) and not pr.agent_is_front(ents()[A]["agents"]["home-sparrow-scribe"]), ents()[A]["agents"])
     res = pv.agent_add(A, "HOME-SPARROW-TRIAGE", True, "sorts   the incoming", io=IO)
     check("agent add: the same agent again (name case-folded, mandate whitespace) changes nothing", res["changed"] is False and res["mirror"]["state"] == "unchanged", res)
     rb = recsha()
@@ -214,7 +214,7 @@ def part_project_verbs():
     pv.agent_add(A, "home-sparrow-dem", True, "to be demoted", io=IO)
     res = pv.agent_background(A, "home-sparrow-dem", io=IO)
     _d = ents()[A]["agents"]["home-sparrow-dem"]
-    check("agent background: the demoted agent stores flag false and drops the role front, and reads as background", res["result"] != "already background" and _d["front"] is False and "role" not in _d and not pr.agent_is_front(_d), _d)
+    check("agent background: the demoted agent drops the role front and stores no flag, and reads as background", res["result"] != "already background" and "front" not in _d and "role" not in _d and not pr.agent_is_front(_d), _d)
     pv.agent_retire(A, "home-sparrow-dem", io=IO)
 
     # a failing mirror: the record is right, the answer says the page is not, mirror() later writes it
@@ -701,7 +701,8 @@ def part_project_adopt():
     names = list((e.get("agents") or {}))
     check("adopt: the page's agents are in the entry, the background one marked as such, and the pending agent is folded in after them",
           names[:3] == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer"] and "home-sparrow-x" in names
-          and e["agents"]["home-sparrow-engineer"]["front"] is False and e["agents"]["home-sparrow-main"]["front"] is True and e["agents"]["home-sparrow-x"]["front"] is True, e.get("agents"))
+          and not pr.agent_is_front(e["agents"]["home-sparrow-engineer"]) and pr.agent_is_front(e["agents"]["home-sparrow-main"]) and pr.agent_is_front(e["agents"]["home-sparrow-x"])
+          and not any("front" in a for a in e["agents"].values()), e.get("agents"))
     check("adopt: the pending table is cleared for the project and the id table maps the id to the page", AID not in (recfile().get("pending_agents") or {}) and recfile()["ids"][AID] == "projects/alpha",
           recfile().get("pending_agents"))
     check("adopt: the project is listed on purpose (the mark carries who and when)", recfile()["marks"][AID].get("on_purpose") == "2026-11-06T01:00:00Z" and recfile()["marks"][AID].get("by") == "home-sparrow-main",

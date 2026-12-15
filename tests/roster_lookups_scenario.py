@@ -558,7 +558,7 @@ and the builder-less projects unset and lists them, and a second run changes not
     r = pv.agent_role("projects/golf", GB, "builder", io=IO, by="cli", dry=True)
     check("2: agent-role, dry run: says the change and writes nothing", r["dry"] and r["role"] == "builder" and r["previous"] == "" and sha() == was, r)
     r = pv.agent_role("projects/golf", GB, "builder", io=IO, by="cli")
-    check("2: agent-role stores the role on the listed agent and leaves its line and side", agents("projects/golf")[GB]["role"] == "builder" and agents("projects/golf")[GB]["mandate_line"] == "builds golf" and agents("projects/golf")[GB]["front"] is False, r)
+    check("2: agent-role stores the role on the listed agent and leaves its line and side", agents("projects/golf")[GB]["role"] == "builder" and agents("projects/golf")[GB]["mandate_line"] == "builds golf" and not pr.agent_is_front(agents("projects/golf")[GB]), r)
     was = sha(); r = pv.agent_role("projects/golf", GB, "builder", io=IO, by="cli")
     check("2: the same role again changes nothing", not r["changed"] and sha() == was, r)
     for what, fn, status in (("a role the agent's side cannot hold (front agent as builder)", lambda: pv.agent_role("projects/golf", GM, "builder", io=IO, by="cli"), 400),
@@ -584,7 +584,7 @@ and the builder-less projects unset and lists them, and a second run changes not
     check("3: agent-rename moves the role with the entry", agents("projects/golf")["home-golf-maker"]["role"] == "builder" and GB not in agents("projects/golf"))
     pv.agent_rename("projects/golf", "home-golf-maker", GB, io=IO, by="cli")
     pv.agent_background("projects/golf", GM, io=IO, by="cli")
-    check("3: agent-background takes the stored `front` off and stores nothing in its place", "role" not in agents("projects/golf")[GM] and agents("projects/golf")[GM]["front"] is False, agents("projects/golf")[GM])
+    check("3: agent-background takes the stored `front` off and stores nothing in its place", "role" not in agents("projects/golf")[GM] and "front" not in agents("projects/golf")[GM], agents("projects/golf")[GM])
     pv.agent_retire("projects/golf", GM, io=IO, by="cli")
     pv.agent_add("projects/golf", GM, True, "talks to the owner about golf", io=IO, by="cli")
 
@@ -623,6 +623,7 @@ and the builder-less projects unset and lists them, and a second run changes not
     doc = json.loads(REC.read_text(encoding="utf-8"))
     for e in doc["projects"].values():
         for a in (e.get("agents") or {}).values():
+            a["front"] = a.get("role") == "front"      # an old record: the side is stored by the flag, no role
             a.pop("role", None)
     REC.write_text(json.dumps(doc), encoding="utf-8")
     for key, front in (("projects/amb", AM), ("projects/none", NM)):
@@ -630,6 +631,7 @@ and the builder-less projects unset and lists them, and a second run changes not
     doc = json.loads(REC.read_text(encoding="utf-8"))
     for e in doc["projects"].values():
         for a in (e.get("agents") or {}).values():
+            if "role" in a: a["front"] = a["role"] == "front"      # an old record: the side is stored by the flag, no role (an entry the first pass already cut keeps its flag)
             a.pop("role", None)
     REC.write_text(json.dumps(doc), encoding="utf-8")
     def run(*argv):

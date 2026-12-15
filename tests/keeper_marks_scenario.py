@@ -160,7 +160,7 @@ no session loses a role but the one the fixture meant to), and the command line 
     check("apply: exactly one flag on each project that had none, on the agent the dry run said", flagged(F) == ["team-forge-builder"] and flagged(LO) == ["team-loft-main"] and flagged(WI) == ["team-wing-builder"]
           and flagged(WR) == ["wren-main"] and flagged(LP) == ["lone-session"], {k: flagged(k) for k in new})
     check("apply: the one-session project's session is listed as its one front agent, keeps its name, and is marked; the entry names a mandate and who and when",
-          new[LP]["name"] == "lone-session" and list(new[LP]["agents"]) == ["lone-session"] and new[LP]["agents"]["lone-session"]["front"] is True and new[LP]["agents"]["lone-session"]["mandate_line"]
+          new[LP]["name"] == "lone-session" and list(new[LP]["agents"]) == ["lone-session"] and pr.agent_is_front(new[LP]["agents"]["lone-session"]) and "front" not in new[LP]["agents"]["lone-session"] and new[LP]["agents"]["lone-session"]["mandate_line"]
           and new[LP]["agents"]["lone-session"]["by"] == "keeper-mark" and new[LP]["agents"]["lone-session"]["at"] == "2026-11-01T00:00:00Z", new[LP])
     check("apply: an archived project, a project marked in the record and one marked by its page are left alone, entry for entry",
           new[OLD] == ENTRIES[OLD] and new[ORC] == ENTRIES[ORC] and new[EM] == ENTRIES[EM], (new[OLD], new[ORC], new[EM]))

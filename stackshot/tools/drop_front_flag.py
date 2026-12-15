@@ -1,16 +1,18 @@
-"""tools/drop_front_flag.py — drop the `front` flag from every agent entry of this instance's project record, once every agent stores a role (stage S9c-2 of the board-roster work).
+"""tools/drop_front_flag.py — drop the `front` flag from every agent entry of this instance's project record, (stage S9c-2 of the board-roster work). An agent stores a role or none: a background agent with no role is legal, and its flag, when false, is just dropped.
 
   tools/drop_front_flag.py                DRY RUN (the default): reads the record, writes nothing; lists per project and agent whether `front` would be dropped, the totals, and every refusal.
   tools/drop_front_flag.py --apply        backs the record file up, drops `front` from every agent through the record's own save path (projects._write, under the record's flock), and reads the record back.
-  tools/drop_front_flag.py --undo-dir DIR keep the undo copy in DIR instead of beside the record (the store is a git checkout: a copy beside the record is committed with it unless it is moved or removed).
+  tools/drop_front_flag.py --undo-dir DIR keep the undo copy in DIR (made when missing) instead of beside the record. The default copy lands beside the record, in the store's git checkout, which the publisher
+                                          commits with `add -A`: the copy would be committed and published. Use --undo-dir outside the store (an undo copy beside the record is for a throwaway store only).
 
 The record is the one of the instance's config (STACKSHOT_CONFIG, else the usual search: <store>/project-record.json), the same selection roles_migrate.py makes, so one run is one board.
 
 Checked before anything is written; any failure refuses, exits 1, and writes nothing:
   - the record file parses as a project record (project_registry.parse);
-  - every agent stores a valid role (`front`, `lead` or `builder`): an agent with none is listed, and no role is ever invented here;
+  - an agent that stores a role stores a valid one (`front`, `lead` or `builder`); an agent with no role is a background agent, and its flag is dropped when it is false. A flag that is true with no role is listed
+    as "no role stored" and refused: no role is ever invented here;
   - no agent's `front` flag disagrees with its role;
-  - equivalence: for every agent, agent_is_front(a, True) and agent_is_front(a, False) answer the same before and after the drop.
+  - equivalence: for every agent, agent_is_front(a) answers the same before and after the drop.
 After --apply writes, the record is read back: it parses, no agent holds `front`, every other field of every agent, project and top-level section equals the pre-image minus `front`, and the equivalence holds
 again. If the read-back fails the tool says so and prints the command that puts the undo copy back; the write is one atomic replace, so the record is never half written.
 A record with no `front` anywhere (or no record file) is a no-op that says so: running it again changes nothing. The agents waiting in `pending_agents` are not agent entries of a project and are left as they are.
@@ -40,13 +42,14 @@ def _agents(ents: dict) -> list[tuple[str, str, dict]]:
 
 
 def role_problems(doc: Any) -> list[str]:
-    """One line per agent the drop cannot be made for: no role, a role the record does not know, or a flag that disagrees with the role. Reads the raw document, so every agent is listed, not the first."""
+    """One line per agent the drop cannot be made for: a flag true with no role, a role the record does not know, or a flag that disagrees with the role. Reads the raw document, so every agent is listed, not the first."""
     sec = doc.get(pr.SECTION) if isinstance(doc, dict) else None
     out: list[str] = []
     for i, n, a in _agents(sec if isinstance(sec, dict) else {}):
         role = a.get("role")
-        if role is None or role == "":
-            out.append(f"{i} {n}: no role stored (the tool never invents one; set it first)")
+        if "role" not in a:
+            if a.get(FLAG) is True:
+                out.append(f"{i} {n}: no role stored, and front is true (the tool never invents a role; set it first)")
         elif role not in pr.AGENT_ROLES:
             out.append(f"{i} {n}: role {role!r} is not one of {', '.join(pr.AGENT_ROLES)}")
         elif FLAG in a and a[FLAG] != (role == pr.FRONT):
@@ -63,15 +66,15 @@ def drop_front(ents: dict) -> dict:
 
 
 def equivalence(before: dict, after: dict) -> list[str]:
-    """One line per agent whose answer to agent_is_front(a, True) or agent_is_front(a, False) differs between `before` and `after` (or that is gone or new); [] when every agent answers the same."""
+    """One line per agent whose answer to agent_is_front differs between `before` and `after` (or that is gone or new); [] when every agent answers the same."""
     b = {(i, n): a for i, n, a in _agents(before)}
     f = {(i, n): a for i, n, a in _agents(after)}
     bad = [f"{i} {n}: not in the record after the drop" for (i, n) in b if (i, n) not in f] + [f"{i} {n}: new after the drop" for (i, n) in f if (i, n) not in b]
     for k, a in b.items():
         if k in f:
-            was = (pr.agent_is_front(a, True), pr.agent_is_front(a, False)); now = (pr.agent_is_front(f[k], True), pr.agent_is_front(f[k], False))
+            was, now = pr.agent_is_front(a), pr.agent_is_front(f[k])
             if was != now:
-                bad.append(f"{k[0]} {k[1]}: agent_is_front (default True, default False) answered {was} before and answers {now} after")
+                bad.append(f"{k[0]} {k[1]}: agent_is_front answered {was} before and answers {now} after")
     return bad
 
 
@@ -127,6 +130,7 @@ def table(ents: dict) -> list[str]:
 def undo_path(path: Path, undo_dir: str) -> Path:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     base = Path(undo_dir) if undo_dir else path.parent
+    _os.makedirs(base, exist_ok=True)
     p = base / f"{path.name}.undo-drop-front-{stamp}"
     n = 1
     while p.exists():
@@ -156,7 +160,7 @@ def check(raw: str) -> tuple[dict | None, dict, dict, list[str]]:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Drop the `front` flag from every agent of this instance's project record once every agent stores a role: a dry run by default.")
     ap.add_argument("--apply", action="store_true", help="back the record up, drop the flag through the record's own save path, and read it back")
-    ap.add_argument("--undo-dir", default="", metavar="DIR", help="keep the undo copy here instead of beside the record")
+    ap.add_argument("--undo-dir", default="", metavar="DIR", help="keep the undo copy in this directory (made when missing) instead of beside the record; the default copy lands beside the record, in the store's git checkout, which the publisher commits with `add -A`, so a directory outside the store is advised")
     a = ap.parse_args(argv)
     from stackshot.projects import projects as prj
     path = pr.record_path()
@@ -182,7 +186,7 @@ def _run(path: Path, prj: Any, undo_dir: str) -> int:
     total = len(_agents(ents))
     print("\n".join(table(ents)))
     pend = sum(1 for m in (doc.get("pending_agents") or {}).values() if isinstance(m, dict) for _ in m)
-    print(f"\nagents: {total}   hold front (dropped): {len(rows)}   already without: {total - len(rows)}   equivalence: agent_is_front answers the same for every agent, default True and default False")
+    print(f"\nagents: {total}   hold front (dropped): {len(rows)}   already without: {total - len(rows)}   equivalence: agent_is_front answers the same for every agent")
     if pend:
         print(f"pending agents ({pend}) are not project agent entries and are left as they are")
     if not rows:
@@ -194,6 +198,8 @@ def _run(path: Path, prj: Any, undo_dir: str) -> int:
     undo = undo_path(path, undo_dir)
     shutil.copy2(path, undo)
     print(f"undo copy: {undo}")
+    if not undo_dir:
+        print(f"note: that copy sits beside the record, in the store's git checkout, which the publisher commits with `add -A`; move it out of the store (or run again with --undo-dir outside it) once the result is read back")
     try:
         d = prj._read()
         d["extra"][pr.SECTION] = new
