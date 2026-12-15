@@ -271,6 +271,8 @@ def canvas_redirect(request: Request, number: int | str, version: str | None = N
         return None
     if not request.scope.get("board_own_address"):
         return needs_board(request)
+    if request.query_params.get("at") == "board":      # the `/` shell's server sent the person here for a board it does not hold (`canvas_view`): the page is drawn at this address, never sent back
+        return None
     if render_read(request):      # a render cookie reads the canvas page at the board's own address (my_boards_links.render_read)
         return None
     return RedirectResponse(canvas_at(number, version), status_code=302, headers=_HEADERS)
