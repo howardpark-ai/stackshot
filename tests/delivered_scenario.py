@@ -267,6 +267,7 @@ check("6 …with the last state", "answered" in g, g)
 
 # ---- 2b. a request item that was stored blocked (after, supplies) or parked (a wake date) when its mover closes it reads as outside, never blocked
 from stackshot.tools import board_report as _board_report
+from stackshot.core import retired_inputs as _retired
 from stackshot.model import states as _states_m
 for n, extra in ((34, {"state": "blocked", "after": ["a1"], "supplies": "what a1 gives"}), (35, {"state": "blocked", "after": ["a1"], "supplies": "what a1 gives", "wake": time.strftime("%Y-%m-%d", time.localtime(now0 + 5 * 86400))})):
     item(n, **extra)
@@ -277,8 +278,13 @@ for n, extra in ((34, {"state": "blocked", "after": ["a1"], "supplies": "what a1
     check(f"2b item {n}: the held close drops the stored blocked state and its supplies", "state" not in mn and "supplies" not in mn, mn)
     check(f"2b item {n}: it reads as outside", _states_m.of(rd(n))[0] == "outside", _states_m.of(rd(n)))
     check(f"2b item {n}: the audit's mislabeled-state rule does not flag it", "mislabeled-state" not in flagged, flagged)
+    check(f"2b item {n}: no audit rule flags it (arbitrary-hold included), its after, wake and hold fields as they stand", flagged == [], (flagged, {k: mn.get(k) for k in ("after", "wake", "hold")}))
     _update_svc._update(f"a{n}", next="team-back: nothing is left; the server closes this item once the reply is drawn", sender="team-back")
     check(f"2b item {n}: the closer's later update goes through and the check stays", rd(n)["metadata"].get("check") == f"delivered home-front {MID[n]}" and "state" not in rd(n)["metadata"], rd(n)["metadata"])
+    for word in ("blocked", "parked"):
+        check(f"2b item {n}: a call passing state={word} is refused before the tool runs (the input is retired)", bool(_retired.passed({"item_id": f"a{n}", "state": word, "sender": "team-back"})) and "state" in _retired.refusal({"item_id": f"a{n}", "state": word}), word)
+    again = [k for k, _ in _board_report.check_item(rd(n), f"a{n}", {f"a{k}": rd(k) for k in (1, 3, n)}, {}, now0)]
+    check(f"2b item {n}: after those refused calls the item is still unflagged and holds the check", again == [] and rd(n)["metadata"].get("check") == f"delivered home-front {MID[n]}" and "state" not in rd(n)["metadata"], (again, rd(n)["metadata"]))
 
 if fails:
     print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
