@@ -1,8 +1,8 @@
 """Scenario test for tools/drop_front_flag.py, the tool that drops the `front` flag from the agents of a board's project record — fixture data, a temporary config and store, no live record, no network, no server.
 
 Covers: a dry run (the default) lists per project and agent whether `front` would go, totals, and writes nothing (the file's bytes are the same); --apply drops only `front`, changes no other field of any agent or
-project, writes an undo copy beside the record first, and prints what it read back; a second apply is a no-op that says so; a record with no `front` anywhere is a no-op; the refusals (an agent with no role, a role
-the record does not know, a role/flag conflict, an unparseable record) exit nonzero, list the agents, and write nothing, backup included; the equivalence check (agent_is_front with default True and with default False,
+project, writes an undo copy beside the record first, and prints what it read back; a second apply is a no-op that says so; a record with no `front` anywhere is a no-op; the refusals (an agent with flag true and no role, a role
+the record does not know, a role/flag conflict, an unparseable record) exit nonzero, list the agents, and write nothing, backup included; the equivalence check (agent_is_front answers the same
 before and after) trips on a forced mutant, in a dry run and in an apply (nothing written); the read-back catches a changed field and names the undo copy; the tool's own file and test names carry no word the release feeder holds.
 
     tests/run-suite drop_front_flag        → exit 0 / 1"""
@@ -51,7 +51,7 @@ def run(*argv):
         try: rc = D.main(list(argv))
         except SystemExit as e: rc = e.code if isinstance(e.code, int) else 1
     return rc, out.getvalue()
-def sides(ents): return {(i, n): (pr.agent_is_front(a, True), pr.agent_is_front(a, False)) for i, e in ents.items() for n, a in (e.get("agents") or {}).items()}
+def sides(ents): return {(i, n): pr.agent_is_front(a) for i, e in ents.items() for n, a in (e.get("agents") or {}).items()}
 def load(): return json.loads(REC.read_text(encoding="utf-8"))
 def fronts(d): return [(i, n) for i, e in d["projects"].items() for n, a in (e.get("agents") or {}).items() if "front" in a]
 
@@ -98,12 +98,17 @@ def refusal(name, content, needle, *flags):
     check(f"5: {name}: exits nonzero", rc not in (0, None), (rc, out))
     check(f"5: {name}: names the problem", needle in out, out)
     check(f"5: {name}: the record is as it was and no undo copy exists", REC.read_bytes() == b and undo_files() == [], undo_files())
-d = doc(); d["projects"][A]["agents"]["home-a-norole"] = {"front": False, "mandate_line": "no role"}
-refusal("an agent with no role (apply)", d, "home-a-norole", "--apply")
-refusal("an agent with no role (dry run)", d, "home-a-norole")
-d = doc(); d["projects"][A]["agents"]["home-a-flagonly"] = {"front": True, "mandate_line": "flag, no role"}; d["projects"][B]["agents"]["home-b-none"] = {"mandate_line": "neither"}
+d = doc(); d["projects"][A]["agents"]["home-a-flagonly"] = {"front": True, "mandate_line": "flag true, no role"}
+refusal("an agent with flag true and no role (apply)", d, "home-a-flagonly", "--apply")
+refusal("an agent with flag true and no role (dry run)", d, "home-a-flagonly")
+d = doc(); d["projects"][A]["agents"]["home-a-flagonly"] = {"front": True, "mandate_line": "flag, no role"}; d["projects"][B]["agents"]["home-b-flagonly"] = {"front": True, "mandate_line": "flag, no role"}
 clean(); put(d); rc, out = run("--apply")
-check("5: every agent with no role is listed, not only the first", "home-a-flagonly" in out and "home-b-none" in out, out)
+check("5: every agent with flag true and no role is listed, not only the first", "home-a-flagonly" in out and "home-b-flagonly" in out, out)
+# an agent with no role: flag false is just dropped, no flag at all is left as it is
+d = doc(); d["projects"][A]["agents"]["home-a-norole"] = {"front": False, "mandate_line": "no role"}; d["projects"][B]["agents"]["home-b-none"] = {"mandate_line": "neither"}
+clean(); put(d); rc, out = run("--apply"); post = load()
+check("5: an agent with no role and flag false: apply exits 0 and drops the flag, no role invented", rc == 0 and post["projects"][A]["agents"]["home-a-norole"] == {"mandate_line": "no role"} and post["projects"][B]["agents"]["home-b-none"] == {"mandate_line": "neither"}, (rc, out, post["projects"][A]["agents"]))
+check("5: ... and it is a background agent before and after", sides(pr.parse(d)) == sides(pr.parse(post)) and not pr.agent_is_front(post["projects"][A]["agents"]["home-a-norole"]))
 d = doc(); d["projects"][A]["agents"]["home-a-build"]["front"] = True
 refusal("a role/flag conflict", d, "home-a-build", "--apply")
 d = doc(); d["projects"][A]["agents"]["home-a-main"]["role"] = "main"
@@ -112,6 +117,24 @@ refusal("an unparseable record", "{not json", "parse", "--apply")
 refusal("a record that is not an object", "[1, 2]", "parse", "--apply")
 d = doc(); d["projects"]["not-an-id"] = {"name": "x"}
 refusal("a record the registry refuses", d, "not-an-id", "--apply")
+
+# ---- 5b. --undo-dir: a missing directory is made, the default copy's place is said
+import shutil
+UD = pathlib.Path(_scratch.mkdtemp(prefix="dffundo-")) / "deep" / "undo"
+try:
+    clean(); put(doc()); b = REC.read_bytes()
+    rc, out = run("--apply", "--undo-dir", str(UD))
+    check("5b: a missing --undo-dir is made and holds the undo copy", rc == 0 and UD.is_dir() and len(list(UD.iterdir())) == 1 and next(UD.iterdir()).read_bytes() == b and undo_files() == [], (rc, out))
+    clean(); put(doc())
+    rc, out = run("--apply")
+    check("5b: the default undo copy's place is named in the output (the store's git checkout, `add -A`)", rc == 0 and "add -A" in out and "--undo-dir" in out, out)
+    hp = io.StringIO()
+    with contextlib.redirect_stdout(hp):
+        try: D.main(["--help"])
+        except SystemExit: pass
+    check("5b: --help says the default copy lands beside the record, in the store's git checkout, and advises --undo-dir outside it", "beside the record" in " ".join(hp.getvalue().split()) and "add -A" in hp.getvalue() and "outside the store" in " ".join(hp.getvalue().split()), hp.getvalue())
+finally:
+    shutil.rmtree(UD.parent.parent, ignore_errors=True)
 
 # ---- 6. a missing record is a no-op
 clean(); rc, out = run("--apply")

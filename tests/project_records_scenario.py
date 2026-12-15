@@ -416,7 +416,7 @@ the order of an agents map surviving a rewrite of the file.
     check("schema: an entry with only what it holds is valid (every field is optional)", pr.parse({"projects": {X: {}}}) == {X: {}})
     for label, sec, doc in (("a status that is neither active nor archived", {X: bad(status="done")}, {}), ("retired on an active project", {X: bad(retired={"at": "t", "by": "b", "how": "made"})}, {}),
                             ("a how that is none of made, adopted, migrated", {X: bad(status="archived", retired={"at": "t", "by": "b", "how": "guessed"})}, {}),
-                            ("an agent with no front flag", {X: bad(agents={"b": {"mandate_line": "m"}})}, {}), ("former_keys not a list", {X: bad(former_keys="projects/y")}, {}),
+                            ("an agent whose front flag is no bool", {X: bad(agents={"b": {"front": "yes", "mandate_line": "m"}})}, {}), ("former_keys not a list", {X: bad(former_keys="projects/y")}, {}),
                             ("an id that is no id", {"x": GOOD}, {}), ("a name that is not a string", {X: bad(name=3)}, {}), ("a section that is not an object", [], {}),
                             ("a section schema this code does not read", {X: GOOD}, {"projects_schema": 2})):
         check(f"schema: refused, naming the problem: {label}", parse_err(sec, **doc) != "", label)
@@ -454,7 +454,7 @@ the order of an agents map surviving a rewrite of the file.
     check("migration, apply: the older tables are as they were (ids, marks), the pending agents kept", R1["ids"] == json.loads(before)["ids"] and R1.get("pending_agents") == json.loads(before)["pending_agents"])
     check("migration, apply: alpha — page, title, name, status, hub, agents in the page's order with the background one not front", E[A]["page"] == "projects/alpha" and E[A]["title"] == "Alpha" and E[A]["name"] == "home-sparrow"
           and E[A]["status"] == "active" and E[A]["hub"] == "" and list(E[A]["agents"]) == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer"]
-          and [a["front"] for a in E[A]["agents"].values()] == [True, True, False] and E[A]["agents"]["home-sparrow-docs"]["mandate_line"] == "keeps the docs", E[A])
+          and [pr.agent_is_front(a) for a in E[A]["agents"].values()] == [True, True, False] and not any("front" in a for a in E[A]["agents"].values()) and E[A]["agents"]["home-sparrow-docs"]["mandate_line"] == "keeps the docs", E[A])
     check("migration, apply: former keys from the stubs (older-alpha → old-alpha → alpha is followed) and from the alias line", E[A]["former_keys"] == ["projects/old-alpha", "projects/older-alpha"] and E[Z]["former_keys"] == ["projects/zed"]
           and E[G]["former_keys"] == [] and E[A]["former_names"] == [], (E[A]["former_keys"], E[Z]["former_keys"]))
     check("migration, apply: zeta (status completed) is archived with a retired stamp; a draft page is active; made says migrated by the migration", E[Z]["status"] == "archived" and E[Z]["retired"]["how"] == "migrated"
@@ -494,7 +494,7 @@ the order of an agents map surviving a rewrite of the file.
     runs = sorted(RUNS.iterdir()); R2 = recfile(); E2 = R2["projects"]
     check("apply (the default): the entries are back; no pending agent is left in the record, the live one folded into its project's agents and the retired project's cleared", rc == 0 and len(E2) == 3 and not R2.get("pending_agents")
           and list(E2[A]["agents"]) == ["home-sparrow-main", "home-sparrow-docs", "home-sparrow-engineer", LIVE] and len(runs) == 2 and "folded 1" in out and "cleared 2" in out, (rc, err, out[-400:], R2.get("pending_agents"), list(E2[A]["agents"])))
-    check("apply (the default): the folded agent keeps its flag, mandate, who registered it and when; an archived project folds nothing", E2[A]["agents"][LIVE] == {"front": True, "role": "front", "mandate_line": "a pending one", "by": "home-sparrow-main", "at": "2026-11-01T00:00:00Z"}
+    check("apply (the default): the folded agent keeps its flag, mandate, who registered it and when; an archived project folds nothing", E2[A]["agents"][LIVE] == {"role": "front", "mandate_line": "a pending one", "by": "home-sparrow-main", "at": "2026-11-01T00:00:00Z"}
           and "agents" not in E2[Z] and E2[Z]["status"] == "archived", (E2[A]["agents"].get(LIVE), E2[Z]))
     undo2 = runs[-1] / "undo.json"; meta2 = json.loads(undo2.read_text())
     check("apply: the undo file lists the entries written and every pending agent cleared, and the previous file is kept before the write", sorted(meta2["entries"]) == sorted(E) and sorted(c["name"] for c in meta2["pending_cleared"]) == ["home-sparrow-x", "home-zeta-old"]

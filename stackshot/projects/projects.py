@@ -16,6 +16,7 @@ key; every API entry point accepts the id or the key.
   <state>/projects.json         the published file (sync): {"schema": 1, "generated": <ISO Z>, "projects": {<id>: {id, key, keeper,
                                 agents: {<name>: {front, role, mandate_line}}}}, "by_key": {<key>: <id>}}; rewritten when it changed and
                                 at least every EVERY seconds, so a reader treats a file older than 10 minutes as stale.
+                                (`front` here is derived for the readers of this file: a record agent entry itself stores a role, `front`, `lead`, `builder` or none for a plain background agent, and no `front` flag)
   <state>/projects-own.json     written beside it with the same stamp: this board's own entries only (build_own), none of the other boards' merged in; the other boards read it
                                 for their published file (merge_others) and treat it as stale the same way.
                                 An agent in the pending table (registered before the project had an entry in the record; the migration folds it into the
@@ -496,7 +497,7 @@ def fields(x, reg: dict | None = None) -> dict | None:
         return None
     e = _pr.entries().get(v["id"]) or {}
     pre = [str(v.get("agent_prefix") or v["name"])] if (v.get("agent_prefix") or v.get("name")) else []
-    agents = {n: {"front": _pr.agent_is_front(a, False), "role": agent_role(n, a.get("role"), pre), "mandate_line": str(a.get("mandate_line", "")), **({"surface": str(a["surface"])} if _kp.off_sala(a) else {})} for n, a in (v.get("agents") or {}).items()}
+    agents = {n: {"front": _pr.agent_is_front(a), "role": agent_role(n, a.get("role"), pre), "mandate_line": str(a.get("mandate_line", "")), **({"surface": str(a["surface"])} if _kp.off_sala(a) else {})} for n, a in (v.get("agents") or {}).items()}
     out = {"id": v["id"], "key": "", "owner_key": "", "sub_page": False, "source": "record", "display_name": str(v.get("name") or ""), "status": v.get("status") or "active",
            "retired": bool(v.get("archived")), "hub": str(v.get("hub") or ""), "agents": agents, "main": main_of(agents),
            "from": {"display_name": "record" if v.get("name") else "", "status": "record", "agents": "record" if "agents" in e else ""}}

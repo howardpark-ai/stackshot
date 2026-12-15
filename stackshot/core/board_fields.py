@@ -95,7 +95,7 @@ def lay_front_agent(ents: Mapping[str, Any], flds: Mapping[str, Any]) -> Mapping
     if best is None:
         return ents
     pid = best[2]; e = ents[pid]; ag = dict(e["agents"])
-    row: dict[str, Any] = {"front": True, "role": "front", "mandate_line": str(fa.get("mandate_line") or "")}
+    row: dict[str, Any] = {"role": "front", "mandate_line": str(fa.get("mandate_line") or "")}
     if fa.get("keeper") is True and not any(isinstance(a, Mapping) and a.get("keeper") for a in ag.values()):
         row["keeper"] = True
     ag[name] = row

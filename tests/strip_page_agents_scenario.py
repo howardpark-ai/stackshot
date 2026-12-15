@@ -142,8 +142,8 @@ def main():
           and re.search(r"(?m)^stripped +projects/nore .*listed in the record first: home-nore-main, home-nore-bot", out) and re.search(r"(?m)^skip +projects/alpha/sub2 ", out), (rc, out, err[-300:]))
     fid = pr.by_page().get("projects/few", ""); nid = pr.by_page().get("projects/nore", "")
     fa = (E.get(fid) or {}).get("agents", {}); na = (E.get(nid) or {}).get("agents", {})
-    check("seed: the record's few entry lists the three agents with the page's front or background side and mandate; nore got an entry made from its page", sorted(fa) == ["home-few-bot", "home-few-docs", "home-few-main"] and fa["home-few-docs"]["front"] is True
-          and fa["home-few-bot"]["front"] is False and fa["home-few-docs"]["mandate_line"] == "two" and sorted(na) == ["home-nore-bot", "home-nore-main"], (fa, na))
+    check("seed: the record's few entry lists the three agents with the page's front or background side and mandate; nore got an entry made from its page", sorted(fa) == ["home-few-bot", "home-few-docs", "home-few-main"] and fa["home-few-docs"].get("role") == "front" and "front" not in fa["home-few-docs"]
+          and "role" not in fa["home-few-bot"] and "front" not in fa["home-few-bot"] and fa["home-few-docs"]["mandate_line"] == "two" and sorted(na) == ["home-nore-bot", "home-nore-main"], (fa, na))
     check("seed: the pages carry no agents block after, and nothing else changed on them", text(A, "projects/few").replace("agents:\n", "") != "" and "agents" not in _p.frontmatter_text(text(A, "projects/few")) and "agents" not in _p.frontmatter_text(text(A, "projects/nore"))
           and text(A, "projects/nore") == nore.replace("agents:\n  home-nore-main: no record\n  background:\n    home-nore-bot: also not\n", ""))
     check("seed: the sub-page's agent was not added to the project above", "home-sparrow-extra" not in E[pr.by_page()["projects/alpha"]]["agents"] and text(A, "projects/alpha/sub2") == sub2)

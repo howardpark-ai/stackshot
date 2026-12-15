@@ -108,7 +108,7 @@ def seed_agents(row: dict | None) -> dict:
     if not isinstance(row, dict) or not row.get("agents"):
         return {}
     back = set(row.get("back_agents") or {})
-    return {str(n): {"front": str(n) not in back, **({"role": pr.FRONT} if str(n) not in back else {}), "mandate_line": str(m)} for n, m in row["agents"].items()}
+    return {str(n): {**({"role": pr.FRONT} if str(n) not in back else {}), "mandate_line": str(m)} for n, m in row["agents"].items()}
 
 
 def fold_pending(ent: dict, pend: dict) -> list[str]:
@@ -118,7 +118,7 @@ def fold_pending(ent: dict, pend: dict) -> list[str]:
         ag = ent.setdefault("agents", {})
         if any(x.casefold() == n.casefold() for x in ag):
             continue
-        ag[n] = {"front": bool(a.get("front")), **({"role": pr.FRONT} if a.get("front") else {}), "mandate_line": str(a.get("mandate_line") or ""),
+        ag[n] = {**({"role": pr.FRONT} if a.get("front") else {}), "mandate_line": str(a.get("mandate_line") or ""),
                  **({"by": str(a["by"])} if a.get("by") else {}), **({"at": str(a["at"])} if a.get("at") else {})}
         added.append(n)
     return added
@@ -350,8 +350,8 @@ def _set_scalar(lines: list[str], key: str, value: str) -> str:
 
 def _agents_lines(agents: dict) -> list[str]:
     out = ["agents:"]
-    front = [(n, a) for n, a in agents.items() if pr.agent_is_front(a, False)]
-    back = [(n, a) for n, a in agents.items() if not pr.agent_is_front(a, False)]
+    front = [(n, a) for n, a in agents.items() if pr.agent_is_front(a)]
+    back = [(n, a) for n, a in agents.items() if not pr.agent_is_front(a)]
     out += [f"  {n}: {prj._yaml_scalar(a.get('mandate_line', ''))}" for n, a in front]
     if back:
         out += ["  background:"] + [f"    {n}: {prj._yaml_scalar(a.get('mandate_line', ''))}" for n, a in back]
@@ -368,8 +368,8 @@ def _page_agents(fm: dict) -> tuple[list, list]:
 
 
 def _want_agents(agents: dict) -> tuple[list, list]:
-    return ([(n, _norm_m(a.get("mandate_line", ""))) for n, a in agents.items() if pr.agent_is_front(a, False)],
-            [(n, _norm_m(a.get("mandate_line", ""))) for n, a in agents.items() if not pr.agent_is_front(a, False)])
+    return ([(n, _norm_m(a.get("mandate_line", ""))) for n, a in agents.items() if pr.agent_is_front(a)],
+            [(n, _norm_m(a.get("mandate_line", ""))) for n, a in agents.items() if not pr.agent_is_front(a)])
 
 
 def mirror_text(content: str, e: dict, retired: set | None = None) -> tuple[str | None, str]:
@@ -1148,7 +1148,7 @@ def surface_refusal(name: str, front: bool, surface: str) -> str:
         return f"surface {surface!r} is not known; {pr.SURFACE_REFUSAL}"
     if surface == pr.DEFAULT_SURFACE:
         return ""
-    return pr.surface_problem(name, {"front": front, "surface": surface})
+    return pr.surface_problem(name, {**({"role": pr.FRONT} if front else {}), "surface": surface})
 
 
 def role_refusal(front: bool, role: str) -> str:
@@ -1207,10 +1207,10 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
         have = _find(ag, name)
         if have is not None:
             cur = ag[have]
-            if pr.agent_is_front(cur, False) == bool(front) and _norm_m(cur.get("mandate_line", "")) == _norm_m(mandate) and pr.surface_of(cur) == surface and (not role or cur.get("role") == role or (not given and not cur.get("role"))):          # an entry that stores no role is the same listing when the role is only the default
+            if pr.agent_is_front(cur) == bool(front) and _norm_m(cur.get("mandate_line", "")) == _norm_m(mandate) and pr.surface_of(cur) == surface and (not role or cur.get("role") == role or (not given and not cur.get("role"))):          # an entry that stores no role is the same listing when the role is only the default
                 e["agents"] = ag
                 return {"pid": pid, "name": have, "marked": ""}
-            raise VerbError(409, f"{have} is already listed on the project as {'front' if pr.agent_is_front(cur, False) else 'background'}{' on ' + pr.surface_of(cur) if pr.off_sala(cur) else ''}: {str(cur.get('mandate_line', ''))[:120]!r}; "
+            raise VerbError(409, f"{have} is already listed on the project as {'front' if pr.agent_is_front(cur) else 'background'}{' on ' + pr.surface_of(cur) if pr.off_sala(cur) else ''}: {str(cur.get('mandate_line', ''))[:120]!r}; "
                                  "to change its mandate line use agent_mandate; to change its side or its surface, retire it or rename it, then list it again")
         if not front:
             _door_refuse("background agents", name)
@@ -1227,7 +1227,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
         mark = first and not retired
         before = copy.deepcopy(ctx.ents) if mark else {}
         f0 = _keeper_fields(ctx, e, before) if mark else {}
-        ag[name] = {"front": bool(front), **({"role": role} if role else {}), "mandate_line": mandate, **({"surface": surface} if off else {}), **({"by": by} if by else {}), "at": ctx.now, **({_kp.KEY: True} if mark else {})}
+        ag[name] = {**({"role": role} if role else {}), "mandate_line": mandate, **({"surface": surface} if off else {}), **({"by": by} if by else {}), "at": ctx.now, **({_kp.KEY: True} if mark else {})}
         e["agents"] = ag
         _former_agent(e, name, False)
         pend = ctx.d["pending_agents"].get(pid) or {}
@@ -1276,7 +1276,7 @@ def agent_mandate(project: str, name: str, mandate: str, *, by: str = "", io: An
         previous = ag[have].get("mandate_line", "")
         ag[have] = {**ag[have], "mandate_line": mandate}
         e["agents"] = ag
-        return {"pid": pid, "name": have, "front": pr.agent_is_front(ag[have], False), "previous": previous}
+        return {"pid": pid, "name": have, "front": pr.agent_is_front(ag[have]), "previous": previous}
 
     pages = pages if pages is not None else preread(project, io)
     out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages)
@@ -1297,20 +1297,20 @@ def agent_background(project: str, name: str, *, by: str = "", io: Any = None, n
         have = _find(ag, name)
         if have is None:
             raise VerbError(404, f"{name} is not listed on {pr.page_key(e) or pid}: this verb turns an agent that is on the map; list a new one with agent_add")
-        if not pr.agent_is_front(ag[have], False):
+        if not pr.agent_is_front(ag[have]):
             e["agents"] = ag
             return {"pid": pid, "result": "already background", "name": have, "lines": []}
         if pr.off_sala(ag[have]):
             raise VerbError(400, f"{have} is a {pr.surface_of(ag[have])} agent: only a sala session can be a background agent")
         _door_refuse("background agents", have)
         before = copy.deepcopy(ctx.ents)
-        ag[have] = {**{k: v for k, v in ag[have].items() if k != "role"}, "front": False}      # a stored `front` role is no longer true; the new role is not guessed (`agent_role` sets it)
+        ag[have] = {k: v for k, v in ag[have].items() if k not in ("role", "front")}      # a stored `front` role is no longer true; the entry is a plain background agent until `agent_role` sets its role (the role is not guessed)
         e["agents"] = ag
         where = pr.page_key(e) or pid
         roles = _roles_moved(ctx.raw, before, ctx.ents)
         lines = [f"{have} on {where}: front -> background"] + [f"roles.json {r['session']}: {_role_words(r['from'])} -> {_role_words(r['to'])}" for r in roles]
         left = []
-        if not any(pr.agent_is_front(a, False) for a in ag.values()):
+        if not any(pr.agent_is_front(a) for a in ag.values()):
             left.append(f"no front agent is left on {where}: a call that files an item for a front agent takes one of its hub's, else the configured one ([front] agent), and is refused for this project when there is neither (item-sync takes a hub's only)")
         if not _kp.effective_mark(ag, _page_row(ctx, e)):
             left.append(f"{where} has no keeper mark (`project keeper {where} {have}` lays one)")
@@ -1342,7 +1342,7 @@ def agent_role(project: str, name: str, role: str, *, by: str = "", io: Any = No
         have = _find(ag, name)
         if have is None:
             raise VerbError(404, f"{name} is not listed on {pr.page_key(e) or pid}: list it first with agent_add")
-        why = role_refusal(pr.agent_is_front(ag[have], False), role)
+        why = role_refusal(pr.agent_is_front(ag[have]), role)
         if why:
             raise VerbError(400, f"{have}: {why}")
         if role != pr.FRONT:
@@ -1353,7 +1353,7 @@ def agent_role(project: str, name: str, role: str, *, by: str = "", io: Any = No
         previous = str(ag[have].get("role") or "")
         ag[have] = {**ag[have], "role": role}
         e["agents"] = ag
-        return {"pid": pid, "name": have, "front": pr.agent_is_front(ag[have], False), "previous": previous}
+        return {"pid": pid, "name": have, "front": pr.agent_is_front(ag[have]), "previous": previous}
 
     pages = pages if pages is not None else preread(project, io)
     out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages)
@@ -1433,7 +1433,7 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
                 e["agents"] = {}            # a one-session project: its session is its agent, so its leaving empties the set, as the last agent of a staffed project does
                 return {"pid": pid, "result": "line removed", "name": e["name"], "front": True, "left": 0, "own": True}
             return {"pid": pid, "result": "not listed", "name": name, "front": True, "left": len(ag), "own": False}
-        front = pr.agent_is_front(ag[have], False)
+        front = pr.agent_is_front(ag[have])
         was = _kp.effective_mark(ag, _page_row(ctx, e))            # the mark as the readers see it (the record's flag, else the page's `keeper:` line), read before the agent leaves
         retired = e.get("status") == "archived"                    # a retired project's mark is not moved by a verb (the `keeper` verb refuses it): the agent leaves and the mark is left as it is
         try:
@@ -1536,7 +1536,7 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
         subs = sorted(k for k, r in ctx.raw.items() if top and k != top and (k.startswith(top + "/") or (isinstance(r, dict) and r.get("hub") == top)) and ctx.owner(k) == top)       # the sub-pages whose `agent:` line may name the old name: read by the mirror, after the record is written
         if o is None and n is not None:
             board = _follow_board_fields(ctx, old, n) if pr.agent_gone(ctx.raw, ctx.ents, old) else []      # a retry also takes a board field a rename left on the old name
-            return {"pid": pid, "subs": subs, "result": "already renamed", "old": old, "new": n, "front": pr.agent_is_front(ag[n], False), "mandate": ag[n].get("mandate_line", ""), **({"board": board} if board else {})}
+            return {"pid": pid, "subs": subs, "result": "already renamed", "old": old, "new": n, "front": pr.agent_is_front(ag[n]), "mandate": ag[n].get("mandate_line", ""), **({"board": board} if board else {})}
         if o is None:
             raise VerbError(404, f"{old} is not listed on {pr.page_key(e) or pid}")
         if n is not None:
@@ -1546,7 +1546,7 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
             raise VerbError(400, f"{o} cannot be renamed {new}: {why[len('agent ' + new + ' '):]}")
         was = _kp.effective_mark(ag, _page_row(ctx, e))            # the mark as the readers see it: a flag in the record, or only the page's `keeper:` line
         retired = e.get("status") == "archived"                    # a retired project's mark is not moved by a verb (the `keeper` verb refuses it): a flag on the entry stays with it, a page-only mark is not written
-        if not pr.agent_is_front(ag[o], False):
+        if not pr.agent_is_front(ag[o]):
             _door_refuse("background agents", new)            # a background entry renamed to the front agent's name is a background place for it
         e["agents"] = {(new if k == o else k): v for k, v in ag.items()}
         if was == o and retired:
@@ -1562,7 +1562,7 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
         gone = pr.agent_gone(ctx.raw, ctx.ents, o)
         marks = pr.rename_page_marks(ctx.ents, o, new) if gone else []     # the sub-page marks that name the old name follow the agent, wherever they are held
         board = _follow_board_fields(ctx, o, new) if gone else []          # so do the board's own fields (front, audit_agent, builder): they point at the agent, and the old name is no agent now
-        return {"pid": pid, "subs": subs, "result": "renamed", "old": o, "new": new, "front": pr.agent_is_front(ag[o], False), "mandate": ag[o].get("mandate_line", ""), **({"keeper": {"from": o, "to": new}} if was == o and not retired else {}),
+        return {"pid": pid, "subs": subs, "result": "renamed", "old": o, "new": new, "front": pr.agent_is_front(ag[o]), "mandate": ag[o].get("mandate_line", ""), **({"keeper": {"from": o, "to": new}} if was == o and not retired else {}),
                 **({"page_marks": {"renamed": marks}} if marks else {}), **({"board": board} if board else {})}
 
     pages = pages if pages is not None else preread(project, io)
@@ -2026,7 +2026,7 @@ def pageless_rec(x: Any) -> dict | None:
     if not v:
         return None
     pre = [v["agent_prefix"] or v["name"]] if (v["agent_prefix"] or v["name"]) else []
-    ag = {n: {"front": pr.agent_is_front(a, False), "role": prj.agent_role(n, a.get("role"), pre), "mandate_line": str(a.get("mandate_line") or ""), **({"surface": str(a["surface"])} if pr.off_sala(a) else {})} for n, a in v["agents"].items()}
+    ag = {n: {"front": pr.agent_is_front(a), "role": prj.agent_role(n, a.get("role"), pre), "mandate_line": str(a.get("mandate_line") or ""), **({"surface": str(a["surface"])} if pr.off_sala(a) else {})} for n, a in v["agents"].items()}
     return {"id": v["id"], "key": "", "keeper": v["name"], "agents": ag, "title": v["title"] or v["name"], "type": v["type"], "hub": v["hub"], "scope": v["scope"] or prj.default_scope(),
             "listed": not v["archived"], "listed_by": "on_purpose", "sub_page": False, "items_30d": 0, "status": v["status"], "retired": v["archived"], "pageless": True, "agent_prefix": v["agent_prefix"]}
 

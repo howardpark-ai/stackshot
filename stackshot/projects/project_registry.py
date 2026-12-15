@@ -10,16 +10,16 @@ An entry (every field optional unless said):
     title, type    what the registry shows ("project")
     scope          one of [project_scopes] order
     status         "active" | "archived" (default active)
-    agents         {agent name: {"front": bool, "role": "front" | "lead" | "builder", "mandate_line": str, "keeper": true, "surface": str}} in the order the project lists them (the first builder listed is the builder). `keeper: true` marks the
+    agents         {agent name: {"role": "front" | "lead" | "builder" (absent: a background agent with no role), "mandate_line": str, "keeper": true, "surface": str}} in the order the project lists them (the first builder listed is the builder). `keeper: true` marks the
                    project's keeper: at most one agent of the entry carries it (a second flag is ignored and reported, never an error); with none the keeper is derived (keeper.py).
                    `surface` is where a front agent talks with him: absent means "sala" (the session list), and "slack" is an agent that answers his Slack app messages. Only a value other than
                    "sala" is stored. A non-sala agent is a front agent for the gates that guard front agents, but it is never the keeper, never a background agent and never named -main, and no
                    picker of "the project's front agent" (the -main agent, the keeper, a successor, a recipient of a router or audit notice) chooses it.
-                   `role` is the agent's stored role on the project, the one source the board roster (core/roster.py) reads: a front agent is `front`, a background agent is `lead` or `builder` (at most one
-                   agent of the entry holds each); absent = not stored yet, and the roster reports it as `role-missing` drift and never guesses it. Only the record's own verbs and the one-time
-                   migration (tools/roles_migrate.py) write it. Not the name-derived `role` the views show (`<name>-<role>`): that one is never stored
-                   The side an entry is on is read through `agent_is_front`: the stored role says it, and `front` is only a fallback for an entry that stores no role. `front` may be absent where a role is
-                   stored; both stored and disagreeing is refused. A writer still stores `front` beside the role.
+                   `role` is the agent's stored role on the project, the one source of its side and of the board roster (core/roster.py): a front agent holds `front`, a background agent `lead` or `builder` (at most one
+                   agent of the entry holds each) or no role at all (a plain background agent; the roster reports it as `role-missing` drift and never guesses a role). No writer stores a `front` flag any more.
+                   Only the record's own verbs write the role. Not the name-derived `role` the views show (`<name>-<role>`): that one is never stored.
+                   The side an entry is on is read through `agent_is_front`: front exactly when the role is `front`. An entry that stores no role is a background agent. Older data that still holds a `front` flag
+                   (tools/drop_front_flag.py removes it) is read as it was: a flag alone with no role says the side, a flag beside a role must agree with it, and a disagreeing one is refused.
     page_keepers   {sub-page key: agent name}: the sub-pages under this project's page that carry a keeper mark of their own (keeper.py). The agent need not be on this project's map, only listed by some
                    project; a name nobody lists, or a key that is no page under the project, is ignored and reported on this project's row (`keeper_problems`), never an error. An empty name hands the
                    page back to the page above it (its keeper follows that page's)
@@ -92,16 +92,16 @@ def surface_of(a: Any) -> str:
 off_sala = _kp.off_sala                # is an agent entry one that is not a sala session (it holds a surface other than the default)
 
 
-def agent_is_front(a: Any, default: bool = True) -> bool:
-    """Is the record agent entry `a` a front agent? The one reader of the side an entry is on. The role the entry stores (`front`, `lead` or `builder`) says it: front exactly when the role is `front`. The `front` flag is read
-    only as a fallback, for an entry that stores no role (older data): `bool(a["front"])`, and `default` when it holds no flag either (each reader keeps the default it always had; True for most). A role the record does not know
-    is no role here (the flag says), and so is anything that is no entry (`default`). For an entry of the record (project_registry.entries()); a page-derived or pending dict, whose `role` is cut from a name, is not one."""
+def agent_is_front(a: Any) -> bool:
+    """Is the record agent entry `a` a front agent? The one reader of the side an entry is on: front exactly when its stored role (`front`, `lead` or `builder`) is `front`. An entry that stores no role is a
+    background agent, and so is anything that is no entry. The one leftover of the older `front` flag: an entry that stores a flag and no role (data tools/drop_front_flag.py has not yet cleaned) is read by its
+    flag. For an entry of the record (project_registry.entries()); a page-derived or pending dict, whose `role` is cut from a name, is not one."""
     if not isinstance(a, dict):
-        return bool(default)
+        return False
     role = a.get("role")
     if isinstance(role, str) and role in AGENT_ROLES:
         return role == FRONT
-    return bool(a.get("front", default))
+    return a.get("front") is True
 
 
 def surface_problem(name: str, a: dict) -> str:
@@ -151,9 +151,9 @@ def parse(doc: Any) -> dict:
             raise bad(f"status {e.get('status')!r}")
         if "agents" in e:
             ag = e["agents"]
-            if not isinstance(ag, dict) or not all(isinstance(n, str) and n and isinstance(a, dict) and (isinstance(a.get("front"), bool) or ("front" not in a and a.get("role") in AGENT_ROLES))
+            if not isinstance(ag, dict) or not all(isinstance(n, str) and n and isinstance(a, dict) and ("front" not in a or isinstance(a["front"], bool))
                                                    and isinstance(a.get("mandate_line", ""), str) for n, a in ag.items()):
-                raise bad("agents")                      # `front` is a bool, or absent where a valid role is stored (the role then says it: agent_is_front)
+                raise bad("agents")                      # an entry stores a role, a `front` flag (older data) or neither (a background agent); a flag is a bool
             for n, a in ag.items():
                 if "role" in a and a["role"] not in AGENT_ROLES:
                     raise bad(f"agent {n} role {a['role']!r} (one of {', '.join(AGENT_ROLES)})")

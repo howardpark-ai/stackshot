@@ -648,7 +648,7 @@ for m_ in ("box-a", "box-c", "box-e", ""):
 _cfg.CFG.pop("project_agent", None)
 st, out = bpa("box-a", "projects/nu", "home-nu-worker")
 check("timer call: the timer's key, a background agent → 200, listed in the record by the label, no page line owed", st == 200 and out["page_owed"] is False
-      and bg_listed("projects/nu")["home-nu-worker"]["by"] == "fleet-timer" and bg_listed("projects/nu")["home-nu-worker"]["front"] is False and "page_owed" not in rec("projects/nu")["agents"]["home-nu-worker"], (st, out, bg_listed("projects/nu")))
+      and bg_listed("projects/nu")["home-nu-worker"]["by"] == "fleet-timer" and "front" not in bg_listed("projects/nu")["home-nu-worker"] and "page_owed" not in rec("projects/nu")["agents"]["home-nu-worker"], (st, out, bg_listed("projects/nu")))
 check("timer call: …the page's own agent is untouched", rec("projects/nu")["agents"]["home-nu-main"] == {"front": True, "role": "main", "mandate_line": "talks to Oliver"}, rec("projects/nu")["agents"])
 st, out = _rt_client._client_post(as_form("box-a", "fleet-timer"), "project-agent", {"project": "projects/nu2", "name": "home-nu2-worker", "role": "worker", "front": False, "mandate": "m", "sender": "other-form"})
 check("timer call: a sender the key's label does not cover is 403 with the pass wording, nothing recorded", st == 403 and out == {"error": _psvc.PASS_NOT_FORM} and not bg_listed("projects/nu2"), (st, out))

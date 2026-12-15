@@ -83,7 +83,7 @@ check("agent-background, dry run: says the change and writes neither the record 
 r = pv.agent_background("projects/golf", SOLO.upper(), io=IO, by="cli")
 pages.cmd_registry(quiet=True)
 ag = pr.entries()[GOLF]["agents"]
-check("agent-background: the agent is background in the record, its mandate and keeper mark kept", r["result"] == "background" and ag[SOLO]["front"] is False and ag[SOLO]["mandate_line"] == "talks to the owner about golf" and kp.record_mark(ag)[0] == SOLO, ag)
+check("agent-background: the agent is background in the record, its mandate and keeper mark kept", r["result"] == "background" and "front" not in ag[SOLO] and "role" not in ag[SOLO] and ag[SOLO]["mandate_line"] == "talks to the owner about golf" and kp.record_mark(ag)[0] == SOLO, ag)
 check("agent-background: the project keeps its status (not archived), and its page and roles list the agent as background", (pr.entries()[GOLF].get("status") or "active") == "active" and "status: active" in text()
       and SOLO in anchors.registry()["projects/golf"]["back_agents"] and anchors.session_roles()[SOLO]["role"] == "back", (text(), anchors.session_roles().get(SOLO)))
 check("agent-background: the answer names the roles that change and warns that no front agent is left", any(x.startswith(f"roles.json {SOLO}: front") for x in r["lines"]) and "no front agent is left" in r.get("warning", "") and "its hub's, else the configured one ([front] agent)" in r["warning"], r)

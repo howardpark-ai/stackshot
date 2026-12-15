@@ -362,11 +362,11 @@ saying `slack agent`.
     check("verb: the first listing creates the project's entry from its page, with no surface on any agent", pv.agent_add(D, "demo-plain", True, "a sala agent", io=IO)["changed"] and all("surface" not in a for a in entry(D)["agents"].values()), entry(D)["agents"])
     r_sala = pv.agent_add(D, "demo-explicit", True, "says sala", surface="sala", io=IO, by="demo-main")
     r_none = pv.agent_add(D, "demo-implicit", True, "says nothing", io=IO, by="demo-main")
-    check("verb: surface sala is written as absent: the entry has the keys an agent listed with no surface has", set(entry(D)["agents"]["demo-explicit"]) == set(entry(D)["agents"]["demo-implicit"]) == {"front", "mandate_line", "by", "at", "role"}, entry(D)["agents"])
+    check("verb: surface sala is written as absent: the entry has the keys an agent listed with no surface has", set(entry(D)["agents"]["demo-explicit"]) == set(entry(D)["agents"]["demo-implicit"]) == {"mandate_line", "by", "at", "role"}, entry(D)["agents"])
     check("verb: …and the answer does not say a surface", "surface" not in r_sala and "surface" not in r_none)
     before = REC.read_bytes()
     r = pv.agent_add(D, "demo-slack", True, "answers his Slack messages", surface="slack", io=IO, by="demo-main")
-    check("verb: a slack agent is listed with its surface on its entry, front, and not the keeper", entry(D)["agents"]["demo-slack"]["surface"] == "slack" and entry(D)["agents"]["demo-slack"]["front"] is True
+    check("verb: a slack agent is listed with its surface on its entry, front, and not the keeper", entry(D)["agents"]["demo-slack"]["surface"] == "slack" and entry(D)["agents"]["demo-slack"]["role"] == "front"
           and "keeper" not in entry(D)["agents"]["demo-slack"] and r["surface"] == "slack" and r["changed"], entry(D)["agents"]["demo-slack"])
     check("verb: …the page's agents block lists it as a front agent (the page has no surface line)", r["mirror"]["state"] == "written" and "demo-slack" in text("projects/demo") and "surface" not in text("projects/demo"), text("projects/demo"))
     check("verb: said again as it is, it changes nothing", not pv.agent_add(D, "demo-slack", True, "answers his Slack messages", surface="slack", io=IO)["changed"])
