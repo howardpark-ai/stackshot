@@ -334,7 +334,7 @@ CENSUS = {
         ("service/released_live.py", "RELEASED_MERGE"), ("waits/event_waits.py", "_PR"), ("waits/wait_end.py", "_BARE_PR"), ("waits/wait_end.py", "_DELIVERY_WHOLE"), ("waits/wait_end.py", "_PURE_WAIT"),
         ("waits/wait_end.py", "_REPO_REF"), ("waits/wait_end.py", "_delivery_gap"), ("web/ui/releasing.py", "_OTHER_PR"), ("web/ui/releasing.py", "_PR_NUM"))},
     **{("stackshot/" + f, o): WORDS for f, o in (
-        ("audit/audit_run.py", "_BOARD_RX"), ("core/call_log.py", "kind_of"), ("fleet/client.py", "_ITEM_FORM"), ("fleet/stale_notice.py", "_ITEM"), ("github/ghsync.py", "_BOARD_ID"),
+        ("audit/audit_run.py", "_BOARD_RX"), ("audit/folded_open.py", "_REF"), ("core/call_log.py", "kind_of"), ("fleet/client.py", "_ITEM_FORM"), ("fleet/stale_notice.py", "_ITEM"), ("github/ghsync.py", "_BOARD_ID"),
         ("model/ask_leaves.py", "_CITE_RX"), ("model/ask_leaves.py", "_REF"), ("model/brief_text.py", "_ID"), ("model/ids.py", "_ID_FORM"), ("model/model_guards.py", "_BOARD_REF_RX"),
         ("model/model_guards.py", "_DATE"), ("projects/pages.py", "_item_ref"), ("projects/pages.py", "_reply_id"), ("router/router.py", "_MQ_BOARD"),
         ("tools/board_report.py", "_REF_RX"), ("tools/cap_words.py", "main"), ("tools/cap_words.py", "pairs"), ("tools/rebullet_descriptions.py", "parse_ids"),

@@ -102,6 +102,7 @@ from stackshot.model import steps as _steps  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.audit import audit_checks as _ac  # noqa: E402
+from stackshot.audit import folded_open as _fo  # noqa: E402
 # the code checks live in audit_checks.py (the filing pass in the server calls them too); the names stay importable from here
 from stackshot.audit.audit_checks import (CHECKS_CODE, FIX, _clip, _f, _hours, _item_view, _label, _no_session, _norm, _num, _stamp,  # noqa: E402,F401
                           PROOF_MAX, PATTERN_BRIEF, PATTERN_DEDUPE_DAYS, PATTERN_LOG_DAYS, PATTERN_MAX, PATTERN_WINDOW_H, check_ask_missing, check_stale, check_stuck_elsewhere, drafted_recently, field_findings,
@@ -1209,6 +1210,20 @@ def proof_stage(items: dict[str, dict[str, Any]], anchors: dict[str, Any], now: 
     return found, info
 
 
+def folded_stage(items: dict[str, dict[str, Any]], now: float, front: Any = None) -> list[dict[str, Any]]:
+    """The still-open folded-open findings (audit/folded_open.py), for the summary; a read that fails lists none."""
+    try:
+        return _fo.folded_findings(items, now, None, front)
+    except Exception as e:  # noqa: BLE001  — the listing is no reason to lose the run
+        print(f"audit: folded-open findings not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return []
+
+
+def folded_text(found: list[dict[str, Any]]) -> str:
+    """The summary's segment for the items that read as folded into another (or with a step on a completed item), ids only; empty when there are none."""
+    return f" · folded or done elsewhere, still open {len(found)} ({', '.join(f['id'] for f in found[:12])}{', ...' if len(found) > 12 else ''})" if found else ""
+
+
 def proof_text(pw: dict[str, Any]) -> str:
     """The proof-waits stage as the summary line has it ('' when it found and left nothing and did not fail)."""
     if pw.get("failed"):
@@ -1594,6 +1609,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
 
     model_found, entries, calls = judge(items, picked, now, env, rubric, t0)
     pw_found, pw = proof_stage(items, anchors, now, env)      # the proof-waits stage: code only, after the model checks and before the pages stage
+    fo_found = folded_stage(items, now, getattr(env, "is_front", None))      # the folded-open findings are listed, never sent: the ten-minute tick tells the mover once
     pg = pages_stage(env, t0)                       # the page-debt call, once per run, under the same time limit as the judgment calls
     keep, again = carried(prev_judged, items, {s["id"] for s in picked}, by_shown)
     judged = {**keep, **entries}
@@ -1706,7 +1722,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
             ok, said = _send(env, builder, text)
         sent.append({"to": builder, "lines": len(tripped) + len(trips), "delivered": bool(ok), "said": _clip(said, 120), "kind": "threshold", "checks": sorted(tripped)})
     summary = (f"[stackshot] Board audit {label} (script): {n_open} open items · {len({f['id'] for f in findings})} flagged ({len(findings)} findings) · "
-               + (" · ".join(f"{c} {n}" for c, n in sorted(by_cat.items(), key=lambda kv: -kv[1])) or "no findings") + f" · {calls['made'] + pr['called']} model call(s) of {cap}" +(f" · stopped at the {_cfg.audit_max_minutes()}-minute limit" if calls.get("timed_out") else "") + orphan_text(orph) + proof_text(pw) + pages_text(pg) + pattern_text(pr) + (f" · unmoved: {', '.join(s['id'] for s in stuck)}" if stuck else "") + (f" · {len(repeats)} unchanged since sent, not sent again" if repeats else "") + (f" · {len(rechecked)} dropped at send time, the item already holds what they ask" if rechecked else "")
+               + (" · ".join(f"{c} {n}" for c, n in sorted(by_cat.items(), key=lambda kv: -kv[1])) or "no findings") + f" · {calls['made'] + pr['called']} model call(s) of {cap}" +(f" · stopped at the {_cfg.audit_max_minutes()}-minute limit" if calls.get("timed_out") else "") + orphan_text(orph) + proof_text(pw) + folded_text(fo_found) + pages_text(pg) + pattern_text(pr) + (f" · unmoved: {', '.join(s['id'] for s in stuck)}" if stuck else "") + (f" · {len(repeats)} unchanged since sent, not sent again" if repeats else "") + (f" · {len(rechecked)} dropped at send time, the item already holds what they ask" if rechecked else "")
                + (f" · page agent lines {len(pa['findings'])}" if pa["checked"] else f" · page agent lines not checked ({pa['note']})")
                + ("" if rg.get("silent") else f" · registry problems {len(rg['findings'])}" if rg["checked"] else f" · registry not checked ({rg['note']})"))
     fsc, fsc_line = front_step_count(hist, items, env, t0)       # once a calendar month: front agents' steps closed by someone else, and the open ones the write check would refuse now
@@ -1726,7 +1742,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
            "repeats": len(repeats),
            "by_session": by_ses, "by_category": by_cat, "stuck": stuck, "idle_pass": passes, "judged": judged, "goal_judged": goal_judged, "page_judged": page_judged,
            "calls": {"made": calls["made"], "failed": calls["failed"], "cap": cap, "max_minutes": _cfg.audit_max_minutes(), "timed_out": bool(calls.get("timed_out")), "suspects": len(sus), "unchanged": skipped, "notes": calls["notes"]},
-           "pages": pg, "proof_waits": pw, **({"orphans": orph} if orph["mode"] != "off" else {}), **({"pattern_review": pr} if pr["mode"] != "off" else {}), **({"front_step_count": fsc} if fsc else {}),
+           "pages": pg, "proof_waits": pw, **({"folded_open": [{k: f[k] for k in ("id", "kind", "other_id", "other_state", "mover")} for f in fo_found]} if fo_found else {}), **({"orphans": orph} if orph["mode"] != "off" else {}), **({"pattern_review": pr} if pr["mode"] != "off" else {}), **({"front_step_count": fsc} if fsc else {}),
            **({"rechecked": rechecked} if rechecked else {}),
            "messages": sent, "mode": "script",
            "page_agents": {"checked": pa["checked"], "note": pa["note"], "sessions": pa["sessions"], "pages": pa["pages"], "findings": [{k: f.get(k, "") for k in ("page", "line", "name", "to")} for f in pa["findings"]]},

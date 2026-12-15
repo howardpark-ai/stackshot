@@ -200,6 +200,10 @@ def _silence_tick() -> "dict[str, Any] | None":
     except Exception as e:  # noqa: BLE001  — the passes below are their own
         print(f"audit: idle movers not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     try:
+        _folded_tell_tick()
+    except Exception as e:  # noqa: BLE001  — the passes below are their own
+        print(f"audit: folded items not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
         _busy_tell_tick()
     except Exception as e:  # noqa: BLE001  — the lines above have run
         print(f"audit: long busy stretches not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
@@ -1065,6 +1069,59 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
                                 + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
         except Exception as e:  # noqa: BLE001
             print(f"audit: {mover} not told of its idle items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return done
+
+
+FOLDED_KEEP = 8      # the finding keys one item's record keeps (metadata.folded_tell.keys)
+
+
+def _folded_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None) -> list[str]:
+    """The folded-open tell (audit/folded_open.py), its own pass of the ten-minute audit tick, no key of its own: it follows `[audit] enabled` and the script mode through `_silence_tick`. An open item whose own words say it was
+    folded into another item that exists, or that has an open step naming an item completed since, tells its mover once per finding (the key is the kind, the named item and the phrase; the record is `metadata.folded_tell.keys`):
+    what was read, the other item's state, and the two ways out. One History line goes on the item. It never completes, moves or edits the item beyond that record. A parked item with a folded phrase is told too. Stands still in
+    a read-only copy and while the board is paused. → the items told."""
+    _fo = _hooks().audit_mod("folded_open")
+    _silence = _hooks().audit_mod("silence")
+    if _ro.is_read_only() or _handoff.handoff_paused():
+        return []
+    now = time.time() if now is None else now
+    items = items if items is not None else _hooks().next_report_all(None)
+    env = env if env is not None else _silence_env()
+    found = _fo.folded_findings(items, now, _silence.queued(items, now, env), getattr(env, "is_front", None))
+    done: list[str] = []
+    told: dict[str, list[tuple[str, str]]] = {}      # mover -> (item, line) of its message
+    for f in found:
+        gid = f["gid"]
+        try:
+            with _writes.ITEM_LOCK:
+                item = _svcstore._load(gid)
+                if item.get("status") != "open":
+                    continue
+                meta = item.setdefault("metadata", {})
+                rec = meta.get("folded_tell") if isinstance(meta.get("folded_tell"), dict) else {}
+                keys = [str(k) for k in rec.get("keys") or []]
+                if f["key"] in keys:
+                    continue
+                who = _sr._session_label(f["mover"])
+                meta["folded_tell"] = {"keys": [*keys, f["key"]][-FOLDED_KEEP:], "at": now}
+                _stall.note(meta, now, (f"the audit read {f['where']} naming {f['other_id']} ({f['other_state']}) and told {who}: the step may already be done by it; check it and tick or drop the step" if f["kind"] == _fo.DONE_ELSEWHERE
+                                        else f"the audit read {f['where']} as folded into {f['other_id']} ({f['other_state']}) and told {who}: complete this item as superseded by {f['other_id']}, or reword the step"))
+                _writes.save(gid, item, note="audit: folded item told")
+            lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({f['project']})"
+            told.setdefault(f["mover"], []).append((gid, (f"{lead}: {f['detail']}. The step may already be done by that item; check it, then tick or drop the step" if f["kind"] == _fo.DONE_ELSEWHERE
+                                                else f"{lead}: {f['detail']}. If it was folded in, complete this item as superseded by {f['other_id']}; if not, reword the step")))
+            done.append(gid)
+            print(f"audit: {gid} {f['kind']}, mover {f['mover']} told", file=sys.stderr, flush=True)
+        except Exception as e:  # noqa: BLE001  — one item never stops the others
+            print(f"audit: {gid} folded item not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    for mover, pairs in told.items():
+        try:
+            gids, lines = [g for g, _l in pairs], [l for _g, l in pairs]
+            body = lines[0] if len(lines) == 1 else f"{len(lines)} items of yours read as folded into another:\n" + "\n".join("- " + x for x in lines)
+            _telling.tell_woken(",".join(gids), _hooks().session_id(mover) or mover, f"[stackshot] {body}\n{_notice.no_reply_owed()} → "
+                                + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
+        except Exception as e:  # noqa: BLE001
+            print(f"audit: {mover} not told of its folded items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return done
 
 
