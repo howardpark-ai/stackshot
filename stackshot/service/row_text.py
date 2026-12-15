@@ -46,4 +46,4 @@ def check(fields: dict[str, Any], plain: tuple[str, ...] = ()) -> None:
     """`judge` for a write in progress: each repair is told in the reply (one line, however many fields: a kind is told once in a reply)."""
     repairs = judge(fields, plain)
     if repairs:
-        _calls.fixed("row-text", " ".join(n + "." for _, n in repairs), fields=[f for f, _ in repairs])
+        _calls.fixed("row-text", "; ".join(n for _, n in repairs), fields=[f for f, _ in repairs])

@@ -567,6 +567,7 @@ def part_row_check():
     out = told(lambda: upd(5, next=f"team-back: read [the page]({APOS})"))
     check("3 save: a link the card repairs is saved as written", f"[the page]({APOS})" in str(mt(5).get("next")), mt(5))
     check("3 save: ... and the reply says what the card changes, naming the field and the attribute", "next has markup the card would refuse as written (a href)" in out and "plain words" in out, out)
+    check("3 save: ... the line ends with exactly one period before the closing bracket", out.endswith("a link shows as plain words).)") and ".." not in out, out[-120:])
     out = told(lambda: mk(description="- Goal: a thing\n- It is at [here](" + APOS + ")\n- Done when done"))
     check("3 create: the same link in a description is saved as written, with the same note", "description has markup the card would refuse as written (a href)" in out, out[:600])
     TWO = f"[a]({APOS}) and [b]({APOS})"

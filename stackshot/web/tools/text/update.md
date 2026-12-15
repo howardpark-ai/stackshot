@@ -337,7 +337,7 @@ reminded once, and the project's keeper is told 30 minutes after that. A write t
 conclusions are. An answer or comment he types with no option picked that is nothing but a question is marked as one by the server. Typed in place of a decision it takes the item off his call with nothing decided:
 answer it as above and rewrite the description with the answer, then put the decision back (needs=decision with its ask); the same ask line is accepted at once after the description is rewritten, and refused before. A pick, and words that open with a yes or a
 no, or hold a sentence that asks nothing (or a part set off by a semicolon or a dash), are his decision; a statement joined to its question by a comma alone, with no yes or no in front, reads as a question. {{NEEDS_FORM}} {{CHECK_FORM}}check="" changes nothing, and a new check passed replaces the old one.
-An argument this tool does not take is refused with its list; a near miss gets "did you mean": id is item_id, title is subject.
+An argument this tool does not take is refused with its list; a near miss gets "did you mean": id is item_id, title is subject. Card markup the board would refuse in the description, ask, options, step or next is saved as written, never refused; the reply says what the card changes (the words stay, a link shows as plain words).
 
 ## param project
 Re-files the item under this page, as `(filed on X)` shows it, never the shown top-level key. A project that lives on another of your boards is refused, naming that board (pass `board`).
