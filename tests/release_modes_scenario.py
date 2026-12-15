@@ -417,6 +417,11 @@ cmd = ""
     HOLD = with_deploy("hold_until_resume = true")
     s = fast("repo-refusal", other=HOLD, merge="ok", deploy_fail="1")
     check("hold: a deploy that never moved the checkout is reported, and deploys are not paused", s["rc"] == 1 and "FAILED at deploy" in s["msg"] and "healthz did not answer" in s["msg"] and "deploys are not paused" in s["msg"] and s["dpaused"] == "", (s["rc"], s["msg"], s["dpaused"]))
+    DRIFT = "deploy refused: the production checkout /srv/x has drifted - not on main (detached HEAD at a91a8c0ff)"
+    s = fast("repo-drift", other=HOLD, merge="ok", deploy_fail="1", deploy_fail_text=DRIFT)
+    check("drift refusal: the message says the merge is NOT live and a session must put the checkout back on main", s["rc"] == 1 and "FAILED at deploy: " + DRIFT in s["msg"] and "The merge is NOT live." in s["msg"] and "./release.sh --merged <pr>" in s["msg"] and "This needs a session to act." in s["msg"], (s["rc"], s["msg"]))
+    check("drift refusal: the note is in the message only, the log keeps the refusal as it was", "The merge is NOT live" not in s["log"], s["log"][-600:])
+    check("other deploy failures carry no drift note", "NOT live" not in fast("repo-refusal2", other=HOLD, merge="ok", deploy_fail="1")["msg"])
     s = fast("repo-move-restore", other=HOLD, merge="ok", deploy_fail="1", move_restore="1")
     check("hold: a deploy that moved the checkout and put it back itself pauses deploys", s["rc"] == 1 and "failed at deploy" in s["dpaused"] and "half done" in s["msg"] and "deploys are not paused" not in s["msg"] + s["log"], (s["rc"], s["msg"], s["dpaused"]))
     s = fast("repo-no-reflog", other=HOLD, merge="ok", deploy_fail="1", no_reflog="1")
