@@ -570,7 +570,7 @@ Underneath it is one authenticated write, `POST /client/consent-verdict`, `Autho
 - **Who.** `sender` must be the consent's member (name or alias) or a session in that member's `[[members]] agents`; anyone else is refused.
 - **When.** The consent state must be A or B; none, asked, declined and stopped are refused. State A is offered to a member who has a `personal_board` (`[[members]]`); a member without one is offered B only.
 
-The answer is 200 `{"item", "verdict", "result"}`; 400 `{"error"}` for a refusal; 404 for an item that is not open; 409 when the item no longer waits on that source or the board is paused; 401 without a machine token. A board with `[consent] enforce_from` unset has no consent record on any item, so every call is refused there. Code: `stackshot/service/consent_cross.py`; tests: `tests/consent_cross_scenario.py`.
+The answer is 200 `{"item", "verdict", "result"}`; 400 `{"error"}` for a refusal; 404 for an item that is not open; 409 only for a `flag`, when the item no longer waits on that source or the board is paused (a `notice` marks no wait and is never 409); 401 without a machine token. A board with `[consent] enforce_from` unset has no consent record on any item, so every call is refused there. Code: `stackshot/service/consent_cross.py`; tests: `tests/consent_cross_scenario.py`.
 
 ## The items a member's personal board watches
 
@@ -585,6 +585,23 @@ Underneath it is `GET /client/consents?member=<name>` with the machine token (`k
 - **Rows.** `{"consents": [{"item": "<board name>#N", "anchor": <the anchor id the wait stands on>, "condition", "member", "source"}]}`: one per open item of this board whose consent record names the member and is in state A. The fields are the record's own; no text of the source is in them.
 - **Empty.** `[]` while `[consent] enforce_from` is unset, on a personal board, and for a member with no `personal_board`.
 - **Refused.** 400 without a member; 401 without a machine token.
+- **Tool text.** `tool-text`: a client call only, no MCP tool changes.
+
+## The twin a member's personal board keeps
+
+For each shared item whose consent is state A (the rows of `get consents` above), the member's personal board keeps one item of its own, the twin: it waits on the member's own anchor, so the personal board's watcher reads that source as it reads any of the owner's, and the member's check then tells the shared item a verdict (`post consent-verdict`). The twin holds no text of the source or of the shared item.
+
+```
+stackshot/fleet/client.py post consent-twin <item> --shared <shared board> --anchor <id> --source "<name>" --condition "<what>" --member <name> --project <page key> --sender <label> [--board <name>]     # prints "<twin> made" or "<twin> exists", exit 0
+```
+
+Underneath it is `POST /client/consent-twin` with the machine token of the personal board, body `{"board", "item", "anchor", "source", "condition", "member", "state", "project", "sender"}`; no other field is read. Here `--board <name>` is the global flag (the board the call goes to: the personal board); `--shared` names the shared board the row came from. The fields are the `get consents` row's (`state` is always `A`: the client sends it for a row it was given); tests: `tests/consent_twin_scenario.py`.
+
+- **The twin.** An open item of `project` (its front agent keeps it), waiting on `anchor` for `condition`, marked `metadata.consent_twin = "<board>#<item>"`. The subject and its one description line come from the string table (`consent.twin.subject`, `consent.twin.line`), in English.
+- **Two writes, in order.** The anchor is added to the project's anchors (the anchors tool's add, which a personal-source anchor allows only to the personal board's owner and owner's agents); then the item is created waiting on it. Every check runs before the first write, so a refusal leaves the store as it was.
+- **Once.** While an open item carries the mark, a repeat call answers it (`made` false) and files nothing.
+- **Refused.** 400 with `Refused: ...` for a field outside the nine; `[consent] enforce_from` unset; a board that is not personal (a shared board never keeps a twin); a `member` who is not the board's one member; a `state` other than `A`; an `anchor` that is not one of the member's own accounts; a `sender` who is not the member or a session in the member's `[[members]] agents`; a project with no page. 409 when the project lists no front agent; 401 without a machine token.
+- **What it trusts.** This board cannot read the shared item's record, so `state` is the caller's word, and the sender check is the one the personal-source anchor already has. A twin for an item that is not in state A can only ever watch the member's own account for the member; the shared board decides whether a verdict is taken, at the verdict (`consent-verdict` accepts a flag only for a consent in state A or B).
 - **Tool text.** `tool-text`: a client call only, no MCP tool changes.
 
 ## A caller's own key

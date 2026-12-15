@@ -837,6 +837,8 @@
   "consent.state.stopped": "stopped by {member}",
   "consent.scope.none": "a verdict only, no text and no summary crosses",
   "consent.scope.summary": "a verdict and a short summary the member ticked",
+  "consent.twin.subject": "Watch {source} for {condition}",
+  "consent.twin.line": "Twin of {pointer}: tells that item a verdict, nothing else.",
   "wait.what.list": "several things ({mode})",
   "wait.list.all_of": "all of {n}",
   "wait.list.any_of": "any of {n}",
