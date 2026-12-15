@@ -33,9 +33,9 @@ CLOSED_ROWS = 50             # its rows kept; its count is the whole list's
 LANDED = "landed"            # the sixth list, in `lists` only: the closes not cleared yet (the New section of the board's Closed page), each with its own Clear form; its count is `new`. A board of an older release sends none
 LISTS = ("your-move", "agents", "release", "waiting")      # the home page's four lists (web/home.py YOUR_MOVE, AGENTS, ui/render_state.py RELEASE_LIST, web/home.py WAITING)
 VERSION = 2
-# What a row may hold: the tags and attributes the board's own home rows emit (ui/render_home.py home_row, ui/kit.py row, the decision cards, the note box, the step block, the Done chip, the item link) and nothing else.
+# What a row may hold: the tags and attributes the board's own home rows emit (ui/render_home.py home_row, ui/kit.py row, the decision cards (a draft's head is a <dl>), the note box, the step block, the Done chip, the item link) and nothing else.
 # A row is checked, not cleaned: one thing outside this list refuses the whole row (and so the board's answer), so the page never holds markup that a browser could read differently from this scan.
-_TAGS = frozenset({"li", "div", "span", "a", "p", "b", "i", "em", "strong", "small", "br", "ul", "ol", "details", "summary", "label", "form", "input", "textarea", "button", "pre", "code", "svg", "path"})
+_TAGS = frozenset({"li", "div", "span", "a", "p", "b", "i", "em", "strong", "small", "br", "ul", "ol", "details", "summary", "dl", "dt", "dd", "label", "form", "input", "textarea", "button", "pre", "code", "svg", "path"})
 _VOID = frozenset({"input", "br", "path"})      # path is written `<path .../>`
 _ATTRS = frozenset({"action", "aria-controls", "aria-describedby", "aria-expanded", "aria-hidden", "aria-label", "aria-labelledby", "checked", "class", "d", "data-at", "data-b", "data-cards", "data-gid", "data-key", "data-l", "data-needs-text", "data-st",
                     "data-step", "data-tip", "data-ts", "data-w-bad", "data-w-ok", "data-w-warn", "data-xp", "disabled", "fill", "for", "height", "hidden", "href", "id", "maxlength", "method", "name", "rel", "role", "rows", "start", "stroke", "stroke-linecap",
