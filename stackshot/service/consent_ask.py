@@ -14,6 +14,8 @@ from typing import Any, Iterable
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
+from stackshot.core import members as _members
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import consent as _consent
 from stackshot.model import consent_step as _step
 from stackshot.model import model as _model
@@ -62,6 +64,46 @@ def would_ask(items: Iterable[dict[str, Any]], cfg: dict[str, Any] | None = None
         if _consent.of(it.get("metadata")) is None and waits_on_personal_source(it):
             out.append(it)
     return out
+
+
+def _personal_keys(item: dict[str, Any] | None) -> set[str]:
+    return {k for k in (_watching.anchor_key(a) for a in _watching.watched_anchors(item or {})) if _anc.reads_own_account(k)}
+
+
+def acts_for(sender: Any, person: _members.Person) -> bool:
+    """Is `sender` the member `person` (by name or alias), or a session listed in that member's `agents`? A session id counts as the session's name."""
+    given = str(sender or "").strip()
+    for name in dict.fromkeys([given, _sr._session_label(given), *_sr.names_of(given)]):      # an id or an old name reads as the names the session goes by now
+        who = _members.person_of(name) or _members.agent_member(name)
+        if who is not None:
+            return who == person
+    return False
+
+
+def refusal(item: dict[str, Any], was: dict[str, Any] | None, sender: Any, cfg: dict[str, Any] | None = None) -> str:
+    """The one line that refuses a write which would hand an item a wait on a member's own account (and so, with `settle`, a consent record for that member) to a sender who is neither the member
+    nor one of the member's agents; "" when the write is fine. `item` is the item as the write leaves it, `was` the stored item (None for a create). A wait the item did not have before counts (a swap to another thread too, record or not), and so does a change of the member a wait is for; so
+    a colleague's other writes to an item that already waits, or one that clears the wait, are as they were. Changes nothing while `[consent] enforce_from` is unset or on a board of one member."""
+    if enforce_from(cfg) is None:
+        return ""
+    people = _members.build(cfg) if cfg is not None else _members.members()
+    if len(people) < 2:
+        return ""
+    since = enforce_from(cfg)
+    made = _made_on(item, cfg)
+    if _cfg.board_kind(cfg) == "personal" or made is None or made < since or item.get("status") != "open":
+        return ""
+    now_keys = _personal_keys(item)
+    fresh = now_keys - _personal_keys(was)
+    meta = item.get("metadata") or {}
+    member = _model.item_person(meta)
+    if not fresh and now_keys and was is not None and _model.item_person(was.get("metadata") or {}) != member:      # the wait stays but its member changes
+        fresh = now_keys
+    if not fresh or acts_for(sender, member):
+        return ""
+    what = _step.source_words(sorted(fresh)[0])
+    return (f"Refused: this item would wait on {what} of {member.name}'s own account, and only {member.name} or one of their agents may file a wait on it. "
+            f"Ask {member.name} through the shared board instead (a step for {member.name} on a shared item).")
 
 
 _LAST: dict[tuple[str, str], float] = {}

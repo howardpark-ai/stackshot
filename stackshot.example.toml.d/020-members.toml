@@ -6,4 +6,5 @@ emails = ["you@example.com"]            # the Google addresses that sign in as t
 # slack_command = ""                      # an argv that posts this person's urgent For you rows to Slack, instead of [for_you] slack_command ("" = the shared command)
 # admin = true                         # this person runs the board and sees its Machines, Runners, Anchor hub and Audit (the routes behind them refuse everyone else); write it on one or more members, or leave it out and the first member is the admin
 # agents = []                           # the sessions that act as this person, e.g. ["mail-agent"] for one that sends as them: with several members its rows on Home say "acts for member-a"; every other agent is the board's
+# personal_board = ""                    # the name of this person's own personal board; with `[consent] enforce_from` set, only this person or one of their agents files an item that waits on this person's own account (mail, Drive, a Slack message)
 

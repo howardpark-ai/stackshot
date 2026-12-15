@@ -5,7 +5,7 @@ sign-in addresses. The list is built from, in this order:
 
 1. `[[members]]` in the config: one table per person, `name`, `aliases` (a list), `emails` (a list of the Google addresses that sign in as that person) and `agents` (a list of the sessions
    that act as that person, one that sends as them for example; every other agent is the board's), `github` (the login that person comments from on GitHub) and `slack_command` (the command
-   that posts that person's urgent rows; the shared `[for_you] slack_command` when none) and `admin` (true for a person who runs the board: `admins`; none written = the first member alone);
+   that posts that person's urgent rows; the shared `[for_you] slack_command` when none) and `admin` (true for a person who runs the board: `admins`; none written = the first member alone) and `personal_board` (the name of the person's own personal board; none written = "");
 2. else the old keys, as a list of one person: `[instance] owner`, `[instance] owner_aliases` and `[auth] allowed_emails` (all the addresses are that person's);
 3. else the placeholder, one person called `the owner` with no alias and no address (the board says so at its start).
 
@@ -58,6 +58,7 @@ class Person:
     github: str = ""                   # the GitHub login this person comments from (`[[members]] github`); "" = none written here (the first person then falls back to `[github] owner_login`)
     slack_command: str = ""            # the command that posts an urgent row for this person (`[[members]] slack_command`); "" = the shared `[for_you] slack_command`
     admin: bool = False                # `[[members]] admin = true`: this person runs the board (see `admins`); a front door's list and the old keys write none
+    personal_board: str = ""           # `[[members]] personal_board`: the name of this person's own personal board; "" = none written (nothing reads it yet but the consent refusal's wording)
 
     @property
     def placeholder(self) -> bool:
@@ -121,7 +122,8 @@ def _build(raw: tuple[Any, Any, Any, Any, Any]) -> list[Person]:
             t = t if isinstance(t, dict) else {}
             name = _one_line(t.get("name"))
             out.append(Person(name, _alias_list(t.get("aliases"), name), _address_list(t.get("emails")), agents=_agent_list(t.get("agents")),
-                              github=_one_line(t.get("github")), slack_command=_one_line(t.get("slack_command")), admin=t.get("admin") is True))
+                              github=_one_line(t.get("github")), slack_command=_one_line(t.get("slack_command")), admin=t.get("admin") is True,
+                              personal_board=_one_line(t.get("personal_board"))))
         return out
     name = _one_line(owner)
     return [Person(name or PLACEHOLDER, _alias_list(aliases, name or PLACEHOLDER), _address_list(emails), declared=bool(name))]
