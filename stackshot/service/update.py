@@ -497,6 +497,8 @@ def update_unlocked(
         meta["check"] = delivered_check
         meta["delivered"] = {"by": sender.strip() or own_for, "outcome": o_ or "done", "reason": r_, "outcome_text": t_, "at": time.time()}
         meta["needs"] = ["external"]
+        for k in _states.DROP_ON_CLOSE:      # the item now waits on the reply (needs external, outside): a state word stored before the close (blocked, parked...) and its carry fields would contradict that, and no write could clear them
+            meta.pop(k, None)
         meta["next"] = f"{sender.strip() or own_for}: nothing is left; the server closes this item once the reply that carried the result is drawn on the person's screen"
         status, description, outcome_text, outcome, reason, state_change = "", "", "", "", "", True
     closing, reopening = status == "completed" and was != "completed", status == "open" and was == "completed"
