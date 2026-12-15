@@ -328,6 +328,11 @@ runs on every box.
                                 parsed or re-encoded here). A file that is missing, unreadable, not a regular file or over 1,000,000 bytes is refused here with one line and exit 1, and nothing is sent. Prints the server's answer,
                                 {"ok": true, "machines": N} (or {"ok": true, "kept": "newer"}: a list of an older `written` arrived late and the stored one stays), and exits 0; any other answer prints the server's one-line reason on
                                 stderr and exits 1 (400 a body that does not fit, the last good list stays; 413 a body over the limit), as does a server that is not reached ([0]), no token, or a misuse (usage on stderr). Run it with STACKSHOT_CLIENT_PASS (and, for another board, STACKSHOT_CLIENT_PASS_<BOARD>) unset: the route takes the machine token only.
+  client.py post consent-verdict <item> --consent <id> --verdict flag|notice --sender <label> [--summary "<one short line>"]
+                                a member who checked a personal source (mail, Drive, a direct message) by hand, because this shared board never reads it, tells the item the verdict: `--consent` is the item id the item's own consent
+                                record names (`consent:` in `get`), `--verdict flag` marks the item's wait on that source as arrived and `--verdict notice` writes one timeline line that a verdict arrived; no source text crosses, and
+                                `--summary` (one line of at most 400 characters) only when the member ticked a summary for this request (`may_cross` summary), else it is refused. Refused too: a consent that is not on that item or not
+                                given (state B), and a `--sender` who is not the consent's member or a session in that member's `[[members]] agents`. Prints the server's line and exits 0; 1 and the reason on stderr otherwise.
   client.py post item-open <marker> --project <key|id|slug> --subject "<action and object>" --mover <agent> --step "<agent>: <what it does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
                                 for a timer's script that finds work for a project's background agent (a project that lists none is a front-only project: the item is filed with its -main agent): open ONE board item for it and print its id (exit 0). <marker> = <kind>:<what> (for example
                                 test_trim:stackshot), the item's mark: while an item with that marker is open on the same project a repeat call prints the same id and files nothing; once it is closed a call files a new item. A project holds at most 10 open items filed by this route: past it a new marker is refused until one closes. --mover must be a
@@ -1881,6 +1886,25 @@ def item_open(argv: list[str], timeout: float = 60.0) -> int:
     print(d["item"]); return 0
 
 
+CONSENT_VERDICT_USAGE = ('usage: client.py post consent-verdict <item> --consent <the item id its consent record names> --verdict flag|notice --sender <the member or one of the member\'s agents> [--summary "<one short line>"]\n'
+                         '       the member checked a personal source by hand (consent state B) and tells the shared item the verdict, nothing else; --summary only when the member ticked it for this request')
+
+
+def consent_verdict(argv: list[str], timeout: float = 20.0) -> int:
+    """`post consent-verdict <item> --consent C --verdict flag|notice --sender S [--summary T]`: the verdict of a member's own check of a personal source crosses to the shared item (a flag marks its wait arrived, a
+    notice writes one timeline line); no source text goes, and a summary only where the member ticked it -> exit 0 and the server's line on stdout; 1 and the reason on stderr when refused, not reached or misused."""
+    if not argv or argv[0].startswith("--"): print(CONSENT_VERDICT_USAGE, file=sys.stderr); return 1
+    opt = _opts(list(argv[1:]), ("consent", "verdict", "sender", "summary"), CONSENT_VERDICT_USAGE)
+    if opt is None: return 1
+    if not argv[0].strip() or not all(opt.get(k, "").strip() for k in ("consent", "verdict", "sender")): print(CONSENT_VERDICT_USAGE, file=sys.stderr); return 1
+    body = {"item": argv[0].strip(), "consent": opt["consent"].strip(), "verdict": opt["verdict"].strip(), "sender": opt["sender"].strip()}
+    if "summary" in opt: body["summary"] = opt["summary"]
+    status, d = post("consent-verdict", body, timeout)
+    if status != 200 or not isinstance(d, dict):
+        print(f"stackshot: verdict not sent [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
+    print(d.get("result") or "ok"); return 0
+
+
 ITEM_SYNC_USAGE = ('usage: client.py post item-sync <kind>:<what> open --project <key|id|slug> --subject "<action and object>" --mover <the person> --then <agent> --step "<what the person does>" '
                    '--line "<fact>" [--line "<fact>" ...] [--sender <label>]\n'
                    '       client.py post item-sync <kind>:<what> refresh --line "<fact>" [--line "<fact>" ...] [--sender <label>]\n'
@@ -2279,6 +2303,9 @@ def main(argv: list[str]) -> int:
     if cmd == "post" and len(argv) > 2 and argv[2] == "item-open":
         try: return item_open(argv[3:])
         except Exception as e: print(f"stackshot: item not opened ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "post" and len(argv) > 2 and argv[2] == "consent-verdict":
+        try: return consent_verdict(argv[3:])
+        except Exception as e: print(f"stackshot: verdict not sent ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
     if cmd == "post" and len(argv) > 2 and argv[2] == "item-sync":
         try: return item_sync(argv[3:])
         except Exception as e: print(f"stackshot: item not synced ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1

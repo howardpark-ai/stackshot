@@ -554,6 +554,24 @@ and the answer is 200 `{"result": "<the tool's text>"}`; 400 `{"error": "<reason
 - **Who added it.** The machine token proves the machine and the body names the session, as for the other script routes: the stored anchor records `<sender> via a script on <machine>`. The sender is the caller's own word, not proved by the token. It is made one plain line first: whitespace runs collapse to one space and every control, bidi and zero-width character, and the Hangul fillers and the braille blank, is taken out; what is left is at most 80 characters, else a 400.
   `tool-text`: a client call only, no MCP tool changes. Code: `stackshot/web/routes/client_api.py` (`_client_anchor_add`); tests: `tests/client_scenario.py`.
 
+## A verdict a member's own check sends to a shared item
+
+A shared board never reads a person's own account, so an item that waits on a mail thread or a Drive file can only be told by the member who checked it (`metadata.consent`, state B: "I check by hand"). This call is how they tell it, and what crosses is the verdict and nothing else.
+
+```
+stackshot/fleet/client.py post consent-verdict <item> --consent <id> --verdict flag|notice --sender <label> [--summary "<one short line>"] [--board <name>]     # prints the server's line, exit 0
+```
+
+Underneath it is one authenticated write, `POST /client/consent-verdict`, `Authorization: Bearer <machine token>`, body `{"item", "consent", "verdict", "sender"}` and optionally `"summary"`; no other field is read.
+
+- **The id.** `consent` is the item id the item's own consent record names. A record on another item, or one that names another item, is refused.
+- **The verdict.** `flag` marks the item's wait on the personal source as arrived, as an anchor's notice does (the item turns to its mover); `notice` writes one timeline line that a verdict arrived and marks nothing.
+- **The summary.** One line of at most 400 characters, taken only when the record's `may_cross` is `summary` (the member's tick for this request); otherwise the call is refused. Mail, Drive or message text never crosses in any other field: an unknown field is refused.
+- **Who.** `sender` must be the consent's member (name or alias) or a session in that member's `[[members]] agents`; anyone else is refused.
+- **When.** The consent state must be B; none, asked, declined and stopped are refused.
+
+The answer is 200 `{"item", "verdict", "result"}`; 400 `{"error"}` for a refusal; 404 for an item that is not open; 409 when the item no longer waits on that source or the board is paused; 401 without a machine token. A board with `[consent] enforce_from` unset has no consent record on any item, so every call is refused there. Code: `stackshot/service/consent_cross.py`; tests: `tests/consent_cross_scenario.py`.
+
 ## A caller's own key
 
 A caller (the fleet tool) may be trusted by a key of its own instead of by the machine it runs on. Machine tokens stay as they are for the machine routes; what changes is how the New session form's calls
