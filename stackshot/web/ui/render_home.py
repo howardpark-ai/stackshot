@@ -388,22 +388,22 @@ class HomeMixin:
                         f'<div class="abtns">{_send_btn("note", " data-needs-text disabled")}</div>') +
                 f'<p class="isent warn aerr" role="alert" hidden></p>' + _step_done_chip(r["gid"], True) + '</form>')
         return self.your_step_html(r, home=True, member=member), form
-    def home_ask(self, r, token=""):
+    def home_ask(self, r, token="", viewer=None):
         """(the question as the row shows it, its answer form) for an open decision of the owner's, None when the item carries none; `token` fills the form's token for a page drawn per signed-in viewer (the answer frame, ui/answer_frame.py), and is empty on the pages the script fills. The question is the ask's Decide part (a watcher's
         relay or stop-waiting ask, which has no Recommend, Stakes or By, its whole question); the form is the item page's: a card per stored option (_cards_html; Approve and Decline
         appear only as listed options; with none listed, Yes and No), the recommended one first, an optional note, one "Confirm" (greyed until a card is picked or the note has text). It is drawn hidden: the page script (_HOME_JS) asks GET /answer-tokens for the signed-in viewer's tokens and shows the form
         only when it gets one, so the static page carries no token; until then (and for a viewer who is not signed in) the row links the item page."""
-        q = self.ask_question(r)
+        q = self.ask_question(r, viewer)
         if q is None: return None
-        return self.question_html(q, r["gid"]) + ref_links(r) + mockup_link(r, q), self.cards_form(r, token)       # the mockup a design decision is about, beside the question
+        return self.question_html(q, r["gid"]) + ref_links(r) + mockup_link(r, q), self.cards_form(r, token, viewer)       # the mockup a design decision is about, beside the question
     def cards_form(self, ref, *a, **k):
         """The method it wraps, `_cards_form`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
         with _ww.in_language(self.words_language(ref)):
             return self._cards_form(ref, *a, **k)
-    def _cards_form(self, r, token=""):
+    def _cards_form(self, r, token="", viewer=None):
         """The answer form of a row for an open decision (home_ask), and for a member's own question that stores options and no ask (home_row)."""
-        stored = open_options(r)
-        opts = _card_order(_words.options(_ww.options(open_ask(r), stored or yesno_options(r))), _named_only(r))      # with no stored options, Yes and No
+        stored = open_options(r, viewer)
+        opts = _card_order(_words.options(_ww.options(open_ask(r, viewer), stored or yesno_options(r))), _named_only(r))      # with no stored options, Yes and No
         cards = _cards_html(opts, _named_only(r)) if opts else ""
         hint = esc(_t("home.note_optional" if cards else "home.write_answer"))
         send = _send_btn("answer", " disabled")
@@ -412,9 +412,10 @@ class HomeMixin:
                          f'<div class="abtns{"-send" if cards else ""}">{send}</div>') +
                 _decision_send_chip() + '</div><p class="isent warn aerr" role="alert" hidden></p></form>')
         return form
-    def ask_question(self, r):
-        """The question of an open decision as a row words it (home_ask), None when the item carries none."""
-        ask = open_ask(r)      # "" unless the item is open and needs a decision
+    def ask_question(self, r, viewer=None):
+        """The question of an open decision as a row words it (home_ask), None when the item carries none. `viewer` is the member the consent step's question is drawn for (open_ask), none for any other row."""
+        with _ww.in_language(self.words_language(r)):
+            ask = open_ask(r, viewer)      # "" unless the item is open and needs a decision
         return decide_words(ask) if ask else None
     def question_html(self, q, gid):
         """A row's question (ask_question) as HTML; the server's own wait question in the reader's language, with what it waits for on a line of its own (wait_words)."""
@@ -595,7 +596,7 @@ class HomeMixin:
         if which != _home.WAITING and isinstance(wk, dict) and wk.get("what"):
             notes.append(f'<div class="hnote">{_t("home.woke", what=e(_ww.woke(m.get("ask"), wk["what"])), who=self.home_mover(str(wk.get("to") or mod.mover)))}</div>')
         mine = self.viewer if which == _home.YOUR_MOVE else ""      # a member's own row: their part of the item, never another member's
-        ask = self.home_ask(r) if which == _home.YOUR_MOVE and not self.asks_other(r, mine) else None
+        ask = self.home_ask(r, "", self.viewer) if which == _home.YOUR_MOVE and not self.asks_other(r, mine) else None
         pick = self.cards_form(r) if mine and not ask and _mgates.pick_of(m) == mine and open_options(r) else ""      # their question with options and no ask: the cards, in place of any step form
         stp = self.home_step(r, mine) if (which == _home.YOUR_MOVE and not ask and not pick) else None
         own_draft = not mine or mine == _model.item_person(m).name

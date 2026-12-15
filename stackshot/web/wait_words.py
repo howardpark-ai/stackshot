@@ -11,6 +11,7 @@ import contextvars
 import re
 from typing import Any, Iterator
 
+from stackshot.model import consent_step as _cstep
 from stackshot.model import owner_steps as _owner_steps
 from stackshot.model import steps as _steps
 from stackshot.core import config as _cfg
@@ -36,6 +37,11 @@ def in_language(lang: str) -> Iterator[None]:
         yield
     finally:
         _ITEM_LANG.reset(tok)
+
+def item_language() -> str:
+    """The language `in_language` set for the item being drawn ("" when none: the reader's own)."""
+    return _ITEM_LANG.get()
+
 
 _QUESTION = {"relay": "wait_ask.q.relay", "drop": "wait_ask.q.drop"}
 _LINES = (_watch.LINE_ARRIVED, _watch.LINE_WEEK, _watch.LINE_DROP)      # the stored line of each button
@@ -125,6 +131,8 @@ def one_line(ask: Any) -> str:
 
 def label(ask: Any, text: str) -> str:
     """A button's label of the server's wait question `ask` (or the pick an answer stored) in the reader's language; any other label, and any label of any other question, as it was."""
+    if _cstep.is_ask(ask):      # the consent question (model/consent_step.py): its two answers
+        return _t("consent.opt.b") if text == _cstep.LABEL_B else _t("consent.opt.no") if text == _cstep.LABEL_NO else text
     if _watch.read_ended(ask):
         return _t(_END_LABEL[text]) if text in _END_LABEL else text
     kind = _watch.option_kind(text) if _watch.read_question(ask) else ""
@@ -133,6 +141,8 @@ def label(ask: Any, text: str) -> str:
 
 def line(ask: Any, text: str) -> str:
     """A button's one-line explanation. The wait-ended question's is translated. A relay or "stop waiting?" question draws none: its label says what a pick does. Any other line comes back as it was."""
+    if _cstep.is_ask(ask):
+        return _t("consent.opt.b.line") if text == _i18n.t("consent.opt.b.line", "en") else _t("consent.opt.no.line") if text == _i18n.t("consent.opt.no.line", "en") else text
     if _watch.read_ended(ask):
         return _t(_END_LINE[text]) if text in _END_LINE else text
     return "" if _watch.read_question(ask) and text in _LINES else text
@@ -140,7 +150,7 @@ def line(ask: Any, text: str) -> str:
 
 def options(ask: Any, opts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The options of `ask` as a page shows them: each with "shown" and "shown_line", the label and line to draw; "label" stays the stored one, which a form posts."""
-    return [{**o, "shown": label(ask, o["label"]), "shown_line": line(ask, o["line"])} for o in opts]
+    return [{"shown": label(ask, o["label"]), "shown_line": line(ask, o["line"]), **o} for o in opts]      # an option that carries its own `shown` (the consent question's, consent_words.options) keeps it
 
 
 def worded(ask: Any, opts: Any) -> Any:

@@ -336,8 +336,9 @@ class ItemMixin:
                     + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
                             f'<div class="abtns">{_send_btn("comment")}</div>') +
                     '<p class="isent warn aerr" role="alert" hidden></p></form>')
-        call = "decision" in [x.lower() for x in needs_of(r)] or bool(_cstep.asks(r.get("metadata"), str((answer or {}).get("member") or "")))          # the server takes a choice only then (`_answer` of service/answer.py), or on the consent step of a waiting item (model/consent_step.py)
-        opts = _card_order(_words.options(_ww.options(open_ask(r), options_of(r) or open_options(r) or yesno_options(r))), _named_only(r)) if call else []     # three or more in the stored order (lettered), two with the recommended one first; the owner's stored options only, and with none, Yes and No
+        cv = str(answer.get("member") or "")      # the signed-in viewer (the consent step's question is theirs alone: open_ask)
+        call = "decision" in [x.lower() for x in needs_of(r)] or bool(_cstep.asks(r.get("metadata"), cv))          # the server takes a choice only then (`_answer` of service/answer.py), or on the consent step of a waiting item (model/consent_step.py)
+        opts = _card_order(_words.options(_ww.options(open_ask(r, cv), options_of(r) or open_options(r, cv) or yesno_options(r))), _named_only(r)) if call else []     # three or more in the stored order (lettered), two with the recommended one first; the owner's stored options only, and with none, Yes and No
         if opts:                  # the cards (_cards_html), an optional note and one Send, greyed by the page script (_CARDS_JS) until a card is picked or the note has text
             carried = " cvcarried" if _ui_canvas.carries(r["gid"], [o["label"] for o in opts]) else ""      # the item's canvas carries the decision (ui/canvas.py carries): the form stays for the canvas's send, drawn as its notice alone
             return (f'<form class="ianswer{carried}" data-cards method="post" action="{e(answer["action"])}"><b>{_t("answer.your_answer")}</b>'
@@ -513,7 +514,8 @@ class ItemMixin:
         else: nxt = f'<p class="empty">{_t("item.none")}</p>'
         def fold(sid, h2, body, open_=False, cls=""):      # every section of the page is a fold with the same heading and indent; the key is remembered per browser
             return f'<details class="fold{" " + cls if cls else ""}" data-fold="item.{sid}"{" open" if open_ else ""} id="{sid}"><summary><h2>{h2}</h2></summary>{body}</details>'
-        ask = open_ask(r); pa = _ww.parts(ask, parse_ask(ask), (m.get("woke") or {}).get("what")) if ask else None   # a completed item shows no ask; nor one whose decision left its needs
+        cv = None if not answer else str(answer.get("member") or "")      # the consent step's question is drawn for the signed-in member it asks, for no one else (open_ask)
+        ask = open_ask(r, cv); pa = _ww.parts(ask, parse_ask(ask), (m.get("woke") or {}).get("what")) if ask else None   # a completed item shows no ask; nor one whose decision left its needs
         # ---- the ask, the options, the answer box: while the owner moves it
         waitq = _ww.question(ask) if ask and not pa else None      # the server's own wait question: the question and what it waits for, each on its line; its options are the cards, never part of the line
         if waitq: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b>' + "".join(f'<p>{L(x)}</p>' for x in waitq if x) + '</div>'
@@ -521,7 +523,7 @@ class ItemMixin:
                            ((_t("item.ask.decide"), "decide"), (_t("item.ask.recommend"), "recommend"), (_t("item.ask.stakes"), "stakes"), (_t("item.ask.by"), "by")) if pa[k_]) + '</dl></div>')
         elif ask: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b><p>{L(ask)}{ref_links(r)}{mockup_link(r, ask)}</p></div>'   # present but misshaped (a hand edit): the raw line
         else: ask_html = ""
-        opts = _words.options(_ww.options(ask, open_options(r)))      # the options, one line each, the recommended one marked; only while his decision is open
+        opts = _words.options(_ww.options(ask, open_options(r, cv)))      # the options, one line each, the recommended one marked; only while his decision is open
         ol = ""
         if opts:                                      # in the root UI the answer box's cards show each option with its whole text, so the Ask block lists them only when no box is drawn (below)
             ol = ('<ol class="iopts">' + "".join(f'<li{" class=rec" if o["recommended"] else ""}><b>{e(_ol.listed(o["shown"], i))}</b>'
@@ -529,7 +531,7 @@ class ItemMixin:
                                                   for i, o in enumerate(opts)) + '</ol>')
         asked = bool(ask_html) or bool(ol)            # the item asks something (an ask line or options), whether or not the options are listed in the Ask block
         # his answer is asked while the item is open and his: the model says he moves it, or its needs still hold his decision (old data, until the step 4 migration)
-        his = (not done) and (mod.owner_moves or "decision" in [x.lower() for x in needs_of(r)] or bool(_cstep.asks(m, str((answer or {}).get("member") or ""))))      # the consent step is the member's whatever the wait says
+        his = (not done) and (mod.owner_moves or "decision" in [x.lower() for x in needs_of(r)] or bool(answer) and bool(_cstep.asks(m, str(answer.get("member") or ""))))      # the consent step is the member's whatever the wait says
         if not his: ask_html = ""
         sb_html = ""
         member = str((answer or {}).get("member") or "")      # the signed-in member of a board of several members: the step block is their part of the step, drawn only when they have one
