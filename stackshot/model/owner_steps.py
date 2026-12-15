@@ -100,6 +100,23 @@ def _same(cl: list[dict[str, Any]], *texts: Any, alike: bool = True) -> list[int
     return [i for i in _open(cl) if _steps.owner_key(cl[i]["text"]) in keys or (alike and ALIKE is not None and ALIKE(cl[i]["text"]))]
 
 
+def second_open_note(old: list[dict[str, Any]], new: list[dict[str, Any]]) -> str:
+    """The reply line of a write that added a step of his (a new line of next: a step past the end of `old`, the checklist before) while another step of his is open in `new`, the checklist after: a note,
+    never a refusal, since two real steps of his do exist. The duplicate check of reword (steps.resolve_reword) is a text match and is left as it is; a paraphrase or a merge passes it, and this note is
+    what catches those. "" when the write added no step of his, or none of his was open beside it."""
+    mine = _open(new)      # his open steps, in the order of their lines
+    added = [i for i in mine if i >= len(old)]
+    if not added:
+        return ""
+    for i in added:
+        others = [j for j in mine if j != i]
+        if others:
+            j = min(others, key=lambda n: (n >= len(old), n))      # a step that was there before this write first
+            who = _model.norm_who(_steps.opener(new[j]["text"]))
+            return (f"\n(note: step {j + 1} is already {who}'s open step: {_steps.first_line(new[j]['text'])[:120]}; merge into it, or drop one, unless both are really his)")
+    return ""
+
+
 def _put_steps(meta: dict[str, Any], cl: list[dict[str, Any]]) -> None:
     meta["steps"] = _steps.stored(cl)
 

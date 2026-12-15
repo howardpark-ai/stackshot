@@ -44,6 +44,7 @@ from stackshot.model import model as _model
 from stackshot.model import similar as _sim
 from stackshot.model import nextlines as _nl
 from stackshot.model import next_rules as _nr
+from stackshot.model import owner_steps as _owner_steps
 from stackshot.model import steps as _steps
 from stackshot.service import row_text as _row_text
 from stackshot.model import timeline as _timeline
@@ -364,7 +365,8 @@ def create_item(
         fc.call(h.next_put, meta, next, owner, owner)     # the writer of a create's lines is its creator (a script's filing included: its label is no session)
     next_bad = fc.count > n_next          # the lines were not stored: the check that an open step is left is not judged on their absence
     proof_note = fc.call(_proofs.step_proof_set, meta, _steps.view(meta, keeper=owner), step_proof, default="") if step_proof is not None else ""     # a step's proof: the event that finishes it
-    fc.call(_gates.gate_step_gap, meta, _steps.view(meta, keeper=owner), [])      # a step that delivers a pull request, followed by another session's step, needs its proof
+    fc.call(_gates.gate_step_gap, meta, _steps.view(meta, keeper=owner), [])
+    dup_step_note = fc.call(_owner_steps.second_open_note, [], _steps.view(meta, keeper=owner), default="")      # two steps of his in one create: a note, never a refusal      # a step that delivers a pull request, followed by another session's step, needs its proof
     meta.update(model_set)
     if list_plan is not None:
         meta["waits"] = [dict(ln) for ln in list_plan.lines]
@@ -510,5 +512,5 @@ def create_item(
         told += (f"\n({why_}, so {_gh.shown(gid)} is a temporary id: the item takes its issue number when {'GitHub has room' if local_held else 'GitHub is back'}, "
                  f"{_gh.shown(gid)} stays as an alias for it, and {_session_label(owner) or 'its mover'} is told the new id)")
     return gid, (f"created {_gh.shown(gid)} — it is being published to the board ({_inst.BOARD_URL}) now.\n" + h.fmt(item) + h.said_note(said_l) + proof_note + asked + h.form_notes(description, next, meta=meta, gid=gid, cmd=True, ext="external" in _needs_kinds(meta)) + desc_note + evw_note + wait_note + machine_note + pr_note + offer_note + title_note
-                 + _brief_text.hint(item) + (_brief_text.folded_note(brief_txt) if brief_txt else "") + _language_mix_note(item, goal_judged, gid) + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _elsewhere_address_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
+                 + _brief_text.hint(item) + (_brief_text.folded_note(brief_txt) if brief_txt else "") + _language_mix_note(item, goal_judged, gid) + dup_step_note + then_note + similar_note(gid, subject, str(meta.get("project") or ""), description) + told + owing + h.nag("" if by else owner) + _ask_page_note.note(gid, item) + _canvas_words_note.note(gid, item) + _elsewhere_address_note.note(gid, item) + _page_marks_note.for_item(gid, item) + _size_notice.note(gid, item, owner))
 

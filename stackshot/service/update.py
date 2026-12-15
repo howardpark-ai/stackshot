@@ -1129,6 +1129,7 @@ def update_unlocked(
             else:
                 _nl.prune(meta, marked_text, keeper_was)
             meta["steps"] = _steps.stored(steps_new)
+            steps_note += _hs.second_open_note(steps_old, steps_new)
             steps_note += "".join(f"\n(step {i + 1} done: {_steps.first_line(steps_new[i]['text'])[:120]})" for i in done_ix) + "".join(f"\n(step {i + 1} dropped: {_steps.first_line(steps_new[i]['text'])[:120]})" for i in drop_ix)
     if work_spec is not None:      # the status of the sender's open step, one line in the reply as History says it
         if work_skip or closing or not steps_on:
