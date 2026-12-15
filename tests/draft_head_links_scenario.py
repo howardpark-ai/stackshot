@@ -209,6 +209,18 @@ out when the Gmail draft the links name already holds the text. Fixture data, no
     h13 = b.home_row(*ym["a13"], home.YOUR_MOVE)
     check("2 gmail: the flag without the Gmail link in links draws the box as before (the only copy is never hidden)", html.unescape(inside(h13)) == BODY and 'class="dmnote"' not in h13 and heads(h13) == ROWS, h13[:600])
 
+    # the home page keeps a row only when its markup passes the row check (web/home_rows.py); a row that fails is shown as plain text, so the head must pass it with the rest of the card
+    from stackshot.web import home_rows as _hr
+    whole = lambda row: {"v": _hr.VERSION, "prefix": "", "new": 0, "counts": {n: 1 if n == "your-move" else 0 for n in (*_hr.LISTS, _hr.CLOSED)}, "lists": {n: [row] if n == "your-move" else [] for n in (*_hr.LISTS, _hr.CLOSED)}}
+    for name, i in (("a head and a box", 10), ("no head", 11), ("a head, the Gmail note and no box", 12), ("the flag without the Gmail link", 13)):
+        row = b.home_row(*ym[f"a{i}"], home.YOUR_MOVE)
+        got = _hr.checked(whole(row), "t")
+        check(f"2 row check: the decision card with {name} passes whole, not as plain text", _hr._row_ok(row) and got is not None and got["lists"]["your-move"] == [row], row[:600])
+    check("2 row check: a head's definition list is part of the drawn row the check passed", 'class="dmeta"' in b.home_row(*ym["a10"], home.YOUR_MOVE), None)
+    bad = '<li class="irow hrow"><span class="hgoal">Plain <blink>words</blink> kept</span></li>'
+    fell = _hr.checked(whole(bad), "t")["lists"]["your-move"][0]
+    check("2 row check: a row with a tag outside the list still falls back to its plain text", not _hr._row_ok(bad) and "<blink>" not in fell and "Plain words kept" in fell and _hr._row_ok(fell), fell)
+
     # the held box of the brief: the panel script's note box holds what he typed; no head markup is drawn there
     src_js = inspect.getsource(sys.modules["stackshot.web.ui.brief_assets"])
     check("2 panel: the held box is built from the typed text alone (d.h); the head is drawn by the server above the draft", "dmeta" not in src_js and "el('code','',d.h)" in src_js, None)
