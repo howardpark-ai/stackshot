@@ -17,7 +17,7 @@ import json
 from typing import Any
 
 from stackshot.core import config as _cfg, members as _members
-from stackshot.model import ask_leaves as _askl, member_gates as _mgates, option_labels as _ol
+from stackshot.model import ask_leaves as _askl, consent_step as _consent_step, member_gates as _mgates, model as _model, option_labels as _ol
 from stackshot.web import home as _home
 from stackshot.web import wait_words as _ww
 from stackshot.web.i18n import t as _t
@@ -44,10 +44,13 @@ def state_of(board: Any, r: dict[str, Any], token: str, was: str, since: float |
     `was` is the reference (model/ask_ref.py) of the question this frame first drew ("" when it has drawn none) and `since` when it first drew that question, or, before it has drawn one, when
     a frame first drawn closed was drawn (epoch seconds): a refresh reads the state against them. `since` is None on a first load or a reload, and on the refresh of a frame first drawn
     answered that has drawn no question. `member` is the signed-in member of a board of several members: a question asked of another is not open to them."""
-    mine = _home.list_of(board.mod_of(r)) == _home.YOUR_MOVE and (not member or _mgates.may_answer(r.get("metadata") or {}, member))      # on his move, by the same rule as the home page's list (a closed item is in none)
+    meta = r.get("metadata") or {}
+    mod = board.mod_of(r)
+    lst = _home.list_of(mod, member, meta) if mod.state == _model.WAITING else _home.list_of(mod)      # a waiting item is on a member's move only by the consent step, which asks one member (model/consent_step.py)
+    mine = lst == _home.YOUR_MOVE and (not member or _mgates.may_answer(meta, member) or _consent_step.asks(meta, member))      # on his move, by the same rule as the home page's list (a closed item is in none)
     if mine:
-        ask = board.home_ask(r, token)
-        if ask and (_r.open_options(r) or _r.yesno_options(r)):      # with cards to pick from
+        ask = board.home_ask(r, token, member)
+        if ask and (_r.open_options(r, member) or _r.yesno_options(r)):      # with cards to pick from
             return ("changed", None) if was and _r.question_ref(r) != was else ("open", ask)
     a = last_answer(r)
     if a and any(x.get("question") and x.get("ask") and _when_ts(x) > _when_ts(a) for x in _r.answers_of(r)):
@@ -55,7 +58,6 @@ def state_of(board: Any, r: dict[str, Any], token: str, was: str, since: float |
     newer = a is not None and since is not None and _when_ts(a) > since
     if was:      # an answer recorded since the frame drew the question is its result, also while the item stays on his move (a step beside the question)
         return ("answered", a) if newer else ("closed", None)
-    meta = r.get("metadata") or {}
     # on his move, or with an ask stored or taken off it since, the item asks something newer: the last answer is not shown; nor is an older one to a frame first drawn closed
     if a and (since is None or newer) and not mine and not meta.get("ask") and not meta.get(_askl.LEFT):
         return "answered", a

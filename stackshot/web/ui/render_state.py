@@ -6,7 +6,8 @@ from stackshot.core import store as _cstore   # is_test: a test item is read by 
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
 from stackshot.model import states as _states   # an open item's stored state, or the one derived from its fields (states.py)
-from stackshot.model import consent_step as _cstep   # the consent step's question and options, drawn for a waiting item (consent_step.py)
+from stackshot.model import consent_step as _cstep
+from stackshot.web import consent_words as _cwords   # the consent step's question and options, drawn for a waiting item (consent_step.py)
 from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
 from stackshot.model import ref_links as _reflinks   # the reference links of a decision, drawn as chips beside its ask (ref_links.py)
 from stackshot.model import draft_head as _dhead   # the header facts of a drafted email, drawn above the draft's box (draft_head.py)
@@ -320,13 +321,14 @@ def answers_of(r):
     """The owner's answers from the board as stored (metadata.answers), oldest first; [] when none or misshaped."""
     v = (r.get("metadata") or {}).get("answers")
     return [a for a in v if isinstance(a, dict)] if isinstance(v, list) else []
-def open_options(r):
+def open_options(r, viewer=None):
     """The options while they are an open choice: an open item that still needs his decision (an
     item whose decision had left its needs still drew its options and read as waiting on him). [] otherwise; the item page
-    keeps them in its History, on the line where the decision left the needs."""
+    keeps them in its History, on the line where the decision left the needs. The consent step's two answers (model/consent_step.py) are the asked member's own, not an open decision: they come only for the
+    `viewer` it asks (the signed-in member the page or frame is drawn for; "" on a board of one member), never for none (`get`, the client payload, the brief)."""
     if r.get("status") == "completed": return []
     if needs_kind(r) == "call": return options_of(r)
-    return _cstep.options() if _cstep.asking(r.get("metadata")) else []
+    return _cwords.options() if viewer is not None and _cstep.asks(r.get("metadata"), viewer) else []
 YESNO_OPTIONS = ({"label": "Yes", "line": "Answer yes.", "recommended": True}, {"label": "No", "line": "Answer no.", "recommended": False})
 def yesno_options(r):
     """(the owner): an open decision whose owner stored no options gets two choices of its own, Yes (recommended, first) and No, as
@@ -367,15 +369,16 @@ def freshness(r, now):
 def ask_of(r):
     """An item's ask line as stored (metadata.ask, stripped), "" when it has none."""
     return str((r.get("metadata") or {}).get("ask") or "").strip()
-def open_ask(r):
+def open_ask(r, viewer=None):
     """The ask line while it is an open question, as open_options for the options: an open item that still needs his
     decision (an item whose decision had left its needs still showed its ask on its page and in
     get, and read as waiting on him). "" otherwise; the stored line stays (a decision put back brings it back), and the item
-    page's History names it on the line where the decision left the needs."""
+    page's History names it on the line where the decision left the needs. The consent step's question (model/consent_step.py) is no open decision but the asked member's own, drawn from its record in their language:
+    it comes only for the `viewer` it asks (open_options), never for none."""
     if r.get("status") == "completed": return ""
     if needs_kind(r) == "call": return ask_of(r)
-    c = _cstep.asking(r.get("metadata"))      # a waiting item cannot hold a decision: the consent step's question is drawn from its record (model/consent_step.py)
-    return _cstep.ask_line(c) if c else ""
+    c = _cstep.asking(r.get("metadata")) if viewer is not None and _cstep.asks(r.get("metadata"), viewer) else None      # a waiting item cannot hold a decision
+    return _cwords.ask_line(c) if c else ""
 def mockup_url(r):
     """The first mockup link (a claude.ai artifact page or a /mockup/<n> page) of an open decision item, looked for in the ask, then the options, then the description, then next; "" when it names
     none or is no open decision."""

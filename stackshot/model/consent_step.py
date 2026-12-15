@@ -24,6 +24,7 @@ LABEL_B = "I check by hand"
 LABEL_NO = "Decline"
 LABELS = {LABEL_B: "B", LABEL_NO: "declined"}
 _CONDITION_MAX = 60
+ASK_OPENER = "Decide: whether you check "      # how the stored question begins, in English: what tells a recorded consent question from any other (the page draws it from the string table, web/consent_words.py)
 
 
 def asking(meta: dict[str, Any] | None) -> dict[str, str] | None:
@@ -50,17 +51,21 @@ def source_words(anchor: str) -> str:
     return "the Slack direct message"
 
 
+def is_ask(ask: Any) -> bool:
+    """Is this stored ask line the consent question (as ask_line words it)?"""
+    return str(ask or "").startswith(ASK_OPENER)
+
+
+def short_condition(c: dict[str, str]) -> str:
+    """The condition as the question names it: cut at 60 characters."""
+    return c["condition"] if len(c["condition"]) <= _CONDITION_MAX else c["condition"][:_CONDITION_MAX - 1].rstrip() + "…"
+
+
 def ask_line(c: dict[str, str]) -> str:
-    """The question the member is asked, in the board's ask form (Decide, Recommend, Stakes, By)."""
-    cond = c["condition"] if len(c["condition"]) <= _CONDITION_MAX else c["condition"][:_CONDITION_MAX - 1].rstrip() + "…"
-    return (f"Decide: whether you check {c['source']} yourself and tell this item when it has {cond} · Recommend: yes, check by hand · "
+    """The question the member is asked, in the board's ask form (Decide, Recommend, Stakes, By), in English: the wording the answer record keeps. A page draws the same question from the string table in the
+    reader's language (web/consent_words.py), whose English is this text (the consent scenario checks they agree)."""
+    return (f"{ASK_OPENER}{c['source']} yourself and tell this item when it has {short_condition(c)} · Recommend: yes, check by hand · "
             "Stakes: this board never reads your account, and nothing from it is stored here · By: when you next open this item")
-
-
-def options() -> list[dict[str, Any]]:
-    """The two answers, as the board stores an item's options."""
-    return [{"label": LABEL_B, "line": "I check the source myself and tell the item; only my word crosses to it.", "recommended": True},
-            {"label": LABEL_NO, "line": "No consent: nobody checks this source for the item, and it stays unwatched.", "recommended": False}]
 
 
 def step_text(c: dict[str, str]) -> str:

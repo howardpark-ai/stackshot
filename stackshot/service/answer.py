@@ -298,12 +298,15 @@ def _release_dropped(gid: str, drop: list[bool]) -> Iterator[None]:
 
 def _consent_answer(gid: str, item: dict[str, Any], meta: dict[str, Any], choice: str, text: str, who: str) -> str:
     """The consent step's answer, under the item lock: the member it asks writes B or declined into `metadata.consent` and ticks the step, and the item keeps waiting (nothing is handed over, no session is told).
-    Another member's pick writes nothing (`notyours`). → the code the page's notice reads: decision | notyours."""
+    Another member's pick writes nothing (`notyours`), and a record that names another item (copied or moved here) writes nothing (`stale`). → the code the page's notice reads: decision | notyours | stale."""
     c = _consent_step.asking(meta)
+    if c["item"] not in {x for x in (str(gid), str(item.get("gid") or ""), str(item.get("id") or "")) if x}:
+        print(f"consent: {gid}: the record names item {c['item']}, not this one: not answered", file=sys.stderr, flush=True)
+        return "stale"
     if _mgates.many() and not _model.names_member(c["member"], _model.norm_who(who)):
         return "notyours"
     now = time.time()
-    rec: dict[str, Any] = {"ts": now, "kind": "decision", "choice": choice, "via": "board", **({"text": text} if text else {})}
+    rec: dict[str, Any] = {"ts": now, "kind": "decision", "choice": choice, "via": "board", "ask": _consent_step.ask_line(c), **({"text": text} if text else {})}      # `ask`: the question he answered, as every decision record keeps it (the answer frame's and the History's readers)
     _members.stamp(rec, who)
     meta["answers"] = [*(meta.get("answers") if isinstance(meta.get("answers"), list) else []), rec]
     state = _consent_step.answer(meta, choice, who, now)
