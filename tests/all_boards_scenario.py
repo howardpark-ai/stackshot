@@ -697,7 +697,7 @@ try:
             hostile = '<li><script>alert(1)</script><a href=" JavaScript:x()">q & "z" <b>w</b></a><a class="ir-link" href="/items/12">go</a></li>'
             got_h = _rows.checked({**one, "lists": {**one["lists"], "waiting": [hostile]}}, "side")
             hr = got_h["lists"]["waiting"][0] if got_h else ""
-            check("a row that cannot be kept as it is falls back to its escaped text, with no tag of the row and no script, in its section, counted", got_h is not None and got_h["counts"] == one["counts"] and _rows.valid(got_h) and "<script" not in hr and "<a" not in hr and "<b>" not in hr and "alert(1)" in hr and "&amp;" in hr, hr)
+            check("a row with several refused tags is repaired: no script tag and no bad address, its words stay, in its section, counted", got_h is not None and got_h["counts"] == one["counts"] and _rows.valid(got_h) and "<script" not in hr and "JavaScript" not in hr and "alert(1)" in hr and "go</a>" in hr, hr)
             _cap.lines.clear()
             odd = _rows.checked({**one, "lists": {**one["lists"], "waiting": [5]}}, "side")
             check("a row that is not even text is a one-line row that says it could not be drawn, kept in its section, and logged with an unknown item", odd is not None and _rows.valid(odd) and "could not be drawn" in odd["lists"]["waiting"][0] and odd["counts"] == one["counts"] and "item unknown" in _cap.lines[0], (odd, _cap.lines))

@@ -70,6 +70,7 @@ from stackshot.service import released_live as _rlive
 from stackshot.service import step_settle as _settle
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
+from stackshot.service import row_text as _row_text
 from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.store import _load, _shown_ids
 from stackshot.service import update_hooks as _update_hooks
@@ -577,6 +578,7 @@ def update_unlocked(
             elif f_ := _fg.goal_fault(description):
                 fc.add(f_, text=True)
         item["description"] = description
+    _row_text.check({"description": description, "ask": ask, "options": opts, "step": step, "next": next})      # the words the card draws: kept as written; where the card repairs them the reply says so
     open_keys = {_steps.key(s["text"]) for s in _steps.view(item_was.get("metadata"), keeper=keeper_was) if s["status"] == _steps.OPEN} if (was != "completed" or reopening) else set()      # the open steps as the item stood
     was_meta = item_was.get("metadata") or {}
     group = {k for k in was_meta.get("step_lines") or [] if isinstance(k, str)} if str(was_meta.get("step") or "").strip() else set()      # the keys of the lines the stored step was split into: they belong to it only while it is stored

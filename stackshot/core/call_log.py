@@ -74,7 +74,7 @@ _LOCK = threading.Lock()
 OPEN_WINDOW = 3600.0            # a fix is open to a bounce-back for this long: the writer's next move on the item (a later write after it is no reaction to the fix)
 OPEN_KEEP = 100                 # fixes kept open for one writer at once (that writer's oldest go first: another writer's fixes never push one out)
 OPEN_TOTAL = 2000               # fixes kept open in all (the oldest go first): the bound of the file, however many writers there are
-NO_RESEND |= {"status-closed", "work-waiting"}      # two words read as the one the tool takes (a close's status, a status line's state): sent again they are read the same, and no later write tells a send-back
+NO_RESEND |= {"status-closed", "work-waiting", "row-text"}      # two words read as the one the tool takes (a close's status, a status line's state): sent again they are read the same, and no later write tells a send-back
 
 
 def begin() -> "tuple[contextvars.Token[list[tuple[str, str]] | None], contextvars.Token[dict[str, dict[str, Any]] | None]]":
