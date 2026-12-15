@@ -556,7 +556,7 @@ and the answer is 200 `{"result": "<the tool's text>"}`; 400 `{"error": "<reason
 
 ## A verdict a member's own check sends to a shared item
 
-A shared board never reads a person's own account, so an item that waits on a mail thread or a Drive file can only be told by the member who checked it (`metadata.consent`, state B: "I check by hand"). This call is how they tell it, and what crosses is the verdict and nothing else.
+A shared board never reads a person's own account, so an item that waits on a mail thread or a Drive file can only be told by the member who checked it (`metadata.consent`, state B: "I check by hand", or state A: "my personal board watches"). This call is how they tell it, and what crosses is the verdict and nothing else.
 
 ```
 stackshot/fleet/client.py post consent-verdict <item> --consent <id> --verdict flag|notice --sender <label> [--summary "<one short line>"] [--board <name>]     # prints the server's line, exit 0
@@ -568,9 +568,24 @@ Underneath it is one authenticated write, `POST /client/consent-verdict`, `Autho
 - **The verdict.** `flag` marks the item's wait on the personal source as arrived, as an anchor's notice does (the item turns to its mover); `notice` writes one timeline line that a verdict arrived and marks nothing.
 - **The summary.** One line of at most 400 characters, taken only when the record's `may_cross` is `summary` (the member's tick for this request); otherwise the call is refused. Mail, Drive or message text never crosses in any other field: an unknown field is refused.
 - **Who.** `sender` must be the consent's member (name or alias) or a session in that member's `[[members]] agents`; anyone else is refused.
-- **When.** The consent state must be B; none, asked, declined and stopped are refused.
+- **When.** The consent state must be A or B; none, asked, declined and stopped are refused. State A is offered to a member who has a `personal_board` (`[[members]]`); a member without one is offered B only.
 
 The answer is 200 `{"item", "verdict", "result"}`; 400 `{"error"}` for a refusal; 404 for an item that is not open; 409 when the item no longer waits on that source or the board is paused; 401 without a machine token. A board with `[consent] enforce_from` unset has no consent record on any item, so every call is refused there. Code: `stackshot/service/consent_cross.py`; tests: `tests/consent_cross_scenario.py`.
+
+## The items a member's personal board watches
+
+A member's personal board needs to know which shared items it watches for them: the ones whose consent record is in state A. This read is that list, and nothing else of the item.
+
+```
+stackshot/fleet/client.py get consents <member> [--board <name>]     # prints {"consents": [...]}, exit 0
+```
+
+Underneath it is `GET /client/consents?member=<name>` with the machine token (`key=<name>` is read the same, as `get consents <member>` sends it); `tests/consent_state_a_scenario.py`.
+
+- **Rows.** `{"consents": [{"item": "<board name>#N", "anchor": <the anchor id the wait stands on>, "condition", "member", "source"}]}`: one per open item of this board whose consent record names the member and is in state A. The fields are the record's own; no text of the source is in them.
+- **Empty.** `[]` while `[consent] enforce_from` is unset, on a personal board, and for a member with no `personal_board`.
+- **Refused.** 400 without a member; 401 without a machine token.
+- **Tool text.** `tool-text`: a client call only, no MCP tool changes.
 
 ## A caller's own key
 

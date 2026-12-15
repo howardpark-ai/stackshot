@@ -131,8 +131,8 @@ def one_line(ask: Any) -> str:
 
 def label(ask: Any, text: str) -> str:
     """A button's label of the server's wait question `ask` (or the pick an answer stored) in the reader's language; any other label, and any label of any other question, as it was."""
-    if _cstep.is_ask(ask):      # the consent question (model/consent_step.py): its two answers
-        return _t("consent.opt.b") if text == _cstep.LABEL_B else _t("consent.opt.no") if text == _cstep.LABEL_NO else text
+    if _cstep.is_ask(ask):      # the consent question (model/consent_step.py): its answers
+        return _t("consent.opt.a") if text == _cstep.LABEL_A else _t("consent.opt.b") if text == _cstep.LABEL_B else _t("consent.opt.no") if text == _cstep.LABEL_NO else text
     if _watch.read_ended(ask):
         return _t(_END_LABEL[text]) if text in _END_LABEL else text
     kind = _watch.option_kind(text) if _watch.read_question(ask) else ""

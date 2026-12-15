@@ -1,14 +1,15 @@
 """consent.py — the consent record of a shared item that waits on a member's personal source (a pure module, no config and no store).
 
 A shared board never reads a person's own account (mail, Drive, a Slack direct message). An item on it may still wait on one: the member's own personal board would read it and tell the item.
-`metadata.consent` is where the item says what the member agreed to, so the item page and `get` show it. It holds six one-line fields and nothing else:
+`metadata.consent` is where the item says what the member agreed to, so the item page and `get` show it. It holds six one-line fields and one optional marker, and nothing else:
 
     source     the personal source the item waits on, as the member names it ("the mail thread with the supplier")
     condition  what the wait is for ("a reply")
     item       the shared item the consent is for (its id as shown)
     member     who the source belongs to
-    state      none (no consent given), asked (the member has not answered), B (no automatic watch: the member checks and tells the item by hand), declined, stopped (the member ended it)
+    state      none (no consent given), asked (the member has not answered), A (the member's personal board watches the source and tells the item a verdict), B (no automatic watch: the member checks and tells the item by hand), declined, stopped (the member ended it)
     may_cross  none (a verdict only) or summary (a verdict and a short summary the member ticked); the summary tick is off unless the member sets it, and only under B
+    offer      A, only when the member has a personal board the ask could offer; absent otherwise
 
 No mail, Drive or message text is ever stored here: a field is one line of at most FIELD_MAX characters, a key outside the six is refused, and the record is shown as the fields themselves.
 An absent key means no consent record; an item without it is drawn, and hashed (model/ask_ref.py), as it always was. Deciding (the answer step that sets `state`) is not in this module.
@@ -18,10 +19,11 @@ from __future__ import annotations
 from typing import Any
 
 FIELD_MAX = 200
-STATES = ("none", "asked", "B", "declined", "stopped")
+STATES = ("none", "asked", "A", "B", "declined", "stopped")
 MAY_CROSS = ("none", "summary")
 TEXT_FIELDS = ("source", "condition", "item", "member")
 FIELDS = (*TEXT_FIELDS, "state", "may_cross")
+OFFER = "offer"      # a seventh, optional field: "A" when the member's personal board can watch the source (the ask then offers A besides B); absent when only B is offered
 
 FORM = ('consent={"source": "<the personal source>", "condition": "<what the wait is for>", "item": "<the shared item>", "member": "<whose source it is>", '
         f'"state": "{" | ".join(STATES)}", "may_cross": "{" | ".join(MAY_CROSS)}"}}, one line of at most {FIELD_MAX} characters in each text field and no content of the source in any')
@@ -30,6 +32,7 @@ FORM = ('consent={"source": "<the personal source>", "condition": "<what the wai
 STATE_TEXT = {
     "none": "no consent given",
     "asked": "asked of {member}, no answer yet",
+    "A": "{member}'s personal board watches {source}",
     "B": "{member} checks {source} and tells the item by hand",
     "declined": "{member} declined",
     "stopped": "stopped by {member}",
@@ -44,7 +47,9 @@ def faults(v: Any) -> list[str]:
     if not isinstance(v, dict):
         return [f"consent is an object of {', '.join(FIELDS)}: {FORM}"]
     out = [f"consent has no {k}" for k in FIELDS if k not in v]
-    out += [f"consent.{k} is not one of the fields {', '.join(FIELDS)}" for k in v if k not in FIELDS]
+    out += [f"consent.{k} is not one of the fields {', '.join(FIELDS)}" for k in v if k not in FIELDS and k != OFFER]
+    if OFFER in v and v[OFFER] != "A":
+        out.append(f"consent.{OFFER} is A when the member's personal board can watch the source, and absent otherwise")
     for k in TEXT_FIELDS:
         x = v.get(k)
         if k not in v:
@@ -69,7 +74,10 @@ def parse(v: Any) -> tuple[dict[str, str] | None, list[str]]:
     bad = faults(v)
     if bad:
         return None, [f"Refused: {w}" for w in bad]
-    return {k: (v[k].strip() if k in TEXT_FIELDS else v[k]) for k in FIELDS}, []
+    rec = {k: (v[k].strip() if k in TEXT_FIELDS else v[k]) for k in FIELDS}
+    if OFFER in v:
+        rec[OFFER] = v[OFFER]
+    return rec, []
 
 
 def of(meta: dict[str, Any] | None) -> dict[str, str] | None:
@@ -93,6 +101,6 @@ def not_watched(c: dict[str, str] | None) -> str:
 
 
 def ref_part(meta: dict[str, Any] | None) -> list[str] | None:
-    """What a consent adds to the reference of an item's open question (model/ask_ref.py): its six fields in order, None when the item has none."""
+    """What a consent adds to the reference of an item's open question (model/ask_ref.py): its six fields in order, then the offer marker only when the record carries it (so a record without one hashes as it always did); None when the item has none."""
     c = of(meta)
-    return None if c is None else [c[k] for k in FIELDS]
+    return None if c is None else [c[k] for k in FIELDS] + ([c[OFFER]] if OFFER in c else [])

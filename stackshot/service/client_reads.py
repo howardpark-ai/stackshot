@@ -52,6 +52,7 @@ from stackshot.projects.project_registry import ROLES, ROSTER, _registry, _roles
 from stackshot.service import agents as _agents
 from stackshot.service import answer_handover as _handover
 from stackshot.service import ask_named as _ask_named
+from stackshot.service import consent_list as _consent_list
 from stackshot.service import contacts as _contacts
 from stackshot.service import foryou as _fy
 from stackshot.service import gates as _gates
@@ -148,6 +149,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 200, "text/plain; charset=utf-8", _hooks().notice_report(nid)
         except ToolError as e:
             return 404, "text/plain", str(e)
+    if what == "consents":              # the items whose consent is state A for a member (?member=<name>): what that member's personal board watches (service/consent_list.py)
+        return _consent_list.payload(params)
     if what == "your-move":             # the owner's whole Your move group, the home page's own list with no cap (client.py get your-move)
         with _passmemo.scope():         # with the queue rule on, the group asks for the session roles once per item an agent moves: built once for the read
             return _client_your_move()

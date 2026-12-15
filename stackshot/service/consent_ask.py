@@ -134,9 +134,10 @@ def settle(item: dict[str, Any], writer: str, cfg: dict[str, Any] | None = None)
         if not would_ask([item], cfg):
             return False
         anchor = next(a for a in _watching.watched_anchors(item) if _anc.reads_own_account(_watching.anchor_key(a)))
-        member = _model.item_person(meta).name
-        _step.ask(meta, _step.new_record(gid, member, _watching.anchor_key(anchor), str(meta.get("wait_event") or "")), writer)
-        _log(gid, f"asked {member} whether they check {meta['consent']['source']} by hand")
+        person = _model.item_person(meta)
+        member = person.name
+        _step.ask(meta, _step.new_record(gid, member, _watching.anchor_key(anchor), str(meta.get("wait_event") or ""), offer_a=bool(person.personal_board)), writer)
+        _log(gid, f"asked {member} whether they check {meta['consent']['source']} by hand" + (" or their personal board watches" if _step.offers_a(meta["consent"]) else ""))
         return True
     except Exception as e:  # noqa: BLE001
         print(f"consent: {item.get('gid') or item.get('id')}: not settled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)

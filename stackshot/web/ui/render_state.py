@@ -324,11 +324,11 @@ def answers_of(r):
 def open_options(r, viewer=None):
     """The options while they are an open choice: an open item that still needs his decision (an
     item whose decision had left its needs still drew its options and read as waiting on him). [] otherwise; the item page
-    keeps them in its History, on the line where the decision left the needs. The consent step's two answers (model/consent_step.py) are the asked member's own, not an open decision: they come only for the
+    keeps them in its History, on the line where the decision left the needs. The consent step's answers (model/consent_step.py) are the asked member's own, not an open decision: they come only for the
     `viewer` it asks (the signed-in member the page or frame is drawn for; "" on a board of one member), never for none (`get`, the client payload, the brief)."""
     if r.get("status") == "completed": return []
     if needs_kind(r) == "call": return options_of(r)
-    return _cwords.options() if viewer is not None and _cstep.asks(r.get("metadata"), viewer) else []
+    return _cwords.options(_cstep.asking(r.get("metadata"))) if viewer is not None and _cstep.asks(r.get("metadata"), viewer) else []
 YESNO_OPTIONS = ({"label": "Yes", "line": "Answer yes.", "recommended": True}, {"label": "No", "line": "Answer no.", "recommended": False})
 def yesno_options(r):
     """(the owner): an open decision whose owner stored no options gets two choices of its own, Yes (recommended, first) and No, as

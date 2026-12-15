@@ -25,13 +25,21 @@ def source(stored: str) -> str:
 
 
 def ask_line(c: dict[str, str]) -> str:
-    """The question the member is asked, in the reader's language."""
-    decide = _t("consent.q.decide", source=source(c["source"]), condition=_cstep.short_condition(c))
-    return f"Decide: {decide} · Recommend: {_t('consent.q.recommend')} · Stakes: {_t('consent.q.stakes')} · By: {_t('consent.q.by')}"
+    """The question the member is asked, in the reader's language: with state A offered (the record carries the offer) it names the personal board, else it says checking by hand is the only way."""
+    if _cstep.offers_a(c):
+        decide, rec = _t("consent.q.decide.a", source=source(c["source"]), condition=_cstep.short_condition(c)), _t("consent.q.recommend.a")
+    else:
+        decide, rec = _t("consent.q.decide", source=source(c["source"]), condition=_cstep.short_condition(c)), f"{_t('consent.q.recommend')} ({_t('consent.q.only')})"
+    return f"Decide: {decide} · Recommend: {rec} · Stakes: {_t('consent.q.stakes')} · By: {_t('consent.q.by')}"
 
 
-def options() -> list[dict[str, Any]]:
-    """The two answers as the board stores an item's options (the label a form posts is the English identity), each with the label and line to draw (`shown`, `shown_line`) in the reader's language."""
-    return [{"label": _cstep.LABEL_B, "line": _t("consent.opt.b.line", lang="en"), "recommended": True, "shown": _t("consent.opt.b"), "shown_line": _t("consent.opt.b.line")},
+def options(c: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """The answers as the board stores an item's options (the label a form posts is the English identity), each with the label and line to draw (`shown`, `shown_line`) in the reader's language: A first and recommended when the
+    record offers it (`c`), then B, then Decline."""
+    a = _cstep.offers_a(c)
+    out = []
+    if a:
+        out.append({"label": _cstep.LABEL_A, "line": _t("consent.opt.a.line", lang="en"), "recommended": True, "shown": _t("consent.opt.a"), "shown_line": _t("consent.opt.a.line")})
+    out += [{"label": _cstep.LABEL_B, "line": _t("consent.opt.b.line", lang="en"), "recommended": not a, "shown": _t("consent.opt.b"), "shown_line": _t("consent.opt.b.line")},
             {"label": _cstep.LABEL_NO, "line": _t("consent.opt.no.line", lang="en"), "recommended": False, "shown": _t("consent.opt.no"), "shown_line": _t("consent.opt.no.line")}]
-
+    return out
