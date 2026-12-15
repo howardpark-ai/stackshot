@@ -37,11 +37,12 @@ now = time.time()
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({k: {"name": n, "machine": "a", "seen": now} for k, n in SESS.items()}))
 GM, GH = "gmail:0123456789abcdef", "github:acme/widgets#7"
+GM2, DR, SD = "gmail:fedcba9876543210", "drive:abcdef", "slack:D0123ABC"
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "work", "tags": [], "type": "project", "session": "alpha-main",
     "agents": {"alpha-build": "builds it", "member-a-agent": "files for member-a", "member-b-agent": "files for member-b"},
     "back_agents": {"alpha-build": "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
-(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": u, "items": None, "added": 5, "by": "t"} for u in (GM, GH)]}))
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": u, "items": None, "added": 5, "by": "t"} for u in (GM, GH, GM2, DR, SD)]}))
 
 
 def item(i, **meta):
@@ -161,6 +162,22 @@ t, r = upd(1, "alpha-build", description="- Goal: the signed contract\n- Problem
 check("update: a colleague's other write to an item that already waits on the thread is not refused", not t and "still waiting" in rd(1)["description"], t)
 t, r = upd(2, "alpha-build", description="- Goal: a changed goal")
 check("update: a colleague's write to an item that waits on nothing is not refused", not t and "changed goal" in rd(2)["description"], t)
+
+# ---- 2b. an item that already carries its consent record
+cur = rd(1)
+for other, what in ((GM2, "another mail thread"), (DR, "a Drive file"), (SD, "a Slack direct message")):
+    t, r = upd(1, "alpha-build", wait_kind="anchor", wait_anchor=other, wait_event="a reply with the signed document", until=DAY(5))
+    check(f"update: a colleague swaps the wait to {what} after the consent record exists: refused, nothing stored", ASK_LINE(t) and rd(1) == cur, (t, meta(1)))
+    t, r = upd(1, "member-b-agent", wait_kind="anchor", wait_anchor=other, wait_event="a reply with the signed document", until=DAY(5))
+    check(f"update: …another member's agent likewise ({what})", ASK_LINE(t) and rd(1) == cur, t)
+t, r = upd(1, "member-a-agent", wait_kind="anchor", wait_anchor=GM2, wait_event="a reply with the signed document", until=DAY(5))
+check("update: the member's own agent swaps the wait to another thread: stored", not t and meta(1).get("wait_anchor") == GM2, (t, meta(1)))
+had = {**rd(1), "metadata": {**meta(1), "mover": "alpha-build", "next": "member-a: check the thread by hand"}}      # the consent step's own line names the member
+moved = {**had, "metadata": {**had["metadata"], "mover": "member-b-agent", "next": "member-b: check the thread by hand"}}
+check("the wait stays, its member changes: refused for a colleague and for the old member's agent", all(RF(moved, had, s).startswith("Refused:") and "ask member-b through the shared board" in RF(moved, had, s).replace("Ask", "ask") for s in ("alpha-build", "member-a-agent")), [RF(moved, had, s) for s in ("alpha-build", "member-a-agent")])
+check("…allowed for the new member's agent", RF(moved, had, "member-b-agent") == "")
+check("a colleague clearing the wait is allowed", RF({**had, "metadata": {k: v for k, v in had["metadata"].items() if not k.startswith("wait_")}}, had, "alpha-build") == "")
+check("a colleague's write that leaves the wait and its member as they were is allowed", RF({**had, "description": "x"}, had, "alpha-build") == "")
 
 # ---- 3. the member, by the function (no session sends as a member: the tools refuse that sender)
 probe = {"status": "open", "created": now, "metadata": {"mover": "alpha-build", "wait_kind": "anchor", "wait_anchor": GM, "wait_event": "a reply", "until": DAY(5)}}

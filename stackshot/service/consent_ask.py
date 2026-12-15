@@ -82,19 +82,24 @@ def acts_for(sender: Any, person: _members.Person) -> bool:
 
 def refusal(item: dict[str, Any], was: dict[str, Any] | None, sender: Any, cfg: dict[str, Any] | None = None) -> str:
     """The one line that refuses a write which would hand an item a wait on a member's own account (and so, with `settle`, a consent record for that member) to a sender who is neither the member
-    nor one of the member's agents; "" when the write is fine. `item` is the item as the write leaves it, `was` the stored item (None for a create). Only a wait the item did not have before counts, so
-    a colleague's other writes to an item that already waits are as they were. Changes nothing while `[consent] enforce_from` is unset or on a board of one member."""
+    nor one of the member's agents; "" when the write is fine. `item` is the item as the write leaves it, `was` the stored item (None for a create). A wait the item did not have before counts (a swap to another thread too, record or not), and so does a change of the member a wait is for; so
+    a colleague's other writes to an item that already waits, or one that clears the wait, are as they were. Changes nothing while `[consent] enforce_from` is unset or on a board of one member."""
     if enforce_from(cfg) is None:
         return ""
     people = _members.build(cfg) if cfg is not None else _members.members()
     if len(people) < 2:
         return ""
-    fresh = _personal_keys(item) - _personal_keys(was)
-    if not fresh or not would_ask([item], cfg):
+    since = enforce_from(cfg)
+    made = _made_on(item, cfg)
+    if _cfg.board_kind(cfg) == "personal" or made is None or made < since or item.get("status") != "open":
         return ""
+    now_keys = _personal_keys(item)
+    fresh = now_keys - _personal_keys(was)
     meta = item.get("metadata") or {}
     member = _model.item_person(meta)
-    if acts_for(sender, member):
+    if not fresh and now_keys and was is not None and _model.item_person(was.get("metadata") or {}) != member:      # the wait stays but its member changes
+        fresh = now_keys
+    if not fresh or acts_for(sender, member):
         return ""
     what = _step.source_words(sorted(fresh)[0])
     return (f"Refused: this item would wait on {what} of {member.name}'s own account, and only {member.name} or one of their agents may file a wait on it. "
