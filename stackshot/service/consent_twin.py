@@ -50,6 +50,7 @@ from stackshot.service import writes as _writes
 
 FIELDS = ("board", "item", "anchor", "source", "condition", "member", "state", "project", "sender")
 MARK = "consent_twin"
+ANCHOR_MARK = "consent_twin_anchor"      # on the twin: "added" when the twin put the anchor on the project, "had" when the project listed it already (the end of the consent takes back only an anchor it added)
 SOURCE_MAX, CONDITION_MAX = 60, 80
 _BOARD = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,39}")
 _ITEM = re.compile(r"[A-Za-z]?[0-9]{1,9}")
@@ -90,6 +91,24 @@ def _open_twin(pointer: str) -> str:
         if isinstance(it, dict) and it.get("status") == "open" and str((it.get("metadata") or {}).get(MARK) or "") == pointer:
             return gid
     return ""
+
+
+def _added_by_a_twin(anchor: str, project: str) -> bool:
+    """Is the anchor on `project` one an open twin of it put there (mark "added")? A second twin on the same anchor then carries the mark on, so the last twin to end takes the anchor off."""
+    want = _watching.anchor_key(anchor)
+    for gid, p in _item_files():
+        try:
+            with open(p, encoding="utf-8") as f:
+                text = f.read()
+            if ANCHOR_MARK not in text:
+                continue
+            it = json.loads(text)
+        except Exception:  # noqa: BLE001
+            continue
+        m = (it.get("metadata") or {}) if isinstance(it, dict) else {}
+        if it.get("status") == "open" and m.get(ANCHOR_MARK) == "added" and str(m.get("project") or "") == project and _watching.anchor_key(str(m.get("wait_anchor") or "")) == want:
+            return True
+    return False
 
 
 def twin(machine: str, body: dict[str, Any], add_anchor: AddAnchor, words: Words) -> tuple[int, dict[str, Any]]:
@@ -147,13 +166,15 @@ def twin(machine: str, body: dict[str, Any], add_anchor: AddAnchor, words: Words
         mover = _sr._session_label(owner)
         subject = words("consent.twin.subject", source=vals["source"], condition=vals["condition"])
         line = words("consent.twin.line", pointer=pointer)
+        have = {_watching.anchor_key(str(e.get("url") or "")) for e in _anc.load().get(key, [])}
+        added = _added_by_a_twin(vals["anchor"], key)
         try:
             add_anchor(key, vals["anchor"], me.name)      # the first write: the project lists the anchor, which the wait must stand on
             _writes.TERMINAL_ROW.on = True      # a script's item: it owes no page
             try:
                 gid, _reply = _create_svc.create_item(subject=subject, description="- " + line, project=key, owner=owner, next=f"{mover}: wait for {vals['condition']}", mover=mover,
                                                       by=f"{vals['sender']} (a script on a client machine)", wait_kind="anchor", wait_anchor=vals["anchor"], wait_event=vals["condition"],
-                                                      ask_by=ASK_BY, extra={MARK: pointer})
+                                                      ask_by=ASK_BY, extra={MARK: pointer, ANCHOR_MARK: "had" if _watching.anchor_key(vals["anchor"]) in have and not added else "added"})
             finally:
                 _writes.TERMINAL_ROW.on = False
         except ToolError as e:

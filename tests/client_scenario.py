@@ -987,6 +987,8 @@ def part_client():
         "anchor-add -> _client_anchor_add",
         "consent-verdict -> _consent_cross.cross, _i18n.t",
         "consent-twin -> _consent_twin.twin, _anchors_tool._anchors, _i18n.t",
+        "consent-stop -> _consent_end.stop, _i18n.t",
+        "consent-twin-end -> _consent_end.end_twins, _anchors_tool._anchors, _i18n.t",
         "item-open -> _item_open._itemopen_post",
         "item-sync -> _item_sync._itemsync_post",
         "job-failed -> _job_alert._jobalert_failed_post",

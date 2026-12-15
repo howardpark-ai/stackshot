@@ -338,6 +338,15 @@ runs on every box.
                                 of `--project` that waits on the member's own anchor, so this board's watcher reads that source and the member's check tells the shared item a verdict (post consent-verdict); it holds no text of the source. A repeat
                                 for the same shared item answers the twin that exists and files nothing. Refused, nothing written: a board that is not personal or has `[consent] enforce_from` unset, a `--member` who is not this board's, an anchor that is
                                 not one of the member's own accounts, a `--sender` who is not the member or a session in the member's `[[members]] agents`, a project with no page or no front agent. Prints the twin's id and whether it was made; 1 and the reason on stderr otherwise.
+  client.py post consent-stop <item> --consent <id> --sender <label>
+                                on the shared board (`--board <shared board>`): the member, or a session in their `[[members]] agents` on the calling machine, stops a consent that is given (state A or B): the record goes to
+                                stopped, nothing may cross after it (a later verdict is refused), one line on the item's timeline says so, and the item goes on. Refused, nothing written: a consent that is not on that item or not given,
+                                a `--sender` who is not the consent's member or an agent, or no session of the calling machine, a board whose `[consent] enforce_from` is unset. Prints the server's line and exits 0; 1 and the reason on stderr otherwise.
+  client.py post consent-twin-end --shared <shared board> --active <a1,a2 | -> --sender <label>
+                                on a member's personal board: end the twins of that shared board whose item is not in `--active` (the item ids `get consents <member> --board <shared board>` lists just before; `-` for none), so a
+                                shared item that closed, was stopped or was told its verdict leaves no twin reading the member's source. A twin is completed, and its anchor is taken off the project only when the twin put it there and nothing
+                                else waits on it. Log-only until `[consent] end_twins_from` (YYYY-MM-DD) is reached: before it the call prints "<twin> would end (log-only)" and changes nothing. Refused, nothing written: a board that is not
+                                personal or has `[consent] enforce_from` unset, a `--sender` who is not the member or an agent, or no session of the calling machine. Exit 0 and one line per twin; 1 and the reason on stderr otherwise.
   client.py post item-open <marker> --project <key|id|slug> --subject "<action and object>" --mover <agent> --step "<agent>: <what it does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
                                 for a timer's script that finds work for a project's background agent (a project that lists none is a front-only project: the item is filed with its -main agent): open ONE board item for it and print its id (exit 0). <marker> = <kind>:<what> (for example
                                 test_trim:stackshot), the item's mark: while an item with that marker is open on the same project a repeat call prints the same id and files nothing; once it is closed a call files a new item. A project holds at most 10 open items filed by this route: past it a new marker is refused until one closes. --mover must be a
@@ -1932,6 +1941,44 @@ def consent_twin(argv: list[str], timeout: float = 30.0) -> int:
     print(f"{d['twin']} {'made' if d.get('made') else 'exists'}"); return 0
 
 
+CONSENT_STOP_USAGE = ('usage: client.py post consent-stop <item> --consent <the item id its consent record names> --sender <the member or one of the member\'s agents> --board <shared board>\n'
+                      '       the member stops a consent that is given (state A or B) on the shared item: nothing crosses after it, the item goes on, and the member\'s personal board drops its twin on its next `post consent-twin-end`')
+
+
+def consent_stop(argv: list[str], timeout: float = 20.0) -> int:
+    """`post consent-stop <item> --consent C --sender S`: the member stops a consent that is given -> exit 0 and the server's line on stdout; 1 and the reason on stderr when refused, not reached or misused."""
+    if not argv or argv[0].startswith("--"): print(CONSENT_STOP_USAGE, file=sys.stderr); return 1
+    opt = _opts(list(argv[1:]), ("consent", "sender"), CONSENT_STOP_USAGE)
+    if opt is None: return 1
+    if not argv[0].strip() or not all(opt.get(k, "").strip() for k in ("consent", "sender")): print(CONSENT_STOP_USAGE, file=sys.stderr); return 1
+    status, d = post("consent-stop", {"item": argv[0].strip(), "consent": opt["consent"].strip(), "sender": opt["sender"].strip()}, timeout)
+    if status != 200 or not isinstance(d, dict):
+        print(f"stackshot: consent not stopped [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
+    print(d.get("result") or "ok"); return 0
+
+
+CONSENT_TWIN_END_USAGE = ('usage: client.py post consent-twin-end --shared <shared board> --active <the item ids `get consents` lists now, comma-separated, or - for none> --sender <the member or one of the member\'s agents>\n'
+                          '       on the member\'s personal board: end the twins of that shared board whose item is not in the list (closed, stopped, told its verdict); log-only until [consent] end_twins_from is reached')
+
+
+def consent_twin_end(argv: list[str], timeout: float = 60.0) -> int:
+    """`post consent-twin-end --shared B --active a1,a2|- --sender X`: on a personal board, end the twins whose shared item no longer holds a given consent -> exit 0 and one line per twin on stdout;
+    1 and the reason on stderr when refused, not reached or misused. Run it with the list `get consents <member> --board B` gave just before."""
+    opt = _opts(list(argv), ("shared", "active", "sender"), CONSENT_TWIN_END_USAGE)
+    if opt is None: return 1
+    if not all(opt.get(k, "").strip() for k in ("shared", "active", "sender")): print(CONSENT_TWIN_END_USAGE, file=sys.stderr); return 1
+    act = [] if opt["active"].strip() == "-" else [x.strip() for x in opt["active"].split(",") if x.strip()]
+    status, d = post("consent-twin-end", {"board": opt["shared"].strip(), "active": act, "sender": opt["sender"].strip()}, timeout)
+    if status != 200 or not isinstance(d, dict):
+        print(f"stackshot: twins not ended [{status}] {d.get('error') if isinstance(d, dict) else d}"[:1200], file=sys.stderr); return 1
+    for t in d.get("ended") or []: print(f"{t} ended")
+    for t in d.get("would_end") or []:
+        if t not in (d.get("ended") or []): print(f"{t} would end (log-only)")
+    for f in d.get("failed") or []: print(f"{f.get('twin')} not ended: {f.get('why')}", file=sys.stderr)
+    if not d.get("would_end"): print("no twin to end")
+    return 0
+
+
 ITEM_SYNC_USAGE = ('usage: client.py post item-sync <kind>:<what> open --project <key|id|slug> --subject "<action and object>" --mover <the person> --then <agent> --step "<what the person does>" '
                    '--line "<fact>" [--line "<fact>" ...] [--sender <label>]\n'
                    '       client.py post item-sync <kind>:<what> refresh --line "<fact>" [--line "<fact>" ...] [--sender <label>]\n'
@@ -2336,6 +2383,12 @@ def main(argv: list[str]) -> int:
     if cmd == "post" and len(argv) > 2 and argv[2] == "consent-twin":
         try: return consent_twin(argv[3:])
         except Exception as e: print(f"stackshot: twin not kept ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "post" and len(argv) > 2 and argv[2] == "consent-stop":
+        try: return consent_stop(argv[3:])
+        except Exception as e: print(f"stackshot: consent not stopped ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
+    if cmd == "post" and len(argv) > 2 and argv[2] == "consent-twin-end":
+        try: return consent_twin_end(argv[3:])
+        except Exception as e: print(f"stackshot: twins not ended ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
     if cmd == "post" and len(argv) > 2 and argv[2] == "item-sync":
         try: return item_sync(argv[3:])
         except Exception as e: print(f"stackshot: item not synced ({type(e).__name__}: {str(e)[:160]})", file=sys.stderr); return 1
