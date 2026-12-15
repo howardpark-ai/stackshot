@@ -185,8 +185,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("page: member-b's question offers B and Decline, says it is the only way, and has no A", "My personal board watches" not in pb and "I check by hand" in pb and "Decline" in pb and "it is the only way" in pb, pb[:600])
 
     # ---- 4. the answer
+    ans4, file4 = meta(4).get("answers"), rd(4)
     r = post(4, BEA, choice="My personal board watches")
-    check("answer A where it is not offered writes nothing", consent(4)["state"] == "asked", (code(r), consent(4)))
+    check("answer A where it is not offered is refused as stale: no answer record, no write, the state stays asked", code(r) == "stale" and meta(4).get("answers") == ans4 and rd(4) == file4 and consent(4)["state"] == "asked", (code(r), consent(4), meta(4).get("answers")))
     r = post(2, BEA, choice="My personal board watches")
     check("another member's A writes nothing", consent(2)["state"] == "asked", (code(r), consent(2)))
     r = post(2, ADA, choice="My personal board watches")
