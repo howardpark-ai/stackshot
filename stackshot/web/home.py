@@ -23,6 +23,7 @@ from stackshot.core import members as _members
 from stackshot.web import i18n as _i18n
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.waits import handoff as _ho
+from stackshot.model import consent_step as _consent_step
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
@@ -44,7 +45,7 @@ def list_of(mod: "_model.Model", viewer: str = "", meta: dict[str, Any] | None =
     Drawn for the member `viewer` (`meta`: the item's metadata), an alive item of a member's is in Your move when its question is asked of the viewer (member_gates.pick_of), whoever moves it; in Waiting
     when the step asked of the viewer waits for another member's pick (member_gates.step_waits), or when the mover is another member and the checklist holds no open step of the viewer's (steps.open_members)."""
     if mod.state == _model.WAITING:
-        return WAITING
+        return YOUR_MOVE if _consent_step.asks(meta, viewer) else WAITING      # the member's consent step (model/consent_step.py): the item keeps waiting, and the question is theirs
     if mod.state == _model.ALIVE:
         if not _members.is_member(mod.mover):
             return AGENTS

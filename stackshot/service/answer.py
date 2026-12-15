@@ -27,6 +27,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import ask_leaves as _askl
 from stackshot.model import ask_read as _ar
 from stackshot.model import brief_text as _bt
+from stackshot.model import consent_step as _consent_step
 from stackshot.model import draft as _draft
 from stackshot.model import holders as _holders
 from stackshot.model import member_gates as _mgates
@@ -295,6 +296,24 @@ def _release_dropped(gid: str, drop: list[bool]) -> Iterator[None]:
                 print(f"answer: {gid} dropped but its after releases failed: {e}", file=sys.stderr, flush=True)
 
 
+def _consent_answer(gid: str, item: dict[str, Any], meta: dict[str, Any], choice: str, text: str, who: str) -> str:
+    """The consent step's answer, under the item lock: the member it asks writes B or declined into `metadata.consent` and ticks the step, and the item keeps waiting (nothing is handed over, no session is told).
+    Another member's pick writes nothing (`notyours`). → the code the page's notice reads: decision | notyours."""
+    c = _consent_step.asking(meta)
+    if _mgates.many() and not _model.names_member(c["member"], _model.norm_who(who)):
+        return "notyours"
+    now = time.time()
+    rec: dict[str, Any] = {"ts": now, "kind": "decision", "choice": choice, "via": "board", **({"text": text} if text else {})}
+    _members.stamp(rec, who)
+    meta["answers"] = [*(meta.get("answers") if isinstance(meta.get("answers"), list) else []), rec]
+    state = _consent_step.answer(meta, choice, who, now)
+    item["metadata"], item["updated"] = meta, now
+    _writes.save(gid, item, note=f"consent {state}: {choice}", author=(who, "board"))
+    print(f"consent: {gid}: {c['member']} answered {choice} ({state}) for {c['source']}", file=sys.stderr, flush=True)
+    _hooks().publish()
+    return "decision"
+
+
 def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None) -> str:
     """Record one answer from the board → what happened, the code the page's notice reads: decision | comment | done (sent), closednote | stalenote (a note he wrote on a closed item, or on a question that changed, is kept as a comment), closed | stale (no note: nothing written), or empty | emptynote | toolong | nostep | nomover | notyours | askwaits (nothing written; `emptynote` is a Send note on a blank box, `notyours` a card another member was asked to pick, `askwaits` the Done of a member with a part in the step while a question on the item holds it back). A step form has two buttons and an optional note box.
     Done (act=done) with nothing in the box is his word that the step is finished (`done`: the item goes to its then-mover, recorded as his answer "Done"). A Done pressed with words or files in the box (a Ctrl+Enter in it presses the first button) is not
@@ -328,6 +347,8 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         if item.get("status") != "open":
             return _handover._keep_note(gid, item, text, "closednote", choice, "the item is closed", by=who, files=recs) if text else "closed"      # a note on a closed item is kept as his comment
         meta = dict(item.get("metadata") or {})
+        if via != "mail" and _consent_step.asking(meta) and choice in _consent_step.LABELS:      # the member's answer to the consent step of an item that waits (model/consent_step.py): no decision is stored, the wait stays
+            return _consent_answer(gid, item, meta, choice, text, who)
         if via == "mail":               # the server's tick: checked again here, under the lock, against the step it was asked about; anything else dropped, nothing written
             if not mail or text or act != "done":
                 return "empty"
