@@ -33,7 +33,6 @@ from stackshot.service.store import _load_open
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import watchers as _watch
 
-VERB = "consent-verdict"
 FIELDS = ("item", "consent", "verdict", "summary", "sender")
 VERDICTS = ("flag", "notice")
 ACTIVE = ("B",)                  # the states that let a verdict cross: the member checks by hand (B); the automatic watch (A) joins in a later stage

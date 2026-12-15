@@ -985,6 +985,7 @@ def part_client():
         "job-gap -> _job_gap._jobgap_post",
         "catch -> _catches._catch_post",
         "anchor-add -> _client_anchor_add",
+        "consent-verdict -> _consent_cross.cross",
         "item-open -> _item_open._itemopen_post",
         "item-sync -> _item_sync._itemsync_post",
         "job-failed -> _job_alert._jobalert_failed_post",
