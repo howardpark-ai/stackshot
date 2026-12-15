@@ -107,7 +107,7 @@ _ITEM_LINES = [   # the item as get shows it, which create, update and complete 
 ]
 _WRITE_NOTES = [   # the notes a create or an update reply ends with
     ("stackshot/web/tools/notes.py", "_form_notes"), ("stackshot/service/owner_words.py", "_said_note"), ("stackshot/model/decision_gates.py", "_options_note"), ("stackshot/web/tools/notes.py", "_owner_param"),
-    ("stackshot/service/mover_steps.py", "_owner_then_default"),
+    ("stackshot/service/mover_steps.py", "_owner_then_default"), ("stackshot/model/owner_steps.py", "second_open_note"),
 ]
 _GET_ONLY = [("stackshot/web/tools/get.py", "stackshot_get"), ("stackshot/web/tools/get.py", "_notice_report"), ("stackshot/web/tools/get.py", "times_line")]     # lines only get returns: a notice's ruling (get with a notice id)
 HELPERS: dict[str, list[tuple[str, str]]] = {

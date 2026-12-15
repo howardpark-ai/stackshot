@@ -517,4 +517,106 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
     os._exit(1 if fails else 0)
 
 
-_parts.main(__file__, "owner_lines", [("mover_kind", part_mover_kind, []), ("on_rows", part_on_rows, []), ("step_ahead", part_step_ahead, [])])
+def part_second_open_step():
+    """A write that adds a step of his while another step of his is open gets a note, never a refusal (the duplicate check is a text match, so a paraphrase or a merge passes it).
+
+  1  update: a second open step of his, worded differently, is written and the reply names the open step
+  2  update: his first step on an item gets no note
+  3  update: a second open step for a session (not him) gets no note
+  4  update: a write that adds nothing to a list of two steps of his gets no note
+  5  the helper alone: a create's two lines of his get the note, a create's one line gets none
+
+    tests/run-suite owner_lines        -> exit 0 / 1"""
+    import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="ownerdup-"); T = pathlib.Path(tmp)
+    toml = _instance.apply(_instance.base_toml())
+    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
+    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
+    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
+    MAIN, SIDE, BUILD, REVIEW = "home-delta-main", "home-delta-desk", "home-delta-builder", "home-delta-review"
+    ECHO, PEER, OTHER = "home-echo-main", "home-echo-desk", "home-golf-main"      # echo: a front-only project of two front agents; golf: another front-only project
+    U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate((MAIN, SIDE, BUILD, REVIEW, ECHO, PEER, OTHER), 1)}
+    (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+    (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
+    page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, **kw}
+    (T / "store/projects.json").write_text(json.dumps({"pages": {
+        "projects/delta": page(title="Delta", name="Delta", agents={MAIN: "front", SIDE: "answers questions", BUILD: "builds it", REVIEW: "reviews it"},
+                               back_agents={BUILD: "builds it", REVIEW: "reviews it"}),
+        "projects/echo": page(title="Echo", name="Echo", agents={ECHO: "front", PEER: "answers questions"}),
+        "projects/golf": page(title="Golf", name="Golf", agents={OTHER: "front"}),
+        "projects/solo": page(title="Solo", name="Solo")}}))
+    (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
+    sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+    def rd(g):
+        g = str(g); g = g if not g[:1].isdigit() else "a" + g
+        return json.loads((T / f"store/{g[0]}/{g[1:]}.json").read_text())
+    def raw(i): return (T / f"store/a/{i}.json").read_bytes()
+    now0 = time.time()
+    def put(i, **meta):
+        (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": "open",
+            "updated": now0 - 60, "state_updated": now0 - 60, "confirmed": now0 - 60, "metadata": {"owner": BUILD, "project": "projects/delta", **meta}}))
+
+    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.audit import front_step as FS; from stackshot.model import steps as ST; from stackshot.audit import audit_run as AR
+    from stackshot.service import client_reads as client_reads_svc
+    from stackshot.service import update as _update_svc
+    from stackshot.core import instance as _core_instance
+    from stackshot.core import members as _own_members
+    from stackshot.anchors import anchors as _anc
+    from stackshot.core import config as _cfg
+    from stackshot.web import publish as _web_publish
+    from stackshot.web import page_debts as _web_page_debts
+    from stackshot.web.tools import create as _wt_create
+    from stackshot.web.tools import update as _wt_update
+    from stackshot.service import telling
+    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _web_page_debts._owing_note = lambda debtor: ""
+    telling.tell_woken = lambda *a, **k: None
+    OWNER = _own_members.first_name()
+    DESC = "- Goal: A thing\n- It lives here\n- Done when done"
+    NOTE = "is already"
+    FIRST = "open the reply from the vendor"
+    SECOND = "ask the vendor for more slides"
+
+    def say(i, extra):
+        stored = rd(i)["metadata"].get("next") or ""
+        return _wt_update.stackshot_update(item_id=f"a{i}", sender=BUILD, next=stored + "\n" + extra)
+
+    put(50, mover=BUILD, needs=[BUILD], next=f"{BUILD}: work on it")
+    r = say(50, f"{OWNER}: {FIRST}")
+    check("2 his first step: no note", NOTE not in r and FIRST in " ".join(str(x.get("text")) for x in rd(50)["metadata"].get("steps") or []) , r)
+    r = say(50, f"{OWNER}: {SECOND}")
+    steps = rd(50)["metadata"].get("steps") or []
+    open_his = [x for x in steps if x.get("status") == "open" and str(x.get("text")).startswith(f"{OWNER}:")]
+    check("1 his second open step: written, with the note naming the open step", len(open_his) == 2 and f"{OWNER}'s open step: {OWNER}: {FIRST}" in r and "merge into it" in r, r)
+    r = _wt_update.stackshot_update(item_id="a50", sender=BUILD, description=DESC + "\n- more")
+    check("4 a write that adds no step of his: no note", NOTE not in r, r)
+
+    put(51, mover=BUILD, needs=[BUILD], next=f"{BUILD}: work on it")
+    say(51, f"{BUILD}: check the build")
+    r = say(51, f"{BUILD}: ship the build")
+    check("3 a second open step of a session: no note", NOTE not in r, r)
+
+    from stackshot.model import owner_steps as OS
+    mk = lambda *texts: [{"text": t, "status": "open"} for t in texts]
+    check("5 create: two lines of his get the note", NOTE in OS.second_open_note([], mk(f"{OWNER}: a", f"{OWNER}: b")))
+    check("5 create: one line of his gets none", OS.second_open_note([], mk(f"{OWNER}: a", f"{BUILD}: b")) == "")
+
+    print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+    sys.stdout.flush()
+    os._exit(1 if fails else 0)
+
+
+_parts.main(__file__, "owner_lines", [("mover_kind", part_mover_kind, []), ("on_rows", part_on_rows, []), ("step_ahead", part_step_ahead, []), ("second_open_step", part_second_open_step, [])])
