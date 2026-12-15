@@ -40,6 +40,7 @@ mover's work line with new text; a confirm, an audit line, a note, a reply, a ne
 stores none shows no state line and no derived one, and its `model:` line says alive or waiting and who moves it.
 An open item that waits on an anchor also shows `matches: <n> since <time>, last <time>`: the notices the anchor receiver logged for its anchor since the wait's own stamp
 (`matches: 0 since <time> (watcher alive, nothing seen)` when none came); it counts log lines, so a burst of events is one, it reads 30 days back at most, and a wait stamped when the watcher first saw it counts from then.
+On a shared board an anchor that reads a person's own account (mail, Drive, a Slack direct message) is never watched: the line says `matches: not watched: this board is shared and does not read a person's own account` and, with no consent record, that a member's personal board would have to tell the item. An item with a consent record (`metadata.consent`) also shows `consent: <state>; for <source> (<condition>) on <item>; may cross: <scope>`: whether the member was asked, checks by hand, declined or stopped, and whether only a verdict may cross; it never holds any text of the source.
 `model:` says alive or waiting, the mover and what it waits on (a time, the close of other items, an anchor, an answer
 relayed to a person, or a fleet event, shown as `a fleet event (<the event>; backstop <day>)`); on a doing item the
 board lists as waiting it ends with `· the board lists it as waiting until <time> (<why>)`: the item is stored as

@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from stackshot.core import members as _members
+from stackshot.model import consent as _consent
 from stackshot.model import states as _states
 from stackshot.waits import wait_list as _wl
 from stackshot.waits import waiting as _wt
@@ -693,4 +694,6 @@ def check_fields(values: dict[str, Any]) -> list[str]:
                 raise ValueError
         except ValueError:
             out.append(f"ask_by is YYYY-MM-DD, a real date (got {a!r})")
+    if values.get("consent") is not None:      # the consent record of a shared item that waits on a member's personal source (model/consent.py)
+        out += _consent.faults(values["consent"])
     return out

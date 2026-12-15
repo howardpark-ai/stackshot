@@ -50,6 +50,27 @@ def _kind_notes(cfg: dict[str, Any] | None) -> list[str]:
     return []
 
 
+def _consent_notes(cfg: dict[str, Any] | None) -> list[str]:
+    """The line for `[consent] enforce_from`: a value that is not a real YYYY-MM-DD date (no shared item is asked for consent then, as with the key unset), or a table that is not one."""
+    from stackshot.core import config as _c
+    tab = _c.get("consent", cfg=cfg)
+    if tab is None:
+        return []
+    if not isinstance(tab, dict):
+        return ["[consent] is not a table, so no shared item is asked for consent: write [consent] with enforce_from = \"YYYY-MM-DD\""]
+    raw = tab.get("enforce_from")
+    if raw is None:
+        return []
+    import datetime as dt
+    try:
+        if not isinstance(raw, str) or len(raw.strip()) != 10:
+            raise ValueError
+        dt.date.fromisoformat(raw.strip())
+    except ValueError:
+        return [f"[consent] enforce_from = {raw!r} is not a date (YYYY-MM-DD), so no shared item is asked for consent: write the first day an item made on a shared board must ask a member before it waits on that member's own account, or drop the line"]
+    return []
+
+
 def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     """Settings problems that do not stop the start but change behaviour silently: one line each, [] when the file is fine. The config
     is exactly one file with no defaults merged in (see the head), so a [page_gate] without keeper_currency means the page rules
@@ -62,6 +83,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out += _c.path_prefix_notes(cfg)
     out += _alias_notes(cfg)
     out += _kind_notes(cfg)
+    out += _consent_notes(cfg)
     from stackshot.registry import connect as _registry
     if off := _registry.switched_off_note(cfg):
         out.append(off)

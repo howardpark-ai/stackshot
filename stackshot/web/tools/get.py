@@ -21,6 +21,7 @@ from stackshot.model import draft as _draft
 from stackshot.model import item_project as _ip
 from stackshot.model import member_gates as _mgates
 from stackshot.model import draft_head as _draft_head
+from stackshot.model import consent as _consent
 from stackshot.model import ref_links as _ref_links
 from stackshot.model import model as _model
 from stackshot.model import said as _said
@@ -149,6 +150,8 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         out.append(f"brief: {len(b_.splitlines())} lines, {len(b_)} characters (get shows it)" if brief else "brief:\n" + b_)
     if not brief and (tl_ := _timeline.entries(m)):      # what happened, as its writers said it (happened=), oldest first
         out.append("timeline:\n" + "\n".join(f"- {_rmod.when_words(dt.datetime.fromtimestamp(e['at'], _wttext.ZONE))} {e['by']}: {e['text']}" for e in tl_))
+    if c_ := _consent.of(m):                 # the member's consent for a personal source this item waits on: its state and what may cross, never any content (it stays after a stop or a close)
+        out.append(_consent.line(c_))
     if item.get("status") == "open":         # where it stands: the stored state with the fields it carries; an item that stores none shows no state line (the model line below says alive or waiting)
         out.extend(w for w in [_states.words(item, lambda i_: _item_read._after_open(i_.get("metadata") or {}))] if w)
         out.extend(f"{k}: {v}" for k, v in _states.carry_of(item).items())
