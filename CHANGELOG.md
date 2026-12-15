@@ -6,6 +6,59 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.11 - 2026-12-15
+
+### Features
+
+- feat(registry): the database is the only registry source where a config names one (#1164)
+- feat(client): --board all for the inbox calls, and drain asks every board (#1233)
+- feat(audit): tell a front agent of its idle item and name the gate that skips an idle line (#1235)
+- feat(client): get holds and the held post see every board (#1237)
+- feat(close): a state-handling item closes done only with a live data read line (#1238)
+- feat(board-create): attach a board to an existing brain with --brain-url (#1243)
+- feat(messaging): route front-bound messages and notices to one back session (#1246)
+- feat(move_item): list names the target board does not know, and map them with --map (#1250)
+- feat(projects): strip_page_agents tool and drop record-only drift (#1267)
+- feat(strip-page-agents): --drop-unlisted strips pages that name only dead agent names (#1270)
+
+### Fixes
+
+- fix(audit): hand a started item on when its sleeping mover stays asleep after the tell (#1232)
+- fix(asks): links added to a standing ask keep it on his move (#1234)
+- fix(audit): run the after-audit scans and the reboot inbox release for every registered board (#1236)
+- fix(audit): ask-edited check ignores links added to an ask that had none (#1239)
+- fix(message): a note and a member's open decision are never named into needs (#1240)
+- fix(units): every board gets its own runner, puller and agent-state, and freshness checks them (#1241)
+- fix(web): every item title link on the home names its board (#1242)
+- fix(watch): the wake restores the open decision instead of the generic question (#1244)
+- fix(audit): read a step's status line, and Korean, as a wait (#1245)
+- fix(test): audit_run's midnight section no longer fails in one minute of the day (#1247)
+- fix(waits): read a status line that waits on CI or review for a pull request, and hint the waits no event can name (#1249)
+- fix(ids): a board-create board writes <board>#N and links at its public address (#1251)
+- fix(canvas): an item link whose id carries a letter names its item (#1252)
+- fix(memo-files-clean): clean the memo files of every board, not only the main one (#1253)
+- fix(waits): a status line waits for the pull request it names when its sentence holds a wait word (#1254)
+- fix(render-cookie): answer a board's page at its own address for the board's own cookie (#1255)
+- fix(front-door): close the door on a front agent the roster files under another board (#1256)
+- fix(front-door): guard the configured front agent when the roster lists none (#1258)
+- fix(front-door): refuse the front agent in every item slot and in a page's background places (#1259)
+- fix(wait-reader): read a dated wait written as "N days after X (date)" (#1260)
+- fix(roster): skip the roster for retired projects' builder and front lookups (#1262)
+- fix(guards): a step status line that reads as a wait is refused like a next line (#1263)
+- fix(roster): a page that reads through a hub asks the roster first (#1265)
+- fix(front-door): close the four paths PR 1259 left open (#1266)
+- fix(item-read): a sub-page's front agents come from the roster, its own key then its hub's (#1269)
+- fix(audit): the configured-front finding counts the roster's answer (#1271)
+
+### Other
+
+- docs(changelog): v0.1.10 (#1231)
+- test(boards): one table of per-board and main-only paths, with a guard test (#1248)
+- test(waits): replay the real texts of items 1159, 1161, 1163 and the PR-first lines (#1257)
+- test: close the gaps the reviews of 1246, 1249, 1251, 1252, 1254 and 1255 named (#1261)
+- ci(tests): a ready pull request's first run selects its suites (#1264)
+- docs(front-door): tool texts say the front agent takes no part in item slots while a back session is set (#1268)
+
 ## v0.1.10 - 2026-12-14
 
 ### Fixes
