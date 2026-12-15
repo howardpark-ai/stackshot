@@ -288,9 +288,12 @@ def _owner_steps_on_save(item: dict[str, Any], before: dict[str, Any] | None, wr
       it stood on him before this write (or the server's step is still recorded open) and does not now, and the write is not his own answer → a session withdrew the ask or the step, or the item
         went on to wait for something else: the server's step is dropped, by the writer (owner_steps.drop_open); his own
         answer ticks the step itself (_answer), and a note on a step leaves it open for the session that judges it
-    A closed item (its checklist is the record), a filing write and [model] guards = false leave it. Never fails a save. → True when it changed the checklist."""
+    A closed item (its checklist is the record), a filing write and [model] guards = false leave it. Never fails a save. → True when it changed the checklist.
+    The consent step (consent_ask.settle) runs first, with `[consent] enforce_from` set: a shared item that waits on a member's own account gets the member's consent line, and a closed item's consent ends."""
+    from stackshot.service import consent_ask as _consent_ask      # at the call: the consent step stands beside the owner's, and a closed item's consent ends here
+    consented = _consent_ask.settle(item, NAME)
     if not _item_read._model_guards_on() or item.get("status") != "open":
-        return False
+        return consented
     try:
         meta = item.get("metadata")
         if not isinstance(meta, dict):
@@ -308,10 +311,10 @@ def _owner_steps_on_save(item: dict[str, Any], before: dict[str, Any] | None, wr
         else:
             _hs.forget_closed(meta, keeper)
         _hs.forget_route_closed(meta, keeper)
-        return was != (meta.get("steps"), meta.get("next"), _hs.recorded(meta))
+        return consented or was != (meta.get("steps"), meta.get("next"), _hs.recorded(meta))
     except Exception as e:  # noqa: BLE001
         print(f"owner-steps: {item.get('gid') or item.get('id')}: not settled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
-        return False
+        return consented
 
 
 def _eff_state(item: dict[str, Any]) -> str:

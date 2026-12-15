@@ -1,0 +1,119 @@
+"""consent_step.py: the consent decision step of a shared item that waits on a member's personal source (pure functions on an item's metadata, no config and no store).
+
+The step is the member's own, asked while the item keeps waiting: an item that waits cannot hold a needs=decision (model.derive lets the wait win), so the question is not stored as an ask. It is
+derived from `metadata.consent` while its state is `asked` (model/consent.py): `ask_line` and `options` are what the member's Home row and the item page draw, and the member's answer is one of the two
+labels below. The step also stands as an ordinary `<member>:` line of the item's checklist (`metadata.consent_step` records its text, the one thing that tells it from a line a session wrote), so
+it is on the item where a session reads it; the answer ticks it, and an item that closes drops it.
+
+  B         the member checks the source by hand and tells the item (no automatic watching: that is a later stage): `consent.state` B, `may_cross` none
+  Decline   no consent: `consent.state` declined, the item stays unwatched
+
+The answer writes the six fields of model/consent.py and nothing the source holds."""
+from __future__ import annotations
+
+from typing import Any
+
+from stackshot.model import consent as _consent
+from stackshot.model import model as _model
+from stackshot.model import nextlines as _nl
+from stackshot.model import owner_steps as _hs
+from stackshot.model import steps as _steps
+
+KEY = "consent_step"                  # metadata: the text of the checklist line this step made, while it is open
+LABEL_B = "I check by hand"
+LABEL_NO = "Decline"
+LABELS = {LABEL_B: "B", LABEL_NO: "declined"}
+_CONDITION_MAX = 60
+
+
+def asking(meta: dict[str, Any] | None) -> dict[str, str] | None:
+    """The consent record of an item whose member has not answered yet (state `asked`), else None."""
+    c = _consent.of(meta)
+    return c if c is not None and c["state"] == "asked" else None
+
+
+def asks(meta: dict[str, Any] | None, viewer: str = "") -> bool:
+    """Is the step open for `viewer` (any viewer when none is named)? The member it asks is the item's member at the time of the ask (consent.member)."""
+    c = asking(meta)
+    return c is not None and (not viewer or _model.names_member(c["member"], viewer))
+
+
+def source_words(anchor: str) -> str:
+    """The personal source an anchor id reads, as the member names it."""
+    a = str(anchor or "")
+    if a.startswith("gmail:"):
+        return "the mail thread"
+    if a.startswith("drive:"):
+        return "the Drive file"
+    if a.startswith("github:"):
+        return "the repo notifications"
+    return "the Slack direct message"
+
+
+def ask_line(c: dict[str, str]) -> str:
+    """The question the member is asked, in the board's ask form (Decide, Recommend, Stakes, By)."""
+    cond = c["condition"] if len(c["condition"]) <= _CONDITION_MAX else c["condition"][:_CONDITION_MAX - 1].rstrip() + "…"
+    return (f"Decide: whether you check {c['source']} yourself and tell this item when it has {cond} · Recommend: yes, check by hand · "
+            "Stakes: this board never reads your account, and nothing from it is stored here · By: when you next open this item")
+
+
+def options() -> list[dict[str, Any]]:
+    """The two answers, as the board stores an item's options."""
+    return [{"label": LABEL_B, "line": "I check the source myself and tell the item; only my word crosses to it.", "recommended": True},
+            {"label": LABEL_NO, "line": "No consent: nobody checks this source for the item, and it stays unwatched.", "recommended": False}]
+
+
+def step_text(c: dict[str, str]) -> str:
+    return f"{c['member']}: tell the item whether you check {c['source']} by hand ({c['condition']})"[:_consent.FIELD_MAX]
+
+
+def new_record(gid: str, member: str, anchor: str, event: str) -> dict[str, str]:
+    cond = " ".join(str(event or "").split())[:_CONDITION_MAX] or "a change"
+    return {"source": source_words(anchor), "condition": cond, "item": str(gid), "member": member, "state": "asked", "may_cross": "none"}
+
+
+def _add_step(meta: dict[str, Any], want: str, keeper: str, writer: str) -> None:
+    cl = _steps.view(meta, keeper=keeper)
+    if not _hs._same(cl, want, alike=False):
+        _nl.append(meta, want, writer, keeper)
+        cl.append({"text": want, "status": _steps.OPEN, "by": "", "at": 0})
+        _hs._put_steps(meta, cl)
+    meta[KEY] = want
+
+
+def _end_step(meta: dict[str, Any], keeper: str, status: str, by: str, at: float, answer: str = "") -> None:
+    rec = _steps.clean(meta.get(KEY))
+    cl = _steps.view(meta, keeper=keeper)
+    idx = _hs._same(cl, rec, alike=False) if rec else []
+    if idx:
+        was = [cl[i] for i in idx]
+        _hs._mark(cl, idx, status, by, at, answer)
+        _steps.unline(meta, was, keeper)
+        _hs._put_steps(meta, cl)
+    meta.pop(KEY, None)
+
+
+def ask(meta: dict[str, Any], record: dict[str, str], writer: str) -> None:
+    """Make the step: the consent record (state asked) and the member's open line on the checklist."""
+    meta["consent"] = record
+    _add_step(meta, step_text(record), str(meta.get("owner") or ""), writer)
+
+
+def answer(meta: dict[str, Any], label: str, by: str, at: float) -> str:
+    """The member's answer: the consent state follows the label, the step is ticked with it. → the new state ("" when the item is not asking or the label is none of the two)."""
+    c = asking(meta)
+    if c is None or label not in LABELS:
+        return ""
+    meta["consent"] = {**c, "state": LABELS[label], "may_cross": "none"}
+    _end_step(meta, str(meta.get("owner") or ""), _steps.DONE, by, at, label)
+    return LABELS[label]
+
+
+def close(meta: dict[str, Any], by: str, at: float) -> str:
+    """The item closed: a consent that was asked or given ends (state stopped) and an open step goes. → the state it left, "" when there was nothing to end."""
+    c = _consent.of(meta)
+    if c is None or c["state"] not in ("asked", "B"):
+        return ""
+    meta["consent"] = {**c, "state": "stopped", "may_cross": "none"}
+    _end_step(meta, str(meta.get("owner") or ""), _steps.DROPPED, by, at)
+    return c["state"]

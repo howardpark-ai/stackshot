@@ -6,6 +6,7 @@ from stackshot.core import store as _cstore   # is_test: a test item is read by 
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.fleet import sessions_registry as _sr   # the permanent session id: a stored id is shown as the session's name now, and two forms of one session read as one
 from stackshot.model import states as _states   # an open item's stored state, or the one derived from its fields (states.py)
+from stackshot.model import consent_step as _cstep   # the consent step's question and options, drawn for a waiting item (consent_step.py)
 from stackshot.model import option_labels as _ol   # the letter an option's label repeats from its badge, dropped on read (option_labels.py)
 from stackshot.model import ref_links as _reflinks   # the reference links of a decision, drawn as chips beside its ask (ref_links.py)
 from stackshot.model import draft_head as _dhead   # the header facts of a drafted email, drawn above the draft's box (draft_head.py)
@@ -323,7 +324,9 @@ def open_options(r):
     """The options while they are an open choice: an open item that still needs his decision (an
     item whose decision had left its needs still drew its options and read as waiting on him). [] otherwise; the item page
     keeps them in its History, on the line where the decision left the needs."""
-    return options_of(r) if r.get("status") != "completed" and needs_kind(r) == "call" else []
+    if r.get("status") == "completed": return []
+    if needs_kind(r) == "call": return options_of(r)
+    return _cstep.options() if _cstep.asking(r.get("metadata")) else []
 YESNO_OPTIONS = ({"label": "Yes", "line": "Answer yes.", "recommended": True}, {"label": "No", "line": "Answer no.", "recommended": False})
 def yesno_options(r):
     """(the owner): an open decision whose owner stored no options gets two choices of its own, Yes (recommended, first) and No, as
@@ -369,7 +372,10 @@ def open_ask(r):
     decision (an item whose decision had left its needs still showed its ask on its page and in
     get, and read as waiting on him). "" otherwise; the stored line stays (a decision put back brings it back), and the item
     page's History names it on the line where the decision left the needs."""
-    return ask_of(r) if r.get("status") != "completed" and needs_kind(r) == "call" else ""
+    if r.get("status") == "completed": return ""
+    if needs_kind(r) == "call": return ask_of(r)
+    c = _cstep.asking(r.get("metadata"))      # a waiting item cannot hold a decision: the consent step's question is drawn from its record (model/consent_step.py)
+    return _cstep.ask_line(c) if c else ""
 def mockup_url(r):
     """The first mockup link (a claude.ai artifact page or a /mockup/<n> page) of an open decision item, looked for in the ask, then the options, then the description, then next; "" when it names
     none or is no open decision."""

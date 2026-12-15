@@ -1,4 +1,4 @@
-"""consent_ask.py: which shared items would ask a member for consent (a pure reader: it takes the items and the config, writes nothing and asks nobody).
+"""consent_ask.py: which shared items ask a member for consent (`would_ask`, a pure reader) and the step that asks (`settle`, on every save of an item, with `[consent] enforce_from` set).
 
 A shared board never reads a person's own account, so an item that waits on one (a mail thread, a Drive file, a Slack direct message) can only be told by the member's own personal board, with the
 member's consent (model/consent.py). `[consent] enforce_from = "YYYY-MM-DD"` names the first day an item is held to that: `would_ask` lists the open items of a shared board that were created on
@@ -8,11 +8,15 @@ no `created` stamp (one made before the stamp existed) is older than any date an
 from __future__ import annotations
 
 import datetime as dt
+import sys
+import time
 from typing import Any, Iterable
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.model import consent as _consent
+from stackshot.model import consent_step as _step
+from stackshot.model import model as _model
 from stackshot.service import watching as _watching
 
 
@@ -46,7 +50,7 @@ def waits_on_personal_source(it: dict[str, Any]) -> bool:
 
 
 def would_ask(items: Iterable[dict[str, Any]], cfg: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    """The items stage 1b would ask a member about, in the order given: open, on a shared board, created on or after `enforce_from`, waiting on a personal-source anchor, with no consent record."""
+    """The items the consent step (`settle`) asks a member about, in the order given: open, on a shared board, created on or after `enforce_from`, waiting on a personal-source anchor, with no consent record."""
     since = enforce_from(cfg)
     if since is None or _cfg.board_kind(cfg) == "personal":
         return []
@@ -58,3 +62,40 @@ def would_ask(items: Iterable[dict[str, Any]], cfg: dict[str, Any] | None = None
         if _consent.of(it.get("metadata")) is None and waits_on_personal_source(it):
             out.append(it)
     return out
+
+
+_LAST: dict[tuple[str, str], float] = {}
+
+
+def _log(gid: Any, what: str) -> None:
+    """One line on stderr per ask or answer. A write that saves the same item twice in a row (a first save for its name, then its own) says it once."""
+    at = time.time()
+    if at - _LAST.get((str(gid), what), -60.0) < 5.0:
+        return
+    _LAST[(str(gid), what)] = at
+    print(f"consent: {gid}: {what}", file=sys.stderr, flush=True)
+
+
+def settle(item: dict[str, Any], writer: str, cfg: dict[str, Any] | None = None) -> bool:
+    """The consent step on every save of an item (beside the owner's steps, service/mover_steps.py): an item `would_ask` lists gets the consent record (state asked) and the member's step; a closed item's consent that was
+    asked or given ends. Changes nothing while `[consent] enforce_from` is unset. Never fails a save. → True when it changed the item's metadata."""
+    try:
+        meta = item.get("metadata")
+        if not isinstance(meta, dict) or enforce_from(cfg) is None:
+            return False
+        gid, now = item.get("gid") or item.get("id"), time.time()
+        if item.get("status") == "completed":
+            was = _step.close(meta, writer, now)
+            if was:
+                _log(gid, f"ended, the item closed (the consent was {was})")
+            return bool(was)
+        if not would_ask([item], cfg):
+            return False
+        anchor = next(a for a in _watching.watched_anchors(item) if _anc.reads_own_account(_watching.anchor_key(a)))
+        member = _model.item_person(meta).name
+        _step.ask(meta, _step.new_record(gid, member, _watching.anchor_key(anchor), str(meta.get("wait_event") or "")), writer)
+        _log(gid, f"asked {member} whether they check {meta['consent']['source']} by hand")
+        return True
+    except Exception as e:  # noqa: BLE001
+        print(f"consent: {item.get('gid') or item.get('id')}: not settled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return False

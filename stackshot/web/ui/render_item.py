@@ -19,6 +19,7 @@ from stackshot.model import consent as _consent
 from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model as _model, option_labels as _ol, queued as _queued, said as _said, said_wait as _saidwait, states as _states,
     steps as _steps, title_label as _tl, work as _work)
 from stackshot.web.i18n import t as _t
+from stackshot.model import consent_step as _cstep
 from stackshot.web.ui.render_state import (_vtime, after_of, after_open, answers_of, ask_of, confirmed_at, due_of, id_href, is_held, list_word, mockup_link, needs_kind,
     needs_of, needs_sessions, observers_of, open_ask, open_options, options_of, outcome_of, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
     shown_ref, stale_tip, wait_date_of, waits_recycle, wake_of, yesno_options)
@@ -335,8 +336,8 @@ class ItemMixin:
                     + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
                             f'<div class="abtns">{_send_btn("comment")}</div>') +
                     '<p class="isent warn aerr" role="alert" hidden></p></form>')
-        call = "decision" in [x.lower() for x in needs_of(r)]          # the server takes a choice only then (`_answer` of service/answer.py)
-        opts = _card_order(_words.options(_ww.options(open_ask(r), options_of(r) or yesno_options(r))), _named_only(r)) if call else []     # three or more in the stored order (lettered), two with the recommended one first; the owner's stored options only, and with none, Yes and No
+        call = "decision" in [x.lower() for x in needs_of(r)] or bool(_cstep.asks(r.get("metadata"), str((answer or {}).get("member") or "")))          # the server takes a choice only then (`_answer` of service/answer.py), or on the consent step of a waiting item (model/consent_step.py)
+        opts = _card_order(_words.options(_ww.options(open_ask(r), options_of(r) or open_options(r) or yesno_options(r))), _named_only(r)) if call else []     # three or more in the stored order (lettered), two with the recommended one first; the owner's stored options only, and with none, Yes and No
         if opts:                  # the cards (_cards_html), an optional note and one Send, greyed by the page script (_CARDS_JS) until a card is picked or the note has text
             carried = " cvcarried" if _ui_canvas.carries(r["gid"], [o["label"] for o in opts]) else ""      # the item's canvas carries the decision (ui/canvas.py carries): the form stays for the canvas's send, drawn as its notice alone
             return (f'<form class="ianswer{carried}" data-cards method="post" action="{e(answer["action"])}"><b>{_t("answer.your_answer")}</b>'
@@ -528,7 +529,7 @@ class ItemMixin:
                                                   for i, o in enumerate(opts)) + '</ol>')
         asked = bool(ask_html) or bool(ol)            # the item asks something (an ask line or options), whether or not the options are listed in the Ask block
         # his answer is asked while the item is open and his: the model says he moves it, or its needs still hold his decision (old data, until the step 4 migration)
-        his = (not done) and (mod.owner_moves or "decision" in [x.lower() for x in needs_of(r)])
+        his = (not done) and (mod.owner_moves or "decision" in [x.lower() for x in needs_of(r)] or bool(_cstep.asks(m, str((answer or {}).get("member") or ""))))      # the consent step is the member's whatever the wait says
         if not his: ask_html = ""
         sb_html = ""
         member = str((answer or {}).get("member") or "")      # the signed-in member of a board of several members: the step block is their part of the step, drawn only when they have one
