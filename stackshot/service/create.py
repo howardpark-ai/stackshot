@@ -463,6 +463,7 @@ def create_item(
     item["id"] = gid[1:]
     item["updated"] = time.time()          # the item's own clock (the renderer used to trust the file's mtime, which a migration rewrites)
     item["state_updated"] = item["updated"]  # state clock: only a state change moves it (the page-owed badge reads it)
+    item["created"] = item["updated"]        # when the item was made: it never moves (the consent step asks only for items made on or after `[consent] enforce_from`)
     item["confirmed"] = item["updated"]      # last confirmed true: a create, a state change or the confirm tool
     writer = by or owner
     _writes.save(gid, item, writer=writer)

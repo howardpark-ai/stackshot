@@ -15,6 +15,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.waits import handoff as _hand, handover as _hov, quiet as _quiet, stall as _stall, watchers as _wat, waiting as _wt
 from stackshot.audit import hourly_log as _hlog
 from stackshot.web import i18n as _i18n, item_history as _ihist, itempage as _ip, wait_words as _ww
+from stackshot.model import consent as _consent
 from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model as _model, option_labels as _ol, queued as _queued, said as _said, said_wait as _saidwait, states as _states,
     steps as _steps, title_label as _tl, work as _work)
 from stackshot.web.i18n import t as _t
@@ -647,10 +648,21 @@ class ItemMixin:
         try: got = _watching.anchor_matches(r, getattr(self, "anchors", None))
         except Exception: return []      # the page never fails over a count
         if got is None: return []
+        try: dropped = _watching.anchors_unwatched(r, getattr(self, "anchors", None))
+        except Exception: dropped = False
+        if dropped:      # the hub drops this anchor on a shared board: no count, whatever the log holds; the row says so and where the consent stands
+            return [(_t("wait.matches"), _t("wait.not_watched_consent" if _consent.of(r.get("metadata")) else "wait.not_watched"))]
         n, last, floor = got
         since = esc(self.when(floor))
         text = _t("wait.matches_n", n=n, since=since, last=esc(self.when(last))) if n else _t("wait.matches_none", since=since)
         return [(_t("wait.matches"), text + " " + _xp.explain("wait-matches", _t("wait.matches_help"), _t("wait.matches")))]
+    def consent_rows(self, r) -> list:
+        """The row of an item with a consent record (model/consent.py): its state and what may cross, naming the source and never holding its text; [] for none."""
+        c = _consent.of(r.get("metadata"))
+        if c is None: return []
+        e = esc
+        state = _t("consent.state." + c["state"].lower(), member=e(c["member"]), source=e(c["source"]))
+        return [(_t("consent.label"), f'{state} <span class="dim">({e(c["source"])}: {e(c["condition"])}; {e(_t("consent.scope." + c["may_cross"]))})</span>')]
     def wait_html(self, r, mod, wtext, end, post, who_html) -> str:
         """The wait line and the chases of a waiting item: what it waits on in full (an anchor's link and event, the items it waits after and whether each is
         open, the party a relay waits on, a time's basis or his words), who watches, until when, who takes it after, and every chase logged on it."""
@@ -669,7 +681,7 @@ class ItemMixin:
         elif w.kind == "relay": what = self.mentions(e(_words.tr(_wat.subject_of(m))), r["gid"]) + f' <span class="dim">{_t("wait.relay_note", who=e(_model.wait_owner(mod)))}</span>'
         else:
             what = e(wtext) if wtext and wtext != _t("wait.a_date") else _t("wait.a_date")
-        rows += [(_t("wait.waits_on"), what), (_t("wait.watched_by"), e(_ip.watched_by(w.kind)))] + self.matches_rows(r, w) + ([(e(end[0]), e(end[1]) + (f' <span class="dim">({e(_t("wait.end_by_server"))})</span>' if by_server else ""))] if end else []) + [(_t("wait.picks_up"), f'<b>{who_html(post)}</b>')] + ([(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else [])
+        rows += [(_t("wait.waits_on"), what), (_t("wait.watched_by"), e(_ip.watched_by(w.kind)))] + self.matches_rows(r, w) + self.consent_rows(r) + ([(e(end[0]), e(end[1]) + (f' <span class="dim">({e(_t("wait.end_by_server"))})</span>' if by_server else ""))] if end else []) + [(_t("wait.picks_up"), f'<b>{who_html(post)}</b>')] + ([(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else [])
         wwords = _wt.words_of(m)
         if wwords.get("quote"):
             rows.append((_t(self.words_key()), f'{e(wwords["quote"])}' + (f' <span class="dim">({e(wwords["source"])})</span>' if wwords.get("source") else "")))

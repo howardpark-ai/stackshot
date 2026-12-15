@@ -244,6 +244,17 @@ Examples: `gmail:q:from:(billing@example.com OR accounts@example.com) subject:in
 
 **A mail whose get fails** is not lost: it is tried again at later polls, 3 tries in all (the failures are saved with the position, 500 at most, each with the time of its last try), and then given up on with a log line, so a mail that Gmail never serves (one deleted in between, say) cannot hold the reader back or be fetched again for ever. A mail's tries are at least 60 seconds apart however many polls come in between, so a short failure of Gmail cannot use them up, and the tried-again gets count against the 200 a poll, the ones over it waiting for the next poll.
 
+## Personal-source consent: `[consent] enforce_from`
+
+A shared board never reads a person's own account (mail, Drive, a Slack direct message), so an item on it that waits on one can only be told by the member's own personal board. The item says what the member agreed to in `metadata.consent`: `source`, `condition`, `item`, `member` (each one line of at most 200 characters, never any text of the source), `state` (`none`, `asked`, `B`, `declined` or `stopped`; any other word is refused) and `may_cross` (`none`, a verdict only, or `summary`, a verdict and a short summary the member ticked; `summary` only with state `B`). `get` shows it as a `consent:` line, the item page as a Consent row, and the `matches:` line of an anchor the board does not watch says where it stands; with no consent record they say that the shared board does not read a person's own account and that a member's personal board would have to tell the item.
+
+```toml
+[consent]
+enforce_from = "2026-12-20"     # YYYY-MM-DD, the first day an item made on a shared board must ask a member before it waits on that member's own account
+```
+
+**Default: unset, nothing is asked.** `would_ask` (`stackshot/service/consent_ask.py`) lists the open items of a shared board that were made on or after that day (the board's own zone, read from the item's `created` stamp: an item made before the stamp existed is never listed), wait on a Gmail, Drive, Slack direct-message or repo-notifications anchor and carry no consent record. A personal board lists none. The list asks nobody and writes nothing; the step that asks comes later. A value that is not a real date is said in the config notes and counts as unset.
+
 ## Sent mail watch: a send step ticks itself
 
 A step of the user's that says to send a mail (an item in your-step whose step has a mail word: mail, email, e-mail, Gmail, or the Korean word for mail or email) is ticked by the server when a mail he sent fits it, as his Done ticks it, with no click. A step that names another channel (Slack, KakaoTalk, a text message, a call) is no send step, and neither is one with no mail word: a step to paste a text somewhere else, or to send "the reply" without saying mail. The History and the item's record say the server ticked it on a mail he sent (the answer's `via` reads `mail`), and the answer is no word of his: it carries the server's own sentence and none of his text, it is not an answer to a decision, and it is no word of his for a wait or a date. For delivery too it is no word of his: a mail tick starts no front agent's turn and tells a front agent nothing; a background agent that holds the item is told in plain words what the server did.

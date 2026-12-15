@@ -1242,7 +1242,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     check("matches: a time wait, an item wait and a closed item have no count and no line", all(watching_svc.anchor_matches({**rd(i), "gid": f"a{i}"}) is None for i in (882, 883, 884)) and not mline("a882") and not mline("a883") and not mline("a884"), None)
 
     # an anchor the hub drops on a shared board (a person's own account) is said not watched; a personal board's and a Slack channel's keep the count line
-    NOTW = "matches: not watched: this board is shared and cannot read a person's own mailbox or Drive"
+    NOTW = "matches: not watched: this board is shared and does not read a person's own account; a member's personal board would have to tell the item"
     for i_, a_ in ((890, "gmail:0123456789abcdef"), (891, "gmail:q:from:someone-invented"), (892, "slack:C0INVENT01")):
         item(i_, wait_kind="anchor", wait_anchor=a_, wait_event="a reply", ask_by=day(5), mover=BACK, needs=[], su=now0 - 3 * DAY, watch={"set_at": FL}, subject=f"[home] account anchor {i_}")
     was_kind = watching_svc._cfg.board_kind
