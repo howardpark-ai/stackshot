@@ -266,12 +266,12 @@ def build_roster(board: str, record: Mapping[str, Mapping[str, Any]], pages: Map
                 continue
             if in_pg and not in_rec:
                 drift.append(Drift(PAGE_ONLY, n, board, f"{proj}: the page lists it, the record's entry {pid} does not"))
-            front_r = bool(a.get("front", True)) if isinstance(a, Mapping) else None
+            stored = a.get("role") if isinstance(a, Mapping) else None
+            front_r = ((stored == "front") if stored in ROLES else bool(a.get("front", True))) if isinstance(a, Mapping) else None      # the stored role says it, the flag only where none is stored (project_registry.agent_is_front, which core/ cannot import)
             front_p = pg.get(n)
             if front_r is not None and front_p is not None and front_r != front_p:
                 drift.append(Drift(FRONT_DIFFERS, n, board, f"{proj}: the record says {'front' if front_r else 'background'}, the page says {'front' if front_p else 'background'}"))
             front = front_r if (listed and front_r is not None) else (bool(front_r) or bool(front_p))      # the record rules where the entry lists agents: its front flag alone says front; the page's mark still shows as front-differs drift
-            stored = a.get("role") if isinstance(a, Mapping) else None
             if in_rec and stored not in ROLES:
                 drift.append(Drift(ROLE_MISSING, n, board, f"{proj}: the record lists it and stores no role (front, lead or builder) for it"))
             roles = tuple(r for r, on in ((LEAD, stored == LEAD), (BUILDER, stored == BUILDER),

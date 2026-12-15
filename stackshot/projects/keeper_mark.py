@@ -94,7 +94,7 @@ def _decide(pid: str, e: dict, ents: dict, raw: dict, taken: set, by: str, now: 
         target = _kp.successor(ag)
         if not target:
             return {**out, "action": "skip", "why": "it lists agents but none can take the mark (no builder and no front agent): mark one with `project.py keeper`"}
-        front = bool(ag[target].get("front", True))
+        front = pr.agent_is_front(ag[target])
         kind = "builder" if not front else "main"
         why = ("its builder (the first background agent whose mandate builds)" if not front else
                "no builder: its front agent")

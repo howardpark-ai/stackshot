@@ -294,7 +294,7 @@ def _agents_change(a: dict, b: dict) -> str:
     mand = [n for n in a if n in b and a[n].get("mandate_line") != b[n].get("mandate_line")]
     if mand:
         parts.append("mandate line changed: " + ", ".join(mand))
-    side = [n for n in a if n in b and a[n].get("front") != b[n].get("front")]
+    side = [n for n in a if n in b and pr.agent_is_front(a[n], False) != pr.agent_is_front(b[n], False)]
     if side:
         parts.append("front/background changed: " + ", ".join(side))
     other = [n for n in a if n in b and a[n] != b[n] and n not in mand and n not in side]

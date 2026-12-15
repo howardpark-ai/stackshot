@@ -1,0 +1,96 @@
+"""Scenario test for the one reader of a record agent's `front` flag (project_registry.agent_is_front) — fixture data, no live store, no network, no server.
+
+A record agent stores a role (`front`, `lead` or `builder`) and, as before, a `front` flag. The readers ask `agent_is_front`: a stored role says it (front exactly when the role is `front`), and the
+flag is only a fallback for an entry that stores no role, with each reader's own default for a missing flag.
+
+Covers: the helper (role front, role lead and builder, no role with the flag true or false, no role and no flag with each default, a role the record does not know falling back to the flag, a role
+that rules over a conflicting flag, anything that is no entry); `parse` (a front-less entry with a valid role, a conflict either way refused, neither refused, a role that is not one still refused);
+the readers that take a record's agents (the registry overlay's background map, the keeper's builder and successor, the roster's front flag and its front-differs drift, the registry report); and that
+every writer of a front agent also stores `role: front` (the page seed, the pending fold, the board's front row).
+
+    tests/run-suite front_role        → exit 0 / 1"""
+import os, sys
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, STACK)
+fails = []; ran = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+
+from stackshot.core import board_fields as bf
+from stackshot.core import roster as R
+from stackshot.projects import keeper as kp
+from stackshot.projects import project_registry as pr
+from stackshot.projects import project_verbs as pv
+
+X = "prj" + "_" + "0000000a"      # a made-up project id
+
+# ---- 1. the helper
+f = pr.agent_is_front
+check("helper: role front is front, whatever the flag says", f({"role": "front"}) and f({"role": "front", "front": True}) and f({"role": "front", "front": False}))
+check("helper: role lead and role builder are background, whatever the flag says", not f({"role": "lead"}) and not f({"role": "builder"}) and not f({"role": "builder", "front": True}) and not f({"role": "lead", "front": True}))
+check("helper: no role, the flag says", f({"front": True}) and not f({"front": False}) and f({"role": "", "front": True}) and not f({"role": "", "front": False}) and f({"role": None, "front": True}))
+check("helper: no role and no flag takes the reader's default (True unless it says another)", f({}) is True and f({}, default=False) is False and f({"mandate_line": "m"}) is True and f({"mandate_line": "m"}, False) is False)
+check("helper: the default is never read when the flag or a role is there", f({"front": False}, True) is False and f({"front": True}, False) is True and f({"role": "builder"}, True) is False and f({"role": "front"}, False) is True)
+check("helper: a role the record does not know is not read: the flag says", f({"role": "main", "front": True}) and not f({"role": "main", "front": False}) and f({"role": "review"}) is True)
+check("helper: anything that is no entry has the default", f(None) is True and f("x") is True and f(None, default=False) is False and f([], False) is False)
+check("helper: the answer is a bool", all(isinstance(f(a), bool) for a in ({"front": 1}, {"front": "x"}, {"role": "front"}, {})))
+
+# ---- 2. parse: front is optional where a role is stored
+def entry(agents, **kw): return {"name": "demo-x", "agents": agents, **kw}
+def err(agents):
+    try: pr.parse({"projects": {X: entry(agents)}}); return ""
+    except ValueError as e: return str(e)
+check("parse: an agent with front and a matching role reads, unchanged", err({"a": {"front": True, "role": "front", "mandate_line": "m"}, "b": {"front": False, "role": "builder", "mandate_line": "m"}}) == "")
+check("parse: front absent with role front reads", err({"a": {"role": "front", "mandate_line": "m"}}) == "")
+check("parse: front absent with role lead or builder reads", err({"a": {"role": "lead", "mandate_line": "m"}, "b": {"role": "builder"}}) == "")
+check("parse: front with no role reads (legacy data)", err({"a": {"front": True, "mandate_line": "m"}, "b": {"front": False}}) == "")
+check("parse: front true with a background role is refused", "front" in err({"a": {"front": True, "role": "builder"}}) and "builder" in err({"a": {"front": True, "role": "lead"}}))
+check("parse: front false with role front is refused", "front" in err({"a": {"front": False, "role": "front"}}))
+check("parse: neither front nor a role is refused", err({"a": {"mandate_line": "m"}}) != "" and err({"a": {}}) != "")
+check("parse: a front that is no bool is refused, even beside a role", err({"a": {"front": "yes", "role": "front"}}) != "" and err({"a": {"front": 1}}) != "")
+check("parse: a role that is none of the three is still refused", "role" in err({"a": {"front": True, "role": "boss"}}) and err({"a": {"role": "boss"}}) != "")
+check("parse: the refusal names the entry and the agent, in the file's own style", err({"a": {"front": False, "role": "front"}}).startswith(f"projects entry {X!r}: ") and "agent a" in err({"a": {"front": False, "role": "front"}}), err({"a": {"front": False, "role": "front"}}))
+check("parse: a conflicting agent is refused whichever order the agents come", err({"ok": {"front": True, "role": "front"}, "bad": {"front": True, "role": "builder"}}) != "")
+check("parse: a front-less front agent on a slack surface reads; a front-less builder on a slack surface is refused", err({"s": {"role": "front", "surface": "slack"}}) == "" and "background" in err({"s": {"role": "builder", "surface": "slack"}}))
+
+# ---- 3. the readers that take a record's agents
+def overlay(agents): return pr._overlay({}, entry(agents), set())
+ov = overlay({"m": {"front": True, "role": "front", "mandate_line": "main"}, "b": {"front": False, "role": "builder", "mandate_line": "builds"}, "l": {"front": False, "mandate_line": "legacy back"}, "n": {"role": "lead", "mandate_line": "no flag"},
+              "o": {"role": "front", "mandate_line": "no flag front"}})
+check("overlay: the background map holds the background agents (a flag, a role, or both) and no front one", ov.get("back_agents") == {"b": "builds", "l": "legacy back", "n": "no flag"}, ov.get("back_agents"))
+check("overlay: the stored lead or builder role is kept, `front` is not", ov.get("role_agents") == {"b": "builder", "n": "lead"}, ov.get("role_agents"))
+check("overlay: an entry with no flag and no role (never stored, the record refuses it) keeps today's default of front", "x" not in overlay({"x": {"mandate_line": "m"}}).get("back_agents", {}))
+
+check("keeper: builder_in reads the role where there is one and the flag where there is none", kp.builder_in({"a": {"role": "front", "mandate_line": "builds it"}, "b": {"role": "builder", "mandate_line": "builds it"}}) == "b"
+      and kp.builder_in({"a": {"front": True, "mandate_line": "builds it"}, "b": {"front": False, "mandate_line": "builds it"}}) == "b" and kp.builder_in({"a": {"role": "front", "mandate_line": "builds"}}) == "")
+check("keeper: successor is the builder, else the front agent, whether the record says it by flag or by role", kp.successor({"a-main": {"role": "front"}, "a-b": {"role": "builder", "mandate_line": "builds"}}) == "a-b"
+      and kp.successor({"a-main": {"role": "front"}, "a-w": {"role": "lead", "mandate_line": "writes"}}) == "a-main" and kp.successor({"a-main": {"front": True}, "a-w": {"front": False, "mandate_line": "writes"}}) == "a-main"
+      and kp.successor({"a-main": {"front": True, "role": "front", "surface": "slack"}, "a-x": {"role": "front"}}) == "a-x")
+
+REC = {X: {"name": "lab-x", "page": "projects/x", "agents": {"lab-x-main": {"role": "front", "mandate_line": "main"}, "lab-x-old": {"front": True, "mandate_line": "legacy front"}, "lab-x-eng": {"role": "builder", "mandate_line": "builds"},
+                                                           "lab-x-leg": {"front": False, "mandate_line": "legacy back"}}}}
+PG = {"projects/x": {"agents": {"lab-x-main": "m", "lab-x-old": "m", "lab-x-eng": "b", "lab-x-leg": "b"}, "back_agents": {"lab-x-eng": "b", "lab-x-leg": "b"}}}
+ros = R.build_roster("lab", REC, PG)
+check("roster: a stored role says front (front-less agent too); a legacy agent with a flag says it", ros.front_of_project("projects/x") == ("lab-x-main", "lab-x-old") and not ros.entries["lab-x-eng"].front and not ros.entries["lab-x-leg"].front, ros.front_of_project("projects/x"))
+check("roster: record and page agree here, so no front-differs drift", not [d for d in ros.drift if d.kind == R.FRONT_DIFFERS], [d for d in ros.drift if d.kind == R.FRONT_DIFFERS])
+PG2 = {"projects/x": {"agents": PG["projects/x"]["agents"], "back_agents": {"lab-x-eng": "b", "lab-x-leg": "b", "lab-x-main": "m"}}}
+check("roster: a page that calls a role-front agent background is front-differs drift, the record rules", [d.agent for d in R.build_roster("lab", REC, PG2).drift if d.kind == R.FRONT_DIFFERS] == ["lab-x-main"])
+
+# ---- 4. every writer of a front agent stores role front
+seed = pv.seed_agents({"agents": {"a-main": "m", "a-b": "b"}, "back_agents": {"a-b": "b"}})
+check("writer: the page seed stores role front on a front agent, none on a background one", seed["a-main"] == {"front": True, "role": "front", "mandate_line": "m"} and "role" not in seed["a-b"] and seed["a-b"]["front"] is False, seed)
+ent = {"agents": {}}
+pv.fold_pending(ent, {"p-main": {"front": True, "role": "main", "mandate_line": "m", "by": "x", "at": "t"}, "p-b": {"front": False, "role": "b", "mandate_line": "m"}})
+check("writer: the pending fold stores role front on a front agent (not the pending's own name-cut role), none on a background one", ent["agents"]["p-main"]["role"] == "front" and ent["agents"]["p-main"]["front"] is True
+      and "role" not in ent["agents"]["p-b"], ent)
+row = bf.lay_front_agent({X: {"name": "lab-x", "page": "projects/x", "agents": {}}}, {bf.FRONT_AGENT: {"name": "lab-x-main", "mandate_line": "m"}})
+check("writer: the board's front row stores role front", row[X]["agents"]["lab-x-main"]["role"] == "front" and row[X]["agents"]["lab-x-main"]["front"] is True, row)
+
+# a demote drops the role; the flag stays False, so the agent is background by either reader
+demoted = {**{k: v for k, v in {"front": True, "role": "front", "mandate_line": "m"}.items() if k != "role"}, "front": False}
+check("a demoted agent (flag false, role dropped) is background by the helper", f(demoted) is False)
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.stdout.flush()
+os._exit(1 if fails else 0)

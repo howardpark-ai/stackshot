@@ -18,6 +18,8 @@ An entry (every field optional unless said):
                    `role` is the agent's stored role on the project, the one source the board roster (core/roster.py) reads: a front agent is `front`, a background agent is `lead` or `builder` (at most one
                    agent of the entry holds each); absent = not stored yet, and the roster reports it as `role-missing` drift and never guesses it. Only the record's own verbs and the one-time
                    migration (tools/roles_migrate.py) write it. Not the name-derived `role` the views show (`<name>-<role>`): that one is never stored
+                   The side an entry is on is read through `agent_is_front`: the stored role says it, and `front` is only a fallback for an entry that stores no role. `front` may be absent where a role is
+                   stored; both stored and disagreeing is refused. A writer still stores `front` beside the role.
     page_keepers   {sub-page key: agent name}: the sub-pages under this project's page that carry a keeper mark of their own (keeper.py). The agent need not be on this project's map, only listed by some
                    project; a name nobody lists, or a key that is no page under the project, is ignored and reported on this project's row (`keeper_problems`), never an error. An empty name hands the
                    page back to the page above it (its keeper follows that page's)
@@ -90,6 +92,18 @@ def surface_of(a: Any) -> str:
 off_sala = _kp.off_sala                # is an agent entry one that is not a sala session (it holds a surface other than the default)
 
 
+def agent_is_front(a: Any, default: bool = True) -> bool:
+    """Is the record agent entry `a` a front agent? The one reader of the side an entry is on. The role the entry stores (`front`, `lead` or `builder`) says it: front exactly when the role is `front`. The `front` flag is read
+    only as a fallback, for an entry that stores no role (older data): `bool(a["front"])`, and `default` when it holds no flag either (each reader keeps the default it always had; True for most). A role the record does not know
+    is no role here (the flag says), and so is anything that is no entry (`default`). For an entry of the record (project_registry.entries()); a page-derived or pending dict, whose `role` is cut from a name, is not one."""
+    if not isinstance(a, dict):
+        return bool(default)
+    role = a.get("role")
+    if isinstance(role, str) and role in AGENT_ROLES:
+        return role == FRONT
+    return bool(a.get("front", default))
+
+
 def surface_problem(name: str, a: dict) -> str:
     """Why the agent entry `a` named `name` cannot hold the surface it holds, in words ("" when it can): a value that is not a surface, or a non-sala agent that is a background agent, the keeper, or a -main agent."""
     got = a.get("surface")
@@ -99,7 +113,7 @@ def surface_problem(name: str, a: dict) -> str:
         return f"agent {name}: surface {got!r} is not known; {SURFACE_REFUSAL}"
     if got == DEFAULT_SURFACE:
         return ""
-    why = ("is a background agent: a {s} agent is a front agent" if not a.get("front", True) else
+    why = ("is a background agent: a {s} agent is a front agent" if not agent_is_front(a) else
            "is the project's keeper: the keeper is a sala session, never a {s} agent" if a.get(_kp.KEY) is True else
            "is named -main: the -main agent is a sala session, never a {s} agent" if name.endswith("-main") else "")
     return f"agent {name} {why.format(s=got)}" if why else ""
@@ -137,15 +151,17 @@ def parse(doc: Any) -> dict:
             raise bad(f"status {e.get('status')!r}")
         if "agents" in e:
             ag = e["agents"]
-            if not isinstance(ag, dict) or not all(isinstance(n, str) and n and isinstance(a, dict) and isinstance(a.get("front"), bool)
+            if not isinstance(ag, dict) or not all(isinstance(n, str) and n and isinstance(a, dict) and (isinstance(a.get("front"), bool) or ("front" not in a and a.get("role") in AGENT_ROLES))
                                                    and isinstance(a.get("mandate_line", ""), str) for n, a in ag.items()):
-                raise bad("agents")
+                raise bad("agents")                      # `front` is a bool, or absent where a valid role is stored (the role then says it: agent_is_front)
             for n, a in ag.items():
+                if "role" in a and a["role"] not in AGENT_ROLES:
+                    raise bad(f"agent {n} role {a['role']!r} (one of {', '.join(AGENT_ROLES)})")
+                if "front" in a and "role" in a and a["front"] != (a["role"] == FRONT):
+                    raise bad(f"agent {n} front {a['front']!r} conflicts with its role {a['role']!r}: a front agent holds the role {FRONT}, a background agent {' or '.join(AGENT_ROLES[1:])}")
                 why = surface_problem(n, a)
                 if why:
                     raise bad(why)
-                if "role" in a and a["role"] not in AGENT_ROLES:
-                    raise bad(f"agent {n} role {a['role']!r} (one of {', '.join(AGENT_ROLES)})")
         for f in ("former_keys", "former_names", "former_agents"):
             if f in e and not (isinstance(e[f], list) and all(isinstance(x, str) and x for x in e[f])):
                 raise bad(f"{f} is not a list of strings")
@@ -380,7 +396,7 @@ def _overlay(cur: dict, e: dict, retired: set) -> dict:
             new.pop("hub", None)
     if "agents" in e:
         ag = {n: str(a.get("mandate_line", "")) for n, a in e["agents"].items()}
-        back = {n: ag[n] for n, a in e["agents"].items() if not a.get("front", True)}
+        back = {n: ag[n] for n, a in e["agents"].items() if not agent_is_front(a)}
         off = {n: surface_of(a) for n, a in e["agents"].items() if off_sala(a)}      # only an agent that is not a sala session is named: a record with none lays the row it always laid
         roles = {n: str(a["role"]) for n, a in e["agents"].items() if a.get("role") and a["role"] != FRONT}  # the stored `lead` or `builder` of an agent, kept for the published record (a renamed agent keeps it); `front` only says the agent is a front one (`front: true`), the role stays the name's; a record that stores none lays the row it always laid
         for k, v in (("agents", ag), ("back_agents", back), ("surface_agents", off), ("role_agents", roles)):

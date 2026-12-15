@@ -44,7 +44,7 @@ def plan(ents: Mapping[str, Mapping[str, Any]], reg: Mapping[str, Any], lead_loo
         got = lead_lookup(label, reg)
         old_lead = got[0] if got else ""
         old_builder = _kp.builder_in(ag)
-        back = [n for n, a in ag.items() if not a.get("front", True)]
+        back = [n for n, a in ag.items() if not pr.agent_is_front(a)]
         holder = next((n for n, a in ag.items() if a.get("role") == "builder"), "")
         pick = ""
         if back:
@@ -62,7 +62,7 @@ def plan(ents: Mapping[str, Mapping[str, Any]], reg: Mapping[str, Any], lead_loo
             stored = str(a.get("role") or "")
             role = ""
             if not stored:
-                if a.get("front", True):
+                if pr.agent_is_front(a):
                     role = pr.FRONT
                 elif n == pick and not holder:
                     role = "builder"

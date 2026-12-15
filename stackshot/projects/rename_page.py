@@ -233,7 +233,7 @@ def _record_agents(*keys):
                 if e.get("status") != "archived" and isinstance(e.get("agents"), dict) and e["agents"]:
                     ag = e["agents"]
                     return ({str(n): str(a.get("mandate_line") or "") for n, a in ag.items()},
-                            {str(n): str(a.get("mandate_line") or "") for n, a in ag.items() if not a.get("front", True)})
+                            {str(n): str(a.get("mandate_line") or "") for n, a in ag.items() if not _pr.agent_is_front(a)})
             return {}, {}                           # an entry points here, so this key decides: it lists nobody
     except Exception: pass
     return {}, {}

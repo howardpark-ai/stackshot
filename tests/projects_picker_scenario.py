@@ -864,8 +864,8 @@ check("rename: the project may be named by its id, its page key or its bare slug
 def _store_role(name, role):
     def f(ents):
         e = ents[REN]["agents"][name]
-        if role: e["role"] = role
-        else: e.pop("role", None)
+        if role: e["role"] = role; e["front"] = role == "front"      # a record's role and flag agree: parse refuses a front agent that stores a background role
+        else: e.pop("role", None); e["front"] = True      # the fixture's agent is a front one, as it was before the role was stored
     pverbs.pr.update(f)
 _store_role("home-ren-builder", "builder")
 st, out = rn("projects/ren", "home-ren-builder", "home-ren-desk")
