@@ -1349,6 +1349,9 @@ def update_unlocked(
     if end_refusals and _gates.owner_waiting(meta):
         for refusal in end_refusals:
             fc.add(refusal)                # a default end above, on an item this write leaves waiting on the owner: refused as it was before the default existed
+    from stackshot.service import consent_ask as _consent_ask      # at the call: that module reads the watchers, which read this one
+    if line_ := _consent_ask.refusal({**item, "metadata": meta}, item_was, sender.strip() or own_for):      # a wait on a member's own account is given by that member or their agent (nothing while `[consent] enforce_from` is unset or the board has one member)
+        fc.add(line_)
     fc.raise_now()                        # every gate has run: what was found is refused together, nothing is stored
     item["metadata"] = meta
     item["updated"] = time.time()          # the item's own clock (the renderer used to trust the file's mtime, which a migration rewrites)

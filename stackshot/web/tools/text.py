@@ -31,7 +31,9 @@ _MEMBERS_NOTE = ("" if len(_members.members()) < 2 else
                  f" The board has several members ({', '.join(p.name for p in _members.members())}). The item's member is the mover when the mover is a member, the member named in `next` when the mover is a session, "
                  "the member the ask points at when a decision is pending. A decision, a step of a member's "
                  "or a line that opens `you:` must name that member (mover=<member>, or open the line with the member's name); `you:` alone is refused, and an ask beside a step names the same member as the step. "
-                 f"A message to a front agent for a member carries that member's mark on its first line ({', '.join(_members.for_mark(p) for p in _members.members())}); the agent takes any member's.")
+                 f"A message to a front agent for a member carries that member's mark on its first line ({', '.join(_members.for_mark(p) for p in _members.members())}); the agent takes any member's. "
+                 "A wait on a member's own account (a Gmail, Drive or Slack direct-message anchor) is filed, or given by an update, only by that member or an agent in their `[[members]] agents` while `[consent] enforce_from` is set; "
+                 "any other sender is refused with one line that says to ask the member through the shared board.")
 
 
 _HOST = _sc.bash_host() or "the Linux host"
