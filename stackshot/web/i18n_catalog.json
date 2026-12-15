@@ -837,6 +837,7 @@
   "consent.state.stopped": "stopped by {member}",
   "consent.scope.none": "a verdict only, no text and no summary crosses",
   "consent.scope.summary": "a verdict and a short summary the member ticked",
+  "consent.cross.sender_machine": "{sender} is not a session registered on the machine that sent this: a verdict is taken only from a session of the member that runs on the machine the call comes from",
   "consent.twin.subject": "Watch {source} for {condition}",
   "consent.twin.line": "Twin of {pointer}: tells that item a verdict, nothing else.",
   "wait.what.list": "several things ({mode})",

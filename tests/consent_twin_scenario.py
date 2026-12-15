@@ -1,7 +1,7 @@
 """Scenario test for the consent twin (stage 4b: service/consent_twin.py, `POST /client/consent-twin`, client.py `post consent-twin`) on two real board stores — made-up data, temp folders, no live store.
 
-Two boards, two processes. The SHARED board runs as a child of this file (`consent_twin_scenario.py --shared <dir> <port> <token file>`: a real uvicorn server on a local port, a real store holding one
-item whose consent is state A for member-a). The PERSONAL board is this process (member-a's own board: one member, kind personal), its routes through Starlette's test client. The test reads the shared board's
+Two boards, two processes. The SHARED board runs as a child of this file (tests/_twoboards.py: a real uvicorn server on a local port, a real store holding two
+items whose consent is state A for member-a). The PERSONAL board is this process (member-a's own board: one member, kind personal), its routes through Starlette's test client. The test reads the shared board's
 `GET /client/consents` over HTTP, hands the row to the personal board's `POST /client/consent-twin`, and checks:
 
   * a first call makes one twin on the personal board: the anchor is on the project's anchors, the item waits on it, carries the mark `consent_twin = "<board>#<item>"`, and holds no text of the shared item;
@@ -12,96 +12,18 @@ item whose consent is state A for member-a). The PERSONAL board is this process 
   * `client.py post consent-twin` prints the twin, and the usage names it.
 
     tests/run-suite consent_twin  → exit 0 / 1"""
-import hashlib, json, logging, os, pathlib, re, socket, subprocess, sys, time
+import json, logging, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch
+import _twoboards as TB
 sys.path.insert(0, STACK)
-CHILD = len(sys.argv) > 1 and sys.argv[1] == "--shared"
-ADA = "member-a@example.org"
-GM = "gmail:0123456789abcdef"
-OWNER_S = "00000000-0000-4000-8000-000000000001"
-AGENT = "00000000-0000-4000-8000-000000000002"
-SHARED_SUBJECT = "SHAREDSUBJECTWORDS"
-
-
-def build(role, tmp, port):
-    """The folders, the config and the fixture items of one board (role shared | personal); sets the environment the code reads before it is imported."""
-    T = pathlib.Path(tmp)
-    url = f"http://127.0.0.1:{port}"
-    toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
-    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
-                     ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
-        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
-    toml = _instance.set_person(toml, "member-a")
-    for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{url}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{url}"'),
-                     (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false'), (r'(?m)^port = \d+', f'port = {port}')):
-        toml = re.sub(pat, rep, toml)
-    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
-    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
-    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
-    for d in ("store/a", "fleet/a", "state/anchors", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True, exist_ok=True)
-    now = time.time()
-    (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
-    (T / "fleet/a/sessions.json").write_text(json.dumps({OWNER_S: {"name": "alpha-build", "machine": "a", "seen": now}, AGENT: {"name": "alpha-main", "machine": "a", "seen": now}}))
-    (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "work", "tags": [], "type": "project", "session": "alpha-main",
-        "agents": {"alpha-main": "the front", "alpha-build": "builds it"}, "back_agents": {"alpha-build": "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
-    (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
-    if role == "shared":      # two items that wait on the member's mail thread, consent state A for member-a
-        for i in (1, 2):
-            meta = dict(owner=OWNER_S, project="projects/alpha", wait_kind="anchor", wait_anchor=GM, wait_event="a reply with the signed document", ask_by="2099-01-01", mover="alpha-main", needs=[],
-                        next="alpha-main: wait for the partner's reply",
-                        consent={"source": "the mail thread", "condition": "a reply", "item": f"a{i}", "member": "member-a", "state": "A", "may_cross": "none", "offer": "A"})
-            (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[work] {SHARED_SUBJECT}", "description": "- A fixture item.", "status": "open", "updated": now - 3600,
-                                                              "state_updated": now - 3600, "confirmed": now - 3600, "created": now, "metadata": meta}))
-    (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
-    git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
-    git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
-
-
-def wire(role):
-    """The modules, with the board's people and kind; the notifications that would leave the process are stubbed."""
-    from stackshot.core import config as _cfg
-    from stackshot.service import telling
-    from stackshot.web import publish as _web_publish, page_debts as _web_page_debts
-    from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
-    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
-    _web_page_debts._owing_note = lambda debtor: ""
-    telling.tell_woken = lambda gid, owner, note, tag="wake": None
-    telling.tell_kind = lambda kind, gid, owner, note, tag="wake": None
-    telling.tell_own_move = lambda gid, owner, note, **k: None
-    telling.gate_result = lambda: ("", "")
-    telling.tell_comment = lambda *a, **k: []
-    _cfg.CFG["consent"] = {"enforce_from": "2026-12-10"}
-    if role == "shared":
-        _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA], "agents": ["agent-a"], "personal_board": "personal-a"}, {"name": "member-b", "emails": ["member-b@example.org"]}]
-        _cfg.CFG["board"] = {**(_cfg.CFG.get("board") or {}), "kind": "shared"}
-    else:
-        _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA], "agents": ["agent-a"]}]
-        _cfg.CFG["board"] = {**(_cfg.CFG.get("board") or {}), "kind": "personal"}
-    return _cfg
-
-
-if CHILD:      # ---- the shared board: a real server in this process, until its parent ends it
-    _tmp, _port, _tokfile = sys.argv[2], int(sys.argv[3]), sys.argv[4]
-    build("shared", _tmp, _port)
-    from stackshot.web import server
-    from stackshot.fleet import client as _client
-    wire("shared")
-    pathlib.Path(_tokfile).write_text(open(_client.mint("box-far")).read().strip())
-    import uvicorn
-    uvicorn.run(server.mcp.http_app(), host="127.0.0.1", port=_port, log_level="warning", lifespan="on")
-    sys.exit(0)
+GM, SHARED_SUBJECT = TB.GM, TB.SHARED_SUBJECT
 
 # ---- the parent: the personal board here, the shared board as a child
 tmp = _scratch.mkdtemp(prefix="consent-twin-"); T = pathlib.Path(tmp)
-SH = T / "shared"; SH.mkdir()
-with socket.socket() as _s:
-    _s.bind(("127.0.0.1", 0)); PORT = _s.getsockname()[1]
-with socket.socket() as _s:
-    _s.bind(("127.0.0.1", 0)); PPORT = _s.getsockname()[1]
-build("personal", tmp, PPORT)
+PPORT = TB.free_port()
+TB.build("personal", tmp, PPORT)
 logging.disable(logging.INFO)
 fails, ran = [], []
 
@@ -112,37 +34,22 @@ def check(name, cond, got=None):
         fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""), flush=True)
 
 
-def tree(root):
-    """A hash of every file under `root` (the store's .git left out): what a refusal must not change."""
-    h = hashlib.sha256()
-    for p in sorted(pathlib.Path(root).rglob("*")):
-        if p.is_file() and ".git" not in p.parts:
-            h.update(str(p.relative_to(root)).encode()); h.update(p.read_bytes())
-    return h.hexdigest()
+tree = TB.tree
 
 
 def personal_state(): return tree(T / "store") + (T / "store/anchors.json").read_text() + (T / "store/next-id").read_text()
 
 
-child = None
+sh = TB.Shared(tmp)
 try:
-    TOKF = SH / "token.path"
-    child = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--shared", str(SH), str(PORT), str(TOKF)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    sh.__enter__()
     import httpx
-    shared_h = {}
-    rows = None
-    for _ in range(150):
-        if child.poll() is not None: break
-        if TOKF.exists() and TOKF.read_text().strip():
-            shared_h = {"Authorization": "Bearer " + TOKF.read_text().strip()}
-            try:
-                r = httpx.get(f"http://127.0.0.1:{PORT}/client/consents", params={"member": "member-a"}, headers=shared_h, timeout=3)
-                if r.status_code == 200: rows = r.json()["consents"]; break
-            except Exception: pass
-        time.sleep(0.2)
-    check("shared board: the child serves and lists the state-A rows of member-a", bool(rows) and len(rows) == 2, (rows, child.poll(), child.stderr.read()[-600:] if child.poll() is not None else ""))
+    shared_h = sh.h()
+    rows = sh.rows()
+    check("shared board: the child serves and lists the state-A rows of member-a", bool(rows) and len(rows) == 2, rows)
     if not rows:
         raise SystemExit(1)
+    SH, PORT = sh.dir, sh.port
     shared_before = tree(SH / "store")
     ROW = rows[0]
     check("shared board: a row names the item, anchor, condition, member and source, no text", set(ROW) == {"item", "anchor", "condition", "member", "source"} and ROW["anchor"] == GM and SHARED_SUBJECT not in json.dumps(rows), ROW)
@@ -150,7 +57,7 @@ try:
 
     from stackshot.core import config as _cfg
     from stackshot.fleet import client
-    wire("personal")
+    TB.wire("personal")
     from stackshot.web import server
     from starlette.testclient import TestClient
     TOK = open(client.mint("box-far")).read().strip()
@@ -248,12 +155,7 @@ try:
         check("client: no item prints the usage, exit 1", rc == 1 and "consent-twin" in err and "--shared" in err, (rc, out, err))
         check("client: the usage names it", "post consent-twin" in client._usage(), "")
 finally:
-    if child is not None and child.poll() is None:      # this child only: its own pid, never a name
-        child.terminate()
-        try: child.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            child.kill(); child.wait(timeout=10)
-    if child is not None and child.stderr is not None: child.stderr.close()
+    sh.__exit__(None, None, None)
 
 print(f"\n{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

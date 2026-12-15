@@ -35,7 +35,8 @@ OWNER_S = "00000000-0000-4000-8000-000000000001"
 AGENT = "00000000-0000-4000-8000-000000000002"
 now = time.time()
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
-(T / "fleet/a/sessions.json").write_text(json.dumps({OWNER_S: {"name": "alpha-build", "machine": "a", "seen": now}, AGENT: {"name": "alpha-main", "machine": "a", "seen": now}}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({OWNER_S: {"name": "alpha-build", "machine": "a", "seen": now}, AGENT: {"name": "alpha-main", "machine": "a", "seen": now},
+    "00000000-0000-4000-8000-0000000000a1": {"name": "member-a", "machine": "a", "seen": now}, "00000000-0000-4000-8000-0000000000a2": {"name": "agent-a", "machine": "a", "seen": now}}))      # the member and their agent run on box-a: a verdict is taken only from a session on the machine of the token
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "work", "tags": [], "type": "project", "session": "alpha-main",
     "agents": {"alpha-build": "builds it"}, "back_agents": {"alpha-build": "builds it"}, "status": "active", "board": [], "board_open": 0}}}))
 (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\n---\n\n# Alpha\n")
@@ -114,7 +115,7 @@ _cfg.CFG["board"] = {**(_cfg.CFG.get("board") or {}), "kind": "shared"}
 
 from starlette.testclient import TestClient
 
-TOK = open(client.mint("box-far")).read().strip()
+TOK = open(client.mint("box-a")).read().strip()
 H = {"Authorization": "Bearer " + TOK}
 def meta(i): return rd(i)["metadata"]
 def waiting(i): return meta(i).get("wait_kind") == "anchor" and bool(meta(i).get("wait_anchor"))
@@ -198,8 +199,18 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     refused("a colleague by alias", 7, body(7, sender="MB"), "only member-a")
     refused("a colleague's agent", 7, body(7, sender="agent-b"), "only member-a")
     refused("a session no member lists", 7, body(7, sender="alpha-main"), "only member-a")
-    st, d = send(body(7, sender="AGENT-A"))
-    check("the member's agent is taken in any letter case", st == 200 and not waiting(7), (st, d))
+    refused("the member's agent under another letter case (the registry's name is exact)", 7, body(7, sender="AGENT-A"), "registered on the machine")
+    st, d = send(body(7, sender="agent-a"))
+    check("the member's agent, as the registry names it, is taken", st == 200 and not waiting(7), (st, d))
+
+    # ---- 7b. the sender must be a session registered on the machine the token stands for
+    TOK_FAR = open(client.mint("box-far")).read().strip()
+    refused_far = send(body(6, sender="agent-a"), {"Authorization": "Bearer " + TOK_FAR})
+    check("a session of the member's on another machine than the token's is refused", refused_far[0] == 400 and "registered on the machine" in str(refused_far[1]) and untouched(6), refused_far)
+    _cfg.CFG["members"][0] = {**_cfg.CFG["members"][0], "agents": ["agent-a", "agent-ghost"]}
+    st, d = send(body(6, sender="agent-ghost"))
+    check("an agent the member lists, that no session carries, is refused", st == 400 and "registered on the machine" in str(d) and untouched(6), (st, d))
+    _cfg.CFG["members"][0] = {**_cfg.CFG["members"][0], "agents": ["agent-a"]}
 
     # ---- 8. a consent that does not let anything cross
     for i, state in ((12, "stopped"), (13, "declined"), (14, "asked"), (15, "none")):

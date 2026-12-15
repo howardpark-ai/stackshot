@@ -343,7 +343,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
     if what == "anchor-add":    # a plugin hook adds the anchors of a PR or issue a session made, as the anchors tool's add does (client.py post anchor-add)
         return _client_anchor_add(machine, body)
     if what == "consent-verdict":     # a member's own check of a personal source found something: the verdict (and a ticked summary) crosses to the shared item, nothing else (client.py post consent-verdict)
-        return _consent_cross.cross(machine, body)
+        return _consent_cross.cross(machine, body, lambda key, **f: _i18n.t(key, "en", **f))
     if what == "consent-twin":     # a member's personal board keeps the twin of a shared item whose consent is state A: the anchor, then the item that waits on it (client.py post consent-twin)
         return _consent_twin.twin(machine, body, lambda project, anchor, who: _anchors_tool._anchors(project, [anchor], None, None, who), lambda key, **f: _i18n.t(key, "en", **f))
     if what == "item-open":     # a script opens one board item for a background agent of a project, once per marker while it is open (client.py post item-open)
