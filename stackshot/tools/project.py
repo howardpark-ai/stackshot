@@ -278,8 +278,10 @@ def main(argv: list[str]) -> int:
         v, rec = res.get("entry") or {}, res.get("record") or {}
         print(f"{v.get('id') or rec.get('id')}  name {v.get('name') or rec.get('keeper') or '-'}  status {v.get('status') or rec.get('status') or '-'}  scope {v.get('scope') or rec.get('scope') or '-'}")
         print(f"page {v.get('page') or rec.get('key') or '-'}" + (f"  (found by {v['via']})" if v.get("via") else ""))
+        from stackshot.projects import project_registry as pr
         for n, ag in (v.get("agents") or rec.get("agents") or {}).items():
-            print(f"  {ag.get('surface') or 'front' if ag.get('front') else 'back '}  {n}: {ag.get('mandate_line', '')}")
+            front = pr.agent_is_front(ag, False) if v.get("agents") else bool(ag.get("front"))      # the record's entry says it by its role; the project record's derived `front` is already the answer
+            print(f"  {ag.get('surface') or 'front' if front else 'back '}  {n}: {ag.get('mandate_line', '')}")
     else:
         head = f"{'dry run: ' if res.get('dry') else ''}{a.cmd} {res.get('project') or ''}".strip()
         if "changed" in res:

@@ -190,6 +190,8 @@ def part_project_verbs():
     check("agent add: the record has the agent (with who and when) and the page's block was written from it", agents(A)["home-sparrow-triage"] == (True, "sorts the incoming") and ents()[A]["agents"]["home-sparrow-triage"]["by"] == "home-sparrow-main"
           and res["mirror"]["state"] == "written" and "home-sparrow-triage" in dict(fmagents("projects/alpha")[0]), (res["mirror"], fmagents("projects/alpha")))
     check("agent add: a background agent lands under background: on the page", pv.agent_add(A, "home-sparrow-scribe", False, "writes", io=IO)["mirror"]["state"] == "written" and "home-sparrow-scribe" in dict(fmagents("projects/alpha")[1]))
+    check("agent add: a front agent is stored with role front (beside its flag); a background agent with no role stores none, and neither is read as the other", ents()[A]["agents"]["home-sparrow-triage"].get("role") == "front" and ents()[A]["agents"]["home-sparrow-triage"]["front"] is True
+          and "role" not in ents()[A]["agents"]["home-sparrow-scribe"] and ents()[A]["agents"]["home-sparrow-scribe"]["front"] is False and pr.agent_is_front(ents()[A]["agents"]["home-sparrow-triage"]) and not pr.agent_is_front(ents()[A]["agents"]["home-sparrow-scribe"]), ents()[A]["agents"])
     res = pv.agent_add(A, "HOME-SPARROW-TRIAGE", True, "sorts   the incoming", io=IO)
     check("agent add: the same agent again (name case-folded, mandate whitespace) changes nothing", res["changed"] is False and res["mirror"]["state"] == "unchanged", res)
     rb = recsha()
@@ -209,6 +211,11 @@ def part_project_verbs():
     check("agent retire: a name that is not listed changes nothing", pv.agent_retire(A, "home-sparrow-ghost", io=IO)["result"] == "not listed")
     check("agent round trip: add, retire, add again lands in the same state as the first add", (pv.agent_add(A, "home-sparrow-rt", True, "round trip", io=IO), pv.agent_retire(A, "home-sparrow-rt", io=IO), pv.agent_add(A, "home-sparrow-rt", True, "round trip", io=IO))[2]["mirror"]["state"] == "written"
           and list(agents(A))[-1] == "home-sparrow-rt" and text("projects/alpha").count("home-sparrow-rt:") == 1)
+    pv.agent_add(A, "home-sparrow-dem", True, "to be demoted", io=IO)
+    res = pv.agent_background(A, "home-sparrow-dem", io=IO)
+    _d = ents()[A]["agents"]["home-sparrow-dem"]
+    check("agent background: the demoted agent stores flag false and drops the role front, and reads as background", res["result"] != "already background" and _d["front"] is False and "role" not in _d and not pr.agent_is_front(_d), _d)
+    pv.agent_retire(A, "home-sparrow-dem", io=IO)
 
     # a failing mirror: the record is right, the answer says the page is not, mirror() later writes it
     bad_io = Counting(IO, "refused"); rb_text = text("projects/gamma")

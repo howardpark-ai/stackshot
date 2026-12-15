@@ -282,7 +282,8 @@ def builder_in(agents) -> str:
         if not isinstance(agents, dict):
             return ""
         from stackshot.anchors import anchors as _anc
-        back = {str(n): str(a.get("mandate_line") or "") for n, a in agents.items() if isinstance(a, dict) and not a.get("front", True)}
+        from stackshot.projects.project_registry import agent_is_front      # the registry imports this module: lazy
+        back = {str(n): str(a.get("mandate_line") or "") for n, a in agents.items() if isinstance(a, dict) and not agent_is_front(a)}
         hits = [(0 if re.search(r"\bbuild", m, re.I) else 1, i, k) for i, (k, m) in enumerate(back.items()) if _anc.BUILDER.search(m)]
         return min(hits)[2] if hits else ""
     except Exception:  # noqa: BLE001
@@ -299,7 +300,8 @@ def successor(agents) -> str:
         b = builder_in(agents)
         if b:
             return b
-        front = [str(n) for n, a in agents.items() if isinstance(a, dict) and a.get("front", True) and not off_sala(a)]      # an agent that is not a sala session never takes the mark
+        from stackshot.projects.project_registry import agent_is_front      # the registry imports this module: lazy
+        front = [str(n) for n, a in agents.items() if isinstance(a, dict) and agent_is_front(a) and not off_sala(a)]      # an agent that is not a sala session never takes the mark
         return _fp.pick_front(front)
     except Exception:  # noqa: BLE001
         return ""

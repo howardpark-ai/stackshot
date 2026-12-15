@@ -496,7 +496,7 @@ def fields(x, reg: dict | None = None) -> dict | None:
         return None
     e = _pr.entries().get(v["id"]) or {}
     pre = [str(v.get("agent_prefix") or v["name"])] if (v.get("agent_prefix") or v.get("name")) else []
-    agents = {n: {"front": bool(a.get("front")), "role": agent_role(n, a.get("role"), pre), "mandate_line": str(a.get("mandate_line", "")), **({"surface": str(a["surface"])} if _kp.off_sala(a) else {})} for n, a in (v.get("agents") or {}).items()}
+    agents = {n: {"front": _pr.agent_is_front(a, False), "role": agent_role(n, a.get("role"), pre), "mandate_line": str(a.get("mandate_line", "")), **({"surface": str(a["surface"])} if _kp.off_sala(a) else {})} for n, a in (v.get("agents") or {}).items()}
     out = {"id": v["id"], "key": "", "owner_key": "", "sub_page": False, "source": "record", "display_name": str(v.get("name") or ""), "status": v.get("status") or "active",
            "retired": bool(v.get("archived")), "hub": str(v.get("hub") or ""), "agents": agents, "main": main_of(agents),
            "from": {"display_name": "record" if v.get("name") else "", "status": "record", "agents": "record" if "agents" in e else ""}}
