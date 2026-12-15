@@ -95,7 +95,8 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]      # the board's one member; BEA is signed in to the host and is on no list of this board's (the same to this process as a member of another board)
-_cfg.CFG.setdefault("ui", {})["answer_frame_origins"] = [PARENT]
+from stackshot.web import uiprefs as _uiprefs
+_uiprefs.set_frame_origins(ADA, [PARENT])      # the answer frame is the member's own setting
 _signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
 for i in (1, 2, 3):
     if MODE == "ro": break      # a standby copy writes nothing, not even this

@@ -102,7 +102,7 @@ async def lang_save(request: Request):
 async def frame_origins_save(request: Request):
     """Save the origins of the signed-in person's own sites that may show the answer frame (GET /items/<key>/answer-frame) in a frame. Body (JSON): {"origins": ["https://chat.example.com", ...]}, a list of at
     most 8 exactly-https origins (config.frame_origin); an empty list removes the person's setting. Anything else is 400 with the reason. Kept per person on the server (uiprefs.py) and read on every request:
-    the answer frame lets the viewer's own list frame it, and falls back to the board's [ui] answer_frame_origins for a person with none. The gates are the order save's (_prefs_body): signed in to the board
+    the answer frame lets only the viewer's own list frame it. The gates are the order save's (_prefs_body): signed in to the board
     (403 otherwise), from the board's own origin (403), a JSON body of at most 4 KB (413, 415, 400). A settings file that cannot be read or written is 503, and nothing is changed. Answers {"origins": [...]}."""
     email, d, refused = await _prefs_body(request, "frame origins")
     if refused is not None:

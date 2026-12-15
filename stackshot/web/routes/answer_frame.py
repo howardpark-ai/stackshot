@@ -1,6 +1,6 @@
 """answer_frame.py: the route of GET /items/{key}/answer-frame, one item's answer block for another site of the instance to show in a frame (docs/answer-frame.md; the page itself is ui/answer_frame.py).
 
-It exists only for a viewer who has set origins of their own (uiprefs frame_origins, POST /prefs/frame-origins) or while [ui] answer_frame_origins names a site that may frame it (the fallback, to be removed in a later release); with both empty the address is answered by the board's catch-all, as a path no route has. Its answers, and no
+It exists only for a viewer who has set origins of their own (uiprefs frame_origins, POST /prefs/frame-origins); with none the address is answered by the board's catch-all, as a path no route has. Its answers, and no
 other route's, say who may frame them (Content-Security-Policy: frame-ancestors) and so leave out the X-Frame-Options every other answer gets (web/frame_guard.py). Who may answer is not
 decided here: the form posts to the item's own answer route (routes/answers.py) with its own gates. A GET writes nothing.
 
@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 
-from stackshot.core import config as _cfg, store as _store
+from stackshot.core import store as _store
 from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_KEY, _item_gid
 from stackshot.web import i18n as _i18n
@@ -68,7 +68,7 @@ def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: 
 async def answer_frame(request: Request):
     raw = str(request.path_params.get("key") or "")
     email = _signin._ui_email(request)
-    origins = _uiprefs.frame_origins_of(email) or _cfg.answer_frame_origins()      # the viewer's own list first, the board's [ui] answer_frame_origins as the fallback; both read on every request
+    origins = _uiprefs.frame_origins_of(email)      # the viewer's own list only, read on every request
     if not origins:      # not set up: no such page. The catch-all answers, with its own sign-in and 404, as it did before the route was there
         request.scope["path_params"] = {"name": f"items/{raw}/answer-frame"}
         return await site_file(request)

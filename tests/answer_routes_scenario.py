@@ -142,7 +142,8 @@ A board of two members (member-a the first, member-b with the alias MB). Covers:
     ONE = [{"name": "member-a", "emails": [ADA]}]
     TWO = [*ONE, {"name": "member-b", "aliases": ["MB"], "emails": [BEA]}]
     _cfg.CFG["members"] = TWO
-    _cfg.CFG.setdefault("ui", {})["answer_frame_origins"] = [PARENT]
+    from stackshot.web import uiprefs as _uiprefs
+    _uiprefs.set_frame_origins(ADA, [PARENT]); _uiprefs.set_frame_origins(BEA, [PARENT])      # the frame is a person's own setting: both members have set their parent site
 
     for i in range(1, 11):      # one save of the server's own: each item then holds what any first save puts on it (its member's step on the checklist), so a later save that changes nothing shows as that
         with _writes.ITEM_LOCK:
@@ -1306,8 +1307,7 @@ def part_answer_frame():
     """Scenario test for the answer frame, GET /items/<key>/answer-frame (docs/answer-frame.md): one item's answer block for another site of the instance to show in a frame. Fixture data,
 the HTTP routes through Starlette's test client, no live store, no network. What the page's script does in a browser (the messages, the sizing, two frames) is tests/answer_frame_check.py.
 
-Covers: [ui] answer_frame_origins takes exactly https://<host>[:<port>] and nothing a header would read as more; a bad entry is a config note and never reaches a header; with the list
-empty the address is answered as one no route has, and no response of the board changes; only this route's answers say who may frame them (frame-ancestors, no X-Frame-Options), no-store
+Covers: an origin is taken only as exactly https://<host>[:<port>] and nothing a header would read as more; the frame comes from the viewer's own setting alone (a leftover [ui] answer_frame_origins in the config is ignored, and is no note); with no setting the address is answered as one no route has, and no response of the board changes; only this route's answers say who may frame them (frame-ancestors, no X-Frame-Options), no-store
 and nosniff; a caller with no board session gets the signed_out page, with no word of the item, no token, no redirect, the same for an item that exists and one that does not, without a
 read of the store; a signed-in member gets the home page's own question and form with their token and the question's reference; the states open, answered, changed and closed, on a first
 load and on a refresh against the question first drawn; everything drawn from an item is escaped and no script text holds item data; the answer goes through POST /items/<key>/answer with
@@ -1432,17 +1432,9 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
            "https://a..example.com", "https://a.example.com.", "https://.example.com", "https://[::1]", "https://" + chr(0xE9) + "x.example.com", "https://" + chr(0x212A) + ".example.com", "https://a_b.example.com",
            "https://" + "a" * 64 + ".example.com", "https://" + ".".join(["abcdefgh"] * 29) + ".com", "https://a.example.com%2f", "https://a.example.com\\", "https://a.example.com\x00", "", None, 1, True, ["https://a.example.com"], {"origin": PARENT}]
     check("nothing else is taken: another scheme, a path, query, wildcard, list, quote, space, newline, user, bad port or host", [v for v in BAD if _cfg.frame_origin(v)] == [], [v for v in BAD if _cfg.frame_origin(v)])
-    C = lambda v: {"ui": {"answer_frame_origins": v}}
-    check("the default is no origin, from an unset key and from the example config", _cfg.answer_frame_origins({}) == [] and _cfg.answer_frame_origins({"ui": {}}) == [] and _cfg.answer_frame_origins() == []
-          and re.search(r"(?m)^answer_frame_origins = \[\]", _instance.base_toml()) is not None and _cfg.answer_frame_notes({}) == [])
-    check("a value that is not a list names no origin and is a note", all(_cfg.answer_frame_origins(C(v)) == [] and len(_cfg.answer_frame_notes(C(v))) == 1 for v in (PARENT, 3, {"a": PARENT}, True)),
-          [_cfg.answer_frame_notes(C(v)) for v in (PARENT, 3)])
-    MIX = [PARENT, "http://plain.example.com", "https://chat.example.com:443", PARENT2, "https://x.example.com/p", 7]
-    notes = _cfg.answer_frame_notes(C(MIX))
-    check("a bad entry is left out and named by its place; the good ones stay, once each", _cfg.answer_frame_origins(C(MIX)) == [PARENT, PARENT2] and [re.search(r"entry (\d+)", n).group(1) for n in notes] == ["2", "5", "6"], (_cfg.answer_frame_origins(C(MIX)), notes))
-    check("the config's notes carry them", all(n in _cfg.notes(C(MIX)) for n in notes), _cfg.notes(C(MIX)))
-    check("a note holds no line break and no more than a short piece of the entry", all("\n" not in n and len(n) < 300 for n in _cfg.answer_frame_notes(C(["a\n" + "b" * 500]))), _cfg.answer_frame_notes(C(["a\n" + "b" * 500])))
-
+    LEFT = {"ui": {"answer_frame_origins": [PARENT, "http://plain.example.com", 7]}}
+    check("the config key is gone: no reader of it, no example line, no note for a leftover one", not hasattr(_cfg, "answer_frame_origins") and not hasattr(_cfg, "answer_frame_notes")
+          and "answer_frame_origins" not in _instance.base_toml() and not [n for n in _cfg.notes(LEFT) if "answer_frame" in n] and _cfg.notes(LEFT) == _cfg.notes({"ui": {}}), _cfg.notes(LEFT))
 
     class Main(html.parser.HTMLParser):
         def __init__(self):
@@ -1499,9 +1491,9 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         OTHERS = [("/", ME), ("/items/a1", ME), ("/items/a1", None), ("/projects/alpha", ME), ("/answer-tokens?ids=a1", ME), ("/healthz", None), ("/nothing/here", ME), ("/items/a999", ME), ("/items/a1/answer-framz", ME)]
         def others(): return [(p, get(p, cookie=ck).status_code, framing(get(p, cookie=ck))) for p, ck in OTHERS]
 
-        # ---- 2. no origin configured: the page does not exist
+        # ---- 2. nobody has set an origin: the page does not exist, whatever the config still holds
         before = others()
-        check("with the key empty every response of the board says only its own origin may frame it", all(f == OURS for _, _, f in before), before)
+        check("with no person's setting every response of the board says only its own origin may frame it", all(f == OURS for _, _, f in before), before)
         real_mode = _signin._auth_mode
         for mode in ("off", "oauth"):
             _signin._auth_mode = lambda: mode
@@ -1509,26 +1501,31 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
                 for key in ("a1", "a999", "zz!"):
                     a, b = get(f"/items/{key}/answer-frame?lang=en", cookie=ck, headers=hd), get(f"/items/{key}/answer-framz?lang=en", cookie=ck, headers=hd)
                     strip = lambda r: {k: v.replace("answer-framz", "answer-frame") for k, v in r.headers.items() if k not in ("date", "set-cookie")}
-                    check(f"empty key, auth {mode}, {who}, {key}: the address is answered as one no route has",
+                    check(f"no setting, auth {mode}, {who}, {key}: the address is answered as one no route has",
                           (a.status_code, a.content, strip(a)) == (b.status_code, b.content, strip(b)) and framing(a) == OURS and "zebraword" not in a.text,
                           (a.status_code, b.status_code, strip(a), strip(b), a.text[:200]))
             a, b = post("/items/a1/answer-frame", {}), post("/items/a1/answer-framz", {})
-            check(f"empty key, auth {mode}: a POST to the address is refused as to any address that only a GET may reach", (a.status_code, a.content, framing(a)) == (b.status_code, b.content, framing(b)) and a.status_code == 405, (a.status_code, b.status_code))
+            check(f"no setting, auth {mode}: a POST to the address is refused as to any address that only a GET may reach", (a.status_code, a.content, framing(a)) == (b.status_code, b.content, framing(b)) and a.status_code == 405, (a.status_code, b.status_code))
         _signin._auth_mode = real_mode
-        _cfg.CFG.setdefault("ui", {})["answer_frame_origins"] = ["http://plain.example.com", "https://x.example.com/p"]
-        r = get("/items/a1/answer-frame")
-        check("a list with no good entry is an empty list: no page", r.status_code == 404 and framing(r) == OURS, (r.status_code, framing(r)))
+        _cfg.CFG.setdefault("ui", {})["answer_frame_origins"] = [PARENT, PARENT2]      # a leftover key of an older config: ignored
+        for who, ck in (("signed in", ME), ("not signed in", None)):
+            a, b = get("/items/a1/answer-frame", cookie=ck, headers=NAV), get("/items/a1/answer-framz", cookie=ck, headers=NAV)
+            check(f"a person with no setting gets the catch-all ({who}) even while the config still carries answer_frame_origins",
+                  a.status_code == 404 and (a.status_code, a.content, framing(a)) == (b.status_code, b.content, framing(b)) and framing(a) == OURS and "zebraword" not in a.text and PARENT not in a.headers.get("content-security-policy", ""),
+                  (a.status_code, framing(a)))
 
-        # ---- 3. configured: the headers, and nothing else of the board changes
-        _cfg.CFG["ui"]["answer_frame_origins"] = [PARENT, "https://bad.example.com;script-src", PARENT2, "*"]
+        # ---- 3. the person's setting: the headers, and nothing else of the board changes
+        _cfg.CFG["ui"].pop("answer_frame_origins")
+        uiprefs.set_frame_origins(EMAIL, [PARENT, PARENT2])
+        uiprefs.set_frame_origins(EMAIL2, [PARENT, PARENT2])      # the second member answers in a frame too, further down
         after = others()
-        check("with origins configured every other response of the board keeps its headers and status", after == before, [x for x, y in zip(after, before) if x != y])
+        check("with a setting made every other response of the board keeps its headers and status", after == before, [x for x, y in zip(after, before) if x != y])
         FRAMED = ([], [f"frame-ancestors 'self' {PARENT} {PARENT2}"])
         OKHEAD = lambda r: framing(r) == FRAMED and r.headers.get("cache-control") == "no-store" and r.headers.get("x-content-type-options") == "nosniff" and r.headers.get("content-type") == "text/html; charset=utf-8"
         snap = digest()
         r, p = frame("a1")
         check("the frame page: 200, only the configured origins and the board may frame it, no X-Frame-Options, no-store, nosniff", r.status_code == 200 and OKHEAD(r), (r.status_code, dict(r.headers)))
-        for what, res, status in (("signed out", get("/items/a1/answer-frame", cookie=None), 200), ("an unknown item", get("/items/a999/answer-frame"), 404), ("closed", get("/items/a3/answer-frame"), 200)):
+        for what, res, status in (("an unknown item", get("/items/a999/answer-frame"), 404), ("closed", get("/items/a3/answer-frame"), 200)):
             check(f"the same headers on the frame page when {what}", res.status_code == status and OKHEAD(res), (res.status_code, dict(res.headers)))
         for res in (get("/items/zz!/answer-frame"), get("/items/a1;x/answer-frame", cookie=None), get("/items/0/answer-frame")):
             check("an address that names no item form is a plain 404 nobody else may frame", res.status_code == 404 and framing(res) == OURS and "zebraword" not in res.text, (res.status_code, framing(res)))
@@ -1568,7 +1565,6 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         check("the test locale loaded", i18n.available() == ["en", "ko"], i18n.available())
         rk, pk = frame("a1", "?lang=ko&theme=dark")
         check("lang picks the page's language: its html tag, its words, its script's words and notices", pk.root == {"lang": "ko", "data-theme": "dark"} and "XX-send" in rk.text and "<title>XX-title</title>" in rk.text and "XX-sending" in rk.text and json.loads(pk.at["data-msgs"])["decision"] == ["ok", "XX-sent"], (pk.root, pk.at.get("data-msgs")[:200]))
-        check("…signed out too", "XX-signed-out" in get("/items/a1/answer-frame?lang=ko", cookie=None).text)
         uiprefs.set_lang(EMAIL, "en")      # a member with no choice reads the board's default (ko here); this one chose English
         check("an unknown language is the board's", frame("a1", "?lang=xx")[1].root.get("lang") == "en" and frame("a1", '?lang=ko"<x>')[1].root.get("lang") == "en")
         uiprefs.set_lang(EMAIL, "ko")
@@ -1579,7 +1575,8 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         check("the notices are the board's own, the home page's wording where it has one", set(msgs) == set(ui_render.Board._SENT_KEYS) | set(ui_render.Board._SENT_SHARED) and msgs["stale"] == ["warn", i18n.EN["sent.stale_home"]] and msgs["comment"] == ["ok", i18n.EN["sent.comment"]], msgs)
         check("…but a recorded answer says only that, and no notice says the item left his queue", msgs["decision"] == ["ok", i18n.EN["frame.sent"]] and not any("queue" in t for _, t in msgs.values()), msgs)
 
-        # ---- 6. no board session
+        # ---- 6. no board session (and the key of the config still set: ignored)
+        _cfg.CFG["ui"]["answer_frame_origins"] = [PARENT]
         _bad_reads = []
         real_board, real_gid = ui_render.Board, _ids._item_gid
         from stackshot.web.routes import answer_frame as rt_frame
@@ -1596,15 +1593,12 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
                 _signin._auth_mode = lambda: mode; _cfg.CFG["auth"]["ui_open"] = ui_open
                 for who, ck, hd in callers:
                     a, gone = get("/items/a1/answer-frame?was=x&since=0", cookie=ck, headers=hd), get("/items/a999/answer-frame?was=x&since=0", cookie=ck, headers=hd)
-                    pa = parsed(a.text)
-                    check(f"signed out ({who}, auth {mode}, ui_open {ui_open}): 200 signed_out, no redirect, the same page for an item that does not exist",
-                          a.status_code == gone.status_code == 200 and "location" not in a.headers and "set-cookie" not in a.headers and pa.at.get("data-state") == "signed_out" and norm(a, "a1") == norm(gone, "a999") and OKHEAD(a),
-                          (a.status_code, gone.status_code, pa.at))
-                    check(f"signed out ({who}, auth {mode}, ui_open {ui_open}): no word of the item, no token, no form, only the link to it",
-                          all(w not in a.text for w in ("zebraword", "titleword", "draftword", "stakesword", "Ship it now", tok("a1"))) and "<form" not in body_of(a.text)
-                          and body_of(a.text) == ui_frame.signed_out_body("/items/a1") and 'href="/items/a1" target="_blank" rel="noopener"' in a.text and pa.at.get("data-ref") == "" and pa.at.get("data-chan") == "",
-                          body_of(a.text))
-            check("a signed-out page reads nothing of the store", _bad_reads == [], _bad_reads)
+                    ref = get("/items/a1/answer-framz?was=x&since=0", cookie=ck, headers=hd)
+                    nrm = lambda r: (r.status_code, r.content, {k: v.replace("answer-framz", "answer-frame") for k, v in r.headers.items() if k not in ("date", "set-cookie")})
+                    check(f"no board session ({who}, auth {mode}, ui_open {ui_open}): the catch-all, as for an address no route has, the same status for an item that does not exist, and nothing of the item",
+                          nrm(a) == nrm(ref) and a.status_code == gone.status_code and framing(a) == OURS and all(w not in a.text for w in ("zebraword", "titleword", "Ship it now", tok("a1"))),
+                          (a.status_code, gone.status_code, ref.status_code, framing(a)))
+            check("a request with no board session reads nothing of the store", _bad_reads == [], _bad_reads)
         finally:
             ui_render.Board = real_board; rt_frame._item_gid = real_route_gid; _signin._auth_mode = real_mode; _cfg.CFG["auth"]["ui_open"] = False
 
@@ -1625,7 +1619,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         for res, words in ((r, ("zebraword", "draftword", "Ship it now", tok("a1"))), (r11, ("alert(1)", "alert(2)", tok("a11"))), (r15, ("alert(1)", "second line"))):
             scripts = "".join(parsed(res.text).scripts)
             check("no script text holds a word of the item or the token", scripts and all(w not in scripts for w in words), [w for w in words if w in scripts])
-        check("the scripts of the page are the same whatever the item", parsed(r.text).scripts == parsed(r11.text).scripts == parsed(get("/items/a1/answer-frame", cookie=None).text).scripts)
+        check("the scripts of the page are the same whatever the item", parsed(r.text).scripts == parsed(r11.text).scripts)
 
         # ---- 9. the script's fixed ends (their behaviour is the browser check's)
         sc = ui_frame._SCRIPT
@@ -1785,11 +1779,11 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
             check("on a standby copy the frame page keeps its headers under the banner", res.status_code == 200 and framing(res) == FRAMED and res.headers.get("cache-control") == "no-store" and 'id="aframe"' in res.text, (res.status_code, dict(res.headers)))
         finally:
             _ro.is_read_only = real_ro
-        _cfg.CFG["ui"]["answer_frame_origins"] = []
+        uiprefs.set_frame_origins(EMAIL, []); uiprefs.set_frame_origins(EMAIL2, [])
         r = get("/items/a1/answer-frame")
-        check("the list emptied again (the key is read live): the page is gone", r.status_code == 404 and framing(r) == OURS and "zebraword" not in r.text, (r.status_code, framing(r)))
+        check("the person's list emptied again (read live): the page is gone", r.status_code == 404 and framing(r) == OURS and "zebraword" not in r.text, (r.status_code, framing(r)))
 
-        # ---- 13. the viewer's own origins (POST /prefs/frame-origins), the board's list a fallback
+        # ---- 13. the viewer's own origins (POST /prefs/frame-origins), the only source
         XA, XB = "https://frame-a.example.test", "https://frame-b.example.test:8443"
         PJ = {**SAME, "Content-Type": "application/json"}
         def save_origins(value, cookie=ME, headers=PJ, raw=None):
@@ -1798,11 +1792,11 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
             return c.post("/prefs/frame-origins", content=raw if raw is not None else json.dumps({"origins": value}), headers=headers, follow_redirects=False)
         stored = lambda email=EMAIL: json.loads(uiprefs.path().read_text(encoding="utf-8"))["users"].get(email, {})
         ancestors = lambda r: r.headers.get_list("content-security-policy")
-        check("setup: the board's list is empty and nobody has an origin of their own", _cfg.answer_frame_origins() == [] and uiprefs.frame_origins_of(EMAIL) == [] and uiprefs.frame_origins_of(EMAIL2) == [] and uiprefs.frame_origins_of("") == [])
+        check("setup: nobody has an origin of their own", uiprefs.frame_origins_of(EMAIL) == [] and uiprefs.frame_origins_of(EMAIL2) == [] and uiprefs.frame_origins_of("") == [])
         res = save_origins([XA])
         check("a signed-in member saves their own origin", res.status_code == 200 and res.json() == {"origins": [XA]} and uiprefs.frame_origins_of(EMAIL) == [XA] and uiprefs.frame_origins_of(EMAIL2) == [], (res.status_code, res.text))
         ra, pa = frame("a1")
-        check("with the board's list empty, a member with an origin gets the frame: only their origin may frame it, no X-Frame-Options",
+        check("a member with an origin gets the frame: only their origin may frame it, no X-Frame-Options",
               ra.status_code == 200 and framing(ra) == ([], [f"frame-ancestors 'self' {XA}"]) and json.loads(pa.at["data-origins"]) == [XA], (ra.status_code, framing(ra), pa.at.get("data-origins")))
         check("the answer varies by cookie, so a shared cache never serves one member's list to another", "cookie" in ra.headers.get("vary", "").lower(), dict(ra.headers))
         rb = get("/items/a1/answer-frame", cookie=SECOND)
@@ -1810,14 +1804,11 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         rn = get("/items/a1/answer-frame", cookie=None, headers=NAV)
         rz = get("/items/a1/answer-framz", cookie=None, headers=NAV)
         check("not signed in is today's: the catch-all, the same as for an address no route has", (rn.status_code, rn.content, framing(rn)) == (rz.status_code, rz.content, framing(rz)) and framing(rn) == OURS, (rn.status_code, rz.status_code))
-        _cfg.CFG["ui"]["answer_frame_origins"] = [PARENT]
-        FRAMED_ONE = ([], [f"frame-ancestors 'self' {PARENT}"])
         ra, pa = frame("a1")
-        check("a member's own list wins over a non-empty board list, and the board's origin is not added", framing(ra) == ([], [f"frame-ancestors 'self' {XA}"]) and json.loads(pa.at["data-origins"]) == [XA] and PARENT not in ra.headers.get("content-security-policy", ""), (framing(ra), pa.at.get("data-origins")))
+        check("a leftover answer_frame_origins in the config is ignored: the member's own list alone, the key's origin not added", framing(ra) == ([], [f"frame-ancestors 'self' {XA}"]) and json.loads(pa.at["data-origins"]) == [XA] and PARENT not in ra.headers.get("content-security-policy", ""), (framing(ra), pa.at.get("data-origins")))
         rb, pb = frame("a1", cookie=SECOND)
-        check("a member with none falls back to the board's list", rb.status_code == 200 and framing(rb) == FRAMED_ONE and json.loads(pb.at["data-origins"]) == [PARENT], (rb.status_code, framing(rb)))
-        check("…signed out too (no person, the board's list)", get("/items/a1/answer-frame", cookie=None).status_code == 200 and framing(get("/items/a1/answer-frame", cookie=None)) == FRAMED_ONE)
-        _cfg.CFG["ui"]["answer_frame_origins"] = []
+        check("a member with none gets the catch-all, not the key's origin", rb.status_code == 404 and framing(rb) == OURS and PARENT not in rb.headers.get("content-security-policy", ""), (rb.status_code, framing(rb)))
+        check("…signed out too", get("/items/a1/answer-frame", cookie=None).status_code == 404 and framing(get("/items/a1/answer-frame", cookie=None)) == OURS)
         res = save_origins([XB, XA.upper().replace("HTTPS", "https"), XB, XA + ":443"])
         check("entries are written as a browser writes them and kept once each", res.status_code == 200 and res.json() == {"origins": [XB, XA]} and stored()["frame_origins"] == [XB, XA], (res.status_code, res.text, stored()))
         check("…and the page names them in that order", framing(get("/items/a1/answer-frame")) == ([], [f"frame-ancestors 'self' {XB} {XA}"]), framing(get("/items/a1/answer-frame")))
@@ -1848,7 +1839,7 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         res = save_origins([])
         check("…again is no error", res.status_code == 200 and "frame_origins" not in stored())
         r = get("/items/a1/answer-frame")
-        check("with the member's list gone and the board's empty: the catch-all again, read live", r.status_code == 404 and framing(r) == OURS, (r.status_code, framing(r)))
+        check("with the member's list gone: the catch-all again, read live", r.status_code == 404 and framing(r) == OURS, (r.status_code, framing(r)))
         res = save_origins([XA], cookie=SECOND)
         uiprefs.set_frame_origins(EMAIL2, [])
         check("a member with nothing else and an empty list has no entry", res.status_code == 200 and EMAIL2 not in json.loads(uiprefs.path().read_text(encoding="utf-8"))["users"], res.status_code)

@@ -869,8 +869,8 @@ def shell_url() -> str:
     return v if shell_url_ok(v) else ""
 
 
-# [ui] answer_frame_origins: the origins whose pages may show the answer frame (GET /items/<key>/answer-frame) in a frame. This list is the FALLBACK: a signed-in person's own list
-# (web/uiprefs.py frame_origins, POST /prefs/frame-origins) is used first, and this one only for a person with none; it is to be removed in a later release. An entry is written into a response header and
+# frame_origin: the one check of an origin that may frame the answer frame (GET /items/<key>/answer-frame). The origins are a signed-in person's own list (web/uiprefs.py frame_origins,
+# POST /prefs/frame-origins). An entry is written into a response header and
 # into the frame's page as a postMessage target, so it is accepted only as exactly https://<host>[:<port>] with an ASCII host name or IPv4 address: no path (not even "/"),
 # query, fragment, user name, wildcard, IPv6 literal, space or punctuation a header would read as more than one origin.
 _FRAME_ORIGIN = re.compile(r"https://((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?::([1-9][0-9]{0,4}))?", re.I | re.A)
@@ -883,24 +883,6 @@ def frame_origin(v: Any) -> str:
         return ""
     port = "" if m[2] in (None, "443") else ":" + m[2]
     return f"https://{m[1].lower()}{port}"
-
-
-def answer_frame_origins(cfg: dict[str, Any] | None = None) -> list[str]:
-    """The origins that may frame the answer frame ([ui] answer_frame_origins), read live; [] (the default: the page does not exist) when unset or not a list. A bad
-    entry is left out (answer_frame_notes says so)."""
-    v = get("ui", "answer_frame_origins", default=[], cfg=cfg)
-    return list(dict.fromkeys(o for o in map(frame_origin, v if isinstance(v, list) else []) if o))
-
-
-def answer_frame_notes(cfg: dict[str, Any] | None = None) -> list[str]:
-    """notes()'s lines for [ui] answer_frame_origins: a value that is not a list, and each entry that is ignored."""
-    v = get("ui", "answer_frame_origins", default=None, cfg=cfg)
-    if v is None:
-        return []
-    if not isinstance(v, list):
-        return ['[ui] answer_frame_origins is not a list, so no other site may frame the answer frame: write it as answer_frame_origins = ["https://chat.example.com"]']
-    return [f"[ui] answer_frame_origins entry {i} ({repr(x)[:80]}) is not an https origin, so it is ignored: write https://<host> or https://<host>:<port>, with nothing after it"
-            for i, x in enumerate(v, 1) if not frame_origin(x)]
 
 
 def path_prefix(cfg: dict[str, Any] | None = None) -> str:

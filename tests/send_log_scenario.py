@@ -22,7 +22,6 @@ for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^boa
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BASE}"'),
                  (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
-toml, n = re.subn(r"(?m)^answer_frame_origins = \[\]", 'answer_frame_origins = ["https://chat.example.org"]', toml); assert n == 1
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
@@ -78,6 +77,8 @@ for _ in range(200):
 if not srv.started: print("the test server did not start"); sys.exit(1)
 
 COOKIE = f"{_signin._UI_COOKIE}={_signin._ui_sign(json.dumps({'email': EMAIL, 'exp': time.time() + 3600}))}"
+from stackshot.web import uiprefs as _uiprefs
+_uiprefs.set_frame_origins(EMAIL, ["https://chat.example.org"])      # the answer frame is the member's own setting (the server runs in this process)
 TYPED = "TYPEDWORDS my private note"
 def tok(gid): return web_answers._answer_token(EMAIL, gid)
 def head(surface=None, signed=True, origin=BASE, **more):
