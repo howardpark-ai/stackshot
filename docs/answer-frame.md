@@ -14,11 +14,11 @@ POST /prefs/frame-origins
 ```
 
 - The setting is per person, kept on the server beside the language, and read on every request. An empty list removes it. At most 8 entries; a bad entry refuses the whole save (400) with the entry named.
-- The page uses the viewing person's list. A person with none, and a request with no board session, get the address answered like one no route has, and no response of the board says anything new about frames. There is no setting in the board's config for it: the board is shared, and the origins are the person's own.
+- The page uses the viewing person's list. A person with none, and a first load with no board session, get the address answered like one no route has, and no response of the board says anything new about frames. There is no setting in the board's config for it: the board is shared, and the origins are the person's own.
 - Every answer of the page says `Vary: Cookie`, as which origins it names depends on who asks.
 - Each entry is exactly `https://<host>` or `https://<host>:<port>`: no path, query, trailing slash, wildcard, space, semicolon, comma or quote, no user name, and a name in ASCII (a name in another script in its `xn--` form). A bad entry refuses the save. It never reaches a header. The list is read live.
 - The board has to ask for a sign-in itself (`[auth] ui_open = false`, with auth on). A board served open, or with auth off, issues no board session, so the page does not exist there: every request is answered like an address no route has.
-- The page that holds the frame has to be on the same site as the board, over https (for example `chat.example.com` beside `board.example.com`). The sign-in cookie is `SameSite=Lax`, which a browser does not send into a frame under another site's page: there the request carries no board session and is answered like an address no route has.
+- The page that holds the frame has to be on the same site as the board, over https (for example `chat.example.com` beside `board.example.com`). The sign-in cookie is `SameSite=Lax`, which a browser does not send into a frame under another site's page: there a first load carries no board session and is answered like an address no route has.
 
 ## The address
 
@@ -40,6 +40,7 @@ The page is the answer block alone, as the home page's Your move draws it: the q
 | `answered` | There is no question with options for the person, and an answer to show. In a frame that drew a question: an answer recorded since it first drew one, here or on the board, also while the item stays on the person's move (a step beside the question, say). On a first load or a reload: the item's latest answer, only while the item is not on the person's move and stores no question asked or taken back since. A frame that has drawn no question reads again by that same rule; one first drawn `closed` then also needs the answer to be recorded since that first drawing. | The recorded answer: the question, who answered and when, the card and the note. Nothing can be pressed. |
 | `changed` | The question is not the one this frame drew. | One line and a link to the item. Loading the frame again shows the new question. |
 | `closed` | There is nothing to pick and no answer to show by the rule for `answered`, or the item does not exist, or it asks another member (a board of several members). While the item is on the person's move for something else (a step, say), an answer from before the frame was first drawn is never shown, and a first load or a reload shows no answer. A frame first drawn `closed` does not show such an older answer when it reads again either, also after the item leaves the person's move. A [question typed in place of an answer](asks-and-answers.md) on a decision (its record keeps the ask) decides nothing, and no answer older than it is shown; a question typed as a comment, or kept from an out-of-date form, hides nothing. | One line and a link to the item. |
+| `signed_out` | A frame that is already showing reads again and its sign-in has run out: the read comes back as a sign-in redirect, or as a page that is no frame. | A link that opens the item on the board in a new tab, and nothing of the item. |
 
 `changed` is a reading against the question first drawn, so only a frame that is already showing reaches it. A first load shows the question as it stands.
 
@@ -66,7 +67,7 @@ Both are taken only when the sender is the parent window and its origin is one o
 | `{"source": "...", "kind": "answer-frame", "v": 1, "do": "refresh"}` | Reads the item again. A pick and a typed note stay when the question is unchanged. |
 | `{"source": "...", "kind": "answer-frame", "v": 1, "do": "theme", "theme": "dark"}` | Switches the colors (`dark` or `light`). |
 
-A frame whose sign-in ran out keeps its pick and note.
+A frame that shows `signed_out` also reads again by itself when it comes back into view, so a sign-in made in the new tab shows without the parent doing anything. A frame whose sign-in ran out keeps its pick and note, and shows them again once it reads signed in.
 
 ## Two frames of one item
 

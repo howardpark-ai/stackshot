@@ -8,7 +8,7 @@ the stylesheet are the board's own (ui/render_brief.py Board._css, ui/render_css
     changed      the question is no longer the one this frame drew: a board link
     closed       asked of another member, nothing to pick and no answer to show: a line and a board link (on his move, never an answer from before the frame was drawn, and none on a first load; a frame first drawn closed
                  reads no older answer later either)
-    signed_out   no board session: a board link and no text of the item
+    signed_out   the sign-in ran out while the frame was open (the frame's script draws it from its own words when a read comes back as a sign-in redirect or a page that is no frame): a board link and no text of the item
 
 The route (web/routes/answer_frame.py) decides who is asking and sends the headers; nothing here writes."""
 from __future__ import annotations
@@ -93,11 +93,6 @@ def item_body(board: Any, r: dict[str, Any], state: str, what: Any) -> str:
     return f'<p class="afline">{esc(_t("frame." + state))}</p>' + _board_link(_r.id_href(r["gid"]), "frame.open_board")
 
 
-def signed_out_body(href: str) -> str:
-    """Nothing of any item: a line and the link to the item on the board, in a new tab. The same for an item that exists and one that does not."""
-    return f'<p class="afline">{esc(_t("frame.signed_out"))}</p>' + _board_link(href, "frame.signed_out_link")
-
-
 def closed_body(href: str) -> str:
     return f'<p class="afline">{esc(_t("frame.closed"))}</p>' + _board_link(href, "frame.open_board")
 
@@ -113,7 +108,7 @@ def page(body: str, *, key: str, state: str, href: str, origins: list[str], lang
     """The whole frame page, drawn in the request's language (the caller sets it, i18n.use(lang)). `key` is the item as the address names it (what the messages carry), `href` the board link the
     script falls back to, `channel` what two frames of one item share their pick and note over ("" = nothing to share), `theme` "dark", "light" or "" for the device's own."""
     data = {"item": key, "state": state, "ref": ref, "chan": channel, "drawn": f"{drawn:.6f}", "href": href, "origins": json.dumps(origins), "msgs": json.dumps(_notices()),
-            "quiet": " ".join(_QUIET), "lines": json.dumps({"changed": _t("frame.changed"), "closed": _t("frame.closed"), "answered": _t("frame.sent"), "link": _t("frame.open_board")})}
+            "quiet": " ".join(_QUIET), "lines": json.dumps({"changed": _t("frame.changed"), "closed": _t("frame.closed"), "answered": _t("frame.sent"), "link": _t("frame.open_board"), "signed_out": _t("frame.signed_out"), "signed_out_link": _t("frame.signed_out_link")})}
     attrs = " ".join(f'data-{k}="{esc(v)}"' for k, v in data.items())      # everything the script reads is an escaped attribute: no value is written into script text
     font_css = str(_cfg.get("instance", "font_css") or "")
     # _css(None): the board's stylesheet reads nothing of a board, and a signed-out page is drawn without opening the store
@@ -188,8 +183,10 @@ if(d.k==='done'){clearTimeout(watch);finish(d.ref,d)}
 if(d.k==='gone'){clearTimeout(watch);release()}}
 function release(){if(state!=='sending'||mine)return;lock(false);to('open');refresh()}
 function load(){var u=new URL(location.href);if(was||first!=='answered')u.searchParams.set('since',since);else u.searchParams.delete('since');if(was)u.searchParams.set('was',was);else u.searchParams.delete('was');
-return fetch(u.href,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'text/html'}}).then(function(r){if(r.status!==200&&r.status!==404)throw 0;return r.text()})
-.then(function(t){var n=new DOMParser().parseFromString(t,'text/html').getElementById('aframe');if(!n||n.getAttribute('data-item')!==item)throw 0;return n})}
+return fetch(u.href,{credentials:'same-origin',cache:'no-store',headers:{'Accept':'text/html'}}).then(function(r){if(r.redirected||r.status===401)return null;if(r.status!==200&&r.status!==404)throw 0;return r.text()})
+.then(function(t){var n=t===null?null:new DOMParser().parseFromString(t,'text/html').getElementById('aframe');if(!n)return out();if(n.getAttribute('data-item')!==item)throw 0;return n})}
+function out(){var n=document.createElement('main'),b=document.createElement('div'),p=document.createElement('p'),q=document.createElement('p'),a=document.createElement('a');n.setAttribute('data-state','signed_out');n.setAttribute('data-item',item);n.setAttribute('data-href',A('href'));b.id='afbody';
+p.className='afline';p.textContent=lines.signed_out||'';q.className='aflink';a.href=A('href');a.target='_blank';a.rel='noopener';a.textContent=lines.signed_out_link||'';q.appendChild(a);b.appendChild(p);b.appendChild(q);n.appendChild(b);return n}
 function show(n){var next=n.getAttribute('data-state'),ref=n.getAttribute('data-ref'),f=form();
 if(state==='signed_out'&&next!==state){if(!was&&first!=='closed'){location.reload();return}M.querySelector('#afmsg').textContent=''}
 if(next==='open'&&state==='open'&&ref===A('ref')&&f){var a=f.querySelector('input[name=token]'),b=n.querySelector('input[name=token]');if(a&&b)a.value=b.value;return}

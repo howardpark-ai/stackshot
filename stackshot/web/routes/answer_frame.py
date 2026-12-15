@@ -16,7 +16,6 @@ from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 
 from stackshot.core import store as _store
-from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_KEY, _item_gid
 from stackshot.web import i18n as _i18n
 from stackshot.web.answers import _answer_token
@@ -28,7 +27,7 @@ from stackshot.web.ui import under
 
 
 def _headers(origins: list[str]) -> dict[str, str]:
-    """The frame page's headers. `origins` are validated ones (core/config.py frame_origin, from the viewer's own setting or the config): nothing else is ever written into the header. The answer depends on who asks, so it varies by cookie."""
+    """The frame page's headers. `origins` are validated ones (core/config.py frame_origin, from the viewer's own setting): nothing else is ever written into the header. The answer depends on who asks, so it varies by cookie."""
     return {"Content-Security-Policy": "frame-ancestors 'self' " + " ".join(origins), "Cache-Control": "no-store", "Vary": "Cookie", "X-Content-Type-Options": "nosniff"}
 
 
@@ -44,14 +43,10 @@ def _since(v: str) -> float | None:
 
 
 def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: str, since: str) -> tuple[str, int]:
-    """(the page, its status). Without a board session nothing is looked up, so the page is the same for an item that exists and one that does not."""
+    """(the page, its status). The route answers only a signed-in person with a setting of their own."""
     from stackshot.web.ui import answer_frame as frame, render
     common = {"key": raw, "origins": origins, "lang": lang, "theme": theme, "drawn": time.time()}      # the time is taken before the store is read: an answer recorded after it is newer than this drawing
     with _i18n.use(lang):
-        if not email:
-            from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in
-            href = _mb.item_at(raw) if _mb.enabled() else under(_gh.item_page(raw))
-            return frame.page(frame.signed_out_body(href), state="signed_out", href=href, **common), 200
         gid = _item_gid(raw)
         board = render.Board(str(_store.STORE)) if gid else None
         try:

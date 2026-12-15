@@ -1619,6 +1619,10 @@ every gate as it was, answered as JSON only to a request that asks for exactly t
         for res, words in ((r, ("zebraword", "draftword", "Ship it now", tok("a1"))), (r11, ("alert(1)", "alert(2)", tok("a11"))), (r15, ("alert(1)", "second line"))):
             scripts = "".join(parsed(res.text).scripts)
             check("no script text holds a word of the item or the token", scripts and all(w not in scripts for w in words), [w for w in words if w in scripts])
+        pa0 = parsed(r.text); lines = json.loads(pa0.at.get("data-lines") or "{}")
+        check("the frame carries the words of its signed-out line, and its script draws it when a read comes back as a sign-in redirect or a page that is no frame",
+              lines.get("signed_out") == i18n.EN["frame.signed_out"] and lines.get("signed_out_link") == i18n.EN["frame.signed_out_link"]
+              and all(w in "".join(pa0.scripts) for w in ("r.redirected", "r.status===401", "function out()", "return out()")), (lines, [w for w in ("r.redirected", "function out()") if w not in "".join(pa0.scripts)]))
         check("the scripts of the page are the same whatever the item", parsed(r.text).scripts == parsed(r11.text).scripts)
 
         # ---- 9. the script's fixed ends (their behaviour is the browser check's)

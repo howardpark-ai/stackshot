@@ -404,6 +404,22 @@ def run(br):
     check("nothing was recorded by any of it", answers(9) == [], answers(9))
     ctx.close()
 
+    lapse = context(); pg = parent(lapse, ("f", "/items/a14/answer-frame")); wait_state(pg, "closed")
+    inner(pg).evaluate("() => { window.drawnClosed = true }")
+    lapse.clear_cookies(); reread(pg, 14); wait_state(pg, "signed_out")
+    off(14, OLD); lapse.add_cookies([cookie()]); reread(pg, 14); wait_state(pg, "closed")
+    check("first drawn closed, the sign-in run out and back: it reads again without loading anew, the older answer not shown", answered_by not in body_text(pg) and inner(pg).evaluate("() => window.drawnClosed === true"), body_text(pg))
+    done(pg); lapse.close()
+    lapse = context(); pg = parent(lapse, ("f", "/items/a7/answer-frame")); wait_state(pg, "open")
+    card(pg, "Ship"); inner(pg).fill("form.hanswer textarea", "kept over a sign-in that ran out")
+    lapse.clear_cookies(); reread(pg, 7); wait_state(pg, "signed_out")
+    t = body_text(pg)
+    check("first drawn open, the sign-in run out: the frame says signed out, with a link to the item and no word of it", i18n.EN["frame.signed_out"] in t and "zebraword" not in t and inner(pg).query_selector("form, input, button, textarea") is None, t)
+    fits("signed out", pg); shot(pg, "11-signed-out")
+    lapse.add_cookies([cookie()]); reread(pg, 7); wait_state(pg, "open"); pg.wait_for_timeout(500)
+    check("…signed in again, the pick and the note are still there and it can be answered", look(pg)["note"] == "kept over a sign-in that ran out" and "Ship" in look(pg)["pick"] and look(pg)["send"], look(pg))
+    done(pg); lapse.close()
+
     # ---- every message of the run
     check("every message held exactly the contract's fields and a contract state", seen and all(set(m) == FIELDS and m["state"] in STATES and m["source"] == "stackshot" and m["v"] == 1 and isinstance(m["typing"], bool) and isinstance(m["height"], int) for m in seen),
           [m for m in seen if set(m) != FIELDS or m["state"] not in STATES][:3])
