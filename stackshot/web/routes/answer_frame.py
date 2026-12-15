@@ -7,8 +7,11 @@ decided here: the form posts to the item's own answer route (routes/answers.py) 
 `register(mcp)` adds the route to the server's `mcp`; it goes before the catch-all."""
 from __future__ import annotations
 
+import datetime as dt
+import logging
 import math
 import re
+import sys
 import time
 
 from starlette.concurrency import run_in_threadpool
@@ -24,6 +27,40 @@ from stackshot.web.auth import signin as _signin
 from stackshot.web.board_home import viewer as _viewer
 from stackshot.web.routes.board_pages import site_file
 from stackshot.web.ui import under
+
+
+LOG = logging.getLogger("stackshot.answer_frame")
+_APP_TOKEN = re.compile(r"(?<![\w./-])([A-Za-z][A-Za-z0-9._-]{0,30}/[0-9][A-Za-z0-9.]{0,15})")
+_ENGINE = frozenset({"mozilla", "applewebkit", "khtml", "gecko", "chrome", "chromium", "safari", "version", "mobile", "firefox", "edg", "edge", "edga", "edgios", "opr", "crios", "fxios", "samsungbrowser", "build"})
+
+
+def app_token(ua: str) -> str:
+    """The short app token of a User-Agent, never the string: the first `name/version` token that is not a browser engine's own (`salaapp/1.2`), else `webview` (an Android web view or an iOS web view with no app token),
+    `browser` (any other Mozilla-style agent) or `none` (no User-Agent, or one of no known shape)."""
+    ua = str(ua or "")[:512]
+    for m in _APP_TOKEN.finditer(ua):
+        if m.group(1).split("/", 1)[0].lower() not in _ENGINE:
+            return m.group(1)
+    if not ua.strip():
+        return "none"
+    if "; wv)" in ua or (re.search(r"\bMobile/\w+\s*$", ua) and "Safari/" not in ua):
+        return "webview"
+    return "browser" if "mozilla/" in ua.lower() else "none"
+
+
+def _log(raw: str, state: str, request: Request) -> None:
+    """One line per request to the frame: `answer_frame ts=<UTC ISO> item=<key> state=<state> app=<token>`, on the `stackshot.answer_frame` logger's standard error (the server's journal). The state is open, answered, changed, closed,
+    signed_out (no board sign-in), not_set_up (signed in with no frame origins: the catch-all answers) or bad_key. Nothing else of the request is written: no question text, cookie, query string, header or name. Never raises."""
+    try:
+        if not LOG.handlers:
+            h = logging.StreamHandler(sys.stderr)
+            h.setFormatter(logging.Formatter("%(message)s"))
+            LOG.addHandler(h); LOG.setLevel(logging.INFO); LOG.propagate = False
+        item = raw if re.fullmatch(_ITEM_KEY, raw) else "-"
+        ts = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        LOG.info("answer_frame ts=%s item=%s state=%s app=%s", ts, item, state, app_token(request.headers.get("user-agent", "")))
+    except Exception:  # noqa: BLE001  — a line lost is not a request failed
+        pass
 
 
 def _headers(origins: list[str]) -> dict[str, str]:
@@ -42,8 +79,8 @@ def _since(v: str) -> float | None:
     return x if math.isfinite(x) else math.inf
 
 
-def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: str, since: str) -> tuple[str, int]:
-    """(the page, its status). The route answers only a signed-in person with a setting of their own."""
+def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: str, since: str) -> tuple[str, int, str]:
+    """(the page, its status, its state). The route answers only a signed-in person with a setting of their own."""
     from stackshot.web.ui import answer_frame as frame, render
     common = {"key": raw, "origins": origins, "lang": lang, "theme": theme, "drawn": time.time()}      # the time is taken before the store is read: an answer recorded after it is newer than this drawing
     with _i18n.use(lang):
@@ -55,9 +92,9 @@ def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: 
             r = None
         if r is None:
             home = under("/")
-            return frame.page(frame.closed_body(home), state="closed", href=home, **common), 404
+            return frame.page(frame.closed_body(home), state="closed", href=home, **common), 404, "closed"
         state, what = frame.state_of(board, r, _answer_token(email, gid), was, _since(since), member=_viewer())
-        return frame.page(frame.item_body(board, r, state, what), state=state, href=render.id_href(gid), ref=render.question_ref(r) if state == "open" else "", channel=gid, **common), 200
+        return frame.page(frame.item_body(board, r, state, what), state=state, href=render.id_href(gid), ref=render.question_ref(r) if state == "open" else "", channel=gid, **common), 200, state
 
 
 async def answer_frame(request: Request):
@@ -65,15 +102,18 @@ async def answer_frame(request: Request):
     email = _signin._ui_email(request)
     origins = _uiprefs.frame_origins_of(email)      # the viewer's own list only, read on every request
     if not origins:      # not set up: no such page. The catch-all answers, with its own sign-in and 404, as it did before the route was there
+        _log(raw, "not_set_up" if email else "signed_out", request)
         request.scope["path_params"] = {"name": f"items/{raw}/answer-frame"}
         return await site_file(request)
     if not re.fullmatch(_ITEM_KEY, raw):
+        _log(raw, "bad_key", request)
         return PlainTextResponse("no such item", status_code=404)
     q = request.query_params
     lang = str(q.get("lang") or "")
     if lang not in _i18n.available():
         lang = _i18n.current()
-    page, status = await run_in_threadpool(_draw, raw, email, lang, str(q.get("theme") or ""), origins, str(q.get("was") or ""), str(q.get("since") or ""))
+    page, status, state = await run_in_threadpool(_draw, raw, email, lang, str(q.get("theme") or ""), origins, str(q.get("was") or ""), str(q.get("since") or ""))
+    _log(raw, state, request)
     return Response(page, status_code=status, media_type="text/html", headers=_headers(origins))
 
 
