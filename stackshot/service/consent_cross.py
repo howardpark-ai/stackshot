@@ -10,14 +10,14 @@ The body is a closed set of fields and nothing else is read:
     sender    who tells: the member, or a session in that member's `[[members]] agents`
 
 Refused: a field outside the five, a summary the member did not tick, a consent that is not on that item, names another item or is not active (state B; none, asked, declined and stopped are not),
-and a sender who is not the consent's member or one of that member's agents. A flag marks the item's personal-source wait as arrived the way an anchor's notice does (service/watching.py watch_fire /
+a sender who is not the consent's member or one of that member's agents, and a sender that is not a session the fleet registry holds on the machine the token stands for. A flag marks the item's personal-source wait as arrived the way an anchor's notice does (service/watching.py watch_fire /
 watch_mark); a notice writes one line on the item's timeline (model/timeline.py). Nothing written holds source text: the lines are made of the record's own fields, the sender's label and the ticked summary.
 """
 from __future__ import annotations
 
 import sys
 import time
-from typing import Any
+from typing import Any, Callable
 
 from fastmcp.exceptions import ToolError
 
@@ -27,6 +27,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import consent as _consent
 from stackshot.model import timeline as _timeline
 from stackshot.model.ids import _norm_id
+from stackshot.service import recycle as _recycle
 from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
 from stackshot.service.store import _load_open
@@ -91,8 +92,9 @@ def _flag(gid: str, it: dict[str, Any], what: str) -> tuple[bool, str]:
     return fired, ("" if fired else "the wait did not turn (it already arrived, or it waits on more)")
 
 
-def cross(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """One verdict → (status, JSON): 200 {item, verdict, result}; 400 a refusal ({error}); 409 the item cannot take it now."""
+def cross(machine: str, body: dict[str, Any], words: Callable[..., str]) -> tuple[int, dict[str, Any]]:
+    """One verdict → (status, JSON): 200 {item, verdict, result}; 400 a refusal ({error}); 409 the item cannot take it now. `machine` is the token's: the sender must be a session the fleet registry holds on that machine
+    (`words` gives the refusal's text from the string table, as the route has it)."""
     extra = [k for k in body if k not in FIELDS]
     if extra:
         return _refused(f"{', '.join(sorted(map(str, extra)))} is not a field this call takes: only a verdict and, when the member ticked it, a short summary cross. {SHAPE}")
@@ -133,6 +135,9 @@ def cross(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         if not _is_member(sender, c["member"]):
             print(f"consent: {gid}: {sender!r} is not {c['member']} or one of their agents: refused", file=sys.stderr, flush=True)
             return _refused(f"only {c['member']} or a session in their agents tells the item what their own check found")
+        if not _recycle.registered_on(sender, machine):
+            print(f"consent: {gid}: {sender!r} is not a session registered on the calling machine: refused", file=sys.stderr, flush=True)
+            return _refused(words("consent.cross.sender_machine", sender=sender))
         if summary and c["may_cross"] != "summary":
             return _refused("a summary crosses only when the member ticked it for this request: send the verdict alone")
         said = f"{c['member']}'s own check of {c['source']}: a verdict arrived" + (f" ({summary})" if summary else "")

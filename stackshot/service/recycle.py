@@ -58,6 +58,12 @@ def _on_machine(machine: str):
     return nm, on
 
 
+def registered_on(session: str, machine: str) -> bool:
+    """Is `session` (a name, an alias or an id) a session of the fleet's registry that runs on `machine`, the fleet name a client token stands for? False for a name no session carries."""
+    nm, on = _on_machine(machine)
+    return bool(on(_anc.canonical(str(session or ""), nm)))
+
+
 def _recycles_path() -> Path:
     return _cfg.state("recycles.json")      # {machine: epoch when its last reported recycle's sweep began}
 

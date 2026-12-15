@@ -17,9 +17,10 @@ The body is a closed set of fields and nothing else is read:
     sender     who asks: the member, or a session in that member's `[[members]] agents`
 
 The twin is marked `metadata.consent_twin = "<board>#<item>"`: while an open item carries that mark, a repeat call answers it and files nothing (`made` false). A first call is two writes in order:
-the anchor goes onto the project's anchors (the anchors tool's add, which a personal-source anchor allows only to the personal board's owner), then the item is created waiting on it. Refused, with
-both stores untouched: a field outside the nine, a board that is not personal or has `[consent] enforce_from` unset, a member who is not this board's, a state other than A, an anchor that does not
-read the member's own account, a sender who is not the member or one of the member's agents, a project with no page or no front agent.
+the anchor goes onto the project's anchors (the anchors tool's add, which a personal-source anchor allows only to the personal board's owner), then the item is created waiting on it. Refused before the first write,
+with the store untouched: a field outside the nine, a board that is not personal or has `[consent] enforce_from` unset, a member who is not this board's, a state other than A, an anchor that does not
+read the member's own account, a sender who is not the member or one of the member's agents, a project with no page or no front agent. If the create itself is refused by the item gates after the anchor was added (the one failure that can follow the first write), the anchor stays on the project: it is the member's own
+anchor, a repeat call adds nothing twice, and removing it is the anchors tool's, not this route's.
 
 A service module: the anchor add (the web layer's tool) and the words of the item (the string table) come in as callables from the route that calls it (`_client_post`); imports point down only."""
 from __future__ import annotations
