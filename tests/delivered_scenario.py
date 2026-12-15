@@ -265,6 +265,21 @@ state(MID[16], "answered"); tick()
 g = _wt_get.stackshot_get("a16")
 check("6 …with the last state", "answered" in g, g)
 
+# ---- 2b. a request item that was stored blocked (after, supplies) or parked (a wake date) when its mover closes it reads as outside, never blocked
+from stackshot.tools import board_report as _board_report
+from stackshot.model import states as _states_m
+for n, extra in ((34, {"state": "blocked", "after": ["a1"], "supplies": "what a1 gives"}), (35, {"state": "blocked", "after": ["a1"], "supplies": "what a1 gives", "wake": time.strftime("%Y-%m-%d", time.localtime(now0 + 5 * 86400))})):
+    item(n, **extra)
+    close(n)
+    mn = rd(n)["metadata"]
+    its = {f"a{k}": rd(k) for k in (1, 3, n)}
+    flagged = [k for k, _ in _board_report.check_item(rd(n), f"a{n}", its, {}, now0)]
+    check(f"2b item {n}: the held close drops the stored blocked state and its supplies", "state" not in mn and "supplies" not in mn, mn)
+    check(f"2b item {n}: it reads as outside", _states_m.of(rd(n))[0] == "outside", _states_m.of(rd(n)))
+    check(f"2b item {n}: the audit's mislabeled-state rule does not flag it", "mislabeled-state" not in flagged, flagged)
+    _update_svc._update(f"a{n}", next="team-back: nothing is left; the server closes this item once the reply is drawn", sender="team-back")
+    check(f"2b item {n}: the closer's later update goes through and the check stays", rd(n)["metadata"].get("check") == f"delivered home-front {MID[n]}" and "state" not in rd(n)["metadata"], rd(n)["metadata"])
+
 if fails:
     print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
 from stackshot.waits import handoff as _ho
