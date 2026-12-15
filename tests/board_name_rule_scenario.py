@@ -1,6 +1,8 @@
-"""Scenario test: an agent's name may start with its board's name (`<board>-<role>`, or the board's own name), besides the project's own name; fixture data, no server process, no network.
+"""Scenario test: an agent's name may start with its board's name (`<board>-<role>`), besides the project's own name; the board's name alone is refused, every configured board's, except a name on
+`[behind_frontdoor] legacy_board_named`; fixture data (invented boards), no server process, no network.
 
-  1  prefix_refusal        a name is accepted when it starts with the project's name, or with `<board>-` and has a character more, or is the board's own name; a name that fits neither is a 400 that names both forms
+  1  prefix_refusal        a name is accepted when it starts with the project's name, or with `<board>-` and has a character more; the board's name alone is a 400 that names the board and the forms to use; a name that fits neither is a 400 that names both forms
+  5  the board's name alone  refused for each configured board (a board added later through the config alone), case-folded; a name that merely contains the board's name is unchanged; the legacy list lets exactly its names through
   2  name_clash            the board's name is no other project's prefix; a project's longer prefix still claims its names; the board's own name belongs to one project (page map, record list, pending list)
   3  name_verdict          `get agent-name`'s checks (the register's own, and the rename's) give ok for the board forms and `prefix` for a name that fits neither
   4  board_name            the name is the roster's name of this board (project_registry.own_board_name), "" when it cannot be told: then only the project's names pass
@@ -36,11 +38,14 @@ def clash(name, key=HERE, pid="prj_a", pre=PRE, entries=None, pending=None, boar
     return v.name_clash(name, key, pid, pre, reg, entries or {}, pending or {}, lambda p: {"prj_b": "projects/docs"}.get(p, ""), board)
 
 # 1 ---------------------------------------------------------------------------------------------
-for name in ("team-ops", "atlas-ops", "atlas-ops-slack", "atlas-2", BOARD):
+for name in ("team-ops", "atlas-ops", "atlas-ops-slack", "atlas-2"):
     check(f"1: {name} is accepted for a project named team on board {BOARD}", v.prefix_refusal(name, PRE, HERE, BOARD) is None)
-for name in ("atlas-", "atlasx", "atlas2", "other-name", "docsx", "team"):
+for name in ("atlas-", "atlasx", "atlas2", "other-name", "docsx", "team", "xatlas", "my-atlas"):
     bad = v.prefix_refusal(name, PRE, HERE, BOARD)
     check(f"1: {name} is refused", bad is not None and bad[0] == 400, bad)
+bad = v.prefix_refusal("other-name", PRE, HERE, BOARD)
+bad = v.prefix_refusal(BOARD, PRE, HERE, BOARD)
+check("1: the board's name alone is a 400 that names the board and both forms to use", bad and bad[0] == 400 and f"board {BOARD}" in bad[1]["error"] and f"{BOARD}-<project>" in bad[1]["error"] and f"{BOARD}-<role>" in bad[1]["error"], bad)
 bad = v.prefix_refusal("other-name", PRE, HERE, BOARD)
 check("1: the refusal names both forms", bad and "project's name or with its board's name" in bad[1]["error"] and "team-<role>" in bad[1]["error"] and f"{BOARD}-<role>" in bad[1]["error"], bad)
 check("1: with no board known, the old rule alone", v.prefix_refusal("atlas-ops", PRE, HERE, "") is not None and v.prefix_refusal("team-x", PRE, HERE, "") is None)
@@ -65,13 +70,41 @@ pr.own_board_name = lambda: BOARD                                  # the board o
 check("4: board_name is the roster's name of this board", v.board_name() == BOARD)
 rec = {"id": "prj_a", "key": HERE, "keeper": "team-ops", "retired": False, "listed": True, "agents": {}, "agent_prefix": "team"}
 def verdict(name, **kw): return v.name_verdict(name, rec, reg[HERE], reg, kw.get("entries", {}), kw.get("pending", {}), lambda p: "")
-for name in ("atlas-ops", "atlas-ops-slack", "atlas-2", BOARD, "team-new"):
+for name in ("atlas-ops", "atlas-ops-slack", "atlas-2", "team-new"):
     check(f"3: get agent-name says ok for {name}", verdict(name) == ("ok", ""), verdict(name))
+code, reason = verdict(BOARD)
+check("3: get agent-name says `prefix` for the board's name alone, naming the board", code == "prefix" and f"board {BOARD}" in reason, (code, reason))
 code, reason = verdict("other-x")
 check("3: a name that fits neither is `prefix`, naming both forms", code == "prefix" and "board's name" in reason, (code, reason))
-check("3: the board's own name held by another project is `clash`", verdict(BOARD, entries={"prj_b": {"agents": {BOARD: {}}}})[0] == "clash")
+check("3: a board-form name held by another project is `clash`", verdict("atlas-ops", entries={"prj_b": {"agents": {"atlas-ops": {}}}})[0] == "clash")
 pr.own_board_name = lambda: (_ for _ in ()).throw(RuntimeError("no config"))
 check("4: a board name that cannot be told is \"\", and only the project's names pass", v.board_name() == "" and verdict("atlas-ops")[0] == "prefix" and verdict("team-new")[0] == "ok")
+
+# 5 ---------------------------------------------------------------------------------------------
+from stackshot.core import config as _cfg
+def legacy_config(names):
+    return {"behind_frontdoor": {"legacy_board_named": names}} if names is not None else {}
+real_cfg = _cfg.CFG
+try:
+    for board in ("atlas", "beta-dev", "gamma", "delta-2"):                      # every board the config can name, a later one with no code change
+        check(f"5: {board} alone is refused on board {board}", (v.prefix_refusal(board, PRE, HERE, board) or (0, {}))[0] == 400)
+        check(f"5: {board.upper()} alone is refused (case-folded)", v.prefix_refusal(board.upper(), PRE, HERE, board) is not None)
+        check(f"5: {board}-ops and {board}-x-y pass", v.prefix_refusal(f"{board}-ops", PRE, HERE, board) is None and v.prefix_refusal(f"{board}-x-y", PRE, HERE, board) is None)
+        check(f"5: a name that merely contains {board} is the old rule's answer", v.prefix_refusal(f"my-{board}", PRE, HERE, board) is not None and v.prefix_refusal(f"team-{board}", PRE, HERE, board) is None)
+    check("5: another board's name on this board is refused as before", v.prefix_refusal("gamma", PRE, HERE, "atlas") is not None)
+    _cfg.CFG = legacy_config(["atlas", "beta-dev"])
+    check("5: a name on the legacy list passes on its own board", v.prefix_refusal("atlas", PRE, HERE, "atlas") is None and v.prefix_refusal("beta-dev", PRE, HERE, "beta-dev") is None)
+    check("5: the list is case-folded", v.prefix_refusal("Atlas", PRE, HERE, "atlas") is None)
+    check("5: a board not on the list is still refused", v.prefix_refusal("gamma", PRE, HERE, "gamma") is not None)
+    check("5: a legacy name passes on its own board only", v.prefix_refusal("atlas", PRE, HERE, "gamma") is not None)
+    check("5: the legacy names are read", v.legacy_board_named() == {"atlas", "beta-dev"})
+    for bad_val in (None, "atlas", {"a": 1}, [1, None, ""]):
+        _cfg.CFG = legacy_config(bad_val)
+        check(f"5: a legacy value {bad_val!r} is no exemption", v.legacy_board_named() == set() and v.prefix_refusal("atlas", PRE, HERE, "atlas") is not None)
+    _cfg.CFG = real_cfg
+    check("5: with no list in the config, the board's name alone is refused", v.legacy_board_named() == set() and v.prefix_refusal("atlas", PRE, HERE, "atlas") is not None)
+finally:
+    _cfg.CFG = real_cfg
 
 if fails:
     print(f"{len(fails)} failed"); sys.exit(1)
