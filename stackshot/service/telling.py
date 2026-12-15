@@ -50,6 +50,7 @@ from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _GID, _item_url
 from stackshot.model.needs import _needs_kinds, _NEEDS_KINDS, _needs_list, _needs_of, _needs_sessions, _observers_of, _waits_decision
 from stackshot.model.said import _owner_words
+from stackshot.projects import keeper as _kp
 from stackshot.router import router_live as _router_live, routing as _routing
 from stackshot.service import foryou as _fy, foryou_events as _fyev, front_turn as _front_turn, writes as _writes
 from stackshot.service.store import _load, _path
@@ -182,6 +183,9 @@ def pilot_keeper(project: str) -> tuple[str, str]:
         e = _anc.registry().get(project) or {}
         if e.get("role") == "agent" and e.get("session"):
             return str(e["session"]), "agent"
+        lead = _kp.named_lead(project, _anc.registry())      # a sub-page of a retired project with no mark of its own: the background agent whose mandate names the page, before the project's front agent
+        if lead:
+            return lead, "agent"
         stew = _anc.notice_name(project)
         return (stew, "name") if stew else ("", "")
     except Exception:

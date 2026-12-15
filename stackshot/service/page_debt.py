@@ -27,7 +27,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model import said as _said
 from stackshot.model import title_label as _tl
 from stackshot.model.needs import _needs_of
-from stackshot.projects import brains as _brains
+from stackshot.projects import brains as _brains, keeper as _kp
 from stackshot.router import page_debt as _page_debt
 from stackshot.router import router_live as _router_live
 from stackshot.router import routing as _routing
@@ -98,7 +98,7 @@ def page_agent(key: str) -> str:
 
 def page_debt_fallback(key: str, moved: dict[str, dict[str, Any]], debts: list[tuple[str, str, str]], why: str, now: float) -> str:
     """The debts the call did not settle go, in one message with the rows as today's relay writes them, to the agent that keeps the page
-    (page_agent: the page's own `agent:`, when live), else the agent the project marks as its keeper, else the project's builder (a background agent whose mandate builds), else the lead of a project with a background agent and no front
+    (page_agent: the page's own `agent:`, when live), else the agent the project marks as its keeper, else, for a sub-page of a retired project, the background agent whose mandate names the page (keeper.named_lead), else the project's builder (a background agent whose mandate builds), else the lead of a project with a background agent and no front
     (anchors.background_lead, a retired one skipped), else its -main agent (anchors.fallback_main: its project's, else the scope's general -main agent); with none of them the debts stay moved, for the next audit run's call.
     The message carries no [for <owner>] mark, to a front agent or any other: it is the agent's own page update to write and holds nothing for the owner,
     and its delivery reads no mark. → who was told."""
@@ -114,7 +114,11 @@ def page_debt_fallback(key: str, moved: dict[str, dict[str, Any]], debts: list[t
         marked = _router_live.marked_in(key, _anc.registry())      # a project that marks its keeper: that agent keeps the page, builder or not (the gates answer it)
     except Exception:
         marked = ""
-    lead = own or marked
+    try:
+        named = _kp.named_lead(key, _anc.registry())      # a sub-page of a retired project that has no mark: the background agent whose mandate names the page keeps it (a retired project has no keeper to mark)
+    except Exception:
+        named = ""
+    lead = own or marked or named
     keeper = lead or back or main
     if not keeper:
         return ""         # nobody can take them: they stay moved, and the next audit run's call tries again

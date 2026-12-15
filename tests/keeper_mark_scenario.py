@@ -368,6 +368,8 @@ def part_keeper_gates():
     page("projects/old-one.md", "type: project\ntitle: Old one\ndisplay-name: team-old\nagents:\n  team-old-main: talks\n  background:\n    team-old-builder: builds\nstatus: archived")
     page("projects/old-one/sub.md", "type: note\ntitle: Old one sub")
     page("projects/old-one/sub/deep.md", "type: note\ntitle: Old one deep")
+    page("projects/old-one/cos.md", "type: note\ntitle: Old one cos")
+    page("projects/old-one/ops.md", "type: note\ntitle: Old one ops")
     page("projects/ember.md", "type: project\ntitle: Ember\ndisplay-name: team-ember\nkeeper: team-ember-main\nagents:\n  team-ember-main: talks\n  background:\n    team-ember-builder: builds\nstatus: active")
     page("projects/ember/legacy.md", "type: project\ntitle: Ember legacy\nsession: team-ember")
     page("projects/ember/legacy/deep.md", "type: note\ntitle: Ember deep")
@@ -486,6 +488,49 @@ def part_keeper_gates():
     check("retired marked project: the name line is no session, and no role carries `retired` for a marked agent; the marked builder is a back agent with the flag",
           (write_record({OLD: entry("projects/old-one", name="team-old", status="archived", agents={"team-old-main": agent(True, "talks"), "team-old-builder": agent(False, "builds", keeper=True)})}),
            C(anchors.session_roles(R(), set()).get("team-old-builder")) == {"role": "back", "project": "projects/old-one", "keeper": True} and "team-old" not in anchors.session_roles(R(), set()))[1])
+
+    # ---- 5b. the page debt of a sub-page of a retired project goes to the background agent whose mandate names the page, not to the front agent
+    COS = "prj_" + "9a1c4e73"
+    def retired_rec(old_agents, cos_agents=None, **cos_kw):
+        ents = {OLD: entry("projects/old-one", name="team-old", status="archived", agents=old_agents)}
+        if cos_agents is not None:
+            ents[COS] = entry("projects/old-one/cos", **cos_kw, agents=cos_agents)
+        write_record(ents)
+    OLD_AG = {"team-old-main": agent(True, "talks"), "team-old-builder": agent(False, "builds")}
+    def keeper_of(key): return telling.pilot_keeper(key)
+    # (2) nothing names the page: the project's front agent, as before
+    retired_rec(OLD_AG)
+    check("retired project, no mandate names the sub-page: its debt goes to the project's -main agent as before", keeper_of("projects/old-one/cos") == ("team-old-main", "name"), keeper_of("projects/old-one/cos"))
+    # (1a) the sub-page's own entry lists a lead
+    retired_rec(OLD_AG, {"team-old-cos": agent(False, "handles outside events for this project")})
+    check("retired project, the sub-page's own entry lists a lead with no mark: its debt goes to that lead, never the front agent", keeper_of("projects/old-one/cos") == ("team-old-cos", "agent") and keeper_of("projects/old-one/ops") == ("team-old-main", "name"), (keeper_of("projects/old-one/cos"), keeper_of("projects/old-one/ops")))
+    # (1b) a mandate of the retired project's own agents names the page
+    retired_rec({**OLD_AG, "team-old-ops": agent(False, "keeps projects/old-one/ops current and answers its mail")})
+    check("retired project, a lead's mandate names the sub-page: its debt goes to that lead; a page it does not name still goes to the -main agent; a longer key is not named by a shorter one",
+          keeper_of("projects/old-one/ops") == ("team-old-ops", "agent") and keeper_of("projects/old-one/cos") == ("team-old-main", "name") and kp.named_lead("projects/old-one/ops2", {**R(), "projects/old-one/ops2": {"status": "x"}}) == "", (keeper_of("projects/old-one/ops"), keeper_of("projects/old-one/cos")))
+    retired_rec({**OLD_AG, "team-old-ops": agent(False, "keeps projects/old-one/ops current")})
+    check("... and a mandate that names the page above it serves the pages under it (the nearest ancestor), never the front agent", keeper_of("projects/old-one/ops") == ("team-old-ops", "agent") and kp.named_lead("projects/old-one/ops/deep", R()) == "team-old-ops", kp.named_lead("projects/old-one/ops/deep", R()))
+    # the debt's relay when the audit's page call could not write: the same agent
+    from stackshot.service import page_debt as pdebt2
+    sent2 = []
+    _relay2, _rule2, _forget2 = pdebt2._telling.pilot_relay_many, pdebt2._routing.rule, pdebt2.page_debt_forget
+    pdebt2._telling.pilot_relay_many = lambda keeper, rows, head="": (sent2.append(keeper) or ["n1"]); pdebt2._routing.rule = lambda nid, how, **kw: None; pdebt2.page_debt_forget = lambda *a, **k: None
+    try:
+        to_ops = pdebt2.page_debt_fallback("projects/old-one/ops", {}, [("a1", "changed", "someone")], "the call failed", 0.0)
+        to_cos = pdebt2.page_debt_fallback("projects/old-one/cos", {}, [("a1", "changed", "someone")], "the call failed", 0.0)
+    finally:
+        pdebt2._telling.pilot_relay_many, pdebt2._routing.rule, pdebt2.page_debt_forget = _relay2, _rule2, _forget2
+    check("page debt fallback: a retired project's sub-page goes to the lead its mandate names, a page nothing names to the project's builder as before", (to_ops, to_cos) == ("team-old-ops", "team-old-builder"), (to_ops, to_cos, sent2))
+    # (4) a mark wins: the project's own, and a sub-page's own mark
+    retired_rec({**OLD_AG, "team-old-builder": agent(False, "builds", keeper=True), "team-old-ops": agent(False, "keeps projects/old-one/ops current")})
+    check("retired project with a mark: the mark still wins over a mandate that names the sub-page", keeper_of("projects/old-one/ops") == ("team-old-builder", "name") and kp.named_lead("projects/old-one/ops", R()) == "", keeper_of("projects/old-one/ops"))
+    retired_rec({**OLD_AG, "team-old-ops": agent(False, "keeps projects/old-one/ops current")}); ent = json.loads(REC.read_text())
+    ent["projects"][OLD]["page_keepers"] = {"projects/old-one/ops": "team-old-main"}; REC.write_text(json.dumps(ent), encoding="utf-8"); pr._CACHE["sig"] = None
+    check("retired project, a sub-page with a mark of its own: the mark wins over the mandate", keeper_of("projects/old-one/ops") == ("team-old-main", "agent"), keeper_of("projects/old-one/ops"))
+    # (3) a live project is read as before
+    write_record({F: forge(), **{COS: entry("projects/forge/sub", agents={"team-sub-lead": agent(False, "keeps projects/forge/sub current")})}})
+    check("live project: a lead whose mandate names the sub-page changes nothing (the debt goes to the project's -main agent, as before)", keeper_of("projects/forge/sub") == ("team-forge-main", "name") and kp.named_lead("projects/forge/sub", R()) == "", keeper_of("projects/forge/sub"))
+    write_record({})
 
     # ---- 6. a status or hub change of the record reads the keeper of the pages under it again (also while the page's own lines still say what they said: the mirror has not been written)
     write_record({F: forge(status="archived")})

@@ -33,6 +33,13 @@ document) and its row says `page_mark: true`, so `fields` answers "mark" for it;
 The verbs (project_verbs.py) write the mark: `agent_add` marks a project's first agent, `agent_retire` and `agent_rename` move it, `keeper` moves it on purpose, and `page_keeper` sets or clears the own mark of sub-pages. `successor` names the agent a
 retired keeper's mark moves to, and `problems_of` reads what is wrong with a mark (registry_report.keeper_debts turns it into the four debts the registry check carries).
 
+The debt of a page update (telling.pilot_keeper, who a board write on an item of that page owes) takes this order: the page's own mark (its row's role "agent"); else, only when the project is retired
+and the page is a sub-page, the background agent that `named_lead` finds; else the project's keeper as above. `named_lead` reads the registry rows' background agents and their mandate lines, and
+takes, first, the background agents the sub-page's own row lists (its own project entry), else the background agents whose mandate line names the page's own key or, failing that, the nearest page
+above it (a key counts as named only as a whole path: `projects/alpha/cos` does not name `projects/alpha/cos2`; the top-level page itself is the last ancestor looked at); several agents at one
+step: the builder (builder_in), else the first listed. When none is found the order above goes on unchanged, so a retired project's sub-page still ends at the front agent only after the project's
+lead and main. A live project, a sub-page with a mark of its own or one it inherits, and a retired project with a mark, never reach this step; the keeper mark itself is not moved by it, the `page_keeper` verb still refuses a retired project.
+
 Stdlib only at load; router_live and anchors (and projects, for the retired words) are imported lazily inside the functions that derive or read the status, never at load."""
 from __future__ import annotations
 
@@ -242,6 +249,32 @@ def fields(key: str, reg: dict, _seen: tuple = ()) -> dict:
 
 
 # ----------------------------------------------------------------------------- what the verbs and the debts need
+def _names(mandate: str, key: str) -> bool:
+    """Does the mandate line name the page `key` as a whole path (not as the start of a longer key or word)?"""
+    return bool(re.search(r"(?<![\w/.-])" + re.escape(key) + r"(?![\w-]|/\w)", mandate or ""))
+
+
+def named_lead(key: str, reg: dict) -> str:
+    """The background agent that owns the page-update debt of the sub-page `key` of a RETIRED project, when it has no mark of its own ("" when the project is live, `key` is a top-level page, or none is found; see the
+    module text for the order): 1. the background agents the row of `key` itself lists; 2. the background agents of any row whose mandate line names `key`, else its nearest ancestor (the top-level page last). At one step the
+    builder (builder_in), else the first listed. Reads only the registry's rows. Never raises."""
+    try:
+        parts = key.strip("/").split("/")
+        if len(parts) < 3 or not retired(key, reg) or marked(key, reg) or marked("/".join(parts[:2]), reg):      # a mark, the page's, the one it inherits or its project's, always wins
+            return ""
+        own = (reg.get(key) or {}).get("back_agents") or {}
+        if isinstance(own, dict) and own:
+            return builder_in({n: {"front": False, "mandate_line": m} for n, m in own.items()}) or str(next(iter(own)))
+        for i in range(len(parts), 1, -1):
+            page = "/".join(parts[:i])
+            hits = {str(n): m for r in reg.values() if isinstance(r, dict) for n, m in (r.get("back_agents") or {}).items() if _names(str(m), page)}
+            if hits:
+                return builder_in({n: {"front": False, "mandate_line": m} for n, m in hits.items()}) or next(iter(hits))
+        return ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def builder_in(agents) -> str:
     """The first background agent of `agents` ({name: {front, mandate_line}}) whose mandate says it builds (anchors.BUILDER, class 0 "build" before class 1), in the map's order; "" when none. The record-side
     lookup of a project's builder, the first step of `successor`. Never raises."""
