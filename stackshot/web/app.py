@@ -520,7 +520,7 @@ def build(
     _routes_ui_api.register(mcp, contact_label=contact_label, runner_status=runner_status, phase_sweep_status=phase_sweep_status)
     _routes_join.register(mcp)      # `GET /join`, the setup page an invite's link names, only on a board that can invite (web/routes/join.py); before the catch-all
     _routes_my_boards.register(mcp)      # `GET /boards`, the signed-in person's boards; a 404 on a board that reads no front door's members file (web/routes/my_boards.py); before the catch-all
-    _routes_answer_frame.register(mcp)      # before the catch-all of board_pages, which answers the address while [ui] answer_frame_origins is empty
+    _routes_answer_frame.register(mcp)      # before the catch-all of board_pages, which answers the address while no origin is set for it (a person's own list, else [ui] answer_frame_origins)
     _routes_canvas.register(mcp)      # before the catch-all too
     _routes_brief.register(mcp, contact_label=contact_label)      # /items/<key>/brief, before the catch-all too
     _routes_board_pages.register(mcp, contact_label=contact_label)
