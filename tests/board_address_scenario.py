@@ -95,7 +95,8 @@ from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
 _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]      # the board's one member; BEA is signed in to the host and is on no list of this board's (the same to this process as a member of another board)
-_cfg.CFG.setdefault("ui", {})["answer_frame_origins"] = [PARENT]
+from stackshot.web import uiprefs as _uiprefs
+if MODE != "ro": _uiprefs.set_frame_origins(ADA, [PARENT])      # the answer frame is the member's own setting
 _signin._auth_mode = lambda: "google"      # the sign-in is asked for, as on the live host (the environment's "off" is for the server's own OAuth, which this suite never starts)
 for i in (1, 2, 3):
     if MODE == "ro": break      # a standby copy writes nothing, not even this
@@ -433,7 +434,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("route table: each redirected segment has a GET route (the list does not outlive the pages)", [g for g in _lr.REDIRECTED if g not in gets and g != "index.html"] == [], [g for g in _lr.REDIRECTED if g not in gets])
     check("route table: each redirected segment moves for a member", all(req("GET", f"/{g}/z", ADA).headers.get("location") == f"/bd/{g}/z" for g in _lr.REDIRECTED if g != "index.html"))
     fr = lambda who, dest: (lambda r: (r.status_code, r.headers.get("location")))(req("GET", "/items/a1/answer-frame", who, headers={"Sec-Fetch-Dest": dest, "Sec-Fetch-Mode": "navigate"}))
-    check("a signed-out frame at the old answer-frame address is the app's own page (no sign-in redirect in a frame); a member's frame moves", fr(None, "iframe")[0] == 200 and fr(ADA, "iframe") == (302, "/bd/items/a1/answer-frame"), (fr(None, "iframe"), fr(ADA, "iframe")))
+    check("a signed-out request at the old answer-frame address gets the board's sign-in redirect like any other page (the frame itself exists only for a person with a setting); a member's frame moves", fr(None, "iframe") == (302, "/ui/login?next=%2Fitems%2Fa1%2Fanswer-frame") and fr(ADA, "iframe") == (302, "/bd/items/a1/answer-frame"), (fr(None, "iframe"), fr(ADA, "iframe")))
 
     TRICKS = [("other case", "/BD/items/a1", None), ("a doubled slash first", "//bd/items/a1", None), ("a doubled slash inside", "/bd//items/a1", None), ("a dot segment", "/bd/./items/a1", None),
               ("a dot-dot segment", "/bd/../items/a1", None), ("a dot-dot after the item", "/bd/items/a1/..", None), ("a dot-dot first", "/../bd/items/a1", None),

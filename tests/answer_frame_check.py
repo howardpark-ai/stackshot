@@ -1,6 +1,6 @@
 """Answer-frame check (a browser; run by .github/workflows/browser.yml, not in the suite loop). The routes and what the pages say are tests/answer_routes_scenario.py; this is what only a
 browser shows. It starts the server in-process over HTTPS on localhost with a temporary config and fixture data (no live store, no network beyond this machine), and two parent pages on other
-origins (two more ports): one the config lists, one it does not. A browser signed in with the board's cookie then checks that:
+origins (two more ports): one the signed-in person's own setting lists, one it does not. A browser signed in with the board's cookie then checks that:
 
   - the listed parent gets the frame's messages, with exactly the contract's fields: on load, the height (and no scroll inside the frame at that height), the state and whether the note box has focus;
   - at 390 px wide nothing scrolls sideways, in every state the frame can show;
@@ -8,7 +8,6 @@ origins (two more ports): one the config lists, one it does not. A browser signe
   - two frames of one item share the pick, the note, the send under way and how it ended;
   - the parent's refresh and theme are taken from the parent window at a listed origin and from nobody else;
   - a parent that is not listed cannot frame it, nor a listed parent that is itself framed by an unlisted page;
-  - signed out it shows only the link to the item, which opens in a new tab, and it reads again once signed in.
 
     tests/run-suite answer_frame_check     → exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -69,8 +68,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
 toml = _instance.set_person(toml)
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[home] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'),
                  (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
-                 (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false'),
-                 (r'(?m)^answer_frame_origins = \[\]', f'answer_frame_origins = ["{LISTED}", "https://chat.example.com"]')):
+                 (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{EMAIL}"]'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
@@ -202,6 +200,8 @@ def shot(pg, name):
         pathlib.Path(SHOTS).mkdir(parents=True, exist_ok=True); pg.wait_for_timeout(300); pg.screenshot(path=str(pathlib.Path(SHOTS, name + ".png")), full_page=True)
 
 
+from stackshot.web import uiprefs as _uiprefs
+_uiprefs.set_frame_origins(EMAIL, [LISTED, "https://chat.example.com"])      # the person's own setting: the one place the allowed origins come from
 srv = uvicorn.Server(uvicorn.Config(server.mcp.http_app(), host="127.0.0.1", port=PORT, log_level="warning", lifespan="on", ssl_certfile=str(T / "tls.crt"), ssl_keyfile=str(T / "tls.key")))
 th = threading.Thread(target=srv.run, daemon=True); th.start()
 
@@ -370,12 +370,6 @@ def run(br):
     item(15, ask=ASK2, answers=[OLD, unread]); reread(pg, 15); wait_state(pg, "open")
     off(15, OLD, unread); reread(pg, 15); wait_state(pg, "closed")
     check("a question drawn after an answer the frame never read, then taken off: closed, that answer not shown", answered_by not in body_text(pg), body_text(pg)); done(pg)
-    lapse = context(); pg = parent(lapse, ("f", "/items/a14/answer-frame")); wait_state(pg, "closed")
-    inner(pg).evaluate("() => { window.drawnClosed = true }")
-    lapse.clear_cookies(); reread(pg, 14); wait_state(pg, "signed_out")
-    off(14, OLD); lapse.add_cookies([cookie()]); reread(pg, 14); wait_state(pg, "closed")
-    check("first drawn closed, the sign-in run out and back: it reads again without loading anew, the older answer not shown", answered_by not in body_text(pg) and inner(pg).evaluate("() => window.drawnClosed === true"), body_text(pg))
-    done(pg); lapse.close()
 
     # ---- 6. long words; the device's theme
     pg = parent(ctx, ("f", "/items/a8/answer-frame")); wait_state(pg, "open"); fits("long unbroken words", pg)
@@ -410,29 +404,21 @@ def run(br):
     check("nothing was recorded by any of it", answers(9) == [], answers(9))
     ctx.close()
 
-    # ---- 8. signed out, then signed in
-    out = context(signed_in=False)
-    pg = parent(out, ("f", "/items/a7/answer-frame")); wait_state(pg, "signed_out")
-    t = body_text(pg)
-    check("signed out: a link to the item and no word of it", i18n.EN["frame.signed_out"] in t and "zebraword" not in t and "Ship" not in t and "titleword" not in t and inner(pg).query_selector("form, input, button, textarea") is None, t)
-    fits("signed out", pg); shot(pg, "11-signed-out")
-    with out.expect_page() as popup:
-        inner(pg).click("#aframe a")
-    tab = popup.value
-    tab.wait_for_load_state("domcontentloaded")
-    check("its link opens the item on the board in a new tab, and the parent stays", tab.url.startswith(BOARD) and pg.url.startswith(LISTED) and msgs(pg)[-1]["state"] == "signed_out", (tab.url, pg.url))
-    tab.close()
-    inner(pg).evaluate("() => { window.drawnSignedOut = true }")
-    out.add_cookies([cookie()]); pg.bring_to_front(); inner(pg).evaluate("() => window.dispatchEvent(new Event('focus'))"); wait_state(pg, "open"); pg.wait_for_timeout(500)
-    check("signed in meanwhile: coming back to the frame loads it again, with the question", "zebraword" in body_text(pg) and look(pg)["send"] is False and inner(pg).evaluate("() => window.drawnSignedOut === undefined"), body_text(pg))
+    lapse = context(); pg = parent(lapse, ("f", "/items/a14/answer-frame")); wait_state(pg, "closed")
+    inner(pg).evaluate("() => { window.drawnClosed = true }")
+    lapse.clear_cookies(); reread(pg, 14); wait_state(pg, "signed_out")
+    off(14, OLD); lapse.add_cookies([cookie()]); reread(pg, 14); wait_state(pg, "closed")
+    check("first drawn closed, the sign-in run out and back: it reads again without loading anew, the older answer not shown", answered_by not in body_text(pg) and inner(pg).evaluate("() => window.drawnClosed === true"), body_text(pg))
+    done(pg); lapse.close()
+    lapse = context(); pg = parent(lapse, ("f", "/items/a7/answer-frame")); wait_state(pg, "open")
     card(pg, "Ship"); inner(pg).fill("form.hanswer textarea", "kept over a sign-in that ran out")
-    out.clear_cookies(); press(pg); wait_state(pg, "signed_out"); pg.wait_for_timeout(500)
-    check("a sign-in that ran out before Send: signed out, nothing recorded", answers(7) == [] and "zebraword" not in body_text(pg), (answers(7), body_text(pg)))
-    out.add_cookies([cookie()]); pg.evaluate("(m) => send('f', m)", {**ASKD, "do": "refresh"}); wait_state(pg, "open"); pg.wait_for_timeout(500)
-    check("…signed in again, the pick and the note are still there, the old notice gone", look(pg)["note"] == "kept over a sign-in that ran out" and "Ship" in look(pg)["pick"] and look(pg)["send"] and inner(pg).query_selector("#afmsg .isent") is None, look(pg))
-    press(pg); wait_state(pg, "answered")
-    check("…and it can be answered from there", len(answers(7)) == 1 and answers(7)[0].get("choice") == "Ship" and answers(7)[0].get("text") == "kept over a sign-in that ran out", answers(7))
-    done(pg); out.close()
+    lapse.clear_cookies(); reread(pg, 7); wait_state(pg, "signed_out")
+    t = body_text(pg)
+    check("first drawn open, the sign-in run out: the frame says signed out, with a link to the item and no word of it", i18n.EN["frame.signed_out"] in t and "zebraword" not in t and inner(pg).query_selector("form, input, button, textarea") is None, t)
+    fits("signed out", pg); shot(pg, "11-signed-out")
+    lapse.add_cookies([cookie()]); reread(pg, 7); wait_state(pg, "open"); pg.wait_for_timeout(500)
+    check("…signed in again, the pick and the note are still there and it can be answered", look(pg)["note"] == "kept over a sign-in that ran out" and "Ship" in look(pg)["pick"] and look(pg)["send"], look(pg))
+    done(pg); lapse.close()
 
     # ---- every message of the run
     check("every message held exactly the contract's fields and a contract state", seen and all(set(m) == FIELDS and m["state"] in STATES and m["source"] == "stackshot" and m["v"] == 1 and isinstance(m["typing"], bool) and isinstance(m["height"], int) for m in seen),

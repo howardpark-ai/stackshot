@@ -10,7 +10,7 @@ What is stored, in one small JSON file in the state dir (<state>/ui-prefs.json),
                stored as no key; only a person who closed it has `"panel_open": false`, and opening it again removes the key. A key of any other value reads as open, so a file
                written before this key existed needs no migration. Under 800 px the panel is a drawer that starts closed whatever this says, and the drawer is never stored.
   frame_origins  the https origins of the person's own sites that may show the answer frame (GET /items/<key>/answer-frame) in a frame, at most MAX_FRAME_ORIGINS, each exactly as
-               config.frame_origin writes one. A person with none has no key; saving an empty list removes it. The board's [ui] answer_frame_origins is the fallback for a person with none.
+               config.frame_origin writes one. A person with none has no key; saving an empty list removes it.
   lang         the language the person reads the pages in, a code of i18n.LANGS. A person who never picked has no key and reads the board's default language (i18n.board_default: its configured locale, else English); a pick, English included, is stored as `"lang": "<code>"` and wins over it.
                A value that is not one of LANGS counts as no pick. Whether that language has a catalog is the page renderer's question (i18n.available), not this file's.
 

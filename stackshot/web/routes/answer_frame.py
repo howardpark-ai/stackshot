@@ -1,6 +1,6 @@
 """answer_frame.py: the route of GET /items/{key}/answer-frame, one item's answer block for another site of the instance to show in a frame (docs/answer-frame.md; the page itself is ui/answer_frame.py).
 
-It exists only for a viewer who has set origins of their own (uiprefs frame_origins, POST /prefs/frame-origins) or while [ui] answer_frame_origins names a site that may frame it (the fallback, to be removed in a later release); with both empty the address is answered by the board's catch-all, as a path no route has. Its answers, and no
+It exists only for a viewer who has set origins of their own (uiprefs frame_origins, POST /prefs/frame-origins); with none the address is answered by the board's catch-all, as a path no route has. Its answers, and no
 other route's, say who may frame them (Content-Security-Policy: frame-ancestors) and so leave out the X-Frame-Options every other answer gets (web/frame_guard.py). Who may answer is not
 decided here: the form posts to the item's own answer route (routes/answers.py) with its own gates. A GET writes nothing.
 
@@ -15,8 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 
-from stackshot.core import config as _cfg, store as _store
-from stackshot.github import ghsync as _gh
+from stackshot.core import store as _store
 from stackshot.model.ids import _ITEM_KEY, _item_gid
 from stackshot.web import i18n as _i18n
 from stackshot.web.answers import _answer_token
@@ -28,7 +27,7 @@ from stackshot.web.ui import under
 
 
 def _headers(origins: list[str]) -> dict[str, str]:
-    """The frame page's headers. `origins` are validated ones (core/config.py frame_origin, from the viewer's own setting or the config): nothing else is ever written into the header. The answer depends on who asks, so it varies by cookie."""
+    """The frame page's headers. `origins` are validated ones (core/config.py frame_origin, from the viewer's own setting): nothing else is ever written into the header. The answer depends on who asks, so it varies by cookie."""
     return {"Content-Security-Policy": "frame-ancestors 'self' " + " ".join(origins), "Cache-Control": "no-store", "Vary": "Cookie", "X-Content-Type-Options": "nosniff"}
 
 
@@ -44,14 +43,10 @@ def _since(v: str) -> float | None:
 
 
 def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: str, since: str) -> tuple[str, int]:
-    """(the page, its status). Without a board session nothing is looked up, so the page is the same for an item that exists and one that does not."""
+    """(the page, its status). The route answers only a signed-in person with a setting of their own."""
     from stackshot.web.ui import answer_frame as frame, render
     common = {"key": raw, "origins": origins, "lang": lang, "theme": theme, "drawn": time.time()}      # the time is taken before the store is read: an answer recorded after it is newer than this drawing
     with _i18n.use(lang):
-        if not email:
-            from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in
-            href = _mb.item_at(raw) if _mb.enabled() else under(_gh.item_page(raw))
-            return frame.page(frame.signed_out_body(href), state="signed_out", href=href, **common), 200
         gid = _item_gid(raw)
         board = render.Board(str(_store.STORE)) if gid else None
         try:
@@ -68,7 +63,7 @@ def _draw(raw: str, email: str, lang: str, theme: str, origins: list[str], was: 
 async def answer_frame(request: Request):
     raw = str(request.path_params.get("key") or "")
     email = _signin._ui_email(request)
-    origins = _uiprefs.frame_origins_of(email) or _cfg.answer_frame_origins()      # the viewer's own list first, the board's [ui] answer_frame_origins as the fallback; both read on every request
+    origins = _uiprefs.frame_origins_of(email)      # the viewer's own list only, read on every request
     if not origins:      # not set up: no such page. The catch-all answers, with its own sign-in and 404, as it did before the route was there
         request.scope["path_params"] = {"name": f"items/{raw}/answer-frame"}
         return await site_file(request)

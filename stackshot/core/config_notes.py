@@ -59,7 +59,6 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out: list[str] = stall_notes(cfg)
     out += _c.keyword_notes(cfg)
     out += _c.gmail_names_notes(cfg)
-    out += _c.answer_frame_notes(cfg)
     out += _c.path_prefix_notes(cfg)
     out += _alias_notes(cfg)
     out += _kind_notes(cfg)

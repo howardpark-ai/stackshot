@@ -1100,15 +1100,6 @@ token_file = "{tmp}/secrets/main-token"
                 c3.cookies.set(_signin._UI_COOKIE, COOKIE)
                 pg = c3.get("/items/a1", follow_redirects=False)
                 check("an item's page at the root (a board with no path prefix) names no board: the one 404, never a 302 to this board's item", pg.status_code == 404 and pg.text == "not found" and "location" not in pg.headers, (pg.status_code, pg.headers.get("location")))
-            from stackshot.core import config as _config
-            _real_origins = _config.answer_frame_origins
-            _config.answer_frame_origins = lambda cfg=None: ["https://frame.example.invalid"]
-            try:
-                with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c4:      # no cookie: a caller with no board session, in a frame (as a browser loads it)
-                    fr = c4.get("/items/a1/answer-frame", headers={"Sec-Fetch-Dest": "iframe"}, follow_redirects=False)
-            finally:
-                _config.answer_frame_origins = _real_origins
-            check("a signed-out answer frame links the board's item at `/?item=main/<key>`, not at /items/<key>", fr.status_code == 200 and 'href="/?item=main/a1"' in fr.text and 'href="/items/a1"' not in fr.text, (fr.status_code, fr.headers.get("location"), re.findall(r'href="[^"]*"', fr.text)[:6]))
         finally:
             _ui.PREFIX = "/main"
 
