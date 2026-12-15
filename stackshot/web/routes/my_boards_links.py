@@ -231,6 +231,11 @@ def item_page_at(request: Request, key: str) -> str:
     return item_at(key) if resolve_board(request) else ROOT
 
 
+def elsewhere(scope) -> bool:
+    """True for a page whose scope is exactly one board that is not this server's: its pages and canvases are another server's."""
+    return len(tuple(scope)) == 1 and tuple(scope) != (own_name(),)
+
+
 def is_own_scope(scope) -> bool:
     """True for a page whose scope is exactly this server's board (`/?board=<name>`): the one page of the shell that may draw one board's search and Projects."""
     return tuple(scope) == (own_name(),)
