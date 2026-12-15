@@ -629,6 +629,11 @@ def _busy_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     return done
 
 
+def _board_has_front() -> bool:
+    """Does the board have a front agent: a session the role map marks front and not retired (the role map `_front_of_project` reads)? Raises when the roles cannot be read: the caller logs that as a failed read."""
+    return any(isinstance(r, dict) and r.get("role") == "front" and not r.get("retired") for r in _anc.session_roles().values())
+
+
 def _front_of_project(who: str, project: str) -> bool:
     """Is `who` a front agent of `project`: a front agent by the server's own answer (`telling.front_keeper`, the one the hourly line, the idle hand-over and the busy-stretch tell use, which is no for the project's own keeper and for a
     role map that cannot be read) and, by the role map, one listed (role front, not retired) on that very project? Raises when the roles cannot be read: the pick-up reads that as no."""
@@ -712,6 +717,8 @@ def _front_pickup_tick(now: "float | None" = None, items: "dict[str, dict[str, A
         return []
     now = time.time() if now is None else now
     try:
+        if front is None and present is None and not _board_has_front():
+            return []      # no front agent on this board: nothing to pick up, and no prompts folder to read
         items = items if items is not None else _hooks().next_report_all(None)
         env = env if env is not None else _silence_env()
         snap = snap if snap is not None else (_as.snapshot() or {})
@@ -788,6 +795,8 @@ def _front_handon_tick(now: "float | None" = None, items: "dict[str, dict[str, A
     now = time.time() if now is None else now
     acted = acted if acted is not None else set()
     try:
+        if front is None and present is None and not _board_has_front():
+            return []      # no front agent on this board: nothing to hand on, and no prompts folder to read
         items = items if items is not None else _hooks().next_report_all(None)
         env = env if env is not None else _silence_env()
         snap = snap if snap is not None else (_as.snapshot() or {})

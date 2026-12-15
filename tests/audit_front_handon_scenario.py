@@ -532,6 +532,27 @@ def part_handon():
         finally: audit_ticks_svc._hand_idle_builders = real_builders
     check("10 a background-agent lookup that fails hands nothing on and leaves the item alone for that tick (one line)", got10e == ([], []) and len(e10e.handon_lines) == 1 and mover_of(1) == "a-main", (got10e, e10e.text))
 
+    # ---- 10b. a board with no front agent has no prompts folder to read, and says nothing; a front agent with the folder missing is a fault that stays visible
+    import shutil
+    wipe(); put(1, act=120); before = rd(1); shutil.rmtree(stamps_dir())
+    real_roles = audit_ticks_svc._anc.session_roles
+    def both_ticks_quiet(roles):
+        audit_ticks_svc._anc.session_roles = lambda *a, **k: roles
+        try:
+            with _Err() as e:
+                s = snap(at(0))
+                got = (audit_ticks_svc._front_handon_tick(now=at(0), snap=s), audit_ticks_svc._front_pickup_tick(now=at(0), snap=s))
+        finally: audit_ticks_svc._anc.session_roles = real_roles
+        return got, e
+    try:
+        got10f, e10f = both_ticks_quiet({"a-back": {"role": "back", "project": "projects/alpha"}, "a-main": {"role": "front", "project": "projects/alpha", "retired": True}})
+        check("10 a board with no front agent and no prompts folder: both front ticks skip with no line and no tell", got10f == ([], []) and e10f.text == "" and sent == [] and untouched(1, before) and not stamps_dir().exists(), (got10f, e10f.text))
+        got10g, e10g = both_ticks_quiet(real_roles())
+        check("10 a front agent and no prompts folder: each tick still logs its read failure (one line each), nothing is started and the folder is not made",
+              got10g == ([], []) and len(e10g.handon_lines) == 1 and "stands still, a read failed" in e10g.handon_lines[0] and len(e10g.pickup_lines) == 1 and "stands still, a read failed" in e10g.pickup_lines[0]
+              and sent == [] and not stamps_dir().exists(), (got10g, e10g.text))
+    finally: stamps_dir().mkdir(exist_ok=True)
+
     # ================================================================ 11. the switches
     wipe(); put(1, act=120); _cfg.CFG["audit"]["hourly_line"] = False
     check("11 with the hourly line off the hand-on stands still", th(0) == [] and mover_of(1) == "a-main")
