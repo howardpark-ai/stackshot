@@ -343,9 +343,8 @@ def _write(toks: list[Token]) -> str:
 
 
 def repair(r: Any) -> tuple[str | None, list[str]]:
-    """A row that fails its check, kept: first each bare `&` in an attribute value written `&amp;`; then, where one start tag is the only thing refused, that tag without the attribute that is refused (without all its attributes where
-    no one attribute is), or an unlisted tag taken out with its end tag and its content kept. → (the repaired row, what was changed as `tag attribute` names, never text), (None, ...) when the row is not repaired by that
-    (more than one tag refused, or the row the reader cannot take to its end), which is `_plain`'s. The row that comes back passes `_row_ok`."""
+    """A row that fails its check, kept: first each bare `&` in an attribute value written `&amp;`; then, each refused start tag, however many, without the attribute that is refused (without all its attributes where
+    no one attribute is), else taken out with its end tag and its content kept. → (the repaired row, what was changed as `tag attribute` names, never text), (None, ...) only for a row the reader cannot take to its end, which is `_plain`'s. The row that comes back passes `_row_ok`."""
     notes: list[str] = []
     if not isinstance(r, str) or len(r) > ROW_BYTES_MAX:
         return None, notes
@@ -357,7 +356,6 @@ def repair(r: Any) -> tuple[str | None, list[str]]:
         return None, notes
     out: list[Token] = []
     stack: list[tuple[str, bool]] = []      # (tag, kept)
-    hit = 0
     for t in toks:
         if isinstance(t, End):
             if not stack or stack[-1][0] != t.tag:
@@ -367,21 +365,24 @@ def repair(r: Any) -> tuple[str | None, list[str]]:
         elif isinstance(t, Start):
             kept = [x for x, k in stack if k]
             if _tag_bad(t, kept):
-                hit += 1
-                if hit > 1:
-                    return None, notes
-                if t.tag not in _TAGS or (t.void and t.tag not in _VOID) or (t.tag == "li") != (not kept or kept[-1] in ("ol", "ul")):
-                    notes.append(t.tag)      # the tag itself: taken out, its words stay
-                    if not t.void and t.tag not in _VOID:
-                        stack.append((t.tag, False))
-                    continue
-                one = [a for a in t.attrs if parse_ok_without(t, a)] if t.tag != "a" else []
-                if t.tag != "a" and len(one) == 1:
-                    t = Start(t.tag, tuple(a for a in t.attrs if a is not one[0]), t.void)
-                    notes.append(f"{t.tag} {one[0][0]}")
-                else:
-                    notes.extend(f"{t.tag} {k}" for k in _bad_attrs(t))
-                    t = Start(t.tag, (), t.void)
+                if t.tag in _TAGS and not (t.void and t.tag not in _VOID) and (t.tag == "li") == (not kept or kept[-1] in ("ol", "ul")):
+                    one = [a for a in t.attrs if parse_ok_without(t, a)] if t.tag != "a" else []
+                    if len(one) == 1:
+                        t2 = Start(t.tag, tuple(a for a in t.attrs if a is not one[0]), t.void)
+                        notes.append(f"{t.tag} {one[0][0]}")
+                    else:
+                        t2 = Start(t.tag, (), t.void)
+                        notes.extend(f"{t.tag} {k}" for k in _bad_attrs(t))
+                    if not _tag_bad(t2, kept):
+                        t = t2
+                        out.append(t)
+                        if t.tag not in _VOID:
+                            stack.append((t.tag, True))
+                        continue
+                notes.append(t.tag)      # the tag itself: taken out, its words stay
+                if not t.void and t.tag not in _VOID:
+                    stack.append((t.tag, False))
+                continue
             out.append(t)
             if t.tag not in _VOID:
                 stack.append((t.tag, True))

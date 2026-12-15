@@ -578,7 +578,7 @@ def update_unlocked(
             elif f_ := _fg.goal_fault(description):
                 fc.add(f_, text=True)
         item["description"] = description
-    _row_text.check(fc, {"description": description, "ask": ask, "options": opts, "step": step, "next": next})      # the words the card draws: kept as written where the card repairs them (the reply says so), refused where it could not keep them
+    _row_text.check({"description": description, "ask": ask, "options": opts, "step": step, "next": next})      # the words the card draws: kept as written; where the card repairs them the reply says so
     open_keys = {_steps.key(s["text"]) for s in _steps.view(item_was.get("metadata"), keeper=keeper_was) if s["status"] == _steps.OPEN} if (was != "completed" or reopening) else set()      # the open steps as the item stood
     was_meta = item_was.get("metadata") or {}
     group = {k for k in was_meta.get("step_lines") or [] if isinstance(k, str)} if str(was_meta.get("step") or "").strip() else set()      # the keys of the lines the stored step was split into: they belong to it only while it is stored

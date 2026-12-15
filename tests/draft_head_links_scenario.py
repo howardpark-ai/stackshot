@@ -407,8 +407,8 @@ def part_row_check():
     """Scenario test for the card's row check (web/home_rows.py) and the save-time check of the words a row is drawn from (service/row_text.py). Fixture data, no live store, no network, no server socket.
 
   1  the board's own markup: every kind of row it emits (a decision with the draft head's dl, an ask and options, a step, a description, a link whose address has an ampersand) passes the row check as drawn
-  2  the repair: a row refused on one tag keeps its words and other links (one log line of names, never text); an ampersand in an address is written &amp;; two refused tags fall to plain text
-  3  the save: text the card repairs is saved as written and the reply says what the card changes; text it could not keep (two refused links) is refused, naming the field
+  2  the repair: a row keeps its words and other links whatever number of tags are refused (one log line of names, never text); an ampersand in an address is written &amp;; only a row the reader cannot take falls to plain text
+  3  the save: text the card repairs is saved as written and the reply says what the card changes; a save is never refused for card text, however many links are bad
 
     tests/run-suite draft_head_links       -> exit 0 / 1"""
     import html, json, os, re, subprocess, sys, pathlib, time, logging
@@ -533,7 +533,7 @@ def part_row_check():
     check("1 own markup: checked() gives each row back as drawn, and logs nothing", got is not None and got["lists"] == shape["lists"] and not caps, (caps, [k for k in shape["lists"] if got and got["lists"][k] != shape["lists"][k]]))
     check("1 own markup: the decision row's head is a dl, and it passes", any("<dl" in row and "<dt>" in row and "<dd>" in row and _rows.parse(row) is not None for _, g, row in rows if g == "a1"), None)
 
-    # ================================================================ 2. a row refused on one tag is repaired, with one log line of names
+    # ================================================================ 2. a row refused on any number of tags is repaired, with one log line of names
     base = '<li class="irow hrow"><a class="ir-link" href="/items/7"><span class="ir-id">#7</span> <span class="hgoal">decide <a href="https://other.example/x" target="_self">this page</a> now</span></a></li>'
     caps.clear(); got = _rows.checked({**shape, "lists": {**shape["lists"], "waiting": [base]}, "counts": {**shape["counts"], "waiting": 1}}, "main")
     fixed = got["lists"]["waiting"][0]
@@ -544,11 +544,21 @@ def part_row_check():
     odd = '<li class="irow hrow"><a class="ir-link" href="/items/7">x <blink>look</blink> y</a></li>'
     check("2 repair: an unlisted tag that is the one refusal is taken out and its words stay", (repair(odd)[0] or "").count("look") == 1 and "<blink" not in (repair(odd)[0] or "<blink"), repair(odd))
     two = '<li class="irow hrow"><script>x</script><a href="https://o.example/" target="_self">y</a></li>'
-    check("2 repair: two refused tags are not repaired", repair(two)[0] is None, repair(two))
+    fx, nt = repair(two)
+    check("2 repair: two refused tags in one row are both repaired: the unlisted tag is taken out with its words kept, the link loses its attributes", fx is not None and _rows.parse(fx) is not None and "<script" not in fx and "<a>y</a>" in fx and "x" in fx and "script" in nt and "a target" in nt, (fx, nt))
+    three = '<li class="irow hrow">' + "".join(f'<a href="https://o.example/{i}" target="_self">w{i}</a> ' for i in range(3)) + "</li>"
+    fx3, nt3 = repair(three)
+    check("2 repair: three refused links in one row are all repaired, their words stay", fx3 is not None and _rows.parse(fx3) is not None and fx3.count("<a>") == 3 and all(f"w{i}" in fx3 for i in range(3)) and len(nt3) >= 3, (fx3, nt3))
+    form = '<li class="irow hrow"><form>keep me</form></li>'
+    fxf, _n = repair(form)
+    check("2 repair: a tag that stays refused without its attributes is taken out and its words stay", fxf is not None and _rows.parse(fxf) is not None and "keep me" in fxf and "<form" not in fxf, (fxf, _n))
     caps.clear(); got_h = _rows.checked({**shape, "lists": {**shape["lists"], "waiting": [two]}, "counts": {**shape["counts"], "waiting": 1}}, "main")
-    check("2 fallback: a row that cannot be repaired still falls to plain text, with a log line of the refused names and no text", got_h is not None and _rows.valid(got_h) and len(caps) == 1 and "script" in caps[0] and "a href" in caps[0] and "refused" in caps[0], caps)
+    check("2 repair: a row with two refused tags is kept by the repair, with one log line of names and no text", got_h is not None and _rows.valid(got_h) and len(caps) == 1 and "repaired" in caps[0] and "script" in caps[0] and "a target" in caps[0], caps)
+    unread = '<li class="irow hrow">a < b</li>'
+    caps.clear(); got_u = _rows.checked({**shape, "lists": {**shape["lists"], "waiting": [unread]}, "counts": {**shape["counts"], "waiting": 1}}, "main")
+    check("2 fallback: a row the reader cannot take is the one that still falls to plain text, with a log line and no text", got_u is not None and _rows.valid(got_u) and len(caps) == 1 and "unreadable" in caps[0] and "refused" in caps[0], caps)
 
-    # ================================================================ 3. the save: repairable text is saved as written with a note; text the card cannot keep is refused
+    # ================================================================ 3. the save: repairable text is saved as written with a note
     out = told(lambda: upd(5, next=f"team-back: read [the page]({AMP})"))
     check("3 save: a link with an ampersand in its address is saved as written", f"[the page]({AMP})" in str(mt(5).get("next")), mt(5))
     b = ui_render.Board(f"{tmp}/store"); row5 = next(r for n in LISTS for rr, mod in b.home_lists()[n] for r in [b.home_row(rr, mod, n)] if rr["gid"] == "a5")
@@ -560,9 +570,20 @@ def part_row_check():
     out = told(lambda: mk(description="- Goal: a thing\n- It is at [here](" + APOS + ")\n- Done when done"))
     check("3 create: the same link in a description is saved as written, with the same note", "description has markup the card would refuse as written (a href)" in out, out[:600])
     TWO = f"[a]({APOS}) and [b]({APOS})"
-    refused_nw("3 save: two links the card cannot keep are refused, naming the field and what is not allowed", 5, lambda: upd(5, next=f"team-back: read {TWO}"), "Refused", "next has more than one link or tag the card cannot draw (a href, a href)", "[words](https://address)")
-    refused("3 create: ... also on a create, in a description", lambda: mk(description=f"- Goal: a thing\n- It is at {TWO}\n- Done when done"), "Refused", "description has more than one link or tag the card cannot draw")
-    refused("3 save: ... in an ask", lambda: upd(5, ask=f"Decide: send it {TWO} · Recommend: send it · Stakes: the plan waits either way · By: no date", options=OPTS), "Refused", "ask has more than one link")
+    out = told(lambda: upd(5, next=f"team-back: read {TWO}"))
+    check("3 save: two links the card repairs are saved as written, never refused", f"[a]({APOS})" in str(mt(5).get("next")) and f"[b]({APOS})" in str(mt(5).get("next")), mt(5))
+    check("3 save: ... with one reply line naming the field", out.count("next has markup the card would refuse as written") == 1 and "Refused" not in out, out)
+    THREE = " ".join(f"[w{i}]({APOS}{i})" for i in range(3))
+    out = told(lambda: upd(5, next=f"team-back: read {THREE}"))
+    check("3 save: three bad links in one field are saved as written, with one reply line", all(f"[w{i}]({APOS}{i})" in str(mt(5).get("next")) for i in range(3)) and out.count("next has markup the card would refuse as written") == 1, out)
+    from stackshot.web.ui.render_text import md_inline
+    row3 = '<li class="irow hrow"><span class="hgoal">' + md_inline(THREE) + "</span></li>"
+    fx5, _n5 = repair(row3)
+    check("3 save: ... and the card draws all three, repaired, as a row that passes", _rows.parse(row3) is None and fx5 is not None and _rows.parse(fx5) is not None and all(f"w{i}" in fx5 for i in range(3)) and fx5.count("<a>") == 3, (fx5 or row3)[:600])
+    out = told(lambda: mk(description=f"- Goal: a thing\n- It is at {TWO}\n- Done when done"))
+    check("3 create: ... also on a create, in a description", "description has markup the card would refuse as written" in out and "Refused" not in out, out[:600])
+    out = told(lambda: upd(5, ask=f"Decide: send it {TWO} · Recommend: send it · Stakes: the plan waits either way · By: no date", options=OPTS))
+    check("3 save: ... in an ask", "ask has markup the card would refuse as written" in out and "Refused" not in out, out[:600])
 
     import shutil; shutil.rmtree(tmp, ignore_errors=True)
     print(("ok" if not fails else "FAILED") + f": card row check scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
