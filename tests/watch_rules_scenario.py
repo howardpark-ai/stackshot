@@ -1241,6 +1241,21 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     item(884, wait_kind="anchor", wait_anchor=MURL, wait_event="PR merged", ask_by=day(5), status="completed", su=now0 - 3 * DAY, subject="[home] closed")
     check("matches: a time wait, an item wait and a closed item have no count and no line", all(watching_svc.anchor_matches({**rd(i), "gid": f"a{i}"}) is None for i in (882, 883, 884)) and not mline("a882") and not mline("a883") and not mline("a884"), None)
 
+    # an anchor the hub drops on a shared board (a person's own account) is said not watched; a personal board's and a Slack channel's keep the count line
+    NOTW = "matches: not watched: this board is shared and cannot read a person's own mailbox or Drive"
+    for i_, a_ in ((890, "gmail:0123456789abcdef"), (891, "gmail:q:from:someone-invented"), (892, "slack:C0INVENT01")):
+        item(i_, wait_kind="anchor", wait_anchor=a_, wait_event="a reply", ask_by=day(5), mover=BACK, needs=[], su=now0 - 3 * DAY, watch={"set_at": FL}, subject=f"[home] account anchor {i_}")
+    was_kind = watching_svc._cfg.board_kind
+    try:
+        watching_svc._cfg.board_kind = lambda cfg=None: "shared"
+        check("matches: a gmail thread anchor on a shared board is said not watched", mline("a890") == NOTW, mline("a890"))
+        check("matches: a gmail query anchor on a shared board is said not watched", mline("a891") == NOTW, mline("a891"))
+        check("matches: a Slack channel anchor on a shared board keeps the watcher line", mline("a892").startswith("matches: 0 since ") and "(watcher alive, nothing seen)" in mline("a892"), mline("a892"))
+        watching_svc._cfg.board_kind = lambda cfg=None: "personal"
+        check("matches: a gmail anchor on a personal board keeps the watcher line", mline("a890").startswith("matches: 0 since ") and "(watcher alive, nothing seen)" in mline("a890"), mline("a890"))
+    finally:
+        watching_svc._cfg.board_kind = was_kind
+
     # ================================================================ the example config documents the switches
     ex = pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8")
     check("config: the example documents pause and no longer carries the retired watchers switch", re.search(r"(?m)^pause = false", ex) and not re.search(r"(?m)^watchers *=", ex), None)
