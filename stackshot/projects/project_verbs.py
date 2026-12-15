@@ -2120,15 +2120,29 @@ def board_name() -> str:
         return ""
 
 
+def legacy_board_named() -> set[str]:
+    """The names (case-folded) a session may keep that are exactly its board's name: `[behind_frontdoor] legacy_board_named`, a list of text, read at each call; absent or not a list = none.
+    A session that was named so before the rule `<board>-<project>` or `<board>-<role>` can still register and be renamed to itself; the list is emptied when those sessions are renamed."""
+    v = _cfg.get("behind_frontdoor", "legacy_board_named")
+    return {x.strip().casefold() for x in v if isinstance(x, str) and x.strip()} if isinstance(v, list) else set()
+
+
 def board_form(name: str, board: str) -> bool:
-    """`name` is the board's own name, or starts with `<board>-` and has at least one more character."""
-    return bool(board) and (name == board or (name.startswith(board + "-") and len(name) > len(board) + 1))
+    """`name` starts with `<board>-` and has at least one more character, or is exactly the board's name and on the `legacy_board_named` list."""
+    if not board:
+        return False
+    if name.casefold() == board.casefold():
+        return name.casefold() in legacy_board_named()
+    return name.startswith(board + "-") and len(name) > len(board) + 1
 
 
 def prefix_refusal(name: str, prefixes: list[str], where: str, board: str = "") -> _Refusal | None:
-    """A name that starts with neither the project's name nor its board's name (`board`, "" for none): <project>-<role>, <board>-<role>, or the board's own name."""
+    """A name that starts with neither the project's name nor its board's name (`board`, "" for none): <project>-<role> or <board>-<role>. The board's name alone is refused, a name on `legacy_board_named` excepted."""
+    if board and name.casefold() == board.casefold() and not board_form(name, board):
+        return 400, {"error": f"{name!r} is the name of the board {board}, and a session is not named by its board alone: an agent of {where} is called {board}-<project> or {board}-<role> "
+                              f"(or {prefixes[0]}-<role>)"}
     if not any(name.startswith(p + "-") and len(name) > len(p) + 1 for p in prefixes) and not board_form(name, board):
-        want = f"{prefixes[0]}-<role>" + (f" or {board}-<role> (the board's name: {board} itself is one agent's name)" if board else "")
+        want = f"{prefixes[0]}-<role>" + (f" or {board}-<role> (the board's name, a dash and a project or role: {board} alone is no name)" if board else "")
         return 400, {"error": f"{name!r} does not start with the project's name or with its board's name: an agent of {where} is called {want}"}
     return None
 

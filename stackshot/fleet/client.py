@@ -112,7 +112,7 @@ runs on every box.
                                 One more caller: the fleet tool's New session form, which has no session. A call that carries a pass of an
                                 approved caller key (service/caller_pass.py) whose label covers --sender (the key's label, or a label that starts with it and a `-`)
                                 may list a new agent on any LISTED project, with or without agents (a hidden
-                                project: 403, list it again first with post project-list). The name must still start with the project's name or with its board's name (<board>-<role>, or the board's own name);
+                                project: 403, list it again first with post project-list). The name must still start with the project's name or with its board's name (<board>-<role>; the board's name alone is refused);
                                 it never changes an agent already listed. A label without the key's pass, or a machine token that is not a key, gets the rules above.
                                 The fleet tool's timer, which lists a background agent (--back) for a project with an open want (`client.py background-wanted`), is such a
                                 call too, with its own key.
@@ -137,7 +137,7 @@ runs on every box.
                                 written, no --sender, no lock. Prints the server's JSON {"project", "key", "results": [{name, valid, code, reason}],
                                 "first_free", "prefixes"}: one result per name in the order asked, `code` one of ok | format | prefix | clash | listed |
                                 pending | hub | hidden | retired, `reason` the text the register gives for it (empty for ok), `first_free` the first name
-                                that is valid (null when none is), `prefixes` what the project's names must start with (a name that starts with its board's name, <board>-<role>, or is the board's own name, is valid too). A name already listed on the project
+                                that is valid (null when none is), `prefixes` what the project's names must start with (a name that starts with its board's name, <board>-<role>, is valid too; the board's name alone is not). A name already listed on the project
                                 is not valid (the register changes nothing for it only when side and mandate match); a name a pending entry holds is told held. At most
                                 20 names, none with a comma. A hub page, a hidden project and a retired one answer with that code for every name.
                                 Exit 0 when the call answers, even when every name is invalid · 1 an unknown or ambiguous project (404, 400),
@@ -185,7 +185,7 @@ runs on every box.
                                 `agents:` block follows (project_verbs.agent_rename): written from the record, or, when the page lists agents the record lacks, only the renamed agent's own lines (its key, its name in those agents' mandate text, the `agent:` line of a sub-page) with the page-only agents left as they are and named in the answer's note; the registry, projects.json and
                                 roles.json follow.
                                 It renames no session (the fleet tool's). Same gate as the New session form's calls: --sender must be the label of the key
-                                whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name or with its board's name (<board>-<role>, or the board's own name) and belong to no other project. Prints the server's JSON, exit 0:
+                                whose pass the call carries (or start with it and a `-`), else 403 (no default label: pass it; a machine token that is not a key is refused). NEW must start with the project's name or with its board's name (<board>-<role>; the board's name alone is refused) and belong to no other project. Prints the server's JSON, exit 0:
                                 {"project", "key", "result": "renamed" | "already renamed", "old", "new", "front", "role", "mandate", "note"}. "already
                                 renamed" (200) = OLD is no longer listed and NEW is; the reply carries NEW's front, role and mandate so the caller
                                 can check it is the entry it expects. Treat it as done only for a rename you started (a retry after a lost reply):
