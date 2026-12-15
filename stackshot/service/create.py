@@ -45,6 +45,7 @@ from stackshot.model import similar as _sim
 from stackshot.model import nextlines as _nl
 from stackshot.model import next_rules as _nr
 from stackshot.model import steps as _steps
+from stackshot.service import row_text as _row_text
 from stackshot.model import timeline as _timeline
 from stackshot.model.needs import _canon_needs, _needs_kinds, _needs_sessions
 from stackshot.projects import pages as _pages
@@ -279,6 +280,7 @@ def create_item(
     n_opts = fc.count
     opts = fc.call_text(h.gate_options, options, links=not _writes.question())
     opts_bad = fc.count > n_opts      # the options are refused and not stored here: the checks that read them (alternatives, an open question, the Recommend part) are named as not made, never kept as the same mistake again
+    _row_text.check(fc, {"description": description, "ask": ask, "options": opts, "next": next})      # the words the card draws: kept as written where the card repairs them (the reply says so), refused where it could not keep them
     needs_l = fc.call(_gates.gate_needs, needs, project, owner, default=[]) if (needs if isinstance(needs, list) else needs.strip()) and str(needs).strip().lower() not in h.ask_none else []
     if agent.strip() and agent.strip().lower() not in h.ask_none:    # the older form writes the session into needs
         if (got_agent := fc.call(_gates.gate_needs_session, agent, project, owner, "", owner, _gates.lazy_said(said, owner), "create")) is not None:      # `by` the creator: a live front agent of the project handing the item to a sibling on his words in `said` (as update does)

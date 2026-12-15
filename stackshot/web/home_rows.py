@@ -78,7 +78,13 @@ _CLOSE = re.compile(r"</([A-Za-z][A-Za-z0-9]*)>")
 
 
 def parse(markup: str) -> list[Token] | None:
-    """The tokens of one row as the board wrote it, or None for a row that is not exactly what the board's own renderer writes (the reader above, then `_ok`)."""
+    """The tokens of one row as the board wrote it, or None for a row that is not exactly what the board's own renderer writes (the reader, `_tokens`, then `_ok`)."""
+    toks = _tokens(markup)
+    return toks if toks is not None and _ok(toks) else None
+
+
+def _tokens(markup: str) -> list[Token] | None:
+    """The row read into tokens, or None where the reader cannot take it to its end (the form of a start tag, a stray `<`, a control character). Nothing is held to the allowlist here."""
     if _CTRL.search(markup):
         return None
     toks: list[Token] = []
@@ -104,7 +110,7 @@ def parse(markup: str) -> list[Token] | None:
         else:
             return None
         i = m.end()
-    return toks if _ok(toks) else None
+    return toks
 
 
 def _ok(toks: list[Token]) -> bool:
@@ -157,10 +163,15 @@ def _start_ok(t: Start) -> bool:
             return False
         if v is None:
             continue
-        if "&" in v and k not in _TEXT_ATTRS:
+        u = v
+        if "&" in v and k == "href" and t.tag == "a" and "&" not in v.replace("&amp;", ""):
+            u = v.replace("&amp;", "&")      # the one entity an address may hold: the escaped ampersand of a query string, as the board's renderer writes a link's address; the address is held to its rule as the browser reads it
+            if not _ABS.fullmatch(u):
+                return False
+        elif "&" in v and k not in _TEXT_ATTRS:
             return False      # an entity in an address, an id, a class or any value the page reads: refused, never decoded and rewritten
         if k == "href":
-            if not (_local(v) or _FRAG.fullmatch(v) or (t.tag == "a" and _ABS.fullmatch(v) and (_own_host(v) or (at.get("target") == "_blank" and at.get("rel") in ("noopener", "noopener noreferrer"))))):
+            if not (_local(u) or _FRAG.fullmatch(u) or (t.tag == "a" and _ABS.fullmatch(u) and (_own_host(u) or (at.get("target") == "_blank" and at.get("rel") in ("noopener", "noopener noreferrer"))))):
                 return False
         elif k in _BY_NAME and not _BY_NAME[k].fullmatch(v):
             return False
@@ -274,11 +285,122 @@ def _item_of(r: Any) -> str:
     return (m.group(1) or m.group(2)) if m else ""
 
 
+def _refused(r: Any) -> str:
+    """Where a row fails, as names only (never its text): each refused start tag and attribute (`a href`, `script`), `unreadable` for a row the reader cannot take to its end."""
+    toks = _tokens(r) if isinstance(r, str) and len(r) <= ROW_BYTES_MAX else None
+    if toks is None:
+        return "unreadable"
+    out, stack = [], []
+    for t in toks:
+        if isinstance(t, End):
+            if stack:
+                stack.pop()
+        elif isinstance(t, Start):
+            if _tag_bad(t, stack):
+                out.extend([f"{t.tag} {k}" for k in _bad_attrs(t)] or [t.tag])
+            if t.tag not in _VOID:
+                stack.append(t.tag)
+    return ", ".join(out[:5]) or "structure"
+
+
+def _bad_attrs(t: Start) -> list[str]:
+    """The names of the attributes of `t` that fail the check on their own."""
+    return [k for k, v in t.attrs if not _start_ok(Start(t.tag, ((k, v),), t.void))]
+
+
+def _tag_bad(t: Start, stack: list[str]) -> bool:
+    return t.tag not in _TAGS or (t.void and t.tag not in _VOID) or (t.tag == "li") != (not stack or stack[-1] in ("ol", "ul")) or not _start_ok(t)
+
+
+_BARE_AMP = re.compile(r"&(?!#?\w{1,32};)")      # an `&` that starts no entity
+_START = re.compile(r"<[A-Za-z][^<>]*>")
+_VALUE = re.compile(r'(?<= )([A-Za-z][A-Za-z0-9-]*)="([^"<>]*)"')
+
+
+def _amp_fix(row: str, notes: list[str]) -> str:
+    """The row with each bare `&` in an attribute value written `&amp;` (what the board's renderer writes); each such attribute is named in `notes` as `tag attribute`."""
+    def tag(m: re.Match) -> str:
+        name = re.match(r"<([A-Za-z][A-Za-z0-9]*)", m.group()).group(1)
+        def val(v: re.Match) -> str:
+            new = _BARE_AMP.sub("&amp;", v.group(2))
+            if new != v.group(2):
+                notes.append(f"{name} {v.group(1)}")
+            return f'{v.group(1)}="{new}"'
+        return _VALUE.sub(val, m.group())
+    return _START.sub(tag, row)
+
+
+def _write(toks: list[Token]) -> str:
+    out = []
+    for t in toks:
+        if isinstance(t, str):
+            out.append(t)
+        elif isinstance(t, End):
+            out.append(f"</{t.tag}>")
+        else:
+            out.append(f"<{t.tag}" + "".join(f" {k}" if v is None else f' {k}="{v}"' for k, v in t.attrs) + ("/>" if t.void else ">"))
+    return "".join(out)
+
+
+def repair(r: Any) -> tuple[str | None, list[str]]:
+    """A row that fails its check, kept: first each bare `&` in an attribute value written `&amp;`; then, where one start tag is the only thing refused, that tag without the attribute that is refused (without all its attributes where
+    no one attribute is), or an unlisted tag taken out with its end tag and its content kept. → (the repaired row, what was changed as `tag attribute` names, never text), (None, ...) when the row is not repaired by that
+    (more than one tag refused, or the row the reader cannot take to its end), which is `_plain`'s. The row that comes back passes `_row_ok`."""
+    notes: list[str] = []
+    if not isinstance(r, str) or len(r) > ROW_BYTES_MAX:
+        return None, notes
+    row = _amp_fix(r, notes)
+    if parse(row) is not None:
+        return row, notes
+    toks = _tokens(row)
+    if toks is None:
+        return None, notes
+    out: list[Token] = []
+    stack: list[tuple[str, bool]] = []      # (tag, kept)
+    hit = 0
+    for t in toks:
+        if isinstance(t, End):
+            if not stack or stack[-1][0] != t.tag:
+                return None, notes
+            if stack.pop()[1]:
+                out.append(t)
+        elif isinstance(t, Start):
+            kept = [x for x, k in stack if k]
+            if _tag_bad(t, kept):
+                hit += 1
+                if hit > 1:
+                    return None, notes
+                if t.tag not in _TAGS or (t.void and t.tag not in _VOID) or (t.tag == "li") != (not kept or kept[-1] in ("ol", "ul")):
+                    notes.append(t.tag)      # the tag itself: taken out, its words stay
+                    if not t.void and t.tag not in _VOID:
+                        stack.append((t.tag, False))
+                    continue
+                one = [a for a in t.attrs if parse_ok_without(t, a)] if t.tag != "a" else []
+                if t.tag != "a" and len(one) == 1:
+                    t = Start(t.tag, tuple(a for a in t.attrs if a is not one[0]), t.void)
+                    notes.append(f"{t.tag} {one[0][0]}")
+                else:
+                    notes.extend(f"{t.tag} {k}" for k in _bad_attrs(t))
+                    t = Start(t.tag, (), t.void)
+            out.append(t)
+            if t.tag not in _VOID:
+                stack.append((t.tag, True))
+        else:
+            out.append(t)
+    fixed = _write(out)
+    return (fixed if parse(fixed) is not None else None), notes
+
+
+def parse_ok_without(t: Start, a: tuple[str, str | None]) -> bool:
+    """Whether the start tag `t` passes its attribute check with the attribute `a` left off (so `a` is the one that is refused)."""
+    return _start_ok(Start(t.tag, tuple(x for x in t.attrs if x is not a), t.void))
+
+
 def _plain(r: Any, board: str, name: str) -> str:
     """A row that failed its check, drawn so that it stays in its list: first the row itself with each link that fails turned into plain text (a bare `<a>`), then the row's whole text as escaped plain text,
     then a one-line row that links the item. Whatever comes back passes `_row_ok`."""
     item = _item_of(r)
-    log.warning("home row of board %s refused (list %s, item %s): shown as plain text", board, name, item or "unknown")
+    log.warning("home row of board %s refused (list %s, item %s, refused %s): shown as plain text", board, name, item or "unknown", _refused(r))
     if isinstance(r, str) and len(r) <= ROW_BYTES_MAX:
         bare = re.sub(r"<a(?: [^<>]*)?>", lambda m: m.group() if parse("<li>" + m.group() + "x</a></li>") is not None else "<a>", r)
         if parse(bare) is not None:
@@ -292,6 +414,30 @@ def _plain(r: Any, board: str, name: str) -> str:
     return f'<li class="irow hrow">{link}</li>'
 
 
+def text_check(text: str, plain: bool = False) -> tuple[str, list[str]]:
+    """How a card would draw `text` a person or an agent writes, for the save paths: each line drawn as the card draws a line of words (`plain`: shown escaped, as a draft is), put in a row and checked.
+    → ("ok", []), ("repaired", names) when the row is refused as drawn and `repair` keeps it (the names of the tags and attributes it changes), or ("refused", [what]) when it is not kept: the card would fall to plain text."""
+    from stackshot.web.ui.render_text import esc, md_inline
+    lines = [x.strip() for x in str(text or "").split("\n") if x.strip()]
+    body = "<br>".join(esc(x) if plain else md_inline(re.sub(r"^(?:[-*] |[0-9]{1,3}[.)] )", "", x)) for x in lines)
+    row = f'<li class="irow hrow"><span class="hgoal">{body}</span></li>'
+    if parse(row) is not None:
+        return "ok", []
+    fixed, notes = repair(row)
+    if fixed is not None:
+        return "repaired", notes
+    return "refused", [_refused(row)]
+
+
+def _keep(r: Any, board: str, name: str) -> str:
+    """A row that failed its check: repaired where `repair` can (one line in the log with the board, the list, the item and the tag and attribute names), else `_plain`."""
+    fixed, notes = repair(r)
+    if fixed is None:
+        return _plain(r, board, name)
+    log.warning("home row of board %s repaired (list %s, item %s, changed %s)", board, name, _item_of(r) or "unknown", ", ".join(notes[:5]) or "none")
+    return fixed
+
+
 def checked(d: Any, board: str = "") -> dict[str, Any] | None:
     """The answer of board `board` ready to place, or None when its whole shape is wrong (the board then reads as unread). A row that fails its check is never dropped, and the counts stay the board's own: it
     is drawn by `_plain` in its place and logged with its item."""
@@ -300,5 +446,5 @@ def checked(d: Any, board: str = "") -> dict[str, Any] | None:
         return None
     lists = {}      # only the lists this reader knows: one more a board sends is not passed on unchecked
     for name, rows in w:
-        lists[name] = [r if _row_ok(r) else _plain(r, board, name) for r in rows]
+        lists[name] = [r if _row_ok(r) else _keep(r, board, name) for r in rows]
     return {**d, "lists": lists}

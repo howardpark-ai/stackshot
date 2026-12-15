@@ -402,4 +402,170 @@ a website line in the signature at the end, an unchanged old draft and a changed
     print(("ok" if not fails else "FAILED") + f": draft link lines scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
 
 
-_parts.main(__file__, "draft_head_links", [("head", part_head, []), ("link_lines", part_link_lines, [])])
+def part_row_check():
+    # the card never falls to plain text on the words an agent writes: the board's own markup passes, the repair, the save-time check
+    """Scenario test for the card's row check (web/home_rows.py) and the save-time check of the words a row is drawn from (service/row_text.py). Fixture data, no live store, no network, no server socket.
+
+  1  the board's own markup: every kind of row it emits (a decision with the draft head's dl, an ask and options, a step, a description, a link whose address has an ampersand) passes the row check as drawn
+  2  the repair: a row refused on one tag keeps its words and other links (one log line of names, never text); an ampersand in an address is written &amp;; two refused tags fall to plain text
+  3  the save: text the card repairs is saved as written and the reply says what the card changes; text it could not keep (two refused links) is refused, naming the field
+
+    tests/run-suite draft_head_links       -> exit 0 / 1"""
+    import html, json, os, re, subprocess, sys, pathlib, time, logging
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="draft-head-"); T = pathlib.Path(tmp)
+    toml = _instance.apply(_instance.base_toml(), keywords=True)
+    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+    toml = _instance.set_person(toml)
+    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
+    toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1   # this suite is about the draft text, its writes replace next wholesale; the checklist has its own suite: checklist
+    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "transcripts/-home-x"): (T / d).mkdir(parents=True)
+    NAMES = ("home-front", "team-back", "home-stew")
+    U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate(NAMES, 1)}
+    now0 = time.time(); H = 3600.0; DAY = 86400.0
+    (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+    (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "seen": now0} for n, u in U.items()}))
+    (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": "home-stew", "status": "active",
+                                                                                    "board": [], "board_open": 0, "agents": {"home-front": "the front", "team-back": "the back"}, "back_agents": {"team-back": "the back"}}}}))
+    (T / "brain/projects/alpha.md").write_text("---\ntitle: Alpha\ndisplay-name: home-stew\nagents:\n  home-front: the front\n  background:\n    team-back: the back\n---\n\n# Alpha\n")
+    (T / "store/next-id").write_text("900"); (T / "store/anchors.json").write_text("{}")
+    DESC = "- A thing\n- It lives here\n- Done when done"
+    def item(i, status="open", desc=None, subject=None, **meta):
+        (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": subject or f"[home] item {i}", "description": desc or DESC, "status": status, "updated": now0 - 3 * H, "state_updated": now0 - 3 * H,
+                                                          "confirmed": now0 - 3 * H, "metadata": {"owner": U["home-front"], "project": "projects/alpha", "next": "team-back: do the thing", **meta}}))
+    def rd(i): return json.loads((T / (f"store/{i[0]}/{i[1:]}.json" if isinstance(i, str) else f"store/a/{i}.json")).read_text())
+    mt = lambda i: rd(i)["metadata"]
+    raw = lambda i: (T / f"store/a/{i}.json").read_text()
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:900]}" if got is not None else ""))
+    def refused(name, f, *want):
+        try:
+            out = f(); check(name, False, out)
+        except Exception as e:
+            check(name, all(w in str(e) for w in want), str(e))
+    def refused_nw(name, i, f, *want):
+        was = raw(i); refused(name, f, *want); check(name + " (nothing written)", raw(i) == was, None)
+    sys.path.insert(0, STACK); logging.disable(logging.INFO)
+    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import draft as D; from stackshot.github import ghsync; from stackshot.web import home; from stackshot.model import model
+    from stackshot.service import answer as answer_svc
+    from stackshot.web.tools import get as _get_tool
+    from stackshot.service import update as _update_svc
+    from stackshot.core import config as _cfg
+    from stackshot.web import publish as _web_publish
+    from stackshot.web import page_debts as _web_page_debts
+    from stackshot.web.tools import create as _wt_create
+    from stackshot.web.tools import get as _wt_get
+    from stackshot.web.tools import update as _wt_update
+    from stackshot.service import telling
+    from stackshot.web.ui import render as ui_render
+    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _web_page_debts._owing_note = lambda debtor: ""
+    telling.tell_woken = lambda *a, **k: None
+    upd = lambda i, sender="home-front", **kw: _update_svc._update(f"a{i}", sender=sender, **kw)
+    get = lambda i: _wt_get.stackshot_get(f"a{i}")
+    GUARDS = _cfg.CFG.setdefault("model", {})
+
+    from stackshot.model import ask_leaves as _askl, draft_head as DH
+    from stackshot.web.ui import brief as ui_brief
+    import inspect
+
+    GMAIL = "https://mail.google.com/mail/u/0/#drafts/FMfcgzQbcGxyz"
+    CANVAS = "https://claude.ai/canvas/abc123"
+    LINKS = [{"label": "Gmail draft", "url": GMAIL}, {"label": "Canvas", "url": CANVAS}]
+    HEAD = {"from": "me@example.com", "to": "Ann <ann@example.com>", "cc": "bo@example.com", "subject": "Q3 <plan> & budget", "attachments": ["plan.pdf", "budget & notes.xlsx"]}
+    BODY = "Hi Ann,\n\nThe plan is attached.\n\nThanks"
+    ASK = "Decide: send the plan email · Recommend: send it · Stakes: the plan waits either way · By: no date"
+    OPTS = [{"label": "Send", "line": "Oliver sends the Gmail draft.", "recommended": True}, {"label": "Hold", "line": "Oliver keeps the draft.", "recommended": False}]
+    BOX = {"action": "/items/a1/answer", "token": "TOKEN", "sent": "", "member": "Oliver"}
+
+    from stackshot.web import home_rows as _rows
+    repair = getattr(_rows, "repair", lambda r: (None, []))      # absent before the repair: each check on it then fails by its own words
+    refused_names = getattr(_rows, "_refused", lambda r: "?")
+    caps = []
+    class _Cap(logging.Handler):
+        def emit(self, rec): caps.append(rec.getMessage())
+    _hl = logging.getLogger("stackshot.home_rows"); _hl.addHandler(_Cap())
+    LISTS = _rows.LISTS
+    from stackshot.core import call_log as _calls
+    def told(f):      # the line the server's middleware adds to a reply for what a call corrected or noted (the middleware starts and ends the collection around each tool call)
+        tok = _calls.begin()
+        try: f()
+        finally: fixes = _calls.end(tok)
+        return _calls.reply_note(fixes)
+    def mk(**kw):
+        a = dict(subject="[home] filed with a link", description=DESC, project="projects/alpha", owner="home-front", next="team-back: build it", needs=["team-back"]); a.update(kw)
+        return _wt_create._create(**a)
+    AMP = "https://docs.example.com/p?a=1&b=2"
+    APOS = "https://docs.example.com/it's"
+
+    # ================================================================ 1. the board's own markup: every kind of row it emits passes the row check as drawn
+    ASKA = f"Decide: send the plan [email]({AMP}) · Recommend: send it · Stakes: the plan waits either way · By: no date"
+    OPTA = [{"label": "Send", "line": f"Oliver sends [the draft]({AMP}).", "recommended": True}, {"label": "Hold", "line": "Oliver keeps the draft.", "recommended": False}]
+    item(1, needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="team-back", links=LINKS, draft=BODY, draft_head=HEAD)           # a decision row with the draft head (dl, dt, dd)
+    item(2, needs=["decision"], ask=ASKA, options=OPTA, mover="Oliver", then="team-back")                                                    # ask and options that link an address with a query string
+    item(3, needs=["team-back"], mover="team-back", next=f"team-back: read [the page]({AMP}) and `ls -l` it")                                  # a step with a link whose address has an ampersand
+    item(4, needs=["team-back"], mover="team-back", desc=f"- Goal: a thing\n- It lives at [here]({AMP})\n- Done when done")                    # a description with such a link
+    item(5, needs=["team-back"], mover="team-back", next="team-back: first step\nteam-back: second step", draft=BODY)
+    b = ui_render.Board(f"{tmp}/store")
+    rows = []
+    for name in LISTS:
+        rows += [(name, r["gid"], b.home_row(r, mod, name)) for r, mod in b.home_lists()[name]]
+    gids = {g for _, g, _ in rows}
+    check("1 fixture: the five items are drawn on the home page", {f"a{i}" for i in range(1, 6)} <= gids, sorted(gids))
+    check("1 own markup: every row the board draws for its items passes the row check as drawn (none is repaired or turned to plain text)", all(_rows.parse(row) is not None for _, _, row in rows), [(g, refused_names(r)) for _, g, r in rows if _rows.parse(r) is None])
+    asked = next(r for _, g, r in rows if g == "a2")
+    check("1 own markup: a link with an ampersand in its address is drawn as a link and passes", 'href="https://docs.example.com/p?a=1&amp;b=2"' in asked and _rows.parse(asked) is not None, asked[:600])
+    shape = {"v": _rows.VERSION, "prefix": "", "new": 0, "counts": {k: 0 for k in (*LISTS, _rows.CLOSED)}, "lists": {k: [] for k in (*LISTS, _rows.CLOSED)}}
+    for name, _g, row in rows:
+        shape["counts"][name] += 1; shape["lists"][name].append(row)
+    shape["counts"]["your-move"] = max(shape["counts"]["your-move"], 1)
+    caps.clear(); got = _rows.checked(shape, "main")
+    check("1 own markup: checked() gives each row back as drawn, and logs nothing", got is not None and got["lists"] == shape["lists"] and not caps, (caps, [k for k in shape["lists"] if got and got["lists"][k] != shape["lists"][k]]))
+    check("1 own markup: the decision row's head is a dl, and it passes", any("<dl" in row and "<dt>" in row and "<dd>" in row and _rows.parse(row) is not None for _, g, row in rows if g == "a1"), None)
+
+    # ================================================================ 2. a row refused on one tag is repaired, with one log line of names
+    base = '<li class="irow hrow"><a class="ir-link" href="/items/7"><span class="ir-id">#7</span> <span class="hgoal">decide <a href="https://other.example/x" target="_self">this page</a> now</span></a></li>'
+    caps.clear(); got = _rows.checked({**shape, "lists": {**shape["lists"], "waiting": [base]}, "counts": {**shape["counts"], "waiting": 1}}, "main")
+    fixed = got["lists"]["waiting"][0]
+    check("2 repair: one refused tag (an attribute) keeps the row, its words and its other links, drops that tag's attributes", _rows.valid({**got}) and 'class="ir-link" href="/items/7"' in fixed and "decide <a>this page</a> now" in fixed and 'class="irow hrow"' in fixed, fixed)
+    check("2 repair: exactly one log line, naming the board, the list, the item, the tag and the attribute, and no text", len(caps) == 1 and all(w in caps[0] for w in ("main", "waiting", "item 7", "a target")) and "decide" not in caps[0] and "this page" not in caps[0], caps)
+    amp_raw = '<li class="irow hrow"><a class="ir-link" href="/items/7">x <a href="https://docs.example.com/p?a=1&b=2" target="_blank" rel="noopener">doc</a></a></li>'
+    check("2 repair: a bare ampersand in an address is written &amp; and the link stays a link", repair(amp_raw)[0] is not None and 'href="https://docs.example.com/p?a=1&amp;b=2"' in repair(amp_raw)[0], repair(amp_raw))
+    odd = '<li class="irow hrow"><a class="ir-link" href="/items/7">x <blink>look</blink> y</a></li>'
+    check("2 repair: an unlisted tag that is the one refusal is taken out and its words stay", (repair(odd)[0] or "").count("look") == 1 and "<blink" not in (repair(odd)[0] or "<blink"), repair(odd))
+    two = '<li class="irow hrow"><script>x</script><a href="https://o.example/" target="_self">y</a></li>'
+    check("2 repair: two refused tags are not repaired", repair(two)[0] is None, repair(two))
+    caps.clear(); got_h = _rows.checked({**shape, "lists": {**shape["lists"], "waiting": [two]}, "counts": {**shape["counts"], "waiting": 1}}, "main")
+    check("2 fallback: a row that cannot be repaired still falls to plain text, with a log line of the refused names and no text", got_h is not None and _rows.valid(got_h) and len(caps) == 1 and "script" in caps[0] and "a href" in caps[0] and "refused" in caps[0], caps)
+
+    # ================================================================ 3. the save: repairable text is saved as written with a note; text the card cannot keep is refused
+    out = told(lambda: upd(5, next=f"team-back: read [the page]({AMP})"))
+    check("3 save: a link with an ampersand in its address is saved as written", f"[the page]({AMP})" in str(mt(5).get("next")), mt(5))
+    b = ui_render.Board(f"{tmp}/store"); row5 = next(r for n in LISTS for rr, mod in b.home_lists()[n] for r in [b.home_row(rr, mod, n)] if rr["gid"] == "a5")
+    check("3 save: ... and the card draws it as a link that passes the row check", 'href="https://docs.example.com/p?a=1&amp;b=2"' in row5 and _rows.parse(row5) is not None, row5[:500])
+    check("3 save: ... with no note, since nothing is changed", "card would refuse" not in out, out)
+    out = told(lambda: upd(5, next=f"team-back: read [the page]({APOS})"))
+    check("3 save: a link the card repairs is saved as written", f"[the page]({APOS})" in str(mt(5).get("next")), mt(5))
+    check("3 save: ... and the reply says what the card changes, naming the field and the attribute", "next has markup the card would refuse as written (a href)" in out and "plain words" in out, out)
+    out = told(lambda: mk(description="- Goal: a thing\n- It is at [here](" + APOS + ")\n- Done when done"))
+    check("3 create: the same link in a description is saved as written, with the same note", "description has markup the card would refuse as written (a href)" in out, out[:600])
+    TWO = f"[a]({APOS}) and [b]({APOS})"
+    refused_nw("3 save: two links the card cannot keep are refused, naming the field and what is not allowed", 5, lambda: upd(5, next=f"team-back: read {TWO}"), "Refused", "next has more than one link or tag the card cannot draw (a href, a href)", "[words](https://address)")
+    refused("3 create: ... also on a create, in a description", lambda: mk(description=f"- Goal: a thing\n- It is at {TWO}\n- Done when done"), "Refused", "description has more than one link or tag the card cannot draw")
+    refused("3 save: ... in an ask", lambda: upd(5, ask=f"Decide: send it {TWO} · Recommend: send it · Stakes: the plan waits either way · By: no date", options=OPTS), "Refused", "ask has more than one link")
+
+    import shutil; shutil.rmtree(tmp, ignore_errors=True)
+    print(("ok" if not fails else "FAILED") + f": card row check scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
+
+
+_parts.main(__file__, "draft_head_links", [("head", part_head, []), ("link_lines", part_link_lines, []), ("row_check", part_row_check, [])])

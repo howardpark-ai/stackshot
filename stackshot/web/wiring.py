@@ -47,6 +47,7 @@ from stackshot.service import client_reads as _client_reads
 from stackshot.service import recycle as _recycle_svc
 from stackshot.service import merge_progress as _merge_progress
 from stackshot.web import home as _home
+from stackshot.web import home_rows as _home_rows
 from stackshot.web import search as _search
 from stackshot.web.tools import anchors as _tool_anchors
 from stackshot.web.tools import get as _tool_get
@@ -475,6 +476,7 @@ def install_late() -> None:
         options_of=lambda *a, **k: _rmod.options_of(*a, **k),
         parse_ask=lambda *a, **k: _rmod.parse_ask(*a, **k),
         publish=_late_in(_pubmod, "_publish"),
+        row_text=lambda *a, **k: _home_rows.text_check(*a, **k),
         session_id=_late_in(_pdebts, "_session_id"),
         unlink_ids=_late_in(_middleware, "_unlink_ids"),
         wait_words=lambda *a, **k: _ac.wait_words(*a, **k),

@@ -37,6 +37,7 @@ class Hooks:
     options_of: Callable[..., Any]  # web.render.options_of
     parse_ask: Callable[..., Any]  # web.render.parse_ask
     publish: Callable[..., Any]  # web.publish._publish
+    row_text: Callable[..., Any]  # web.home_rows.text_check
     session_id: Callable[..., Any]  # server._session_id
     unlink_ids: Callable[..., Any]  # web.middleware._unlink_ids
     wait_words: Callable[..., Any]  # audit.audit_checks.wait_words
