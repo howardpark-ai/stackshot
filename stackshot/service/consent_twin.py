@@ -118,7 +118,7 @@ def twin(machine: str, body: dict[str, Any], add_anchor: AddAnchor, words: Words
         return _refused("this is not a personal board: a twin lives on the member's own board, and a shared board never reads a member's own source")
     me = _members.first()
     person = _members.person_of(vals["member"])
-    if person is None or person.name != me.name:
+    if person is None or person != me:
         return _refused("member is not this board's member: a twin is kept for the one person this board belongs to")
     if vals["state"] != "A":
         return _refused("state is A: only a consent the member answered A (their personal board watches) has a twin; the shared board stays the authority on it")
