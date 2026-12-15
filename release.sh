@@ -450,6 +450,10 @@ tell() {  # one message to the project; never fails the run. Extra arguments go 
     local text="$1"; shift
     python3 "${E}stackshot/fleet/client.py" message "$REPORT_TO" "$text" --sender release "$@" >/dev/null 2>&1 9>&- 7>&- 6>&- || say "message not sent: $text"
 }
+drift_note() {  # $1 = the step, $2 = why: for a deploy the production checkout refused because it drifted off main, what that means for the reader (only the message to the project carries it; the log keeps the words as they are)
+    [ "$1" = deploy ] && case "$2" in *"has drifted"*) printf ' The merge is NOT live. Every release is refused the same way until a session puts the production checkout back on main and clean; then run ./release.sh --merged <pr> to deploy it. This needs a session to act.' ;; esac
+    return 0
+}
 released() {  # $1 = a PR, $2 = its merge commit: main's full run passed on it and it is in $LAST_GOOD. The server settles the open items with a release step
     trace "fn released"
                # for the PR (client.py released; refused unless the merge is in last-good and HEAD): an item whose only open steps are that release is closed, done,
@@ -2579,7 +2583,7 @@ run_group() {   # $@ = the PRs of one group, in queue order (two or more, at mos
         [ -z "$live_names" ] || who="$live_pr"   # once the merge is settled, only the merged PRs are named
         for k in "${live_prs[@]}"; do plog "$k" "FAILED at $1: $(printf '%s' "$2" | mq_plain)"; done
         qg_after_fail "$1"
-        tell "[release] $who FAILED at $1: $2$q_note · log $glog"
+        tell "[release] $who FAILED at $1: $2$(drift_note "$1" "$2")$q_note · log $glog"
         exit 1
     }
     SYNC_WHO="the group release of PRs $names"; trap 'record_sync; running_end' EXIT   # deploy_ssh: however this release ends, the server box gets the record (4c-record) and is told the release ended (4c-running); a subshell does not run it
@@ -2902,7 +2906,7 @@ run() {
     TRAP_TEE="${!:-}"; TRAP_LOG="$log"; TRAP_OUT="$(readlink "/proc/$$/fd/1" 2>/dev/null)"   # for trap_out ($!: the tee, the process substitution just started)
     say "release of PR #$pr starts in $HERE ($REPO)"
     ! q_is_started "$pr" || qstart=1   # the queue started this release (it wrote the mark before the start): its pause and its pre-enqueue stop apply to it
-    fail() { say "FAILED at $1: $2"; queue_after_fail "$1"; tell "[release] PR #$pr FAILED at $1: $2$q_note · log $log"; exit 1; }
+    fail() { say "FAILED at $1: $2"; queue_after_fail "$1"; tell "[release] PR #$pr FAILED at $1: $2$(drift_note "$1" "$2")$q_note · log $log"; exit 1; }
     SYNC_WHO="PR #$pr"; trap 'trap_out; orphan_exit; record_sync; running_end' EXIT   # its lines go to the log (trap_out); a PR this release closed to replace an orphaned run and has not reopened is reopened (orphan_exit); deploy_ssh: however this release ends, the server box gets the record (4c-record) and is told the release ended (4c-running); a subshell does not run it
     running_start "$pr" "$log"
     hold_note
