@@ -451,7 +451,7 @@ tell() {  # one message to the project; never fails the run. Extra arguments go 
     python3 "${E}stackshot/fleet/client.py" message "$REPORT_TO" "$text" --sender release "$@" >/dev/null 2>&1 9>&- 7>&- 6>&- || say "message not sent: $text"
 }
 drift_note() {  # $1 = the step, $2 = why: for a deploy the production checkout refused because it drifted off main, what that means for the reader (only the message to the project carries it; the log keeps the words as they are)
-    [ "$1" = deploy ] && case "$2" in *"has drifted"*) printf ' The merge is NOT live. Every release is refused the same way until a session puts the production checkout back on main (it is not on main now); then run ./release.sh --merged <pr> to deploy it. This needs a session to act.' ;; esac
+    [ "$1" = deploy ] && case "$2" in *"has drifted"*) printf ' The merge is NOT live. Every release is refused the same way until a session puts the production checkout back on main and clean; then run ./release.sh --merged <pr> to deploy it. This needs a session to act.' ;; esac
     return 0
 }
 released() {  # $1 = a PR, $2 = its merge commit: main's full run passed on it and it is in $LAST_GOOD. The server settles the open items with a release step
