@@ -14,6 +14,8 @@ board's open items sat red, the band the activity line paints for an age over an
  10  the tick: `_red_minutes_tick` samples the board's own store into its own state file, stands still in a read-only copy, and `_silence_tick` runs it while the audit is off
  11  the machine-readable read: GET /audit/status carries `red_minutes`, and `audit.py red-minutes` prints the same
  12  the page: the Audits page shows the table, a board per row, today and the days before it, and the count red now
+ 13  a failing measure: the status route and the Audits page still answer, the route with an empty `red_minutes` and the error's class name, the page with the no-red-minutes text
+ 14  a state file holding infinity (1e999) in red, days and at reads as a finite, well-formed record
 
     tests/run-suite red_minutes       -> exit 0 / 1"""
 import datetime, hashlib, importlib, json, logging, os, pathlib, re, sys, time
@@ -165,6 +167,16 @@ try: AT._red_minutes_tick(now=NOW, items={"x": "not an item"}); ok = True
 except Exception as e: ok = False
 check("10 the tick raises nothing on a store it cannot read", ok)
 
+# ---- 14. a state file holding infinity (1e999) reads as a finite, well-formed record
+inf_p = T / "inf-state.json"
+inf_p.write_text('{"v": 1, "at": 1e999, "red": 1e999, "days": {"2026-03-10": 1e999, "2026-03-09": 5, "2026-03-08": -1e999}}')
+try: rec = RM.load(inf_p); err = None
+except Exception as e: rec = {}; err = repr(e)
+check("14 load() of a file with 1e999 in red, days and at raises nothing and reads them as zero, the finite day kept", err is None and rec == {"v": 1, "at": 0.0, "red": 0, "days": {"2026-03-09": 5.0}}, (err, rec))
+try: json.dumps(rec, allow_nan=False); ok = True
+except ValueError: ok = False
+check("14 the record loaded from such a file is JSON-clean (no infinity)", ok, rec)
+
 # ---- 11. the machine-readable read
 import subprocess
 cli = subprocess.run([sys.executable, "-m", "stackshot.audit.audit", "red-minutes"], capture_output=True, text=True, cwd=STACK, env=dict(os.environ), timeout=120)
@@ -186,6 +198,21 @@ with TestClient(server.mcp.http_app()) as c:
     check("12 the Audits page has the Red minutes table with a row for each board", "Red minutes" in w and h.count('class="rmrow"') == 2, w[:300])
     check("12 the table says the count red now and today's minutes for the board that was sampled", re.search(r'class="rmrow">.*?<td class="rmnow">2</td><td>20 min</td>', h) is not None, re.findall(r'class="rmrow">.*?</tr>', h))
     check("12 no error text on the page", not re.search(r"Traceback|undefined|\bNone\b|\bNaN\b", w), w)
+    # ---- 13. a failing measure never takes the status or the page down
+    real_view = RM.view
+    def boom(*a_, **k_): raise RuntimeError("measure failed")
+    RM.view = boom
+    try:
+        class _R:  # what a request that raised answers: a 500, so the checks below fail instead of the run
+            status_code = 500; text = ""
+            def json(self): return {}
+        try: r = c.get("/audit/status")
+        except Exception as e: r = _R(); r.text = repr(e)
+        try: h = c.get("/audits")
+        except Exception as e: h = _R(); h.text = repr(e)
+    finally: RM.view = real_view
+    check("13 with the measure failing, GET /audit/status still answers 200 and says so in red_minutes", r.status_code == 200 and r.json().get("red_minutes") == {"boards": {}, "error": "RuntimeError"} and "enabled" in r.json(), (r.status_code, r.text[:300]))
+    check("13 with the measure failing, the Audits page still answers 200 and shows the no-red-minutes text", h.status_code == 200 and "No red minutes have been recorded yet." in h.text and 'class="rmrow"' not in h.text, (h.status_code, h.text[-300:]))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

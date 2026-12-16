@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import os
 import sys
 import time
@@ -59,7 +60,8 @@ def red_ids(items: dict[str, dict[str, Any]], now: float, queue: dict[str, str] 
 
 
 def _num(v: Any) -> float | None:
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and v >= 0 else None
+    """The number as a float when it is finite and not negative; None for anything else (a bool, NaN, infinity such as 1e999)."""
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 else None
 
 
 def load(path: Path) -> dict[str, Any]:

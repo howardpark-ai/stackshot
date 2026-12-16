@@ -207,10 +207,11 @@ class PanelMixin:
             runs = (f'<div class="atw"><table><tr><th>{_t("audit.th_started")}</th><th>{_t("audit.th_took")}</th><th>{_t("audit.th_items")}</th><th>{_t("audit.th_findings")}</th><th>{_t("audit.th_calls")}</th></tr>' + "".join(run_row(r) for r in ov["runs"]) + "</table></div>")
         else:
             runs = f'<p class="aempty">{_t("audit.no_runs")}</p>'
-        from stackshot.audit import red_minutes as _rm
-        rm = _rm.view(ts)["boards"]
+        from stackshot.audit.red_minutes import view as _red_numbers
+        try: rm = _red_numbers(ts)["boards"]
+        except Exception: rm = {}      # an extra: the page is drawn without it (the no-red-minutes line)
         fmt_min = lambda m: _t("audit.red_min", n=f"{m:.0f}" if m == int(m) else f"{m:.1f}")
-        rm_days = list(next(iter(rm.values()))["days"]) if rm else []
+        rm_days = sorted({d for v in rm.values() for d in v["days"]}, reverse=True)      # the same days for every board, today first
         red_html = ((f'<div class="atw"><table><tr class="rmhead"><th>{_t("audit.red_board")}</th><th>{_t("audit.red_now")}</th>' + "".join(f"<th>{e(d[5:])}</th>" for d in rm_days) + "</tr>"
                      + "".join(f'<tr class="rmrow"><td>{e(n)}</td><td class="rmnow">{v["red_now"]}</td>' + "".join(f"<td>{e(fmt_min(m))}</td>" for m in v["days"].values()) + "</tr>" for n, v in rm.items())
                      + "</table></div>") if any(v["sampled_at"] for v in rm.values()) else f'<p class="aempty">{_t("audit.red_none")}</p>')

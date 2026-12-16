@@ -143,7 +143,7 @@ def band(seconds: float) -> str:
 
 
 def band_of(rec: dict[str, Any], now: float) -> str:
-    """The band the row draws for a stored record at `now`: the age from the record's whole seconds (the value the page's data-at carries), banded by `band`. The home row, the item page and the red-minutes count all read it, so they cannot differ."""
+    """The band the row draws for a stored record at `now`: the age from the record's whole seconds (the value the page's data-at carries), banded by `band`. The red-minutes count reads it; the home row bands the same whole-second age."""
     return band(max(0.0, now - float(int(rec["at"]))))
 
 
