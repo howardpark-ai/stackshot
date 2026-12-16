@@ -32,6 +32,7 @@ from stackshot.web import stopping as _stopping
 from stackshot.web import legacy_redirect as _legacy
 from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.auth import admin as _admin
+from stackshot.web.routes import app_passthrough as _app_passthrough
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import item_words as _item_words, under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
@@ -408,6 +409,8 @@ async def site_file(request: Request):
     (projects/x, projects/hub, projects/x/sub), and an item's page at /items/<gid>. Anything else is 404; /mcp, the OAuth, /client, /routing and /audit routes are matched first.
     The page dirs ([pages] dirs: projects/, infra/) are thereby reserved in the site's URL namespace: no static file is served under them."""
     name = request.path_params.get("name", "")
+    if _app_passthrough.in_families(name):      # the sala app's two address families belong to routes/app_passthrough.py; a spelling those routes do not take (another case, a doubled slash) is no page and no file
+        return PlainTextResponse("not found", status_code=404, headers={"Cache-Control": "no-store"})
     if name == "healthz":
         if str(request.query_params.get("format") or "").lower() == "json":       # {ok, read_only, data_age_s, commit, version}, public like the plain one
             return JSONResponse(_healthz_json(), headers={"Cache-Control": "no-store"})

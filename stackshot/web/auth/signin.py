@@ -169,10 +169,10 @@ _UI_RENEW_AFTER = 3600
 
 def _ui_renewed(request: Request, resp):
     """The response with the session cookie renewed when the request is a visit by someone signed in: a GET that a browser opens as a page (not a script's fetch, so a tab left polling
-    does not keep a session alive on its own), with a session that is still good (an expired one never comes back; a removed address is not renewed). Not on /ui/ (the sign-in's own routes:
+    does not keep a session alive on its own), with a session that is still good (an expired one never comes back; a removed address is not renewed). Not on /ui/, /app-signin/ or /app-update/ (the sign-in's own routes:
     logout deletes the cookie), not on a failed answer, not on a public cacheable file, and not in a frame another origin sent here (a canvas)."""
     try:
-        if (request.method != "GET" or _ui_open() or _auth_mode() == "off" or request.url.path.startswith("/ui/")
+        if (request.method != "GET" or _ui_open() or _auth_mode() == "off" or request.url.path.startswith(("/ui/", "/app-signin/", "/app-update/"))
                 or request.url.path.strip("/") in _UI_PUBLIC or not _ui_is_navigation(request) or _ui_framed_from_elsewhere(request) or getattr(resp, "status_code", 200) >= 400
                 or "public" in str(resp.headers.get("cache-control") or "")):
             return resp
