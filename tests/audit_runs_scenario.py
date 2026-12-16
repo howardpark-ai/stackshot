@@ -280,7 +280,7 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
         check("…and it says POST is allowed", c.get("/audit/now").headers.get("allow") == "POST")
         r = c.get("/audit/status")
         check("GET /audit/status: audit.status() as JSON, not cached", r.status_code == 200 and r.headers["content-type"].startswith("application/json")
-              and set(r.json()) == {"enabled", "agent", "running", "running_since", "last", "next", "runner", "phase_sweep", "card"} and r.headers.get("cache-control") == "no-store", (r.status_code, r.text[:200]))
+              and set(r.json()) == {"enabled", "agent", "running", "running_since", "last", "next", "runner", "phase_sweep", "card", "autospawn"} and r.headers.get("cache-control") == "no-store", (r.status_code, r.text[:200]))
         check("…and no waiting counts: the ladder's counts (open, overdue, stuck, undelivered, nodate, unaddressed) went with the ladder", "waiting" not in r.json(), list(r.json()))
         check("…and the runner's record instead (the minute set's mode and a record per tick)", r.json().get("runner", {}).get("mode") == "runner" and r.json()["runner"].get("enabled") is True, r.json().get("runner"))
         card_ = r.json().get("card") or {}

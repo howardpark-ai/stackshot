@@ -1,12 +1,13 @@
 """Scenario test for the server's auto-spawn of a scoped engineer (waits/autospawn.py, service/autospawn.py `autospawn_tick`) — fixture data, a fake sala that exits the code a test sets, no live store, no network.
 
-An open p1/p2 item its project's lead moves, with no real progress for 60 minutes while the lead holds more than 5 open p1/p2 items on every board, gets ONE `sala op spawn` request with the item id as its reason, under
-the caps (1 per project, 4 in all); [autospawn] enabled (default false) switches the whole pass on.
+An open p1/p2 item its project's lead moves, with no real progress for 60 minutes while the lead holds more than 6 STARTED items on every board (a started item: hand_idle.started_reason), gets ONE `sala op spawn`
+request with the item id as its reason, under the caps (3 engineers per project, 9 in all); [autospawn] enabled (default false) switches the whole pass on.
 
   1  the pure rules: the exit-code table, idle, busy, the caps, the retry rule
   2  the off switch: off by default, nothing asked, written or recorded; the runner holds the pass
   3  the trigger: fires once with the item id as the reason, the log line; a confirm-only item still triggers; a commit is real progress; the scope
-  4  busy is MORE than 5 open p1/p2 items, counted over every board
+  4  busy is MORE than 6 started items, counted over every board; an item not started is not counted
+  4b the counts the server shows: per builder the started items, the cap, the engineers asked and running (the line and the status)
   5  the caps: a refusal sends ONE message to the escalation agent, the cap frees when the item closes
   6  sala's exit codes 10, 11, 12, 13, 14, 15, a stuck call, a missing sala and the `sala` setting
   6b the verifier's notes: a pending spawn counts toward the caps, per_pass, a save per request, an option-like key refused
@@ -64,10 +65,11 @@ OWN = _own_members.first_name()
 def rd(i): return json.loads((T / f"store/a/{i}.json").read_text())
 def mt(i): return rd(i)["metadata"]
 def put(i, d): (T / f"store/a/{i}.json").write_text(json.dumps(d))
-def item(i, mover="home-peer", status="open", up=0.0, priority="p1", contact="home-front", **meta):
+def item(i, mover="home-peer", status="open", up=0.0, priority="p1", contact="home-front", started=False, **meta):
     base = {"owner": U["home-front"], "project": "projects/alpha", "next": f"{mover}: do the thing", "priority": priority}
     if mover: base["mover"] = mover
     if contact: base["contact"] = contact
+    if started and mover: base["handoff"] = {"to": mover, "at": T0 - 9000, "delivered_at": T0 - 9000, "taken_at": T0 - 8000}      # the mover took the hand-off: the item is STARTED
     base.update(meta)
     put(i, {"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": status, "updated": up, "state_updated": up, "confirmed": up, "metadata": base})
 def set_meta(i, **kw):
@@ -101,22 +103,24 @@ def desk_told(): return [t for t in TOLD if t[1] == U["home-desk"]]
 
 OTHER = T / "boards/other"; (OTHER / "store/b").mkdir(parents=True); (OTHER / "state").mkdir()
 (OTHER / "stackshot.toml").write_text(f'[paths]\nstore = "{OTHER}/store"\nstate = "{OTHER}/state"\n')
-def other_item(i, mover="team-back", priority="p1", status="open"):
-    (OTHER / f"store/b/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] other {i}", "status": status, "metadata": {"mover": mover, "priority": priority}}))
+def other_item(i, mover="team-back", priority="p1", status="open", started=True):
+    meta = {"mover": mover, "priority": priority}
+    if started: meta["handoff"] = {"to": mover, "at": T0 - 9000, "delivered_at": T0 - 9000, "taken_at": T0 - 8000}
+    (OTHER / f"store/b/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] other {i}", "status": status, "metadata": meta}))
 def other_clear():
     for f in (OTHER / "store/b").glob("*.json"): f.unlink()
 
 _cfg.CFG["board_create"] = {"boards_dir": str(T / "boards")}
 LEAD = "team-back"
 ASK = "Decide: ship the thing now · Recommend: ship it · Stakes: a week of delay · By: no date"
-def board(n_items=7, idle=(1,), prio="p1"):
-    """a board whose lead holds n_items open items; the `idle` ones have their last real progress 90 minutes before T0, the rest wait on the owner (open and counted, never asked for)"""
+def board(n_items=7, idle=(1,), prio="p1", started=None):
+    """a board whose lead holds n_items open items, all started unless `started` lists the ones that are; the `idle` ones have their last real progress 90 minutes before T0, the rest wait on the owner (open and counted, never asked for)"""
     reset(); other_clear()
     for f in ("sala.log", "sala.code", "state/autospawn.log", "state/autospawn.json"):
         if (T / f).exists(): (T / f).unlink()
     for i in range(1, n_items + 1):
         waits = {} if i in idle else {"needs": ["decision"], "ask": ASK, "next": f"{OWN}: decide"}
-        item(i, mover=LEAD, up=T0 - 7200, priority=prio if i == 1 else "p2", **waits)
+        item(i, mover=LEAD, up=T0 - 7200, priority=prio if i == 1 else "p2", started=started is None or i in started, **waits)
         progress_at(i, T0 - 90 * MIN)
 def on(**kw): _cfg.CFG["autospawn"] = {"enabled": True, "escalate_project": "projects/ops-desk", **kw}
 def tick(at): return auto_svc.autospawn_tick(T0 + at * MIN)
@@ -126,7 +130,8 @@ check("1 outcome: the codes 0, 10..15 are the table, anything else (and no code)
       [AS.outcome(c).kind for c in (0, 10, 11, 12, 13, 14, 15, 99, None)] == ["spawned", "door_off", "cap_reached", "noop", "refused", "exists", "pending", "failed", "failed"])
 check("1 idle: counted from the later of the last progress and the first sight", AS.idle(0, 1000.0, 1000.0 + 3599, 60) is False and AS.idle(0, 1000.0, 1000.0 + 3600, 60)
       and AS.idle(9000.0, 1000.0, 9000.0 + 600, 60) is False and AS.idle(0, 0, 5000.0, 60) is False)
-check("1 busy: MORE than the bound", [AS.busy(n, 5) for n in (5, 6)] == [False, True])
+check("1 busy: MORE than the bound", [AS.busy(n, 6) for n in (6, 7)] == [False, True])
+check("1 defaults: more than 6 started items, 3 engineers a project, 9 in all (3 projects can each reach their cap)", (AS.BUSY_OVER, AS.PER_PROJECT, AS.TOTAL) == (6, 3, 9) and AS.TOTAL >= 3 * AS.PER_PROJECT, (AS.BUSY_OVER, AS.PER_PROJECT, AS.TOTAL))
 check("1 caps: the project's own first, then the total, else none", AS.cap_hit(1, 1, 1, 4) != "" and "project" in AS.cap_hit(1, 1, 1, 4) and "total" in AS.cap_hit(0, 4, 1, 4) and AS.cap_hit(0, 3, 1, 4) == "")
 check("1 settings: a bad count or minutes is the default", AS.count("x", 4) == 4 and AS.count(0, 4) == 4 and AS.count(True, 4) == 4 and AS.count(2, 4) == 2 and AS.minutes(-1) == 60.0 and AS.minutes(30) == 30.0)
 check("1 due: an active item never, a 13 never, a 10 after an hour, a 15 after five minutes and only twice",
@@ -176,20 +181,45 @@ item(4, mover=LEAD, up=T0 - 7200, status="closed"); progress_at(4, T0 - 90 * MIN
 tick(0)
 check("3 scope: an item its project's lead does not move, a p3, an item waiting on the owner and a closed one are never asked for", tick(120) == [] and not calls(), calls())
 
-# ================================================================ 4. busy means MORE than 5 open p1/p2 items, over every board
-board(5); on(); code(0); tick(0)
-check("4 a lead with exactly 5 open p1/p2 items is not busy", tick(61) == [] and not calls(), calls())
+# ================================================================ 4. busy means MORE than 6 STARTED items, over every board
 board(6); on(); code(0); tick(0)
-check("4 a lead with 6 is busy", tick(61) == ["a1"], calls())
-board(3); on(); code(0); other_item(1); other_item(2); tick(0)
-check("4 the count is over every board: 3 here and 2 on another board is 5, not busy", tick(61) == [] and not calls(), calls())
-other_item(3)
-check("4 …and 3 + 3 is 6: busy", tick(122) == ["a1"], calls())
-board(3); on(); code(0); other_item(1); other_item(2); other_item(3, priority="p3"); other_item(4, status="closed"); other_item(5, mover="home-peer"); tick(0)
-check("4 a p3, a closed item and another mover's item on the other board do not count", tick(61) == [] and not calls(), calls())
+check("4 a lead with exactly 6 started items is not busy", tick(61) == [] and not calls(), calls())
+board(7); on(); code(0); tick(0)
+check("4 a lead with 7 started items is busy", tick(61) == ["a1"], calls())
+board(7, started=range(1, 7)); on(); code(0); tick(0)
+check("4 an item the lead has not started is not counted: 7 held, 6 started is not busy", tick(61) == [] and not calls(), calls())
+board(9, started=range(1, 7)); on(); code(0); tick(0)
+check("4 …nine held, six started: still not busy", tick(61) == [] and not calls(), calls())
+board(3); on(); code(0); other_item(1); other_item(2); other_item(3); tick(0)
+check("4 the count is over every board: 3 here and 3 on another board is 6, not busy", tick(61) == [] and not calls(), calls())
+other_item(4)
+check("4 …and 3 + 4 is 7: busy", tick(122) == ["a1"], calls())
+board(3); on(); code(0); other_item(1); other_item(2); other_item(3, priority="p3"); other_item(4, status="closed"); other_item(5, mover="home-peer"); other_item(6, started=False); tick(0)
+check("4 a closed item, another mover's item and an item not started on the other board do not count", tick(61) == [] and not calls(), calls())
+other_item(7)
+check("4 …a started p3 does count: 3 here, 2 and a p3 there is 6, not busy; a seventh started item is busy", (tick(122) == ["a1"]) and len(calls()) == 1, calls())
+board(7, started=()); on(); code(0)
+for i in range(1, 8): set_meta(i, next=f"{LEAD}: do the thing", steps=[{"text": f"{LEAD}: do the thing", "status": "open", "by": "", "at": 0, "tag": {"text": "coding", "state": "in progress", "ts": T0 - 95 * MIN}}])
+tick(0)
+check("4 a step in progress is started too (the one reading of hand_idle.started_reason)", tick(61) == ["a1"], calls())
+
+# ================================================================ 4b. the counts the server shows
+board(7); on(per_project=3, total=9); code(0); tick(0); tick(61)
+rows = auto_svc.counts()
+check("4b counts: the lead holds 7 started items, the cap is 6, one engineer is running, none is asked and waits", len(rows) == 1 and rows[0]["builder"] == LEAD and rows[0]["started"] == 7 and rows[0]["cap"] == 6 and rows[0]["running"] == 1 and rows[0]["asked"] == 0, rows)
+line = auto_svc.counts_line(rows[0])
+check("4b the line is one line of key=value words a session can read", line == f"autospawn builder={LEAD} started=7 cap=6 asked=0 running=1 per_project=3 total=9" and "\n" not in line, line)
+st = auto_svc.status()
+check("4b status: enabled, the lines and the rows", st["enabled"] is True and st["lines"] == [line] and st["builders"] == rows, st)
+board(7, idle=(1, 2)); on(); code(15); tick(0); tick(61)
+check("4b an engineer asked for and still pending shows as asked, not running", [(r["asked"], r["running"]) for r in auto_svc.counts()] == [(2, 0)], auto_svc.counts())
+board(5); on(); tick(0)
+check("4b a builder under the cap shows its started items and no engineers", [(r["builder"], r["started"], r["asked"], r["running"]) for r in auto_svc.counts()] == [(LEAD, 5, 0, 0)], auto_svc.counts())
+_cfg.CFG["autospawn"] = {}
+check("4b off: the status says so and lists nothing", auto_svc.status() == {"enabled": False, "lines": [], "builders": []}, auto_svc.status())
 
 # ================================================================ 5. the caps: checked by the server before any request
-board(idle=(1, 2)); on(per_project=1); code(0)
+board(8, idle=(1, 2)); on(per_project=1); code(0)
 tick(0); out = tick(61)
 check("5 two idle items of one project: the first is asked for, the second is over the per-project cap: ONE request", out == ["a1"] and len(calls()) == 1 and "--reason a1" in calls()[0], (out, calls()))
 check("5 …and projects/ops-desk gets ONE message naming the item and the cap, none to the lead", len(desk_told()) == 1 and "a2" in desk_told()[0][2] and "cap 1 per project" in desk_told()[0][2] and not told(LEAD), TOLD)
@@ -202,6 +232,11 @@ check("5 when the engineer's item closes the cap frees: the capped item is asked
 board(idle=(1, 2)); on(per_project=9, total=1); code(0)
 tick(0); out = tick(61)
 check("5 the total cap: one request, the second item is refused with the total in the escalation message", out == ["a1"] and len(calls()) == 1 and len(desk_told()) == 1 and "cap 1 in total" in desk_told()[0][2], (out, TOLD))
+
+board(7, idle=(1, 2, 3, 4)); on(per_pass=9); code(0); tick(0); out = tick(61)
+check("5 the default per-project cap is 3: three of four idle items are asked for, the fourth is told as over `cap 3 per project`", out == ["a1", "a2", "a3"] and len(calls()) == 3 and len(desk_told()) == 1 and "a4" in desk_told()[0][2] and "cap 3 per project" in desk_told()[0][2], (out, TOLD))
+board(7, idle=(1, 2, 3, 4)); on(per_pass=9, per_project=9, total=2); code(0); tick(0); out = tick(61)
+check("5 the total cap: two requests with total 2", out == ["a1", "a2"] and len(calls()) == 2 and any("cap 2 in total" in t[2] for t in desk_told()), (out, TOLD))
 
 # with no escalation project nobody is told, and the log still has the refusal
 board(idle=(1, 2)); on(per_project=1, escalate_project=""); code(0); tick(0); tick(61)

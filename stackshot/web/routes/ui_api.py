@@ -14,6 +14,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 
 from stackshot.audit import audit as _audit, audit_overview as _audit_overview
 from stackshot.core import readonly as _ro, store as _store
+from stackshot.service import autospawn as _autospawn
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import landed as _ld
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs, runners as _runners, colorcombos as _colorcombos, requestlog as _requestlog
@@ -536,6 +537,7 @@ async def audit_status(request: Request):
     out = _audit.status()
     out["card"] = _audit_overview.card(time.time())      # the side panel card's shortlist: per audit group its audits and its findings in 24 hours (null where the group keeps no findings log)
     out["runner"] = _runner_status()        # the minute set: which mode, and per tick its last run and last error (runner.py)
+    out["autospawn"] = _autospawn.status()      # the scoped-engineer auto-spawn's counts: per builder the started items held, the cap, the engineers asked for and running, one `lines` entry each (off: nothing)
     out["phase_sweep"] = _phase_sweep_status()      # the stored phase kept true at the clock edges: runs, items swept, stamped, moved, differences seen, last run (_phase_sweep)
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
