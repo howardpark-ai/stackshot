@@ -48,7 +48,7 @@ make_board(BD / "fresh", puller=True)          # the board made after the others
 OTHERS = {"beta", "gamma", "fresh"}
 
 from stackshot.core import boards as _boards, personal_boards
-from stackshot.audit import all_boards
+from stackshot.audit import all_boards, red_minutes
 from stackshot.tools import unit_freshness, memo_files_clean
 from stackshot.fleet import client
 from stackshot.projects import projects as _projects
@@ -107,6 +107,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "strip-page-agents": p_listing,
     "slack-channel-dryrun": p_listing,
     "board-personal": lambda: {n for n, _k in personal_boards.kinds_in(str(BD))},
+    "audit-red-minutes": lambda: set(red_minutes.view(0.0)["boards"]) - {_boards.main_name() or _boards.MAIN},
 }
 STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stands for in a function that does much more than list the boards
     "minute-runner": [("install.sh", "boards.board_units()")],
