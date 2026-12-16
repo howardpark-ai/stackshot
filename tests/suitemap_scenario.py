@@ -1790,7 +1790,7 @@ check("tests.yml: every shard runs the list the plan job gave it (its own output
 report_step = next(st for st in mj["steps"] if st.get("name") == "hand the shard's report on")
 check("tests.yml: a shard hands its report on as the artifact suiterun-shard-<n> (hidden folder, kept a day, replaced on a re-run), whatever the suites did, on every event but a pull request (whose judge reads job results alone)",
       report_step["uses"].startswith("actions/upload-artifact@") and report_step["with"]["name"] == "suiterun-shard-${{ matrix.shard }}" and report_step["with"]["path"] == ".suitemap/run-${{ matrix.shard }}.json"
-      and report_step["with"]["include-hidden-files"] is True and report_step["with"]["overwrite"] is True and report_step["with"]["retention-days"] == 1
+      and report_step["with"]["include-hidden-files"] is True and report_step["with"]["overwrite"] is True and report_step["with"]["retention-days"] == 2
       and report_step["if"].startswith("always()") and "github.event_name != 'pull_request'" in report_step["if"], report_step)
 check("tests.yml: the suites job waits for the proof, the plan and the shards and keeps the step release.sh reads, after the shards' reports and the check that every suite ran; it is never skipped (`!cancelled()`, and no job name)",
       sorted(uj["needs"]) == ["changes", "fast-check", "measure", "proof", "shards"] and uj["if"].replace("${{", "").replace("}}", "").strip() == "!cancelled()" and "name" not in uj
