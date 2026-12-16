@@ -693,6 +693,27 @@ ghost = uid(999)
 it = json.loads(raw.replace(S["docs"], ghost)); writes.save(gs, it)
 check("step status: an id the registry cannot place shows what is stored", _work.words(meta(gs)) == f"building \u2014 in progress ({ghost})" and _work.row_words(meta(gs)) == f"{ghost}: building", _work.words(meta(gs)))
 
+# ---- 8y. every other place that prints a status line's agent shows the name too: the reply to an update, the row's tooltip, the item page
+it = json.loads(raw); writes.save(gs, it)                                   # back to the stored id
+rep = _update_svc._update(gs, work={"text": "building more", "state": "in progress"}, sender=S["docs"])
+check("step status: the reply to an update names the session, not its id", "status: building more · in progress (home-sparrow-docs)" in rep and S["docs"] not in rep, rep)
+check("step status: changes() names the session", _work.changes(None, meta(gs)) == ["status: building more · in progress (home-sparrow-docs)"], _work.changes(None, meta(gs)))
+b_ws = _ui_render_ws.Board(str(_core_store.STORE))
+tip = b_ws.work_row({"metadata": meta(gs), "gid": gs})
+check("step status: the row's tooltip names the session", "(home-sparrow-docs)" in tip and S["docs"] not in tip, tip)
+pg = b_ws.item_html(gs)
+more = pg[pg.find('data-fold="item.more"'):]
+check("step status: the item page's details name the session in the agent field", "home-sparrow-docs" in more.split("</details>")[0] and S["docs"] not in more.split("</details>")[0], more[:600])
+lm = {"work": [{"id": "w1", "text": "migrating", "agent": S["docs"], "state": "in progress", "ts": 1.0}]}
+lm2 = {"work": [{"id": "w1", "text": "migrating", "agent": S["main"], "state": "in progress", "ts": 1.0}]}
+lg = [*_work.legacy_changes(None, lm), *_work.legacy_changes(lm, {"work": [{**lm["work"][0], "state": "done"}]}), *_work.legacy_changes(lm, lm2)]
+check("old work list: the History lines name the session, and a changed id is still a change", lg == ["work: migrating · in progress (home-sparrow-docs)", "work: migrating → done (home-sparrow-docs)", "work: migrating → home-sparrow-main (in progress)"], lg)
+check("old work list: the same id stored once as an id and once as the name is a change by the stored value", _work.legacy_changes(lm, {"work": [{**lm["work"][0], "agent": "home-sparrow-docs"}]}) == ["work: migrating → home-sparrow-docs (in progress)"])
+lw = json.loads(raw); lw["metadata"]["work"] = lm["work"]; writes.save(gs, lw)
+wh = b_ws.work_html({"metadata": meta(gs), "gid": gs})
+check("old work list: the item page's work field names the session", 'class="wagent">' in wh and "home-sparrow-docs" in wh.split('class="wagent">')[1].split("</span>")[0] + wh.split('class="wagent">')[1][:200] and S["docs"] not in wh, wh)
+writes.save(gs, json.loads(raw))
+
 # ---- 9. a registry that disappears again: everything reads as stored, nothing raises
 SALA.unlink()
 check("registry gone: get shows the stored value or the name the id last had", "mover: " + S["main"] in _wt_get.stackshot_get(mig["name"]) or "mover: home-sparrow-main" in _wt_get.stackshot_get(mig["name"]), _wt_get.stackshot_get(mig["name"]))

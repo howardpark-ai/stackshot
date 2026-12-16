@@ -721,7 +721,7 @@ class ItemMixin:
                 waits += f'<dt>{_t("more.after")}</dt><dd>' + " · ".join(f'<a href="{e(id_href(g))}">{e(shown(g))}</a> <span class="dim">{_t("wait.state_open" if g in opn else "wait.state_closed")}</span>' for g in af) + '</dd>'
             ob = observers_of(r)
             if ob: waits += f'<dt>{_t("more.observers")}</dt><dd>{self.mentions(e(", ".join(shown_ref(x) for x in ob)), r["gid"])}</dd>'
-        agents = [] if done else list(dict.fromkeys(l["agent"] for l in _work.in_progress(m) if l["agent"]))   # who is working on it now
+        agents = [] if done else list(dict.fromkeys(_work.agent_name(l["agent"]) for l in _work.in_progress(m) if l["agent"]))   # who is working on it now
         wbasis = "" if done else e(_wt.basis_of(m))
         wwords = {} if done else _wt.words_of(m)
         wwhy = (f'{e(wwords["quote"])} <span class="dim">({e(wwords["source"])})</span>' if wwords.get("source") else e(wwords["quote"])) if wwords else ""
