@@ -131,7 +131,7 @@ async def relay(request: Request, path: str, route: Route = Route(), settings: _
         return _text(403, "cross-origin request refused")
     headers = _forward_headers(request, s, key, route)
     declared = request.headers.get("content-length")
-    if declared is not None and not declared.isdigit():
+    if declared is not None and not (declared.isascii() and declared.isdigit()):
         return _text(400, "bad request")
     limit = s.max_body_bytes
     body: _Counted | None = None
