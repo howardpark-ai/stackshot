@@ -349,7 +349,7 @@ def park_quote(item: dict[str, Any], now: float) -> dict[str, Any] | None:
     m = item.get("metadata") or {}
     best = None
     for a in m.get("answers") or []:
-        if not isinstance(a, dict) or a.get("kind") not in ("decision", "comment") or a.get("via") not in ("board", "github") or not _mgates.owners(a):
+        if not isinstance(a, dict) or a.get("kind") not in ("decision", "comment") or a.get("via") not in ("board", "app", "github") or not _mgates.owners(a):
             continue
         text = _wt.answer_words(a)
         if not text or (a.get("via") == "github" and (a.get("comment_id") is None or not clean(a.get("url")))):
@@ -375,7 +375,7 @@ def cap_ok_from(item: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
     co = dict(m["cap_ok"]) if isinstance(m.get("cap_ok"), dict) else {}
     when = dt.datetime.fromtimestamp(float(entry.get("ts") or 0), _tz()).strftime("%a %b %d %H:%M")
     co.update(wake=m.get("wake"), by=f"{AUTHOR} (copied from his stored answer)", quote=_wt.answer_words(entry),
-              source=f"{_members.first().name}'s {'comment' if entry.get('kind') == 'comment' else 'answer'} on {'the board' if entry.get('via') == 'board' else 'GitHub'}, {when} {_cfg.tz_abbr()}")
+              source=f"{_members.first().name}'s {'comment' if entry.get('kind') == 'comment' else 'answer'} on {'the board' if entry.get('via') in ('board', 'app') else 'GitHub'}, {when} {_cfg.tz_abbr()}")
     return co
 
 
