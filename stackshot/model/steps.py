@@ -28,6 +28,7 @@ import re
 from typing import Any, Callable
 
 from stackshot.core import members as _members
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import model as _model
 from stackshot.model import model_guards as _mg
 from stackshot.model import nextlines as _nl
@@ -505,6 +506,23 @@ def opener(text: Any) -> str:
     first = next((ln for ln in str(text or "").splitlines() if ln.strip()), "")
     m = _mg._NAME_RX.match(_mg._MARK_RX.sub("", first.strip().replace("**", "")))
     return m.group("name") if m else ""
+
+
+_OPENER_RX = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})(?P<name>[^\W_][\w.\-]*(?: [\w.\-]+){0,2})(?P<post>\*{0,2}(?:\s*\([^)\n]{1,40}\))?\*{0,2}\s*:)")
+
+
+def shown(text: Any) -> str:
+    """A next text as a person reads it: the name that opens a line as the session's current name when the registry resolves it (a permanent id, an old name, a transcript id), every other line and
+    every name the registry cannot place (none, or two sessions carry it) as written. Display only: what a step stores is never changed."""
+    out = []
+    for ln in str(text or "").split("\n"):
+        m = _OPENER_RX.match(ln)
+        if m:
+            cur = _sr.display_name(m.group("name"))
+            if cur and cur.lower() != m.group("name").lower():
+                ln = m.group("pre") + cur + ln[m.end("name"):]
+        out.append(ln)
+    return "\n".join(out)
 
 
 def is_his(text: Any, unnamed_is_his: bool = True) -> bool:

@@ -427,7 +427,7 @@ def create_item(
     if not meta.get("mover") and not meta.get("then") and not _needs_sessions(meta) and meta.get("project"):      # admission: an item nothing names a mover for goes to the project's least-loaded builder, stored (service/admission.py)
         try:
             mod_ = _item_read._model_of({"status": "open", "metadata": meta})
-            if mod_.state == _model.ALIVE and mod_.mover and mod_.mover == _telling.fallback_mover(str(meta.get("project") or "")):      # the derived default would take it: not the owner's, not a wait's
+            if mod_.state == _model.ALIVE and mod_.mover and _anc.same_session(mod_.mover, _telling.fallback_mover(str(meta.get("project") or ""))):      # the derived default would take it: not the owner's, not a wait's
                 _admission.place_new(meta)
         except Exception as e:  # noqa: BLE001  — the derived default stands
             print(f"create: admission not asked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)

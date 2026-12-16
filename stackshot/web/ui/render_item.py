@@ -473,7 +473,7 @@ class ItemMixin:
         if not done and waits_recycle(r): extra.append(badge(_t("item.waits_recycle"), "recycle"))   # held ones too (they keep the field)
         # ---- Next: every line, numbered, each `<mover>: <action>` (no "+N more" fold)
         nmover = who_text(mod.mover if alive else post)
-        lines = _ip.next_lines(m.get("next") or "", nmover)
+        lines = _ip.next_lines(_steps.shown(m.get("next") or ""), nmover)
         # Next is the item's checklist: open ones with an empty box, done ones checked and dimmed with who checked them and when, dropped ones struck through
         # drawn with the finished steps first, in the order they were marked, then the open ones in their planned order (steps.drawn_order); the stored order and the positions in get are unchanged
         # his decisions on the board (option picks, Approve/Decline/Yes/No/Done) are drawn among the finished rows by time, as rows of their own: not steps, nothing stored, no position in get
@@ -483,7 +483,7 @@ class ItemMixin:
             if x["status"] == "decided":
                 return (f'<li class="cl-decided"><span class="cb" aria-hidden="true">✓</span><div class="cl-b"><span class="sr">{_t("item.sr", word=_t("item.step.decided"))}</span><span class="cl-t">{self.md_line(x["text"], r["gid"])}</span>'
                         f'<span class="cl-by"><b>{_t("item.stamp.decided")}</b>{" · " + e(self.when(float(x["at"]))) if x.get("at") else ""}</span></div></li>')
-            nl = (_ip.next_lines(_ww.step(x["text"]), "" if _steps.is_bare(x["text"]) else nmover) or [_ip.NextLine("", True)])[0]      # a bare bullet is a step of its own (nextlines) and reads as a sub-step: no mover put in front of it
+            nl = (_ip.next_lines(_steps.shown(_ww.step(x["text"])), "" if _steps.is_bare(x["text"]) else nmover) or [_ip.NextLine("", True)])[0]      # a bare bullet is a step of its own (nextlines) and reads as a sub-step: no mover put in front of it
             st = x["status"]; fmt = self.cmd_step if st == _steps.OPEN else (lambda t_, g_, f_: f_(t_, g_))      # a command block (with Copy) only on a step still to do
             subs = "".join(f"<li class=\"icode\"><div class=\"md\">{self.md_html(s_, r['gid'])}</div></li>" if _ip.is_fence(s_) else f"<li>{fmt(s_, r['gid'], self.md_line)}</li>" for s_ in nl.subs)
             body = fmt(nl.text, r['gid'], self.md_line) if nl.text else ''
@@ -697,7 +697,7 @@ class ItemMixin:
             def one(c):
                 try: at = self.when(float(c.get("at") or 0))
                 except (TypeError, ValueError): at = ""
-                return f'<li><span class="dim">{e(at)}</span> · <b>{self.mentions(e(str(c.get("by") or "")), r["gid"])}</b>: {self.mentions(e(str(c.get("note") or "")), r["gid"])}</li>'
+                return f'<li><span class="dim">{e(at)}</span> · <b>{self.mentions(e(shown_ref(str(c.get("by") or ""))), r["gid"])}</b>: {self.mentions(e(str(c.get("note") or "")), r["gid"])}</li>'
             more = " " + _xp.explain("wait-chases", _t("wait.chase_help", n=_wat.CHASES_MAX, owner=_model.wait_owner(mod)), _t("wait.chases")) if w.kind in _wat.CHASE_KINDS else ""
             rows.append((_t("wait.chases"), f'{len(ch)}{more}<ul class="ichases">{"".join(one(c) for c in ch)}</ul>'))
         elif w.kind in _wat.CHASE_KINDS: rows.append((_t("wait.chases"), f'<span class="dim">{_t("wait.none_yet")}</span>'))

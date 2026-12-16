@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from stackshot.anchors import anchors as _anc
 from stackshot.core.store import _item_files
 from stackshot.github import ghsync as _gh
 from stackshot.model import model as _model
@@ -71,7 +72,7 @@ def note(gid: str, item_was: dict[str, Any], item: dict[str, Any]) -> str:
             if it is None:
                 continue
             m = it.get("metadata") or {}
-            if _model.pick_who(m.get("mover")) != mover:
+            if not _anc.same_session(_model.pick_who(m.get("mover")), mover):
                 continue
             ws = [(k, e) for k, e in _waits(m) if k == "relay" or norm(e) in cues]
             if ws:

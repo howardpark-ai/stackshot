@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from stackshot.anchors import anchors as _anc  # noqa: E402
 from stackshot.model import activity as _act  # noqa: E402
 from stackshot.audit import audit_checks as _ac  # noqa: E402
 from stackshot.audit import audit_run as _ar  # noqa: E402
@@ -87,5 +88,5 @@ def subagent_running(item: dict[str, Any], now: float, mover: str = "", same: An
     With `mover` given (the stall pass's hold of a background agent's ladder), only a status on a step that opens with that session's name counts, `same(a, b)` saying whether two names are one session: a stale status
     another agent left in progress says nothing about the mover being chased. The agent of a status is the session its step opens with."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    own = (lambda l: bool(same(l["agent"], mover)) if same else str(l["agent"]).casefold() == str(mover).casefold()) if mover else (lambda l: True)
+    own = (lambda l: bool(same(l["agent"], mover)) if same else _anc.same_session(l["agent"], mover)) if mover else (lambda l: True)
     return any(0 < now - l["ts"] <= SUBAGENT_S for l in _work.in_progress(meta) if l["ts"] > 0 and own(l))
