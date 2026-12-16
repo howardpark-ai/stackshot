@@ -212,7 +212,13 @@ check("client.py's help and usage name --checked", "--checked <commit>" in pathl
 
 # ---- 8. release.sh: a live check that passed tells the server, once per released PR; one that did not tells nothing
 rel = pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8")
-check("release.sh keeps the commit a live check passed at, and only a PASS sets it", 'lc_passed=1' in rel and re.search(r'"0:live_check: PASS"\)[^\n]*\n?[^\n]*lc_passed=1', rel) is not None)
+pass_lines = [l for l in rel.splitlines() if "lc_passed=1" in l or re.search(r'lc_sha="\$sha"', l)]
+check("release.sh: lc_passed=1 and lc_sha are set once in the whole file, on the live_check: PASS case and nowhere else (not on a failed, soft, skipped or off outcome)",
+      rel.count("lc_passed=1") == 1 and len(pass_lines) == 1 and '"0:live_check: PASS")' in pass_lines[0] and pass_lines[0].count("lc_sha=") == 1, pass_lines)
+guard = [l for l in rel.splitlines() if l.startswith("live_line() {")]
+body = rel[rel.index("live_line() {"):]
+body = body[:body.index("\n}\n")].split("\n", 1)[1]
+check("release.sh: live_line returns before the client call unless lc_passed is 1", len(guard) == 1 and 0 <= body.find('lc_passed:-0}" = 1') < body.find("client.py") and "|| return 0" in body.split("client.py")[0], body[:300])
 check("release.sh calls `released --checked` for each released PR after its live check, in every path that releases", rel.count('live_line "') >= 4 and "--checked" in rel, rel.count('live_line "'))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed" + (f" — FAILED: {', '.join(fails)}" if fails else ""))

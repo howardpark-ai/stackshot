@@ -434,7 +434,7 @@ runs on every box.
                                 that pull request (release.sh does this after a deploy whose session pick is a recycle). It never files an item:
                                 when none covers the change, run [fleet] recycle_when_idle "<reason>" if one is set. Running it again changes
                                 nothing. One line per item. Exit 0 marked (or already) · 1 refused or not reached.
-  client.py released --pr <PR url> --sha <merge commit> [--dry-run]
+  client.py released --pr <PR url> --sha <merge commit> [--checked <commit>] [--dry-run]
                                 for release.sh, once main's full run passed on a released merge and it recorded it as last-good: the
                                 server settles the open items built for that pull request. Refused, with nothing written, when the PR is not
                                 merged, --sha is missing or holds no merge of it, or the merge is not in the last-good commit and the
@@ -459,6 +459,11 @@ runs on every box.
                                 too); a line of another board's item reads "stackshot: [<board>] …", a board that cannot be asked is one
                                 "skipped" line and never changes the exit, and the "no open item" line names the boards looked on and
                                 those not asked. A second board's server reads the last-good record named by its [released] last_good.
+                                --checked <commit>: for release.sh after its live check ended "live_check: PASS" at that commit. The same
+                                refusals hold (and the PR must be of this repository, its merge an ancestor of <commit>), nothing is
+                                settled and nobody is told: the server writes one timeline line "PR #N live HH:MM (live check passed at
+                                <commit>)" and a History line on each open item the PR is tied to, waiting or not, once. One line per item.
+                                Asks this board's server only. Exit 0 · 1 refused or not reached.
   client.py sweep-released [--dry-run]
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
