@@ -674,6 +674,25 @@ put_registry(); _projects_registry._roles_sync(now=time.time() + 10000)
 LEDGER.write_text("{}", encoding="utf-8")
 it = item(mig["name"]); it["metadata"]["owner"] = it["metadata"]["mover"] = S["main"]; writes.save(mig["name"], it)      # as the migration left it, for section 9
 
+# ---- 8z. a step status shows the session's name where it is read, never the stored permanent id; what is stored and the comparison by session stay
+from stackshot.model import work as _work
+from stackshot.web.ui import render as _ui_render_ws
+gs = create("home-sparrow-docs", next="home-sparrow-docs: build it").split()[1]
+_update_svc._update(gs, work={"text": "building", "state": "in progress"}, sender=S["docs"])
+ms = meta(gs); ln = _work.lines_of(ms)
+check("step status: the opener is stored as the session's id, as stored", ln and ln[0]["agent"] == S["docs"], ln)
+check("step status: words() gives the session's name, not its id", _work.words(ms) == "building \u2014 in progress (home-sparrow-docs)" and S["docs"] not in _work.words(ms), _work.words(ms))
+check("step status: the board row gives the name", _work.row_words(ms) == "home-sparrow-docs: building" and S["docs"] not in _work.row_words(ms), _work.row_words(ms))
+g_get = _wt_get.stackshot_get(gs)
+check("step status: get gives the name and never the id", "\nstep status: building \u2014 in progress (home-sparrow-docs)\n" in g_get and S["docs"] not in "\n".join(l for l in g_get.splitlines() if l.startswith("step status")), g_get)
+check("step status: the stored agent still matches its session by id and by name", sr.same(ln[0]["agent"], S["docs"]) and sr.same(ln[0]["agent"], "home-sparrow-docs") and A.same_session(ln[0]["agent"], "home-sparrow-docs"))
+raw = json.dumps(item(gs))
+it = json.loads(raw.replace(S["docs"], "home-sparrow-docs")); writes.save(gs, it)
+check("step status: an old record that stores the name still shows the name", _work.words(meta(gs)) == "building \u2014 in progress (home-sparrow-docs)" and _work.row_words(meta(gs)) == "home-sparrow-docs: building", _work.words(meta(gs)))
+ghost = uid(999)
+it = json.loads(raw.replace(S["docs"], ghost)); writes.save(gs, it)
+check("step status: an id the registry cannot place shows what is stored", _work.words(meta(gs)) == f"building \u2014 in progress ({ghost})" and _work.row_words(meta(gs)) == f"{ghost}: building", _work.words(meta(gs)))
+
 # ---- 9. a registry that disappears again: everything reads as stored, nothing raises
 SALA.unlink()
 check("registry gone: get shows the stored value or the name the id last had", "mover: " + S["main"] in _wt_get.stackshot_get(mig["name"]) or "mover: home-sparrow-main" in _wt_get.stackshot_get(mig["name"]), _wt_get.stackshot_get(mig["name"]))
