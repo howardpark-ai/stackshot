@@ -163,6 +163,8 @@ def part_missing():
     two = {"p": {"boards": ["duo"], "emails": ["p@example.com"]}, "q": {"boards": ["duo"], "emails": ["q@example.com"]}}
     check("missing: a personal board that two members are on is nobody's (it reads as shared)", [m for m, _a in due(two, [("duo", "personal")])] == ["p", "q"])
     check("missing: a shared board of one member is not a personal board", [m for m, _a in due(two, [("duo", "shared")])] == ["p", "q"])
+    solo = {"s": {"boards": ["solo"], "emails": ["s@example.com"]}}
+    check("missing: a shared board of one member is not a personal board either", due(solo, [("solo", "shared")]) == [("s", "s@example.com")] and due(solo, [("solo", "personal")]) == [])
     check("missing: a personal board the file does not list, or one that is gone, holds nobody", [m for m, _a in due(two, [("elsewhere", "personal")])] == ["p", "q"])
     odd = {"bot": {"boards": ["main"], "emails": ["bot@example.com"], "agent": True}, "bot2": {"boards": ["main"], "emails": ["b2@example.com"], "kind": "machine"},
            "nobody": {"boards": ["main"]}, "idle": {"boards": [], "emails": ["idle@example.com"]},
@@ -296,6 +298,16 @@ def part_signup():
     check("signup: it writes the one personal_board_due line besides the one it wrote before, and no board is made", first == ["invite_accepted", "personal_board_due"] and not BOARDS.exists(), first)
     check("signup: it reads no file it did not read: the one read of the members and the one under the lock", first_reads == {"_document": 1, "_document_file": 2}, first_reads)
     check("signup: a later sign-in writes no line and reads the members once", again == "" and lines == [] and later_reads == {"_document": 1, "_document_file": 1}, (lines, later_reads))
+    fresh({"ops": OPS, ANN: person(ANN, "")})
+
+    blocker = T / "access-blocker"; blocker.write_text("a file where the log folder should be")
+    real_file = access_log._file
+    access_log._file = lambda _ts: blocker / "2026-01.jsonl"      # the log's folder cannot be made: the write fails for real
+    try:
+        got_broken = invites.admit(ANN, "sub-ann", True)
+    finally:
+        access_log._file = real_file
+    check("signup: a failing access-log write cannot break a first sign-in, which still records the account", got_broken == "" and members()[ANN]["invited"]["google_sub"] == "sub-ann", got_broken)
     s = invites.Settings(board="main", members_file=str(MEMBERS))
     lines.clear()
     access_log.event = lambda name, outcome="ok", **kw: lines.append(name)
