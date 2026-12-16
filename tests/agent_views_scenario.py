@@ -263,6 +263,63 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
         check(f"6: record {label}: the agent is added", st is None, (st, msg))
         pv.agent_retire("home-mine", "rec-eng")
 
+    # ---- 7. a rename or an adopt is a registration too: the new name is held to the same rule; a personal board's user agent is exempt
+    RK = main / "store/project-record.json"
+    put_dev({"shared-a-eng": {"role": "front", "mandate_line": "builds"}})
+    pv.agent_add("home-mine", "home-mine-ren", False, "renames")
+    before = RK.read_bytes()
+    for nm in ("shared-a-eng", "SHARED-A-ENG"):
+        st, msg = err(lambda: pv.agent_rename("home-mine", "home-mine-ren", nm))
+        check(f"7: renaming to {nm}, listed on the other board, is refused with 409", st == 409, (st, msg))
+        check(f"7: …the text names the other board and the way out", "dev" in msg and "agent-retire" in msg and "another name" in msg, msg)
+    check("7: …and nothing was written", RK.read_bytes() == before)
+    check("7: renaming to a name no board lists passes", err(lambda: pv.agent_rename("home-mine", "home-mine-ren", "home-mine-ren2"))[0] is None)
+    check("7: …and a rename back, on this board alone, passes", err(lambda: pv.agent_rename("home-mine", "home-mine-ren2", "home-mine-ren"))[0] is None)
+    put_dev({"shared-a-eng": {"role": "front", "mandate_line": "builds"}, "proj-lead": {"role": "front", "mandate_line": "talks to the owner"}})
+    st, msg = err(lambda: pv.agent_rename("home-mine", "home-mine-ren", "proj-lead"))
+    check("7: a name only a shared board lists is refused, even when it is another shared board's front agent", st == 409, (st, msg))
+    DREC.write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "name": "dev", "status": "active", "agents": {"proj-lead": {"role": "front", "mandate_line": "talks to the owner"}, "shared-a-eng": {"role": "front", "mandate_line": "builds"}}}},
+                                "board": {"front": "proj-lead"}}))
+    dtoml = (dev / "stackshot.toml").read_text(encoding="utf-8")
+    (dev / "stackshot.toml").write_text(dtoml.replace('kind = "shared"', 'kind = "personal"', 1), encoding="utf-8")
+    check("7: setup: the second board reads as personal and names its user agent", [b.kind for b in boards.listing()[0] if b.name == "dev"] == ["personal"] and boards.user_agents() == {"proj-lead"}, boards.user_agents())
+    check("7: the personal board's user agent is exempt: a rename to its name passes", err(lambda: pv.agent_rename("home-mine", "home-mine-ren", "proj-lead"))[0] is None)
+    check("7: …whatever its case, and no refusal text is made for it", boards.one_board_refusal("Proj-Lead") == "" and boards.one_board_refusal("shared-a-eng") != "")
+    st, msg = err(lambda: pv.agent_rename("home-mine", "home-mine-doc", "shared-a-eng"))
+    check("7: …but another agent of the personal board is still refused", st == 409 and "dev" in msg, (st, msg))
+    # adopt: a page whose agents map lists an agent of another board
+    from stackshot.router import page_debt
+    (main / "brain/projects/adoptme.md").write_text("---\ntype: project\ntitle: Adopt me\ndisplay-name: home-adopt\nagents:\n  home-adopt-main: does it\n  shared-a-eng: builds\nstatus: active\n---\n\n# Adopt me\n", encoding="utf-8")
+    p.cmd_registry(quiet=True)
+    before = RK.read_bytes()
+    st, msg = err(lambda: pv.adopt("projects/adoptme", io=page_debt.PlainIO()))
+    check("7: adopting a page that lists an agent of another board is refused with 409 and writes nothing", st == 409 and "shared-a-eng" in msg and RK.read_bytes() == before, (st, msg))
+    put_dev({})
+    check("7: …and is adopted once that board no longer lists it", err(lambda: pv.adopt("projects/adoptme", io=page_debt.PlainIO()))[0] is None)
+
+    # ---- 8. the audit: an agent of this board that another board lists too is one finding, for the builder
+    import types
+    from stackshot.tools import page_agent_report as PAR
+    from stackshot.audit import audit_run as AR
+    def dup_findings(): return [f for f in PAR.two_boards()]
+    dev_text = (dev / "stackshot.toml").read_text(encoding="utf-8")
+    (dev / "stackshot.toml").write_text(dev_text.replace('kind = "personal"', 'kind = "shared"', 1), encoding="utf-8")
+    pv.agent_add("home-mine", "home-mine-dup", False, "builds")
+    put_dev({})
+    check("8: a clean state (no other board lists a name of this board) gives no finding", dup_findings() == [], dup_findings())
+    put_dev({"HOME-MINE-DUP": {"role": "front", "mandate_line": "builds"}})
+    got = dup_findings()
+    check("8: an agent of this board that a shared board lists too, whatever its case, is one finding naming it and both boards", len(got) == 1 and got[0]["name"] == "home-mine-dup" and got[0]["line"] == "agent on two boards" and "dev" in got[0]["fix"] and "main" in got[0]["fix"] and "agent-retire" in got[0]["fix"], got)
+    routed = PAR.route({"checked": True, "findings": [dict(f) for f in got]}, {}, ({"home-mine-main"}, set()))["findings"]
+    check("8: …and it is addressed to nobody's page: the audit's builder gets it", routed[0]["to"] == "" and AR.par_target(routed[0], types.SimpleNamespace(role_map=lambda: {}), False) == (AR._cfg.audit_builder(), False), routed)
+    put_dev({"home-mine-dup": {"role": "front", "mandate_line": "builds"}}, status="archived")
+    check("8: a listing on an archived project of the other board is no finding", dup_findings() == [], dup_findings())
+    (dev / "stackshot.toml").write_text(dev_text, encoding="utf-8")
+    DREC.write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "name": "dev", "status": "active", "agents": {"home-mine-dup": {"role": "front", "mandate_line": "builds"}}}}, "board": {"front": "home-mine-dup"}}))
+    check("8: two boards, the other personal, that list the one agent: its user agent is exempt, so no finding", dup_findings() == [], dup_findings())
+    DREC.write_text(json.dumps({"projects": {"x": {"page": "projects/dev", "name": "dev", "status": "active", "agents": {"home-mine-dup": {"role": "front", "mandate_line": "builds"}}}}, "board": {"front": "someone-else"}}))
+    check("8: …and an agent of the personal board that is not its user agent is a finding", [f["name"] for f in dup_findings()] == ["home-mine-dup"], dup_findings())
+
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
 
