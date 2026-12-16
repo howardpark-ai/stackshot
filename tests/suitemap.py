@@ -1038,7 +1038,8 @@ class Facts:
         # a call by its last name, or by an alias made by `from inspect import getdoc as gd` (a file with one is built with its path and the repo: Facts.volatile)
         return (f is not None and (f.split(".")[-1] in DOC_CALLS or any(n in DOC_CALLS for _, n in self.froms_all.get(f.split(".")[0], ())))) or \
             (f == "getattr" and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value == "__doc__") or \
-            (isinstance(node.func, ast.Call) and getattr(node.func.func, "attr", None) in DOC_REGISTER)
+            (isinstance(node.func, ast.Call) and getattr(node.func.func, "attr", None) in DOC_REGISTER
+             and not any(k.arg == "description" for k in node.func.keywords))   # a description given in the call: the docstring is not read
 
     def mark_annotations(self, tree):
         """annot_skip[id(node)] = the def's name (None for a local variable) for every node of an annotation that is no read under N2 (see

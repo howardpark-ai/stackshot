@@ -72,7 +72,13 @@ write("mod.py", '''
         """the text a suite reads"""
         return 0
 
-    def inline(): """an inline docstring"""; return 2
+    def register_plain(srv, fn):
+        return srv.tool(name="x")(fn)
+
+    def register_given(srv, fn):
+        return srv.tool(name="x", description="given here")(fn)
+
+    def inline():"""an inline docstring"""; return 2
 
     def typed(x: ANN) -> ANN:
         return x
@@ -556,6 +562,12 @@ for what, code, scope in (("an attribute __doc__", "def describe(fn):\n    retur
     r = tool("select", "--map", str(with_ran(scope)), "--to", head); r0 = tool("select", "--map", str(MAP), "--to", head)
     check(f"DOC11 a docstring-only change reaches the suite that ran code reading a docstring ({what}); with no suite running it, the text reader alone",
           r.stdout.split() == ["a", "c"] and r0.stdout.split() == ["c"], (r.stdout, r.stderr[-300:], r0.stdout))
+# the registrations are in the base mod.py (register_plain, register_given): the change is a docstring alone, and a ran the registering function
+for fn, want in (("register_plain", ["a", "c"]), ("register_given", ["c"])):
+    out, err, head = sel_after(lambda: sub("mod.py", "the helper's docstring", "the helper's new docstring"), "docstring only")
+    r = tool("select", "--map", str(with_ran(fn)), "--to", head)
+    check(f"DOC11b mcp.tool(...)(fn) called as a function, {fn}: " + ("a suite that ran it is chosen for a docstring-only change" if fn == "register_plain" else
+          "the text is passed in the call (description=...), no docstring is read: only the text reader is chosen"), r.stdout.split() == want, (r.stdout, r.stderr[-300:]))
 # a suite that reads names wide (getattr(mod, <variable>)) is not a reader of one docstring by that: w1 and w2 (which reads a docstring) are not chosen, w3 names deep()
 git("checkout", "-q", "-B", f"t{len(ran)}", base)
 for nm, extra in (("w1", ""), ("w2", "\nprint(mod.f.__doc__)"), ("w3", "\nmod.deep()")):
