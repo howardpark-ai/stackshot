@@ -24,7 +24,7 @@ def note(gid: str, item: "dict[str, Any] | None" = None) -> str:
             return ""
         decide = decide_of(ask)
         labels = [str(o.get("label") or "") for o in meta.get("options") or [] if isinstance(o, dict)]
-        recs = _canvas.for_item(gid)
+        recs = _canvas.for_item(gid, ask)
         if not recs:
             return ""
         raw = _canvas.page(int(recs[0]["number"]), recs[0]["current"])

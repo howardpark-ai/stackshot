@@ -143,10 +143,28 @@ def _naming(gid: str, newest_first: bool):
                 continue
 
 
-def for_item(gid: str) -> list[dict[str, Any]]:
-    """The records of the canvases the item `gid` (a store id) is shown with, newest (highest number) first: every canvas that has a current page and names the item, whatever the item's
-    state; empty when there is none. Reads every record's small file: a board holds a few hundred canvases at most."""
-    return list(_naming(gid, True))
+_ASK_LINK = re.compile(rf"(?:https?://[^/\s)\"'<>]+|(?<![\w.:-]))/canvas/({NUMBER})\b")      # this board's canvas address in an ask: a host and path, or the bare path (`name/canvas/5` is another board's)
+
+
+def asked_numbers(ask: str | None) -> list[int]:
+    """The canvas numbers the ask text links, in order, each once."""
+    out: list[int] = []
+    for m in _ASK_LINK.finditer(ask or ""):
+        if int(m.group(1)) not in out:
+            out.append(int(m.group(1)))
+    return out
+
+
+def for_item(gid: str, ask: str | None = None) -> list[dict[str, Any]]:
+    """The records of the canvases the item `gid` (a store id) is shown with, newest (highest number) first: every canvas that has a current page and names the item, whatever the item's state;
+    empty when there is none. With the item's `ask` text, the canvas it links (the first link that names the item) comes first, so a later page that only links the item never replaces it; an ask
+    with no such link leaves the order as it is. Reads every record's small file: a board holds a few hundred canvases at most."""
+    recs = list(_naming(gid, True))
+    for n in asked_numbers(ask):
+        hit = [r for r in recs if r["number"] == n]
+        if hit:
+            return hit + [r for r in recs if r is not hit[0]]
+    return recs
 
 
 def all_for_item(gid: str) -> list[dict[str, Any]]:
