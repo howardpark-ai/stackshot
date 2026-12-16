@@ -6,6 +6,44 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.12 - 2026-12-16
+
+### Features
+
+- feat(answer-frame): allowed frame origins come from the viewer's own setting (#1273)
+- feat(audit): tell the mover of an open item that reads as folded into another (#1281)
+- feat(consent): show a personal-source consent on get and the item page (#1283)
+- feat(consent): ask a member whether they check a personal source by hand (#1284)
+- feat(steps): note when the owner gets a second open step on an item (#1285)
+- feat(consent): verdict-only crossing for a member's own check of a personal source (#1289)
+- feat(answer-frame): one log line per frame request (time, item, state, app token) (#1290)
+- feat(consent): only a member or their agent files a wait on the member's own account (#1291)
+- feat(consent): state A and get consents (#1292)
+- feat(projects): read a record agent's side through one helper, the stored role first (#1293)
+- feat(consent): consent twin on the personal board (#1294)
+- feat(tools): drop the front flag from a record's agents once every agent stores a role (#1295)
+- feat(consent): verdict flow, sender on the calling machine, two-board scenario (#1296)
+- feat(consent): stop and end on close, the twin and its anchor end with the consent (#1297)
+
+### Fixes
+
+- fix(update): a held request close drops the stored state word (#1275)
+- fix(watch): say an account anchor on a shared board is not watched (#1276)
+- fix(home): keep a decision card with a mail draft whole on the home page (#1277)
+- fix(page-debt): a retired project's sub-page debt goes to the lead whose mandate names the page (#1278)
+- fix(web): a card repairs every refused tag instead of falling to plain text (#1279)
+- fix(audit): front ticks skip quietly on a board with no front agent (#1280)
+- fix(projects): refuse a session named by its board's name alone (#1282)
+- fix(release): a drift refusal says the merge is not live and needs a session (#1286)
+- fix(consent): the consent question is the asked member's own (#1287)
+- fix(web): a canvas of another board opens from the shell address (#1288)
+
+### Other
+
+- docs(changelog): v0.1.11 (#1272)
+- chore(answer-frame): remove the config fallback for allowed frame origins (#1274)
+- refactor(projects): no writer stores front on a record agent (#1298)
+
 ## v0.1.11 - 2026-12-15
 
 ### Features
