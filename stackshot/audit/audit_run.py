@@ -698,10 +698,10 @@ def waits_on_person(f: dict[str, Any], items: dict[str, dict[str, Any]] | None, 
         return None
 
 
-def quiet_target(f: dict[str, Any], env: Env) -> tuple[str, bool]:
+def quiet_target(f: dict[str, Any], env: Env, front_only: bool = False) -> tuple[str, bool]:
     """(where a finding that needs nothing of the person goes when it would have been marked for him, whether it goes as a held note). The project's builder when it has one that is a live background agent: a plain
     unmarked message. A project with none (front-only, or no live builder) holds it through the front gate for its front agent's next turn: no turn started, nothing marked. With no front agent either, the project's
-    page key, unmarked, where the router rules it. A finding with no project has no page key: the -main agent, held when that is a front agent."""
+    page key, unmarked, where the router rules it. A finding with no project has no page key: the -main agent, held when that is a front agent. `front_only`: the builder is skipped, the front agent takes it."""
     proj = str(f.get("project") or "").strip()
     roles = env.role_map()
     if proj:
@@ -709,7 +709,7 @@ def quiet_target(f: dict[str, Any], env: Env) -> tuple[str, bool]:
             builderless = env.is_front_only(proj)
         except Exception:  # noqa: BLE001  — a registry that cannot be read counts as no builder
             builderless = True
-        if not builderless:
+        if not builderless and not front_only:
             b = env.builder_of(proj)
             rb = roles.get(b) or {}
             if b and rb and not rb.get("retired") and rb.get("role") not in FRONT_ROLES and not env.is_front(b, proj):
@@ -725,7 +725,7 @@ def finding_route(f: dict[str, Any], env: Env) -> tuple[str, bool, bool]:
     on an item he moves: it goes to the project's builder or is held for its front agent (`quiet_target`), never marked. A finding that needs him, and a category not yet classified, keep `recipient`'s marked path."""
     who = f.get("to") or f.get("mover") or ""
     if not _ac.needs_person(f.get("category")) and person_moves(who, f.get("mover")):
-        to, held = quiet_target(f, env)
+        to, held = quiet_target(f, env, front_only=bool(f.get("to_front")))
         return to, False, held
     to, front = recipient(who, f.get("project") or "", env, f.get("mover") or "")
     return to, front, False
