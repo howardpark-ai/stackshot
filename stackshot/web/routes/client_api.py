@@ -107,8 +107,8 @@ def _client_machine(authorization: str, request: Any = None) -> str:
 
 # The calls the New session form makes with a pass (a trade of the caller's own key, service/caller_pass.py) instead of a machine token: listing, renaming and retiring an agent, and the For you list's two writes
 # and the color tool's, which have their own routes. A pass opens nothing else of /client: the machine routes stay the machine token's.
-_PASS_VERBS = ("project-agent", "project-agent-rename", "project-agent-retire", _said_vouch.VERB)      # the last is sala's vouch for a front agent's relay (service/said_vouch.py), which takes a pass of sala's key and nothing else
-_PASS_ONLY_FORM = "a pass opens only the New session form's calls and sala's vouch: " + ", ".join(_PASS_VERBS)
+_PASS_VERBS = ("project-agent", "project-agent-rename", "project-agent-retire", _said_vouch.VERB, _client_answer.VERB)      # the last two are sala's: its vouch for a front agent's relay (service/said_vouch.py) and its owner's answer from a tap on a card (web/client_answer.py), each of which takes a pass of sala's key and nothing else
+_PASS_ONLY_FORM = "a pass opens only the New session form's calls and sala's own: " + ", ".join(_PASS_VERBS)
 
 
 def _client_caller(request: Any, verb_ok: bool = True) -> tuple[str, str]:
@@ -517,6 +517,9 @@ async def client_write(request: Request):
         return JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
+    if what == _client_answer.VERB and (no := _client_answer.refusal(machine)) is not None:      # sala's key first: a caller that may not answer is refused before its body is read, whatever the body or the item
+        _client_answer.line(machine, "", no[0], "refused")
+        return JSONResponse(no[1], status_code=no[0], headers={"Cache-Control": "no-store"})
     capped = {_agent_state_svc.VERB: (_agent_state_svc, 400), _machines_svc.VERB: (_machines_svc, 413), _canvas_svc.VERB: (_canvas_svc, 413), _client_answer.VERB: (_client_answer, 413)}.get(what)     # the writes whose size is capped (a whole fleet's report or a whole page in one body), refused over the limit before it is parsed
     if capped:
         svc, over_status = capped

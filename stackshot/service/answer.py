@@ -319,7 +319,7 @@ def _consent_answer(gid: str, item: dict[str, Any], meta: dict[str, Any], choice
     return "decision"
 
 
-def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None) -> str:
+def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None, drop: list[bool] | None = None) -> str:
     """Record one answer from the board → what happened, the code the page's notice reads: decision | comment | done (sent), closednote | stalenote (a note he wrote on a closed item, or on a question that changed, is kept as a comment), closed | stale (no note: nothing written), or empty | emptynote | toolong | nostep | nomover | notyours | askwaits (nothing written; `emptynote` is a Send note on a blank box, `notyours` a card another member was asked to pick, `askwaits` the Done of a member with a part in the step while a question on the item holds it back). A step form has two buttons and an optional note box.
     Done (act=done) with nothing in the box is his word that the step is finished (`done`: the item goes to its then-mover, recorded as his answer "Done"). A Done pressed with words or files in the box (a Ctrl+Enter in it presses the first button) is not
     that word: it is stored and handled as a note (act=note, below), because a note never closes the step by itself. `via` is where the answer came from: "board" for his click, "mail" when the server settles
@@ -344,9 +344,10 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
     who = " ".join(str(by or "").split()) or _members.first_name()      # the person the answer is recorded under: the route passes the signed-in person's name (`by`); a server tick on a mail, and a caller that names none, stand for the first person
     if len(text) > _answers()._ANSWER_TEXT_MAX:
         return "toolong"
-    drop: list[bool] = []       # set once the drop is saved: the release below then runs on every way out of the locks, a delivery or a bookkeeping step that raised included
+    own_release = drop is None      # a caller that holds the locks itself (web/client_answer.py) passes its own `drop` and runs the release as its outermost, with the locks let go
+    drop = [] if drop is None else drop       # set once the drop is saved: the release below then runs on every way out of the locks, a delivery or a bookkeeping step that raised included
     stored: dict[str, Any] | None = None      # the answer's record once it is saved: the page's timeline line is queued from it after the locks (service/answer_timeline.py)
-    with _release_dropped(gid, drop), _writes.ITEM_LOCK, _answers()._ANSWER_LOCK:      # the order every writer takes (an update holds the item lock and then acks here): the item first, the pending answers second; the release is the outermost, so it runs with both let go
+    with (_release_dropped(gid, drop) if own_release else contextlib.nullcontext()), _writes.ITEM_LOCK, _answers()._ANSWER_LOCK:      # the order every writer takes (an update holds the item lock and then acks here): the item first, the pending answers second; the release is the outermost, so it runs with both let go
         item = _svcstore._load(gid)
         recs = _memo.records(gid, [str(i) for i in files]) if files else []      # the files of this note, checked under the item lock, where the files of the send before it have moved already: one send takes a pending id, a second naming it is refused (memo_files.Refused: nothing written, the other files stay waiting)
         if item.get("status") != "open":
