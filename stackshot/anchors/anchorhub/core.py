@@ -85,7 +85,8 @@ def direct_answer() -> dict[str, str]:
 # releases an item held on the anchor (service/wakes.py's anchor_pass). Decided by the event's type at its source (Event.etype),
 # never by its text, since the owner and the sessions share one GitHub account. A comment, a review, a review comment, failing
 # CI, a reopen, an unclassified event, an event on any other repository, a route outside the pilot and a session bound by
-# extra.json are delivered as before.
+# extra.json are delivered as before. A merge is routine here but not unseen: the hub's merge log (merge_log.py) carries it, and the server's merge pass
+# (service/merge_progress.py) writes a timeline line on each open item it is tied to and tells that item's mover once.
 GH_TYPES = ("pr_opened", "pr_reopened", "pr_synchronize", "pr_merged", "pr_closed", "issue_reopened", "issue_closed",
             "ci_passed", "ci_failed", "ci_activity", "comment", "review", "review_comment", "pr_commit", "pr_verdict", "pr_verdict_fail")
 ROUTINE = frozenset({"pr_opened", "pr_synchronize", "pr_merged", "pr_closed", "ci_passed"})
@@ -127,7 +128,8 @@ def routine_own(ev: "Event") -> str:
     if not types or any(t not in ROUTINE for t in types): return ""
     repo = repo_of(ev.anchor)
     if not repo or not is_own(repo, repo_id=ev.repo_id): return ""
-    return f"log-only: {', '.join(types)} on {repo}, the fleet's own repository ([pilot] own_repos); kept on the routing page"
+    more = "; the server's merge pass puts a merge on the timeline of the item it is tied to and tells its mover" if "pr_merged" in types else ""
+    return f"log-only: {', '.join(types)} on {repo}, the fleet's own repository ([pilot] own_repos); kept on the routing page{more}"
 def _quiet() -> dict[str, int]: return {str(k): int(v) for k, v in (_cfg.get("anchor_hub", "quiet") or {}).items()}   # QUIET: kind → seconds of silence before the follow-up goes out
 def _quiet_max() -> int: return int(_cfg.get("anchor_hub", "quiet_max_hold") or 10800)                      # QUIET_MAX, s: a burst that never goes quiet still reports this often
 RESCAN = 60            # s: fallback bindings rescan + queue flush cadence (inotify is the primary trigger)

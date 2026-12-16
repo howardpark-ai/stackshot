@@ -8,7 +8,7 @@ from __future__ import annotations
 import datetime
 from typing import Any
 
-from stackshot.model import owner_steps as _os, steps as _steps, timeline as _timeline
+from stackshot.model import actor_names as _actors, owner_steps as _os, steps as _steps, timeline as _timeline
 from stackshot.web import wait_words as _ww
 
 LAST = 3      # a closed item shows its first row and this many at the end
@@ -38,11 +38,11 @@ def rows(checklist: list[dict[str, Any]], meta: dict[str, Any] | None = None, an
                 continue      # the sentences tell what happened from the first of them on
         elif x["status"] != "decided" or any(abs((at or 0) - t) < 1 for t in ticked):
             continue
-        if words := _steps.first_line(_ww.step(x["text"])):      # the server's own wait step in the reader's language, as the item page words it
+        if words := _actors.text(_steps.first_line(_ww.step(x["text"]))):      # the server's own wait step in the reader's language, as the item page words it
             out.append((words, at))
     for e in said:      # each sentence goes before the first row that is later than it
         i = next((i for i, (_, at) in enumerate(out) if at is not None and at > e["at"]), len(out))
-        out.insert(i, (e["text"], e["at"]))
+        out.insert(i, (_actors.text(e["text"]), e["at"]))
     return out
 
 

@@ -400,14 +400,6 @@ def _role_name(roles: dict[str, Any], who: str, *extra: str) -> str:
     return next((n for n in (who, _session_label(who), *names_of(who), *extra) if n and n in roles and mine(n)), "")
 
 
-def named(value: str) -> str:
-    """A short session id (see `_SHORT`) as the session's current name; anything else, a name that happens to look like one included, as it came. For a field that holds a name (an item's mover), so it never stores the id."""
-    v = str(value or "").strip()
-    if not _SHORT.match(v.lower()) or v in load().by_name:
-        return v
-    return display_name(v) or v
-
-
 def _store_ref(value: str) -> str:
     """The form a session reference is stored in on an item: its permanent id when the registry resolves it, else the value unchanged."""
     v = str(value or "").strip()

@@ -195,6 +195,7 @@ class Env:
         self.wait_facts = kw.get("wait_facts")      # () -> wait_end.Facts: the machines, the pull requests and the links the wait-end rule reads; None = the rule reads only the items themselves
         self.wake_park = kw.get("wake_park")        # (gid, now) -> {"parked": bool, "wake": str, "line": str}: the server parks a wake that is the whole of the mover's wait, with a History line (server_fixes.py); None = the pass only reports it
         self.outside_park = kw.get("outside_park")  # (gid, now, items) -> {"parked": bool, "who": str, "why": str}: the server parks an idle item whose every open step waits on an outsider, as a relay wait, with a History line (audit/outside_park.py)
+        self.dated_step_park = kw.get("dated_step_park")      # (gid, now) -> {"parked": bool, "until": str, "why": str}: the server parks a step of the owner's that names a time ahead until shortly before it (server_fixes.DATED_STEP, service/wait_fixes `_dated_step_park`); None = nothing is done
         self.front = kw.get("front")                # (name, project) -> whether that session is a front agent of the project (service/telling.py's `front_keeper`); None = the role map's `front` role
         self.front_only_of = kw.get("front_only")   # (project) -> whether the project is front-only (anchors.front_only); None = read it from the registry (`registry` when given), except that an environment which names the builder itself (`builder`) says the project has one
         self.front_strict = kw.get("front_strict")  # (name, project) -> whether that session is a front agent, answering True when it cannot tell (service/telling.py's `front_keeper(strict=True)`); the queue rule's test (model/queued.py)
@@ -706,10 +707,10 @@ def waits_on_person(f: dict[str, Any], items: dict[str, dict[str, Any]] | None, 
         return None
 
 
-def quiet_target(f: dict[str, Any], env: Env) -> tuple[str, bool]:
+def quiet_target(f: dict[str, Any], env: Env, front_only: bool = False) -> tuple[str, bool]:
     """(where a finding that needs nothing of the person goes when it would have been marked for him, whether it goes as a held note). The project's builder when it has one that is a live background agent: a plain
     unmarked message. A project with none (front-only, or no live builder) holds it through the front gate for its front agent's next turn: no turn started, nothing marked. With no front agent either, the project's
-    page key, unmarked, where the router rules it. A finding with no project has no page key: the -main agent, held when that is a front agent."""
+    page key, unmarked, where the router rules it. A finding with no project has no page key: the -main agent, held when that is a front agent. `front_only`: the builder is skipped, the front agent takes it."""
     proj = str(f.get("project") or "").strip()
     roles = env.role_map()
     if proj:
@@ -717,7 +718,7 @@ def quiet_target(f: dict[str, Any], env: Env) -> tuple[str, bool]:
             builderless = env.is_front_only(proj)
         except Exception:  # noqa: BLE001  — a registry that cannot be read counts as no builder
             builderless = True
-        if not builderless:
+        if not builderless and not front_only:
             b = env.builder_of(proj)
             rb = roles.get(b) or {}
             if b and rb and not rb.get("retired") and rb.get("role") not in FRONT_ROLES and not env.is_front(b, proj):
@@ -728,12 +729,17 @@ def quiet_target(f: dict[str, Any], env: Env) -> tuple[str, bool]:
     return (page_key(proj) if proj else main), False
 
 
+def quiet_bound(f: dict[str, Any]) -> bool:
+    """Is a finding on an item the person moves one that asks nothing of him: its category needs nothing of him, or it is marked `to_front` (the check made it for the front agent to act on)? Such a finding goes to the front or builder, never marked, and is sent once."""
+    return (not _ac.needs_person(f.get("category")) or bool(f.get("to_front"))) and person_moves(f.get("to") or f.get("mover"), f.get("mover"))
+
+
 def finding_route(f: dict[str, Any], env: Env) -> tuple[str, bool, bool]:
     """(where a finding goes, whether its message is marked for the person, whether it goes as a held note). `recipient` decides, except for a finding that needs nothing of the person (audit_checks.needs_person)
     on an item he moves: it goes to the project's builder or is held for its front agent (`quiet_target`), never marked. A finding that needs him, and a category not yet classified, keep `recipient`'s marked path."""
     who = f.get("to") or f.get("mover") or ""
-    if not _ac.needs_person(f.get("category")) and person_moves(who, f.get("mover")):
-        to, held = quiet_target(f, env)
+    if (not _ac.needs_person(f.get("category")) or f.get("to_front")) and person_moves(who, f.get("mover")):
+        to, held = quiet_target(f, env, front_only=bool(f.get("to_front")))
         return to, False, held
     to, front = recipient(who, f.get("project") or "", env, f.get("mover") or "")
     return to, front, False
@@ -787,7 +793,7 @@ def sent_before(rec: dict[str, Any] | None) -> dict[tuple[str, str, str], tuple[
 def once_only(f: dict[str, Any]) -> bool:
     """Is the finding sent once and never repeated or escalated: a category of ONCE, or a finding that needs nothing of the person on an item he moves (`finding_route`). A later try would only stack another held note on a
     front agent, and the one escalation that would follow is marked for the person, which a finding that asks nothing of him never is. The item's next write sends it again if it still stands."""
-    return f.get("category") in ONCE or (not _ac.needs_person(f.get("category")) and person_moves(f.get("to") or f.get("mover"), f.get("mover")))
+    return f.get("category") in ONCE or quiet_bound(f)
 
 
 LONG_DETAIL = {"mover-load": 700}      # a message line's evidence is clipped to 260 characters; a load finding lists the items idle longest and the engineer to hand them to, and keeps them whole
@@ -1117,7 +1123,7 @@ def deliver_findings(env: Env, fresh: list[dict[str, Any]], label: str, items: d
             front, held = False, True
         g = groups.setdefault((to, front, held, finding_key(f) if held else ("", "", "")), {"front": front, "held": held, "lines": [], "by": [], "fs": []})      # a held note is one finding's: a held line is one short line
         g["lines"].append(held_line_of(f) if held else line_of(f))
-        g["by"].append((f["project"], line_of(f), idle_item or (not _ac.needs_person(f.get("category")) and person_moves(f.get("to") or f.get("mover"), f.get("mover")))))      # the last: its item waits on nothing of the person's, or it needs nothing of him on an item he moves: never marked for him
+        g["by"].append((f["project"], line_of(f), idle_item or quiet_bound(f)))      # the last: its item waits on nothing of the person's, or it needs nothing of him on an item he moves: never marked for him
         g["fs"].append(f)
     for (to, _front, _held, _unit), g in sorted(groups.items(), key=lambda kv: (kv[0][0], _front_rank(kv[0][1]), kv[0][2], kv[0][3])):
         text = compose(g["lines"], f"[stackshot] {label}:" if g["held"] else f"[stackshot] {label}: {len(g['lines'])} item(s) for you (id · check · evidence · what fixes it).", g["front"])
@@ -1878,6 +1884,32 @@ def wake_park_pass(findings: list[dict[str, Any]], items: dict[str, dict[str, An
     return [f for f in findings if str(f.get("id")) not in done or f.get("category") != "why-not-now"], rep
 
 
+_CLOCKISH_RX = re.compile(r"\d{1,2}:\d{2}|\d{1,2}\s*\uC2DC")      # a step with no clock time in it names no moment: the pass reads no other item
+
+
+def dated_step_park_pass(items: dict[str, dict[str, Any]], now: float, env: Env) -> dict[str, Any]:
+    """The server's own park of a step of the owner's that names a time ahead (server_fixes.DATED_STEP): each open item whose `next`, `step` or `ask` holds a clock time is offered to `env.dated_step_park`, which reads it
+    again under the lock and parks it only when it is on his move with no wait and its step names one moment more than ten minutes and at most 30 days ahead (a moment already past is the audit's, not this pass's).
+    The park is `until` ten minutes before the moment; his step stays and he is the mover when the wait ends. No message is sent (History has a line). A second run finds the item parked and changes nothing.
+    Without `env.dated_step_park` nothing is done. -> {parked: [ids], errors}."""
+    rep: dict[str, Any] = {"parked": [], "errors": []}
+    if env.dated_step_park is None:
+        return rep
+    for gid in sorted(items, key=_ac._num):
+        it = items[gid]
+        meta = it.get("metadata")
+        if it.get("status") != "open" or not isinstance(meta, dict) or meta.get("until") or meta.get("wake") or not _CLOCKISH_RX.search(f"{meta.get('next') or ''} {meta.get('step') or ''} {meta.get('ask') or ''}"):
+            continue
+        try:
+            res = env.dated_step_park(gid, now) or {}
+        except Exception as e:  # noqa: BLE001  — one item's failure never stops the pass
+            rep["errors"].append(f"{gid}: {type(e).__name__}: {_clip(e, 100)}")
+            continue
+        if res.get("parked"):
+            rep["parked"].append(gid)
+    return rep
+
+
 def outside_park_pass(items: dict[str, dict[str, Any]], now: float, env: Env) -> dict[str, Any]:
     """The server's own park of an idle item that waits only on an outsider (server_fixes.OUTSIDE_PARK; audit/outside_park.py): each open item whose newest audit line is `audit_idle` is offered to `env.outside_park`, which
     reads it again under the lock and parks it only when every condition of `outside_park.plan` holds. No message is sent (the park gives the mover and the owner nothing to read or answer; History has a line) and no finding
@@ -2097,11 +2129,13 @@ def filing_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | 
     front = None
     parked: dict[str, Any] = {}
     outside: dict[str, Any] = {}
+    dated: dict[str, Any] = {}
     waited: dict[str, Any] = {}
     if not dry:
         findings, front = front_step_pass(findings, items, by_shown, now, env)
         findings, parked = wake_park_pass(findings, items, by_shown, now, env)
         outside = outside_park_pass(items, now, env)
+        dated = dated_step_park_pass(items, now, env)
         findings, waited = wait_end_pass(findings, items, by_shown, now, env)
     recs = _audit.runs(limit=5)
     latest = next((r for r in recs if r.get("finished") is not None and not r.get("error")), None)
@@ -2121,10 +2155,11 @@ def filing_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | 
            **({"front_steps": front} if front and (front["moved"] or front["started"] or front["cleared"] or front["errors"]) else {}),
            **({"wake_park": parked} if parked.get("parked") or parked.get("errors") else {}),
            **({"outside_park": outside} if outside.get("parked") or outside.get("errors") else {}),
+           **({"dated_step_park": dated} if dated.get("parked") or dated.get("errors") else {}),
            **({"wait_end": waited} if waited.get("fixed") or waited.get("errors") or waited.get("asked") or waited.get("routed") else {}),
            "findings": [{k: f[k] for k in ("id", "project", "owner", "category", "mover", "detail", "source", "sent", "sending_from", "run_started", "tries", "lvl") if k in f} for f in findings]}
     write_pass_record(_filing_path(), rec)
-    return {**res, "sent": sent, **({"front_steps": front} if front else {}), **({"wake_park": parked} if parked else {}), **({"outside_park": outside} if outside else {}), **({"wait_end": waited} if waited else {})}
+    return {**res, "sent": sent, **({"front_steps": front} if front else {}), **({"wake_park": parked} if parked else {}), **({"outside_park": outside} if outside else {}), **({"dated_step_park": dated} if dated else {}), **({"wait_end": waited} if waited else {})}
 
 
 # ---------- the dates pass (every ten minutes, in the server) ----------

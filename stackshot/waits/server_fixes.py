@@ -14,6 +14,9 @@ The fixes (each a key of FIXES):
                 (after, an event wait, an anchor wait, or a step proof), with a backstop day; the ten-minute filing pass only (service/wait_fixes `_wait_end_fix`, wait_end.py, through audit_run.Env.wait_end)
   outside_park  an idle item whose every open step is an outsider's (a name that is no session and no member) is stored as a relay wait on that outsider, until a day within the wait cap; the ten-minute filing
                 pass only (audit/outside_park.py decides, service/wait_fixes `_outside_park` writes, through audit_run.Env.outside_park); no message is sent
+  dated_step    a step of the owner's that names a time ahead ("call the clinic after 08:00 Thu"), on his move with no wait, is stored as a wait until ten minutes before that time; the item keeps his
+                step and he is the mover when the wait ends (model/step_moment.py reads the moment; service/wait_fixes `_dated_step_park`: after an update or create tool write, and in the ten-minute pass through
+                audit_run.Env.dated_step_park). A write that ends the wait (clear_wait, clear_hold, clear_wake, until none) records the moment in `metadata.fix_declined` and it is parked no more; no message is sent
   settled_pick  not a write: the readers that take words for a wait on the owner (board_report's mislabeled-state check, the server's hold note) skip a quoted span and a pick he already made
                 (`settled_out`), so a past answer quoted in a wait is no wait on him
 
@@ -39,8 +42,8 @@ DECLINED = "fix_declined"    # metadata.fix_declined = {fix: [token, ...]}: toke
 KEEP = 5
 BOUND_TTL = 24 * 3600.0     # a fix bound to a sender (front_mover) is the sender's to send back for this long
 
-WAKE_PARK, FRONT_MOVER, WAIT_REASON, SETTLED_PICK, WAIT_END, OUTSIDE_PARK = "wake_park", "front_mover", "wait_reason", "settled_pick", "wait_end", "outside_park"
-FIXES = (WAKE_PARK, FRONT_MOVER, WAIT_REASON, SETTLED_PICK, WAIT_END, OUTSIDE_PARK)
+WAKE_PARK, FRONT_MOVER, WAIT_REASON, SETTLED_PICK, WAIT_END, OUTSIDE_PARK, DATED_STEP = "wake_park", "front_mover", "wait_reason", "settled_pick", "wait_end", "outside_park", "dated_step"
+FIXES = (WAKE_PARK, FRONT_MOVER, WAIT_REASON, SETTLED_PICK, WAIT_END, OUTSIDE_PARK, DATED_STEP)
 
 
 def _tokens(meta: dict[str, Any] | None, key: str, fix: str) -> list[str]:

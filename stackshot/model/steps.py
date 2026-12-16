@@ -321,6 +321,10 @@ def resolve(steps: list[dict[str, Any]], refs: Any, param: str, verb: str = "mar
             if not hits:        # the owner's name left off, put on, or stored twice: the words are the same step (an owner-led step only; any other step is found by its whole text)
                 lk = loose_key(ref)
                 hits = [j for j in open_order(steps) if loose_key(steps[j]["text"]) == lk or loose_key(first_line(steps[j]["text"])) == lk]
+            if not hits:        # a step opens with its session's permanent id once the write stored it so: the name a caller reads it by is the same step
+                sk = key(store_openers(ref))
+                if sk and sk != k:
+                    hits = [j for j in open_order(steps) if key(steps[j]["text"]) == sk or first_line(steps[j]["text"]) == sk]
             if not hits:
                 raise StepError(f"{param}: no open step reads {clean(ref)[:90]!r}; the open steps are " + (numbered(steps, OPEN) or "none"))
             if len(hits) > 1:
@@ -509,6 +513,39 @@ def opener(text: Any) -> str:
 
 
 _OPENER_RX = re.compile(r"^(?P<pre>\s*(?:(?:[-*+•]|\d+[.)])\s+)?\*{0,2})(?P<name>[^\W_][\w.\-]*(?: [\w.\-]+){0,2})(?P<post>\*{0,2}(?:\s*\([^)\n]{1,40}\))?\*{0,2}\s*:)")
+
+
+KINDS = ("decision", "external")      # openers that name no session: a kind of need, kept as words
+
+
+def retarget_openers(text: Any, ref: Callable[[str], str]) -> tuple[str, list[tuple[str, str]], list[str]]:
+    """The name that opens a line of a next text, one line at a time, run through `ref` (name → what is stored in its place). The one rule of the move to permanent ids, shared by the migration
+    (fleet/session_ids.py) and by a write (`store_openers`): an opener with a space in it is a phrase, not a session name, and `decision` and `external` are kinds, so none of those is touched.
+    → (the new text, [(old line, new line)] for each line that changed, the lines that could not be placed in the text). The lines are the entries of nextlines.split."""
+    text = str(text or "")
+    new_text, pos, moved, lost = text, 0, [], []
+    for ent in _nl.split(text):
+        i = new_text.find(ent, pos)
+        if i < 0:
+            lost.append(ent)
+            continue
+        pos = i + len(ent)
+        m = _OPENER_RX.match(ent)
+        if not m or " " in m.group("name") or m.group("name").lower() in KINDS:
+            continue
+        sid = ref(m.group("name"))
+        if sid != m.group("name"):
+            ent2 = ent[:m.start("name")] + sid + ent[m.end("name"):]
+            new_text = new_text[:i] + ent2 + new_text[i + len(ent):]
+            pos = i + len(ent2)
+            moved.append((ent, ent2))
+    return new_text, moved, lost
+
+
+def store_openers(text: Any) -> str:
+    """A next text as a write stores it: the name that opens a line is the session's permanent id when the registry resolves it to ONE session; a person, a kind, a cloud session and an ambiguous name stay as written."""
+    s = str(text or "")
+    return retarget_openers(s, _sr._store_ref)[0] if s.strip() else s
 
 
 def shown(text: Any) -> str:
