@@ -71,7 +71,7 @@ no session loses a role but the one the fixture meant to), and the command line 
     p.cmd_registry(quiet=True)
     def reg(): return json.loads((T / "store/projects.json").read_text())["pages"]
     ids = {k: e["id"] for k, e in reg().items()}
-    def agent(front, mandate, **kw): return {"front": front, "mandate_line": mandate, **kw}
+    def agent(front, mandate, **kw): return {**({"role": "front"} if front else {}), "mandate_line": mandate, **kw}
     def write_record(entries):
         d = json.loads(REC.read_text()) if REC.exists() else {}
         d.update({"projects": entries, "projects_schema": 1}); REC.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); pr._CACHE["sig"] = None
@@ -417,7 +417,7 @@ does not move. Fixture data, no live store, no network, no server process (a tem
     p.cmd_registry(quiet=True)
     def raw(): return json.loads((T / "store/projects.json").read_text())["pages"]
     ids = {k: e["id"] for k, e in raw().items()}
-    def agent(front, mandate, **kw): return {"front": front, "mandate_line": mandate, **kw}
+    def agent(front, mandate, **kw): return {**({"role": "front"} if front else {}), "mandate_line": mandate, **kw}
     def write_record(entries):
         d = json.loads(REC.read_text()) if REC.exists() else {}
         d.update({"projects": entries, "projects_schema": 1}); REC.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); pr._CACHE["sig"] = None

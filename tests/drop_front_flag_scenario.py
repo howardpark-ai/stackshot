@@ -104,6 +104,10 @@ refusal("an agent with flag true and no role (dry run)", d, "home-a-flagonly")
 d = doc(); d["projects"][A]["agents"]["home-a-flagonly"] = {"front": True, "mandate_line": "flag, no role"}; d["projects"][B]["agents"]["home-b-flagonly"] = {"front": True, "mandate_line": "flag, no role"}
 clean(); put(d); rc, out = run("--apply")
 check("5: every agent with flag true and no role is listed, not only the first", "home-a-flagonly" in out and "home-b-flagonly" in out, out)
+_pe = pr.parse(d); _eq = D.equivalence(_pe, D.drop_front(_pe))
+check("5: the equivalence check compares the old rule with the new: a flag true with no role read front before the drop and reads background after, so it is reported", len(_eq) == 2 and all("read as front True" in x for x in _eq) and D.flag_read({"front": True}) and not pr.agent_is_front({"front": True}), _eq)
+check("5: ... and the equivalence of an agent with a role, or with no role and no flag true, holds", D.equivalence(pr.parse(doc()), D.drop_front(pr.parse(doc()))) == [] and D.flag_read({"front": False}) is False and D.flag_read({"role": "front", "front": True}) is True and D.flag_read({"role": "builder", "front": True}) is False)
+check("5: the refusal of a flag true with no role holds on its own: role_problems names it whatever the equivalence says", len(D.role_problems(d)) == 2 and all("no role stored" in x for x in D.role_problems(d)), D.role_problems(d))
 # an agent with no role: flag false is just dropped, no flag at all is left as it is
 d = doc(); d["projects"][A]["agents"]["home-a-norole"] = {"front": False, "mandate_line": "no role"}; d["projects"][B]["agents"]["home-b-none"] = {"mandate_line": "neither"}
 clean(); put(d); rc, out = run("--apply"); post = load()

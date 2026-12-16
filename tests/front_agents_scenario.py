@@ -65,7 +65,7 @@ def part_front_pick():
     from stackshot.service import item_read as IR
 
     KEYS = ("projects/quartz", "projects/ridge", "projects/slate", "projects/tern")
-    def front(): return {"front": True, "mandate_line": "talks to the member", "role": "front"}
+    def front(): return {"mandate_line": "talks to the member", "role": "front"}
     def back(role="builder"): return {"front": False, "mandate_line": "builds it", "role": role}
     def entry(n, key, agents): return ("prj_%08x" % (0x2d000000 + n), {"name": key.split("/")[-1], "page": key, "agents": agents})
     def record(quartz_front):
@@ -202,7 +202,7 @@ def part_front_roster():
     me = socket.gethostname(); client.mint(me)
 
     DELTA, ALPHA = ("prj_%08x" % n for n in (0x2b000001, 0x2b000002))
-    def ag(front, surface=None): return {"front": front, "mandate_line": "x", **({"surface": surface} if surface else {})}
+    def ag(front, surface=None): return {**({"role": "front"} if front else {}), "mandate_line": "x", **({"surface": surface} if surface else {})}
     def roster(record, board="lab-home", others=None):
         pages = {k: {"agents": {}, "back_agents": {}} for k in ("projects/alpha", "projects/delta", "projects/gamma", "projects/alpha/sub", "projects/zeta", "projects/eta")}
         return R.build_roster(board, record, pages, others or {})
@@ -683,7 +683,7 @@ def part_live_registry():
     from stackshot.service import telling as TL
     from stackshot.tools import page_agent_report as PAR
 
-    def front(): return {"front": True, "mandate_line": "talks to the member", "role": "front"}
+    def front(): return {"mandate_line": "talks to the member", "role": "front"}
     def back(): return {"front": False, "mandate_line": "builds it", "role": "builder"}
     def entry(n, key, agents): return ("prj_%08x" % (0x2e000000 + n), {"name": key.split("/")[-1], "page": key, "agents": agents})
     keys = ("projects/oak", "projects/fir", "projects/elm", "projects/yew", "projects/fir2", "projects/fir3")

@@ -6,7 +6,7 @@
   tools/roles_migrate.py --json FILE     the rows as JSON too
 
 What it fills, per project that is not archived and whose entry lists an agents map:
-  front          every agent whose `front` flag is true gets `front` (the record's own front flag: a fact the record holds, not a guess)
+  front          no fill: the side is the stored role `front` alone (project_registry.agent_is_front), and the flag the first version of this tool turned into a role is gone from every record
   builder        the background agent that BOTH old lookups name: the lead lookup (anchors.builder_of, what service/autospawn.lead_of reads: the page registry's `background:` mandates read through the hub) and the
                  builder lookup (keeper.builder_in: the record's own map, mandate wording, in the map's order). Both lookups were one question asked of two stores; where they name one agent it gets `builder`
                  (a single role is stored per agent; `lead` is set by hand with `agent-role` where a project has a lead that is not its builder)
@@ -61,11 +61,8 @@ def plan(ents: Mapping[str, Mapping[str, Any]], reg: Mapping[str, Any], lead_loo
         for n, a in ag.items():
             stored = str(a.get("role") or "")
             role = ""
-            if not stored:
-                if pr.agent_is_front(a):
-                    role = pr.FRONT
-                elif n == pick and not holder:
-                    role = "builder"
+            if not stored and n == pick and not holder:
+                role = "builder"
             rows.append({"project": label, "id": pid, "agent": n, "old_lead": "lead" if n == old_lead else "-", "old_builder": "builder" if n == old_builder else "-",
                          "stored": stored or UNSET, "role": role})
     return rows, unsettled

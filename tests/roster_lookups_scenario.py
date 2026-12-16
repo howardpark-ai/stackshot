@@ -392,7 +392,7 @@ def part_roster_read():
     from stackshot.projects import project_registry as PR
 
     ALPHA, GAMMA = ("prj_%08x" % n for n in (0x2ab00001, 0x2ab00002))        # fixture ids of the real shape, made up
-    def ag(front, mandate="x"): return {"front": front, "mandate_line": mandate}
+    def ag(front, mandate="x"): return {"role": "front", "mandate_line": mandate} if front else {"mandate_line": mandate}
     RECORD = {ALPHA: {"name": "lab-alpha", "page": "projects/alpha", "agents": {"lab-front-1": ag(True, "front"), "lab-helper-1": ag(False, "helps")}},
               GAMMA: {"name": "lab-gamma", "page": "projects/gamma", "agents": {"lab-helper-2": ag(False, "helps")}}}
     PAGES = {"projects/alpha": {"agents": {"lab-front-1": "front"}, "back_agents": {}}, "projects/gamma": {"agents": {}, "back_agents": {"lab-helper-2": "helps"}}}
@@ -474,7 +474,7 @@ def part_roster_roles():
 
 Covers: the role (front | lead | builder) the record's own writers store (agent-add, the entry made from a page, agent-background, agent-rename, agent-mandate) and the verb that changes it (agent-role: the refusals, one lead and
 one builder a project, the same role again changes nothing); the roster reading the stored role (lead_of, builder_of) and nothing else; an agent with no stored role as a `role-missing` drift line, never guessed; the
-S1d membership rule unchanged by a stored role; and the one-time migration (tools/roles_migrate.py): a dry run writes nothing and prints the table, --apply fills front and the builder both old lookups name, leaves the ambiguous
+S1d membership rule unchanged by a stored role; and the one-time migration (tools/roles_migrate.py): a dry run writes nothing and prints the table, --apply fills the builder both old lookups name (the front agents hold their role already), leaves the ambiguous
 and the builder-less projects unset and lists them, and a second run changes nothing.
 
     tests/run-suite roster_lookups        → exit 0 / 1"""
@@ -623,16 +623,14 @@ and the builder-less projects unset and lists them, and a second run changes not
     doc = json.loads(REC.read_text(encoding="utf-8"))
     for e in doc["projects"].values():
         for a in (e.get("agents") or {}).values():
-            a["front"] = a.get("role") == "front"      # an old record: the side is stored by the flag, no role
-            a.pop("role", None)
+            if a.get("role") != "front": a.pop("role", None)      # an old record: the front agents hold their role, no background agent holds one
     REC.write_text(json.dumps(doc), encoding="utf-8")
     for key, front in (("projects/amb", AM), ("projects/none", NM)):
         pv.keeper(key, front, apply=True, io=IO, by="cli", run_dir=T / "undo")                 # their entries are made from the pages
     doc = json.loads(REC.read_text(encoding="utf-8"))
     for e in doc["projects"].values():
         for a in (e.get("agents") or {}).values():
-            if "role" in a: a["front"] = a["role"] == "front"      # an old record: the side is stored by the flag, no role (an entry the first pass already cut keeps its flag)
-            a.pop("role", None)
+            if a.get("role") != "front": a.pop("role", None)
     REC.write_text(json.dumps(doc), encoding="utf-8")
     def run(*argv):
         buf = io.StringIO()
@@ -644,8 +642,8 @@ and the builder-less projects unset and lists them, and a second run changes not
     check("6: the dry run writes nothing and prints the table with the old answers and the role it would store", rc == 0 and sha() == was and f"{GB}" in out and "roles to write: " in out and "old lead" in out, out)
     rows, unsettled = RM.plan(pr.entries(), anchors.registry(), anchors.builder_of)
     want = {(r["project"], r["agent"]): r["role"] for r in rows}
-    check("6: front agents get front, the builder both lookups name gets builder", want[("projects/golf", GM)] == "front" and want[("projects/golf", GB)] == "builder" and want[("projects/delta", DB)] == "builder"
-          and want[("projects/delta", DM)] == "front" and want[("projects/delta", DS)] == "front", want)
+    check("6: the builder both lookups name gets builder, and no front agent is given a role (its `front` is stored already)", want[("projects/golf", GM)] == "" and want[("projects/golf", GB)] == "builder" and want[("projects/delta", DB)] == "builder"
+          and want[("projects/delta", DM)] == "" and want[("projects/delta", DS)] == "", want)
     check("6: an agent the lookups name nothing for stays unset (golf's extra agent, no role)", want[("projects/golf", GX)] == "")
     check("6: the ambiguous project (two builders, the lookups name two agents) and the one with no builder are listed, their background agents left unset",
           {u["project"] for u in unsettled} == {"projects/amb", "projects/none"} and want[("projects/amb", AZ)] == "" and want[("projects/amb", AA)] == "" and want[("projects/none", NT)] == "", (unsettled, want))
@@ -685,11 +683,14 @@ and the builder-less projects unset and lists them, and a second run changes not
     doc = json.loads(REC.read_text(encoding="utf-8"))
     doc["projects"][pid("projects/golf")]["agents"][GM].pop("role", None)
     REC.write_text(json.dumps(doc), encoding="utf-8")
-    r = pv.agent_add("projects/golf", GM, True, agents("projects/golf")[GM]["mandate_line"], io=IO, by="cli")
-    check("8: agent-add of the same front agent on an entry that stores no role is the same listing (nothing changes, no 409)", r.get("changed") is False and "role" not in agents("projects/golf")[GM], r)
-    e = refused(lambda: pv.agent_add("projects/golf", GM, True, agents("projects/golf")[GM]["mandate_line"], role="lead", io=IO, by="cli"))
-    check("8: a role the entry does not store, asked for by name, is still not the same listing", e is not None and e.status in (400, 409), e)
-    pv.agent_role("projects/golf", GM, "front", io=IO, by="cli")
+    mand = agents("projects/golf")[GM]["mandate_line"]
+    e = refused(lambda: pv.agent_add("projects/golf", GM, True, mand, io=IO, by="cli"))
+    check("8: an entry that stores no role is a background agent: listing it again as a front agent is a 409, not the same listing", e is not None and e.status == 409 and "role" not in agents("projects/golf")[GM], e)
+    r = pv.agent_add("projects/golf", GM, False, mand, io=IO, by="cli")
+    check("8: agent-add of the same agent as a background agent is the same listing (nothing changes)", r.get("changed") is False and "role" not in agents("projects/golf")[GM], r)
+    doc = json.loads(REC.read_text(encoding="utf-8"))
+    doc["projects"][pid("projects/golf")]["agents"][GM]["role"] = "front"
+    REC.write_text(json.dumps(doc), encoding="utf-8")
 
     # ---- 9. a role outside front, lead, builder makes the record unreadable, as a bad surface does (parse raises)
     bad = json.loads(REC.read_text(encoding="utf-8"))

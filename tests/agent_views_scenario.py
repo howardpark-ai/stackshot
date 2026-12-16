@@ -191,7 +191,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
 
     pv.create("home-mine", "home", io=None)
     pv.agent_add("home-mine", "home-mine-main", True, "talks")
-    put_dev({"infra-eng": {"front": True, "mandate_line": "builds"}})
+    put_dev({"infra-eng": {"role": "front", "mandate_line": "builds"}})
 
     # ---- 1. same board
     check("1: an agent of no other board is added", pv.agent_add("home-mine", "home-mine-doc", False, "writes")["changed"] is True)
@@ -209,15 +209,15 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     put_dev({})
     check("3: an agent retired on the other board is added", pv.agent_add("home-mine", "infra-eng", True, "builds")["changed"] is True)
     pv.agent_retire("home-mine", "infra-eng")
-    put_dev({"old-eng": {"front": True, "mandate_line": "x"}}, status="archived")
+    put_dev({"old-eng": {"role": "front", "mandate_line": "x"}}, status="archived")
     check("3: an agent on an archived project of the other board is added", pv.agent_add("home-mine", "old-eng", True, "x")["changed"] is True)
     pv.agent_retire("home-mine", "old-eng")
-    put_dev({"was-eng": {"front": True, "mandate_line": "x"}})
+    put_dev({"was-eng": {"role": "front", "mandate_line": "x"}})
     (dev / "state" / boards.ROLES_FILE).write_text(json.dumps({"sessions": {"was-eng": {"role": "front", "renamed_to": "now-eng"}}}))
     check("3: an agent the other board renamed (renamed_to) is added", pv.agent_add("home-mine", "was-eng", True, "x")["changed"] is True)
 
     # ---- 4. a padded name
-    put_dev({"pad-eng": {"front": True, "mandate_line": "builds"}})
+    put_dev({"pad-eng": {"role": "front", "mandate_line": "builds"}})
     before = RECORD.read_bytes()
     st, msg = err(lambda: pv.agent_add("home-mine", " pad-eng ", True, "builds too"))
     check("4: a padded name listed on the other board is refused with 409", st == 409, (st, msg))
@@ -241,7 +241,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
 
 
     # ---- 5. the other board's roles-own.json cannot be read: its record still lists the agent, so the agent is refused
-    put_dev({"keep-eng": {"front": True, "mandate_line": "builds"}})
+    put_dev({"keep-eng": {"role": "front", "mandate_line": "builds"}})
     RO = dev / "state" / boards.ROLES_FILE
     for label, setup in (("missing", lambda: RO.unlink(missing_ok=True)),
                          ("not JSON", lambda: RO.write_text("{not json")),
@@ -343,20 +343,20 @@ saying `slack agent`.
     def prec(key="projects/demo"): return prj.build()["projects"][ids[key]]
 
     # ---- 1. the record: an agent entry with and without a surface
-    GOOD = {"name": "demo", "agents": {"demo-main": {"front": True, "mandate_line": "m", "keeper": True}, "demo-docs": {"front": True, "mandate_line": "d"}}}
+    GOOD = {"name": "demo", "agents": {"demo-main": {"role": "front", "mandate_line": "m", "keeper": True}, "demo-docs": {"role": "front", "mandate_line": "d"}}}
     X = "".join(["pr", "j", chr(95), format(0xfade, "08x")])  # built from parts: the id shape is fixed, the value is made up
     def parse_err(agents):
         try: pr.parse({"projects": {X: {**GOOD, "agents": agents}}}); return ""
         except ValueError as e: return str(e)
-    base = {"demo-main": {"front": True, "mandate_line": "m", "keeper": True}}
-    check("record: an entry with no surface, with the surface sala and with the surface slack is valid", all(parse_err({**base, "demo-chat": {"front": True, "mandate_line": "c", **s}}) == "" for s in ({}, {"surface": "sala"}, {"surface": "slack"})))
-    msg = parse_err({**base, "demo-chat": {"front": True, "mandate_line": "c", "surface": "carrier-pigeon"}})
+    base = {"demo-main": {"role": "front", "mandate_line": "m", "keeper": True}}
+    check("record: an entry with no surface, with the surface sala and with the surface slack is valid", all(parse_err({**base, "demo-chat": {"role": "front", "mandate_line": "c", **s}}) == "" for s in ({}, {"surface": "sala"}, {"surface": "slack"})))
+    msg = parse_err({**base, "demo-chat": {"role": "front", "mandate_line": "c", "surface": "carrier-pigeon"}})
     check("record: a surface that is none of sala and slack is refused, in words, naming the agent and the two surfaces", "demo-chat" in msg and "carrier-pigeon" in msg and "a surface is sala or slack" in msg, msg)
     check("record: a slack agent that is a background agent is refused (a mover is never a slack agent)", "background agent" in parse_err({**base, "demo-chat": {"front": False, "mandate_line": "c", "surface": "slack"}}))
-    check("record: a slack agent that is the keeper is refused", "keeper" in parse_err({"demo-chat": {"front": True, "mandate_line": "c", "surface": "slack", "keeper": True}}))
-    check("record: a slack agent named -main is refused", "-main" in parse_err({**base, "demo-x-main": {"front": True, "mandate_line": "c", "surface": "slack"}}))
-    check("record: a surface that is no text is refused too", parse_err({**base, "demo-chat": {"front": True, "mandate_line": "c", "surface": ["slack"]}}) != "")
-    check("record: surface_of reads absent as sala, and off_sala is true for slack only", pr.surface_of({"front": True}) == "sala" and pr.surface_of({"surface": "slack"}) == "slack" and pr.off_sala({"surface": "slack"}) and not pr.off_sala({"surface": "sala"}) and not pr.off_sala({}) and not pr.off_sala(None))
+    check("record: a slack agent that is the keeper is refused", "keeper" in parse_err({"demo-chat": {"role": "front", "mandate_line": "c", "surface": "slack", "keeper": True}}))
+    check("record: a slack agent named -main is refused", "-main" in parse_err({**base, "demo-x-main": {"role": "front", "mandate_line": "c", "surface": "slack"}}))
+    check("record: a surface that is no text is refused too", parse_err({**base, "demo-chat": {"role": "front", "mandate_line": "c", "surface": ["slack"]}}) != "")
+    check("record: surface_of reads absent as sala, and off_sala is true for slack only", pr.surface_of({"role": "front"}) == "sala" and pr.surface_of({"surface": "slack"}) == "slack" and pr.off_sala({"surface": "slack"}) and not pr.off_sala({"surface": "sala"}) and not pr.off_sala({}) and not pr.off_sala(None))
 
     # ---- 2. the verb: a slack agent is listed, a sala one is what it always was
     check("verb: the first listing creates the project's entry from its page, with no surface on any agent", pv.agent_add(D, "demo-plain", True, "a sala agent", io=IO)["changed"] and all("surface" not in a for a in entry(D)["agents"].values()), entry(D)["agents"])
@@ -408,8 +408,8 @@ saying `slack agent`.
     check("main_of: the -main agent, not a slack agent", anchors.main_of(R) == "demo-main" and anchors.main_of({"agents": {"demo-chat": "c", "demo-docs": "d"}, "surface_agents": {"demo-chat": "slack"}}) == "demo-docs")
     check("main_of: a project whose only front agent is a slack agent has none (the page's hub or the scope's general one answers)", anchors.main_of({"agents": {"demo-chat": "c"}, "surface_agents": {"demo-chat": "slack"}}) == ""
           and anchors.front_agents({"agents": {"demo-chat": "c"}, "surface_agents": {"demo-chat": "slack"}}) == [])
-    check("keeper.successor: a slack agent never takes the mark; the -main agent, else the first sala front agent, does", _kp.successor({"demo-chat": {"front": True, "mandate_line": "c", "surface": "slack"}, "demo-docs": {"front": True, "mandate_line": "d"}}) == "demo-docs"
-          and _kp.successor({"demo-chat": {"front": True, "mandate_line": "c", "surface": "slack"}}) == "" and _kp.successor({"demo-chat": {"front": True, "mandate_line": "c", "surface": "slack"}, "demo-x-main": {"front": True, "mandate_line": "m"}}) == "demo-x-main")
+    check("keeper.successor: a slack agent never takes the mark; the -main agent, else the first sala front agent, does", _kp.successor({"demo-chat": {"role": "front", "mandate_line": "c", "surface": "slack"}, "demo-docs": {"role": "front", "mandate_line": "d"}}) == "demo-docs"
+          and _kp.successor({"demo-chat": {"role": "front", "mandate_line": "c", "surface": "slack"}}) == "" and _kp.successor({"demo-chat": {"role": "front", "mandate_line": "c", "surface": "slack"}, "demo-x-main": {"role": "front", "mandate_line": "m"}}) == "demo-x-main")
     check("successor: the hand-over list of the page names the slack agent nowhere, the sala front agents stay, in order", [n for n, _k in wsucc.agents_of(R)] == ["demo-main", "demo-docs", "demo-plain", "demo-explicit", "demo-implicit", "demo-builder"], wsucc.agents_of(R))
     check("successor: a page whose only listed front agent is a slack agent lists no front agent", wsucc.agents_of({"agents": {"demo-chat": "c", "demo-b": "builds"}, "back_agents": {"demo-b": "builds"}, "surface_agents": {"demo-chat": "slack"}}) == [("demo-b", "back")])
     cx = router.Context(); fr, bk = cx.agents("projects/demo")
@@ -477,9 +477,9 @@ saying `slack agent`.
     check("before: a record with sala agents only has entries of the old shape and the old rows", all(set(a) <= {"front", "mandate_line", "by", "at", "keeper", "role"} for a in entry(M)["agents"].values()) and "surface_agents" not in row("projects/mixed")
           and anchors.front_agents(row("projects/mixed")) == ["demo-mixed-docs", "demo-mixed-extra"] and anchors.main_of(row("projects/mixed")) == "demo-mixed-docs")
     # a hand-written old record: no surface anywhere, written by an earlier version
-    old = {"agents": {"demo-main": {"front": True, "mandate_line": "m", "keeper": True}, "demo-docs": {"front": False, "mandate_line": "d"}}}
+    old = {"agents": {"demo-main": {"role": "front", "mandate_line": "m", "keeper": True}, "demo-docs": {"front": False, "mandate_line": "d"}}}
     check("before: an old record parses, and its keeper and main are what they were", pr.parse({"projects": {X: {**GOOD, **old}}})[X]["agents"]["demo-main"] == old["agents"]["demo-main"] and _kp.successor(old["agents"]) == "demo-main")
-    check("before: a stored sala is read as no surface", row("projects/demo") is not None and _kp.off_sala({"front": True, "surface": "sala"}) is False)
+    check("before: a stored sala is read as no surface", row("projects/demo") is not None and _kp.off_sala({"role": "front", "surface": "sala"}) is False)
 
     # ---- 6. the call: `post project-agent` on a temporary store
     FORM_PASS = _form_pass.issue("demo-form")[1]      # the form route wants the pass of an approved key

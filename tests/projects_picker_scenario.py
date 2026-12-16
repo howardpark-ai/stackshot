@@ -708,13 +708,13 @@ check("yaml scalar: …a plain mandate stays plain, one YAML would misread is do
       and prj._yaml_scalar("yes") == '"yes"' and prj._yaml_scalar("Off") == '"Off"' and prj._yaml_scalar("~") == '"~"' and prj._yaml_scalar("1e3") == '"1e3"' and prj._yaml_scalar("0x1F") == '"0x1F"'
       and prj._yaml_scalar("2026-03-13") == '"2026-03-13"' and prj._yaml_scalar("2026 plan") == "2026 plan" and prj._yaml_scalar("") == '""')
 ag_ = {"home-x-main": {"front": True, "page_owed": True, "mandate_line": "yes"}, "home-x-bg": {"front": False, "page_owed": True, "mandate_line": "2026-03-13"},
-       "home-x-on-page": {"front": True, "mandate_line": "already listed"}}
+       "home-x-on-page": {"role": "front", "mandate_line": "already listed"}}
 check("agents_yaml: the whole block (with the header) round-trips through PyYAML, background entries under background:, an agent already on the page left out",
       yaml.safe_load(prj.agents_yaml(ag_)) == {"agents": {"home-x-main": "yes", "background": {"home-x-bg": "2026-03-13"}}} and prj.agents_yaml(ag_).startswith("agents:\n"), prj.agents_yaml(ag_))
 check("agents_yaml: has_map → the entries only, no header, indented to go under the page's map; pasted under an existing map it round-trips and keeps the page's own entries",
       prj.agents_yaml(ag_, has_map=True) == '  home-x-main: "yes"\n  background:\n    home-x-bg: "2026-03-13"\n'
       and yaml.safe_load("agents:\n  home-x-page: m\n" + prj.agents_yaml(ag_, has_map=True)) == {"agents": {"home-x-page": "m", "home-x-main": "yes", "background": {"home-x-bg": "2026-03-13"}}}
-      and prj.agents_yaml({"a": {"front": True, "mandate_line": "m"}}, has_map=True) == "" and prj.agents_yaml({}) == "", prj.agents_yaml(ag_, has_map=True))
+      and prj.agents_yaml({"a": {"role": "front", "mandate_line": "m"}}, has_map=True) == "" and prj.agents_yaml({}) == "", prj.agents_yaml(ag_, has_map=True))
 # the page's agents block is written from the record: a mandate YAML would misread is quoted there, and loads back as the same string
 st, out = pa(NEW, "work-new-one-yes", "fleet-web", role="yes", front=True, mandate="yes")
 st2, out2 = pa(NEW, "work-new-one-bg", "fleet-web", role="bg", front=False, mandate="2026-03-13")
@@ -864,8 +864,9 @@ check("rename: the project may be named by its id, its page key or its bare slug
 def _store_role(name, role):
     def f(ents):
         e = ents[REN]["agents"][name]
-        if role: e["role"] = role; e["front"] = role == "front"      # a record's role and flag agree: parse refuses a front agent that stores a background role
-        else: e.pop("role", None); e["front"] = True      # the fixture's agent is a front one, as it was before the role was stored
+        e.pop("front", None)      # no record agent stores the flag; the side is the role
+        if role: e["role"] = role
+        else: e.pop("role", None)      # no role asked: no role stored, a background agent whose answered role is cut from its name
     pverbs.pr.update(f)
 _store_role("home-ren-builder", "builder")
 st, out = rn("projects/ren", "home-ren-builder", "home-ren-desk")
@@ -887,7 +888,7 @@ st, out = rn("projects/ren", "home-ren-ghost", "home-ren-newbie")
 check("rename: OLD not listed (and NEW not either) → 404 '<OLD> is not listed', nothing changed", st == 404 and "home-ren-ghost is not listed" in out["error"] and nothing_changed("404"), (st, out))
 st, out = rn("projects/ren", "home-ren-engineer", "home-ren-builder")
 check("rename: the retry after a lost reply (OLD gone, NEW listed) → 200 'already renamed', front/back reported, nothing written", st == 200 and out["result"] == "already renamed" and out["note"] == "already renamed" and out["new"] == "home-ren-builder"
-      and out["front"] is True and out["role"] == "builder" and out["mandate"] == "builds it" and nothing_changed("retry"), (st, out))
+      and out["front"] is False and out["role"] == "builder" and out["mandate"] == "builds it" and nothing_changed("retry"), (st, out))
 st, out = rn("projects/ren", "home-ren-watch", "home-ren-watcher")
 check("rename: …a background entry's retry is the same 200, front false", st == 200 and out["result"] == "already renamed" and out["front"] is False and out["role"] == "watcher" and out["mandate"] == "watches" and nothing_changed("retry bg"), (st, out))
 # who may call
@@ -923,7 +924,7 @@ p.cmd_registry(quiet=True); fresh()
 SUBK, BARE = "projects/ren/cos", "projects/ren/bare"
 SUB = rec(SUBK)["id"]
 def _own_entry(ents):
-    ents[SUB] = {"page": SUBK, "name": "home-rcos", "agents": {"home-rcos-engineer": {"front": True, "mandate_line": "builds the cos", "keeper": True}, "home-rcos-aux": {"front": False, "mandate_line": "helps"}}}
+    ents[SUB] = {"page": SUBK, "name": "home-rcos", "agents": {"home-rcos-engineer": {"role": "front", "mandate_line": "builds the cos", "keeper": True}, "home-rcos-aux": {"front": False, "mandate_line": "helps"}}}
 pverbs.pr.update(_own_entry)
 dry_ = pverbs.agent_rename(SUBK, "home-rcos-engineer", "home-rcos-builder", io=rio, dry=True)
 check("rename: a sub-page with its own record entry that lists OLD: the verb's dry run names the rename and writes nothing", dry_["result"] == "renamed" and dry_["new"] == "home-rcos-builder"

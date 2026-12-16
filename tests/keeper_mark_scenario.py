@@ -112,8 +112,8 @@ def part_keeper_mark():
     from stackshot.anchors import anchors
 
     # ---- 1. the two readers of a mark, on their own
-    check("record_mark: no flag, no mark", kp.record_mark({"a": {"front": True}, "b": {"front": False, "keeper": False}}) == ("", []) and kp.record_mark({}) == ("", []) and kp.record_mark(None) == ("", []))
-    check("record_mark: one flag is the mark", kp.record_mark({"a": {"front": True}, "b": {"front": False, "keeper": True}}) == ("b", []))
+    check("record_mark: no flag, no mark", kp.record_mark({"a": {"role": "front"}, "b": {"front": False, "keeper": False}}) == ("", []) and kp.record_mark({}) == ("", []) and kp.record_mark(None) == ("", []))
+    check("record_mark: one flag is the mark", kp.record_mark({"a": {"role": "front"}, "b": {"front": False, "keeper": True}}) == ("b", []))
     m, probs = kp.record_mark({"a": {"keeper": True}, "b": {"keeper": True}, "c": {"keeper": True}})
     check("record_mark: a second flag is ignored and reported (the first listed stays the mark), once for each extra", m == "a" and len(probs) == 2 and "b" in probs[0] and "c" in probs[1], (m, probs))
     m, probs = kp.record_mark({"a": {"keeper": "yes"}, "b": {"keeper": True}})
@@ -198,7 +198,7 @@ def part_keeper_mark():
     check("… a session that keeps nothing is not a keeper", not p.keepers_any(["team-nobody"]))
 
     # ---- 5. the project record: the flag, laid over the registry
-    def agent(front, mandate, **kw): return {"front": front, "mandate_line": mandate, **kw}
+    def agent(front, mandate, **kw): return {**({"role": "front"} if front else {}), "mandate_line": mandate, **kw}
     def write_record(entries):
         d = json.loads(REC.read_text()) if REC.exists() else {}
         d.update({"projects": entries, "projects_schema": 1}); REC.write_text(json.dumps(d), encoding="utf-8"); pr._CACHE["sig"] = None
@@ -392,7 +392,7 @@ def part_keeper_gates():
     p.cmd_registry(quiet=True)
     def reg(): return json.loads((T / "store/projects.json").read_text())["pages"]
     ids = {k: e["id"] for k, e in reg().items()}
-    def agent(front, mandate, **kw): return {"front": front, "mandate_line": mandate, **kw}
+    def agent(front, mandate, **kw): return {**({"role": "front"} if front else {}), "mandate_line": mandate, **kw}
     def write_record(entries):
         d = json.loads(REC.read_text()) if REC.exists() else {}
         d.update({"projects": entries, "projects_schema": 1}); REC.write_text(json.dumps(d), encoding="utf-8"); pr._CACHE["sig"] = None
@@ -1075,8 +1075,8 @@ def part_keeper_verbs():
     refresh()
     NEST, INNER = reg()["projects/nest"]["id"], reg()["projects/nest/inner"]["id"]; GHOST = "prj_" + "9a1c4e72"
     def add_ents(d):
-        d["projects"][INNER] = {"page": "projects/nest/inner", "status": "active", "name": "team-inner", "agents": {"team-inner-main": {"front": True, "mandate_line": "talks"}}}
-        d["projects"][GHOST] = {"page": "projects/ghosty", "status": "active", "name": "team-ghosty", "agents": {"team-ghosty-main": {"front": True, "mandate_line": "talks"}}}
+        d["projects"][INNER] = {"page": "projects/nest/inner", "status": "active", "name": "team-inner", "agents": {"team-inner-main": {"role": "front", "mandate_line": "talks"}}}
+        d["projects"][GHOST] = {"page": "projects/ghosty", "status": "active", "name": "team-ghosty", "agents": {"team-ghosty-main": {"role": "front", "mandate_line": "talks"}}}
     put_record(add_ents)
     check("5c setup: nest has no entry, the project inside its page has one, and the ghost's page is not in the registry while its sub-pages are",
           NEST not in ents() and INNER in ents() and "projects/ghosty" not in reg() and "projects/ghosty/g1" in reg() and "projects/foo-bar/x" in reg(), (NEST in ents(), INNER in ents(), sorted(k for k in reg() if "ghost" in k)))
@@ -1193,7 +1193,7 @@ def part_keeper_verbs():
     # ---- 6. the four debts of the registry check
     def ent(agents, former=(), **kw): return {"page": kw.pop("page", "projects/debtx"), "status": "active", "name": "team-debtx", "agents": agents, "former_agents": list(former), **kw}
     def ag(*names, mark=(), back=()):
-        return {n: {"front": n not in back, "mandate_line": "builds" if n in back else "talks", **({"keeper": True} if n in mark else {})} for n in names}
+        return {n: {**({"role": "front"} if n not in back else {}), "mandate_line": "builds" if n in back else "talks", **({"keeper": True} if n in mark else {})} for n in names}
     def kinds(es, rg): return sorted({(f["line"], f["page"]) for f in rr.keeper_debts(es, rg, R())})
     row = lambda **kw: {"type": "project", "role": "name", "session": "team-debtx", **kw}
     none_ = kinds({"prj_debtx": ent(ag("team-debtx-main", "team-debtx-docs", mark=["team-debtx-main"]))}, {"projects/debtx": row(agents={"team-debtx-main": "", "team-debtx-docs": ""})})
@@ -1206,7 +1206,7 @@ def part_keeper_verbs():
     check("keeper-not-listed: the page's `keeper:` line names an agent the record does not list", [f["line"] for f in nl if f["line"] == "keeper-not-listed"] == ["keeper-not-listed"], nl)
     check("keeper-not-listed: a stale page `keeper:` line is fixed by editing or removing the line, never by the keeper verb (which writes the record's flag only)",
           "edit the page's `keeper:` line" in nl[0]["fix"] and "remove the line" in nl[0]["fix"] and "tools/project.py keeper prj_debtx" not in nl[0]["fix"], nl)
-    bad = rr.keeper_debts({"prj_debtx": ent({"team-debtx-main": {"front": True, "mandate_line": "talks", "keeper": "yes"}})}, {"projects/debtx": row(agents={"team-debtx-main": ""})}, R())
+    bad = rr.keeper_debts({"prj_debtx": ent({"team-debtx-main": {"role": "front", "mandate_line": "talks", "keeper": "yes"}})}, {"projects/debtx": row(agents={"team-debtx-main": ""})}, R())
     check("keeper-not-listed: a flag that is neither true nor false is reported (and is no mark)", [f["line"] for f in bad if f["line"] == "keeper-not-listed"] == ["keeper-not-listed"], bad)
     rt = rr.keeper_debts({"prj_debtx": ent(ag("team-debtx-docs", "team-debtx-gone", mark=["team-debtx-gone"]), former=["team-debtx-gone"])}, {"projects/debtx": row(agents={"team-debtx-docs": "", "team-debtx-gone": ""})}, R())
     check("keeper-retired: a flag on an agent the entry lists as retired", [f["line"] for f in rt] == ["keeper-retired"], rt)

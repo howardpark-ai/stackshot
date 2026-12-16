@@ -67,9 +67,9 @@ def world(main, dune_main, audit, dune_name_line, lead):
     page("projects/slate", [MAIN["projects/slate"]], [], MAIN["projects/slate"])
     page("projects/ridge", [], [lead], None)
     rec = {
-        IDS["projects/quartz"]: {"name": "lab-quartz", "page": "projects/quartz", "agents": {main: {"front": True, "mandate_line": "talks to the member", "keeper": True}, HAND["projects/quartz"]: {"front": False, "mandate_line": "builds it", "role": "builder"}}},
-        IDS["projects/dune"]: {"name": dune_name_line, "agent_prefix": "lab-dune", "page": "projects/dune", "agents": {dune_main: {"front": True, "mandate_line": "talks to the member"}}},
-        IDS["projects/slate"]: {"name": MAIN["projects/slate"], "page": "projects/slate", "agents": {MAIN["projects/slate"]: {"front": True, "mandate_line": "talks to the member"}}},
+        IDS["projects/quartz"]: {"name": "lab-quartz", "page": "projects/quartz", "agents": {main: {"role": "front", "mandate_line": "talks to the member", "keeper": True}, HAND["projects/quartz"]: {"front": False, "mandate_line": "builds it", "role": "builder"}}},
+        IDS["projects/dune"]: {"name": dune_name_line, "agent_prefix": "lab-dune", "page": "projects/dune", "agents": {dune_main: {"role": "front", "mandate_line": "talks to the member"}}},
+        IDS["projects/slate"]: {"name": MAIN["projects/slate"], "page": "projects/slate", "agents": {MAIN["projects/slate"]: {"role": "front", "mandate_line": "talks to the member"}}},
         IDS["projects/ridge"]: {"name": "lab-ridge", "page": "projects/ridge", "agents": {lead: {"front": False, "mandate_line": "builds it", "role": "lead"}}},
     }
     doc = {"projects_schema": 1, "projects": rec, "board": {"audit_agent": audit}}
@@ -155,7 +155,7 @@ def fld_world(board, agents=None, former=None):
     page("projects/fld", [F0], [B0], None); page("projects/oth", [O0], [A0], None)
     ag = agents or {F0: {"front": True, "mandate_line": f"talks to the member; hands builds to {B0}", "keeper": True}, B0: {"front": False, "mandate_line": "builds it", "role": "builder"}}
     e1 = {"name": "lab-fld", "page": "projects/fld", "agents": ag, **({"former_agents": former} if former else {})}
-    e2 = {"name": "lab-oth", "page": "projects/oth", "agents": {O0: {"front": True, "mandate_line": "talks"}, A0: {"front": False, "mandate_line": f"audits; reports to {F0}", "role": "builder"}}}
+    e2 = {"name": "lab-oth", "page": "projects/oth", "agents": {O0: {"role": "front", "mandate_line": "talks"}, A0: {"front": False, "mandate_line": f"audits; reports to {F0}", "role": "builder"}}}
     doc = {"projects_schema": 1, "projects": {PID: e1, PID2: e2}}
     if board is not None: doc["board"] = board
     REC.write_text(json.dumps(doc), encoding="utf-8")
@@ -181,7 +181,7 @@ check("6: renaming the audit agent (an agent of another project) moves only the 
 r = pv.agent_rename(PID2, O0, "ember-oth", io=IOP); raw2 = REC.read_bytes()
 check("6: renaming an agent no board field names writes the rename and leaves the board section as it was", r["result"] == "renamed" and "board" not in r and rec()["board"] == b, r)
 # a rename an older version made: the entry is renamed, the board field still names the old name; the retry takes it
-fld_world({"builder": B0, "front": F0}, agents={F0: {"front": True, "mandate_line": "talks", "keeper": True}, "ember-build": {"front": False, "mandate_line": "builds it", "role": "builder"}}, former=[B0])
+fld_world({"builder": B0, "front": F0}, agents={F0: {"role": "front", "mandate_line": "talks", "keeper": True}, "ember-build": {"front": False, "mandate_line": "builds it", "role": "builder"}}, former=[B0])
 r = pv.agent_rename(PID, B0, "ember-build", io=IOP); b = rec()["board"]
 check("6: a retry of an earlier rename takes the board field it left on the old name, and nothing else", r["result"] == "already renamed" and r.get("board") == ["builder"] and b == {"builder": "ember-build", "front": F0}, (r, b))
 raw3 = REC.read_bytes(); r = pv.agent_rename(PID, B0, "ember-build", io=IOP)
@@ -206,7 +206,7 @@ SUB7 = "---\ntype: note\ntitle: sub\nagent: " + M7 + "\n---\n\nsub body names " 
 OTHER7 = "---\ntype: note\ntitle: other\nagent: " + E7 + "\n---\n\nbody\n"
 def w7(copy=True):
     pg7(P7, TOP7); pg7(P7 + "/sub", SUB7); pg7(P7 + "/other", OTHER7)
-    ag = {M7: {"front": True, "mandate_line": "talks to the member", "keeper": True}, E7: {"front": False, "mandate_line": "builds it", "role": "builder"}}
+    ag = {M7: {"role": "front", "mandate_line": "talks to the member", "keeper": True}, E7: {"front": False, "mandate_line": "builds it", "role": "builder"}}
     REC.write_text(json.dumps({"projects_schema": 1, "projects": {PID7: {"name": "lab-pgo", "page": P7, "agents": ag}}}), encoding="utf-8")
     p.cmd_registry(quiet=True)                                       # the page registry the verb reads the sub-pages' keys from
 w7()
