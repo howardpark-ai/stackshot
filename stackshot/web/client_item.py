@@ -1,6 +1,6 @@
 """client_item.py: `GET /client/items/{key}`, one item for a signed-in client caller (a chat strip that shows what an item asks and says), read only.
 
-`payload(key, locale)` -> (status, JSON body): 200 `{key, title, state, mover, needs, ask, step, brief, description, canvases, updated}`, 404 for a key that names no item (a key that is no id too, as the watch route
+`payload(key, locale)` -> (status, JSON body): 200 `{key, title, state, mover, needs, ask, ask_ref, step, brief, description, canvases, updated}`, 404 for a key that names no item (a key that is no id too, as the watch route
 answers it). `locale` (the `locale` query of the route, `en` by default) is `ko` to get `title`, `ask`, `step`, `brief` and `description` in the Korean the translator stores (service/client_words.py), each in English where none is stored yet; `en` is the answer as it was before the parameter. There are no answer fields: what was answered on the item, and who, stay on the item's page.
 
   key          the id as a person reads it (`<board name>#N`)
@@ -9,6 +9,7 @@ answers it). `locale` (the `locale` query of the route, `en` by default) is `ko`
   mover        who moves it now as a person reads it (the owner's name, a session's name), "" for a closed item
   needs        the item's needs as `get` shows them (`decision`, `external`, a session by its name), [] for none
   ask          the open ask line (`your-move`'s `ask`): "" unless the item waits on a decision
+  ask_ref      the reference of the question the item asks now (model/ask_ref.py, the one the page's answer form carries): a string that changes when the ask, the options, the draft or a link beside them change; `POST /client/answer` takes it back unchanged as `ref`
   step         the owner's step as stored, one line, "" for a closed item or one with no step
   brief, description   the texts as stored, markdown links and ids left in them, never rendered
   canvases     [{number, title, url}], every canvas shown with the item, lowest number first; `url` is the canvas page under the board's address (the path alone when the instance has none)
@@ -34,6 +35,7 @@ from stackshot.service import canvas as _canvas
 from stackshot.service import client_reads as _cr
 from stackshot.service import client_words as _words
 from stackshot.service.store import _load, _path
+from stackshot.web import answers as _web_answers
 from stackshot.web import render as _rmod
 from stackshot.web.page_debts import _shown_needs
 
@@ -73,7 +75,7 @@ def payload(key: str, locale: str = "en") -> tuple[int, dict[str, Any]]:
         "state": "closed" if closed else _cr._item_list(item),
         "mover": "" if closed else _cr._item_mover_label(item, _anc.names()),
         "needs": [] if closed else _shown_needs(_needs_of(m)),
-        "ask": w(gid, _rmod.open_ask(item)),
+        "ask": w(gid, _rmod.open_ask(item)), "ask_ref": _web_answers._question_ref(item),
         "step": "" if closed else _states.clean(w(gid, m.get("step"))),
         "brief": w(gid, _brief_text.kept(item)), "description": w(gid, str(item.get("description") or "")),
         "canvases": _canvases(gid), "updated": _updated(item, gid),
