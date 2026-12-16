@@ -23,6 +23,7 @@ from stackshot.core import members as _members
 from stackshot.web import i18n as _i18n
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.waits import handoff as _ho
+from stackshot.model import actor_names as _actors
 from stackshot.model import consent_step as _consent_step
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
@@ -97,6 +98,8 @@ def first_next(text: Any, known: tuple = ()) -> tuple[str, str]:
     if not lines:
         return "", ""
     line, name = lines[0]
+    if name and _actors.is_agent(name):      # a session's name never opens the step a member reads
+        return "", _mg._line_content(line)
     if name and is_mover_name(name, known):
         return name, _mg._line_content(line)
     return "", _mg._MARK_RX.sub("", line.strip().replace("**", "")).strip()
