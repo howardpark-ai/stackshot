@@ -674,7 +674,7 @@ def cmd_board_personal(a: argparse.Namespace) -> int:
     except (files.FileError, bc.CreateError) as e:
         say(t("personal.refuse.read", why=str(e)))
         return 2
-    due = pb.missing(pairs, pb.kinds_in(s.boards_dir), registered=mine.accounts == pb.REGISTERED)
+    due = pb.missing(pairs, pb.kinds_in(s.boards_dir, owner_cfg), registered=mine.accounts == pb.REGISTERED)
     if not due:
         say(t("personal.none", accounts=mine.accounts))
         return 0
