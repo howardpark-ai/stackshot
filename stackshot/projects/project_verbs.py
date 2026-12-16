@@ -773,7 +773,7 @@ def create(name: str, scope: str, page: str = "", *, make_page: bool = False, ti
     """Make a project: its entry in the record (a new permanent id, the name, the scope, status active, `made` = who and when). `page` is the pointer: a page key of this instance's page store, or
     any link to another knowledge base, or nothing (the default: the project has no page and none is made). With a page key and `make_page` the page is made from the template (the mirror
     creates it); without `make_page` the key is only the pointer, whether or not the page exists. `mark` also writes the listed-on-purpose mark (the form's window for a first agent). A page some
-    project already points at, or a name some project has, is a 409; a sub-page (a key under another page, or a page with a `hub:` line) is a 400: only a top-level page can be a project's. → {project, key, changed, entry, mirror, created}."""
+    project already points at, or a name some project has, is a 409; a sub-page (a key under another page, or a page with a `hub:` line) is a 400: only a top-level page can be a project's; an existing page whose `agents:` lists an agent that another board's project lists is a 409 too (an agent belongs to exactly one board). → {project, key, changed, entry, mirror, created}."""
     name = " ".join(str(name or "").split())
     scope = str(scope or "").strip().lower()
     page = str(page or "").strip()
@@ -827,6 +827,10 @@ def create(name: str, scope: str, page: str = "", *, make_page: bool = False, ti
             row = ctx.raw.get(key)
             if isinstance(row, dict) and str(row.get("type") or "").strip().lower() == "project":
                 raise VerbError(409, f"{key} is a project page that has no entry in the record yet: the migration makes its entry, a new project is not made over it")
+            for n in (row.get("agents") or {}) if isinstance(row, dict) else ():       # an entry with no `agents` field reads the page's own map, so the agents of an existing page are listed on this board by the create
+                clash = _boards.one_board_refusal(n)
+                if clash:
+                    raise VerbError(409, clash)
             pid = ctx.key_ids().get(key, "")                      # an id the table reserved for this key is reused: one id per key
             fresh = not pid
             if pid and pid in ctx.ents:
@@ -1062,7 +1066,7 @@ def archive(project: str, *, by: str = "", how: str = "made", why: str = "", io:
 
 
 def reopen(project: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
-    """The reverse of archive: status active, `retired` removed, the page's `status:` follows. Said of an active project it changes nothing."""
+    """The reverse of archive: status active, `retired` removed, the page's `status:` follows. Said of an active project it changes nothing. An agent the project lists that another board's project lists too refuses it (409, naming the board): an agent belongs to exactly one board."""
     def work(ctx: Ctx) -> dict:
         ctx.refuse_sub_key(project)
         pid = ctx.pid_of(project)
@@ -1071,6 +1075,10 @@ def reopen(project: str, *, by: str = "", io: Any = None, now: str | None = None
         e = ctx.entry(pid)
         if e.get("status") != "archived":
             return {"pid": pid}
+        for n in ctx.agents(pid):                                      # the project's agents are listed on this board again: one that another board lists refuses here, as agent_add does
+            clash = _boards.one_board_refusal(n)
+            if clash:
+                raise VerbError(409, clash)
         e["status"] = "active"; e.pop("retired", None)
         return {"pid": pid}
 
