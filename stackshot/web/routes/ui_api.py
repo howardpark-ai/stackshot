@@ -529,6 +529,19 @@ async def audits_page(request: Request):
     return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).audits_html(runner=_runner_status())), headers={"Cache-Control": "no-store"})
 
 
+def _autospawn_status() -> dict[str, Any]:
+    """The auto-spawn's status; an error in it leaves the rest of the audit status as it is: the same keys, no lines, the exception's class name."""
+    try:
+        return _autospawn.status()
+    except Exception as e:  # noqa: BLE001
+        print(f"autospawn status not read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        try:
+            on: bool | None = bool(_autospawn.enabled())
+        except Exception:  # noqa: BLE001
+            on = None
+        return {"enabled": on, "lines": [], "builders": [], "error": e.__class__.__name__}
+
+
 async def audit_status(request: Request):
     """The audit at a glance (audit.status): enabled, the agent, a run in progress and since when, the last run, the next."""
     g = _admin.guard(request)
@@ -537,7 +550,7 @@ async def audit_status(request: Request):
     out = _audit.status()
     out["card"] = _audit_overview.card(time.time())      # the side panel card's shortlist: per audit group its audits and its findings in 24 hours (null where the group keeps no findings log)
     out["runner"] = _runner_status()        # the minute set: which mode, and per tick its last run and last error (runner.py)
-    out["autospawn"] = _autospawn.status()      # the scoped-engineer auto-spawn's counts: per builder the started items held, the cap, the engineers asked for and running, one `lines` entry each (off: nothing)
+    out["autospawn"] = _autospawn_status()      # the scoped-engineer auto-spawn's counts: per builder the started items held, the cap, the engineers asked for and running, one `lines` entry each (off: nothing)
     out["phase_sweep"] = _phase_sweep_status()      # the stored phase kept true at the clock edges: runs, items swept, stamped, moved, differences seen, last run (_phase_sweep)
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
 

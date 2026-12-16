@@ -288,6 +288,17 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
               [g["name"] for g in card_.get("groups", [])] == ["Silence", "Filing", "Wording", "Dates", "Proof and patterns", "Pages and agents", "Fleet and services", "Text and rules"]
               and [g["found"] for g in card_["groups"]][-2:] == [None, None] and all(isinstance(g["found"], int) and isinstance(g["audits"], int) for g in card_["groups"][:6])
               and card_.get("note") == "– keeps no findings log", card_)
+        from stackshot.service import autospawn as _asp
+        _real_asp = _asp.status
+        def _asp_boom(*a, **k): raise RuntimeError("secret detail /srv/demo/x")
+        _asp.status = _asp_boom
+        try:
+            r = c.get("/audit/status")
+        finally:
+            _asp.status = _real_asp
+        check("GET /audit/status: an error in the auto-spawn's status leaves the route 200 with the rest and `autospawn` as the class name only",
+              r.status_code == 200 and r.json().get("autospawn", {}).get("lines") == [] and r.json()["autospawn"].get("builders") == [] and r.json()["autospawn"].get("error") == "RuntimeError"
+              and "secret" not in r.text and "enabled" in r.json()["autospawn"] and "runner" in r.json() and "card" in r.json(), (r.status_code, r.text[:300]))
         check("POST /audit/status is not a route: 405", c.post("/audit/status").status_code == 405)
         real_mode, _signin._auth_mode = _signin._auth_mode, (lambda: "google"); config.CFG["auth"]["ui_open"] = False
         r1, r2 = c.post("/audit/now", follow_redirects=False), c.get("/audit/status", follow_redirects=False)
