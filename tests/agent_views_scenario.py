@@ -401,6 +401,30 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     put_main(["ops-foo-engineer"])
     check("10: a board with no name of its own is not checked", off() == {}, off())
 
+    # a members file shared by every board's process gives the id `main` the first board's address: a board's own `[behind_frontdoor] board_name` is then its name
+    had_bf = "behind_frontdoor" in _c9.CFG
+    old_bf = dict(_c9.CFG.get("behind_frontdoor", {}))
+    def bf_name(v):
+        sec = _c9.CFG.setdefault("behind_frontdoor", {})
+        if v is None: sec.pop("board_name", None)
+        else: sec["board_name"] = v
+    try:
+        name_board("alpha")
+        put_main(["stackshot-dev-x", "alpha-x"])
+        bf_name("stackshot-dev")
+        check("10: a board whose own board_name is set takes it for its name, whatever address the shared members file gives `main`: `stackshot-dev-x` is none, `alpha-x` is one",
+              boards.main_name() == "stackshot-dev" and sorted(off()) == ["alpha-x"], (boards.main_name(), off()))
+        bf_name("main")
+        check("10: the first board (board_name `main`) takes the address of `main`: `alpha-x` is none, `stackshot-dev-x` is one",
+              boards.main_name() == "alpha" and sorted(off()) == ["stackshot-dev-x"], (boards.main_name(), off()))
+        bf_name(None)
+        check("10: with no board_name the address of `main` is the name, as before",
+              boards.main_name() == "alpha" and sorted(off()) == ["stackshot-dev-x"], (boards.main_name(), off()))
+    finally:
+        if had_bf: _c9.CFG["behind_frontdoor"] = old_bf
+        else: _c9.CFG.pop("behind_frontdoor", None)
+        name_board("")
+
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
 

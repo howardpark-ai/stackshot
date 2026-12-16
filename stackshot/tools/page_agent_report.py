@@ -26,7 +26,7 @@ What counts as a leftover (a page that is retired, done or moved is skipped; so 
                    belongs to exactly one board. A personal board's user agent (`boards.user_agents`) is left out: it acts across boards. One line for each agent, page `[boards] agents`, the name is the agent; it goes to the
                    audit's builder, never to a page's agent. Each board's own run reports the agents it lists, so the agent is told on every board that holds it
 
-  agent name off its board's convention  an agent on the `agents` map of a project of this board (not archived) whose name is not `<board name>-<suffix>` (the board's name: `boards.main_name`; a board with no name of its own
+  agent name off its board's convention  an agent on the `agents` map of a project of this board (not archived) whose name is not `<board name>-<suffix>` (the board's name: `boards.main_name`, its own `[behind_frontdoor] board_name` when set, else the address of its id `main`; a board with no name of its own
                    is not checked). Left out: `[board] name_exempt` (`boards.name_exempt`), a personal board's user agent (`boards.user_agents`) and an agent that another board's own roles (`roles-own.json`, `boards.other_roles_by_board`) hold: a board's record file can list agents of another board too, and that board's own run checks them. One line for each agent, page `[boards] agents`, the name is the agent; it goes to the audit's
                    builder, never to a page's agent. Each board's own run reports the agents it lists
 
