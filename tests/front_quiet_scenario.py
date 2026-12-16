@@ -371,7 +371,7 @@ it71 = _service_store._load("a71"); it71["updated"] = time.time(); writes.save("
 check("9 written_at: …so a server save after the pane started is no touch by the agent whose earlier write predates it", rd(71)["updated"] > STARTED and rd(71)["written_at"] == STARTED - 75 and telling.touched("a71", "home-front", STARTED) is False, rd(71))
 # (b) every sender of a close or a stuck notice gives the gate its kind
 src = lambda fn: inspect.getsource(fn)
-for name in ("tell_owner_close", "tell_owner_check_closed", "close_owner_notice", "tell_close_mentions"):
+for name in ("tell_owner_close", "tell_owner_check_closed", "close_owner_notice", "_close_notices"):   # (the sending half tell_close_mentions and tell_close_names share)
     check(f"9 wiring: {name} tells a close as kind close", 'tell_kind("close"' in src(getattr(telling, name)) or 'tell_kind("close" if' in src(getattr(telling, name)), name)
 check("9 wiring: tell_wait_failed tells a stuck item as kind stuck", 'tell_kind("stuck"' in src(telling.tell_wait_failed))
 # (c) tag coverage: a tag passed to tell_woken / tell_kind is in the map (owner and observer are mapped to progress, no exemption by name), so a new tag is a decision
