@@ -895,7 +895,7 @@ Covers:
   3. The same handoff again: no second item, while it is open and for a day after it closed.
   4. No item for an fyi, a question, an answer, a report, a no-action note, a message naming an open item, an unlisted sender, a front recipient, a recipient of another board, a project address.
   5. A creation that fails: the message is delivered all the same, with a log line.
-  6. A first line too long for a title is cut at a word.
+  6. A first line too long for a title is cut at a word; an item id and its separator are not part of the title, and a line of only an id gives way to the next line.
   7. `GET /client/requests`: exactly the fields, open and done, progress, done_hours.
 
     tests/run-suite handover_rules   -> exit 0 / 1"""
@@ -1106,6 +1106,30 @@ Covers:
     out, push, err = send("my-builder", long)
     filed = items()[max(items())]
     check("6 a long first line is cut at a word", len(items()) == before + 1 and long.startswith(filed["subject"] + " ") and len(filed["subject"]) <= 120, (filed["subject"], err))
+
+    # ---- 6b. the title is a task title: no item id, cut at a word, a line of only an id gives way to the next
+    from stackshot.service import request_item as _ri
+    LIM = 80
+    for name, text, want in (
+            ("an id first", "proj#7 Rebuild the weekly export page\nbody", "Rebuild the weekly export page"),
+            ("an id then a colon", "proj#7: Rebuild the weekly export page", "Rebuild the weekly export page"),
+            ("an id then a dash", "proj#7 - Rebuild the weekly export page", "Rebuild the weekly export page"),
+            ("a short id", "s12 Rebuild the weekly export page", "Rebuild the weekly export page"),
+            ("a bracketed id", "[proj#7] Rebuild the weekly export page", "Rebuild the weekly export page"),
+            ("a linked id", "[proj#7](https://board.example.org/?item=proj/7): Rebuild the weekly export page", "Rebuild the weekly export page"),
+            ("a word that only starts like an id", "S3 buckets to rebuild the page", "S3 buckets to rebuild the page"),
+            ("only an id", "proj#7\n\nRebuild the weekly export page\nmore", "Rebuild the weekly export page"),
+            ("an id and a colon alone", "proj#7:\nRebuild the weekly export page", "Rebuild the weekly export page"),
+            ("an empty first line", "\n\nRebuild the weekly export page", "Rebuild the weekly export page")):
+        check(f"6b {name}", _ri._title(text) == want, _ri._title(text))
+    longline = "proj#7: " + "Rebuild the quarterly summary so that every team sees its own totals " * 3
+    got = _ri._title(longline)
+    check("6b a long line after an id is cut at a word within the limit, with no id and no ellipsis",
+          0 < len(got) <= LIM and "proj#7" not in got and not got.endswith(("...", "\u2026", ":", "-", ",", " ")) and longline.split(": ", 1)[1].startswith(got + " "), got)
+    KO = " ".join("".join(chr(0xAC00 + 7 * i + j) for j in range(3 + i % 3)) for i in range(40))      # Korean-looking words (no Hangul in the repository)
+    got = _ri._title("proj#7 " + KO)
+    check("6b Korean text is cut at a word within the limit", 0 < len(got) <= LIM and KO.startswith(got + " ") and "proj" not in got, (len(got), got))
+    check("6b a line with no id is as it was", _ri._title("Build the weekly export page") == "Build the weekly export page")
 
     # ---- 7. the list
     FIELDS = ["board", "number", "shown", "url", "title", "requested_by", "asked_at", "mover", "state", "done_at", "outcome", "progress", "progress_at", "message_id", "from_request"]

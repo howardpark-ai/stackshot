@@ -13,6 +13,7 @@ Nothing here ever stops a message: every failure is a log line, and the message 
 from __future__ import annotations
 
 import hashlib
+import re
 import sys
 import threading
 import time
@@ -22,6 +23,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import agentbox as _ab
+from stackshot.core import board_names as _bn
 from stackshot.core import instance as _inst
 from stackshot.core import roster as _roster_mod
 from stackshot.core.store import _item_files
@@ -56,15 +58,27 @@ def listed_as(spellings: list[str]) -> str:
     return next((s for s in spellings if s.casefold() in listed), "")
 
 
-def _title(text: str) -> str:
-    """The first line that has words, without markdown marks, cut at a word to the subject limit. No ellipsis: the subject check refuses one."""
-    line = next((t for t in (x.strip().lstrip("#>*-• ").strip().strip("*_ ").strip() for x in text.splitlines()) if t), "")
-    line = _tl.bare(" ".join(line.split()), or_blank=True).strip()
-    lim = _fg._subject_max()
+_LEAD_ID = re.compile(r"^(?:\[[^\]\n]*(?:#\d+|\b[sgl]\d+)\]\([^)\n]*\)|[(\[]*(?:(?i:" + _bn.NAME + r")#\d+|\b[sgl]\d+)(?![\w#])[)\]]*)[\s:：,;.\-–—]*")      # an item id the line opens with (as a link, bracketed or bare), and the separator after it
+_SEPS = " .…,;:：-–—("
+
+
+def _line_title(raw: str, lim: int) -> str:
+    """One line as a title: markdown marks and a leading item id (and its separator) off, cut at a word to `lim`, no dangling separator or ellipsis. "" when nothing but an id or marks was there."""
+    line = raw.strip().lstrip("#>*-• ").strip().strip("*_ ").strip()
+    line = " ".join(line.split())
+    line = _LEAD_ID.sub("", _tl.bare(_LEAD_ID.sub("", line, count=1), or_blank=True).strip(), count=1).strip()      # an id before a tag, or behind it
     if lim and len(line) > lim:
         cut = line[:lim + 1].rsplit(" ", 1)[0] if " " in line[:lim + 1] else line[:lim]
         line = cut[:lim]
-    return line.rstrip(" .…,;:-–—(")
+    return line.rstrip(_SEPS)
+
+
+def _title(text: str) -> str:
+    """The title of the request: its first line that says something besides an item id, without markdown marks or a leading id, cut at a word to the subject limit. No ellipsis: the subject check refuses one.
+    The ids are written as they are shown first, so the length counted is the length stored."""
+    lim = _fg._subject_max()
+    shown = _svcstore._shown_ids(text)
+    return next((t for t in (_line_title(x, lim) for x in shown.splitlines()) if t), "")
 
 
 def _asked_at(sender: str, idx: dict[str, dict[str, Any]], now: float) -> int:
