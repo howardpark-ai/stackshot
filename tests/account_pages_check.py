@@ -7,7 +7,9 @@ folder, no live store, no network) and served from a loopback server that answer
   - draws no Projects section in the side panel;
   - does not scroll sideways (`documentElement.scrollWidth` is not wider than the window) and every header part lies inside the window;
   - raises no script error;
-  - on Runners, draws each running job's name on one line (a ref too long for the phone is cut off, not wrapped).
+  - on Runners, draws each running job's name on one line (a ref too long for the phone is cut off, not wrapped);
+  - as the board's owner sees them, with the Sessions icon beside the other three (four header icons), at 390 px the title keeps room to read: its link is at least 96 px wide, on one line, whole,
+    clear of every icon, the four icons keep their 44 px touch size, and the page does not scroll sideways.
 
     tests/run-suite account_pages_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -80,11 +82,13 @@ from starlette.testclient import TestClient
 
 from stackshot.web import server, publish as _web_publish, app as _webapp, ui as _ui
 from stackshot.web.auth import signin as _signin
+from stackshot.core import config as _cfg
 from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
 from stackshot.audit import audit as _audit, audit_overview as _ov
 from stackshot.web import runners as _runners
 
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+_cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test"}      # a named manager listener: the owner's header carries the Sessions icon (nothing is sent to it)
 _signin._ui_client_id = lambda: "test-client"
 _signin._auth_mode = lambda: "google"
 _audit.status = lambda *a, **k: {"enabled": True, "running": False, "last": None}
@@ -136,7 +140,9 @@ MEASURE = """() => {
   const wide = q('header.top *').filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > vw + 1 || r.left < -1); }).map(e => e.tagName + '.' + e.className);
   return {vw, sw: document.documentElement.scrollWidth, wide, title: title ? title.textContent.trim() : '', head: !!head,
           cards: q('#counts, .hcards').length, chips: q('.bchips, .bchip').length, search: q('header.top form[action$="/search"], header.top input[type=search], header.top .sbox').length,
-          projects: q('#projects-panel, #projects-panel *').length, body: document.body.innerText};
+          projects: q('#projects-panel, #projects-panel *').length, body: document.body.innerText,
+          icons: ['.theme', '.pbtn', '.lbtn', '.sbtn'].map(s => { const e = document.querySelector('header.top ' + s), r = e && e.getBoundingClientRect(); return r ? {s, l: r.left, r: r.right, w: r.width, h: r.height} : {s}; }),
+          t: title ? (() => { const r = title.getBoundingClientRect(); return {l: r.left, r: r.right, w: r.width, h: r.height, line: parseFloat(getComputedStyle(title).lineHeight) || 1.4 * parseFloat(getComputedStyle(title).fontSize), cut: title.scrollWidth > title.clientWidth}; })() : null};
 }"""
 JOBS = """() => Array.from(document.querySelectorAll('.rjob')).map(j => { const w = j.querySelector('.rwhat'), t = j.querySelector('.rtail').getBoundingClientRect();
   return {text: w.textContent, h: j.getBoundingClientRect().height, line: parseFloat(getComputedStyle(j.closest('li')).lineHeight), cut: w.scrollWidth > w.clientWidth, right: t.right, tail: t.width, vw: document.documentElement.clientWidth}; })"""
@@ -164,6 +170,13 @@ try:
                     check(f"{label}: no sideways scroll (page {m['sw']} px in a window of {m['vw']})", m["sw"] <= m["vw"], m)
                     check(f"{label}: every header part lies inside the window ({m['wide'][:3]})", not m["wide"], m["wide"])
                     check(f"{label}: no script error", not errs, errs)
+                    check(f"{label}: the owner's header has the four icons, the Sessions one among them", all("w" in i for i in m["icons"]), m["icons"])
+                    if phone:
+                        t = m["t"] or {}
+                        check(f"{label}: the title link is at least 96 px wide ({t.get('w')} px)", t.get("w", 0) >= 96, t)
+                        check(f"{label}: the title stands on one line ({t.get('h')} px high) and whole, not cut", bool(t) and t["h"] < 2 * t["line"] and not t["cut"], t)
+                        check(f"{label}: the title ends before the first icon starts", bool(t) and all("l" in i and t["r"] <= i["l"] + 0.5 for i in m["icons"]), (t, m["icons"]))
+                        check(f"{label}: each of the four icons keeps its 44 px touch size", all(i.get("w", 0) >= 44 and i.get("h", 0) >= 44 for i in m["icons"]), m["icons"])
                     if path == "/runners":
                         jobs = pg.evaluate(JOBS)
                         check(f"{label}: each running job's name stands on one line, its time inside the window", len(jobs) == 2 and all(j["h"] < 1.5 * j["line"] and j["tail"] > 0 and j["right"] <= j["vw"] for j in jobs), jobs)
