@@ -16,6 +16,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -881,13 +882,29 @@ def _hand_idle_build_only(cands: list[str], receivers: list[str]) -> list[str]:
     return [c for c in cands if not any(_handoff.ho_same(r, c) for r in receivers)]
 
 
+def _busy_refs(gid: str, item: dict[str, Any]) -> "tuple[list[str], str]":
+    """(the pull requests as `owner/repo#n`, the branch) of an item for the hand-over note of a busy mover's item: the pull requests of the anchors scoped to it, the branch from one of them (`head_ref` or `branch`) or the item's own `branch`, "" when none is recorded. A store that cannot be read gives none."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    prs: list[str] = []
+    branch = str(meta.get("branch") or "")
+    try:
+        for a in _item_read._scoped_anchors(str(meta.get("project") or ""), gid):
+            m = re.search(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)", str(a.get("url") or ""))
+            if m:
+                prs.append(f"{m.group(1)}#{m.group(2)}")
+                branch = branch or str(a.get("head_ref") or a.get("branch") or "")
+    except Exception:  # noqa: BLE001
+        pass
+    return prs[:3], branch[:80]
+
+
 def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None, status: "Callable[[str], str] | None" = None,
                     dead: "Callable[[str], str] | None" = None) -> list[str]:
     """Idle items go to a free builder (audit/hand_idle.py, `[audit] hand_idle`, on by default), run from the ten-minute audit tick right after the hourly line: an open item on an agent whose newest audit line is
     `idle, nothing verified` and that nothing has moved since goes to the first free builder (a background agent of its own project, never another project's; one the fleet's last agent-state push says is idle, and
     that moves no open item on an agent: a builder that is busy, missing from the push or not read is not free), by the minute hand-off pass's own write (`_handoff.handoff_exec` → `_handoff.handoff_write_move`, as the audit's orphan hand-over does): the builder heads `needs`, the hand-off record is made
     from the server and the builder is told. One History line says why and names the mover it left. The project's -main agent gets one message that asks nothing. With no builder free nothing moves: a History
-    line says so and -main is told once per item per 24 hours. An item its mover STARTED (`hand_idle.started_reason`: a taken hand-off, a step in progress or done, a running subagent, ...) stays with the mover, whom `_mover_tell_tick` tells every hour, and nothing is written for it here, unless the mover is asleep, was told since its sleep began and that tell is at least `hand_idle.SLEEPER_BOUND` (2 hours) old: it is then handed on like any other. No message goes to the owner and no step is made for him. At most `hand_idle.MAX_PER_TICK` items are handed on per pass and one per item per 24 hours.
+    line says so and -main is told once per item per 24 hours. An item its mover STARTED (`hand_idle.started_reason`: a taken hand-off, a step in progress or done, a running subagent, ...) stays with the mover, whom `_mover_tell_tick` tells every hour, and nothing is written for it here, unless the mover is asleep, was told since its sleep began and that tell is at least `hand_idle.SLEEPER_BOUND` (2 hours) old: it is then handed on like any other. A started item that is RED on the board's label (`last_activity.red`) with its mover mid-turn on other work (the agent-state snapshot's busy) and no subagent running on it is handed on too, with a note of why, its last timeline line, the branch and the pull request (`hand_idle.busy_started`, `hand_idle.busy_why`); at most `hand_idle.BUSY_MAX_PER_TICK` such per pass, and with no builder free nothing is written for it. No message goes to the owner and no step is made for him. At most `hand_idle.MAX_PER_TICK` items are handed on per pass and one per item per 24 hours.
     `now`, `items`, `env`, `status`, `dead` are for tests and the tick. → the ids handed on."""
     _hi = _hooks().audit_mod("hand_idle")
     if not _hi.enabled() or _ro.is_read_only() or _handoff.handoff_paused():
@@ -896,16 +913,18 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     items = items if items is not None else _hooks().next_report_all(None)
     env = env if env is not None else _silence_env()
     front = env.is_front if hasattr(env, "is_front") else None
-    same, anchored = _same_session(), _anchored_check()      # an item its mover STARTED (hand_idle.started_reason, read as the balancer reads it) is due only when the mover sleeps, was told since its sleep began and that tell is at least SLEEPER_BOUND old (`_sleep_since`); otherwise it stays with the mover, whom the mover tell tells
-    rows = _hi.due_all(items, now, front, same, anchored, _sleep_since)      # a started item of a mover that sleeps on after its tell (`hand_idle.SLEEPER_BOUND`) is due too
-    if not rows:
-        return []
+    same, anchored = _same_session(), _anchored_check()      # an item its mover STARTED (hand_idle.started_reason, read as the balancer reads it) is due only when the mover sleeps, was told since its sleep began and that tell is at least SLEEPER_BOUND old (`_sleep_since`), or is RED on the label with its mover mid-turn on other work (`hand_idle.busy_started`); otherwise it stays with the mover, whom the mover tell tells
     if status is None or dead is None:
         idx = _sr._sessions_index()
         snap = _hooks().audit_mod("agent_state").snapshot() or {}      # the fleet's last agent-state push, read once for the pass: none is {}, which reads every agent unknown
         status = status or (lambda who: _state_word(who, now, snap))
         dead = dead or (lambda who: _builder_dead(who, idx))
+    busy_on = lambda who: status(who) == "busy"      # noqa: E731  — mid-turn by the agent-state snapshot's word; no word is not busy
+    rows = _hi.due_all(items, now, front, same, anchored, _sleep_since, busy_on)      # a started item of a mover that sleeps on after its tell (`hand_idle.SLEEPER_BOUND`) is due too
+    if not rows:
+        return []
     busy = _hi.busy_movers(items, now)
+    moved_busy = 0      # items taken from a busy mover this pass (`hand_idle.BUSY_MAX_PER_TICK`)
     handed: list[str] = []
     told: dict[str, list[tuple[str, str]]] = {}      # -main agent -> (item, line) of its message
     told_mover: dict[str, list[tuple[str, str]]] = {}      # mover -> (item, line) of its message: an idle item with no builder free tells the session that holds it
@@ -915,6 +934,8 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
     for gid, row in rows:
         if len(handed) >= _hi.MAX_PER_TICK:
             break
+        if row.get("busy") and moved_busy >= _hi.BUSY_MAX_PER_TICK:
+            continue
         try:
             if row["project"] not in builders:
                 builders[row["project"]] = _hand_idle_builders(row["project"])
@@ -932,22 +953,28 @@ def _hand_idle_tick(now: float | None = None, items: "dict[str, dict[str, Any]] 
             lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
             if to:
                 def still(item: dict[str, Any], st: "_ho.Step") -> bool:      # under the item lock, on the fresh read: still due, and still with the mover it was found with; the stamp goes on the metadata the move saves
-                    cur = _hi.due({**items, st.gid: item}, st.gid, now, front, same, anchored, _sleep_since)
+                    cur = _hi.due({**items, st.gid: item}, st.gid, now, front, same, anchored, _sleep_since, busy_on)
                     if cur is None or not _handoff.ho_same(cur["mover"], st.frm):
                         return False
                     _hi.mark_handed(item.setdefault("metadata", {}), now, st.frm, st.to)
                     return True
                 was = _sr._session_label(row["mover"])
                 why = f"{_hi.WHY}; {was} was asleep and was told, so after {int(_hi.SLEEPER_BOUND // 3600)} hours it went on" if row.get("sleeper") else _hi.WHY      # the History line and the notice say why it left a mover that had started it
+                if row.get("busy"):
+                    prs, branch = _busy_refs(gid, items[gid])
+                    why = _hi.busy_why(items[gid], was, prs, branch)      # the hand-over note: why, the last timeline line, the branch and the pull request (or none)
                 st = _ho.Step("move", gid, f"{why} (it was with {was})", row["mover"], to, via="orphan")
                 if not _handoff.handoff_exec([st], now, verify=False, recheck=still):
                     continue
                 handed.append(gid)
+                moved_busy += 1 if row.get("busy") else 0
                 busy.append(to)
                 _admission.stamp(to, now)
                 if main:
-                    told.setdefault(main, []).append((gid, f"{lead}: no activity for an hour and nothing the audit could verify, so it went from {_sr._session_label(row['mover'])} to {_sr._session_label(to)}" + (", its mover being asleep after the tell" if row.get("sleeper") else "")))
+                    told.setdefault(main, []).append((gid, f"{lead}: no activity for an hour and nothing the audit could verify, so it went from {_sr._session_label(row['mover'])} to {_sr._session_label(to)}" + (", its mover being asleep after the tell" if row.get("sleeper") else ", its mover being busy on other work" if row.get("busy") else "")))
                 print(f"audit: {gid} idle, handed from {row['mover']} to {to}", file=sys.stderr, flush=True)
+            elif row.get("busy"):
+                continue      # no free builder for a started item of a busy mover: nothing is written or said here; the mover tell (`_mover_tell_tick`) goes on every hour
             elif not row["told_none"] or row["mover_due"]:
                 with _writes.ITEM_LOCK:
                     item = _svcstore._load(gid)

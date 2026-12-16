@@ -529,7 +529,7 @@ class HomeMixin:
         try: t = datetime.datetime.fromtimestamp(rec["at"], self.now.tzinfo)
         except (ValueError, OverflowError, OSError): return None      # a time the calendar cannot take: the old age and no line, never a page that fails (the record already refuses one past MAX_AT)
         rec = {**rec, "at": float(int(rec["at"]))}      # whole seconds, the value data-at carries: the server bands by the very number the page script reads, so the two cannot differ at a boundary
-        sec = max(0.0, self.now.timestamp() - rec["at"]); b = _lastact.band(sec)
+        sec, b = _lastact.age_band(rec, self.now.timestamp())      # the same reading the idle hand-over acts on (last_activity.red)
         words = {k: _t(v) for k, v in _ACT_WORD.items()}
         clock = f"{t:%H:%M}" if t.date() == self.now.date() else self.when(rec["at"])
         tip = esc(_t("home.last_tip", when=self.when(rec["at"]), tz=_cfg.tz_abbr(t)))

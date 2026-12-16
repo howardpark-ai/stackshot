@@ -86,6 +86,7 @@ PANE_UNREAD = "the mover's pane state was not given"      # an idle line reaches
 NO_SUBAGENT = "no subagent is running for the mover"
 SUBAGENT_ELSEWHERE = "its running subagents are tied to other items"
 NO_EVENT = "no commit, review or CI in the hour"
+UNTIED_S = 2 * HOUR      # a running subagent that is tied to no item keeps an item out of the rule (an unknown line, not an idle one) only while the item has been quiet less than this: the label turns red at an hour, and two hours is the bound the idle hand-over already waits for a sleeper (hand_idle.SLEEPER_BOUND)
 
 
 def enabled() -> bool:
@@ -304,7 +305,7 @@ def due(items: dict[str, dict[str, Any]], gid: str, now: float, env: Any = None,
     why = ""
     if not readable:
         why = CLAUDE_GONE if _as.NO_PANE in unread else "the mover's subagents could not be read"
-    elif any(not t for t in ties):
+    elif any(not t for t in ties) and now - last < UNTIED_S:
         why = "a subagent of the mover is running, not tied to an item"
     if why:      # unknown, not idle: nothing is verified and nothing is stamped, but the item is not marked idle either (audit/hand_idle.py reads `audit_idle` alone), so it is not handed on over a subagent that may be building it
         out = {"text": f"{PREFIX}{dt.datetime.fromtimestamp(now, _cfg.tz()).strftime('%H:%M')}: {why}, nothing verified", "verified": [], "recorded": [], "kind": KIND_UNKNOWN, "mover": mover}
