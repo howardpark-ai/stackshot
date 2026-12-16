@@ -434,7 +434,7 @@ runs on every box.
                                 that pull request (release.sh does this after a deploy whose session pick is a recycle). It never files an item:
                                 when none covers the change, run [fleet] recycle_when_idle "<reason>" if one is set. Running it again changes
                                 nothing. One line per item. Exit 0 marked (or already) · 1 refused or not reached.
-  client.py released --pr <PR url> --sha <merge commit> [--dry-run]
+  client.py released --pr <PR url> --sha <merge commit> [--checked <commit>] [--dry-run]
                                 for release.sh, once main's full run passed on a released merge and it recorded it as last-good: the
                                 server settles the open items built for that pull request. Refused, with nothing written, when the PR is not
                                 merged, --sha is missing or holds no merge of it, or the merge is not in the last-good commit and the
@@ -459,6 +459,11 @@ runs on every box.
                                 too); a line of another board's item reads "stackshot: [<board>] …", a board that cannot be asked is one
                                 "skipped" line and never changes the exit, and the "no open item" line names the boards looked on and
                                 those not asked. A second board's server reads the last-good record named by its [released] last_good.
+                                --checked <commit>: for release.sh after its live check ended "live_check: PASS" at that commit. The same
+                                refusals hold (and the PR must be of this repository, its merge an ancestor of <commit>), nothing is
+                                settled and nobody is told: the server writes one timeline line "PR #N live HH:MM (live check passed at
+                                <commit>)" and a History line on each open item the PR is tied to, waiting or not, once. One line per item.
+                                Asks this board's server only. Exit 0 · 1 refused or not reached.
   client.py sweep-released [--dry-run]
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
@@ -1137,7 +1142,7 @@ def recycle_due(argv: list[str], timeout: float = 30.0) -> int:
     return 0
 
 
-RELEASED_USAGE = "usage: client.py released --pr <PR url> --sha <merge commit> [--dry-run]  (the PR is of this repository, or of one the server's [released.repos] lists; the other boards of [board_create] boards_dir are asked too, a board that cannot be asked is a line)"
+RELEASED_USAGE = "usage: client.py released --pr <PR url> --sha <merge commit> [--checked <commit the live check passed at>] [--dry-run]  (the PR is of this repository, or of one the server's [released.repos] lists; the other boards of [board_create] boards_dir are asked too, a board that cannot be asked is a line)"
 SWEEP_RELEASED_USAGE = "usage: client.py sweep-released [--dry-run]"
 
 
@@ -1190,10 +1195,24 @@ def released(argv: list[str], timeout: float = 60.0) -> int:
     (a box that pulls its notices) is asked too, with that file's address and token. A board that could not be asked is a "skipped" line, and the "no open item" line names the boards it looked on and the ones it did not ask."""
     a = list(argv); dry = "--dry-run" in a
     a = [x for x in a if x != "--dry-run"]
-    opt = _opts(a, ("pr", "sha"), RELEASED_USAGE)
-    if opt is None or not opt.get("pr") or not opt.get("sha"):
+    opt = _opts(a, ("pr", "sha", "checked"), RELEASED_USAGE)
+    if opt is None or not opt.get("pr") or not opt.get("sha") or ("checked" in opt and not opt["checked"]):
         if opt is not None: print(RELEASED_USAGE, file=sys.stderr)
         return 1
+    if opt.get("checked"):      # after a live check that passed: the live line of this board's own server (the items of another board are written by that board's own server; nothing is settled here)
+        status, d = post("released", {**opt, "dry_run": dry}, timeout)
+        if status != 200 or not isinstance(d, dict):
+            print(f"stackshot: live line not written [{status}] {d.get('error') if isinstance(d, dict) else d}"[:600]); return 1
+        m = re.search(r"/pull/(\d+)", str(d.get("pr") or opt["pr"]))
+        ref = f"PR #{m.group(1)}" if m else "PR"
+        out = []
+        for x in d.get("live") or []:
+            act = x.get("action")
+            what = (f"{x.get('item')} shows it live already" if act == "already"
+                    else f"live check passed at {opt['checked'][:7]}: {'would write' if act == 'would write' else 'wrote'} the live line on {x.get('item')}")
+            out.append(f"stackshot: {ref}: {what} — {x.get('subject') or ''}"[:400])
+        print("\n".join(out) or f"stackshot: {ref}: no open item is tied to it")
+        return 0
     status, d = post("released", {**opt, "dry_run": dry}, timeout)
     rc = 0; lines: list[str] = []
     if status != 200 or not isinstance(d, dict):
