@@ -51,6 +51,7 @@ from stackshot.web import render as _render  # noqa: E402
 from stackshot.model import step_proof as _sp  # noqa: E402
 from stackshot.model import work as _work  # noqa: E402
 from stackshot.model import steps as _steps  # noqa: E402
+from stackshot.model import step_moment as _sm  # noqa: E402
 from stackshot.core import members as _members  # noqa: E402
 from stackshot.waits import wait_end as _we  # noqa: E402
 from stackshot.anchors import anchors as _anc  # noqa: E402
@@ -61,7 +62,14 @@ from stackshot.audit import pr_ended as _pe  # noqa: E402
 
 CHECKS_CODE = ("stale", "ask-missing", "next rules", "board checks")      # the categories of the checks that read item fields (stuck-elsewhere, and the filing kinds of board checks, are the filing pass's, stale the dates pass's)
 
+HIS_PARK_FIX = ("it is on his move before its time: park it until that time, in the form the server takes (until=<the time> with wait_reason; for a time more than the wait cap's days (7) away, "
+                "until=<the time> with wait_kind=\"time\" and wait_basis, with its date YYYY-MM-DD) so it leaves his move until then; if he can act now, reword the step without the time; "
+                "if he already did it, clear the step as done")
+HIS_STALE_FIX = ("the item is on his move and its date passed with no write: ask him whether he did it or still means to, then clear it as done, move it to a new date, or reword the step")
+HIS_PASSED_FIX = ("ask him whether he did it (in your own chat with him, not as this finding), then clear the step as done, or reword it with a new time, or park the item until that time")
+
 FIX = {
+    "step-time-passed": HIS_PASSED_FIX,
     "stale": "write the item: done, moved, or a new date",
     "ask-missing": f"write the ask {_cfg.owner()} is to decide, or take needs: decision off the item",
     "stuck-elsewhere": "the step's named session takes it, or the step is renamed to the item's mover",
@@ -95,10 +103,11 @@ FIX = {
 #   no need of him  ask-missing, ask-options (the ask's wording and options), next rules, board checks (arbitrary-hold, mislabeled-state), reads-as-wait, why-not-now, wait-end (how the wait is filed),
 #                   next-done, wrong-needs, unneeded-escalation, older-than-page, obsolete-wait, goal-unclear (the judgment checks: each says what the item's text should say),
 #                   step-handover (a session hands the item on), proof-wait (a session stages the event and closes the item), wait-loop (items that wait on each other: a session ends the newest link)
-#   needs him       stale (an item he moves is past its own wake: only he writes a date, a decision or a done; the dates pass leaves an item he moves alone today, so it is kept for a pass that does)
+#   needs him       stale (an item he moves is past its own wake: only he writes a date, a decision or a done). The dates pass now makes such a finding itself, marked `to_front`: it goes to the front agent, never to him (`audit_run.quiet_bound`)
+#   step-time-passed   the time of his step is over with no write: the front agent asks him and writes the item; no need of him in the finding
 #   its own `to`    stuck-elsewhere (the session whose step it is), event-missing (the builder): not the person's findings, unchanged; mover-no-session (the project's front agent, which sets the mover; it needs nothing of him either)
 NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "ask-edited", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
-                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended"})
+                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended", "step-time-passed"})
 
 
 def needs_person(category: Any) -> bool:
@@ -160,6 +169,16 @@ def _no_session(who: str) -> bool:
     return not w or w == "-" or _members.is_member(w) or w.lower().startswith(("an outside", "outside"))
 
 
+def _his(who: str) -> bool:
+    """Is the mover a member (the person the board is for): the item is on his move, and a check on it is for the project's front agent to act on, never for him."""
+    return _members.is_member(str(who or "").strip())
+
+
+def _nobody(who: str) -> bool:
+    """A mover no check can read: nobody or an outside party. A member is a mover (`_no_session` is also true for him, because a message cannot go to him)."""
+    return _no_session(who) and not _his(who)
+
+
 def _num(gid: str) -> int:
     return int(re.sub(r"\D", "", gid) or 0)
 
@@ -187,10 +206,11 @@ def _item_view(items: dict[str, dict[str, Any]], gid: str):
 
 def check_stale(item: dict[str, Any], meta: dict[str, Any], mover: str, after_open: Callable[[dict[str, Any]], Any], now: float, last: float) -> str:
     """Why the item is stale ("" when it is not): past its own wake with no write since. A wake still ahead means not stale; a hold is raised only after its wake; an item on the owner, on an outside
-    party, behind an open item or in a state that is a wait is left alone. An item with no date of its own carries no expected time: its quiet time is the hourly audit line's and the idle hand-over's (audit/hourly.py, audit/hand_idle.py)."""
-    if _no_session(mover) or after_open(item):
+    party, behind an open item or in a state that is a wait is left alone. An item with no date of its own carries no expected time: its quiet time is the hourly audit line's and the idle hand-over's (audit/hourly.py, audit/hand_idle.py).
+    An item on a member's move is read the same way (his step, or his work, whose date passed with no write since); a pending decision of his (your-call) is not."""
+    if _nobody(mover) or after_open(item):
         return ""
-    if _states.of(item, after_open)[0] != "doing":
+    if _states.of(item, after_open)[0] not in (("doing", "your-step") if _his(mover) else ("doing",)):      # on his move a step he is to take counts: the state a session's work is "doing" in
         return ""
     wake = _wt.wake_epoch(_wt.wake_value(meta)) if _wt.wake_value(meta) else None
     if _wt.is_parked(item) and (wake is None or wake > now):
@@ -387,7 +407,7 @@ def field_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], no
 
     def add(gid: str, meta: dict[str, Any], mover: str, category: str, detail: str, to: str = "", fix: str = "") -> None:
         findings.append({"id": _nr.shown(gid), "project": str(meta.get("project") or ""), "owner": mover, "mover": mover, "category": category, "detail": detail,
-                         "fix": fix or FIX.get(category, ""), "source": "code", **({"to": to} if to else {})})
+                         "fix": fix or FIX.get(category, ""), "source": "code", **({"to": to} if to else {}), **({"to_front": True} if category in HIS_FRONT and _his(mover) else {})})
     # next rules and board checks come from their reports, which name the mover themselves
     nrep = _nr.scan(items)
     _br.install_fallback()
@@ -417,14 +437,14 @@ def field_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], no
             if idle_pass(it):
                 passes.append({"id": _nr.shown(gid), "project": str(meta.get("project") or ""), "mover": mover, "category": "stale", "detail": s})
             else:
-                add(gid, meta, mover, "stale", s)
+                add(gid, meta, mover, "stale", s, fix=HIS_STALE_FIX if _his(mover) else "")
     return findings, passes, n_open
 
 
 
 # ---------- the filing rules: is the item filed in the right state? ----------
 FILING_KINDS = ("arbitrary-hold", "mislabeled-state")      # the board report's kinds that are filing rules (all of them now)
-CHECKS_FILING = ("stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
+CHECKS_FILING = ("step-time-passed", "stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
 
 
 _YESNO_FIRST_RX = re.compile(r"\s*(?:yes|no|approve|decline)\b", re.I)      # a Recommend part that opens by answering a yes/no
@@ -514,6 +534,14 @@ def work_wait_line(item: dict[str, Any], after_open: Callable[[dict[str, Any]], 
     return "", ""
 
 
+HIS_FRONT = frozenset({"stale", "why-not-now", "step-time-passed"})      # the categories whose finding on an item a member moves goes to the project's front agent (`to_front`), not to a builder: it is the front agent that talks to him
+
+
+def _doing_words(mover: str) -> tuple[str, ...]:
+    """The model's `today` words an item reads as work in hand: a session's "doing"; on a member's move his step too."""
+    return ("doing", "your-step") if _his(mover) else ("doing",)
+
+
 DATE_ONLY_FIX = "park it: until=<date> with wait_kind=\"time\" and wait_basis (what the date is, with its date YYYY-MM-DD) (a park of the wait cap's days or less needs his recorded words, so for a date within them send a bare until with wait_reason); or, if a step can run now, write it as the action and drop the date (until=\"none\")"
 
 
@@ -521,11 +549,11 @@ def date_only_wait(it: dict[str, Any], meta: dict[str, Any], mover: str, after_o
     """The why-not-now check's deterministic half, for the ten-minute pass: why this item reads as doing although all it does is wait for its wake, as a finding's detail, "" when it does not. It is the
     shape the write parks (service/wait_fixes `_date_only_wait`, through dated_wait.timed_wait_lines): the model shows the item alive (not held, not a wait the board lists already), its mover is a session, the
     wake is more than [waiting] dated_wait_min_hours ahead, and every open next line is the mover's and reads as a wait for the wake's own hour or day. It needs no model call, so it is not capped."""
-    if _no_session(mover) or it.get("status") != "open":
+    if _nobody(mover) or it.get("status") != "open":
         return ""
     try:
         mod = _model.derive(it, now, after_open)
-        if mod.state != _model.ALIVE or mod.today != "doing" or _model.view(it, mod, now, after_open, check=False).state != _model.ALIVE:
+        if mod.state != _model.ALIVE or mod.today not in _doing_words(mover) or _model.view(it, mod, now, after_open, check=False).state != _model.ALIVE:
             return ""
         wake = _wt.wake_epoch(meta.get("wake")) if meta.get("wake") else None
         if wake is None or wake <= now + _wt.dated_wait_min_hours() * 3600.0:
@@ -536,6 +564,9 @@ def date_only_wait(it: dict[str, Any], meta: dict[str, Any], mover: str, after_o
         return ""
     if not found:
         return ""
+    if _his(mover):
+        return (f"it sits on {_label(mover)}'s move, but its wake {meta.get('wake')} is {_hours(wake - now)} away and every open step waits for it ({_clip(found[0], 60)!r}): "
+                "nothing is for him to do before then, so he is shown a step he cannot take yet")
     return f"read as doing, but its wake {meta.get('wake')} is {_hours(wake - now)} away and every open next line waits for it ({_clip(found[0], 60)!r}): nothing is left to do before then"
 
 
@@ -550,11 +581,11 @@ def clock_only_wait(it: dict[str, Any], meta: dict[str, Any], mover: str, after_
     stated time still ahead or an outside event (model_guards.reads_as_opening_wait), and every other open line is the mover's conditional follow-up ("if both posts are up, announce them":
     model_guards.reads_as_follow_up), which can run only after the waiting step. Any step that is work, or another party's, leaves the item alone. It needs no model call, so it is not capped. (The finding is sent as
     every filing finding is: once, then reminded, as audit_run's delivery rules say.)"""
-    if _no_session(mover) or it.get("status") != "open" or _wt.wake_value(meta) or meta.get("until") or any(meta.get(k) for k in ("wait_kind", "wait_basis", "wait_event", "wait_anchor", "wait_reason")):
+    if _nobody(mover) or it.get("status") != "open" or _wt.wake_value(meta) or meta.get("until") or any(meta.get(k) for k in ("wait_kind", "wait_basis", "wait_event", "wait_anchor", "wait_reason")):
         return ""
     try:
         mod = _model.derive(it, now, after_open)
-        if mod.state != _model.ALIVE or mod.today != "doing" or _wt.is_held(it) or _model.view(it, mod, now, after_open, check=False).state != _model.ALIVE:
+        if mod.state != _model.ALIVE or mod.today not in _doing_words(mover) or _wt.is_held(it) or _model.view(it, mod, now, after_open, check=False).state != _model.ALIVE:
             return ""
         at = dt.datetime.fromtimestamp(now, _wt._cfg.tz())
         found: list[str] = []
@@ -574,7 +605,42 @@ def clock_only_wait(it: dict[str, Any], meta: dict[str, Any], mover: str, after_
         return ""
     if not found:
         return ""
+    if _his(mover):
+        return (f"it sits on {_label(mover)}'s move with no wake, but its open steps only wait ({_clip(found[0], 60)!r}) or follow that wait: "
+                "nothing is for him to do before then, so he is shown a step he cannot take yet")
     return f"read as doing with no wake, but its open next lines only wait ({_clip(found[0], 60)!r}) or follow that wait: nothing is left to do before then"
+
+
+STEP_PASSED_GRACE_HOURS = 1.0      # a step's own moment counts as passed this long after it, so an appointment that has just begun is not asked about
+
+
+def check_step_passed(it: dict[str, Any], meta: dict[str, Any], mover: str, after_open: Callable[[dict[str, Any]], Any], now: float, last: float) -> str:
+    """Why an open step of a member's names a moment that is over ("" when none): the item is on his move, alive, not parked, and an open step of his opens with a date and a clock time
+    (`step_moment.named_moment`: "Thu Dec 10th 17:00 ...") more than STEP_PASSED_GRACE_HOURS ago with no write to the item since that moment. Only what the one reader takes counts: a bare date, a clock alone, a
+    weekday form (always the next such weekday, so never over) or a deadline inside the text are not read, so a miss is quiet and a false flag is rare. The finding is the front agent's: it asks him whether he did it."""
+    if not _his(mover) or it.get("status") != "open" or after_open(it) or _wt.is_parked(it) or meta.get("hold"):
+        return ""
+    try:
+        mod = _model.derive(it, now, after_open)
+        if mod.state != _model.ALIVE or not mod.owner_moves or mod.today not in _doing_words(mover):
+            return ""
+        at = dt.datetime.fromtimestamp(now, _wt._cfg.tz())
+        for chunk in _steps.split(str(meta.get("next") or "")):
+            if _steps.is_bare(chunk):
+                continue
+            who = _steps.opener(chunk)
+            if who and _norm(who) != _norm(mover):
+                continue
+            got = _sm.named_moment(_steps.strip_opener(next((ln for ln in chunk.splitlines() if ln.strip()), "")), at)
+            if not got:
+                continue
+            words, moment = got
+            when = moment.timestamp()
+            if now - when > STEP_PASSED_GRACE_HOURS * 3600.0 and last < when:
+                return f"{_label(mover)}'s step opens with a time that is over ({_clip(words, 60)!r}, {_stamp(when)}) and the item has no write since (last write {_stamp(last) if last else 'unknown'}): nothing says he did it"
+    except Exception:  # noqa: BLE001  (an item the model cannot read has no step to judge)
+        return ""
+    return ""
 
 
 def wait_end_gaps(gid: str, it: dict[str, Any], meta: dict[str, Any], mover: str, after_open: Callable[[dict[str, Any]], Any], by_shown: dict[str, str], items: dict[str, dict[str, Any]],
@@ -668,7 +734,7 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
 
     def add(gid: str, meta: dict[str, Any], mover: str, category: str, detail: str, to: str = "", fix: str = "") -> None:
         findings.append({"id": _nr.shown(gid), "project": str(meta.get("project") or ""), "owner": mover, "mover": mover, "category": category, "detail": detail,
-                         "fix": fix or FIX.get(category, ""), "source": "code", **({"to": to} if to else {})})
+                         "fix": fix or FIX.get(category, ""), "source": "code", **({"to": to} if to else {}), **({"to_front": True} if category in HIS_FRONT and _his(mover) else {})})
     for gid in sorted(items, key=_num):
         if items[gid].get("status") != "open":
             continue
@@ -691,6 +757,9 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
         ho = check_step_handover(it, meta, mover, known, env.role_map(), now)
         if ho:
             add(gid, meta, mover, "step-handover", ho)
+        sp = check_step_passed(it, meta, mover, after_open, now, last)
+        if sp:
+            add(gid, meta, mover, "step-time-passed", sp)
         ao = check_ask_options(meta)
         if ao:
             add(gid, meta, mover, "ask-options", ao)
@@ -729,9 +798,9 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
         elif (wk := work_wait_line(it, after_open, now))[0]:      # the status line of a step says the item waits: the same finding, read from the stored line and never rewritten
             add(gid, meta, mover, "reads-as-wait", f"work line {_clip(wk[0], 90)!r} reads as a wait ({wk[1]}) on an item that is alive")
         elif dated := date_only_wait(it, meta, mover, after_open, now):      # the daily run's why-not-now shape, in code: no model call, no cap
-            add(gid, meta, mover, "why-not-now", dated, fix=DATE_ONLY_FIX)
+            add(gid, meta, mover, "why-not-now", dated, fix=HIS_PARK_FIX if _his(mover) else DATE_ONLY_FIX)
         elif (clocked := clock_only_wait(it, meta, mover, after_open, now)) and gid not in queue():      # the same, for an item with no wake: its steps open with a time or an event; an item queued behind another of its mover's has not started, so it hides no wait
-            add(gid, meta, mover, "why-not-now", clocked, fix=CLOCK_WAIT_FIX)
+            add(gid, meta, mover, "why-not-now", clocked, fix=HIS_PARK_FIX if _his(mover) else CLOCK_WAIT_FIX)
         elif broad:
             flags.append({"id": _nr.shown(gid), "project": str(meta.get("project") or ""), "mover": mover, "words": broad})
     return findings, flags
@@ -760,7 +829,7 @@ def dates_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], no
         s = check_stale(it, meta, mover, after_open, now, _br._last_write(it))
         if not s:
             continue
-        entry = {"id": _nr.shown(gid), "project": str(meta.get("project") or ""), "owner": mover, "mover": mover, "category": "stale", "detail": s, "fix": FIX["stale"], "source": "code"}
+        entry = {"id": _nr.shown(gid), "project": str(meta.get("project") or ""), "owner": mover, "mover": mover, "category": "stale", "detail": s, "fix": HIS_STALE_FIX if _his(mover) else FIX["stale"], "source": "code", **({"to_front": True} if _his(mover) else {})}
         if idle_pass(it):
             passes.append({k: entry[k] for k in ("id", "project", "mover", "category", "detail")})
         else:
