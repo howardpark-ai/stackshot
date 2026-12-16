@@ -111,7 +111,7 @@ from stackshot.audit.audit_checks import (CHECKS_CODE, FIX, _clip, _f, _hours, _
 RUBRIC = HERE / "audit_rubric.txt"
 SENDER = _cfg.AUDIT_SENDER
 UNMOVED_MIN_HOURS = 6.0       # the previous run counts as "before this one" when it started this long ago; with scheduled runs some hours apart the run before is always the previous one
-ONCE = ("event-missing", "mover-load")    # a finding of these categories is sent once and never repeated or escalated (the builder's message about an event no type reports; a session's load, sent again only once it has written and gone quiet again)
+ONCE = ("event-missing", "check-unread", "mover-load")    # a finding of these categories is sent once and never repeated or escalated (the builder's message about an event no type reports; the mover's about a done check the server cannot read, once per stretch of it; a session's load, sent again only once it has written and gone quiet again)
 REMIND_TRIES = 3             # a ten-minute pass sends an unanswered finding this many times (first send and reminders), then once to the builder as unmoved, then (a finding that went to a builder) once to the project's -main agent (split_sent)
 TIGHTEN_SHARE = 0.20          # a run that flags more than this share of the open items trips a tightening review
 TIGHTEN_MIN = 2               # the fewest findings of a day that make a session or a category the one with the most
