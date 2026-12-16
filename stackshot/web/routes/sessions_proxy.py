@@ -152,10 +152,10 @@ def _answer_headers(headers: Any, s: _conf.Settings) -> dict[str, str]:
 
 
 def _cross_origin(request: Request) -> bool:
-    """A POST whose Origin is not this server's own host: refused before it is passed on (the manager checks the Origin against its own name, which this proxy sets, so the check that matters is made here)."""
+    """A write (any method but GET and HEAD) with no Origin, with `null`, or with an Origin that is not this server's own host: refused before it is passed on (the manager checks the Origin against its own name, which this proxy sets, so the check that matters is made here). GET and HEAD need none."""
     origin = request.headers.get("origin")
     if not origin:
-        return False
+        return request.method not in ("GET", "HEAD")
     if origin == "null":
         return True
     return urlsplit(origin).netloc.lower() != (request.headers.get("host") or "").lower()
@@ -185,7 +185,7 @@ async def sessions(request: Request) -> Response:
     key = KEY.get(s.key_file)
     if not key or not who.isprintable():
         return _text(403, "forbidden")
-    if request.method == "POST" and _cross_origin(request):
+    if _cross_origin(request):
         return _text(403, "cross-origin request refused")
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_BODY:
