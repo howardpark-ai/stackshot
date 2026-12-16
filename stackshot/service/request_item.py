@@ -31,6 +31,7 @@ from stackshot.model import model as _model
 from stackshot.model import title_label as _tl
 from stackshot.projects import roster_read as _roster_read
 from stackshot.service import client_reads as _cr
+from stackshot.service import client_words as _words
 from stackshot.service import create as _create_svc
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import store as _svcstore
@@ -193,7 +194,7 @@ def reply_line(gid: str, repeat: bool, to: str) -> str:
     return f"\nrequest item {_gh.shown(gid)} " + ("already records this request" if repeat else f"filed for this request, moved by {to}")
 
 
-def _row(gid: str, item: dict[str, Any], names: dict[str, str]) -> dict[str, Any]:
+def _row(gid: str, item: dict[str, Any], names: dict[str, str], words: _words.Words) -> dict[str, Any]:
     meta = item.get("metadata") or {}
     rec = meta[KEY]
     done = item.get("status") == "completed"
@@ -204,28 +205,29 @@ def _row(gid: str, item: dict[str, Any], names: dict[str, str]) -> dict[str, Any
         "number": int(gid[1:]),
         "shown": _gh.shown(gid),
         "url": _gh.item_link(_inst.BOARD_URL, gid),
-        "title": _tl.bare(item.get("subject")),
+        "title": words.title(gid, item.get("subject")),
         "requested_by": str(rec.get("by") or ""),
         "asked_at": int(rec.get("asked_at") or 0),
         "mover": (not done and _cr._item_mover_label(full, names)) or str(rec.get("to") or ""),
         "state": "done" if done else "open",
         "done_at": int(_closed_at(item)) if done else None,
-        "outcome": str(meta.get("outcome_text") or meta.get("reason") or meta.get("outcome") or "") if done else "",
-        "progress": work[0] if work else "",
+        "outcome": words(gid, str(meta.get("outcome_text") or meta.get("reason") or meta.get("outcome") or "")) if done else "",
+        "progress": words(gid, work[0]) if work else "",
         "progress_at": int(work[1]) if work else None,
         "message_id": str(rec.get("message") or ""),
         "from_request": True,
     }
 
 
-def listing(done_hours: int = DONE_HOURS) -> dict[str, Any]:
-    """{"items": [...]}: the open items filed from a message and those closed within `done_hours` (at most DONE_HOURS_MAX), newest request first. An item moved to another board is that board's to list."""
+def listing(done_hours: int = DONE_HOURS, words: _words.Words | None = None) -> dict[str, Any]:
+    """{"items": [...]}: the open items filed from a message and those closed within `done_hours` (at most DONE_HOURS_MAX), newest request first. An item moved to another board is that board's to list. `words` puts the title, outcome and progress in the asked language (Korean where stored, else English; none is English)."""
     now = time.time()
     since = now - min(max(done_hours, 0), DONE_HOURS_MAX) * 3600
     names = _anc.names()
+    words = words or _words.Words()
     rows = []
     for gid, item in _filed():
         if item.get("status") != "open" and (_model.is_moved_stub(item) or _closed_at(item) < since):
             continue
-        rows.append(_row(gid, item, names))
+        rows.append(_row(gid, item, names, words))
     return {"items": sorted(rows, key=lambda r: (r["asked_at"], r["number"]), reverse=True)}

@@ -1,6 +1,6 @@
 # Item translation
 
-Item text can be translated into Korean once, when it is saved, and kept beside the original. This is off by default. A Korean reader sees it on the item page, in the side panel and in the lists (home, the all-boards page, Closed, a project page and search results); notifications still show the original, and nothing the client API or the agent tools return changes.
+Item text can be translated into Korean once, when it is saved, and kept beside the original. This is off by default. A Korean reader sees it on the item page, in the side panel and in the lists (home, the all-boards page, Closed, a project page and search results); notifications still show the original, and nothing the agent tools return changes. The client API returns the Korean only when a read asks for it with `locale=ko` ([client contract](client-contract.md)); without it every answer is the English original.
 
 ## Turning it on
 

@@ -37,6 +37,7 @@ from stackshot.service import background_want as _background_want
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import said_vouch as _said_vouch
 from stackshot.service import canvas as _canvas_svc
+from stackshot.service import client_words as _client_words
 from stackshot.service import catches as _catches
 from stackshot.service import consent_cross as _consent_cross
 from stackshot.service import consent_end as _consent_end
@@ -631,12 +632,15 @@ async def client_foryou_seen(request: Request):
 
 
 async def client_item(request: Request):
-    """`GET /client/items/{key}`: one item, read only (web/client_item.py). A machine's token or a live pass of an approved key opens it (`_client_caller`); the other `/client` reads take the token alone."""
+    """`GET /client/items/{key}[?locale=ko]`: one item, read only (web/client_item.py). A machine's token or a live pass of an approved key opens it (`_client_caller`); the other `/client` reads take the token alone."""
     from starlette.concurrency import run_in_threadpool
     machine, _refused = _client_caller(request)
     if not machine:
         return PlainTextResponse("unauthorized: a machine token or a pass is required (Authorization: Bearer …)", status_code=401)
-    status, out = await run_in_threadpool(_client_item.payload, str(request.path_params.get("key", "")))
+    locale = _client_words.asked(request.query_params)
+    if locale is None:
+        return JSONResponse({"error": _client_words.REFUSAL}, status_code=400, headers={"Cache-Control": "no-store"})
+    status, out = await run_in_threadpool(_client_item.payload, str(request.path_params.get("key", "")), locale)
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
 
