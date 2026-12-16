@@ -179,6 +179,63 @@ def _wake_park(gid: str, now: float) -> "dict[str, Any]":
         return {"parked": True, "wake": wake, "why": ""}
 
 
+def _dated_step_line(words: str, at: dt.datetime, until: str) -> str:
+    """The History line of the park the server made for a step of his that names a time ahead (server_fixes.DATED_STEP)."""
+    return (f"parked: his step names {_clip_line(words, 60)} ({at:%a %b %d %H:%M}), a time he cannot act before, so the item waits until {until} (ten minutes before) and is his move again then. "
+            "clear_wait=true sends it back and the server leaves that moment alone")
+
+
+def _dated_step_park(gid: str, now: float, sent_back: bool = False) -> "dict[str, Any]":
+    """The server's own park of a step of his that names a time ahead (server_fixes.DATED_STEP), after an update or create tool write and in the ten-minute filing pass (audit_run.dated_step_park_pass). The
+    item is read again under the lock; for an open item on his move with no wait whose step (`gates.his_unparked_step`) names one moment more than ten minutes and at most 30 days ahead
+    (model/step_moment.py `park_plan`) it stores `until` = ten minutes before the moment and a wait_basis (shown as the reason of the wait: the step's moment), and nothing else: his step stays on the item and he is the mover
+    when the wait ends. `sent_back` (the write ended the wait: clear_wait, clear_hold, clear_wake, until none) records the moment in `fix_declined` and parks nothing. A moment already marked or declined is not parked again,
+    so the wake, or a mover who ended the wait, is never fought. The server's own save: no writer, so the item's author, its activity clock and a pending answer are untouched; nothing is sent, closed or asked.
+    -> {"parked": bool, "until": str, "words": str, "why": str}."""
+    with _writes.ITEM_LOCK:
+        item = _svcstore._load(gid)
+        meta = item.get("metadata")
+        if not isinstance(meta, dict):
+            return {"parked": False, "why": "not an item"}
+        plan = _gates.dated_step_moment_any(item) if sent_back else _gates.dated_step_plan(item)      # a write that ends the wait may also take the item off his move: its step's moment is declined all the same
+        token = plan["at"].strftime("%Y-%m-%dT%H:%M") if plan else ""
+        if sent_back:      # the write ended the wait: the server's park is sent back and the moment its step names is left alone from here
+            before = json.dumps(meta, sort_keys=True, default=str)
+            _sf.send_back(meta, _sf.DATED_STEP)
+            if token:
+                _sf.decline(meta, _sf.DATED_STEP, token)
+            if json.dumps(meta, sort_keys=True, default=str) != before:
+                _writes.save(gid, item, note="dated step left alone")
+            return {"parked": False, "why": "the write ended the wait"}
+        if not plan:
+            return {"parked": False, "why": "no step of his that names a time ahead on his move"}
+        if _sf.declined(meta, _sf.DATED_STEP, token) or _sf.marked(meta, _sf.DATED_STEP, token):
+            return {"parked": False, "why": "this moment was parked or sent back"}
+        until = plan["until"]
+        meta["until"] = until
+        _owner_words._basis_put(meta, f"his step is for {plan['words']} ({plan['at']:%a %b %d %H:%M}); nothing to do before then", until, NAME)
+        _sf.record(meta, _sf.DATED_STEP, token, _dated_step_line(plan["words"], plan["at"], until), now)
+        _writes.save(gid, item, note="dated step parked")
+        return {"parked": True, "until": until, "words": plan["words"], "at": plan["at"], "why": ""}
+
+
+def _dated_step_note(res: "dict[str, Any]") -> str:
+    """The reply line of a park `_dated_step_park` made in a write, "" when it made none."""
+    if not res.get("parked"):
+        return ""
+    return (f"\n(parked: his step names {_clip_line(res['words'], 60)}, a time he cannot act before, so the item waits until {res['until']}, ten minutes before it, and is his move again then; "
+            "History has a line. If he can act earlier, clear_wait=true sends it back and the server leaves that moment alone)")
+
+
+def _dated_step_after(gid: str, ended: bool = False) -> str:
+    """What an update or create tool write adds after its save: the park of a step of his that names a time ahead (`_dated_step_park`), as the reply line, "" when none was made. A failure is a stderr line, never a failed write."""
+    try:
+        return _dated_step_note(_dated_step_park(gid, time.time(), sent_back=ended))
+    except Exception as e:  # noqa: BLE001  — the park is an extra: the write is stored as it was
+        print(f"dated step: not parked: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return ""
+
+
 def _pr_in_flight(gid: str, item: dict[str, Any]) -> bool:
     """Is an anchor scoped to the item, or a pull request anchored to it for a release: a build or a review may be in flight, so no outside park. A store that cannot be read says true."""
     try:

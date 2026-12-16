@@ -1166,18 +1166,46 @@ class HisStepRefusal(ToolError):
 _WAIT_KEYS = ("wait_kind", "wait_basis", "wait_event", "wait_anchor", "wait_reason")
 
 
-def gate_step_ahead(item: dict[str, Any], gid: str = "") -> None:
-    """A step for the owner that opens with a date and a clock time still ahead, on his move with no wait, is refused: he cannot act before then, so it would sit on his move now. Reads the resulting
-    item: open, his move (model.stood_his), no wake or until and none of the wait fields, and his step (metadata.step, else his first line of next, else the Decide part of the ask) opens with a moment more than [waiting] dated_wait_min_hours ahead
-    (model/step_moment.py: only a date with a clock at the very start; a deadline inside the text or a bare date or clock is not read). The refusal names the form that parks it without his words. Writes nothing."""
+def his_unparked_step(item: dict[str, Any]) -> str:
+    """His step (metadata.step, else his first line of next, else the Decide part of the ask: the server adds it to next as his step on the save) of an item that is open, on his move
+    (model.stood_his) and holds no wake or until and none of the wait fields; "" for any other item. The one reading the dated-step write check and the server's own park of such a step share."""
     h = _hooks()
     if item.get("status") != "open":
-        return
+        return ""
     m = item.get("metadata") or {}
     if _wt.wake_value(m) or m.get("until") or any(m.get(k) for k in _WAIT_KEYS) or not _model.stood_his(item, h.after_open):
-        return
+        return ""
+    return his_step_text(item)
+
+
+def his_step_text(item: dict[str, Any]) -> str:
+    """His step of an item whatever its mover or wait: metadata.step, else his first line of next, else the Decide part of the ask."""
+    m = item.get("metadata") or {}
     name = _model.item_name(m)
-    chunk = str(m.get("step") or "") or next((c for c in _steps.split(str(m.get("next") or "")) if not _steps.is_bare(c) and (_states.next_names_owner(c, name) or _steps.is_his(c, False))), "") or _hs.decide_of(m.get("ask"))      # his step: the one step= sets (metadata.step), else his first line of next, else the Decide part of the ask (the server adds it to next as his step on the save)
+    return str(m.get("step") or "") or next((c for c in _steps.split(str(m.get("next") or "")) if not _steps.is_bare(c) and (_states.next_names_owner(c, name) or _steps.is_his(c, False))), "") or _hs.decide_of(m.get("ask"))
+
+
+def dated_step_plan(item: dict[str, Any]) -> "dict[str, Any] | None":
+    """The wait the server stores for a step of his that names a time ahead (model/step_moment.py `park_plan`: until ten minutes before the moment, a moment within 30 days), None when the item's step names none."""
+    chunk = his_unparked_step(item)
+    return _stepmoment.park_plan(chunk, dt.datetime.now(_cfg.tz())) if chunk else None
+
+
+def dated_step_moment_any(item: dict[str, Any]) -> "dict[str, Any] | None":
+    """`dated_step_plan` for an open item whoever moves it and whether or not it waits: the moment of his step that the server would park, to be left alone when a write ends the wait and takes the item off his move."""
+    chunk = his_step_text(item) if item.get("status") == "open" else ""
+    return _stepmoment.park_plan(chunk, dt.datetime.now(_cfg.tz())) if chunk else None
+
+
+def gate_step_ahead(item: dict[str, Any], gid: str = "") -> None:
+    """A step for the owner that opens with a date and a clock time still ahead, on his move with no wait, is refused when the server cannot park it: he cannot act before then, so it would sit on his move now.
+    Reads the resulting item (`his_unparked_step`: open, his move, no wake or until and none of the wait fields; his step opens with a moment more than [waiting] dated_wait_min_hours ahead; model/step_moment.py).
+    A moment the server's own park takes (`dated_step_plan`: more than ten minutes and at most 30 days ahead, written so that it reads as one) is not refused: the write is stored and the server parks the item until shortly before it
+    (service/wait_fixes `_dated_step_park`, after the write and in the ten-minute pass). What is left to refuse is a moment further out, for which the refusal names the park form. Writes nothing."""
+    h = _hooks()
+    chunk = his_unparked_step(item)
+    if not chunk or dated_step_plan(item):
+        return
     first = _steps.strip_opener(next((ln for ln in chunk.splitlines() if ln.strip()), ""))
     words = _stepmoment.opens_ahead(first, dt.datetime.now(_cfg.tz()), _wt.dated_wait_min_hours())
     if not words:
