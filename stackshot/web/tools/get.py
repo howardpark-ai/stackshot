@@ -44,6 +44,7 @@ from stackshot.service import item_read as _item_read
 from stackshot.service import item_times as _item_times
 from stackshot.service import memo_files as _memo
 from stackshot.service import mover_steps as _mover_steps
+from stackshot.service import pr_link as _pr_link
 from stackshot.service import proofs as _proofs
 from stackshot.service import store as _svcstore
 from stackshot.service.store import _load, _path
@@ -175,6 +176,8 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     out.extend(_notes._model_lines(item, brief))                   # dead, alive or waiting, with the mover and the wait
     if not brief:
         out.extend(_handoff.handoff_lines(item))                    # step 2: handed to X, not yet taken | taken | returned
+    if not brief and item.get("status") == "open" and (_prn := _pr_link.name_of(str(item.get("gid") or ""))):      # the name a public repository's pull request may carry: the server anchors that pull request to this item
+        out.append(f"pr ref: {_prn} (a public pull request cannot name this item: put the ref on a line of its own in the PR body or end the head branch with it, and the server anchors the PR to this item)")
     for k in ("project", "needs", "ask", "priority", "due", "wake", "until"):       # the creator is no line here (the History says "created by"); the mover leads the model line
         if k == "needs":                     # the list
             needs = _needs_of(m)

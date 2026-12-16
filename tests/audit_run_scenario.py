@@ -1880,7 +1880,7 @@ check("wait-end pass: a fix the server declines leaves the finding standing", le
 left_, rep_ = AR.wait_end_pass([_wf(1)], {}, shown_, now, wenv(wait_end=lambda g, p, n: 1 / 0))
 check("wait-end pass: a fix that raises is recorded and never stops the pass", len(left_) == 1 and rep_["errors"] and "ZeroDivisionError" in rep_["errors"][0], rep_)
 from stackshot.audit import audit_checks as _AC9
-check("wait-end: event-missing is sent once (never repeated or escalated)", AR.ONCE == ("event-missing", "check-unread") and "wait-end" in _AC9.CHECKS_FILING and "event-missing" in _AC9.CHECKS_FILING)
+check("wait-end: event-missing is sent once (never repeated or escalated)", AR.ONCE == ("event-missing", "check-unread", "mover-load") and "wait-end" in _AC9.CHECKS_FILING and "event-missing" in _AC9.CHECKS_FILING)
 
 # ---- a decision parked on a date keeps its ask: the audit reads the park as the board draws it (waiting.is_parked), not the stored hold flag alone
 from stackshot.waits import waiting as _WP

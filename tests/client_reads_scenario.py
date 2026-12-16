@@ -120,7 +120,7 @@ def part_item_read():
     # was tests/client_item_read_scenario.py
     """Scenario test for `GET /client/items/{key}` of the client API: one item for a signed-in client caller (a chat strip), read only — fixture data, no live store, no network.
 
-Covers: the fields (key, title, state, mover, needs, ask, step, brief, description, canvases, updated) of a decision item, of the owner's step item, of an item an agent moves and of a closed item; brief and description
+Covers: the fields (key, title, state, mover, needs, ask, ask_ref, step, brief, description, canvases, updated) of a decision item, of the owner's step item, of an item an agent moves and of a closed item; brief and description
 come back as stored (a markdown link and an id stay in the text); canvases lists every canvas shown with the item, lowest number first, with the board's address in each url (the path alone when the instance has none);
 no answer field is in the answer; the key as a store id in either case reads the same item; a key that names no item and a key that is no id are 404; no token, a wrong token, the token in the
 query string, a Basic credential and a bare Authorization value are 401, as for `your-move`; a machine's token and a live pass of an approved key are 200, a pass that was never given is 401, and a pass opens no
@@ -201,7 +201,7 @@ other read; the answer is no-store JSON, made in a worker thread; a read-only st
         seen_threads.append(threading.current_thread().name); return _real(key, locale)
     _rt_client._client_item.payload = spy
     app = server.mcp.http_app()
-    FIELDS = ["key", "title", "state", "mover", "needs", "ask", "step", "brief", "description", "canvases", "updated"]
+    FIELDS = ["key", "title", "state", "mover", "needs", "ask", "ask_ref", "step", "brief", "description", "canvases", "updated"]
     try:
         with TestClient(app) as web:
             got = lambda key, h=None: web.get(f"/client/items/{key}", headers=H if h is None else h)

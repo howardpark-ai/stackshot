@@ -77,6 +77,15 @@ def _write(request: Request, **fields: Any) -> None:
         pass
 
 
+def client_line(machine: str, item: str, status: int, code: str) -> None:
+    """The line of one `POST /client/answer` (web/client_answer.py), accepted or refused: the machine (`caller`), the item as shown ("" when none was named or found), the status and the code, and no word of the answer."""
+    try:
+        rec = {"kind": "send", "source": "client", "caller": machine, "board": _gh.id_prefix(), "item": item, "ok": status < 400, "status": status, "code": code}
+        _requestlog.log().write({k: v for k, v in rec.items() if v != ""})
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _server_line(request: Request, status: int, error: str) -> None:
     from stackshot.web.ui.render_parts import _SENT_KEYS, _SENT_SHARED      # at the call: a page module bakes ui.PREFIX into its scripts when first imported, and a route module is no reason to import it
     seen = request.scope.get("stackshot.send", {})
