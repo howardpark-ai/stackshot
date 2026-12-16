@@ -111,7 +111,7 @@ from stackshot.audit.audit_checks import (CHECKS_CODE, FIX, _clip, _f, _hours, _
 RUBRIC = HERE / "audit_rubric.txt"
 SENDER = _cfg.AUDIT_SENDER
 UNMOVED_MIN_HOURS = 6.0       # the previous run counts as "before this one" when it started this long ago; with scheduled runs some hours apart the run before is always the previous one
-ONCE = ("event-missing",)    # a finding of these categories is sent once and never repeated or escalated (the builder's message about an event no type reports)
+ONCE = ("event-missing", "mover-load")    # a finding of these categories is sent once and never repeated or escalated (the builder's message about an event no type reports; a session's load, sent again only once it has written and gone quiet again)
 REMIND_TRIES = 3             # a ten-minute pass sends an unanswered finding this many times (first send and reminders), then once to the builder as unmoved, then (a finding that went to a builder) once to the project's -main agent (split_sent)
 TIGHTEN_SHARE = 0.20          # a run that flags more than this share of the open items trips a tightening review
 TIGHTEN_MIN = 2               # the fewest findings of a day that make a session or a category the one with the most
@@ -199,6 +199,7 @@ class Env:
         self.front_only_of = kw.get("front_only")   # (project) -> whether the project is front-only (anchors.front_only); None = read it from the registry (`registry` when given), except that an environment which names the builder itself (`builder`) says the project has one
         self.front_strict = kw.get("front_strict")  # (name, project) -> whether that session is a front agent, answering True when it cannot tell (service/telling.py's `front_keeper(strict=True)`); the queue rule's test (model/queued.py)
         self.front_or_unread = kw.get("front_or_unread")   # (name, project) -> whether that session is a front agent, answering True when the role map cannot be read (service/telling.py's `front_keeper(unread_front=True)`); the hourly audit's test (audit/hourly.py)
+        self.engineers = kw.get("engineers")        # (project) -> the names of the project's background agents (its engineers); None here reads the page registry (anchors.background_ranked)
         self._told: set[str] = set()                # the projects whose "front-only, no -main agent" line this run has already printed
 
     def role_map(self) -> dict[str, dict[str, Any]]:
@@ -281,6 +282,13 @@ class Env:
             return self._lead(project) or self.owner_main_of(project)
         except Exception:  # noqa: BLE001
             return _cfg.audit_main()
+
+    def engineers_of(self, project: str) -> list[str]:
+        """The project's engineers: its background agents, best ranked first (a fixture's `engineers`, else anchors.background_ranked on this environment's registry). [] when none can be named."""
+        if self.engineers:
+            return [str(n) for n in self.engineers(project)]
+        from stackshot.anchors import anchors as _anc  # noqa: PLC0415
+        return [n for _c, _i, n in _anc.background_ranked(project, self.registry() if self.registry else None)]
 
     def builder_of(self, project: str) -> str:
         try:
@@ -782,6 +790,7 @@ def once_only(f: dict[str, Any]) -> bool:
     return f.get("category") in ONCE or (not _ac.needs_person(f.get("category")) and person_moves(f.get("to") or f.get("mover"), f.get("mover")))
 
 
+LONG_DETAIL = {"mover-load": 700}      # a message line's evidence is clipped to 260 characters; a load finding lists the items idle longest and the engineer to hand them to, and keeps them whole
 _TRY = ("", "", "second try", "third try", "fourth try", "fifth try")
 
 
@@ -789,7 +798,7 @@ def line_of(f: dict[str, Any]) -> str:
     """One finding as a message line. A later try carries its ordinal in words ("second try, no answer"): the router drops a message that repeats an earlier one but for numbers and dates, and a reminder must not be dropped as one."""
     n = f.get("tries")
     t = (_TRY[n] if isinstance(n, int) and n < len(_TRY) else "a later try") if isinstance(n, int) and n > 1 else ""
-    return f"{f['id']} · {f['category']} · " + (f"{t}, no answer · " if t else "") + f"{_clip(f['detail'], 260)} · {_clip(f.get('fix'), 160)}"
+    return f"{f['id']} · {f['category']} · " + (f"{t}, no answer · " if t else "") + f"{_clip(f['detail'], LONG_DETAIL.get(f['category'], 260))} · {_clip(f.get('fix'), 160)}"
 
 
 HELD_DETAIL, HELD_FIX = 75, 35      # a finding's held line stays one short line (about 145 characters of its own besides the sender's lead and the head): detail and fix are clipped for that, and the message log and the item keep the whole finding
@@ -2151,13 +2160,15 @@ def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | N
     items = items if items is not None else _nr.load_all(store)
     anchors = anchors if anchors is not None else _br.load_anchors(store)
     findings, passes = _ac.dates_findings(items, anchors, now, env)
+    findings += _ac.mover_load_findings(items, now, env)      # a session's load: one finding for the session, read beside the dates and sent by the same rules
     n_open = sum(1 for it in items.values() if it.get("status") == "open")
     by_shown = _gh.index_by_forms(items, _nr.shown)
     recs = _audit.runs(limit=5)
     latest = next((r for r in recs if r.get("finished") is not None and not r.get("error")), None)
     prior = read_dates()
     before = merged_sent(latest, prior)
-    repeats, fresh = split_sent(findings, items, before, by_shown, tries_before(latest, prior), now, levels=levels_before(latest, prior))
+    repeats, fresh = split_sent(findings, items, before, by_shown, tries_before(latest, prior), now, levels=levels_before(latest, prior),
+                                last=lambda it, f: float(f["lastw"]) if "lastw" in f else _br._last_write(it))      # a load finding is written since when the session wrote on any of its items, not on its first item alone
     res = {"open": n_open, "findings": len(findings), "fresh": len(fresh), "repeats": len(repeats), "idle_pass": len(passes), "sent": []}
     if dry:
         return {**res, "dry": True, "detail": findings, "idle_pass_detail": passes}
@@ -2166,7 +2177,7 @@ def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | N
     sending_from = max(sending_from, now)
     for f in reached_fs:
         f["sent"], f["sending_from"], f["run_started"] = end, sending_from, now
-        if entered is not None and by_shown.get(f["id"]):
+        if entered is not None and by_shown.get(f["id"]) and f.get("category") != "mover-load":      # a session's load is no item's ask: the ladder holds items
             try:
                 entered(by_shown[f["id"]], f.get("mover") or "", now, f.get("detail") or "")
             except Exception as e:  # noqa: BLE001  — the message went; the item is simply not on the ladder

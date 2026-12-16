@@ -87,6 +87,7 @@ FIX = {
     "ask-edited": "the draft, the options or the links changed after the ask was written, so what he sees is not what was asked: write the ask again with its options in one call (ask=, options=), or take the item off his move (needs back to its mover, with the mover's name)",
     "pr-ended": "write what the pull request's end means for the item: close it with the merge as proof, or say the next step and the pull request that carries it",
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
+    "mover-load": "hand the oldest idle items to the engineer with the shortest queue (mover=), or write the items the session is on",
 }
 
 # Which findings need the person. A finding of the categories below is about how an item is written, filed or waited on (its ask, its next, its state, its wait): no decision and no step of his is in it, so on an item
@@ -98,7 +99,7 @@ FIX = {
 #   needs him       stale (an item he moves is past its own wake: only he writes a date, a decision or a done; the dates pass leaves an item he moves alone today, so it is kept for a pass that does)
 #   its own `to`    stuck-elsewhere (the session whose step it is), event-missing (the builder): not the person's findings, unchanged; mover-no-session (the project's front agent, which sets the mover; it needs nothing of him either)
 NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "ask-edited", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
-                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended"})
+                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended", "mover-load"})
 
 
 def needs_person(category: Any) -> bool:
@@ -767,6 +768,90 @@ def dates_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], no
             findings.append(entry)
     return findings, passes
 
+
+# ---------- the load rule: a session that holds too many open items and has written nothing for an hour ----------
+MOVER_LOAD_N = 8                 # a session holding more open items with a step of its own than this is overloaded once it falls quiet
+MOVER_LOAD_IDLE_S = 3600.0       # ...and quiet means no write on any of those items for more than this long
+MOVER_LOAD_NAMED = 5             # the finding names this many of the items idle longest; the rest are counted
+
+
+def _span(seconds: float) -> str:
+    m = int(seconds // 60)
+    return f"{m} minutes" if m < 120 else f"{m // 60} hours"
+
+
+def own_step_load(items: dict[str, dict[str, Any]], now: float) -> dict[str, list[tuple[float, str, str, str]]]:
+    """{session name, lower case: [(last write, item id, project, session name as written)]} of the open items each session moves with a step of its own to take: the model reads the item as alive and the
+    session as its mover. An item parked on a time, an anchor, an event or another item, an item that waits on the person and an item whose mover is the person or an outside party need no turn from a session,
+    so they are not counted."""
+    from stackshot.tools import board_report as _br  # noqa: PLC0415
+    _br.install_fallback()
+    out: dict[str, list[tuple[float, str, str, str]]] = {}
+    for gid in sorted(items, key=_num):
+        if items[gid].get("status") != "open":
+            continue
+        it, meta, after_open, mover = _item_view(items, gid)
+        if _no_session(mover):
+            continue
+        try:
+            alive = _model.derive(it, now, after_open).state == _model.ALIVE
+        except Exception:  # noqa: BLE001  — an item the model cannot read is no ground for a finding
+            continue
+        if alive:
+            out.setdefault(mover.casefold(), []).append((_br._last_write(it), gid, str(meta.get("project") or ""), mover))
+    return out
+
+
+def _load_to(env: Any, project: str, mover: str) -> str:
+    """Where a load finding goes: the project's lead or -main agent (a front agent's finding reaches its page key, unmarked), never the overloaded session itself: its page key then, and "" for a finding with no project and no one else to tell."""
+    to = ""
+    try:
+        to = str(env.main_named(project) or "").strip() if project else ""
+    except Exception:  # noqa: BLE001
+        to = ""
+    to = to or _audit_main(env, project)
+    if to and to.casefold() != mover.casefold():
+        return to
+    p = str(project or "").strip()
+    return (p if "/" in p else f"projects/{p}") if p else ""
+
+
+def mover_load_findings(items: dict[str, dict[str, Any]], now: float, env: Any) -> list[dict[str, Any]]:
+    """The load finding of each session that holds more than MOVER_LOAD_N open items with a step of its own (`own_step_load`) and has written none of them for more than MOVER_LOAD_IDLE_S (the newest write
+    across those items, read as the stale check reads it): ONE finding for the session on this board, not one per item. It says what is wrong (the count and the quiet time), why it matters (the items behind it
+    wait), the items idle longest in order (the first is `next`, the others `waiting behind`; MOVER_LOAD_NAMED are named, the rest counted) and the engineer of the project with the shortest queue, to whom the
+    oldest idle items could go. The finding only says so: no item is moved. Its item is the one idle longest, which stays the same while the session writes nothing; `lastw` (the newest write) is what the pass
+    reads to send it again once the session has written and gone quiet again. A session that is the person, an outside party or nobody is never flagged."""
+    from stackshot.tools import next_report as _nr  # noqa: PLC0415
+    load = own_step_load(items, now)
+    findings: list[dict[str, Any]] = []
+    for key, rows in sorted(load.items()):
+        newest = max(r[0] for r in rows)
+        if len(rows) <= MOVER_LOAD_N or newest <= 0 or now - newest <= MOVER_LOAD_IDLE_S:
+            continue
+        rows.sort(key=lambda r: (r[0], _num(r[1])))
+        mover = rows[0][3]
+        projects = [r[2] for r in rows if r[2]]
+        project = max(dict.fromkeys(projects), key=projects.count) if projects else ""
+        shown = [f"{_nr.shown(r[1])} (idle {_span(now - r[0])})" for r in rows]
+        named, rest = shown[: MOVER_LOAD_NAMED], len(shown) - MOVER_LOAD_NAMED
+        behind = ", ".join(named[1:]) + (f" and {rest} more" if rest > 0 else "")
+        engineers = []
+        try:
+            engineers = [str(e) for e in env.engineers_of(project)] if project else []
+        except Exception:  # noqa: BLE001
+            engineers = []
+        others = sorted({e.casefold(): e for e in engineers if e.casefold() != key and not _no_session(e)}.values(), key=lambda e: (len(load.get(e.casefold(), [])), e.casefold()))
+        where = project or "this board"
+        if others:
+            give = f"{others[0]} has the shortest queue in {where} ({len(load.get(others[0].casefold(), []))} open items): hand the oldest idle items to it."
+        else:
+            give = f"No other engineer is listed in {where}; the project's lead decides who takes the oldest idle items."
+        detail = (f"{mover} holds {len(rows)} open items with a step of its own and has written nothing on any of them for {_span(now - newest)}, so the items behind it wait. "
+                  f"Idle longest, in order: next {named[0]}" + (f"; waiting behind: {behind}" if behind else "") + f". {give}")
+        findings.append({"id": _nr.shown(rows[0][1]), "project": project, "owner": mover, "mover": mover, "category": "mover-load", "detail": detail, "fix": FIX["mover-load"], "source": "code",
+                         **({"to": t} if (t := _load_to(env, project, mover)) else {}), "lastw": newest})
+    return findings
 
 
 # ---------- the proof-waits rule: an item held for a real event closes once the fix is tested and live ----------
