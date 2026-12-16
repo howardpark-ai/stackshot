@@ -459,6 +459,21 @@ def other_board_of(name: str) -> tuple[str, str] | None:
     return None
 
 
+def main_name() -> str:
+    """The name this process's board goes by (its address, else `[behind_frontdoor] board_name`), "" when it has neither: the first board's id `main` is no name an agent's name starts with."""
+    v = address_of(MAIN)
+    if not v:
+        v = _cfg.get("behind_frontdoor", "board_name")
+        v = v.strip() if isinstance(v, str) else ""
+    return "" if v in ("", MAIN) else v
+
+
+def name_exempt() -> set[str]:
+    """The agent names (case-folded) that `[board] name_exempt` lists: agents the audit's name convention check leaves out. No key, or a value that is no list of words, is none."""
+    v = _cfg.get("board", "name_exempt", default=[])
+    return {x.strip().casefold() for x in v if isinstance(x, str) and x.strip()} if isinstance(v, list) else set()
+
+
 def user_agents(boards: list[Board] | None = None) -> set[str]:
     """The names (case-folded) of the user agents: the `front` field of the record of each personal board (`[board] kind = "personal"`, one owner). Only a personal board's user agent may act across boards;
     every other agent belongs to exactly one. A board with no store, no record or no such field gives none. Never raises."""
