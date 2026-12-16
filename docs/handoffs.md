@@ -19,11 +19,11 @@ box, one `systemctl --user show`). When a check passes the server closes the ite
 `done check passed: <the check>`, as its own act: no page owed, no notice to the mover, the sessions in its needs or the
 observers, so no session turn is spent; with the mirror on the issue gets the server's comment, and the items that waited on it
 (`after`) are released and told as any close releases them. A check the server cannot read (GitHub down or refusing, a unit
-systemd does not know, no lane data) never closes: it is logged once per error, shown by `get`, and tried again each pass. A
+systemd does not know, no lane data) never closes: it is logged once per error, shown by `get`, and tried again each pass; one that stays unreadable (or, for `delivered`, reads `unknown`) for 10 minutes and over two passes is a `check-unread` audit finding to the item's mover, once per stretch, with the reason in plain words. A
 check alone is a filing edit (no page owed); `check="none"` clears it; a close clears it. A write that leaves an existing
 hand-off as it was is not asked again, and an item in that state before this rule is never retro-refused. A write that only
 names a session in `needs` is not gated: that session is asked about the item at each of its turn ends and told to close it or
-hand it back. The pass keeps its own state in `<state>/checks.json`.
+hand it back. The pass keeps its own state in `<state>/checks.json` (per item the last error, and while a check is unreadable `unread` (why), `since`, `n` and `check`).
 
 - **The shared PR-state reader** (`stackshot/github/pr_state.py`, `checks.pr_merged` (`stackshot/service/checks.py`); `tests/pr_state_scenario.py`). One GET of a pull request per pace window, shared by the three callers that ask whether it is merged: the done check (`pr_merged`), the step proof and the event wait. The first caller to ask reads and the others take its record, so one PR costs one request however many items wait on it; the read is counted once in the GitHub ledger under the first reader's tag. Each caller still keeps the record in its own file. GitHub down or rate-limited backs off (doubling, at most an hour, or what GitHub asked for); a closed PR that was not merged carries `dead`. Locks are one per PR and are never dropped.
 

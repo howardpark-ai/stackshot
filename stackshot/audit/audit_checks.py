@@ -86,6 +86,7 @@ FIX = {
     "title-cut": "reword the subject as the whole short title (never a clipped one, no \"...\" or ellipsis at its end); the rest of the thought goes in the description bullets",
     "ask-edited": "the draft, the options or the links changed after the ask was written, so what he sees is not what was asked: write the ask again with its options in one call (ask=, options=), or take the item off his move (needs back to its mover, with the mover's name)",
     "pr-ended": "write what the pull request's end means for the item: close it with the merge as proof, or say the next step and the pull request that carries it",
+    "check-unread": "if the work is done, close the item with complete (a person or a session that has seen the result may close it); if not, change the check to one the server can read (check=\"none\" clears it) or wait on something else",
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
 }
 
@@ -98,7 +99,7 @@ FIX = {
 #   needs him       stale (an item he moves is past its own wake: only he writes a date, a decision or a done; the dates pass leaves an item he moves alone today, so it is kept for a pass that does)
 #   its own `to`    stuck-elsewhere (the session whose step it is), event-missing (the builder): not the person's findings, unchanged; mover-no-session (the project's front agent, which sets the mover; it needs nothing of him either)
 NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "ask-edited", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
-                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended"})
+                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended", "check-unread"})
 
 
 def needs_person(category: Any) -> bool:
@@ -128,6 +129,37 @@ def check_title_cut(item: dict[str, Any]) -> str:
     lim = int(_cfg.CFG["subject"].get("max_length", 80) or 0)
     back = _ts.restore(subject, item.get("description"), None, lim)
     return f"the stored subject {_clip(subject, 100)!r} ends cut" + (f"; the item's own words give {_clip(back, 100)!r}" if back and back != subject else "")
+
+
+UNREAD_MIN_S = 600.0     # a done check that could not be read this long (and over more than one pass) is a finding: a blip of a pass or two is not
+UNREAD_MIN_N = 2
+
+
+def _span(s: float) -> str:
+    return f"{s / 60:.0f} minutes" if s < 7200 else _hours(s)
+
+
+def unread_records() -> dict[str, Any]:
+    """{item id: the minute pass's record of it} from <state>/checks.json (service/checks.py `unread_tick`); {} when the file is absent or unreadable. Read once for a pass, never written here."""
+    try:
+        d = json.load(open(_cfg.state("checks.json"), encoding="utf-8"))
+    except Exception:  # noqa: BLE001  (no record, no finding)
+        return {}
+    d = d.get("items") if isinstance(d, dict) else None
+    return d if isinstance(d, dict) else {}
+
+
+def check_unread(meta: dict[str, Any], rec: Any, now: float) -> str:
+    """The evidence line of a check-unread finding, "" when there is none: the item's done check (metadata.check) has not been readable by the server's minute pass for UNREAD_MIN_S and over UNREAD_MIN_N passes (a kind it does
+    not know, a source it cannot read, an error, a delivered check that sala reads as unknown for good). Without this the item stays open with nobody told. `rec` is the pass's record of the item; one kept for another check text
+    (the check was changed since) says nothing."""
+    check = " ".join(str(meta.get("check") or "").split())
+    if not check or not isinstance(rec, dict) or not rec.get("unread") or rec.get("check") != check:
+        return ""
+    since, n = _f(rec.get("since")), int(_f(rec.get("n")))
+    if not since or n < UNREAD_MIN_N or now - since < UNREAD_MIN_S:
+        return ""
+    return f"the done check `{check}` has not been readable for {_span(now - since)} over {n} passes, so the server cannot close the item on it: {_clip(str(rec['unread']), 260)}"
 
 
 def _f(v: Any) -> float:
@@ -424,7 +456,7 @@ def field_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], no
 
 # ---------- the filing rules: is the item filed in the right state? ----------
 FILING_KINDS = ("arbitrary-hold", "mislabeled-state")      # the board report's kinds that are filing rules (all of them now)
-CHECKS_FILING = ("stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
+CHECKS_FILING = ("stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended", "check-unread")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
 
 
 _YESNO_FIRST_RX = re.compile(r"\s*(?:yes|no|approve|decline)\b", re.I)      # a Recommend part that opens by answering a yes/no
@@ -644,6 +676,7 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
     flags: list[dict[str, Any]] = []
     known = {k.lower() for k in env.role_map()} | {_norm(k) for k in env.role_map()}
     names = session_names()      # once for the pass; None (no registry) leaves the mover-no-session check quiet
+    unread = unread_records()      # the minute pass's record of the checks it could not read, once for the pass
     _br.install_fallback()
     queue_memo: list[dict[str, str]] = []
     feed = _pe.Feed()      # when each named pull request ended: the records the server keeps, read once per pass
@@ -703,6 +736,9 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
         pe = _pe.finding(_pe.anchor_prs(anchors, gid, str(meta.get("project") or "")), feed.ended_at, now)
         if pe:
             add(gid, meta, mover, "pr-ended", pe)
+        cu = check_unread(meta, unread.get(gid), now)
+        if cu:
+            add(gid, meta, mover, "check-unread", cu)
         hits, broad = wait_words(it, after_open, now)
         wgaps, handled = wait_end_gaps(gid, it, meta, mover, after_open, by_shown, items, now, wfacts)
         spoken = covered_lines(meta, [g for g in wgaps if g.kind != _we.EVENT]) | handled if (wgaps or handled) else set()
