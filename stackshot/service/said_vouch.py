@@ -29,11 +29,17 @@ NOT_SALA = ("refused: only sala's own key may vouch: the call must carry a pass 
             "and `sender` must be that key's label or start with it and a `-`; a machine token or a plain connector vouches for nothing")
 
 
-def _sala_pass(machine: str, sender: str) -> bool:
+def sala_key(machine: str) -> bool:
+    """Does the call carry the pass of the approved key sala enrolled: a pass whose key is approved now (a revoke is in force at once) and whose label is `sala` or starts with `sala-`. The one check every verb that is sala's alone makes."""
     from stackshot.service import caller_pass as _caller_pass      # here, not at the top: caller_pass reaches the write path, which reads this module's `entry` through gates
     entry = _keys.lookup_approved(machine[len(_caller_pass.MACHINE_PREFIX):]) if _caller_pass.is_pass(machine) else None
     label = str((entry or {}).get("sender") or "")
-    return bool(entry) and (label == KEY_LABEL or label.startswith(KEY_LABEL + "-")) and _caller_pass.form_pass_ok(machine, sender)
+    return bool(entry) and (label == KEY_LABEL or label.startswith(KEY_LABEL + "-"))
+
+
+def _sala_pass(machine: str, sender: str) -> bool:
+    from stackshot.service import caller_pass as _caller_pass
+    return sala_key(machine) and _caller_pass.form_pass_ok(machine, sender)
 
 
 def front_key(name: str) -> str:

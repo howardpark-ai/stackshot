@@ -1,4 +1,8 @@
-"""client_answer.py: `POST /client/answer`, the owner's answer on an item sent by a machine that holds an answering client's token (the sala app, for a tap on a decision card).
+"""client_answer.py: `POST /client/answer`, the owner's answer on an item, sent over sala's own key (the sala app, for a tap on a decision card).
+
+Who may call is the said-vouch verb's rule (service/said_vouch.py `sala_key`): the call carries a pass (service/caller_pass.py) of an approved key whose label is `sala` or starts with `sala-`. A machine token, a pass of another key and a call with
+no live pass answer nothing: 403 for a token or another key's pass, 401 (the route's) for no pass or a pass of a key revoked or past its life, nothing written. The check comes before the body is read and before the item is looked up, so a caller that may not answer learns nothing of the board.
+The config's old `[client] answer_machines` list is no longer read.
 
 The answer is the board's own: `post` hands the pick and the words to `service.answer._answer`, the function the page's answer form calls, as the owner's answer with `via` "app".
 It owns no second answer path: what the board records, refuses or keeps as a comment is `_answer`'s.
@@ -9,11 +13,11 @@ Body `{"key": "<board name>#<n>", "choice": "<an option's label, "" for none>", 
   200 {"sent": <the code `_answer` returns: decision, comment, done, closed, empty, notyours, ...>}
   409 {"sent": "stale" | "closed" | "asksnothing"}   the ask changed after the card was drawn, the item is closed, or it asks no decision: nothing is written, words included
   400 a key that is missing or no id, a choice, text or ref that is no text, no choice and no text, no ref, or a choice the item does not offer (`options` lists the labels it does)
-  403 the machine is not one of `[client] answer_machines`, or the board has several members (no single owner to record it under)
+  403 the call carries no pass of sala's key (`NOT_SALA`), or the board has several members (no single owner to record it under)
   404 no such item
   413 a body over the answer form's limit (web/answers.py `_ANSWER_BODY_MAX`), refused before it is parsed
 
-Every call that names a machine writes one `"kind":"send"` line with `source` "client" (web/send_log.py, docs/request-log.md): the machine, the item, the status and the code, never the pick or the words."""
+Every call that reaches the verb writes one `"kind":"send"` line with `source` "client" (web/send_log.py, docs/request-log.md): the caller (a key as `key <fingerprint start>`, as the request log names it; a machine token's machine), the item, the status and the code, never the pick or the words."""
 from __future__ import annotations
 
 from typing import Any
@@ -27,6 +31,8 @@ from stackshot.model import member_gates as _mgates
 from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_kinds
 from stackshot.service import answer as _answer_svc
+from stackshot.service import caller_pass as _caller_pass
+from stackshot.service import said_vouch as _said_vouch
 from stackshot.service import store as _svcstore
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
@@ -39,7 +45,8 @@ VERB = "answer"
 VIA = "app"
 _STALE = ("stale", "stalenote")
 _KEY_MAX = 80
-_NOT_ALLOWED = "refused: this machine is not set up to answer as the board's first member ([client] answer_machines)"
+NOT_SALA = ("refused: only sala's own key may answer: the call must carry a pass of the approved key whose label is `sala` or starts with `sala-`; "
+            "a machine token or a plain connector answers nothing")
 _SEVERAL = "refused: this board has several members, so no single member can be named to record the answer under"
 
 
@@ -52,15 +59,15 @@ def too_large(size: Any) -> str:
     return "refused: the answer is too long" if n > _ANSWER_BODY_MAX else ""
 
 
-def allowed(machine: str) -> bool:
-    """Whether `machine` is named in `[client] answer_machines`; the list is empty unless the operator writes it, so by default no machine may answer."""
-    names = _cfg.get("client", "answer_machines", default=[])
-    return isinstance(names, list) and machine in [str(n) for n in names]
+def refusal(machine: str) -> tuple[int, dict[str, Any]] | None:
+    """The refusal (403) of a caller that does not carry the pass of sala's key, else None: the first check of the verb, made before the body is read."""
+    return None if _said_vouch.sala_key(machine) else (403, {"error": NOT_SALA})
 
 
 def line(machine: str, item: str, status: int, code: str) -> None:
-    """The call's one log line (never raises): machine, item, status, code."""
-    _sendlog.client_line(machine, item, status, code)
+    """The call's one log line (never raises): the caller, item, status, code. A key is named as the request log names it (`key <fingerprint start>`), a machine by its name."""
+    who = "key " + machine[len(_caller_pass.MACHINE_PREFIX):][:16] if _caller_pass.is_pass(machine) else machine
+    _sendlog.client_line(who, item, status, code)
 
 
 def _text(body: dict[str, Any], name: str) -> str | None:
@@ -70,8 +77,8 @@ def _text(body: dict[str, Any], name: str) -> str | None:
 
 def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], str, str]:
     """(status, JSON, the item as shown or "", the code to log) of one call."""
-    if not allowed(machine):
-        return 403, {"error": _NOT_ALLOWED}, "", "refused"
+    if (no := refusal(machine)) is not None:
+        return no[0], no[1], "", "refused"
     key = body.get("key")
     if not isinstance(key, str) or not key.strip() or len(key.strip()) > _KEY_MAX or any(c.isspace() or ord(c) < 32 for c in key.strip()):
         return 400, {"error": "key = the item as shown, <board name>#<n>"}, "", "badkey"
@@ -94,7 +101,8 @@ def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], 
         return 403, {"error": _SEVERAL}, shown, "refused"
     if not ref:
         return 400, {"error": "ref = the `ask_ref` of the item as the card drew it; an answer says which question it answers"}, shown, "noref"
-    with _writes.ITEM_LOCK, _answers._ANSWER_LOCK:      # the checks and the write are one hold (both locks re-entrant, taken again by `_answer`): what was checked is what `_answer` finds, so a refusal here writes nothing, not even the note `_answer` would keep
+    drop: list[bool] = []
+    with _answer_svc._release_dropped(gid, drop), _writes.ITEM_LOCK, _answers._ANSWER_LOCK:      # the release of the items that waited on a dropped one is the outermost, run with both locks let go, as in `_answer` (which is told to leave it to this one); the checks and the write are one hold (both locks re-entrant, taken again by `_answer`): what was checked is what `_answer` finds, so a refusal here writes nothing, not even the note `_answer` would keep
         item = _svcstore._load(gid)
         meta = item.get("metadata") or {}
         if item.get("status") != "open":
@@ -107,7 +115,7 @@ def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], 
             offered = [f[0] for f in _answers._option_forms(item)] or [o["label"] for o in _hooks().yesno_options(item)]
             if _answers._split_letter(item, choice)[0] not in offered:
                 return 400, {"error": f"the item offers no option {choice[:80]!r}: nothing was recorded", "options": offered}, shown, "nooption"
-        code = _answer_svc._answer(gid, choice, text, "answer", VIA, None, _members.first_name(), ref, [])
+        code = _answer_svc._answer(gid, choice, text, "answer", VIA, None, _members.first_name(), ref, [], drop)
     return (409 if code in _STALE else 200), {"sent": code}, shown, code
 
 

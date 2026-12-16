@@ -3,13 +3,13 @@ that a card sends back as `ref`. A temporary config and fixture store, the route
 
 Covers: a picked option is recorded as the owner's answer (`via` app, no `by`) and read back through `GET /client/answer`; free text on a question; no choice and no text is 400, a key that is missing or no id 400, a field that is no text 400; an item that does not exist
 is 404; a question that changed after the card was drawn is 409 `stale` (with words too: nothing is kept) and the item file is untouched by a stale pick; a second tap after the answer gets the code the page's form gets for the same second tap;
-a machine that is not in `[client] answer_machines` (and every machine while the list is empty) is 403 and nothing is written; a board of several members refuses the verb with 403; a body over the answer form's limit is 413; no token is 401;
+a caller that does not carry the pass of an approved key labeled `sala` (or `sala-...`) is 403 and nothing is written, whatever the item (a machine token, a pass of another label, an old `answer_machines` list: refused alike, an unknown item as a real one), a key revoked or a pass expired is refused at the route (401, nothing written), the same key through the verb is 403; a board of several members refuses the verb with 403; a repeated ref and eight concurrent taps record one decision; a body over the answer form's limit is 413; no token is 401;
 every call that names a machine is one send line with `source` client, the machine, the item, the status and the code, and none holds a word of the answer; `ask_ref` is in the item read, equals the page's own question reference and changes when the ask does.
 
     tests/run-suite client_answer  → exit 0 / 1"""
 import hashlib, json, logging, os, pathlib, re, subprocess, sys, time
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
-import _scratch, _instance
+import _scratch, _instance, _form_pass
 sys.path.insert(0, STACK)
 tmp = _scratch.mkdtemp(prefix="clientanswer-"); T = pathlib.Path(tmp)
 BOARD = "https://board.example.org"
@@ -23,8 +23,7 @@ for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/
     toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
 toml = _instance.set_person(toml, "member-a")
 for pat, rep in ((r'(?m)^prefixes = .*$', 'prefixes = ["[work] "]'), (r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'),
-                 (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false'),
-                 (r'(?m)^answer_machines = \[\]', 'answer_machines = ["alpha"]')):
+                 (r'(?m)^emails = \[[^\]]*\]', f'emails = ["{ADA}"]'), (r'(?m)^ui_open = true', 'ui_open = false'), (r'(?m)^panel = true', 'panel = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
@@ -84,7 +83,12 @@ telling.tell_comment = lambda *a, **k: []
 
 from starlette.testclient import TestClient
 
-HA, HB = ({"Authorization": "Bearer " + TOKENS[m]} for m in ("alpha", "beta"))
+HM, HB = ({"Authorization": "Bearer " + TOKENS[m]} for m in ("alpha", "beta"))      # machine tokens: the reads, and callers the answer verb refuses
+SALA, SALA_M = _form_pass.issue("sala", "sala key")
+SALA2, SALA2_M = _form_pass.issue("sala-ios", "sala second key")
+OTHER, OTHER_M = _form_pass.issue("other-tool", "another key")
+HA, HS2, HO = ({"Authorization": "Bearer " + t} for t in (SALA, SALA2, OTHER))      # the answer verb takes the pass of sala's key
+FP = lambda m: "key " + m[len("pass:"):][:16]      # the caller as the log writes it
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
 SECRETS = ("ZEBRAWORD-FREE-TEXT", "WALRUSWORD-NOTE", "OTTERWORD-LONG")
 
@@ -108,7 +112,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
         check(f"one line for the call {key!r} {fields.get('choice', '')!r} → {r.status_code}", len(added) == (1 if expect_line else 0), added)
         return r, (added[0] if added else {})
 
-    def ref_of(i): return c.get(f"/client/items/{shown(i)}", headers=HA).json()["ask_ref"]
+    def ref_of(i): return c.get(f"/client/items/{shown(i)}", headers=HM).json()["ask_ref"]
 
     # ---- 1. the item read carries the ask reference
     r = c.get(f"/client/items/{shown(1)}", headers=HA); d = r.json()
@@ -126,15 +130,15 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     last = (answers(1) or [{}])[-1]
     check("a pick is 200 decision", r.status_code == 200 and r.json() == {"sent": "decision"}, (r.status_code, r.text))
     check("…recorded as the owner's answer: the option, via app, no `by` for the first member", last.get("kind") == "decision" and last.get("choice") == "Ship it" and last.get("via") == "app" and "by" not in last, last)
-    rr = c.get("/client/answer", params={"key": shown(1)}, headers=HA)
+    rr = c.get("/client/answer", params={"key": shown(1)}, headers=HM)
     check("…and read back through GET /client/answer", rr.status_code == 200 and rr.text.split("\t")[:2] == ["decision", "Ship it"], rr.text)
-    check("…the line holds the machine, the item, the status and the code", line.get("caller") == "alpha" and line.get("item") == shown(1) and line.get("status") == 200 and line.get("code") == "decision" and line.get("ok") is True, line)
+    check("…the line holds the machine, the item, the status and the code", line.get("caller") == FP(SALA_M) and line.get("item") == shown(1) and line.get("status") == 200 and line.get("code") == "decision" and line.get("ok") is True, line)
 
     # ---- 3. free text
     r, line = call(2, choice="", text="ZEBRAWORD-FREE-TEXT", ref=_web_answers._question_ref(rd(2)))
     last = (answers(2) or [{}])[-1]
     check("free text on a question is 200 decision with the words", r.status_code == 200 and r.json() == {"sent": "decision"} and last.get("text") == "ZEBRAWORD-FREE-TEXT" and last.get("via") == "app", (r.text, last))
-    rr = c.get("/client/answer", params={"key": shown(2)}, headers=HA)
+    rr = c.get("/client/answer", params={"key": shown(2)}, headers=HM)
     check("…read back with the text", rr.text.split("\t")[0] == "decision" and rr.text.split("\t")[2] == "ZEBRAWORD-FREE-TEXT", rr.text)
 
     # ---- 4. refusals of the body
@@ -190,26 +194,73 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
           (r2.status_code, r2.text, p2.text))
     check("…and the second tap added no second decision", len([a for a in answers(4) if a.get("kind") == "decision"]) == len([a for a in answers(5) if a.get("kind") == "decision"]) == 1, (answers(4), answers(5)))
 
-    # ---- 7. who may call
+    # ---- 7. who may call: the pass of sala's key, as the said-vouch verb takes it, and nothing else
+    from stackshot.fleet import caller_keys as _keys
+    from stackshot.service import caller_pass as _cp
+    from stackshot.web.routes import client_api
     snap = {i: raw(i) for i in range(6, 10)}
     n_before = len(sends())
     r, line = call(6, headers=HB, choice="Ship it", ref=ref1)
-    check("a machine that is not on the list is 403 with a plain sentence", r.status_code == 403 and "answer_machines" in r.json()["error"], (r.status_code, r.text))
+    check("a machine token is 403 with a plain sentence that names sala's key", r.status_code == 403 and "only sala's own key" in r.json()["error"] and "answer_machines" not in r.json()["error"], (r.status_code, r.text))
     check("…nothing is written, and its line names the machine and no item", raw(6) == snap[6] and line.get("caller") == "beta" and line.get("code") == "refused" and "item" not in line, line)
+    r, line = call(6, headers=HM, choice="Ship it", ref=ref1)
+    check("a machine token that an old `answer_machines` list would have named is refused too, nothing written", r.status_code == 403 and raw(6) == snap[6], (r.status_code, r.text))
+    saved = _cfg.CFG["client"].get("answer_machines")
+    _cfg.CFG["client"]["answer_machines"] = ["alpha", "beta"]
+    r, _ = call(6, headers=HM, choice="Ship it", ref=ref1)
+    check("…with the list set in the config it is still refused: the list is ignored", r.status_code == 403 and raw(6) == snap[6], (r.status_code, r.text))
+    _cfg.CFG["client"].pop("answer_machines", None) if saved is None else _cfg.CFG["client"].__setitem__("answer_machines", saved)
+    r, line = call(6, headers=HO, choice="Ship it", ref=ref1)
+    check("a pass of a key with another label is 403, nothing written", r.status_code == 403 and "only sala's own key" in r.json()["error"] and raw(6) == snap[6], (r.status_code, r.text))
+    check("…its line names the key as the request log does, with the code refused", line.get("caller") == FP(OTHER_M) and line.get("code") == "refused" and line.get("status") == 403 and "item" not in line, line)
+    r, line = call("a99999", headers=HO, choice="Ship it", ref=ref1)
+    r2, _ = call(6, headers=HO, choice="Ship it", ref=ref1)
+    check("an unauthorized caller learns nothing of the item: an unknown item and a real one are refused alike", r.status_code == r2.status_code == 403 and r.json() == r2.json() and "item" not in line, (r.text, r2.text, line))
+    r, _ = call(6, headers=HO, choice="Ship it", ref=ref1, text=5)
+    check("…and so is a body that would be 400 for the right caller: the pass is checked first, the body second", r.status_code == 403, (r.status_code, r.text))
+    r, line = call(7, headers=HO, choice="", text="OTTERWORD-LONG" * 5000, ref=ref1)
+    check("a body over the limit from a pass of another label is 403, not 413: the pass is checked before the body is read", r.status_code == 403 and line.get("code") == "refused", (r.status_code, line))
     r = c.post("/client/answer", json={"key": shown(6), "choice": "Ship it"})
-    check("no token is 401 and is no line", r.status_code == 401 and len(sends()) == n_before + 1, r.status_code)
-    saved = list(_cfg.CFG["client"].get("answer_machines") or [])
-    _cfg.CFG["client"]["answer_machines"] = []
-    r, _ = call(6, choice="Ship it", ref=ref1)
-    check("with the list empty no machine may", r.status_code == 403 and raw(6) == snap[6], r.status_code)
-    _cfg.CFG["client"].pop("answer_machines", None)
-    r, _ = call(6, choice="Ship it", ref=ref1)
-    check("with the key absent no machine may", r.status_code == 403 and raw(6) == snap[6], r.status_code)
-    _cfg.CFG["client"]["answer_machines"] = saved
+    check("no token is 401 and is no line", r.status_code == 401 and len(sends()) == n_before + 8, (r.status_code, len(sends()) - n_before))
+    r, line = call(9, headers=HS2, choice="Ship it", ref=ref_of(9))
+    check("a pass of a key labeled `sala-<more>` answers, as for the vouch verb", r.status_code == 200 and r.json() == {"sent": "decision"} and line.get("caller") == FP(SALA2_M), (r.status_code, r.text, line))
+    # a key revoked or a pass past its life is no live pass: the route answers 401 and writes nothing, no line
+    REV, REV_M = _form_pass.issue("sala", "sala key to revoke")
+    n_rev = len(sends())
+    check("before it is revoked the third key's pass answers a question", c.post("/client/answer", json={"key": shown(6), "choice": "Ship it", "ref": "stale-ref"}, headers={"Authorization": "Bearer " + REV}).status_code == 409, None)
+    _keys.revoke(REV_M[len("pass:"):][:16])
+    r = c.post("/client/answer", json={"key": shown(6), "choice": "Ship it", "ref": ref_of(6)}, headers={"Authorization": "Bearer " + REV})
+    check("a revoked key's pass is refused at once (401), nothing written", r.status_code == 401 and raw(6) == snap[6] and len(sends()) == n_rev + 1, (r.status_code, r.text))
+    stt, out = client_api._client_post(REV_M, "answer", {"key": shown(6), "choice": "Ship it", "ref": ref_of(6)})
+    check("…and the verb itself, reached with that key's pass, is 403 with the one sentence and one line, nothing written", stt == 403 and "only sala's own key" in out["error"] and raw(6) == snap[6] and len(sends()) == n_rev + 2 and sends()[-1].get("caller") == FP(REV_M), (stt, out))
+    EXP, EXP_M = _form_pass.issue("sala", "sala key to expire")
+    with _cp._LOCK:
+        for v in _cp._PASSES.values():
+            if v["fp"] == EXP_M[len("pass:"):]: v["exp"] = time.time() - 5
+    n_exp = len(sends())
+    r = c.post("/client/answer", json={"key": shown(6), "choice": "Ship it", "ref": ref_of(6)}, headers={"Authorization": "Bearer " + EXP})
+    check("a pass past its life is refused (401), nothing written", r.status_code == 401 and raw(6) == snap[6] and len(sends()) == n_exp, (r.status_code, r.text))
     _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}, {"name": "member-b", "emails": [BEA]}]
     r, line = call(6, choice="Ship it", ref=ref1)
     check("a board of several members refuses the verb, 403, nothing written", r.status_code == 403 and "several members" in r.json()["error"] and raw(6) == snap[6], (r.status_code, r.text))
     _cfg.CFG["members"] = [{"name": "member-a", "emails": [ADA]}]
+
+    # ---- 7b. a repeated ref, and taps that arrive together
+    item(13, needs=["decision"], ask=ASK, options=OPTS); ref13 = ref_of(13)
+    r1, _ = call(13, choice="Ship it", text="", ref=ref13)
+    r2, _ = call(13, choice="Hold it", text="", ref=ref13)
+    check("the same ref sent twice: the first tap decides, the second is 409 asksnothing and records nothing (another pick with it included)", r1.status_code == 200 and r2.status_code == 409 and r2.json()["sent"] == "asksnothing"
+          and [a.get("choice") for a in answers(13) if a.get("kind") == "decision"] == ["Ship it"], (r1.text, r2.text, answers(13)))
+    import threading
+    item(14, needs=["decision"], ask=ASK, options=OPTS); ref14 = ref_of(14)
+    go, codes = threading.Barrier(8), []
+    def tap(n):
+        go.wait(); codes.append(client_api._client_post(SALA_M, "answer", {"key": shown(14), "choice": "Ship it" if n % 2 else "Hold it", "text": "", "ref": ref14}))
+    ts = [threading.Thread(target=tap, args=(n,)) for n in range(8)]
+    [t.start() for t in ts]; [t.join(30) for t in ts]
+    decided = [a for a in answers(14) if a.get("kind") == "decision"]
+    check("eight taps at once on one card: exactly one 200 and seven 409, one decision stored", len(codes) == 8 and sorted(s for s, _ in codes) == [200] + [409] * 7 and len(decided) == 1, (sorted(s for s, _ in codes), decided))
+    check("…every tap left one line", len([x for x in sends() if x.get("item") == shown(14)]) == 8, len([x for x in sends() if x.get("item") == shown(14)]))
 
     # ---- 8. a body over the limit
     was7 = raw(7)
@@ -220,7 +271,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     # ---- 9. the log never holds a word of an answer
     text = "".join(p.read_text(encoding="utf-8") for p in (T / "state/requests").glob("requests-*.jsonl"))
     check("no answer text is in any log line", not any(s in text for s in SECRETS) and "Ship it" not in "".join(json.dumps(x) for x in sends()), [s for s in SECRETS if s in text])
-    check("every line of the verb is a client send line with a status and a code", sends() and all(x.get("caller") in ("alpha", "beta") and x.get("status") and x.get("code") for x in sends()), sends()[:2])
+    check("every line of the verb is a client send line with a status and a code", sends() and all(x.get("caller") in (FP(SALA_M), FP(SALA2_M), FP(OTHER_M), FP(REV_M), "alpha", "beta") and x.get("status") and x.get("code") for x in sends()), sends()[:2])
 
 print(("ok" if not fails else "FAILED") + f": client answer scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)
