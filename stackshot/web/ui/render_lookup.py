@@ -475,7 +475,7 @@ class LookupMixin:
         step statuses, the agent's short name in bold, the other open ones counted); "" with nothing in progress. The title lists every open status."""
         shown, more = _work.row_parts(r["metadata"], self.work_prefix(r))
         if not shown: return ""
-        tip = " · ".join(f"{l['text']} — {l['state']}" + (f" ({l['agent']})" if l["agent"] else "") for l in _work.open_lines(r["metadata"]))
+        tip = " · ".join(f"{l['text']} — {l['state']}" + (f" ({_work.agent_name(l['agent'])})" if l["agent"] else "") for l in _work.open_lines(r["metadata"]))
         body = " · ".join((f"<b>{esc(a)}</b>: " if a else "") + esc(t) for a, t in shown) + (f' <span class="dim">+{more}</span>' if more > 0 else "")
         return f' <span class="iwork" title="{esc(tip)}">{body}</span>'
     def work_html(self, r):
@@ -486,7 +486,7 @@ class LookupMixin:
         rank = {"in progress": 0, "assigned": 1, "defined": 2, "done": 3}
         e = esc; L = lambda x: self.mentions(e(_words.tr(x)), r["gid"])
         items = "".join(f'<li class="w-{e(l["state"].replace(" ", "-"))}"><span class="wtext">{L(l["text"])}</span>{badge(l["state"], "w-" + l["state"].replace(" ", "-"))}'
-                        + (f'<span class="wagent">{L(l["agent"])}</span>' if l["agent"] else "") + (f'<span class="dim">· {e(self.when(l["ts"]))}</span>' if l["ts"] else "") + '</li>'
+                        + (f'<span class="wagent">{L(_work.agent_name(l["agent"]))}</span>' if l["agent"] else "") + (f'<span class="dim">· {e(self.when(l["ts"]))}</span>' if l["ts"] else "") + '</li>'
                         for l in sorted(ls, key=lambda l: rank.get(l["state"], 4)))
         return f'<dt>{esc(_t("item.work"))} <span class="count">{len(ls)}</span></dt><dd><ul class="iwork">{items}</ul></dd>'
     # ---------------- the trailers: his words on an item ----------------
