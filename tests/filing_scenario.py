@@ -268,8 +268,30 @@ fs9, _fl = AC.filing_findings(pe_items, pe_anchors, now - 120, env())
 check("1f two minutes earlier the 11-minute merge is 9 minutes old and no finding", BID(80) not in [f["id"] for f in fs9 if f["category"] == "pr-ended"], cats(fs9))
 _prstate.reset()
 
+# ---- 1f. check-unread: a done check the server could not read for a stretch (the record the minute pass keeps in <state>/checks.json) is a finding to the mover, once per stretch
+CK = "delivered home-front m-00000050"
+def unread_rec(since, n=30, check=CK, why="sala cannot find the message in the sender's transcript, so the reply can never read as drawn"):
+    return {"err": "", "at": now, "check": check, "unread": why, "since": since, "n": n}
+def write_checks(**recs): (T / "state/checks.json").write_text(json.dumps({"items": recs, "github": {}}))
+u_items = build(clean(80, check=CK), clean(81, check=CK), clean(82, check="unit_active x.service"), clean(83, check=CK), clean(84, check=CK), clean(85, check=CK, ), item(86, status="completed", wrote=now - H, outcome="done", check=CK))
+write_checks(a80=unread_rec(now - 1800), a81={"err": "", "at": now}, a82=unread_rec(now - 1800, check=CK), a83=unread_rec(now - 120, n=2), a84=unread_rec(now - 1800, n=1), a86=unread_rec(now - 1800))
+fs, _fl = AC.filing_findings(u_items, {}, now, env())
+ur = [f for f in fs if f["category"] == "check-unread"]
+check("1f a check that has been unreadable for a stretch is one finding; a readable one, a record of another check, a stretch of minutes, one pass and a closed item are none", sorted(f["id"] for f in ur) == [BID(80)], cats(fs))
+check("1f it names the check, how long and why in plain words, and goes to the item's mover", ur and ur[0]["mover"] == "home-agent" and CK in ur[0]["detail"] and "30 minutes" in ur[0]["detail"] and "transcript" in ur[0]["detail"] and ur[0]["fix"] and ur[0]["source"] == "code", ur)
+check("1f check-unread is a filing category with a fix, needs no decision of the person and is sent once", "check-unread" in AC.CHECKS_FILING and AC.FIX["check-unread"] and not AC.needs_person("check-unread") and "check-unread" in AR.ONCE, None)
+def unread_lines(): return [l for _to, t, _f in sent for l in t.splitlines() if "check-unread" in l]
+clear_state(); write_checks(a80=unread_rec(now - 1800))
+AR.filing_pass(now=now, items=u_items, anchors={}, env=env())
+check("1f the pass sends it to the mover once", len(unread_lines()) == 1 and sent[0][0] == "home-agent", sent)
+AR.filing_pass(now=now + 600, items=u_items, anchors={}, env=env()); AR.filing_pass(now=now + 14 * H, items=u_items, anchors={}, env=env())
+check("1f a later pass, the same stretch hours on, sends nothing more (no reminder, no escalation)", len(unread_lines()) == 1, sent)
+write_checks(a80={"err": "", "at": now + 700}); AR.filing_pass(now=now + 700, items=u_items, anchors={}, env=env())
+write_checks(a80=unread_rec(now + 800)); AR.filing_pass(now=now + 800 + 900, items=u_items, anchors={}, env=env())
+check("1f once the check reads again and then stops reading, the new stretch is sent afresh", len(unread_lines()) == 2, sent)
+
 # ---- 2. the words of next
-alive = lambda nxt: item(20, wrote=now - H, state="doing", needs=["home-agent"], next=nxt)[1]
+alive =lambda nxt: item(20, wrote=now - H, state="doing", needs=["home-agent"], next=nxt)[1]
 ww = lambda it: AC.wait_words(it, None, now)
 check("2 a precise line is a hit, and the broad words are left out of the answer", ww(alive("home-agent: wait for the PR to merge, then ship it when green"))[0] and ww(alive("home-agent: wait for the PR to merge, then ship it when green"))[1] == [])
 check("2 the broad words alone: when, once, after and until, each once, in the list's order", ww(alive("home-agent: ship it when green\nhome-agent: do it after the review, once built, until done"))[1] == ["when", "once", "after", "until"], ww(alive("home-agent: ship it when green\nhome-agent: do it after the review, once built, until done")))

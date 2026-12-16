@@ -305,6 +305,45 @@ check("2c the held close still holds the check", rd(37)["metadata"].get("check")
 close(37)
 check("2c the mover's second complete closes it at once", rd(37)["status"] == "completed" and rd(37)["metadata"].get("outcome") == "done", rd(37))
 
+# ---- 7. a check the pass cannot read, for good, is told to the mover (check-unread): the shape of a request item whose send is older than the part of the transcript sala reads
+from stackshot.audit import audit_checks as AC
+from stackshot.audit import audit_run as AR
+ROLES = {"team-back": {"role": "background"}, "home-front": {"role": "front"}}
+def env7(): return AR.Env(roles=ROLES, fallback=lambda p: "home-front", builder=lambda p: "team-back", page_of=lambda p: ("", None), deliver=lambda to, text, fyi=False: (True, "ok"), sessions=lambda: None)
+def unread(*ids):
+    fs, _ = AC.filing_findings({f"a{i}": rd(i) for i in ids}, {}, clock[0], env7())
+    return sorted(f["id"].split("#")[-1] for f in fs if f["category"] == "check-unread"), [f for f in fs if f["category"] == "check-unread"]
+MID.update({i: f"m-{i:08x}" for i in range(40, 45)})
+for i in (40, 41, 42): item(i)
+item(43, check="frobnicate x.service")             # a kind the server does not know
+close(40); close(41); close(42)
+state(MID[41], "waiting"); state(MID[42], "unknown")
+SALA.pop(MID[40], None)                              # sala finds no such send: unknown for good
+tick(3)
+check("7 inside the first minutes an unread check is not yet a finding (a blip is not one)", unread(40, 43)[0] == [], st()["items"].get("a40"))
+tick(12)
+rec40 = st()["items"].get("a40") or {}
+check("7 the pass records the stretch of an unknown reading: why, since when, how many passes", rec40.get("n", 0) >= 12 and rec40.get("since") and "transcript" in str(rec40.get("unread")), rec40)
+ids, fs7 = unread(40, 41, 42, 43)
+check("7 an item whose delivered check reads unknown for good is a check-unread finding to its mover; a waiting one is none", "40" in ids and "41" not in ids, (ids, rec40))
+check("7 an unknown kind of check is one too, with the server's own words as the reason", "43" in ids and "not a check the server knows" in next((f["detail"] for f in fs7 if f["id"].endswith("43")), ""), fs7)
+f40 = next((f for f in fs7 if f["id"].endswith("40")), {})
+check("7 the finding says in plain words which check, for how long and why, and goes to the mover", f40.get("mover") == "team-back" and "delivered" in f40.get("detail", "") and "minutes" in f40.get("detail", "") and "transcript" in f40.get("detail", "") and f40.get("fix"), f40)
+check("7 check-unread asks nothing of the person and is a filing check", "check-unread" in AC.CHECKS_FILING and not AC.needs_person("check-unread") and AC.FIX.get("check-unread"), None)
+SALA["down"] = True
+tick(12)
+check("7 a sala that cannot be read for a stretch is a finding with its own error as the reason", "41" in unread(41)[0] and "sala did not answer" in unread(41)[1][0]["detail"], st()["items"].get("a41"))
+SALA["down"] = False
+tick(1)
+check("7 a pass that reads again ends the stretch: the record drops it and the finding goes", "unread" not in (st()["items"].get("a41") or {}) and unread(41)[0] == [], st()["items"].get("a41"))
+SALA["down"] = True; tick(12)
+first = (st()["items"].get("a41") or {}).get("since")
+SALA["down"] = False; tick(1); SALA["down"] = True; tick(12)
+check("7 the next unreadable stretch starts afresh", first and (st()["items"].get("a41") or {}).get("since", 0) > first, (first, st()["items"].get("a41")))
+SALA["down"] = False
+state(MID[42], "drawn", "2026-12-10T21:50:03+09:00"); tick()
+check("7 a drawn reply still closes it, as before", rd(42)["status"] == "completed", rd(42)["status"])
+
 if fails:
     print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
 from stackshot.waits import handoff as _ho
