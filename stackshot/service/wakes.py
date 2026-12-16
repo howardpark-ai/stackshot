@@ -465,6 +465,11 @@ def release_after(gid: str, outcome: str, superseded_by: str, writer: str, reaso
                     _telling.tell_close_mentions(gid, outcome, reason, writer, waiting_on)
                 except Exception as e:  # noqa: BLE001  — the close is saved and published; a notice that fails is a stderr line, never a failed close
                     print(f"close: {gid} mentions not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+                try:                     # the other direction: the open items the closed item names (not the ones just told above, nor a wait on it)
+                    got = getattr(_telling.MENTIONED, "got", None)
+                    _telling.tell_close_names(gid, outcome, reason, writer, waiting_on, set(got[1]) if got and got[0] == gid else set())
+                except Exception as e:  # noqa: BLE001  — as above
+                    print(f"close: {gid} named items not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
             notices.append(mentions)
         if defer is not None:
             defer.extend(notices)

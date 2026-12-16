@@ -497,7 +497,8 @@ A step that opens with another session's name stays open, so the close is refuse
 changes: ask that session to finish it, or mark it in the closing call itself (update with status=completed and
 done=[n] or dropped=[n]). It tells the mover of every other open item whose next or description names the closed item
 (<board name>#N), one message per mover (the first 8 items, then a count); the items that wait on it through after are
-woken, and the closer is not told. {{ASK_RULE}}
+woken, and the closer is not told. It also tells the mover of each open item the closed item itself names in its description, outcome text or reason (at most 5, once per pair) to check whether
+a step or premise of that item changed; nothing on that item is changed. {{ASK_RULE}}
 
 ## text CLOSE_FORM
 A close (complete, or update with status=completed) carries outcome: done | dropped | superseded (superseded_by = its
@@ -510,7 +511,7 @@ name), by the closer (done when the outcome is done, dropped otherwise; this set
 opens with another session's name stays open, so the close is refused, naming that step: ask that session to finish
 it, or mark it in the closing call with update (status=completed and done=[n] or dropped=[n]; complete takes no
 marks). It tells the mover of every other open item that names the closed item (<board name>#N), one message per mover (the
-first 8, then a count); the items that wait on it through after are woken; the closer is not told. A close that leaves out
+first 8, then a count); the items that wait on it through after are woken; the closer is not told. It also tells the mover of each open item the closed item names in its description, outcome text or reason (at most 5, once per pair) to check whether a step or premise of that item changed; that item is not changed. A close that leaves out
 outcome, reason and outcome_text is accepted when the item has no open step and at least one step done (steps
 marked in the same call count): the server closes it as done, writes "closed with every step done (set by the server)" as
 the reason and "- every step is done (set by the server)" as the outcome bullet for the parts left out ("done or dropped"

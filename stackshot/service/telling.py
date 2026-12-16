@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import datetime as dt
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -1633,6 +1634,64 @@ def mentions_reply(gid: str) -> str:
             f"{', …' if len(items) > 6 else ''}); {', '.join(movers) if movers else 'nobody'} {'has' if len(movers) == 1 else 'have'} been told)")
 
 
+def _close_cause(gid: str, closed: dict[str, Any], outcome: str, reason: str, writer: str) -> str:
+    """The words a close notice opens with: the closed item, how it ended and why, and who closed it (a superseded item names its replacement)."""
+    cm = closed.get("metadata") or {}
+    sup = str(cm.get("superseded_by") or "")
+    how = f"{_hooks().rmod_outcome_word(cm.get('outcome') or outcome or 'done')}" + (f" by {_gh.shown(sup)}" if sup else "")
+    why = _clip_line(cm.get("reason") or reason, 160)
+    return f"{_gh.shown(gid)} {_clip_line(_title(closed), 100)} closed ({how}" + (f": {why}" if why else "") + f"){' by ' + _session_label(writer) if writer else ''}"
+
+
+def _close_notices(by_sid: "dict[str, list[tuple[str, dict[str, Any]]]]", me: str, cause: str, verb: str, where: "Callable[[str, dict[str, Any]], str]",
+                   intro: "Callable[[int], str]", tail: str) -> list[str]:
+    """The sending half of a close's notice to the movers of open items (tell_close_mentions: the items that name the closed one; close_names.tell: the items it names): `by_sid` is
+    {session: [(gid, item)]}, one batched notice per session, naming `cause` (the closed item, how it ended and why) and each item with `where(gid, item)`; `intro(n)` opens the list and `tail` ends it; `verb` is the
+    router's line ("names it"). A recipient the router holds the project for gets the notice through the routing log (the path of wake_tell in service/wakes.py). → the sessions told."""
+    h = _hooks()
+    told: list[str] = []
+    for sid, rows in by_sid.items():
+        keep: list[tuple[str, dict[str, Any]]] = []
+        for g, it in rows:
+            m_ = it.get("metadata") or {}
+            project, owner = str(m_.get("project") or ""), holder(it)
+            if not _router_live.holds(project, sid):      # the recipient is the item's mover, so there is no "its own item" to tell directly
+                keep.append((g, it)); continue
+            thn = then_part(it, to=sid)
+            try:
+                nid = _routing.record(project, kind="board", to="", label=f"close {me}", who="stackshot", text=f"{cause}; {_gh.shown(g)} {verb}{thn}: {_title(it)}",
+                                      url=notice_link(g), target="for " + _session_label(sid), pilot=True, live=True)
+            except Exception:
+                keep.append((g, it)); continue      # not recorded: told as before, never lost
+            _router_live.stash(nid, f"[stackshot] {cause}. {_gh.shown(g)} {_title(it)} ({project}){thn}, {verb} → {notice_link(g)}")
+        if keep != rows or not keep:
+            told.append(sid)
+        if not keep:
+            continue
+        batch = os.urandom(3).hex() if len(keep) > 1 else ""
+        lines = []
+        for g, it in keep[:_MENTION_LINES_MAX]:
+            m_ = it.get("metadata") or {}
+            project, owner = str(m_.get("project") or ""), holder(it)
+            thn = then_part(it, to=sid)
+            nid = ""
+            if _anc.pilot_root(project) and sid != (h.session_id(owner) if owner else ""):
+                try:
+                    nid = _routing.record(project, kind="board", to=sid, label=f"close {me}", who="stackshot", text=f"{cause}; {_gh.shown(g)} {verb}{thn}: {_title(it)}",
+                                          url=notice_link(g), target="for " + _session_label(sid), pilot=True, batch=batch)
+                except Exception:
+                    nid = ""
+                live_pass(project, nid, sid)
+            lines.append(f"- {_gh.shown(g)} {_clip_line(_title(it), 100)} ({where(g, it)}) → {notice_link(g)}" + (f" · notice {nid}" if nid else ""))
+        if len(keep) > _MENTION_LINES_MAX:
+            lines.append(f"- … and {len(keep) - _MENTION_LINES_MAX} more")
+        body = f"[stackshot] {cause}." + intro(len(keep)) + "\n".join(lines) + tail
+        tell_kind("close", ",".join(g for g, _i in keep), sid, body, tag="close")      # a front keeper hears a close only under presence plus touched
+        if sid not in told and gate_result()[0] != "held":      # a front keeper the gate held was not told: the reply line must not say it was
+            told.append(sid)
+    return told
+
+
 def tell_close_mentions(gid: str, outcome: str, reason: str, writer: str, skip: "set[str] | None" = None) -> list[str]:
     """(a next that says "after Sam's review" with no `after` can be left asleep after the item it named closed):
     a close tells the mover of every other open item whose next or description names the closed item, one batched notice per mover, naming the closed item, how it ended and why, and the
@@ -1666,54 +1725,107 @@ def tell_close_mentions(gid: str, outcome: str, reason: str, writer: str, skip: 
         for sid in dict.fromkeys(x for x in sids if x):
             if sid != wid:
                 by_sid.setdefault(sid, []).append((g, it))
-    sup = str(cm.get("superseded_by") or "")
-    how = f"{h.rmod_outcome_word(cm.get('outcome') or outcome or 'done')}" + (f" by {_gh.shown(sup)}" if sup else "")
-    why = _clip_line(cm.get("reason") or reason, 160)
-    told = []
     me = _gh.shown(gid)
-    cause = f"{me} {_clip_line(_title(closed), 100)} closed ({how}" + (f": {why}" if why else "") + f"){' by ' + _session_label(writer) if writer else ''}"
-    for sid, rows in by_sid.items():
-        keep: list[tuple[str, dict[str, Any]]] = []
-        for g, it in rows:         # the path of wake_tell in service/wakes.py: a recipient the router holds the project for gets the notice through the routing log, the router passes it on
-            m_ = it.get("metadata") or {}
-            project, owner = str(m_.get("project") or ""), holder(it)
-            if not _router_live.holds(project, sid):      # the recipient is the item's mover, so there is no "its own item" to tell directly
-                keep.append((g, it)); continue
-            thn = then_part(it, to=sid)
-            try:
-                nid = _routing.record(project, kind="board", to="", label=f"close {me}", who="stackshot", text=f"{cause}; {_gh.shown(g)} names it{thn}: {_title(it)}",
-                                      url=notice_link(g), target="for " + _session_label(sid), pilot=True, live=True)
-            except Exception:
-                keep.append((g, it)); continue      # not recorded: told as before, never lost
-            _router_live.stash(nid, f"[stackshot] {cause}. {_gh.shown(g)} {_title(it)} ({project}){thn}, names it → {notice_link(g)}")
-        if keep != rows or not keep:
-            told.append(sid)
-        if not keep:
-            continue
-        batch = os.urandom(3).hex() if len(keep) > 1 else ""
-        lines = []
-        for g, it in keep[:_MENTION_LINES_MAX]:
-            m_ = it.get("metadata") or {}
-            project, owner = str(m_.get("project") or ""), holder(it)
-            thn = then_part(it, to=sid)
-            nid = ""
-            if _anc.pilot_root(project) and sid != (h.session_id(owner) if owner else ""):
-                try:
-                    nid = _routing.record(project, kind="board", to=sid, label=f"close {me}", who="stackshot", text=f"{cause}; {_gh.shown(g)} names it{thn}: {_title(it)}",
-                                          url=notice_link(g), target="for " + _session_label(sid), pilot=True, batch=batch)
-                except Exception:
-                    nid = ""
-                live_pass(project, nid, sid)
-            lines.append(f"- {_gh.shown(g)} {_clip_line(_title(it), 100)} (its {'next' if rx.search(str(m_.get('next') or '')) else 'description'} names {me}) → {notice_link(g)}" + (f" · notice {nid}" if nid else ""))
-        if len(keep) > _MENTION_LINES_MAX:
-            lines.append(f"- … and {len(keep) - _MENTION_LINES_MAX} more")
-        body = f"[stackshot] {cause}." + (" An open item you move names it:\n" if len(keep) == 1 else f" {len(keep)} open items you move name it:\n") + "\n".join(lines) \
-            + f"\nIf one of them waited on {me}, it can go on now: refresh its next and set after= for any wait that is left."
-        tell_kind("close", ",".join(g for g, _i in keep), sid, body, tag="close")      # a front keeper hears a close only under presence plus touched
-        if sid not in told and gate_result()[0] != "held":      # a front keeper the gate held was not told: the reply line must not say it was
-            told.append(sid)
+    cause = _close_cause(gid, closed, outcome, reason, writer)
+    told = _close_notices(
+        by_sid, me, cause, "names it",
+        lambda g, it: f"its {'next' if rx.search(str((it.get('metadata') or {}).get('next') or '')) else 'description'} names {me}",
+        lambda n: " An open item you move names it:\n" if n == 1 else f" {n} open items you move name it:\n",
+        f"\nIf one of them waited on {me}, it can go on now: refresh its next and set after= for any wait that is left.")
     MENTIONED.got = (gid, list(dict.fromkeys(g for rows in by_sid.values() for g, _i in rows)), [_session_label(x) or x for x in told])
     return told
+
+
+_NAMED_MAX = 5                  # the open items a close tells about because the closed item names them (the rest as one log line)
+_NAMED_KEEP = 2000              # the closed items whose told pairs the state file keeps (the oldest go first)
+_NAMED_ASK = "Check whether a step or premise of this item changed; if one did, update its next steps; if not, no action. Nothing was changed on it."
+
+
+def _named_state() -> Path:
+    return _cfg.state("close-names-told.json")
+
+
+def _named_claim(gid: str, wanted: list[str]) -> list[str]:
+    """The open items of `wanted` that this closed item has not told yet, recorded as told now (one lock, the state file replaced whole): the same pair is told once, whatever re-closes the item. → those."""
+    p = _named_state()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p.with_suffix(".lock"), "w") as lk:
+        fcntl.flock(lk, fcntl.LOCK_EX)
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            d = {}
+        d = d if isinstance(d, dict) else {}
+        old = d.pop(gid, [])
+        old = old if isinstance(old, list) else []
+        fresh = [g for g in wanted if g not in old]
+        d[gid] = [*old, *fresh]
+        while len(d) > _NAMED_KEEP:
+            d.pop(next(iter(d)))
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d), encoding="utf-8")
+        os.replace(tmp, p)
+    return fresh
+
+
+def tell_close_names(gid: str, outcome: str, reason: str, writer: str, skip: "set[str] | None" = None, told_by_mentions: "set[str] | None" = None) -> list[str]:
+    """The other direction of tell_close_mentions (a closed item can make the step of an open item it names moot): a close finds the open items its description, outcome text and reason name (the same
+    reference reader: <board name>#N, the whole number) and tells the mover of each, one batched notice per mover, to check whether a step or premise changed. It changes nothing on those items, wakes none and
+    needs no model. Left out: the closed item, an item that is not open, the closer's own, the items in `skip` (an `after` link or a wait on it: its wake is the notice) and in `told_by_mentions` (it named the closed
+    item and was just told), and a pair told before. At most _NAMED_MAX items; the rest are one log line. The recipient is a session as in tell_close_mentions (a member's item goes to the sessions its notices
+    go to); an item with none is one log line. → the session ids told."""
+    h = _hooks()
+    try:
+        closed = _load(gid)
+    except ToolError:
+        return []
+    cm = closed.get("metadata") or {}
+    texts = [("description", closed.get("description")), ("outcome text", cm.get("outcome_text")), ("reason", cm.get("reason") or reason)]
+    left = set(skip or ()) | set(told_by_mentions or ()) | {gid}
+    named: list[tuple[str, str]] = []                  # (item id, the text that names it): every number of the text is a candidate id, and _mentions_ref (the forward reader) says which are named
+    for where_, text in texts:
+        for n in dict.fromkeys(re.findall(r"\d{1,9}", str(text or ""))[:500]):
+            g = f"{_gh.letter()}{n}"
+            if g in left or g in [x for x, _w in named] or not _mentions_ref(g).search(str(text)):
+                continue
+            named.append((g, where_))
+    wid = h.session_id(writer) if writer else ""
+    picked: list[tuple[str, dict[str, Any], str]] = []
+    for g, where_ in named:
+        try:
+            it = _load(g)
+        except Exception:  # noqa: BLE001
+            continue
+        if it.get("status") == "open":
+            picked.append((g, it, where_))
+    if len(picked) > _NAMED_MAX:
+        print(f"close: {gid} names {len(picked)} open items, {len(picked) - _NAMED_MAX} not told (the limit is {_NAMED_MAX})", file=sys.stderr, flush=True)
+        picked = picked[:_NAMED_MAX]
+    by_sid: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    wheres = {g: w for g, _i, w in picked}
+    sids_of: dict[str, list[str]] = {}
+    for g, it, _w in picked:
+        m = it.get("metadata") or {}
+        try:
+            mover = h.model_of({**it, "gid": g}).mover
+        except Exception:  # noqa: BLE001
+            mover = ""
+        sids = [h.session_id(mover)] if mover and not _members.is_member(mover) else [s for s, _w2 in notice_to(m)]
+        sids_of[g] = [x for x in dict.fromkeys(sids) if x]
+        if not sids_of[g]:
+            print(f"close: {gid} names {g}, which has no session to tell", file=sys.stderr, flush=True)
+    fresh = set(_named_claim(gid, [g for g, _i, _w in picked if sids_of[g]]))
+    for g, it, _w in picked:
+        if g in fresh:
+            for sid in sids_of[g]:
+                if sid != wid:
+                    by_sid.setdefault(sid, []).append((g, it))
+    me = _gh.shown(gid)
+    return _close_notices(
+        by_sid, me, _close_cause(gid, closed, outcome, reason, writer), "is named by it",
+        lambda g, it: f"named in its {wheres.get(g, 'text')}",
+        lambda n: " An open item you move is named in it:\n" if n == 1 else f" {n} open items you move are named in it:\n",
+        f"\n{_NAMED_ASK}")
 
 
 def tell_wait_failed(gid: str, item: dict[str, Any], what: str, why: str, skip: list[str] | None = None) -> str:
