@@ -20,6 +20,7 @@ REDIRECTED = frozenset({"items", "closed", "projects", "search", "runners", "aud
 EXEMPT = {
     "": "the list of the person's boards (web/routes/my_boards.py), the root address on purpose",
     "boards": "the list's own address",
+    "sessions": "the sessions manager's pages, passed through to it for the board's owner (web/routes/sessions_proxy.py)",
     "mcp": "the machines' route", "client": "the machines' routes", "keys": "the machines' routes", "frontdoor": "the front door's check",
     ".well-known": "the discovery documents", "authorize": "the OAuth routes", "token": "the OAuth routes", "register": "the OAuth routes", "consent": "the OAuth routes",
     "auth": "the OAuth routes", "join": "the invitation page", "verify": "the front door's check", "login": "the sign-in", "ui": "the sign-in",

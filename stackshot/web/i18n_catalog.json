@@ -30,6 +30,7 @@
   "boards.unknown.link": "Go to my boards",
   "boards.account": "Account",
   "boards.signout": "Log out",
+  "boards.sessions": "Sessions",
   "boards.logout.ask": "Log out?",
   "boards.logout.cancel": "Cancel",
   "boards.totals": "Totals over all your boards",

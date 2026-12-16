@@ -243,6 +243,7 @@ def notes(cfg: dict[str, Any] | None = None) -> list[str]:
     out.extend(_c.frontdoor_notes(cfg))
     out.extend(_c.frontdoor_signin_notes(cfg))
     out.extend(_c.frontdoor_splitter_notes(cfg))
+    out.extend(_c.sessions_proxy_notes(cfg))
     out.extend(_c.behind_door_notes(cfg))
     out.extend(_c.invites_notes(cfg))
     return out
