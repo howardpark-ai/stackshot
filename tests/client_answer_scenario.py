@@ -262,6 +262,38 @@ with TestClient(server.mcp.http_app(), base_url=BOARD, raise_server_exceptions=F
     check("eight taps at once on one card: exactly one 200 and seven 409, one decision stored", len(codes) == 8 and sorted(s for s, _ in codes) == [200] + [409] * 7 and len(decided) == 1, (sorted(s for s, _ in codes), decided))
     check("…every tap left one line", len([x for x in sends() if x.get("item") == shown(14)]) == 8, len([x for x in sends() if x.get("item") == shown(14)]))
 
+    # ---- 7c. a drop answered through the route releases the items that waited on it, with the item locks let go
+    from stackshot.service import wakes as _wakes, writes as _writes
+    from stackshot.web import answers as _answers_mod
+    from stackshot.waits import watchers as _wk
+    wmeta = {"wait_kind": "relay", "wait_event": "the parcel", "mover": "member-a", "then": "alpha-main"}
+    asked_meta = {**wmeta, "needs": ["decision"], "watch": {"asked": "relay", "was": dict(wmeta), "at": now - 60}}
+    asked_meta["ask"], asked_meta["options"] = _wk.relay_ask(asked_meta), _wk.options()
+    item(20, **asked_meta)
+    item(21, wait_kind="item", after=["a20"], mover="member-b", needs=[])
+    from stackshot.service import watching as _watching
+    probe, was_release, was_tell = [], _wakes.release_after, _watching.watch_tell
+    held = lambda: (_writes.ITEM_LOCK._is_owned(), _answers_mod._ANSWER_LOCK._is_owned())
+    def spy_release(gid, outcome, *a, **k):
+        probe.append(("release", gid, outcome, held())); return was_release(gid, outcome, *a, **k)
+    def spy_tell(sid, rows, *a, **k):
+        probe.append(("tell", sid, [x[0] for x in rows], held())); return None
+    _wakes.release_after, _watching.watch_tell = spy_release, spy_tell
+    try:
+        r, line = call(20, choice=_wk.DROP, text="", ref=ref_of(20))
+    finally:
+        _wakes.release_after, _watching.watch_tell = was_release, was_tell
+    check("a drop pick on a watcher ask is 200 decision through the route and closes the item as dropped", r.status_code == 200 and r.json() == {"sent": "decision"} and rd(20)["status"] == "completed" and rd(20)["metadata"].get("outcome") == "dropped", (r.status_code, r.text, rd(20)["metadata"]))
+    check("…the item that waited on it is released through the route (its after link and item wait are gone)", "after" not in rd(21)["metadata"] and rd(21)["metadata"].get("wait_kind") != "item" and "a20" not in json.dumps(rd(21)["metadata"].get("after") or []), rd(21)["metadata"])
+    rel = [x for x in probe if x[0] == "release"]
+    check("…release_after ran once, for the dropped item, as `dropped`", len(rel) == 1 and rel[0][1:3] == ("a20", "dropped"), probe)
+    check("…and it ran with neither the item lock nor the answers lock held by the route", rel and rel[0][3] == (False, False), probe)
+    tells = [x for x in probe if x[0] == "tell"]
+    check("…the waiter's notice was sent, with the locks let go too", tells and all(x[3] == (False, False) for x in tells), probe)
+    pre = len(probe)
+    r, _ = call(20, choice=_wk.DROP, text="", ref=ref_of(20))
+    check("a second tap on the closed item is 409 closed and releases nothing", r.status_code == 409 and r.json()["sent"] == "closed" and len(probe) == pre, (r.status_code, r.text, probe))
+
     # ---- 8. a body over the limit
     was7 = raw(7)
     r, line = call(7, choice="", text="OTTERWORD-LONG" * 5000, ref=ref1)
