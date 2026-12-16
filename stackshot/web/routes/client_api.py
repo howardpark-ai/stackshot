@@ -62,6 +62,7 @@ from stackshot.service import question as _question_svc
 from stackshot.service import recycle as _recycle_svc
 from stackshot.service import released as _relsvc
 from stackshot.service import repoint as _repoint
+from stackshot.service import session_refs as _session_refs
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
 from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_rename, _project_agent_retire, _project_list
@@ -271,6 +272,11 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 200, _repoint.repoint(str(body.get("from") or ""), str(body.get("to") or ""), apply=body.get("apply") is True)
         except ToolError as e:
             return 400, {"error": str(e)}
+    if what == "rename-session-refs":   # open items' references to a renamed session follow it (client.py rename-session-refs OLD NEW); a dry run unless the body says apply
+        try:
+            return 200, _session_refs.rewrite_session_refs(_session_refs.own_board(), str(body.get("old") or ""), str(body.get("new") or ""), apply=body.get("apply") is True)
+        except ToolError as e:
+            return 400, {"error": str(e)}
     if what == "message":       # a script sends a message the way a session's `message` tool does
         to, text, sender = (str(body.get(k) or "") for k in ("to", "text", "sender"))
         if str(body.get("release") or "") == "green" and text.strip() and sender.strip():   # release.sh's green result: log-only (the turn rule's second build)
@@ -452,7 +458,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _machines_svc.post(machine, body)
     if what == "canvas-import":      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
         return _canvas_svc.post(machine, body)
-    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project | project-list | question | question-close | terminal-prompt | job-gap | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import"}
+    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project | project-list | question | question-close | terminal-prompt | job-gap | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | rename-session-refs | event | setup-result | agent-state | machines | canvas-import"}
 
 
 _BODY_CUT = "the body ended before it was complete"

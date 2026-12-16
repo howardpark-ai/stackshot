@@ -497,6 +497,10 @@ runs on every box.
                                 before a session is retired: hand what open items hold under its name to another listed session: mover, then, needs, observers, the open next lines that name it,
                                 contact, and tell_him when <to> is a front agent. It also lists the settings and project marks that name <from>, which it does not edit. A new holder that is not a
                                 front agent gets one notice. Without --apply it is a dry run: it writes nothing. Exit 0 · 1 refused, not reached or misused.
+  client.py rename-session-refs <old> <new> [--apply]
+                                after a session was renamed: the open items' live references follow: mover, then, needs, the next lines and steps it wrote, the open hand-off's from and to,
+                                and its name in an option or the brief. Closed items, the timeline and the History stay as written. Without --apply it is a dry run: it writes nothing. It
+                                prints counts and item numbers, no item text. On another board: client.py --board NAME rename-session-refs ... Exit 0 · 1 refused, not reached or misused.
   client.py setup-result --ok | --failed --step "<step name>" [--reason "<short text>"]
                                 for a machine's provisioning script: report how its setup run ended. The server keeps the latest
                                 result for this machine (the token's); a failed run shows on the machine's column of the board's
@@ -1277,6 +1281,28 @@ def repoint(argv: list[str], timeout: float = 180.0) -> int:
         print(f"still names it, not edited here: {s}")
     if d.get("told"):
         print(f"stackshot: {d.get('to')} is sent one notice for {len(d['told'])} item(s)")
+    return 0
+
+
+RENAME_REFS_USAGE = "usage: client.py rename-session-refs <old> <new> [--apply]"
+
+
+def rename_session_refs(argv: list[str], timeout: float = 180.0) -> int:
+    """By hand: open items' references to a renamed session follow it (a dry run unless --apply) → exit 0, 1 refused, not reached or misused."""
+    apply_ = "--apply" in argv
+    names = [x for x in argv if x != "--apply"]
+    if len(names) != 2 or any(x.startswith("-") for x in names):
+        print(RENAME_REFS_USAGE, file=sys.stderr); return 1
+    status, d = post("rename-session-refs", {"old": names[0], "new": names[1], "apply": apply_}, timeout)
+    if status != 200 or not isinstance(d, dict):
+        why = d.get("error") if isinstance(d, dict) else d
+        print(f"stackshot: references not moved [{status}] {why}"[:600]); return 1
+    items = d.get("items") or []
+    print(f"stackshot: {'applied' if apply_ else 'dry run (nothing written)'}: {d.get('old')} to {d.get('new')} on board {d.get('board')}, {len(items)} open item(s)" + (f", {d.get('written', 0)} written" if apply_ else ""))
+    for r in items:
+        print(f"{r.get('item')}  " + ", ".join(f"{k} {v}" for k, v in (r.get("fields") or {}).items()))
+    if d.get("counts"):
+        print("counts: " + ", ".join(f"{k} {v}" for k, v in d["counts"].items()))
     return 0
 
 
@@ -2325,6 +2351,9 @@ def main(argv: list[str]) -> int:
     if cmd == "repoint":
         try: return repoint(argv[2:])
         except Exception as e: print(f"stackshot: items not moved ({type(e).__name__}: {str(e)[:160]})"); return 1
+    if cmd == "rename-session-refs":
+        try: return rename_session_refs(argv[2:])
+        except Exception as e: print(f"stackshot: references not moved ({type(e).__name__}: {str(e)[:160]})"); return 1
     if cmd == "sweep-released":
         try: return sweep_released(argv[2:])
         except Exception as e: print(f"stackshot: sweep not run ({type(e).__name__}: {str(e)[:160]})"); return 1

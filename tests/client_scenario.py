@@ -970,6 +970,7 @@ def part_client():
         "orphan-handover -> _handoff.orphan_handover",
         "backfill-contact -> _contacts._contact_backfill",
         "repoint -> _repoint.repoint",
+        "rename-session-refs -> _session_refs.rewrite_session_refs, _session_refs.own_board",
         "message -> _relsvc._release_green, _messaging.count_client_call, _messaging.begin_client_call, _messaging._message, _messaging.end_client_call",
         "handover -> _messaging._only_informs, _agent_names._name_on_handover",
         "said-vouch -> _said_vouch.vouch",

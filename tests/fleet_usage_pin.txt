@@ -497,6 +497,10 @@ runs on every box.
                                 before a session is retired: hand what open items hold under its name to another listed session: mover, then, needs, observers, the open next lines that name it,
                                 contact, and tell_him when <to> is a front agent. It also lists the settings and project marks that name <from>, which it does not edit. A new holder that is not a
                                 front agent gets one notice. Without --apply it is a dry run: it writes nothing. Exit 0 · 1 refused, not reached or misused.
+  client.py rename-session-refs <old> <new> [--apply]
+                                after a session was renamed: the open items' live references follow: mover, then, needs, the next lines and steps it wrote, the open hand-off's from and to,
+                                and its name in an option or the brief. Closed items, the timeline and the History stay as written. Without --apply it is a dry run: it writes nothing. It
+                                prints counts and item numbers, no item text. On another board: client.py --board NAME rename-session-refs ... Exit 0 · 1 refused, not reached or misused.
   client.py setup-result --ok | --failed --step "<step name>" [--reason "<short text>"]
                                 for a machine's provisioning script: report how its setup run ended. The server keeps the latest
                                 result for this machine (the token's); a failed run shows on the machine's column of the board's

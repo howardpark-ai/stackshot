@@ -31,6 +31,7 @@ from stackshot.service import anchor_offers as _anchor_offers
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import front_turn as _front_turn
 from stackshot.service import contacts as _contacts
+from stackshot.service import session_refs as _session_refs
 
 
 log = logging.getLogger(__name__)
@@ -437,7 +438,7 @@ def _rename_run(checks: Any) -> tuple[int, dict[str, Any]]:
             return 409, {"error": f"a rename of {busy} is in progress; try again"}
         _RENAMING.add(busy)
     try:
-        return _contacts._contact_after_agent(_project_agent_rename_write(*pre), "rename", pre[1], pre[2])
+        return _session_refs.after_rename(_contacts._contact_after_agent(_project_agent_rename_write(*pre), "rename", pre[1], pre[2]), pre[1], pre[2])
     finally:
         with _PROJECT_LOCK:
             _RENAMING.discard(busy)
