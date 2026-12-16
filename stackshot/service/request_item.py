@@ -23,6 +23,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.core import agentbox as _ab
+from stackshot.core import board_names as _bn
 from stackshot.core import instance as _inst
 from stackshot.core import roster as _roster_mod
 from stackshot.core.store import _item_files
@@ -57,7 +58,7 @@ def listed_as(spellings: list[str]) -> str:
     return next((s for s in spellings if s.casefold() in listed), "")
 
 
-_LEAD_ID = re.compile(r"^(?:\[[^\]\n]*(?:#\d+|\b[sgl]\d+)\]\([^)\n]*\)|[(\[]*(?:[A-Za-z][\w.-]*#\d+|\b[sgl]\d+)(?![\w#])[)\]]*)[\s:：,;.\-–—]*")      # an item id the line opens with (as a link, bracketed or bare), and the separator after it
+_LEAD_ID = re.compile(r"^(?:\[[^\]\n]*(?:#\d+|\b[sgl]\d+)\]\([^)\n]*\)|[(\[]*(?:(?i:" + _bn.NAME + r")#\d+|\b[sgl]\d+)(?![\w#])[)\]]*)[\s:：,;.\-–—]*")      # an item id the line opens with (as a link, bracketed or bare), and the separator after it
 _SEPS = " .…,;:：-–—("
 
 
