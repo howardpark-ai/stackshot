@@ -5,9 +5,9 @@
   stackshot session-ids rollback <undo file>  ask the server to put an applied migration back at its next start (same request file)
 
 What it rewrites, where the fleet tool's registry (sessions_registry.py) resolves the stored value to ONE session: on the OPEN items in the store,
-metadata.owner, the session entries of metadata.needs, and metadata.observers → the permanent id. decision and external stay as words; a needs
+the fields of the FIELDS table below (metadata.owner, mover, then, the session entries of needs, observers, handoff from and to, steps by, and the name that opens a line of next) → the permanent id. decision and external stay as words; a needs
 entry that becomes a second spelling of a session already listed is dropped (the first stays). A closed item is the record of its time and is
-never touched. owner_name, the clocks and every other field stay as they are. roles.json is not part of it: the server's own roles sync writes
+never touched. owner_name, the clocks and every other field stay as they are (a next line is re-keyed in next_by, its writer pair kept). roles.json is not part of it: the server's own roles sync writes
 its `ids` map. The inbox hold lists (held-*.txt, release-*.txt) are the fleet tool's files and are not touched either: stackshot reads them in either
 form (inbox.py, push.py) and never writes a permanent id into them.
 
@@ -42,6 +42,8 @@ from stackshot import paths as _paths
 from stackshot.core import config as _cfg  # noqa: E402
 from stackshot.projects import projects as _prj  # noqa: E402  — write_atomic: a temp file in the state dir, never in the store (the store is a git checkout)
 from stackshot.fleet import sessions_registry as _sr  # noqa: E402
+from stackshot.model import nextlines as _nl  # noqa: E402
+from stackshot.model import steps as _steps  # noqa: E402  — _OPENER_RX: the name that opens a next line
 
 PRODUCTION_CHECKOUT = "~/stackshot"
 REQUEST = "session-ids-migrate.request"       # in the state dir: "apply", or "rollback <undo file>" (one line)
@@ -84,7 +86,110 @@ def _ref(v: Any, rep: dict, where: str, gid: str) -> Any:
     if sid == s:
         rep["same"] += 1
         return v
+    rep.setdefault("moved", {}).setdefault(where, 0)
+    rep["moved"][where] += 1
     return sid
+
+
+def _plan_scalar(meta: dict, rep: dict, gid: str, field: str) -> dict:
+    """owner, mover, then: one stored session reference."""
+    if not str(meta.get(field) or "").strip():
+        return {}
+    new = _ref(meta[field], rep, field, gid)
+    return {field: (meta[field], new)} if new != meta[field] else {}
+
+
+def _plan_needs(meta: dict, rep: dict, gid: str, field: str) -> dict:
+    """The session entries of needs; decision and external stay words; a second spelling of a session already listed is dropped (the first stays)."""
+    needs = meta.get("needs")
+    if isinstance(needs, list):
+        new_l: list = []
+        for x in needs:
+            y = _ref(x, rep, "needs", gid)
+            if str(y).strip().lower() in _KINDS or y not in new_l:
+                new_l.append(y)
+        return {"needs": (list(needs), new_l)} if new_l != needs else {}
+    if needs not in (None, "", []):
+        rep["kept"].append((gid, "needs", repr(needs), "the old one-word form (the server rewrites it at start)"))
+    return {}
+
+
+def _plan_observers(meta: dict, rep: dict, gid: str, field: str) -> dict:
+    obs = meta.get("observers")
+    if not isinstance(obs, list):
+        return {}
+    new_o: list = []
+    for x in obs:
+        y = _ref(x, rep, "observers", gid)
+        if y not in new_o:
+            new_o.append(y)
+    return {"observers": (list(obs), new_o)} if new_o != obs else {}
+
+
+def _plan_handoff(meta: dict, rep: dict, gid: str, field: str) -> dict:
+    """metadata.handoff = {from, to, ...}: the two session references; every other key of the record stays."""
+    h = meta.get("handoff")
+    if not isinstance(h, dict):
+        return {}
+    new = dict(h)
+    for k in ("from", "to"):
+        if isinstance(h.get(k), str) and h[k].strip():
+            new[k] = _ref(h[k], rep, f"handoff.{k}", gid)
+    return {"handoff": (copy.deepcopy(h), new)} if new != h else {}
+
+
+def _plan_steps(meta: dict, rep: dict, gid: str, field: str) -> dict:
+    """metadata.steps = [{text, status, by, at, ...}]: `by`, the session that marked the step."""
+    steps = meta.get("steps")
+    if not isinstance(steps, list):
+        return {}
+    new_s = copy.deepcopy(steps)
+    for s in new_s:
+        if isinstance(s, dict) and isinstance(s.get("by"), str) and s["by"].strip():
+            s["by"] = _ref(s["by"], rep, "steps.by", gid)
+    return {"steps": (copy.deepcopy(steps), new_s)} if new_s != steps else {}
+
+
+def _plan_next(meta: dict, rep: dict, gid: str, field: str) -> dict:
+    """metadata.next: the name that opens a line (`name: the step`) → the id, in the text only. next_by is keyed by a hash of each line's text, so the pair of a line that changes is re-keyed with it
+    (a line found by its text would otherwise lose its writer). An opener with a space in it is a phrase, not a session name, and is skipped."""
+    text = meta.get("next")
+    if not isinstance(text, str) or not text.strip():
+        return {}
+    new_text, pos, rekey = text, 0, []
+    for ent in _nl.split(text):
+        i = new_text.find(ent, pos)
+        if i < 0:
+            rep["kept"].append((gid, "next", ent[:40], "a line the migration cannot place in the text")); continue
+        pos = i + len(ent)
+        m = _steps._OPENER_RX.match(ent)
+        if not m or " " in m.group("name") or m.group("name").lower() in _KINDS:
+            continue
+        sid = _ref(m.group("name"), rep, "next", gid)
+        if sid != m.group("name"):
+            ent2 = ent[:m.start("name")] + sid + ent[m.end("name"):]
+            new_text = new_text[:i] + ent2 + new_text[i + len(ent):]
+            pos = i + len(ent2)
+            rekey.append((_nl.key_of(ent), _nl.key_of(ent2)))
+    if new_text == text:
+        return {}
+    out: dict = {"next": (text, new_text)}
+    pairs = meta.get("next_by")
+    if isinstance(pairs, list):
+        new_p = copy.deepcopy(pairs)
+        for old_k, new_k in rekey:
+            j = next((j for j, q in enumerate(new_p) if isinstance(q, list) and len(q) == 2 and q[1] == old_k), None)
+            if j is not None:
+                new_p[j][1] = new_k
+        if new_p != pairs:
+            out["next_by"] = (copy.deepcopy(pairs), new_p)
+    return out
+
+
+# The fields the migration covers, in the order the dry run lists them: (metadata field, its planner, what it reads as in a report). A planner gives {field: (old, new)} for the metadata fields it would change.
+FIELDS = (("owner", _plan_scalar, ("owner",)), ("needs", _plan_needs, ("needs",)), ("observers", _plan_observers, ("observers",)),
+          ("mover", _plan_scalar, ("mover",)), ("then", _plan_scalar, ("then",)), ("handoff", _plan_handoff, ("handoff.from", "handoff.to")),
+          ("steps", _plan_steps, ("steps.by",)), ("next", _plan_next, ("next",)))
 
 
 def plan_item(gid: str, it: Any, rep: dict) -> dict[str, Any] | None:
@@ -99,30 +204,8 @@ def plan_item(gid: str, it: Any, rep: dict) -> dict[str, Any] | None:
     if not isinstance(meta, dict):
         return None
     out: dict[str, Any] = {}
-    if str(meta.get("owner") or "").strip():
-        new = _ref(meta["owner"], rep, "owner", gid)
-        if new != meta["owner"]:
-            out["owner"] = (meta["owner"], new)
-    needs = meta.get("needs")
-    if isinstance(needs, list):
-        new_l: list = []
-        for x in needs:
-            y = _ref(x, rep, "needs", gid)
-            if str(y).strip().lower() in _KINDS or y not in new_l:
-                new_l.append(y)
-        if new_l != needs:
-            out["needs"] = (list(needs), new_l)
-    elif needs not in (None, "", []):
-        rep["kept"].append((gid, "needs", repr(needs), "the old one-word form (the server rewrites it at start)"))
-    obs = meta.get("observers")
-    if isinstance(obs, list):
-        new_o: list = []
-        for x in obs:
-            y = _ref(x, rep, "observers", gid)
-            if y not in new_o:
-                new_o.append(y)
-        if new_o != obs:
-            out["observers"] = (list(obs), new_o)
+    for field, planner, _wheres in FIELDS:
+        out.update(planner(meta, rep, gid, field))
     return out or None
 
 
@@ -180,13 +263,19 @@ def read_request() -> tuple[str, str]:
 def summary(rep: dict, apply: bool = False) -> str:
     out = []
     for gid, field, was, now in rep["changed"]:
-        out.append(f"{'changed' if apply else 'would change'}: {gid} {field}: {was} → {now}")
+        out.append(f"{'changed' if apply else 'would change'}: {gid} {field}: {str(was).replace(chr(10), ' / ')} → {str(now).replace(chr(10), ' / ')}")
     for gid, field, v, why in rep["kept"]:
         out.append(f"kept: {gid} {field}: {v} — {why}")
     for gid, field, why in rep["skipped"]:
         out.append(f"skipped: {gid} {field}: {why}")
     for gid, why in rep["errors"]:
         out.append(f"error: {gid}: {why}")
+    by = {w: [0, 0] for _f, _p, ws in FIELDS for w in ws}
+    for w, n in (rep.get("moved") or {}).items():
+        by.setdefault(w, [0, 0])[0] = n
+    for _g, w, _v, _why in rep["kept"]:
+        by.setdefault(w, [0, 0])[1] += 1
+    out.append("by field (values to move to an id, values kept): " + "; ".join(f"{w} {a}, {b}" for w, (a, b) in by.items()))
     out.append(f"{'applied' if apply else 'dry run (nothing written)'}: {len(rep['changed'])} field(s) to change in open items, {len(rep['kept'])} kept, "
                f"{rep['same']} already permanent ids, {rep['closed']} closed item(s) untouched, {rep['written']} item file(s) written"
                + (f", undo file {rep['undo']}" if rep.get("undo") else ""))

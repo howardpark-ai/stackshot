@@ -77,8 +77,9 @@ it has now, and the inbox line keeps the permanent id it was put for, so a poll 
 The one-time move of what is already stored: `python3 stackshot/fleet/session_ids.py migrate --dry-run` (read-only) says what it would change and what it
 keeps (and why). The command never writes an item. `migrate --request` writes `<state>/session-ids-migrate.request`, and the server applies
 the move at its next start, before it starts any writer thread or serves a request (so nothing else writes an item meanwhile). The request is consumed
-even when the registry is unreadable at that start (nothing is done): fix the registry and request again. It rewrites the creator (`metadata.owner`), needs and
-observers of open items only (a closed item is a record of its time and is never touched), and writes
+even when the registry is unreadable at that start (nothing is done): fix the registry and request again. It rewrites, on open items only (a closed item is a record of its time and is never touched), the creator (`metadata.owner`), needs, observers, `mover`, `then`, the `from` and `to`
+of a hand-off, the `by` of each step and the session name that opens a line of `next` (the line's writer pair in `next_by` follows it), where the registry resolves
+the name to one session; a name it cannot place, or two sessions carry, stays as written. The dry run ends with a count per field (values to move, values kept). It writes
 `<state>/session-ids-undo-<UTC time>.json` (gid, field, old, new) before it changes the first item. `python3 stackshot/fleet/session_ids.py rollback <undo file>`
 asks the same way (the request names the undo file) and the server puts each field back where it still holds what the migration wrote. A
 failure is logged and the start goes on. A second request changes nothing. `roles.json` is written by the server's own roles sync, and the

@@ -362,7 +362,7 @@ def _mover_backfill_pass(apply: bool = True) -> list[dict[str, Any]]:
 
 def _session_ids_pass() -> str:
     """Once, at server start and before it serves a request (step B): when `<state>/session-ids-migrate.request` exists, apply the move of open
-    items' creator (metadata.owner), needs and observers to permanent session ids (session_ids.py), or put a past one back (the request names its undo file). The
+    items' session references (the FIELDS table of session_ids.py: owner, needs, observers, mover, then, hand-off from and to, steps by, next-line openers) to permanent session ids, or put a past one back (the request names its undo file). The
     request is consumed first, so a crash never loops (a request met while the registry is unreadable is consumed too: ask again once it reads). It is
     safe because it runs before the server starts any writer thread or serves a request, so nothing else writes an item meanwhile (not because every
     writer takes the item lock: _update does not); the pass still holds the item lock, which the threads that do take it respect. It writes the undo file (<state>/session-ids-undo-<UTC time>.json: gid, field, old, new) before it touches the first item, and saves each item through
