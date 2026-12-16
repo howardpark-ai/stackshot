@@ -353,6 +353,38 @@ check("shared: an old record without also reads and is found for its item only",
 call(action="update", number=n_old, page=shared(41, 42), sender="my-x")
 check("shared: an old record updated with a second link gains it", rec(n_old)["also"] == ["g42"] and numbers("g42") == [n_old], rec(n_old))
 
+# the card draws the canvas the item's ask links; a later page that only links the item never replaces it
+def put_item(n, ask):
+    meta = {"owner": OWNER, "project": "projects/alpha", "next": "the next step", "needs": ["decision"]}
+    if ask is not None:
+        meta["ask"] = ask
+    (T / f"store/g/{n}.json").write_text(json.dumps({"id": str(n), "subject": f"[home] item {n}", "description": "A thing. It lives here. Finished when it works.", "status": "open",
+                                                    "updated": now - 3600, "state_updated": now - 3600, "confirmed": now - 3600, "metadata": meta}))
+
+
+def added(n, body="<p>x</p>"):
+    return int(call(action="add", page=page(n, body), sender="my-x").split("\n")[0].rsplit("/", 1)[1])
+
+
+def first_frame(blk):
+    m = re.search(r'/canvas/(\d+)/raw', blk)
+    return int(m.group(1)) if m else None
+
+
+n_a = added(51, "<p>alpha</p>")
+n_b = added(51, "<p>beta</p>")
+put_item(51, f"Decide alpha or beta: {BOARD}/canvas/{n_a}")
+check("ask canvas: the later canvas is the newest naming the item", numbers("g51") == [n_b, n_a], numbers("g51"))
+check("ask canvas: the card draws the canvas the ask links, the later one is older", first_frame(_ui_canvas.item_block("g51")[0]) == n_a and f"/canvas/{n_b}/raw" in _ui_canvas.item_block("g51")[0], _ui_canvas.item_block("g51")[0])
+n_c = added(52, "<p>gamma</p>")
+n_d = added(52, "<p>delta</p>")
+put_item(52, "Decide gamma or delta")
+check("ask canvas: an ask with no canvas link draws the newest", first_frame(_ui_canvas.item_block("g52")[0]) == n_d, numbers("g52"))
+put_item(52, f"Decide: {BOARD}/canvas/{n_a}")
+check("ask canvas: an ask that links a canvas that does not name the item draws the newest", first_frame(_ui_canvas.item_block("g52")[0]) == n_d, numbers("g52"))
+put_item(52, f"Decide: {BOARD}/canvas/{n_c}/versions/20200101T000000.000000Z")
+check("ask canvas: a version address of the canvas counts as a link to it", first_frame(_ui_canvas.item_block("g52")[0]) == n_c, numbers("g52"))
+
 # ---------------------------------------------------------------- 9b. a board whose item ids carry a letter (s48): every address the board prints for the item names it
 # Two such boards: one keeps the default issues letter and holds the items under s (the page address is /items/s48, and a bare 48 is g48, no item), one has s as its issues letter (/items/48 is s48 too).
 (T / "store/s").mkdir(exist_ok=True)

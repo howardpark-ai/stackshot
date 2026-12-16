@@ -121,12 +121,21 @@ LINKS_JS = _bar.LINK_FN + "window.addEventListener('message',function(e){canvasL
 ITEM_FIT = "<script>(function(){" + FIT_JS + LINKS_JS + "function ssToItem(k,p){location.href=p+k}function t(){fitIn(document)}t();if(window.MutationObserver)new MutationObserver(t).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']})})()</script>"
 
 
+def _ask_of(gid: str) -> str:
+    """The item's ask text, "" when it has none or cannot be read: the canvas the ask links is the one drawn first (service/canvas.py for_item)."""
+    try:
+        from stackshot.service.store import _load
+        return str(((_load(gid).get("metadata") or {}).get("ask")) or "")
+    except Exception:      # noqa: BLE001  (an item that cannot be read: the newest canvas leads)
+        return ""
+
+
 def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
     """(the canvases of the item `gid` drawn for the brief and the item page, whether it has any). Every canvas that names the item is drawn, whatever the item's state (service/canvas.py for_item):
-    the newest in a frame of its own raw address, in the same sandboxed frame the shell uses (`allow-scripts` and nothing else), with a link under it to its page (its versions, the way back); the
+    the one its ask links (else the newest) in a frame of its own raw address, in the same sandboxed frame the shell uses (`allow-scripts` and nothing else), with a link under it to its page (its versions, the way back); the
     older ones in one fold under it, each the same way (the frames in the fold load only when it is opened). The frame's address carries the page's hash, so a revised canvas is a different block. `fit` (the board's panel) adds `&fit=1` to each address, so the page reports its height and the panel sizes the frame to it (service/canvas_page.py)."""
     try:
-        recs = _canvas.for_item(gid)
+        recs = _canvas.for_item(gid, _ask_of(gid))
     except Exception:      # noqa: BLE001  (a store that cannot be read: the item is drawn without a canvas)
         recs = []
     if not recs:
@@ -152,7 +161,7 @@ CARRIED_CSS = "form.ianswer.cvcarried.cvadopted>b,form.ianswer.cvcarried.cvadopt
 def _newest_page(gid: str) -> str | None:
     """The current page's text of the newest canvas that names the item `gid`; None when there is none or it cannot be read."""
     try:
-        recs = _canvas.for_item(gid)
+        recs = _canvas.for_item(gid, _ask_of(gid))
         raw = _canvas.page(int(recs[0]["number"]), recs[0]["current"]) if recs else None
     except Exception:      # noqa: BLE001  (a store that cannot be read: the item has no canvas to carry its decision)
         return None
