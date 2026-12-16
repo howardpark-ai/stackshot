@@ -52,6 +52,7 @@ from stackshot.projects.project_registry import ROLES, ROSTER, _registry, _roles
 from stackshot.service import agents as _agents
 from stackshot.service import answer_handover as _handover
 from stackshot.service import ask_named as _ask_named
+from stackshot.service import client_words as _words
 from stackshot.service import consent_list as _consent_list
 from stackshot.service import contacts as _contacts
 from stackshot.service import foryou as _fy
@@ -65,6 +66,15 @@ from stackshot.waits import waiting as _wt
 
 
 NO_SUCH_READ = "no such read"       # what the client API answers (404) to a verb no branch of _client_get took; the route reads it to tell a verb it handled from a guess
+
+
+_LOCALE_READS = ("items", "involved", "your-move", "requests")
+
+
+def _in_locale(got: tuple[int, str, str], locale: str, fields: tuple[str, ...]) -> tuple[int, str, str]:
+    """A list read's answer with its rows' text in the asked language (English: the answer as it is)."""
+    status, ctype, body = got
+    return (status, ctype, _words.localize_rows(body, _words.Words(locale), fields)) if status == 200 and locale == "ko" else got
 
 
 def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
@@ -122,12 +132,14 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             except Exception:  # noqa: BLE001  — the local copy's answer stands
                 pass
         return 200, "application/json", json.dumps({"key": key, "ts": ts or None})
+    if what in _LOCALE_READS and (locale := _words.asked(params)) is None:      # `locale=en|ko` on the reads that carry item text (service/client_words.py)
+        return 400, "text/plain", _words.REFUSAL
     if what == "items":
         with _passmemo.scope():         # each row asks for its contact, which reads the board roster: built once for the read
-            return _client_items(str(params.get("key") or ""))
+            return _in_locale(_client_items(str(params.get("key") or "")), locale, ("next",))
     if what == "involved":              # the open items a session is the contact of or an observer on, newest write first (client.py get involved <session>)
         with _passmemo.scope():         # its contact lookup asks for the session roles once per open item: built once for the read
-            return _client_involved(str(params.get("key") or ""))
+            return _in_locale(_client_involved(str(params.get("key") or "")), locale, ())
     if what == "asks-named":            # the standing asks the session wrote or moves that a message which reached it since its turn began names (service/ask_named.py; the end-of-turn board question)
         return _ask_named._client_asks_named(str(params.get("key") or ""), str(params.get("since") or ""))
     if what == "item-facts":
@@ -153,7 +165,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         return _consent_list.payload(params)
     if what == "your-move":             # the owner's whole Your move group, the home page's own list with no cap (client.py get your-move)
         with _passmemo.scope():         # with the queue rule on, the group asks for the session roles once per item an agent moves: built once for the read
-            return _client_your_move()
+            return _in_locale(_client_your_move(), locale, ("ask",))
     if what == "test-items":            # the explicit list of the test items, which no other list shows (client.py get test-items)
         return _client_test_items()
     if what == "holds":                 # the open items on hold whose hold names no reason: read only, each mover releases its own
@@ -171,10 +183,10 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 400, "text/plain", "done_hours = whole hours a closed item stays listed (24 by default, 168 at most)"
         from stackshot.service import request_item as _request_item   # imported at use: request_item reads this module's mover label
         with _passmemo.scope():         # each row's mover reads the session roles: built once for the read
-            return 200, "application/json", json.dumps(_request_item.listing(int(hours)), ensure_ascii=False)
+            return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale)), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
         return 200, "application/json", json.dumps(_fy.payload(), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>] | project?key=<id | page key | slug> | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session> | involved?key=<session> | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>] | open-records?key=<session> | anchors-record | projects-record | roster | answer?key=<item id> | notice?key=<notice id> | holds | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you | your-move | test-items | whoami | config | roles | state-files"
+    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>] | open-records?key=<session> | anchors-record | projects-record | roster | answer?key=<item id> | notice?key=<notice id> | holds | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
 
 
 def _json_file(path: Any) -> Any:

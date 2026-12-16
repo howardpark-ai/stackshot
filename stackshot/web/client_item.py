@@ -1,7 +1,7 @@
 """client_item.py: `GET /client/items/{key}`, one item for a signed-in client caller (a chat strip that shows what an item asks and says), read only.
 
-`payload(key)` -> (status, JSON body): 200 `{key, title, state, mover, needs, ask, step, brief, description, canvases, updated}`, 404 for a key that names no item (a key that is no id too, as the watch route
-answers it). There are no answer fields: what was answered on the item, and who, stay on the item's page.
+`payload(key, locale)` -> (status, JSON body): 200 `{key, title, state, mover, needs, ask, step, brief, description, canvases, updated}`, 404 for a key that names no item (a key that is no id too, as the watch route
+answers it). `locale` (the `locale` query of the route, `en` by default) is `ko` to get `title`, `ask`, `step`, `brief` and `description` in the Korean the translator stores (service/client_words.py), each in English where none is stored yet; `en` is the answer as it was before the parameter. There are no answer fields: what was answered on the item, and who, stay on the item's page.
 
   key          the id as a person reads it (`<board name>#N`)
   title        the subject, without its filing prefix (what `your-move` calls `subject`)
@@ -28,11 +28,11 @@ from stackshot.core import instance as _inst
 from stackshot.github import ghsync as _gh
 from stackshot.model import brief_text as _brief_text
 from stackshot.model import states as _states
-from stackshot.model import title_label as _tl
 from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_of
 from stackshot.service import canvas as _canvas
 from stackshot.service import client_reads as _cr
+from stackshot.service import client_words as _words
 from stackshot.service.store import _load, _path
 from stackshot.web import render as _rmod
 from stackshot.web.page_debts import _shown_needs
@@ -57,7 +57,7 @@ def _canvases(gid: str) -> list[dict[str, Any]]:
     return [{"number": r["number"], "title": r["title"], "url": f"{base}{_canvas.PATH}/{r['number']}"} for r in _canvas.all_for_item(gid)]
 
 
-def payload(key: str) -> tuple[int, dict[str, Any]]:
+def payload(key: str, locale: str = "en") -> tuple[int, dict[str, Any]]:
     k = str(key or "").strip()
     try:
         gid = _norm_id("board#" + k if k.isdigit() else k)
@@ -67,14 +67,15 @@ def payload(key: str) -> tuple[int, dict[str, Any]]:
     item = dict(item, gid=gid)
     m = item.get("metadata") or {}
     closed = item.get("status") == "completed"
+    w = _words.Words(locale)
     return 200, {
-        "key": _gh.shown(gid), "title": _tl.bare(item.get("subject")),
+        "key": _gh.shown(gid), "title": w.title(gid, item.get("subject")),
         "state": "closed" if closed else _cr._item_list(item),
         "mover": "" if closed else _cr._item_mover_label(item, _anc.names()),
         "needs": [] if closed else _shown_needs(_needs_of(m)),
-        "ask": _rmod.open_ask(item),
-        "step": "" if closed else _states.clean(m.get("step")),
-        "brief": _brief_text.kept(item), "description": str(item.get("description") or ""),
+        "ask": w(gid, _rmod.open_ask(item)),
+        "step": "" if closed else _states.clean(w(gid, m.get("step"))),
+        "brief": w(gid, _brief_text.kept(item)), "description": w(gid, str(item.get("description") or "")),
         "canvases": _canvases(gid), "updated": _updated(item, gid),
     }
 

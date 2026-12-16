@@ -197,8 +197,8 @@ other read; the answer is no-store JSON, made in a worker thread; a read-only st
     tok = open(client.mint("box-far")).read().strip(); H = {"Authorization": "Bearer " + tok}
     from starlette.testclient import TestClient
     seen_threads = []; _real = _rt_client._client_item.payload
-    def spy(key):
-        seen_threads.append(threading.current_thread().name); return _real(key)
+    def spy(key, locale="en"):
+        seen_threads.append(threading.current_thread().name); return _real(key, locale)
     _rt_client._client_item.payload = spy
     app = server.mcp.http_app()
     FIELDS = ["key", "title", "state", "mover", "needs", "ask", "step", "brief", "description", "canvases", "updated"]
