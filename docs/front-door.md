@@ -741,3 +741,22 @@ The other scenarios cover the pieces, in one process:
 `tests/frontdoor_checks_scenario.py` covers `board_verify_urls` over two stand-in boards: the settings, a token of the first board answered by it alone, a token of the second board accepted, a token neither knows (401 with the first board's text), a second board that does not answer (503), and the unchanged behavior without the table.
 
 `tests/frontdoor_skills_scenario.py` covers [The shared skills area](#the-shared-skills-area): a stand-in brain under the real front door, the owner and an editor writing under `team-skills/` with `edited_by` set by the door and one log line each, a plain member refused with the proposal sentence and the brain never reached, a proposal written and applied, the slug tricks refused for everyone, an unclassified tool refused for a page under either area, an editor removed or named in the config taking effect on the open session, a brain with no setting served as before, every tool of today's catalog classified (and a live brain's, when `SKILLS_CATALOG_URL` and `SKILLS_CATALOG_TOKEN_FILE` name one), the instructions paragraph and the config notes.
+## The sessions page
+
+A board can offer the pages of a sessions manager (a separate program, on another machine) under `/sessions/` of its own address, for the board's owner alone. The owner signs in once, at the board's address, and finds a Sessions icon next to Log out; nothing of the manager is reachable without that sign-in.
+
+```toml
+[sessions_proxy]
+url = "https://192.0.2.10:8445"        # the manager's private HTTPS listener
+host = "sessions.example.test"         # the name in its certificate
+key_file = "~/.config/stackshot/sala-proxy.key"
+```
+
+- **Who.** The check is made by the board server, on its own browser sign-in (the proxy's `forward_auth` answers a connector's bearer token and cannot name a browser). Signed out: a browser is sent to the sign-in and comes back, a script gets a 401. Signed in and not an owner (a member who is no admin, see `admin` in `[[members]]`): 403, and nothing is sent. The owner is the board's admin, the first member unless others are written `admin = true`. The Sessions icon is drawn for the owner only.
+- **What is sent.** `/sessions` is taken off the path and the query is kept. The request goes to `url` with `Host` and the TLS server name set to `host`, and the certificate is always checked (a name that does not match, or an unknown authority, is a 502). Two headers say who is calling: `X-Forwarded-User` (the owner's sign-in address) and `X-Stackshot-Proxy-Key` (the key). The caller's own cookie and authorization never leave this server. A POST's `Origin` must be this address (else 403) and goes on in the manager's own name. Bodies are capped at 1 MiB.
+- **The key.** It is read from `key_file` and read again whenever the file's modification time changes, so a rotation needs no restart. A missing, empty, too short or loosely protected file makes every `/sessions/` request a 403 with a line in the log (never the value), and an empty key is never sent. Create the file by hand, mode 600, with the value the manager is given.
+- **The terminal is not reachable.** `/sessions/tty...` and `/sessions/terminal...` are a 404 before anything is sent, and so is an address with a dot segment, an empty part, a backslash or an encoded slash, dot or NUL. The bare `/sessions` goes to `/sessions/`.
+- **The live stream** is handed on as it arrives, never held back. `Set-Cookie` and the connection headers of an answer are dropped, and a `Location` in the manager's own name is put under `/sessions`.
+- **A standby** answers 503, as for any write. The route is always there: with no `[sessions_proxy]` table it is a 404, and a change of the table needs no restart.
+
+Checked by `tests/sessions_proxy_scenario.py`: a fake upstream with its own certificate authority.

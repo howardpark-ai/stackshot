@@ -1460,6 +1460,12 @@ def frontdoor_splitter_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     return frontdoor_splitter_config.notes(cfg)
 
 
+def sessions_proxy_notes(cfg: dict[str, Any] | None = None) -> list[str]:
+    """The lines for the `[sessions_proxy]` table (core/sessions_proxy_config.py judges it): [] when the config has no such table. Imported at call time: that module reads this one."""
+    from stackshot.core import sessions_proxy_config
+    return sessions_proxy_config.notes(cfg)
+
+
 _bad = refused()
 if _bad:
     raise SystemExit("\n".join(_bad))

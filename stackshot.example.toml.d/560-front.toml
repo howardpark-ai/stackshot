@@ -53,6 +53,12 @@ request_item_senders = []                           # the agents whose hand-off 
 # brains = []                                      # the front door's brain backends (names): never shown as a board of the menu, the / list or the all-boards view; `stackshot board-create` writes it
 # verify_secret_file = "~/.config/stackshot/frontdoor-verify.key"   # the secret the sign-in service signs a token check with (private to the owner, mode 600): set = the board answers GET /frontdoor/verify for a request carrying that signed header and a bearer token (who the board's own sign-in says the token is for); unset = no such route. Works alone
 
+# [sessions_proxy]                                  # the sessions manager's pages under /sessions/ of this address, for the board's owner alone (docs/front-door.md, "The sessions page"). Read live; absent = off, /sessions/ is a 404
+# url = "https://192.0.2.10:8445"                   # REQUIRED: the manager's private HTTPS listener (an https address, optional port, no path); the connection goes here
+# host = "sessions.example.test"                    # the name in the listener's certificate, sent as the TLS server name and as Host; the certificate is always checked. Default: the url's host (a name, never an IP)
+# key_file = "~/.config/stackshot/sala-proxy.key"   # the shared key sent as X-Stackshot-Proxy-Key (private to the owner, mode 600; 16 characters or more); read again when the file changes. Missing or weak = every /sessions/ request is a 403
+# timeout_seconds = 30                              # connect and read limit of a call (above 0, up to 300); the live event stream has no read limit
+
 # [frontdoor_signin]                                # the sign-in service the proxy's forward_auth asks (python -m stackshot.frontdoor.signin; docs/front-door.md, "The sign-in service"). A separate program on 127.0.0.1. Restart-only
 # listen_port = 8021                                # a whole number from 1 to 65535 (anything else reads as 8021)
 # board_verify_url = "http://127.0.0.1:8010/frontdoor/verify"  # REQUIRED: the token check of a board that sets [behind_frontdoor] verify_secret_file
