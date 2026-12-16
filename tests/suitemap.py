@@ -392,7 +392,7 @@ and every release waits for it. Now a full run is a matrix of SHARDS jobs, each 
 merges their results and passes only when every shard passed and every suite is in exactly one of them: the merge queue's and main's
 tests.yml run is plain (`run --report`, then `complete`), the scheduled refresh's is measured (`measure`, then `merge`, which also writes the map). `shard_plan` puts every suite in exactly one shard: with a map, the longest suites
 first, each into the shard with the least time so far (the plain time `plain_seconds` that `measure` records for the gate, the measured one with `--traced` for the refresh or when the map holds no plain time) (a suite the map does not know counts as the median; ties go by
-name and then the lower shard), so the shards end at about the same time; without a map (or one with no times), a stable hash
+name and then the lower shard), so the shards end at about the same time (with `plan --runs N` the times are instead the median of what the newest N merge-queue runs measured, the map's only for a suite none of them timed; too few or stale runs, or a failed download, plan by the map and say so on stderr); without a map (or one with no times), a stable hash
 of the name. The plan is made ONCE per run, by the `shards` job (`plan`, with the map from the cache, or none: a cache miss gives the hash
 plan, for all six lists alike), and handed to the `measure` matrix as job outputs; each shard runs the list it is given and
 does not plan, so a cache miss in one shard cannot make it plan differently from the others. `merge` and `complete` find the suite that
@@ -2885,9 +2885,11 @@ def shard_count(n):
     return min(SHARDS, max(1, -(-n // SHARD_BUDGET)))
 
 
-def shard_plan(names, n, m=None, plain=False):
+def shard_plan(names, n, m=None, plain=False, recent=None):
     """names split into n lists, every name in exactly one; balanced by the map's measured seconds when it has any, else by a stable hash.
-    With `plain`, a suite is balanced by its `plain_seconds` (the time of a run without strace and coverage, which the gate's shards are) when the map holds one; one that holds none (an older map) by its measured seconds, as without `plain`"""
+    With `plain`, a suite is balanced by its `plain_seconds` (the time of a run without strace and coverage, which the gate's shards are) when the map holds one; one that holds none (an older map) by its measured seconds, as without `plain`.
+    With `recent` ({suite: seconds}, what `recent_medians` makes), those times replace the map's: they were measured by the runs the plan is for. A suite they lack takes the map's time scaled by the ratio of the two over the suites both hold
+    (the map was measured elsewhere); one neither holds takes the median of the known, never 0"""
     if n < 1:
         raise ValueError("a shard plan needs at least one shard")
     names = sorted(set(names))
@@ -2900,6 +2902,10 @@ def shard_plan(names, n, m=None, plain=False):
             continue
         if v > 0:
             secs[k] = v
+    if recent:
+        both = [k for k in secs if recent.get(k, 0) > 0]
+        scale = sum(recent[k] for k in both) / sum(secs[k] for k in both) if both else 1.0
+        secs = {**{k: v * scale for k, v in secs.items()}, **{k: v for k, v in recent.items() if v > 0}}
     known = sorted(secs[k] for k in names if k in secs)
     out = [[] for _ in range(n)]
     if not known:
@@ -2913,6 +2919,112 @@ def shard_plan(names, n, m=None, plain=False):
         out[i].append(k)
         load[i] += secs.get(k, median)
     return [sorted(x) for x in out]
+
+
+RECENT_MIN_RUNS = 3      # fewer merge-queue runs than this are too few to take a median of: the plan is the newest map's
+RECENT_MAX_AGE = 48      # hours: the newest of the runs is older than this, the times are stale: the plan is the newest map's
+TESTS_WORKFLOW = "tests.yml"   # the workflow whose merge-queue runs hand on a report a shard (`run --report`), the artifact `suiterun-shard-N`
+
+
+def usable_seconds(e):
+    """the time of a report's suite entry when it passed and holds a finite positive number, else None"""
+    if not isinstance(e, dict) or e.get("ok") is not True:
+        return None
+    v = e.get("seconds")
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 86400 * 366:
+        return None
+    return float(v)
+
+
+def recent_medians(reports):
+    """{suite: median of its seconds over the reports that timed it}: a failed entry or a bad time counts for nothing"""
+    seen = {}
+    for r in reports:
+        for k, e in (r.get("suites") or {}).items() if isinstance(r, dict) and isinstance(r.get("suites"), dict) else ():
+            v = usable_seconds(e)
+            if v is not None:
+                seen.setdefault(k, []).append(v)
+    out = {}
+    for k, xs in seen.items():
+        xs.sort()
+        out[k] = xs[len(xs) // 2] if len(xs) % 2 else (xs[len(xs) // 2 - 1] + xs[len(xs) // 2]) / 2
+    return out
+
+
+def read_run_folders(root):
+    """[the reports of each run] for a folder holding one folder a run (each with the run's reports as .json files, at any depth); a report that cannot be read, or is no run report, is left out, and so is a run with none"""
+    runs = []
+    for d in sorted(os.listdir(root)):
+        reports = []
+        for dirpath, _, files in sorted(os.walk(os.path.join(root, d))):
+            for f in sorted(files):
+                if not f.endswith(".json"):
+                    continue
+                try:
+                    with open(os.path.join(dirpath, f)) as fh:
+                        r = json.load(fh)
+                except (OSError, ValueError):
+                    continue
+                if isinstance(r, dict) and r.get("kind") == RUN_REPORT and isinstance(r.get("suites"), dict):
+                    reports.append(r)
+        if reports:
+            runs.append(reports)
+    return runs
+
+
+def download_recent_runs(n, dest, timeout=None):
+    """download the run reports of the newest n successful merge-queue runs of the tests workflow into dest/<run id>/; (newest run's start as a datetime or None, None) or (None, why not)"""
+    repo = origin_repo()
+    if not repo:
+        return None, "`origin` is not a GitHub remote"
+    runs, err = gh_json(f"repos/{repo}/actions/workflows/{TESTS_WORKFLOW}/runs?event=merge_group&status=success&per_page={max(n, 1)}", timeout=timeout)
+    if err:
+        return None, err
+    got = [r for r in (runs.get("workflow_runs") or []) if isinstance(r, dict) and r.get("id")][:n]
+    if not got:
+        return None, "no successful merge-queue run"
+    for r in got:
+        try:   # a run whose reports are gone (artifacts expire) is left out: the minimum below decides whether enough are left
+            subprocess.run(["gh", "run", "download", str(r["id"]), "--repo", repo, "-p", "suiterun-shard-*", "-D", os.path.join(dest, str(r["id"]))], capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.SubprocessError):
+            continue
+    try:
+        return datetime.datetime.fromisoformat(str(got[0]["created_at"]).replace("Z", "+00:00")), None
+    except (KeyError, ValueError):
+        return None, "the newest run has no start time"
+
+
+def recent_times(args):
+    """(times, note): the median seconds per suite of the newest merge-queue runs (`--runs N` from GitHub, or `--runs-dir D`, one folder a run), and a line saying what the plan used. Times None, with a note
+    saying why, when there are none, too few runs (RECENT_MIN_RUNS) or stale ones (RECENT_MAX_AGE): the plan is then the newest map's. Never raises."""
+    if not getattr(args, "runs", 0) and not getattr(args, "runs_dir", None):
+        return None, None
+    scratch = None
+    try:
+        started = None
+        root = args.runs_dir
+        if not root:
+            scratch = tempfile.mkdtemp(prefix="recent-runs-")
+            root = scratch
+            started, err = download_recent_runs(args.runs, root, timeout=FETCH_TIMEOUT)
+            if err:
+                return None, f"suitemap: plan: recent run times not used ({err}): the plan is by the newest map"
+        runs = read_run_folders(root)
+        if len(runs) < RECENT_MIN_RUNS:
+            return None, f"suitemap: plan: recent run times not used (reports of {len(runs)} run(s), need {RECENT_MIN_RUNS}): the plan is by the newest map"
+        if started is not None:
+            age = (datetime.datetime.now(datetime.timezone.utc) - started).total_seconds() / 3600
+            if age > RECENT_MAX_AGE:
+                return None, f"suitemap: plan: recent run times not used (the newest run is {age:.0f} hours old, the limit is {RECENT_MAX_AGE}): the plan is by the newest map"
+        times = recent_medians([r for run in runs for r in run])
+        if not times:
+            return None, "suitemap: plan: recent run times not used (the reports hold no usable time): the plan is by the newest map"
+        return times, f"suitemap: plan: balanced by the median of the last {len(runs)} runs' measured times ({len(times)} suites timed; the others by the map's, scaled)"
+    except Exception as e:   # the plan must come out: a bad source is the newest map's plan
+        return None, f"suitemap: plan: recent run times not used ({type(e).__name__}): the plan is by the newest map"
+    finally:
+        if scratch:
+            shutil.rmtree(scratch, ignore_errors=True)
 
 
 def shard(args):
@@ -2939,7 +3051,10 @@ def plan(args):
             return 2
     names = every if only is None else only
     k = args.of if only is None else min(args.of, shard_count(len(names)))   # a selection takes the shards it needs; the others are planned empty and never started
-    lists = shard_plan(names, k, load_map(args.map) if args.map else None, plain=not args.traced) + [[] for _ in range(args.of - k)]
+    times, note = recent_times(args)
+    if note:
+        print(note, file=sys.stderr, flush=True)   # stdout is the job's outputs (`shardI=`, `matrix=`): a line that is none of them would break them
+    lists = shard_plan(names, k, load_map(args.map) if args.map else None, plain=not args.traced, recent=times) + [[] for _ in range(args.of - k)]
     for i, one in enumerate(lists):
         print(f"shard{i}={' '.join(one)}")
     print("matrix=" + json.dumps({"shard": list(range(k))}, separators=(",", ":")))   # the `measure` job's matrix (fromJSON): the shards that have a list
@@ -4249,7 +4364,7 @@ def main():
     p = sub.add_parser("measure"); p.add_argument("--map", required=True); p.add_argument("--prev"); p.add_argument("-T", "--timeout", type=int, default=900); p.add_argument("suites", nargs="*")
     p = sub.add_parser("run", description="run the named suites plainly; a failed suite is run once more (not a timeout), and a suite that passes the second run is reported flaky and passes; exit 1 when one still fails and is not quarantined (tests/quarantine.toml). With no suite named it runs nothing and exits 2 with one line on stderr (pass names, or use `select` to list them): an empty list is never a green run. --report FILE writes which suites ran and whether each passed (`complete` reads it).")
     p.add_argument("-T", "--timeout", type=int, default=600); p.add_argument("--report"); p.add_argument("suites", nargs="*")
-    p = sub.add_parser("plan"); p.add_argument("--of", type=int, required=True); p.add_argument("--map"); p.add_argument("--only", nargs="*"); p.add_argument("--traced", action="store_true")
+    p = sub.add_parser("plan"); p.add_argument("--of", type=int, required=True); p.add_argument("--map"); p.add_argument("--runs", type=int, default=0, help="balance by the median of the times the newest N merge-queue runs measured (needs gh and a token; a failure plans by the map)"); p.add_argument("--runs-dir", help="the same, from a folder holding one folder of run reports a run"); p.add_argument("--only", nargs="*"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("shard"); p.add_argument("--of", type=int, required=True); p.add_argument("--index", type=int, required=True); p.add_argument("--map"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("merge"); p.add_argument("--map", required=True); p.add_argument("shards", nargs="+")
     p = sub.add_parser("complete"); p.add_argument("reports", nargs="*")
