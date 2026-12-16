@@ -396,6 +396,10 @@ finally:
 check("web: a hostile basis text, subject and setter are escaped in the row", "/items/a70" in sm and "<script>" not in sm and "&lt;script&gt;" in sm and "<img" not in sm and "&lt;img" in sm
       and "&quot;q&quot;" in sm.replace("&#x27;", "'") and "<b>x</b>" not in sm and "set by" not in sm and "&lt;b&gt;x" not in sm and "<i>subject</i>" not in sm, sm)
 check("web: ...the setter, a session, is shown neither by its name nor by its id", "/items/a71" in sm and "set by" not in sm and "home-stew" not in sm and U["home-stew"] not in sm, sm[sm.find("/items/a71"):][:400])
+item(72, hold=True, wake=day(42), wait_basis={"text": f"vendor answers on {day(45)}", "wake": day(42), "by": OWNER, "at": now0})      # a member set it: his name stays
+sm = sect(ui_render.Board(f"{tmp}/store", now=mon).html())
+check("web: ...a basis a member set shows 'set by <member>' (only a session's name is left out)", f"set by {OWNER}" in rowof(ui_render.Board(f"{tmp}/store", now=mon).html(), 72) and "set by" not in rowof(ui_render.Board(f"{tmp}/store", now=mon).html(), 71), sm[sm.find("/items/a72"):][:400])
+os.remove(T / "store/a/72.json")
 os.remove(T / "store/a/70.json"); os.remove(T / "store/a/71.json")
 
 # ================================================================ the client API (what tools/cap_words.py --apply sends)

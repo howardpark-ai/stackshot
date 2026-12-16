@@ -88,6 +88,12 @@ CASES["people"] = create("home-sparrow-main")
 store_meta(CASES["people"], mover="home-sparrow-main", written_by=SESS["eng"][0], next=f"home-sparrow-main: {SECRET} four")
 CASES["then"] = create("home-sparrow-main")
 store_meta(CASES["then"], mover=OWNER, then="site-builder", written_by="site-builder", next=f"site-builder: {SECRET} five")
+# 6. the More details fold: an open step a session opened, with a status tag (On agent), a legacy work line (the Work list), a session observer, and a said entry the owner spoke in a session
+CASES["tagged"] = create("home-sparrow-main")
+store_meta(CASES["tagged"], mover="home-sparrow-main", next=f"home-sparrow-main: {SECRET} six", observers=["home-sparrow-main", "site-builder"],
+           steps=[{"text": f"home-sparrow-main: {SECRET} six", "status": "open", _steps.TAG: {"text": "on it", "state": "in progress", "ts": 1760000200.0}}],
+           work=[{"text": "a legacy line", "agent": "site-builder", "state": "in progress", "ts": 1760000300.0}],
+           said=[{"tag": "Acked-by", "quote": "go ahead", "session": SESS["main"][0], "msg": "x1", "ts": 1760000400.0, "checked": True}])
 before = {k: item(g)["metadata"] for k, g in CASES.items()}
 
 def plain(h): return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)\b.*?</\1>", " ", str(h), flags=re.S))).strip()

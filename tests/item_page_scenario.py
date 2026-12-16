@@ -251,11 +251,12 @@ check("a waiting item says no session picks it up: no Mover, no Then row, no Pic
 # ---- 6b. the Creator row: under Owner, on open and closed items, the History's name, a clear label when there is none
 CR_LBL = '<dt><span title="who created this item">Creator</span></dt>'
 cre = lambda h: re.search(r"<dt><span title=\"who created this item\">Creator</span></dt><dd>(.*?)</dd>", side(h))
-created_by = lambda g: re.search(r"created by ([^<]*?)$", [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).strip().split("\n") for x in hist(page(g))][-1][-1]).group(1)
+created_line = lambda g: [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).strip().split("\n") for x in hist(page(g))][-1][-1]
+created_by = lambda g: re.search(r"created by ([^<]*?)$", created_line(g)).group(1)
 hist = lambda h: re.findall(r'<li class="ev ev-[a-z]+">.*?</li>', h[h.find('id="history"'):h.find('id="comments"')], re.S)
 p80, p81, p82 = page("a80"), page("a81"), page("a82")
 check("no Creator row names a session: an open item and a closed one created by a session have none", all(CR_LBL not in side(h) for h in (p1, p2, p7, p80)), side(p1)[:500])
-check("…and the History's \"created by\" says nobody for a session that created it, never its name", all(created_by(g) == "nobody" for g in ("a1", "a7", "a80")), [created_by(g) for g in ("a1", "a7", "a80")])
+check("…and the History's \"created by\" names no one for a session that created it, never its name", all("created by" not in created_line(g) for g in ("a1", "a7", "a80")), [created_line(g) for g in ("a1", "a7", "a80")])
 p19 = page("a83")
 check("a Creator row names a person who created the item (the owner), as the History's \"created by\" does", cre(p19) is not None and cre(p19).group(1) == "Oliver" == created_by("a83"), (cre(p19), created_by("a83")))
 check("an item that names no creator reads \"unknown\" in a muted span, never blank, on an open and a closed item",
@@ -268,7 +269,7 @@ hist = lambda h: re.findall(r'<li class="ev ev-[a-z]+">.*?</li>', h[h.find('id="
 lines = [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).strip().split("\n") for x in hist(h8)]
 check("one entry per revision, newest first: a header line with the time (and the author when he is a person, never a session), then one bullet per change",
       len(lines) == 3 and re.fullmatch(r"Oliver · \w{3} \w{3} \d+\w\w(?: \d{4})? \d\d:\d\d", lines[0][0]) and lines[0][1:] == ["subject edited (was “history item”)"]
-      and "home-other" not in lines[1][0] and lines[1][1:] == ["priority: p2 → p1"] and "home-other" not in lines[2][0] and lines[2][1:] == ["created as “history item” · On agent · created by nobody"], lines)
+      and "home-other" not in lines[1][0] and lines[1][1:] == ["priority: p2 → p1"] and "home-other" not in lines[2][0] and lines[2][1:] == ["created as “history item” · On agent"], lines)
 h41 = page("a41")
 lines41 = [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).strip().split("\n") for x in hist(h41)]
 check("History writes no mover change between two sessions (a member reads no session), and no line for a change of the stored creator, never `owner:`",
@@ -278,7 +279,7 @@ lines43 = [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).stri
 check("History: a step handed to another session names no session: no needs, mover or hand-over line", not any("home-" in " ".join(l) for l in lines42), lines42)
 check("History: a hand-over that could not be made names no session either", not any("home-" in " ".join(l) for l in lines43), lines43)
 check("History: in the two hand-over fixtures (moved, fallback) no hand-over line is drawn, as it would name a session", not any(x.startswith("step hand-over:") for l in lines42 + lines43 for x in l), (lines42, lines43))
-check("…the creation line names neither the mover nor the creator when they are sessions",  any(l[1:] == ["created as “mover history” · On agent · created by nobody"] for l in lines41), lines41)
+check("…the creation line names neither the mover nor the creator when they are sessions",  any(l[1:] == ["created as “mover history” · On agent"] for l in lines41), lines41)
 check("…the author (a person) in bold and the time in the board's zone share the header line, as on GitHub; a session author leaves the time alone",
       all(re.match(r'<li class="ev ev-[a-z]+"><div class="eh">(?:<b>[^<]+</b> · )?<span class="t">\w{3} \w{3} \d+\w\w(?: \d{4})? \d\d:\d\d</span></div><div class="w"><div class="eb">', x) for x in hist(h8)), hist(h8)[:2])
 check("the count on the History fold is the number of lines", '<h2>History <span class="count">3</span></h2>' in h8, h8[h8.find('id="history"'):][:200])

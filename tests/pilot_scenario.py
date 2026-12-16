@@ -1157,7 +1157,7 @@ check("history: every event, newest first, in the instance timezone, with the un
     ("Sat Feb 21st 08:00", "hold", "parked · wake Mon Mar 2nd"),
     ("Fri Feb 20th 11:30", "due", "due moved: Fri Feb 27th → Mon Mar 2nd"),
     ("Thu Feb 19th 10:00", "needs", "moved to Waiting"),
-    ("Thu Feb 19th 09:00", "created", "created as “history item” · Your move · mover the owner · created by nobody")] and more == 0, txt)
+    ("Thu Feb 19th 09:00", "created", "created as “history item” · Your move · mover the owner")] and more == 0, txt)
 gp = bgs.item_html("a70")
 check("history: on the page, with the time and the event", '<h2>History <span class="count">8</span></h2></summary><ul class="hist"><li class="ev ev-edit"><div class="eh"><span class="t">Sun Feb 22nd 18:30</span></div>' in gp
       and '<li class="ev ev-completed"><div class="eh"><span class="t">Sun Feb 22nd 18:05</span></div><div class="w"><div class="eb">completed</div></div></li>' in gp, gp[gp.find("<h2>History"):][:600])
@@ -2330,7 +2330,7 @@ jcommit(m_next="decide", updated=at(4, 9), state_updated=at(4, 9), confirmed=at(
 bj = ui_render.Board(str(J), now=know); jev = [(bj.when(ts), k_, re.sub(r"<[^>]+>", "", h_)) for ts, k_, h_ in bj.item_events(bj.item("a90"))[0]]
 check("ask/stale history: a confirm alone reads 'confirmed' at its time; an ask set or edited reads 'ask edited'; a state change is not a confirm event", jev == [
     ("Sun Feb 22nd 09:00", "edit", "next: decide"), ("Sat Feb 21st 12:00", "edit", "ask edited"), ("Sat Feb 21st 11:00", "confirm", "confirmed"),
-    ("Fri Feb 20th 10:00", "edit", "ask edited"), ("Thu Feb 19th 09:00", "created", "created as “confirm item” · Your move · mover the owner · created by nobody")], jev)
+    ("Fri Feb 20th 10:00", "edit", "ask edited"), ("Thu Feb 19th 09:00", "created", "created as “confirm item” · Your move · mover the owner")], jev)
 
 # ---- error handling on the landing page
 # stale / unreachable: the render stamp, the banner, the poll and its guards, the warn threshold

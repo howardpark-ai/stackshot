@@ -133,6 +133,7 @@ class ItemMixin:
             return ("edit", b_, None, f_)
         def owner(v):          # the creator's name (creator_name, also the sidebar's Creator row); "nobody" when the version names none
             return _actors.label(self.creator_name(r, v)) or _t("item.log.nobody")      # a session that created it is no name a member reads
+        def by_session(v): return bool(self.creator_name(r, v)) and not _actors.label(self.creator_name(r, v))      # a session created it: the line says no creator
         def mover_of(v):       # step 4b: who moves the item in this version, as the model reads its fields ("" for a closed or a waiting item)
             try:
                 mod = _model.derive(v, self.now.timestamp(), after_open=after_open)
@@ -153,8 +154,8 @@ class ItemMixin:
         for vi, (ts, v) in enumerate(vs):
             m = v.get("metadata") or {}; ev = []
             if prev is None:
-                ev.append(("created", (_t("item.log.created_mover", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), mover=e(mover_show(mover_of(v))), owner=e(owner(v))) if mover_of(v) and mover_show(mover_of(v))
-                                  else _t("item.log.created", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), owner=e(owner(v))))   # the subject it was born with
+                ev.append(("created", ((_t("item.log.created_mover_bare" if by_session(v) else "item.log.created_mover", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), mover=e(mover_show(mover_of(v))), owner=e(owner(v)))) if mover_of(v) and mover_show(mover_of(v))
+                                  else _t("item.log.created_bare" if by_session(v) else "item.log.created", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), owner=e(owner(v))))   # the subject it was born with
                            + "".join(" " + self.said_tag(r, n, x["tag"], "", x["checked"]) for n, x in _said.new_entries(None, m))))   # his words the first version already held
                 rl = _gh.refile_line(None, m)          # "Refile itself": filed under another project, moved to the owner's
                 if rl: ev.append(("project", e(rl)))
@@ -720,9 +721,9 @@ class ItemMixin:
             if af:
                 opn = set(after_open(r))
                 waits += f'<dt>{_t("more.after")}</dt><dd>' + " · ".join(f'<a href="{e(id_href(g))}">{e(shown(g))}</a> <span class="dim">{_t("wait.state_open" if g in opn else "wait.state_closed")}</span>' for g in af) + '</dd>'
-            ob = observers_of(r)
+            ob = [x for x in observers_of(r) if _actors.label(shown_ref(x))]      # a session observer is no name a member reads
             if ob: waits += f'<dt>{_t("more.observers")}</dt><dd>{self.mentions(e(", ".join(shown_ref(x) for x in ob)), r["gid"])}</dd>'
-        agents = [] if done else list(dict.fromkeys(_work.agent_name(l["agent"]) for l in _work.in_progress(m) if l["agent"]))   # who is working on it now
+        agents = [] if done else list(dict.fromkeys(a for a in (_actors.label(_work.agent_name(l["agent"])) for l in _work.in_progress(m) if l["agent"]) if a))   # who is working on it now
         wbasis = "" if done else e(_wt.basis_of(m))
         wwords = {} if done else _wt.words_of(m)
         wwhy = (f'{e(wwords["quote"])} <span class="dim">({e(wwords["source"])})</span>' if wwords.get("source") else e(wwords["quote"])) if wwords else ""
