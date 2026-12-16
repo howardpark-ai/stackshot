@@ -31,6 +31,7 @@ from stackshot.core import agentbox as _ab
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _role_name, _session_label
 from stackshot.github import ghsync as _gh
 from stackshot.model import activity as _activity
@@ -233,6 +234,7 @@ def update_unlocked(
     next_drop = next.strip().lower() in _nl.NONE_WORDS   # next="none" (or clear, -) removes the sender's own lines, as "none" clears due, wake and needs; an empty next is "not passed"
     if next_drop:
         next = ""
+    next = _steps.store_openers(next)      # the name that opens a line the sender writes is the session's permanent id when the registry resolves it to one session (a rename then leaves the line as it is); other lines, other writers' lines and every name it cannot place stay as written
     next_touch = bool(next.strip()) or clear_next or next_drop   # this call writes next: lines added or replaced, the sender's removed, or all of them wiped
     server_next = not (next.strip() or next_drop)      # the call sends no next: a next this write sets is one the server builds, from the open steps by their number (below, once the marks are read)
     if due.strip().lower() in ("none", "clear", "-"):   # works from any cached tool schema, where clear_due may not exist yet
@@ -595,7 +597,8 @@ def update_unlocked(
     steps_old = _steps.view(item_was.get("metadata"), keeper=keeper_was) if steps_on else []          # the checklist as it stood: the stored steps lined up with the lines of next, each open one with its writer
     steps_before = list(steps_old)          # …as the write found it: a reword below replaces entries of steps_old, and the front-agent step check judges the new words against these
     led = _ledger.Ledger(item_was.get("metadata"), steps_old, keeper_was, live=steps_on)      # each line of next and the number of the step it is, through this write: a mark, a reword and a next the server builds reach a step by its number, never by its words
-    steps_by = _session_label(debtor) or debtor or "unknown"
+    timeline_by = _session_label(debtor) or debtor or "unknown"
+    steps_by = (_sr.resolve(debtor) if debtor else None) or timeline_by      # a step is marked by the session's permanent id when the registry resolves it (shown as its name), else by its name as before; the timeline line keeps the name of its time
     done_ix: list[int] = []
     drop_ix: list[int] = []
     reword_ix: dict[int, str] = {}
@@ -1012,7 +1015,7 @@ def update_unlocked(
         meta.pop("brief", None)
     elif brief_set:
         meta["brief"] = brief_set
-    _timeline.add(meta, happened_set, steps_by, time.time())                   # appended, never replaced: a close and a reopen keep it
+    _timeline.add(meta, happened_set, timeline_by, time.time())                   # appended, never replaced: a close and a reopen keep it
     _draft.pin(meta, item_was)                                                 # a draft stored before its record gets one before the write's steps are judged (the guard below reads it)
     if clear_draft:                                                            # the draft: a filing edit like the ask (no clock moves, no page is owed)
         for k in ("draft", _draft_head.KEY, *_draft.RECORD):

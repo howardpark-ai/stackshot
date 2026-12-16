@@ -125,10 +125,8 @@ put_registry([*ROWS, {**row("docs", "home-shorty"), "id": SHID, "transcripts": [
 check("resolve: the short id `sala sessions` lists (6 or more hex characters of the id, no dashes) → the session; one that fits two rows, or none, → None",
       sr.resolve(SH) == SHID and sr.resolve(SH.upper()) == SHID and sr.resolve(SH[:7]) is None and sr.display_name("9f3e8f21") == "home-shorty" and sr.same("9f3e8f21", "home-shorty") is True
       and sr.resolve("9f3e8") is None and sr.resolve("9f3e8f") is None and sr.resolve("0" * 8) is None and sr.resolve("9f3e8f2z") is None, (sr.resolve("9f3e8f21"), sr.resolve("9f3e8f")))
-check("named: a short id is the session's name; a name, an unknown id and the empty string stay as they are",
-      sr.named("9f3e8f21") == "home-shorty" and sr.named("home-shorty") == "home-shorty" and sr.named("deadbeef") == "deadbeef" and sr.named("") == "", (sr.named("9f3e8f21"), sr.named("deadbeef")))
 _g = gates.gate_model_args({"mover": "9f3e8f21", "then": "9F3E8F21", "goal": "G"}, {})[0]
-check("a write that names the mover by its short id stores the session's name (mover, then), not the id", _g.get("mover") == "home-shorty" and _g.get("then") == "home-shorty" and _g.get("goal") == "G", _g)
+check("a write that names the mover by its short id stores the session's permanent id (mover, then)", _g.get("mover") == SHID and _g.get("then") == SHID and _g.get("goal") == "G", _g)
 put_registry()
 check("delivery: a sala id → the name now; anything else as it came", sr.delivery(S["main"]) == "home-sparrow-main" and sr.delivery("home-sparrow") == "home-sparrow" and sr.delivery(Tr["main_b"]) == Tr["main_b"])
 check("same: True/False when both resolve, None when either cannot be told", sr.same(Tr["main_a"], "home-sparrow") is True and sr.same("home-sparrow-docs", "home-sparrow-main") is False and sr.same("home-twin", "home-sparrow-main") is None)
@@ -283,6 +281,32 @@ check("rename: the client API lists the item for the session by its new name, it
       g1 in {i["gid"] for i in json.loads(client_reads_svc._client_items(k)[2])["items"]} for k in ("home-sparrow-lead", "home-sparrow-main", S["main"], Tr["main_a"], Tr["main_b"])))
 check("rename: the client API names the needs by name", [i for i in json.loads(client_reads_svc._client_items("home-sparrow-docs")[2])["items"] if i["gid"] == g2][0]["needs"] == ["site-builder"])
 check("rename: an update with the old name as owner= keeps the stored id, no change of owner", (_update_svc._update(g1, owner="home-sparrow-main"), meta(g1)["owner"])[1] == S["main"])
+put_registry(); put_fleet(FLEET)
+
+# ---- 4b. new writes store the permanent id, so a rename leaves the stored record as it is
+from stackshot.model import nextlines as _nl
+from stackshot.core import members as _members
+gw = create("home-sparrow-docs", next="home-sparrow-docs: first step\nhome-sparrow-docs: second step\nthe owner: a person's step\ndecision: pick one\nhome-twin: an ambiguous opener").split()[1]
+mw = meta(gw)
+check("write: mover given by name is stored as the id", mw["mover"] == S["docs"], mw.get("mover"))
+check("write: the name that opens a line of next is stored as the id; a phrase, a kind and an ambiguous name stay as written",
+      mw["next"].split("\n")[:2] == [f"{S['docs']}: first step", f"{S['docs']}: second step"] and "the owner: a person's step" in mw["next"] and "decision: pick one" in mw["next"] and "home-twin: an ambiguous opener" in mw["next"], mw["next"])
+check("write: next_by names the writer by id and keys each line as it is stored", all(k == _nl.key_of(e) for (_w, k), e in zip(mw["next_by"], _nl.split(mw["next"]))) and mw["next_by"][0][0] == S["docs"], mw.get("next_by"))
+_update_svc._update(gw, mover="site-builder", sender="home-sparrow-docs")
+mh = meta(gw)
+check("write: a mover set by update is stored as the id", mh.get("mover") == S["eng"], mh.get("mover"))
+_g = gates.gate_model_args({"mover": "home-sparrow-docs", "then": "site-builder", "goal": "G"}, {})[0]
+check("write: mover and then, given by name, are stored as ids", _g.get("mover") == S["docs"] and _g.get("then") == S["eng"], _g)
+check("write: the hand-off record names its sender and receiver by id", (mh.get("handoff") or {}).get("to") == S["eng"] and (mh.get("handoff") or {}).get("from") == S["docs"], mh.get("handoff"))
+_update_svc._update(gw, mover="home-sparrow-docs", sender="site-builder")
+_update_svc._update(gw, done=[1], sender="home-sparrow-docs")
+check("write: the session that marks a step is stored as the id", [x.get("by") for x in meta(gw).get("steps", []) if x.get("status") == "done"] == [S["docs"]], meta(gw).get("steps"))
+check("write: get shows names only", S["docs"] not in _wt_get.stackshot_get(gw) and "home-sparrow-docs" in _wt_get.stackshot_get(gw), _wt_get.stackshot_get(gw))
+before_w = hashlib.sha256(_service_store._path(gw).read_bytes()).hexdigest()
+put_registry([r_ if r_["id"] != S["docs"] else {**r_, "name": "home-sparrow-notes", "aliases": ["home-sparrow-docs"]} for r_ in ROWS])
+put_fleet({**FLEET, Tr["docs"]: "home-sparrow-notes"})
+check("write: a rename of the session leaves the stored item as it is", hashlib.sha256(_service_store._path(gw).read_bytes()).hexdigest() == before_w)
+check("write: after the rename every screen shows the new name", "home-sparrow-notes" in _wt_get.stackshot_get(gw) and "home-sparrow-docs" not in _wt_get.stackshot_get(gw), _wt_get.stackshot_get(gw))
 put_registry(); put_fleet(FLEET)
 
 # ---- 5. a fresh start left the owner pointing at a finished transcript

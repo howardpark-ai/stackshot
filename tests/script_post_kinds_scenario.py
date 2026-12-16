@@ -133,6 +133,7 @@ from stackshot.projects import pages as p
 p.cmd_registry(quiet=True)
 from stackshot.fleet import sessions_registry as sr
 sr.TTL = 0
+from stackshot.model.steps import shown as _steps_shown
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.service import writes; from stackshot.fleet import client; from stackshot.model import model as M; from stackshot.web import home as H_; from stackshot.model import ids as _model_ids
 from stackshot.service import job_gap as job_gap_svc; from stackshot.service import terminal_prompt as terminal_prompt_svc
 from stackshot.service import job_alert as _ja_first
@@ -163,7 +164,12 @@ def settle():
 from starlette.testclient import TestClient
 me = socket.gethostname(); tok = open(client.mint(me)).read().strip(); HD = {"Authorization": "Bearer " + tok}
 def items(): return sorted((p_.stem for d in (T / "store").iterdir() if d.is_dir() for p_ in d.glob("*.json") if p_.stem.isdigit()), key=int)   # in id order: the three parts file items one after another in one store
-def item(shown): return _service_store._load(_model_ids._norm_id(shown))
+def item(shown):          # the stored item with its next as people read it (a line opens with the session's current name, the store holds its permanent id)
+    it = _service_store._load(_model_ids._norm_id(shown))
+    md = it.get("metadata") if isinstance(it, dict) else None
+    if isinstance(md, dict) and md.get("next"):
+        it = {**it, "metadata": {**md, "next": _steps_shown(md["next"])}}
+    return it
 def fresh():
     """Each part starts as its former suite did: the pages older than any debt, no page debt owed, no push recorded."""
     settle(); age_pages(); _pdebts._owed_save({}); pushed.clear()
@@ -199,7 +205,7 @@ def part_job_gap():
     settle()
     check("…the builder is told once and no one else is: no push names the keeper of record or another agent", len(pushed) == 1 and pushed[0][0] in ("home-sparrow-builder", S["build"]) and out["item"] in pushed[0][1] and "now needs you" in pushed[0][1], pushed)
     check("…one item filed, and the row owes no page: no debt is charged to the script, the builder or the keeper", len(items()) == n0 + 1 and _pdebts._owed_load() == {}, (len(items()) - n0, _pdebts._owed_load()))
-    check("…the item is alive with the builder as the mover (not in the owner's list)", M.derive(it).state == M.ALIVE and M.derive(it).mover == "home-sparrow-builder", (M.derive(it).state, M.derive(it).mover))
+    check("…the item is alive with the builder as the mover (not in the owner's list)", M.derive(it).state == M.ALIVE and sr._session_label(M.derive(it).mover) == "home-sparrow-builder", (M.derive(it).state, M.derive(it).mover))
     check("…the item is in the brief", out["item"] in _wt_get.stackshot_get(out["item"]), _wt_get.stackshot_get(out["item"])[:300])
     gid1 = out["item"]
 
@@ -849,7 +855,7 @@ def part_job_alert():
     settle()
     check("…the builder is told once and no one else is", len(pushed) == 1 and pushed[0][0] in ("home-sparrow-builder", S["build"]) and gid1 in pushed[0][1] and "now needs you" in pushed[0][1], pushed)
     check("…one item filed, and the row owes no page", len(items()) == n0 + 1 and _pdebts._owed_load() == {}, (len(items()) - n0, _pdebts._owed_load()))
-    check("…the item is alive with the builder as the mover", M.derive(it).state == M.ALIVE and M.derive(it).mover == "home-sparrow-builder", (M.derive(it).state, M.derive(it).mover))
+    check("…the item is alive with the builder as the mover", M.derive(it).state == M.ALIVE and sr._session_label(M.derive(it).mover) == "home-sparrow-builder", (M.derive(it).state, M.derive(it).mover))
 
     # ---- 2. a repeat failure adds a line; the same time again counts once; another unit or host is another item
     n1 = len(items()); pushed.clear()

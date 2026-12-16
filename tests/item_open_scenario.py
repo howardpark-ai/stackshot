@@ -65,6 +65,9 @@ from stackshot.projects import pages as p
 p.cmd_registry(quiet=True)
 from stackshot.fleet import sessions_registry as sr
 sr.TTL = 0
+def named_line(t):          # a stored line opens with the session's permanent id; people read its name
+    head, sep, rest = str(t).partition(": ")
+    return (sr.display_name(head) or head) + sep + rest if sep else str(t)
 from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.fleet import client; from stackshot.model import model as M; from stackshot.model import ids as _model_ids; from stackshot.service import item_open as item_open_svc
 from stackshot.web.routes import client_api as _rt_client
 from stackshot.service import update as _update_svc
@@ -112,14 +115,14 @@ check("…the subject is the caller's words, no tag put before them", it["subjec
 check("…the mover is the page's background agent and is in needs; the project's -main agent is the creator; the script is recorded as the writer", sr._session_label(m.get("mover")) == "home-sparrow-builder"
       and [sr._session_label(x) for x in m.get("needs") or []] == ["home-sparrow-builder"] and sr._session_label(m["owner"]) == "home-sparrow-main"
       and it["filed_by"] == "test-trim-job (a script on a client machine)", (m, it.get("filed_by")))
-check("…next is the one step, and it names the mover", m.get("next", "").strip() == "home-sparrow-builder: deep-scan the suites, delete what is obsolete, report", m.get("next"))
+check("…next is the one step, and it names the mover", named_line(m.get("next", "").strip()) == "home-sparrow-builder: deep-scan the suites, delete what is obsolete, report", m.get("next"))
 d = it["description"].splitlines()
 check("…the description is the caller's bullets, then who opened it", d == ["- Repo alpha tripped max_suites: 120 > 100", "- A deep scan for duplicate or obsolete suites is the first step",
       "- Opened by test-trim-job (a script on a client machine)"], d)
 check("…no host name in the item (description, subject, creator), and none in what the call answered", me not in json.dumps(it) and me not in json.dumps(out), me)
 settle()
 check("…the mover is told once, no one else is: nothing is owed to the page", len(pushed) == 1 and pushed[0][0] in ("home-sparrow-builder", S["build"]) and out["item"] in pushed[0][1] and _pdebts._owed_load() == {}, (pushed, _pdebts._owed_load()))
-check("…the item is alive with the builder as its mover", M.derive(it).state == M.ALIVE and M.derive(it).mover == "home-sparrow-builder", (M.derive(it).state, M.derive(it).mover))
+check("…the item is alive with the builder as its mover", M.derive(it).state == M.ALIVE and sr._session_label(M.derive(it).mover) == "home-sparrow-builder", (M.derive(it).state, M.derive(it).mover))
 gid1 = out["item"]
 
 # ---- 2. a repeat call while the item is open changes nothing; another marker is another item
@@ -158,7 +161,7 @@ fit = item(fo["item"]) if st == 200 else {"metadata": {}, "description": ""}; fm
 check("a front-only project: 200, the mover is its -main agent (also the creator), fallback true", st == 200 and fo["mover"] == "home-nobuild-main" and fo["owner"] == "home-nobuild-main" and fo["fallback"] is True and fo["repeat"] is False
       and len(items()) == n3 + 1, (st, fo))
 check("…the item holds the -main agent as its mover, the step keeps its words under that name, no needs, and the item says it is with the front agent", sr._session_label(fm.get("mover")) == "home-nobuild-main"
-      and fm.get("next", "").strip() == "home-nobuild-main: deep-scan the suites" and not fm.get("needs") and fm.get("item_open_fallback") is True and fm.get("item_open") == "test_trim:nobuild"
+      and named_line(fm.get("next", "").strip()) == "home-nobuild-main: deep-scan the suites" and not fm.get("needs") and fm.get("item_open_fallback") is True and fm.get("item_open") == "test_trim:nobuild"
       and fit["description"].splitlines()[-2:] == ["- projects/nobuild lists no background agent, so this is with home-nobuild-main, its front agent", "- Opened by test-trim-job (a script on a client machine)"], (fm, fit["description"]))
 st, fo2 = io_(marker="test_trim:nobuild", project="projects/nobuild", mover="home-nobuild-builder", step="home-nobuild-builder: deep-scan the suites")
 check("…a repeat call answers it (repeat true, fallback true) and files nothing", st == 200 and fo2["item"] == fo["item"] and fo2["repeat"] is True and fo2["fallback"] is True and len(items()) == n3 + 1, (st, fo2))
@@ -503,7 +506,7 @@ from stackshot.service import item_sync as item_sync_svc
 from stackshot.model import states as _states_mod
 from stackshot.service import writes as _writes_s
 from stackshot.model.field_gates import _close_reason_max
-def steps_of(gid): return [(x["text"], x["status"]) for x in _steps_mod.view(item(gid)["metadata"])]
+def steps_of(gid): return [(named_line(x["text"]), x["status"]) for x in _steps_mod.view(item(gid)["metadata"])]
 def add_step(gid, who, text): _update_svc._update(_model_ids._norm_id(gid), next=f"{who}: {text}", sender=who)
 def mark(gid, who, text): _update_svc._update(_model_ids._norm_id(gid), done=[text], sender=who)
 

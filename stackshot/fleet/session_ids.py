@@ -48,7 +48,7 @@ from stackshot.model import steps as _steps  # noqa: E402  — _OPENER_RX: the n
 PRODUCTION_CHECKOUT = "~/stackshot"
 REQUEST = "session-ids-migrate.request"       # in the state dir: "apply", or "rollback <undo file>" (one line)
 UNDO = "session-ids-undo-{ts}.json"
-_KINDS = ("decision", "external")
+_KINDS = _steps.KINDS
 
 
 def _refuse_unconfigured() -> None:
@@ -156,21 +156,10 @@ def _plan_next(meta: dict, rep: dict, gid: str, field: str) -> dict:
     text = meta.get("next")
     if not isinstance(text, str) or not text.strip():
         return {}
-    new_text, pos, rekey = text, 0, []
-    for ent in _nl.split(text):
-        i = new_text.find(ent, pos)
-        if i < 0:
-            rep["kept"].append((gid, "next", ent[:40], "a line the migration cannot place in the text")); continue
-        pos = i + len(ent)
-        m = _steps._OPENER_RX.match(ent)
-        if not m or " " in m.group("name") or m.group("name").lower() in _KINDS:
-            continue
-        sid = _ref(m.group("name"), rep, "next", gid)
-        if sid != m.group("name"):
-            ent2 = ent[:m.start("name")] + sid + ent[m.end("name"):]
-            new_text = new_text[:i] + ent2 + new_text[i + len(ent):]
-            pos = i + len(ent2)
-            rekey.append((_nl.key_of(ent), _nl.key_of(ent2)))
+    new_text, moved, lost = _steps.retarget_openers(text, lambda n: _ref(n, rep, "next", gid))
+    for ent in lost:
+        rep["kept"].append((gid, "next", ent[:40], "a line the migration cannot place in the text"))
+    rekey = [(_nl.key_of(o), _nl.key_of(n)) for o, n in moved]
     if new_text == text:
         return {}
     out: dict = {"next": (text, new_text)}

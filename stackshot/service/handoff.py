@@ -33,7 +33,7 @@ from stackshot.core.store import _item_files
 from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
-from stackshot.fleet.sessions_registry import _session_label, _sessions_index
+from stackshot.fleet.sessions_registry import _session_label, _sessions_index, _store_ref
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip
 from stackshot.model import member_gates as _mgates
@@ -56,6 +56,8 @@ from stackshot.waits import stall as _stall
 from stackshot.waits import successor as _succ
 from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
+
+_ho.STORE_REF = _store_ref      # the hand-off record names its `to` and `from` by the session's permanent id when the registry resolves one (a rename then leaves the record alone)
 
 
 CLI_SESSIONS = Path.home() / ".claude" / "sessions"    # the CLI's own registry of its panes on this box (push.py reads it too): status busy | idle | shell and when it changed
