@@ -507,7 +507,7 @@ check("no request file: the pass does nothing and says nothing", migsvc._session
 # rollback through the same door
 sid.main(["rollback", str(uf[0])])
 check("rollback: the request names the undo file", sid.read_request() == ("rollback", str(uf[0])))
-it = item(mig["name"]); it["metadata"]["owner"] = it["metadata"]["mover"] = S["docs"]; writes.save(mig["name"], it)         # changed since: must be left
+it = item(mig["name"]); it["metadata"]["owner"] = S["docs"]; writes.save(mig["name"], it)         # changed since: must be left
 line3 = migsvc._session_ids_pass()
 back = {k: hashlib.sha256(f.read_bytes()).hexdigest() for k, f in files.items()}
 check("rollback: the fields go back to what they were; a field changed since is left and said so", item(mig["tr"])["metadata"]["owner"] == Tr["main_a"] and item(mig["tr"])["metadata"]["needs"] == ["decision", "site-builder", "home-twin", "cse_0123456789abcdefghijklmn", "some-outsider"]
@@ -523,6 +523,57 @@ check("no registry: the request is consumed all the same (ask again once the reg
 rep3 = sid.scan()
 check("no registry: the pass says so and touches nothing; the dry run says so", digest() == d2 and "no session registry" in ln and rep3["errors"] and "no session registry" in rep3["errors"][0][1], (ln, rep3["errors"]))
 put_registry()
+
+# ---- 8a. stage 2: the migration also moves mover, then, hand-off from/to, steps by and the next-line openers of OPEN items; closed items and everything unresolved stay
+from stackshot.model import nextlines as _nl
+def stage2_item(closed=False):
+    g = create("home-sparrow-docs").split()[1]
+    if closed:
+        _update_svc._update(g, status="completed", sender="home-sparrow-docs", outcome="done", reason="the work landed", description="- Goal: The test item's work is in place")
+    it = item(g); m = it["metadata"]
+    l1, l2, l3 = "site-builder: build it\n  and test it", "home-twin: a name two sessions carry", "the owner: confirm"
+    m.update(owner="home-sparrow-docs", mover="site-builder", next="\n".join((l1, l2, l3)), next_by=[[S["eng"], _nl.key_of(l1)], [S["docs"], _nl.key_of(l2)]],
+             handoff={"to": "site-builder", "to_id": S["eng"], "from": "home-sparrow-docs", "at": 1000, "delivered_at": 1001},
+             steps=[{"text": "one", "status": "done", "by": "home-sparrow-main", "at": 5}, {"text": "two", "status": "done", "by": "home-twin", "at": 6}, {"text": "three", "status": "open", "by": "", "at": 0}])
+    _service_store._path(g).write_text(json.dumps(it), encoding="utf-8")      # as it stands on disk: writes.save would drop a `then` of an item whose owner is not its mover
+    return g
+s2 = {"open": stage2_item(), "closed": stage2_item(closed=True)}
+from stackshot.core import members as _members
+s2["then"] = create("home-sparrow-docs").split()[1]; it = item(s2["then"]); it["metadata"].update(owner=_members.names()[0], mover=_members.names()[0], then="home-sparrow-docs"); _service_store._path(s2["then"]).write_text(json.dumps(it), encoding="utf-8")   # `then` stands only while a person moves the item
+s2["ids"] = create("home-sparrow-docs").split()[1]; it = item(s2["ids"]); it["metadata"].update(mover=S["docs"], next=f"{S['eng']}: go on", handoff={"to": S["eng"], "from": S["docs"], "at": 1}, steps=[{"text": "x", "status": "done", "by": S["main"], "at": 1}]); _service_store._path(s2["ids"]).write_text(json.dumps(it), encoding="utf-8")
+pre = item(s2["open"])["metadata"]
+check("stage 2 fixture: the open item holds names in every covered field", pre["mover"] == "site-builder" and pre["handoff"]["from"] == "home-sparrow-docs"
+      and pre["steps"][0]["by"] == "home-sparrow-main" and pre["next"].startswith("site-builder: build it"), pre)
+f2 = {k: _service_store._path(g) for k, g in s2.items()}
+dig2 = lambda: {k: hashlib.sha256(f.read_bytes()).hexdigest() for k, f in f2.items()}
+e0 = dig2(); o_before = item(s2["open"])
+rep2 = sid.scan()
+chg2 = {(g, f): (o, n) for g, f, o, n in rep2["changed"]}
+txt2 = sid.summary(rep2, False)
+check("stage 2 dry run: nothing written, the open item's fields would change, the closed item is not looked at", dig2() == e0 and not any(g == s2["closed"] for g, *_ in rep2["changed"])
+      and chg2.get((s2["open"], "mover")) == ("site-builder", S["eng"]) and chg2.get((s2["then"], "then")) == ("home-sparrow-docs", S["docs"])
+      and chg2[(s2["open"], "handoff")][1]["from"] == S["docs"] and chg2[(s2["open"], "handoff")][1]["to"] == S["eng"]
+      and [x["by"] for x in chg2[(s2["open"], "steps")][1]] == [S["main"], "home-twin", ""]
+      and chg2[(s2["open"], "next")][1].split("\n")[0] == f"{S['eng']}: build it" and (s2["ids"], "mover") not in chg2 and not any(g == s2["ids"] for g, *_ in rep2["changed"]), rep2["changed"])
+check("stage 2 dry run: an ambiguous step actor and next opener stay as given and are listed with the reason", {(g, w, v) for g, w, v, _ in rep2["kept"]} >= {(s2["open"], "steps.by", "home-twin"), (s2["open"], "next", "home-twin")}
+      and all(not w.startswith("steps") or why.startswith("ambiguous") for g, w, v, why in rep2["kept"] if g == s2["open"] and v == "home-twin"), rep2["kept"])
+check("stage 2 dry run: the summary gives a count per field", "by field (values to move to an id, values kept): " in txt2 and all(re.search(rf"(?:: |; ){re.escape(w)} [1-9]\d*, \d+", txt2) for w in ("mover", "then", "handoff.from", "handoff.to", "steps.by", "next")) and re.search(r"steps.by \d+, [1-9]", txt2), txt2.splitlines()[-2])
+nb = chg2[(s2["open"], "next_by")][1]
+check("stage 2 dry run: the re-keyed line keeps its writer; a line that stays keeps its pair", nb[0] == [S["eng"], _nl.key_of(chg2[(s2["open"], "next")][1].split("\n")[0] + "\n  and test it")] and nb[1] == pre["next_by"][1], nb)
+sid.main(["migrate", "--request"]); l_a = migsvc._session_ids_pass()
+m2 = item(s2["open"])["metadata"]; uf2 = undo_files()[-1]
+ud2 = json.loads(uf2.read_text())
+check("stage 2 apply: resolved names are ids in every covered field, the unresolved stay, other keys of the records stay", m2["mover"] == S["eng"] and item(s2["then"])["metadata"]["then"] == S["docs"] and m2["handoff"] == {**pre["handoff"], "from": S["docs"], "to": S["eng"]}
+      and [x["by"] for x in m2["steps"]] == [S["main"], "home-twin", ""] and m2["steps"][0]["text"] == "one" and m2["next"] == f"{S['eng']}: build it\n  and test it\nhome-twin: a name two sessions carry\nthe owner: confirm", (l_a, m2))
+check("stage 2 apply: the writer of every next line is still found by its text", _nl.resolve(m2, S["docs"])[0] == (f"{S['eng']}: build it\n  and test it", S["eng"]) and _nl.resolve(m2, S["docs"])[1][1] == S["docs"], _nl.resolve(m2, S["docs"]))
+check("stage 2 apply: a closed item and an item that holds ids are byte for byte as they were; the undo file names the new fields", dig2()["closed"] == e0["closed"] and dig2()["ids"] == e0["ids"]
+      and {c["field"] for c in ud2["changes"] if c["gid"] == s2["open"]} >= {"mover", "handoff", "steps", "next", "next_by"} and any(c["field"] == "then" and c["gid"] == s2["then"] for c in ud2["changes"]) and not any(c["gid"] in (s2["closed"], s2["ids"]) for c in ud2["changes"]), ud2["changes"])
+e1 = dig2(); n_undo = len(undo_files())
+sid.main(["migrate", "--request"]); l_b = migsvc._session_ids_pass()
+check("stage 2: a second run changes nothing and writes no undo file", dig2() == e1 and "0 field(s)" in l_b and len(undo_files()) == n_undo, l_b)
+check("stage 2: a second dry run lists no change for these items", not [x for x in sid.scan()["changed"] if x[0] in s2.values()])
+sid.main(["rollback", str(uf2)]); l_c = migsvc._session_ids_pass()
+check("stage 2 rollback: every field of the open item is back as it was (the file is byte for byte the same where the clocks allow)", item(s2["open"])["metadata"] == o_before["metadata"] and dig2()["closed"] == e0["closed"], (l_c, item(s2["open"])["metadata"]))
 
 # ---- 8b. a said entry is checked against a transcript, never the sala id (B1)
 root = T / "transcripts" / "proj"; root.mkdir(parents=True)
