@@ -207,7 +207,7 @@ def words_left(h, allowed): return sorted({w for w in re.findall(r"[A-Za-z][A-Za
 def ctx(h, words, n=45):
     t = unmarked(h); return {w: [t[max(0, m.start() - n):m.end() + n] for m in re.finditer(r"\b" + re.escape(w) + r"\b", t)][:2] for w in words}
 # words that stay English on these pages because they are data and not interface: the side panel's organisation names, a machine's name, the product name, the fixture's project page body and the item's own history lines
-DATA_WORDS = {"home", "infra", "work", "box", "stackshot", "current", "state", "agent", "created", "mover", "disabled"}      # "disabled" is the side panel machines list, ui/render_panel.py, its own stage
+DATA_WORDS = {"home", "infra", "work", "box", "stackshot", "current", "state", "agent", "created", "mover", "disabled", "heavy", "light", "queue", "runner", "web"}      # "disabled" is the side panel machines list, ui/render_panel.py, its own stage      # the router variables' names (HEAVY_RUNNER and the other three) head the variables table: GitHub's own names
 
 # the runners fixture: a fake GitHub (as tests/runners_scenario.py has it), a fake ssh, a fixed clock
 T0 = dt.datetime(2026, 10, 27, 12, 0, 0, tzinfo=dt.timezone.utc).timestamp()

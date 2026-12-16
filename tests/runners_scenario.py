@@ -398,7 +398,7 @@ with TestClient(server.mcp.http_app()) as c:
     settle()
     check("GET /runners.json: JSON, not cached, from the cached snapshot (no new GitHub call)", r2.status_code == 200 and r2.headers["content-type"].startswith("application/json")
           and r2.headers.get("cache-control") == "no-store" and len(CALLS) == n, (r2.status_code, len(CALLS), n))
-    check("…its shape: ts, stale, errors, a runner list with state, job and reason, and the table as html", set(d) == {"ts", "stale", "refreshing", "pending", "errors", "counts", "switch", "runners", "route", "recent", "html"} and len(d["runners"]) == 10
+    check("…its shape: ts, stale, errors, a runner list with state, job and reason, and the table as html", set(d) == {"ts", "stale", "refreshing", "pending", "errors", "counts", "switch", "runners", "route", "vars", "recent", "html"} and len(d["runners"]) == 10
           and {x["state"] for x in d["runners"]} == {"idle", "running", "offline"} and d["html"].startswith('<p class="sub rasof"') and "<table" in d["html"], d.keys())
     run = next(x for x in d["runners"] if x["name"] == "box-a-salamander-2")
     check("…a running runner carries its job (repo, PR, elapsed seconds), an offline one its reason", run["job"]["pr"] == 17 and run["job"]["elapsed_s"] == 300
@@ -1580,7 +1580,7 @@ finally:
 # 13f. over HTTP: /runners, /runners.json draw at once on a stale snapshot
 with TestClient(server.mcp.http_app()) as c:
     for path in ("/runners", "/runners.json", "/runners", "/runners.json"):
-        fresh(); R._get = fake_get; R.snapshot(); CLOCK[0] = T0 + 40; R._get = slow_fake
+        fresh(); R._get = fake_get; R.snapshot(); R.vars_live(); CLOCK[0] = T0 + 40; R._get = slow_fake      # the router variables were read 40 s ago: the page draws them at once and reads them again behind
         t0 = time.monotonic(); r = c.get(path); took_s = time.monotonic() - t0
         body = r.json()["html"] if path.endswith(".json") else r.text
         print(f"measured: GET {path} on a stale snapshot, GitHub taking {SLOW_S} s a call: {took_s:.3f} s")
@@ -2050,6 +2050,52 @@ try:
 finally:
     RUNS["salamander"][0].clear(); RUNS["salamander"][0].update({"id": 11, "head_branch": "feature-x", "html_url": "https://github.com/example-owner/salamander/actions/runs/11", "pull_requests": [{"number": 17}], "run_started_at": iso(T0 - 400)})
     fresh()
+
+
+# ---- 18. the four router variables of each repo, read live (a short cache), each with its value and the time it was set in KST; a variable that is not there says "not set", a failed read says its error class
+VNAMES = ("HEAVY_RUNNER", "LIGHT_RUNNER", "QUEUE_RUNNER", "WEB_RUNNER")
+VSET = {"HEAVY_RUNNER": ('["self-hosted","heavy"]', "2026-12-16T13:05:00Z"), "LIGHT_RUNNER": ('["runner-a"]', "2026-12-16T00:10:00Z"), "QUEUE_RUNNER": ('["ubuntu-latest"]', "2026-12-15T15:30:00Z")}      # WEB_RUNNER is not set
+VCALLS = []
+class VBoom(Exception): pass
+def gh18(path, timeout=8):
+    m = re.fullmatch(r"/repos/example-owner/(\w+)/actions/variables/(\w+)", path)
+    if not m: return fake_get(path, timeout)
+    VCALLS.append((m.group(1), m.group(2), timeout))
+    repo, var = m.groups()
+    if repo == "salamander": raise VBoom("boom")
+    if var not in VSET: raise RunnersError("GitHub answered 404", 404)
+    return {"name": var, "value": VSET[var][0], "created_at": "2026-12-01T00:00:00Z", "updated_at": VSET[var][1]}
+try:
+    fresh(); R._get = fake_get; snap18 = R.snapshot()
+    R._get = gh18; VCALLS.clear(); CLOCK[0] = T0
+    live = R.vars_live(); snap18 = {**snap18, "vars": live}; h = R2.table_html(snap18, CLOCK[0]); w = words(h)
+    check("18: each repo is asked for all four variables, with a short timeout", sorted((r, v) for r, v, _ in VCALLS) == sorted((r, v) for r in ("salamander", "stackshot") for v in VNAMES) and all(t <= 5 for _, _, t in VCALLS), VCALLS)
+    check("18: stackshot shows the value of each variable that is set", all(x in w for x in ("self-hosted, heavy", "runner-a", "ubuntu-latest")), w[:500])
+    check("18: the times read like 'Wed Dec 16th 22:05 KST' (updated_at 13:05 UTC), 'Wed Dec 16th 09:10 KST' and 'Wed Dec 16th 00:30 KST'", all(t in w for t in ("Wed Dec 16th 22:05 KST", "Wed Dec 16th 09:10 KST", "Wed Dec 16th 00:30 KST")), w[:600])
+    check("18: a variable that does not exist shows 'not set' (stackshot's WEB_RUNNER), and nothing else says so", w.count("not set") == 1, w.count("not set"))
+    check("18: a failed read shows the error class for that repo (salamander: VBoom), never blank, and stackshot is unaffected", "VBoom" in w and "salamander" in w and "stackshot" in w and "Wed Dec 16th 22:05 KST" in w, w[:600])
+    check("18: the four variable names head the table", all(v in w for v in VNAMES))
+    check("18: no catalog key shows through as text", "runners.vars" not in w)
+    n = len(VCALLS); CLOCK[0] = T0 + 10; R.vars_live()
+    check("18: 10 s later nothing is read again (kept at most 20 s)", len(VCALLS) == n, len(VCALLS) - n)
+    CLOCK[0] = T0 + 21; R.vars_live()
+    check("18: 21 s later every variable is read again, so a flip shows within 21 s", len(VCALLS) == 2 * n, len(VCALLS) - n)
+    VSET["WEB_RUNNER"] = ('["runner-b"]', "2026-12-16T13:20:00Z"); CLOCK[0] = T0 + 50
+    w2 = words(R2.table_html({**snap18, "vars": R.vars_live()}, CLOCK[0]))
+    check("18: a variable set since shows its new value and time, and 'not set' is gone", "Wed Dec 16th 22:20 KST" in w2 and "not set" not in w2, w2[:600])
+    t0 = time.monotonic(); R._get = lambda p, t=8: (time.sleep(0.4), gh18(p, t))[1]; CLOCK[0] = T0 + 100; R.vars_live(); el = time.monotonic() - t0
+    check("18: the eight reads run side by side, not one after the other", el < 1.6, el)
+    check("18: the JSON carries the same table (data() html)", "Wed Dec 16th 22:05 KST" in words(R2.data({**snap18, "vars": live}, CLOCK[0])["html"]))
+    # the page: a read under 60 s old is drawn at once while a new one runs; none, or an old one, waits for the read (4 s at most)
+    fresh(); R._get = lambda p, t=8: (time.sleep(0.3), gh18(p, t))[1] if "/variables/" in p else fake_get(p, t); CLOCK[0] = T0 + 200; VCALLS.clear()
+    t0 = time.monotonic(); first = R.vars_view(); el = time.monotonic() - t0
+    check("18: a page with no read yet waits for it and draws the values", el >= 0.3 and first["stackshot"]["HEAVY_RUNNER"]["set"] is True and first["salamander"]["HEAVY_RUNNER"]["error"] == "VBoom", (el, first))
+    CLOCK[0] = T0 + 230; n = len(VCALLS); t0 = time.monotonic(); again = R.vars_view(); el = time.monotonic() - t0
+    check("18: 30 s later the page draws the older read at once and a new read starts behind it", el < 0.2 and again == first and VSET["HEAVY_RUNNER"][1] and (time.sleep(1.2) or len(VCALLS) == n + 8), (el, len(VCALLS) - n))
+    g0 = R._get; R._get = fake_get; R.snapshot(); R._get = g0; sv = R.serve_live()
+    check("18: serve_live() carries the variables next to the snapshot", set(sv.get("vars") or {}) == {"salamander", "stackshot"}, sv.keys())
+finally:
+    VSET.pop("WEB_RUNNER", None); fresh(); R._get = fake_get
 
 
 print(("ok" if not fails else "FAILED") + f": runners scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""))

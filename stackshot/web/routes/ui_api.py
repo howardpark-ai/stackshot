@@ -432,7 +432,7 @@ async def site_runners(request: Request):
     rmod, _, nmod = _ui_mods()
 
     def page() -> str:
-        return nmod.page_html(rmod.Board(str(_store.STORE)), _runners.serve(), token)     # the last snapshot at once; a rebuild (GitHub and ssh) runs in its own thread
+        return nmod.page_html(rmod.Board(str(_store.STORE)), _runners.serve_live(), token)     # the last snapshot at once; a rebuild (GitHub and ssh) runs in its own thread
     return HTMLResponse(await run_in_threadpool(page), headers={"Cache-Control": "no-store"})
 
 
@@ -445,7 +445,7 @@ async def site_runners_json(request: Request):
     from starlette.concurrency import run_in_threadpool
     token = _runners_token_maker(request)
     nmod = _ui_mods()[2]
-    return JSONResponse(await run_in_threadpool(lambda: nmod.data(_runners.serve(), token=token)), headers={"Cache-Control": "no-store"})
+    return JSONResponse(await run_in_threadpool(lambda: nmod.data(_runners.serve_live(), token=token)), headers={"Cache-Control": "no-store"})
 
 
 async def site_runners_switch(request: Request):
