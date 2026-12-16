@@ -1216,10 +1216,10 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
                 tail_ = ("a date with no park is a wait until it (outside a hand-off) and the item reads as waiting (a front agent's own date on work another session moves is refused: that result lands through stackshot).")
                 if near_:
                     add("snooze", head_ + cause_ + f"A park of {_wt.cap_days():g} days or less needs {H}'s recorded words, and a wait_basis sent with a date this near is dropped, so adding one does not help. "
-                                  f"Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"{wake[:10]}\", wait_reason=\"<what you check then>\"; "
+                                  f"Four forms work, in this order: (1) to only check back on work you keep moving, this call without wait_kind and wait_basis, with a bare until and a wait_reason: until=\"{wake[:10]}\", wait_reason=\"<what you check then>\", where that moves a stored date later, also mark a step done or dropped or write the next step in it; "
                                   f"(2) {H}'s sentence verbatim as plain text, said=\"<his words>\", which the server finds in your own transcript (no message id), also from a front agent; (3) ask him to answer on the item, then send wait_kind=\"time\" with the until and no said; "
                                   f"(4) said=[{{tag: Acked-by, quote: <his sentence verbatim>, msg: <the 36-character uuid of his typed message in your own transcript>}}]. "
-                                  "Where the bare until moves a stored date later, also mark a step done or dropped or write the next step in it. Or set no date: " + tail_)
+                                  "Or set no date: " + tail_)
                 else:
                     add("snooze", head_ + cause_ + "With neither, a park has no reason: when the work itself needs this window (a soak, a log or data collection, a trial week, a timer you started), "
                                   "add wait_basis=\"<what the window collects> ends <YYYY-MM-DD>\" (a verifying item's date takes it too, with no park); to only check back on work you keep moving, set no date: " + tail_ + " "
