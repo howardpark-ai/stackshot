@@ -1191,7 +1191,7 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
         elif w.kind == "list":
             pass            # a list that does not hold is never read as one (model.derive), and one that does carries every input in its lines and its backstop day
         else:
-            if not w.event:
+            if not w.event and not delivered_hold(m):
                 miss.append(f"a relay wait names the party or event {H} relays: wait_event=<who or what>")
         if miss:
             add("wait_input", f"{what} waits on {_wait_text(w, m)} but its input is missing: " + " ".join(miss) + "." + drop_hint)
@@ -1227,10 +1227,16 @@ def check(item: dict[str, Any], ctx: Ctx, *, touched: "frozenset[str] | set[str]
             unread = bool(clean(m.get("ask_by"))) and not clean(m.get("wait_kind")) and not old_end_ok      # an ask_by with no wait_kind is read by no watcher and by no wake pass
             relay_end = (_wt.stored_until(m) if unread else w.until) or (clean(m.get("wake")) if date_ends else "")
             end = ("" if unread else clean(m.get("ask_by"))) or (w.backstop if w.kind != "relay" else "") or (relay_end if w.kind == "relay" else "")
-            if not end:
+            if not end and not delivered_hold(m):
                 add("no_end", f"{what}'s wait on {_wait_text(w, m)} has no end: set until=YYYY-MM-DD, the day it comes back to someone when nothing has arrived"
                               + (" (a backstop date does the same)" if w.kind != "relay" else "") + "." + drop_hint)
     return out, flags
+
+
+def delivered_hold(m: dict[str, Any]) -> bool:
+    """Is the item held by the server's own close of a request item (service/checks.py delivered_hold): needs external, the check `delivered <session> <message id>` and the mover's kept close in `delivered`.
+    It waits for the reply to be drawn, which the check ends: a relay's event and end day are not its input, so the wait guards do not judge it."""
+    return clean(m.get("check")).startswith("delivered ") and isinstance(m.get("delivered"), dict)
 
 
 def refusal(problems: list[Problem]) -> str:

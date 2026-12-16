@@ -303,7 +303,7 @@ except ToolError as e:
 check("2c a write that names the mover of the held close is not refused for a relay wait it never stored", ok37 is True, ok37)
 check("2c the held close still holds the check", rd(37)["metadata"].get("check") == f"delivered home-front {MID[37]}" and rd(37)["status"] == "open", rd(37)["metadata"])
 close(37)
-check("2c the mover's second complete closes it at once, with the words of the first", rd(37)["status"] == "completed" and rd(37)["metadata"].get("outcome") == "done", rd(37))
+check("2c the mover's second complete closes it at once", rd(37)["status"] == "completed" and rd(37)["metadata"].get("outcome") == "done", rd(37))
 
 if fails:
     print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)

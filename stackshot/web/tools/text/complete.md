@@ -16,7 +16,7 @@ front agent, to keep (project-wide) or drop — nothing is removed by a completi
 cse_… id) when you close an item you do not own; a session named in the item's needs always passes sender=<itself>, so
 that the mover is told of the close. An item that came from a request a front agent handed on (it carries the sender and the message id) is not closed by its mover's outcome="done": it stays
 open with check "delivered <sender> <message id>", your reason and outcome_text kept as you gave them, until the reply that carried the result is drawn on the person's screen; then the server closes it with them (the reply to this call
-says so, and nothing more is asked of you). If it is not drawn after a wait the sending front agent is told again. A close by the sending agent or by a person, a dropped or superseded close, an item with a check of its own, and an item that came from no request close at once, as above. {{SENDER_MIRROR_STRIPPED}} An argument this tool does not take is refused with its list; a near miss gets "did you mean": id is item_id.
+says so, and nothing more is asked of you). If it is not drawn after a wait the sending front agent is told again. That hold is no stored wait: clear_wait has nothing to clear (it is refused and says so), and complete again closes the item at once. A close by the sending agent or by a person, a dropped or superseded close, an item with a check of its own, and an item that came from no request close at once, as above. {{SENDER_MIRROR_STRIPPED}} An argument this tool does not take is refused with its list; a near miss gets "did you mean": id is item_id.
 
 ## description confirm
 Mark an item still true, as it stands: confirm(item_id="<board name>#N", sender="my-x") and it reads fresh again. An active
