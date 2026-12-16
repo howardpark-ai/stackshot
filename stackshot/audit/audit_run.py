@@ -195,6 +195,7 @@ class Env:
         self.wait_facts = kw.get("wait_facts")      # () -> wait_end.Facts: the machines, the pull requests and the links the wait-end rule reads; None = the rule reads only the items themselves
         self.wake_park = kw.get("wake_park")        # (gid, now) -> {"parked": bool, "wake": str, "line": str}: the server parks a wake that is the whole of the mover's wait, with a History line (server_fixes.py); None = the pass only reports it
         self.outside_park = kw.get("outside_park")  # (gid, now, items) -> {"parked": bool, "who": str, "why": str}: the server parks an idle item whose every open step waits on an outsider, as a relay wait, with a History line (audit/outside_park.py)
+        self.dated_step_park = kw.get("dated_step_park")      # (gid, now) -> {"parked": bool, "until": str, "why": str}: the server parks a step of the owner's that names a time ahead until shortly before it (server_fixes.DATED_STEP, service/wait_fixes `_dated_step_park`); None = nothing is done
         self.front = kw.get("front")                # (name, project) -> whether that session is a front agent of the project (service/telling.py's `front_keeper`); None = the role map's `front` role
         self.front_only_of = kw.get("front_only")   # (project) -> whether the project is front-only (anchors.front_only); None = read it from the registry (`registry` when given), except that an environment which names the builder itself (`builder`) says the project has one
         self.front_strict = kw.get("front_strict")  # (name, project) -> whether that session is a front agent, answering True when it cannot tell (service/telling.py's `front_keeper(strict=True)`); the queue rule's test (model/queued.py)
@@ -1869,6 +1870,32 @@ def wake_park_pass(findings: list[dict[str, Any]], items: dict[str, dict[str, An
     return [f for f in findings if str(f.get("id")) not in done or f.get("category") != "why-not-now"], rep
 
 
+_CLOCKISH_RX = re.compile(r"\d{1,2}:\d{2}|\d{1,2}\s*\uC2DC")      # a step with no clock time in it names no moment: the pass reads no other item
+
+
+def dated_step_park_pass(items: dict[str, dict[str, Any]], now: float, env: Env) -> dict[str, Any]:
+    """The server's own park of a step of the owner's that names a time ahead (server_fixes.DATED_STEP): each open item whose `next`, `step` or `ask` holds a clock time is offered to `env.dated_step_park`, which reads it
+    again under the lock and parks it only when it is on his move with no wait and its step names one moment more than ten minutes and at most 30 days ahead (a moment already past is the audit's, not this pass's).
+    The park is `until` ten minutes before the moment; his step stays and he is the mover when the wait ends. No message is sent (History has a line). A second run finds the item parked and changes nothing.
+    Without `env.dated_step_park` nothing is done. -> {parked: [ids], errors}."""
+    rep: dict[str, Any] = {"parked": [], "errors": []}
+    if env.dated_step_park is None:
+        return rep
+    for gid in sorted(items, key=_ac._num):
+        it = items[gid]
+        meta = it.get("metadata")
+        if it.get("status") != "open" or not isinstance(meta, dict) or meta.get("until") or meta.get("wake") or not _CLOCKISH_RX.search(f"{meta.get('next') or ''} {meta.get('step') or ''} {meta.get('ask') or ''}"):
+            continue
+        try:
+            res = env.dated_step_park(gid, now) or {}
+        except Exception as e:  # noqa: BLE001  — one item's failure never stops the pass
+            rep["errors"].append(f"{gid}: {type(e).__name__}: {_clip(e, 100)}")
+            continue
+        if res.get("parked"):
+            rep["parked"].append(gid)
+    return rep
+
+
 def outside_park_pass(items: dict[str, dict[str, Any]], now: float, env: Env) -> dict[str, Any]:
     """The server's own park of an idle item that waits only on an outsider (server_fixes.OUTSIDE_PARK; audit/outside_park.py): each open item whose newest audit line is `audit_idle` is offered to `env.outside_park`, which
     reads it again under the lock and parks it only when every condition of `outside_park.plan` holds. No message is sent (the park gives the mover and the owner nothing to read or answer; History has a line) and no finding
@@ -2088,11 +2115,13 @@ def filing_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | 
     front = None
     parked: dict[str, Any] = {}
     outside: dict[str, Any] = {}
+    dated: dict[str, Any] = {}
     waited: dict[str, Any] = {}
     if not dry:
         findings, front = front_step_pass(findings, items, by_shown, now, env)
         findings, parked = wake_park_pass(findings, items, by_shown, now, env)
         outside = outside_park_pass(items, now, env)
+        dated = dated_step_park_pass(items, now, env)
         findings, waited = wait_end_pass(findings, items, by_shown, now, env)
     recs = _audit.runs(limit=5)
     latest = next((r for r in recs if r.get("finished") is not None and not r.get("error")), None)
@@ -2112,10 +2141,11 @@ def filing_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | 
            **({"front_steps": front} if front and (front["moved"] or front["started"] or front["cleared"] or front["errors"]) else {}),
            **({"wake_park": parked} if parked.get("parked") or parked.get("errors") else {}),
            **({"outside_park": outside} if outside.get("parked") or outside.get("errors") else {}),
+           **({"dated_step_park": dated} if dated.get("parked") or dated.get("errors") else {}),
            **({"wait_end": waited} if waited.get("fixed") or waited.get("errors") or waited.get("asked") or waited.get("routed") else {}),
            "findings": [{k: f[k] for k in ("id", "project", "owner", "category", "mover", "detail", "source", "sent", "sending_from", "run_started", "tries", "lvl") if k in f} for f in findings]}
     write_pass_record(_filing_path(), rec)
-    return {**res, "sent": sent, **({"front_steps": front} if front else {}), **({"wake_park": parked} if parked else {}), **({"outside_park": outside} if outside else {}), **({"wait_end": waited} if waited else {})}
+    return {**res, "sent": sent, **({"front_steps": front} if front else {}), **({"wake_park": parked} if parked else {}), **({"outside_park": outside} if outside else {}), **({"dated_step_park": dated} if dated else {}), **({"wait_end": waited} if waited else {})}
 
 
 # ---------- the dates pass (every ten minutes, in the server) ----------

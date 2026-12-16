@@ -13,7 +13,9 @@ Forms read, at the very start of the step (its `<name>: ` opener already off):
             <\uC694\uC77C> <clock>                                     "\uBAA9\uC694\uC77C 17:00", "\uBAA9 \uC624\uD6C4 5\uC2DC" (the next such weekday after now)
             <clock> is HH:MM, or [\uC624\uC804|\uC624\uD6C4] H\uC2DC [M\uBD84]
 
-Pure: the caller passes now (a datetime in the instance's zone) and how many hours ahead counts as ahead (the dated-wait threshold)."""
+Pure: the caller passes now (a datetime in the instance's zone) and how many hours ahead counts as ahead (the dated-wait threshold).
+
+The second reader, `moments_in` / `step_moment` / `park_plan` (below), reads a moment ANYWHERE in the step's text, for the server's own park of a dated step of his (service/wait_fixes `_dated_step_park`); the gate above is not changed by it."""
 from __future__ import annotations
 
 import datetime as dt
@@ -102,3 +104,172 @@ def opens_ahead(text: Any, now: dt.datetime, min_hours: float) -> str:
         return ""
     words, at = got
     return words if at > now + dt.timedelta(hours=min_hours) else ""
+
+
+# ---------------------------------------------------------------- a moment ANYWHERE in the step (the self-park of a dated step of his)
+# The opening form above is the write gate's. This reader serves the server's own park of a step that names a time he cannot act before ("call the clinic after 08:00 Thu"): it finds a clock time in the
+# step's text and the day written beside it, and nothing else. A clock is read with the day written right before it ("Thu 08:00", "after Dec 12 08:00", "2026-12-12 08:00", "12\uC6D4 12\uC77C \uC624\uD6C4 5\uC2DC") or right
+# after it ("08:00 Thu", "08:00 on Dec 12", "08:00 \uBAA9\uC694\uC77C"), a weekday being its next occurrence after now. A clock with no day is read only after a marker word (after, at, from, around, starting, "@", or
+# "\uC774\uD6C4"/"\uBD80\uD130" after it) and only when it is still ahead today (no guess that it means tomorrow), and only when the step names no other day. A moment after by/before/until/till/through/within/due
+# (or before "\uAE4C\uC9C0", "\uC804\uC5D0") is a deadline, kind "deadline": he can act before it, so it never parks. A step that names two moments, a day that no clock sits beside, or today's weekday with a clock
+# already past is ambiguous and reads as none. Pure: the caller passes now.
+_WD_EN_ANY = r"(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)"
+_SCAN_CLOCK_RX = re.compile(rf"(?<![\d:.]){_ANY_CLOCK}")
+_TAIL = r"(?:[\s,@]*(?:\bat\b[\s,]*)?)$"
+_B_ISO_RX = re.compile(rf"(?P<y>\d{{4}})-(?P<mo>\d{{2}})-(?P<d>\d{{2}})(?:T|{_TAIL})")
+_B_EN_WD_RX = re.compile(rf"\b(?P<wd>{_WD_EN_ANY})\b\.?{_TAIL}", re.I)
+_B_KO_DATE_RX = re.compile(r"(?P<mo>\d{1,2})\s*\uC6D4\s*(?P<d>\d{1,2})\s*\uC77C\s*(?:\(?(?P<wd>[" + _WD_KO + r"])(?:\uC694\uC77C)?\)?\s*)?$")
+_B_KO_WD_RX = re.compile(r"(?<![\uAC00-\uD7A3])(?P<wd>[" + _WD_KO + r"])(?:\uC694\uC77C)?\s*$")
+_A_LEAD = r"^[\s,]*(?:on\s+|@\s*)?"
+_A_ISO_RX = re.compile(_A_LEAD + r"(?P<y>\d{4})-(?P<mo>\d{2})-(?P<d>\d{2})(?![\d-])", re.I)
+_A_EN_WD_RX = re.compile(_A_LEAD + rf"(?P<wd>{_WD_EN_ANY})\b(?!\s*\d)", re.I)
+_A_KO_DATE_RX = re.compile(r"^\s*(?P<mo>\d{1,2})\s*\uC6D4\s*(?P<d>\d{1,2})\s*\uC77C\s*(?:\(?(?P<wd>[" + _WD_KO + r"])(?:\uC694\uC77C)?\)?)?")
+_A_KO_WD_RX = re.compile(r"^\s*(?P<wd>[" + _WD_KO + r"])\uC694\uC77C")
+_DEADLINE_BEFORE_RX = re.compile(r"\b(?:by|before|until|till|through|within|due|no later than)\b[\s:,]*(?:the\s+)?$", re.I)
+_DEADLINE_AFTER_RX = re.compile(r"^\s*(?:\uAE4C\uC9C0|\uC804\uC5D0|\uC804\uAE4C\uC9C0)")
+_BARE_MARK_BEFORE_RX = re.compile(r"(?:\b(?:after|at|from|around|starting)|@)\s*$", re.I)
+_BARE_MARK_AFTER_RX = re.compile(r"^\s*(?:\uC774\uD6C4|\uBD80\uD130)")
+_FULL_WD_RX = re.compile(r"\b(?i:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b\.?")
+
+
+class Moment(tuple):
+    """(words, at, kind): the words that name the moment, the moment (a datetime in now's zone) and "start" (he cannot act before it) or "deadline" (he can)."""
+    __slots__ = ()
+
+    def __new__(cls, words: str, at: dt.datetime, kind: str) -> "Moment":
+        return tuple.__new__(cls, (words, at, kind))
+
+    words = property(lambda s: s[0])
+    at = property(lambda s: s[1])
+    kind = property(lambda s: s[2])
+
+
+class _Ambiguous(Exception):
+    """The text names a day or a time the reader cannot pin to one moment."""
+
+
+def _wd_index(word: str) -> int:
+    return _WD_EN.index(word[:3].lower())
+
+
+def _weekday_at(now: dt.datetime, wd: int, hm: tuple[int, int]) -> dt.datetime:
+    """The next moment on weekday `wd` at hm; today's weekday with a clock already past is ambiguous (it may mean the day that is gone, or next week's)."""
+    if now.weekday() == wd and dt.datetime.combine(now.date(), dt.time(*hm), now.tzinfo) <= now:
+        raise _Ambiguous
+    return _next_weekday(now, wd, hm)
+
+
+def _day_before(t: str, s: int, now: dt.datetime) -> tuple[int, Any, bool] | None:
+    """(start index in t, a date or a weekday number, whether it is written in English) of the day written right before the clock that starts at s, None when there is none."""
+    lo = max(0, s - 60)
+    b = t[lo:s]
+    if m := _B_ISO_RX.search(b):
+        try:
+            return lo + m.start(), dt.date(int(m["y"]), int(m["mo"]), int(m["d"])), True
+        except ValueError:
+            raise _Ambiguous from None
+    core = re.sub(r"[\s,@]*(?:\bat\b)?[\s,@]*$", "", b, flags=re.I)
+    if m := _B_KO_DATE_RX.search(b):
+        try:
+            return lo + m.start(), _ko_day(now, int(m["mo"]), int(m["d"])), False
+        except ValueError:
+            raise _Ambiguous from None
+    nd = _states.named_dates(core[-40:], now.date())
+    if nd and core.endswith(nd[-1][0]):
+        return lo + core.rfind(nd[-1][0]), nd[-1][1], True
+    if m := _B_EN_WD_RX.search(b):
+        return lo + m.start(), _wd_index(m["wd"]), True
+    if m := _B_KO_WD_RX.search(b):
+        return lo + m.start(), _WD_KO.index(m["wd"]), False
+    return None
+
+
+def _day_after(t: str, e: int, now: dt.datetime) -> tuple[int, Any, bool] | None:
+    """(end index in t, a date or a weekday number, whether it is written in English) of the day written right after the clock that ends at e, None when there is none."""
+    a = t[e:e + 60]
+    if m := _A_ISO_RX.match(a):
+        try:
+            return e + m.end(), dt.date(int(m["y"]), int(m["mo"]), int(m["d"])), True
+        except ValueError:
+            raise _Ambiguous from None
+    lead = re.match(_A_LEAD, a, re.I)
+    nd = _states.named_dates(a[lead.end():][:40], now.date()) if lead else []
+    if nd and a[lead.end():].startswith(nd[0][0]):
+        return e + lead.end() + len(nd[0][0]), nd[0][1], True
+    if m := _A_EN_WD_RX.match(a):
+        return e + m.end(), _wd_index(m["wd"]), True
+    if m := _A_KO_DATE_RX.match(a):
+        try:
+            return e + m.end(), _ko_day(now, int(m["mo"]), int(m["d"])), False
+        except ValueError:
+            raise _Ambiguous from None
+    if m := _A_KO_WD_RX.match(a):
+        return e + m.end(), _WD_KO.index(m["wd"]), False
+    return None
+
+
+def _ko_day(now: dt.datetime, mo: int, d: int) -> dt.date:
+    day = dt.date(now.year, mo, d)
+    return dt.date(now.year + 1, mo, d) if (now.date() - day).days > _states.YEARLESS_ROLL_DAYS else day
+
+
+def moments_in(text: Any, now: dt.datetime) -> list[Moment]:
+    """The moments the text names (see the block comment above), in the order they appear. [] when it names none; raises nothing (an ambiguous text reads as none)."""
+    try:
+        return _moments(str(text or "").replace("**", ""), now)
+    except _Ambiguous:
+        return []
+
+
+def _moments(t: str, now: dt.datetime) -> list[Moment]:
+    out: list[Moment] = []
+    attached = 0
+    tz = now.tzinfo
+    for m in _SCAN_CLOCK_RX.finditer(t):
+        hm = _clock(m)
+        if not hm:
+            raise _Ambiguous
+        s, e = m.start(), m.end()
+        before, after = _day_before(t, s, now), None
+        if before is None:
+            after = _day_after(t, e, now)
+        found = before or after
+        if found is not None:
+            attached += 1 if found[2] else 0
+            start, end, day = (before[0], e, before[1]) if before is not None else (s, found[0], found[1])
+            at = dt.datetime.combine(day, dt.time(*hm), tz) if isinstance(day, dt.date) else _weekday_at(now, day, hm)
+        else:
+            if not (_BARE_MARK_BEFORE_RX.search(t[max(0, s - 12):s]) or _BARE_MARK_AFTER_RX.match(t[e:e + 6])):
+                continue      # a clock with no day and no marker word ("the 12:30 report") is no moment
+            start, end = s, e
+            at = dt.datetime.combine(now.date(), dt.time(*hm), tz)
+            if at <= now:
+                raise _Ambiguous      # today's clock already past: "tomorrow" would be a guess
+        pre, post = t[:start], t[end:end + 8]
+        kind = "deadline" if _DEADLINE_BEFORE_RX.search(pre[-24:]) or _DEADLINE_AFTER_RX.match(post) else "start"
+        out.append(Moment(t[start:end].strip(), at, kind))
+    nd = _states.named_dates(t, now.date())
+    rest = t
+    for word, _d in nd:
+        rest = rest.replace(word, " ", 1)
+    if len(nd) + len(_FULL_WD_RX.findall(rest)) > attached:
+        raise _Ambiguous      # an English day or weekday the step names that no clock sits beside: the moment is not pinned
+    return out
+
+
+def step_moment(text: Any, now: dt.datetime) -> Moment | None:
+    """The one moment a step's text names, None when it names none or more than one different moment (ambiguous: left alone)."""
+    got = moments_in(text, now)
+    return got[0] if got and len({m.at for m in got}) == 1 else None
+
+
+def park_plan(text: Any, now: dt.datetime, lead_minutes: float = 10.0, max_days: float = 30.0) -> "dict[str, Any] | None":
+    """The wait a step of his that names a time ahead is stored with: {until: "YYYY-MM-DDTHH:MM" (lead_minutes before the moment), at: the moment, words: how the step names it}, None when the step names no
+    moment, names a deadline, names one already past or less than lead_minutes ahead (nothing to wait for), or one more than max_days ahead."""
+    got = step_moment(text, now)
+    if got is None or got.kind != "start":
+        return None
+    wake = got.at - dt.timedelta(minutes=lead_minutes)
+    if wake <= now or got.at > now + dt.timedelta(days=max_days):
+        return None
+    return {"until": wake.strftime("%Y-%m-%dT%H:%M"), "at": got.at, "words": got.words}

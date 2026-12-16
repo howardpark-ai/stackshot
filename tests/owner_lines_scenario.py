@@ -300,7 +300,7 @@ Covers:
 
 def part_step_ahead():
     # was tests/owner_step_ahead_scenario.py
-    """Scenario test for: a step for the board's owner that opens with a time still ahead is refused on his move, and the park form is accepted - fixture data, no live store, no network.
+    """Scenario test for: a step for the board's owner that opens with a time more than 30 days ahead is refused on his move (a nearer one parks itself: dated_step_park), and the park form is accepted - fixture data, no live store, no network.
 
 A step for the owner that opens with a date and a clock time ("Thu Dec 10th 17:00 ...") put on his move with no wait sat there although he could not act before the time. The create and update tools
 refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the form that parks it without his words.
@@ -386,7 +386,8 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
     def stamp(days, clock="17:00"):
         d = today + datetime.timedelta(days=days)
         return f"{d:%a} {d:%b} {ordinal(d.day)} {clock}", d
-    AHEAD, AHEAD_DAY = stamp(3)
+    AHEAD, AHEAD_DAY = stamp(40)      # past the 30 days the server parks by itself (part_dated_step_park): only such a step is still refused
+    NEAR_DAY = today + datetime.timedelta(days=3)
     PAST, _ = stamp(-3)
     TAIL = "\uCCAB \uC5F0\uB77D\uC744 \uBC1B\uC73C\uBA74 \uC601\uC0C1 \uC778\uC99D\uC744 \uD55C\uB2E4"
     STEP = f"{AHEAD} {TAIL}"
@@ -407,7 +408,7 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
 
     # ---- 2. the park form is accepted
     fresh(2)
-    r = refusal(lambda: _wt_update.stackshot_update(item_id="a2", sender=BUILD, mover=BUILD, next=f"{BUILD}: raise his step shortly before {AHEAD}", until=AHEAD_DAY.isoformat(),
+    r = refusal(lambda: _wt_update.stackshot_update(item_id="a2", sender=BUILD, mover=BUILD, next=f"{BUILD}: raise his step shortly before {AHEAD}", until=NEAR_DAY.isoformat(),
                                                 wait_reason="the owner is called at that time, nothing to do before"))
     check("2 update: mover = the session with until and wait_reason is accepted", r == "", r)
     check("2 …and the item shows the session as its mover", mover_of(2) == BUILD, rd(2)["metadata"])
@@ -433,7 +434,7 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
     msg = refusal(lambda: _wt_create.stackshot_create(subject="[home] the owner's dated step", description=DESC, project="projects/delta", sender=BUILD, mover=OWNER, then=BUILD, needs=["decision"], ask=ASK, next=f"{OWNER}: {STEP}"))
     check("5 create: the same step on his move is refused with the park form and nothing is filed", is_ahead_refusal(msg) and "until=" in msg and set(os.listdir(T / "store/a")) == n0, msg)
     r = refusal(lambda: _wt_create.stackshot_create(subject="[home] the owner's dated step parked", description=DESC, project="projects/delta", sender=BUILD, mover=BUILD, needs=[BUILD],
-                                                next=f"{BUILD}: raise his step shortly before {AHEAD}", until=AHEAD_DAY.isoformat(), wait_reason="the owner is called at that time, nothing to do before"))
+                                                next=f"{BUILD}: raise his step shortly before {AHEAD}", until=NEAR_DAY.isoformat(), wait_reason="the owner is called at that time, nothing to do before"))
     check("5 create: the park form is accepted", r == "", r)
     r = refusal(lambda: _wt_create.stackshot_create(subject="[home] the owner's step without the time", description=DESC, project="projects/delta", sender=BUILD, mover=OWNER, then=BUILD, needs=["decision"], ask=ASK, next=f"{OWNER}: {TAIL}"))
     check("5 create: the step without the time is accepted", r == "", r)
@@ -511,6 +512,159 @@ refuse it (service/gates.py gate_owner_step, step_ahead); the refusal names the 
         check("10 mutant: with the check removed the mover write is accepted", r1 == "", r1)
         check("10 mutant: with the check removed the park removal is accepted", r2 == "", r2)
         check("10 mutant: with the check removed the dated ask is accepted", r3 == "", r3)
+
+    print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+    sys.stdout.flush()
+    os._exit(1 if fails else 0)
+
+
+def part_dated_step_park():
+    """A step for the board's owner that names a time ahead parks itself on the server (server_fixes.DATED_STEP) - fixture data, no live store, no network.
+
+  1  update: his step "call the clinic after 08:00 <weekday>" with no wait: the item stores until = ten minutes before, a reason, he stays the mover and his step stays
+  2  create: the same step on his move is stored with the wait
+  3  the ten-minute pass parks an item stored that way before the fix, and a second run changes nothing
+  4  not parked: a moment past, under ten minutes away, over 30 days away, a deadline, an ambiguous step, a step of a session
+  5  a write that ends the wait is not fought: clear_wait leaves the moment alone, in the write and in the pass
+  6  the pass only reads the moments of an open item whose step is on his move with no wait: a kept wait is left as it is
+"""
+    import contextlib, datetime, io, json, os, re, sys, pathlib, time, logging
+    SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+    import _scratch, _instance
+    tmp = _scratch.mkdtemp(prefix="ownerahead-"); T = pathlib.Path(tmp)
+    toml = _instance.apply(_instance.base_toml())
+    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's fleet store
+    for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                     ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+        toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+    toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+    toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/transcripts"]', toml); assert n == 1   # never the host's transcripts
+    (T / "stackshot.toml").write_text(toml, encoding="utf-8")
+    (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+    os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+    for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects"): (T / d).mkdir(parents=True)
+    MAIN, SIDE, BUILD, REVIEW = "home-delta-main", "home-delta-desk", "home-delta-builder", "home-delta-review"
+    ECHO, PEER, OTHER = "home-echo-main", "home-echo-desk", "home-golf-main"      # echo: a front-only project of two front agents; golf: another front-only project
+    U = {n: f"00000000-0000-4000-8000-00000000000{i}" for i, n in enumerate((MAIN, SIDE, BUILD, REVIEW, ECHO, PEER, OTHER), 1)}
+    (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
+    (T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a", "url": "", "seen": "x"} for n, u in U.items()}))
+    page = lambda **kw: {"title": "T", "name": "T", "org": "home", "tags": [], "type": "project", "session": "", "status": "active", "board": [], "board_open": 0, **kw}
+    (T / "store/projects.json").write_text(json.dumps({"pages": {
+        "projects/delta": page(title="Delta", name="Delta", agents={MAIN: "front", SIDE: "answers questions", BUILD: "builds it", REVIEW: "reviews it"},
+                               back_agents={BUILD: "builds it", REVIEW: "reviews it"}),
+        "projects/echo": page(title="Echo", name="Echo", agents={ECHO: "front", PEER: "answers questions"}),
+        "projects/golf": page(title="Golf", name="Golf", agents={OTHER: "front"}),
+        "projects/solo": page(title="Solo", name="Solo")}}))
+    (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
+    sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
+    fails = []; ran = []
+    def check(name, cond, got=None):
+        ran.append(name)
+        if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""))
+    def rd(g):
+        g = str(g); g = g if not g[:1].isdigit() else "a" + g
+        return json.loads((T / f"store/{g[0]}/{g[1:]}.json").read_text())
+    def raw(i): return (T / f"store/a/{i}.json").read_bytes()
+    now0 = time.time()
+    def put(i, **meta):
+        (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": "open",
+            "updated": now0 - 60, "state_updated": now0 - 60, "confirmed": now0 - 60, "metadata": {"owner": BUILD, "project": "projects/delta", **meta}}))
+
+    from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.audit import front_step as FS; from stackshot.model import steps as ST; from stackshot.audit import audit_run as AR
+    from stackshot.service import client_reads as client_reads_svc
+    from stackshot.service import update as _update_svc
+    from stackshot.core import instance as _core_instance
+    from stackshot.core import members as _own_members
+    from stackshot.anchors import anchors as _anc
+    from stackshot.core import config as _cfg
+    from stackshot.web import publish as _web_publish
+    from stackshot.web import page_debts as _web_page_debts
+    from stackshot.web.tools import create as _wt_create
+    from stackshot.web.tools import update as _wt_update
+    from stackshot.service import telling
+    _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+    _web_page_debts._owing_note = lambda debtor: ""
+    telling.tell_woken = lambda *a, **k: None
+    OWNER = _own_members.first_name()
+    DESC = "- Goal: A thing\n- It lives here\n- Done when done"
+    def refusal(fn):
+        try:
+            fn(); return ""
+        except Exception as e:  # noqa: BLE001
+            return str(e)
+    from stackshot.waits import waiting as _wt_w
+    from stackshot.audit import audit_run as AR
+    from stackshot.service import wait_fixes as _wf
+    tz = _cfg.tz()
+    def at_(days, clock="08:00"):
+        d = datetime.datetime.now(tz).date() + datetime.timedelta(days=days)
+        return d, f"{d:%a} {clock}"
+    DAY3, WHEN3 = at_(3)
+    STEP = f"call the clinic after {WHEN3}"
+    def meta_of(i): return rd(i)["metadata"]
+    def hers(i, step=STEP, **meta): put(i, mover=OWNER, needs=[OWNER], then=BUILD, state="your-step", step=step, next=f"{OWNER}: {step}", **meta)
+    want_until = f"{DAY3:%Y-%m-%d}T07:50"
+    env = AR.Env(dated_step_park=_wf._dated_step_park)
+    def run_pass(*ids): return AR.dated_step_park_pass({f"a{i}": rd(i) for i in ids}, time.time(), env)
+
+    # ---- 1. update
+    put(1, mover=BUILD, needs=[BUILD], next=f"{BUILD}: work on it")
+    r = _wt_update.stackshot_update(item_id="a1", sender=BUILD, step=STEP, mover=OWNER, then=BUILD)
+    m = meta_of(1)
+    check("1 update: the step names a moment ahead: until is ten minutes before it", m.get("until") == want_until, m)
+    check("1 …he stays the mover, his step stays on the item", m.get("mover") == OWNER and STEP in (m.get("next") or "") + (m.get("step") or ""), m)
+    check("1 …the reason of the wait names the moment", bool(_wt_w.basis_of(m)) and "08:00" in _wt_w.basis_of(m), (_wt_w.basis_of(m), m))
+    check("1 …the reply says the item was parked", "parked" in r and want_until in r, r)
+    check("1 …and History has the server's line", "dated_step" in json.dumps(m), m)
+    t1 = raw(1)
+    r2 = _wt_update.stackshot_update(item_id="a1", sender=BUILD, description=DESC + "\n- one more line")
+    check("1 an unrelated write after it parks nothing more and keeps the wait", meta_of(1).get("until") == want_until and "(parked:" not in r2, r2)
+
+    # ---- 2. create
+    r = _wt_create.stackshot_create(subject="[home] the owner's step with a time", description=DESC, project="projects/delta", sender=BUILD, mover=OWNER, then=BUILD, needs=["decision"],
+                                    ask="Decide: a or b · Recommend: yes · Stakes: none · By: no date", next=f"{OWNER}: {STEP}")
+    ids = sorted(int(f[:-5]) for f in os.listdir(T / "store/a") if f[:-5].isdigit())
+    m = meta_of(ids[-1])
+    check("2 create: the same step is stored with the wait", m.get("until") == want_until and m.get("mover") == OWNER, (m, r))
+
+    # ---- 3. the pass on a stored item
+    hers(10)
+    rep = run_pass(10)
+    check("3 the ten-minute pass parks a stored item whose step names a moment ahead", rep["parked"] == ["a10"] and meta_of(10).get("until") == want_until, (rep, meta_of(10)))
+    check("3 …he is still the mover", meta_of(10).get("mover") == OWNER)
+    b4 = raw(10)
+    rep = run_pass(10)
+    check("3 a second run changes nothing", rep["parked"] == [] and raw(10) == b4, rep)
+
+    # ---- 4. what is left alone
+    d_, _w = at_(-3); hers(11, f"call the clinic after 08:00 {d_:%Y-%m-%d}")
+    d_, _w = at_(40); hers(12, f"call the clinic after 08:00 {d_:%Y-%m-%d}")
+    d_, w_ = at_(3); hers(13, f"sign it by {w_}")
+    hers(14, "call after 08:00")
+    hers(15, "call the clinic after 08:00 Tue or 09:00 Wed")
+    put(16, mover=BUILD, needs=[BUILD], step=STEP, next=f"{BUILD}: {STEP}")
+    now_ = datetime.datetime.now(tz); soon = now_ + datetime.timedelta(minutes=5)
+    hers(17, f"call at {soon:%H:%M}") if soon.date() == now_.date() else hers(17, "call the clinic")
+    before = {i: raw(i) for i in (11, 12, 13, 14, 15, 16, 17)}
+    rep = run_pass(11, 12, 13, 14, 15, 16, 17)
+    check("4 past, over 30 days, a deadline, a bare time, two moments, a session's step, a moment under ten minutes: none is parked", rep["parked"] == [] and all(raw(i) == before[i] for i in before), (rep, [meta_of(i).get("until") for i in before]))
+
+    # ---- 5. a write that ends the wait is not fought
+    hers(20, until=want_until, wait_kind="time"); m20 = meta_of(20)
+    _wt_update.stackshot_update(item_id="a20", sender=BUILD, clear_wait=True)
+    check("5 clear_wait on an item holding the step: no wait is left behind", not meta_of(20).get("until"), meta_of(20))
+    hers(21)
+    _wf._dated_step_park("a21", time.time())
+    _wt_update.stackshot_update(item_id="a21", sender=BUILD, clear_wait=True)
+    m = meta_of(21)
+    check("5 the server's own park sent back with clear_wait: the wait is gone", not m.get("until"), m)
+    rep = run_pass(21)
+    check("5 …and the pass leaves that moment alone", rep["parked"] == [] and not meta_of(21).get("until"), (rep, meta_of(21)))
+
+    # ---- 6. a kept wait
+    hers(30, until=f"{DAY3 + datetime.timedelta(days=1):%Y-%m-%d}", wait_kind="time"); b6 = raw(30)
+    rep = run_pass(30)
+    check("6 an item that already has a wait is left as it is", rep["parked"] == [] and raw(30) == b6, rep)
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.stdout.flush()
@@ -619,4 +773,4 @@ def part_second_open_step():
     os._exit(1 if fails else 0)
 
 
-_parts.main(__file__, "owner_lines", [("mover_kind", part_mover_kind, []), ("on_rows", part_on_rows, []), ("step_ahead", part_step_ahead, []), ("second_open_step", part_second_open_step, [])])
+_parts.main(__file__, "owner_lines", [("mover_kind", part_mover_kind, []), ("on_rows", part_on_rows, []), ("step_ahead", part_step_ahead, []), ("dated_step_park", part_dated_step_park, []), ("second_open_step", part_second_open_step, [])])

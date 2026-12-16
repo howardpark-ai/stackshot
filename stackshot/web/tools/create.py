@@ -8,7 +8,7 @@ from pydantic import Field
 
 from stackshot.model import model as _model
 from stackshot.model import step_split as _step_split
-from stackshot.service import create as _create_svc, gates as _gates, job_alert as _job_alert, released_live as _rlive, writes as _writes
+from stackshot.service import create as _create_svc, gates as _gates, job_alert as _job_alert, released_live as _rlive, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.waits import browser_wait as _browser_wait, wait_list_write as _wlw, waiting as _wt
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
@@ -150,7 +150,8 @@ def _create(
     test: bool = False,
 ) -> str:
     """The create tool without its identity check (_who): the reply text of service/create.py's create_item."""
-    return _create_svc.create_item(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, draft_head=draft_head, brief=brief, happened=happened, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test)[1]
+    gid_, reply_ = _create_svc.create_item(subject=subject, description=description, project=project, owner=owner, next=next, needs=needs, priority=priority, due=due, anchors=anchors, request_id=request_id, owner_name=owner_name, ask=ask, options=options, agent=agent, observers=observers, after=after, said=said, check=check, goal=goal, mover=mover, then=then, wait_kind=wait_kind, wait_anchor=wait_anchor, wait_event=wait_event, ask_by=ask_by, until=until, draft=draft, links=links, draft_head=draft_head, brief=brief, happened=happened, step_proof=step_proof, contact=contact, fixes=fixes, waits=waits, wait_mode=wait_mode, test=test)
+    return reply_ + (_wait_fixes._dated_step_after(gid_) if gid_ and not test else "")      # a step of his that names a time ahead is parked until shortly before it (the server's own park, service/wait_fixes)
 
 
 def register(mcp, *, evwait_preread, sender_not_owner) -> None:

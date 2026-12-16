@@ -280,6 +280,49 @@ The reader behind the write gate for a step of the board's owner that opens with
     check("3 …so a weekday's clock that is today and within the threshold does not read", SM.opens_ahead("Tue 22:30 x", NOW, 1.0) == "")
     check("3 a yearless date long past is next year's", moment("Jan 5th 10:00 x") == dt.datetime(2027, 1, 5, 10, tzinfo=NOW.tzinfo), moment("Jan 5th 10:00 x"))
 
+    # ---- 4. a moment anywhere in the step (step_moment.moments_in / step_moment / park_plan): the self-park's reader
+    def inner(text):
+        got = SM.step_moment(text, NOW)
+        return (got.at, got.kind) if got else None
+    TH8 = at(10, 8)
+    START_CASES = {
+        "call the clinic after 08:00 Thu": TH8,
+        "call the clinic at 08:00 on Thursday": TH8,
+        "call after Thu 08:00": TH8,
+        "08:00 Thu call the clinic": TH8,
+        "Call the clinic on Dec 10 at 08:00": TH8,
+        "call the clinic after Thu Dec 10th, 08:00": TH8,
+        "call after 2026-12-10 08:00": TH8,
+        "call after 2026-12-10T08:00": TH8,
+        "call at 08:00 on Dec 10th": TH8,
+        "Thu Dec 10th 17:00 call him": at(10, 17),
+        "call the clinic from 08:00 Thu, then write it up": TH8,
+        "\uBAA9\uC694\uC77C \uC624\uC804 8\uC2DC \uC774\uD6C4\uC5D0 \uBCD1\uC6D0\uC5D0 \uC804\uD654": TH8,
+        "\uBCD1\uC6D0\uC5D0 \uC804\uD654 12\uC6D4 10\uC77C \uC624\uC804 8\uC2DC": TH8,
+        "\uBCD1\uC6D0\uC5D0 \uC804\uD654 \uC624\uC804 8\uC2DC \uBAA9\uC694\uC77C\uC5D0": TH8,
+        "\uBCD1\uC6D0\uC5D0 \uC804\uD654 08:00 \uBAA9\uC694\uC77C": TH8,
+        "call him at 23:30": at(8, 23, 30),
+        "call him after 23:30": at(8, 23, 30),
+        "23:30 \uC774\uD6C4\uC5D0 \uC5F0\uB77D": at(8, 23, 30),
+    }
+    for text, want in START_CASES.items():
+        check(f"4 read anywhere: {text[:44]}", inner(text) == (want, "start"), inner(text))
+    DEADLINES = ("sign it by 17:00 Fri", "call before 08:00 Thu", "finish until 08:00 Thu", "\uBAA9\uC694\uC77C 17:00\uAE4C\uC9C0 \uC81C\uCD9C", "\uBAA9\uC694\uC77C 8\uC2DC \uC804\uC5D0 \uC81C\uCD9C")
+    for text in DEADLINES:
+        got = SM.step_moment(text, NOW)
+        check(f"4 a deadline reads as one and never parks: {text[:30]}", got is not None and got.kind == "deadline" and SM.park_plan(text, NOW) is None, got)
+    for text in ("the 12:30 report is ready", "call the clinic", "call Thu", "call after 08:00 Thu or at 09:00 Fri", "call the clinic after 08:00", "call after 08:00 Tue",
+                 "Thu, then the clinic opens at 08:00", "call after 25:00 Thu", "\uC5F0\uB77D 12\uC2DC\uAC04 \uAC78\uB9BC", "call after 08:00", "monitor 08:00 logs", "", None):
+        check(f"4 ambiguous or no moment is left alone: {str(text)[:40]!r}", SM.step_moment(text, NOW) is None and SM.park_plan(text, NOW) is None, SM.step_moment(text, NOW))
+    check("4 the plan: until is ten minutes before the moment, in the instance zone", SM.park_plan("call the clinic after 08:00 Thu", NOW)["until"] == "2026-12-10T07:50", SM.park_plan("call the clinic after 08:00 Thu", NOW))
+    check("4 a Korean step plans the same", SM.park_plan("\uBAA9\uC694\uC77C \uC624\uC804 8\uC2DC \uC774\uD6C4 \uC804\uD654", NOW)["until"] == "2026-12-10T07:50")
+    check("4 a moment already past plans nothing", SM.park_plan("call after 08:00 Dec 7", NOW) is None and SM.step_moment("call after 08:00 Dec 7", NOW) is not None)
+    check("4 today's weekday with a clock already past is ambiguous, not next week", SM.step_moment("call after 08:00 Tue", NOW) is None)
+    check("4 a moment less than ten minutes ahead plans nothing (22:05, and 22:10 exactly), 22:11 plans until 22:01",
+          SM.park_plan("call at 22:05", NOW) is None and SM.park_plan("call at 22:10", NOW) is None and SM.park_plan("call at 22:11", NOW)["until"] == "2026-12-08T22:01", SM.park_plan("call at 22:11", NOW))
+    check("4 a moment 30 days ahead plans, one past 30 days does not", SM.park_plan("call after 08:00 2027-01-07", NOW) is not None and SM.park_plan("call after 23:00 2027-01-07", NOW) is None, SM.park_plan("call after 08:00 2027-01-07", NOW))
+    check("4 a moment past the cap by a day is none", SM.park_plan("call after 08:00 2027-01-08", NOW) is None)
+
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.stdout.flush()
     os._exit(1 if fails else 0)

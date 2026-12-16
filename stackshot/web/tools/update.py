@@ -250,6 +250,7 @@ def stackshot_update(
                            clear_goal=clear_goal, clear_mover=clear_mover, clear_then=clear_then, clear_wait=clear_wait, draft=draft, clear_draft=clear_draft, links=links, draft_head=draft_head, brief=brief, clear_brief=clear_brief, happened=happened, clear_next=clear_next, clear_check=clear_check,
                            done=done, dropped=dropped, step_proof=step_proof, watch_reason=watch_reason, wait_reason=wait_reason, outcome_text=outcome_text, contact=contact, reword=reword, fixes=fixes, waits=waits, wait_mode=wait_mode,
                            **({"busy_note": busy_note} if busy_note is not None else {})) + fix_note + gloss_note
+            out += _wait_fixes._dated_step_after(gid_, bool(clear_wait or clear_hold or clear_wake or until.strip().lower() in _ASK_NONE))      # a step of his that names a time ahead is parked until shortly before it (the server's own park, service/wait_fixes)
             if alias_used:
                 out += _uw.alias_note(alias_used, _model.clean(alias_date), alias_ends, _backstop_field(item_id, status))
             return out + note + _off_map_note_item(sender, item_id, project) + _ask_after_write(ask_pre, sender, ask, clear_ask or ask.strip().lower() in _ASK_NONE, _ask_write_texts(locals()), work=work) + _ask_page_note.note(gid_) + (_canvas_words_note.note(gid_) if (ask or options) else "") + _elsewhere_address_note.note(gid_) + (_page_marks_note.for_item(gid_) if options else "")
