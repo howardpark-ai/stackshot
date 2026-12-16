@@ -47,14 +47,14 @@
 # The suites are every tests/*_scenario.py: a new suite is a new file, not an edit here.
 # THE FULL RUN IN SHARDS. The full run was one long job on one runner (and every release waited for it) while the
 # other runners sat idle. In a full run the `shards` job makes the plan once (tests/suitemap.py plan --of 6: every suite in exactly one of six lists, balanced by
-# the newest map's measured times, or by a hash of the name without a map) and hands the six lists on as outputs; the `measure` job is a matrix of 6 jobs, each
+# the median of each suite's time over the last 10 merge-queue runs (`--runs 10`, read through the API), else the newest map's measured times, or by a hash of the name without a map) and hands the six lists on as outputs; the `measure` job is a matrix of 6 jobs, each
 # running the list it is given plainly (so a cache miss in one of them cannot change what it runs) and, on an entry and on main, handing its report on as an
 # artifact. The `suites` job then has `tests/suitemap.py complete` check the reports: each suite of this commit in exactly one report, none failed. Its step "run every suite, measured" passes only when the plan and every shard passed and that check passed.
 # release.sh (main_green) reads that step's name, in the `suites` job. A queue branch's push and a manual run do not use the shards (both jobs are
 # skipped) and run in the `suites` job as before; a pull request uses them only for a large selection (below). `shards` and `measure` need `proof` and carry `!cancelled()`: `proof` is skipped on every event but a push to main, and a skipped need would skip them too.
 #
 # A LARGE PULL REQUEST SELECTION IN SHARDS. On a pull request the `shards` job first makes the selection (step "the suites the change reaches": `suitemap.py select`, the failure of which is every suite, as ever) and hands it on as its output `selected`, then plans only those
-# suites (`suitemap.py plan --of 6 --only <them>`), which also prints `large=true` when they number SHARD_MIN or more. When `large` is true the `measure` matrix runs, each shard running its list (step "run this shard's suites": `suitemap.py run`, a suite gets SUITE_T),
+# suites (`suitemap.py plan --of 6 --runs 10 --only <them>`, balanced by the same medians of the last 10 queue runs), which also prints `large=true` when they number SHARD_MIN or more. When `large` is true the `measure` matrix runs, each shard running its list (step "run this shard's suites": `suitemap.py run`, a suite gets SUITE_T),
 # and the `suites` job skips its own selection and judges the run in the step "run the selection, sharded" (the plan and every shard must each be `success`: a skipped shard counts as passing for GitHub, not for this step).
 # When `large` is not true the `suites` job runs the selection the plan job handed on (when the plan job failed it selects for itself: the run is then serial, as before the shards). The cost of the sharded way: one more job before the suites (about a minute) and up to six runners
 # instead of one for the minutes of the run; the serial way stays under SHARD_MIN suites, where it is within a minute or two of the sharded one. A merge-queue entry and main's push use the same shards, whole, and so are a queue branch's push and a manual run unchanged.
@@ -332,6 +332,7 @@ jobs:
       - name: plan the shards
         id: plan
         env:
+          GH_TOKEN: ${{ github.token }}   # --runs reads the last queue runs through the API (the job's `actions: read`)
           EVENT: ${{ github.event_name }}
           SELECTED: ${{ steps.select.outputs.selected }}
         run: |
@@ -339,7 +340,7 @@ jobs:
           case $SELECTED in *[!a-z0-9_\ ]*) echo "the selection holds only names of suites, separated by spaces"; exit 2 ;; esac
           only=
           [ "$EVENT" != pull_request ] || only="--only $SELECTED"   # a pull request plans its selection alone (an empty one plans nothing: `--only` with no name); the others plan every suite
-          uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --map .suitemap/map.json $only | tee -a "$GITHUB_OUTPUT"
+          uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --runs 10 --map .suitemap/map.json $only | tee -a "$GITHUB_OUTPUT"
   measure:
     needs: [proof, shards]
     if: ${{ !cancelled() && needs.shards.result == 'success' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group' || (github.event_name == 'pull_request' && needs.shards.outputs.large == 'true')) }}   # as `shards`, and only when the plan was made; a pull request only for a large selection
@@ -385,7 +386,7 @@ jobs:
           name: suiterun-shard-${{ matrix.shard }}
           path: .suitemap/run-${{ matrix.shard }}.json
           include-hidden-files: true   # under the hidden folder .suitemap
-          retention-days: 1
+          retention-days: 2
           overwrite: true   # a re-run of the job (same run id) uploads the same artifact name again; without this the second upload fails
   suites:
     # The gate (see THE GATE above). On a merge-queue entry and on a push to main that is not proven, this job runs after the plan and the shards (needs; `!cancelled()` so that a failing shard still gets its verdict here) and checks their reports.
