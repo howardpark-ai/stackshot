@@ -15,7 +15,7 @@ reading of the owner's answer to those asks, the date he gives. The server (serv
           first → alive, the post-wake mover, "the anchor stayed silent"
   event   the server is told of the fleet event the wait names (event_waits.py: a PR merged or released, a recycle, a fleet op's result, a job's run) → alive, the post-wake mover, with what
           happened; the backstop passes first → alive, the post-wake mover, "the event did not come". The stall pass does not run for it (a waiting item has no mover to nag)
-  relay   the ask-by day comes → alive with the owner as mover, a ready question: Q_RELAY, with what is waited for after it on its own, and three choices: it happened / wait 1 more week / stop waiting (any other wait is a note in the box)
+  relay   the ask-by day comes → alive with the owner as mover, a ready question: Q_RELAY, with what is waited for after it on its own, and three choices: it happened / wait 1 more week / stop waiting (any other wait is a note in the box). Not when the item's own steps show its work done (one done, none open) or the wait's event names a session the registry knows (and needs holds no decision or external): then the item goes to its mover, to close it or to ask that session, like a wait whose needs names a session
   list    several waits of any of the kinds above at once (waits/wait_list.py): each line is marked when it arrives, and the item comes back when every line has (`all`) or the first has (`any`) → alive,
           the post-wake mover, with what arrived and what did not; the backstop day passing first → the same (an open relay line then asks the owner, as a relay's ask-by day does). No chases on a list
 
@@ -35,6 +35,7 @@ from stackshot.core import members as _members
 from stackshot.core import config as _cfg
 from stackshot.core import datewords as _datewords
 from stackshot.core import runner_files as _files
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import ask_leaves as _ask_leaves
 from stackshot.model import bullet_text as _bt
 from stackshot.model import consent as _consent
@@ -313,6 +314,23 @@ def awaited_session(meta: dict[str, Any]) -> str:
         return ""
     named = [s for s in _states.sessions_of(meta) if not _members.is_member(s)]
     return named[0] if named else ""
+
+
+def work_done(meta: dict[str, Any]) -> bool:
+    """The item's own steps show its work finished: at least one is done and none is open. The wait it still stores is then no question for the owner."""
+    n_open, n_done, _ = _steps.counts(_steps.view(meta))
+    return n_done > 0 and n_open == 0
+
+
+def named_session(meta: dict[str, Any]) -> str:
+    """The session a relay wait's event names (a word of it the session registry knows), "" for none, for a wait declared on the owner or an outsider (decision or external in needs), or
+    for a word that is a member's name. The wait is that session's to report, so the ask-by day goes to the item's mover to ask it."""
+    if _states.kinds_of(meta):
+        return ""
+    for word in re.findall(r"[\w][\w.\-]{3,}", _model.clean(meta.get("wait_event"))):
+        if not _members.is_member(word) and _sr.resolve(word):
+            return word
+    return ""
 
 
 def session_check_words(meta: dict[str, Any], awaited: str, mover: str) -> str:

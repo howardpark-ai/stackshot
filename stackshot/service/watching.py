@@ -191,8 +191,14 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
             what = _watch.what_item_backstop(date, [_gh.shown(g) for g in _hooks().after_open(meta)])
         else:
             what = f"its ask-by day {_watch.relay_day(meta)} came"
-        awaited = _watch.awaited_session(meta) if cause == "relay" and kind != _wl.LIST and not _watch.chased_out(meta) else ""      # a wait on another session: its mover asks that session, the owner is not asked
-        if awaited and not _members.is_member(post):
+        relay = cause == "relay" and kind != _wl.LIST
+        finished = relay and _watch.work_done(meta)      # the item's own steps show its work done: the owner is not asked what the item already knows
+        awaited = _watch.awaited_session(meta) if relay and not finished and not _watch.chased_out(meta) else ""      # a wait on another session: its mover asks that session, the owner is not asked
+        awaited = awaited or (_watch.named_session(meta) if relay and not finished and not _watch.chased_out(meta) else "")      # …the session the wait's event names, the same
+        if finished and not _members.is_member(post):
+            what = f"its ask-by day {_watch.relay_day(meta)} came and every step is done: close it with the outcome, or say what is left"
+            awaited = post
+        elif awaited and not _members.is_member(post):
             what = _watch.session_check_words(meta, awaited, post)
         else:
             awaited = ""
