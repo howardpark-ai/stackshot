@@ -246,7 +246,7 @@ with sync_playwright() as p:
             check(f"{tag}: the home page's own heading, put in this page, shows a chevron too (so the two checks above are not vacuous)", hd["refchev"][0] and hd["refchev"][1] and hd["refchev"][0] != hd["refchev"][1] and hd["ref"][0] >= 600, (hd["refchev"], hd["ref"]))
             check(f"{tag}: a state's count is the sum of its boards' counts", all(a == b for _i, a, b in hd["sums"]) and all(a > 0 for _i, a, _b in hd["sums"] if _i != "queued-release") and hd["sums"][2][1] == 0, hd["sums"])
             so = pg.evaluate("() => ({forms: [...document.querySelectorAll('form[action=\"/ui/logout\"]')].map(f => !!f.closest('header.top')), links: document.querySelectorAll('a[href*=logout]').length})")
-            check(f"{tag}: exactly one sign-out control, a form[action=/ui/logout] inside header.top, and no a[href*=logout] anywhere on the page", so["forms"] == [True] and so["links"] == 0, so)
+            check(f"{tag}: no sign-out control of the page's own (no form[action=/ui/logout], no a[href*=logout]; the sala app's account popup has it)", so["forms"] == [] and so["links"] == 0, so)
             SUB = "() => { const s = e => { const c = getComputedStyle(e); return {fw: c.fontWeight, tt: c.textTransform, ls: c.letterSpacing, color: c.color, rule: c.borderBottomColor, fs: parseFloat(c.fontSize)} }; return {st: s(document.querySelector('#boards>section>details.fold>summary>h2')), sub: s(document.querySelector('#boards details.sfold>summary>h3'))} }"
             sty = pg.evaluate(SUB)
             grounds.setdefault(scheme, set()).add(g["bg"])

@@ -493,7 +493,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("the item's title and the rest of the item's text stay English", TITLE in kv and MARK(TITLE) not in ko_home and "the next step" in kv and "[x:the next step]" not in ko_home)
     check("the search box in the header is in the test locale (placeholder, label, button) and English for the English person", f'placeholder="{MARK("Search items, history, projects, sessions")}"' in ko_home and f'aria-label="{MARK("Search the board")}"' in ko_home
           and f'aria-label="{MARK("Search")}" title="{MARK("Search")}"' in ko_home and 'placeholder="Search items, history, projects, sessions"' in en_home and 'aria-label="Search" title="Search"' in en_home)
-    check("the theme button's label is in the test locale, and the script words carry it", f'aria-label="{MARK("Theme: system")}"' in ko_home and MARK("Theme: dark") in ko_home)
+    check("the page draws no theme button, so no theme label is in it, in the test locale or not", 'id="theme"' not in ko_home and MARK("Theme: system") not in ko_home and MARK("Theme: dark") not in ko_home and "Theme: dark" not in en_home)
     en_vis = visible(en_home)
     check("the same page for an English person has the same English words where the other has the markers", all(s in en_vis for s in ("Your move", "On agent", "Waiting", "Closed")) and "A<" not in en_vis and re.search(r"\b(just now|\d+[mhd] ago)\b", en_vis))
     check("English output is what it was: the panel's English constants appear as they always did", r2._PANEL_BTN in en_home and "Hide summary panel" in en_home and '<span class="ptitle">Summary</span>' in en_home and 'aria-label="Reload" title="Reload page"' in en_home)
