@@ -779,6 +779,8 @@ def reset() -> None:
         _OWNERS.clear()
         _OWNER_FAIL.clear()
         _SIDE.clear()
+        _VARS.clear()
+        _VTH["thread"] = None
         _PEEK["thread"] = None
         _SERVE["thread"] = None
         _SERVE["since"] = 0.0
@@ -851,6 +853,94 @@ def _read_route(repo: str, dl: float) -> dict[str, Any]:
         return {"ok": True, "var": var, "value": labels, "local": any(x.lower() == "self-hosted" for x in labels), "changed": _epoch(d.get("updated_at")) if isinstance(d, dict) else 0.0}
     except Exception as e:  # noqa: BLE001  — a line on the page, never a broken page
         return {"ok": False, "error": _perm_error(repo, f"the variable {var}", "Variables: read", e)}
+
+
+# ----------------------------------------------------------------------------- the router's four variables, read live
+# The runner router sets these repo variables; each viewer's request reads them (not the snapshot: that one lags by its cache_s and a rebuild), kept VARS_CACHE_S apart (at most 20 s) so many
+# viewers make one set of calls. Every read is its own try: a variable GitHub says is not there is "not set", any other failure is its error class, and neither stops the rest.
+ROUTER_VARS = ("HEAVY_RUNNER", "LIGHT_RUNNER", "QUEUE_RUNNER", "WEB_RUNNER")
+VARS_CACHE_S = 15.0
+VARS_CALL_S = 4.0
+_VARS: dict[str, tuple[float, dict[str, Any]]] = {}      # repo → (when read, {variable: answer}); guarded by _VLOCK
+_VLOCK = threading.Lock()                                 # one reader at a time: a second viewer waits for the first one's answer instead of asking again
+
+
+def _read_var(repo: str, var: str) -> dict[str, Any]:
+    """{ok, set, value, changed} of one repo variable, or {ok: False, error: <error class>}. A 404 is a variable that does not exist (set False)."""
+    try:
+        d = _get(f"{_api(repo)}/actions/variables/{var}", VARS_CALL_S)
+        if not isinstance(d, dict):
+            raise RunnersError("unexpected answer")
+        raw = str(d.get("value") or "")
+        try:
+            v = json.loads(raw)
+        except ValueError:
+            v = raw
+        text = ", ".join(str(x)[:60] for x in v[:8]) if isinstance(v, list) else str(v)[:60]
+        return {"ok": True, "set": True, "value": text, "changed": _epoch(d.get("updated_at"))}
+    except Exception as e:  # noqa: BLE001  — a cell on the page, never a broken page
+        if isinstance(e, RunnersError) and e.code == 404:
+            return {"ok": True, "set": False}
+        code = getattr(e, "code", None)
+        return {"ok": False, "error": f"HTTP {code}" if isinstance(e, RunnersError) and code else e.__class__.__name__}
+
+
+def vars_live() -> dict[str, dict[str, Any]]:
+    """{repo: {variable: answer}} of the four router variables of every listed repo, read now (all reads side by side) unless a repo was read less than VARS_CACHE_S ago."""
+    from concurrent.futures import ThreadPoolExecutor
+    with _VLOCK:
+        repos = _repos()
+        stale = [r for r in repos if not (r in _VARS and 0 <= _now() - _VARS[r][0] < VARS_CACHE_S)]
+        if stale:
+            jobs = [(r, v) for r in stale for v in ROUTER_VARS]
+            with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as ex:
+                got = list(ex.map(lambda j: _read_var(*j), jobs))
+            at = _now()
+            for r in stale:
+                _VARS[r] = (at, {v: got[jobs.index((r, v))] for v in ROUTER_VARS})
+        return {r: _VARS[r][1] for r in repos}
+
+
+VARS_BLOCK_S = 60.0                                       # a page that finds the variables older than this waits (VARS_CALL_S at most) for the fresh read; a younger answer is drawn at once while a read runs
+_VTH: dict[str, Any] = {"thread": None}
+
+
+def vars_view() -> dict[str, dict[str, Any]]:
+    """What a page draws: the answers of vars_live() when they are younger than VARS_CACHE_S; else one background read starts (one at a time) and the page takes the older answers at once when
+    they are under VARS_BLOCK_S old (the page asks again every 30 s), or waits for that read, VARS_CALL_S + 1 s at most, when they are older or there are none (a page opened after a quiet hour).
+    A repo no read finished for shows the error class Timeout."""
+    repos = _repos()
+    now = _now()
+    oldest = max([now - _VARS[r][0] if r in _VARS else float("inf") for r in repos] or [0.0])
+    th = None
+    if oldest >= VARS_CACHE_S:
+        with _LOCK:
+            th = _VTH["thread"]
+            if th is None or not th.is_alive():
+                th = threading.Thread(target=lambda: _quiet(vars_live), name="runners-vars", daemon=True)
+                _VTH["thread"] = th
+                try:
+                    th.start()
+                except Exception:  # noqa: BLE001  — no thread to be had: the older answers stand
+                    th = None
+        if th is not None and oldest >= VARS_BLOCK_S:
+            th.join(VARS_CALL_S + 1)
+    return {r: (_VARS[r][1] if r in _VARS else {v: {"ok": False, "error": "Timeout"} for v in ROUTER_VARS}) for r in repos}
+
+
+def _quiet(fn: Any) -> None:
+    try:
+        fn()
+    except Exception:  # noqa: BLE001  — a background read that fails leaves the older answers
+        pass
+
+
+def serve_live() -> dict[str, Any]:
+    """serve() plus `vars` (vars_view()): what the /runners page and its JSON draw."""
+    out = serve()
+    if enabled() and not out.get("pending"):
+        out["vars"] = vars_view()
+    return out
 
 
 def _median(xs: list[float]) -> float:

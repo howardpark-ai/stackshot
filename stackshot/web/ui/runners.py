@@ -13,7 +13,7 @@ from typing import Any
 
 from stackshot.core import config as _cfg
 from stackshot.web import i18n as _i18n
-from stackshot.web.runners import ORG_MARK, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, switch_boxes, switch_enabled, unused
+from stackshot.web.runners import ORG_MARK, ROUTER_VARS, SWITCH_ACTIONS, _columns, _machines, dur as _dur, _now, asof_html, conf, enabled, pending_html, switch_boxes, switch_enabled, unused
 from stackshot.web.ui import explain as _xp
 
 # ----------------------------------------------------------------------------- the page
@@ -185,6 +185,40 @@ def route_html(snap: dict[str, Any], now: float) -> str:
     return "".join(out)
 
 
+def _kst(t: float) -> str:
+    """A time a person reads, always in Korea time: "Wed Dec 16th 22:05 KST"."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    d = dt.datetime.fromtimestamp(t, ZoneInfo("Asia/Seoul"))
+    day = d.day
+    suf = "th" if 11 <= day % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+    return f"{d.strftime('%a %b')} {day}{suf} {d.strftime('%H:%M')} KST"
+
+
+def vars_html(snap: dict[str, Any]) -> str:
+    """The router's four variables per repo, read live (runners.py vars_live): the value and when it was set, "not set" for one that does not exist, the error class for a read that failed."""
+    live = snap.get("vars") or {}
+    if not live:
+        return ""
+    names = list(ROUTER_VARS)
+    body = []
+    for repo, row in live.items():
+        cells = []
+        for n in names:
+            a = row.get(n) or {}
+            if not a.get("ok"):
+                cells.append(f'<td class="rverr">{_e(_i18n.t("runners.vars.error", cls=a.get("error") or "unknown"))}</td>')
+            elif not a.get("set"):
+                cells.append(f'<td class="rvnone">{_e(_i18n.t("runners.vars.not_set"))}</td>')
+            else:
+                when = _i18n.t("runners.vars.set_at", at=_kst(a["changed"])) if a.get("changed") else ""
+                cells.append(f'<td><span class="rlab">{_e(a.get("value") or "")}</span><br><span class="sub">{_e(when)}</span></td>')
+        body.append(f'<tr><th scope="row">{_e(repo)}</th>{"".join(cells)}</tr>')
+    cols = "".join(f'<th scope="col">{_e(n)}</th>' for n in names)
+    return (f'<h2>{_e(_i18n.t("runners.vars.heading"))}</h2>'
+            f'<table class="rrec rvars"><thead><tr><th scope="col"><span class="sr">{_e(_i18n.t("runners.vars.col.repo"))}</span></th>{cols}</tr></thead><tbody>{"".join(body)}</tbody></table>')
+
+
 def recent_html(snap: dict[str, Any]) -> str:
     """The recent jobs: per repo, a row for the jobs that ran on local runners and one for those on GitHub-hosted ones (runners.py _read_recent): how many, the median and the longest queue
     wait of those that started, and how many wait now. The heading carries the "?" that says what the numbers are."""
@@ -224,7 +258,7 @@ def table_html(snap: dict[str, Any], now: float | None = None, token: Any = None
     for key, msg in snap["errors"].items():
         out.append(f'<p class="rerr" role="alert">{_e(msg) if key.startswith(("org:", "route:", "recent:")) else _i18n.t("runners.gh_error", msg=_e(msg))}</p>')
     out.append(_cards(tally(snap)))
-    out.append(route_html(snap, now) + recent_html(snap))
+    out.append(route_html(snap, now) + vars_html(snap) + recent_html(snap))
     failed = snap.get("failed") or []
     body = []
     for b in boxes:
@@ -246,7 +280,7 @@ def data(snap: dict[str, Any], now: float | None = None, token: Any = None) -> d
     rs = [{"name": x["name"], "repo": x["repo"], "box": x["box"], "state": x["state"], "reason": x["reason"], "kind": x["kind"], "disabled": bool(x.get("disabled")),
            "job": None if not x["job"] else {**x["job"], "elapsed_s": int(now - x["job"]["started"]) if x["job"]["started"] else None}} for x in snap["runners"]]
     sw = {b: ({"mode": s["mode"]} if s.get("ok") else {"mode": ""}) for b, s in (snap.get("switch") or {}).items()}
-    return {"ts": int(snap["ts"]), "stale": bool(snap.get("stale")), "refreshing": bool(snap.get("refreshing")), "pending": bool(snap.get("pending")), "errors": snap["errors"], "counts": tally(snap), "switch": sw, "runners": rs, "route": snap.get("route") or {}, "recent": snap.get("recent") or {}, "html": table_html(snap, now, token)}
+    return {"ts": int(snap["ts"]), "stale": bool(snap.get("stale")), "refreshing": bool(snap.get("refreshing")), "pending": bool(snap.get("pending")), "errors": snap["errors"], "counts": tally(snap), "switch": sw, "runners": rs, "route": snap.get("route") or {}, "vars": snap.get("vars") or {}, "recent": snap.get("recent") or {}, "html": table_html(snap, now, token)}
 
 
 _CSS = """
