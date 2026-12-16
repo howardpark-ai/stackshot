@@ -2,7 +2,7 @@
 
     GET|HEAD|POST /sessions/<path>      is passed on as <path> to the manager's private HTTPS listener ([sessions_proxy], core/sessions_proxy_config.py)
 
-The board's own browser sign-in says who is calling, so the check is made here and not at the edge (the edge's `forward_auth` answers a connector's bearer token, never a browser's cookie).
+The board's own browser sign-in says who is calling (or, when that names nobody, the sala app's cookie, which sala's verify answers: web/sala_owner.py), so the check is made here and not at the edge (the edge's `forward_auth` answers a connector's bearer token, never a browser's cookie).
   * signed out: a browser is sent to the sign-in and comes back to the address it asked for, a script gets the plain 401 (`_ui_guard`'s rule);
   * signed in and not the board's owner (`members.is_admin_email`: the people who run the board; on a board of several members that is the first one unless `admin = true` marks others): 403;
   * the owner: the request goes on with two headers the manager trusts, `X-Forwarded-User: <the owner's sign-in address>` and `X-Stackshot-Proxy-Key: <the key>`. The key is read from
@@ -34,6 +34,7 @@ from stackshot.core import frontdoor_files as _files
 from stackshot.core import members as _members
 from stackshot.core import readonly as _ro
 from stackshot.core import sessions_proxy_config as _conf
+from stackshot.web import sala_owner as _sala
 from stackshot.web.auth import signin as _signin
 
 PREFIX = "/sessions"
@@ -166,6 +167,14 @@ async def sessions(request: Request) -> Response:
     if not s.enabled:
         return _text(404, "not found")
     who = _signin._ui_signed_address(request)
+    sala_cookie = _sala.cookie_of(request) if not who and _sala.enabled() else None
+    if sala_cookie is not None:      # the board's own sign-in names nobody and the sala app's cookie is here: sala says who it is (a script's request: never the sign-in page)
+        v = await _sala.verify(sala_cookie)
+        if v.kind == "down":
+            return PlainTextResponse("sala did not answer", status_code=503, headers={**_NO_STORE, "Retry-After": str(_sala.RETRY_AFTER_SECONDS), _sala.UNREACHABLE_HEADER[0]: _sala.UNREACHABLE_HEADER[1]})
+        if v.kind == "no":
+            return _text(401, "signed out: open the app to sign in again")
+        who = v.email
     if not who:
         if not _signin._ui_is_navigation(request):
             return _text(401, "signed out: open the board in the browser to sign in again")
