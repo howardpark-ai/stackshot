@@ -225,14 +225,14 @@ fixture(208, project="projects/alpha"); close(208)                              
 for ln in (line(21), line(22), line(23), line(24), line(25), line(26), line(28), line(99), line(31, [shown(201), shown(208), shown(9299)]), line(40, [shown(201)])):
     ML.append(ln)
 saved = merge_pass(now0 + 21 * MIN)
-check("the pass saves exactly the items a merge is tied to: anchored (a200), the body naming it (a201, also by a merge no anchor holds), its own words (a204 by URL, a205 by number with a pull request of its repository anchored, a211 by number in the project that holds the repository's anchors)",
-      sorted(saved) == ["a200", "a201", "a204", "a205", "a211"], saved)
+check("the pass saves exactly the items a merge is tied to: anchored (a200; a212, held, and a213, ordered after an open item, are anchored too: a merge ends many waits), the body naming it (a201, also by a merge no anchor holds), its own words (a204 by URL, a205 by number with a pull request of its repository anchored, a211 by number in the project that holds the repository's anchors)",
+      sorted(saved) == ["a200", "a201", "a204", "a205", "a211", "a212", "a213"], saved)
 check("…each was saved at the pass's time, recorded the key in merged_seen, and said why in the History", all(rd(i)["updated"] == now0 + 21 * MIN and rd(i)["activity"] == now0 + 21 * MIN for i in (200, 201, 204, 205, 211))
       and mt(200).get("merged_seen") == ["acme/widgets#21"] and sorted(mt(201).get("merged_seen")) == ["acme/widgets#31", "acme/widgets#40"] and mt(204).get("merged_seen") == ["acme/widgets#23"] and mt(205).get("merged_seen") == ["acme/widgets#24"]
       and any("an anchor of the item names it" in x["text"] for x in log_of(200)) and any("description names the item" in x["text"] for x in log_of(201)) and any("own words name it" in x["text"] for x in log_of(204)),
       ([rd(i).get("updated") for i in (200, 201, 204, 205)], [mt(i).get("merged_seen") for i in (200, 201, 204, 205)], log_of(201)))
-check("a project-wide anchor's merge (a202's project holds #22 for nobody), an unrelated merge (#99), a bare number in an item of another project (a206: its PR number may be another repository's), a closed item named by the body (a208) and an anchored item the board shows held (a212) or ordered after an open item (a213) move nothing: the clock stays and nothing is written",
-      all(rd(i)["updated"] == now0 - 30 * MIN and rd(i)["activity"] == now0 - 30 * MIN and "merged_seen" not in mt(i) for i in (202, 203, 206, 207, 208, 212, 213)) and rd(208).get("status") == "completed" and rd(202)["updated"] == now0 - 30 * MIN, [rd(i).get("updated") for i in (202, 203, 206, 207, 208)])
+check("a project-wide anchor's merge (a202's project holds #22 for nobody), an unrelated merge (#99), a bare number in an item of another project (a206: its PR number may be another repository's), and a closed item named by the body (a208) move nothing: the clock stays and nothing is written",
+      all(rd(i)["updated"] == now0 - 30 * MIN and rd(i)["activity"] == now0 - 30 * MIN and "merged_seen" not in mt(i) for i in (202, 203, 206, 207, 208)) and rd(208).get("status") == "completed" and rd(202)["updated"] == now0 - 30 * MIN, [rd(i).get("updated") for i in (202, 203, 206, 207, 208)])
 check("the pass keeps where it stopped: a second pass reads no line again and saves nothing", merge_pass(now0 + 22 * MIN) == [] and ML.read(mprog_svc._merge_progress_offset())[0] == [], mprog_svc._merge_progress_offset())
 check("…and a line a pass sees again (the offset lost) is not saved twice: the item holds the key already", (mprog_svc._merge_progress_save(0), merge_pass(now0 + 23 * MIN))[1] == [] and mt(200).get("merged_seen") == ["acme/widgets#21"] and rd(200)["updated"] == now0 + 21 * MIN, mt(200))
 close(200, 201, 202, 203, 204, 205, 206, 207, 211, 212, 213)
@@ -581,6 +581,59 @@ check("docs: …and a line that parses but is no object with a repository and a 
       "so is a line that parses but is not an object with a repository and a number" in doc_ and "is logged by the pass as its exception class, the first 80 characters of its message" in doc_ and "a line that parses but is of the wrong shape is logged by the pass" not in doc_
       and all(r_.get("repo") and r_.get("n") for r_ in quiet_rows), doc_[doc_.find("so is a line that parses") - 100:doc_.find("so is a line that parses") + 200])
 close(240, 241, 242, 243)
+
+# ================================================================ the item shows a merge at once: a timeline line of the server's and ONE notice to its mover, a waiting or verifying item included
+G_ = "https://github.com/alpha-org/gadgets"
+def gline(n, refs=(), at=40 * MIN): return {"ts": now0 + at, "repo": "alpha-org/gadgets", "n": n, "refs": list(refs)}
+for i in (300, 301, 302, 303, 304, 305, 309): fixture(i, project="projects/alpha")
+waits_after(300, "a309"); waits_after(303, "a309")                                  # a300 and a303 are waiting on an item that is still open (the board shows them waiting)
+d_ = rd(301); d_["metadata"]["state"] = "verifying"; (T / "store/a/301.json").write_text(json.dumps(d_))      # a301 is in the state verifying
+d_ = rd(303); d_["description"] = f"- Waits on {G_}/pull/63\n- Done when it lands"; (T / "store/a/303.json").write_text(json.dumps(d_))      # a303: only its own words name the pull request
+d_ = rd(304); d_["metadata"]["steps"] = []; (T / "store/a/304.json").write_text(json.dumps(d_))
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": f"{G_}/pull/61", "items": ["a300"]}, {"url": f"{G_}/pull/62", "items": ["a301"]}, {"url": f"{G_}/pull/64", "items": ["a305"]}]}))
+ML.path().unlink(missing_ok=True); mprog_svc._merge_progress_save(0)
+def tl(i): return [e for e in PG_TL.entries(mt(i))]
+from stackshot.model import timeline as PG_TL
+hhmm = lambda ts: _dt.datetime.fromtimestamp(ts, ZONE).strftime("%H:%M")
+for ln in (gline(61), gline(62), gline(63), gline(99)): ML.append(ln)
+drain(); n_before = len(pushes())
+errs = _io.StringIO()
+with _cl.redirect_stderr(errs): saved = merge_pass(now0 + 41 * MIN)
+drain()
+check("a waiting item (a300, after an open item) and a verifying item (a301) with an anchor on the merged pull request are saved, each with ONE timeline line `PR <n> merged <HH:MM>` written by the server",
+      sorted(saved) == ["a300", "a301"] and [e["text"] for e in tl(300)] == [f"PR alpha-org/gadgets#61 merged {hhmm(now0 + 41 * MIN)}"] and [e["text"] for e in tl(301)] == [f"PR alpha-org/gadgets#62 merged {hhmm(now0 + 41 * MIN)}"]
+      and all(e["by"] == mprog_svc.NAME and e["at"] == now0 + 41 * MIN for i in (300, 301) for e in tl(i)), (saved, tl(300), tl(301), errs.getvalue()[-300:]))
+check("…and the mover of each gets ONE notice: the pull request merged, the step may be done, and it is never called live",
+      len(pushes_to("home-peer", "item 300")) == 1 and len(pushes_to("home-peer", "item 301")) == 1 and len(pushes()) == n_before + 2
+      and all("merged" in p[1] and "may be done" in p[1] and "live" not in p[1] for p in pushes_to("home-peer", "item 300") + pushes_to("home-peer", "item 301")), pushes()[n_before:])
+check("an unrelated item (a302), an item with no anchor (a304) and an item anchored to another pull request (a305) get no line and no notice; the unrelated merge (#99) is nobody's",
+      all(not tl(i) and "merged_seen" not in mt(i) for i in (302, 304, 305)) and not pushes_to("home-peer", "item 302") and not pushes_to("home-peer", "item 304") and not pushes_to("home-peer", "item 305"), [tl(i) for i in (302, 304, 305)])
+check("an item the pass skips for another reason (a303: waiting, and only its own words name #63) is skipped with a `merge progress: skipped a303 (…)` log line, and gets no line and no notice",
+      "merge progress: skipped a303 (" in errs.getvalue() and not tl(303) and "merged_seen" not in mt(303) and not pushes_to("home-peer", "item 303") and "skipped a300" not in errs.getvalue(), errs.getvalue()[-400:])
+mprog_svc._merge_progress_save(0)
+errs = _io.StringIO()
+with _cl.redirect_stderr(errs): again = merge_pass(now0 + 42 * MIN)
+drain()
+check("the same merge event twice gives one line and one notice (merged_seen is the dedupe); each skip of the second read is a log line",
+      again == [] and len(tl(300)) == 1 and len(tl(301)) == 1 and len(pushes_to("home-peer", "item 300")) == 1 and len(pushes_to("home-peer", "item 301")) == 1
+      and "skipped a300 (acme" not in errs.getvalue() and "merge progress: skipped a300 (alpha-org/gadgets#61 is recorded on it already)" in errs.getvalue(), (again, errs.getvalue()[-400:]))
+close(300, 301, 302, 303, 304, 305, 309)
+
+# a held item and one that waits on this very merge: a merge ends many waits, so their movers are told too, and the wait ends in the same pass
+for i in (310, 311, 312): fixture(i, project="projects/alpha")
+d_ = rd(310); d_["metadata"].update(hold=True, wake=iso(now0 + 5 * H), phase="waiting", waits_on="time"); (T / "store/a/310.json").write_text(json.dumps(d_))      # held and waiting for a dated wake
+d_ = rd(311); d_["metadata"].update(wait_kind="event", wait_event="pr_merged alpha-org/gadgets#67", ask_by=iso(now0 + 5 * H), needs=[]); (T / "store/a/311.json").write_text(json.dumps(d_))
+(T / "store/anchors.json").write_text(json.dumps({"projects/alpha": [{"url": f"{G_}/pull/{66 + k}", "items": [f"a{310 + k}"]} for k in range(3)]}))
+mprog_svc._merge_progress_save(ML.size())
+for k in range(3): ML.append(gline(66 + k, at=60 * MIN))
+n_before = len(pushes())
+saved = merge_pass(now0 + 61 * MIN); drain()
+check("a held item (a310) gets its timeline line and its mover is told, whatever it waits on",
+      [e["text"] for e in tl(310)] == [f"PR alpha-org/gadgets#66 merged {hhmm(now0 + 61 * MIN)}"] and len(pushes_to("home-peer", "item 310")) == 1, (tl(310), pushes()[n_before:]))
+check("a wait on that pull request's merge (a311) ends in the same pass: the item turns to its mover, and the mover hears of the merge once (the wake or the notice, never both)",
+      mt(311).get("wait_kind") != "event" and len([p for p in pushes() if p[0] == U["home-peer"] and "#67" in p[1]]) == 1 and len(tl(311)) == 1, (mt(311), pushes()[n_before:]))
+check("an ordinary live item (a312) is as before: its line and one notice", len(tl(312)) == 1 and len(pushes_to("home-peer", "item 312")) == 1, tl(312))
+close(310, 311, 312)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
