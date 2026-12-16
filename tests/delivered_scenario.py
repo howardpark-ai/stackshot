@@ -286,6 +286,25 @@ for n, extra in ((34, {"state": "blocked", "after": ["a1"], "supplies": "what a1
     again = [k for k, _ in _board_report.check_item(rd(n), f"a{n}", {f"a{k}": rd(k) for k in (1, 3, n)}, {}, now0)]
     check(f"2b item {n}: after those refused calls the item is still unflagged and holds the check", again == [] and rd(n)["metadata"].get("check") == f"delivered home-front {MID[n]}" and "state" not in rd(n)["metadata"], (again, rd(n)["metadata"]))
 
+# ---- 2c. the held close waits on the reply, not on a stored wait: no write is refused for a missing relay event or end it never had, and a clear_wait says where it ends
+item(36); close(36)
+before36 = json.dumps(rd(36), sort_keys=True)
+refused("2c clear_wait on the held close says it is a hold on the reply and how it ends, not a missing wait_event", lambda: _update_svc._update("a36", clear_wait=True, sender="team-back"), "Refused", f"delivered home-front {MID[36]}", "complete")
+try:
+    _update_svc._update("a36", clear_wait=True, sender="team-back")
+except ToolError as e:
+    check("2c …and does not ask for a wait_event or an end the hold never had", "wait_event=<who or what>" not in str(e) and "has no end" not in str(e), str(e))
+check("2c …nothing was written", json.dumps(rd(36), sort_keys=True) == before36, rd(36)["metadata"])
+item(37); close(37)
+try:
+    _update_svc._update("a37", mover="home-stew", sender="team-back"); ok37 = True
+except ToolError as e:
+    ok37 = str(e)
+check("2c a write that names the mover of the held close is not refused for a relay wait it never stored", ok37 is True, ok37)
+check("2c the held close still holds the check", rd(37)["metadata"].get("check") == f"delivered home-front {MID[37]}" and rd(37)["status"] == "open", rd(37)["metadata"])
+close(37)
+check("2c the mover's second complete closes it at once", rd(37)["status"] == "completed" and rd(37)["metadata"].get("outcome") == "done", rd(37))
+
 if fails:
     print(f"{len(fails)} of {len(ran)} checks failed"); sys.exit(1)
 from stackshot.waits import handoff as _ho

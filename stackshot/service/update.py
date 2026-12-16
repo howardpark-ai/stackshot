@@ -1087,6 +1087,9 @@ def update_unlocked(
         fc.add(park_by_kind)
     if relay_hold:
         wait_note += "\n(a relay or event wait stores no park flag: the wait is itself the park, until its day " + (_uw._dated(ask_by) or _uw._dated(meta.get("ask_by"))) + "; it ends when the notice arrives or on that day)"
+    if clear_wait and item_was.get("status") == "open" and _mg.delivered_hold(item_was.get("metadata") or {}):      # the held close of a request item stores no wait to clear: it ends when the reply is drawn, or at the mover's next complete
+        fc.add(f"Refused: {_gh.shown(gid)} is held open by its close until the reply that carried the result is drawn ({(item_was.get('metadata') or {}).get('check')}); that is no stored wait, so clear_wait has nothing to clear. "
+               "The server closes the item when the reply is drawn; to close it now, complete it again.")
     fc.call(_gates.gate_ask_on_wait, gid, item, meta, was_needs, closing)           # a decision asked of the owner on an item that still waits: the clear_wait hint
     watch_note = fc.call(h.watch_on_write, gid, item_was, meta, model_set, model_drop, debtor, sender.strip(), default="")   # the wait's record, the arrival that was shown
     refiled = bool(project) and _pages.norm(project) != _pages.norm((item_was.get("metadata") or {}).get("project"))      # a project change: judged against the boards (an item already filed there is not)
