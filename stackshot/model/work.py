@@ -17,6 +17,7 @@ import re
 import time
 from typing import Any, Callable
 
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.model import bullet_text as _bt
 from stackshot.model import steps as _steps
 
@@ -89,6 +90,12 @@ def in_progress(meta: dict[str, Any] | None) -> list[dict[str, Any]]:
     return [l for l in lines_of(meta) if l["state"] == "in progress"]
 
 
+def agent_name(agent: Any) -> str:
+    """The session a status line belongs to, as a person reads it: its current name when the registry resolves the stored reference (a permanent id, an old name), else what is stored. Display only: `lines_of` keeps the stored form, which the audits compare by session."""
+    a = str(agent or "")
+    return (_sr.display_name(a) if a else None) or a
+
+
 def short_agent(name: str, prefix: str = "") -> str:
     """An agent's short name on a row: the project name's prefix dropped (my-engineer → engineer); any other name as it is."""
     name, prefix = str(name or ""), str(prefix or "")
@@ -99,7 +106,7 @@ def row_parts(meta: dict[str, Any] | None, prefix: str = "", limit: int = 2) -> 
     """What a board row shows of an item's work: the status lines in progress, at most `limit`, each (the agent's short name, the
     text), and how many open lines are not shown ("+N")."""
     ip = in_progress(meta)
-    shown = [(short_agent(l["agent"], prefix), l["text"]) for l in ip[:limit]]
+    shown = [(short_agent(agent_name(l["agent"]), prefix), l["text"]) for l in ip[:limit]]
     return shown, len(open_lines(meta)) - len(shown)
 
 
@@ -115,7 +122,7 @@ def words(meta: dict[str, Any] | None) -> str:
     """One line for a tool reply or board.md: the open status lines, in progress first, each with its state and the session it belongs to: "PR 83 up — in progress (my-engineer) · tests — defined"."""
     ls = open_lines(meta)
     done = [l["text"] for l in legacy_lines(meta) if l["state"] == "done"]
-    out = " · ".join(f"{l['text']} — {l['state']}" + (f" ({l['agent']})" if l["agent"] else "") for l in ls)
+    out = " · ".join(f"{l['text']} — {l['state']}" + (f" ({agent_name(l['agent'])})" if l["agent"] else "") for l in ls)
     if done:
         out += (" · " if out else "") + "done: " + ", ".join(done)
     return out
