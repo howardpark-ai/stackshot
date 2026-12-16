@@ -47,7 +47,7 @@ for n in ("beta", "gamma"): make_board(BD / n, puller=True)
 make_board(BD / "fresh", puller=True)          # the board made after the others: no path may need a change of code to cover it
 OTHERS = {"beta", "gamma", "fresh"}
 
-from stackshot.core import boards as _boards
+from stackshot.core import boards as _boards, personal_boards
 from stackshot.audit import all_boards
 from stackshot.tools import unit_freshness, memo_files_clean
 from stackshot.fleet import client
@@ -106,6 +106,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "memo-files-clean": lambda: {n for n, _c, _t in memo_files_clean.run(False, plan=True)} - {"main"},
     "strip-page-agents": p_listing,
     "slack-channel-dryrun": p_listing,
+    "board-personal": lambda: {n for n, _k in personal_boards.kinds_in(str(BD))},
 }
 STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stands for in a function that does much more than list the boards
     "minute-runner": [("install.sh", "boards.board_units()")],
@@ -116,6 +117,7 @@ STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stan
     "unit-freshness": [("stackshot/tools/unit_freshness.py", "_boards.board_units()")],
     "strip-page-agents": [("stackshot/tools/strip_page_agents.py", "_boards.listing()"), ("stackshot/tools/strip_page_agents.py", "_boards.other_roles(")],
     "slack-channel-dryrun": [("stackshot/tools/slack_channel_dryrun.py", "_boards.listing()")],
+    "board-personal": [("stackshot/core/personal_boards.py", "_boards.readable_in(")],
 }
 
 

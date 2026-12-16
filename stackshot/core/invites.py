@@ -375,6 +375,8 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
     if all(pins):
         return ""
 
+    recorded: list[bool] = []
+
     def pin(doc: _Object) -> tuple[str, bool]:
         changed = False
         for value in _held(doc, address):
@@ -386,6 +388,7 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
             if not have:
                 value[KEY][PIN] = account
                 changed = True
+        recorded[:] = [changed]
         return "", changed
     try:
         got = _change(path, pin, "invite_accepted", address, address, _door.settings().board)
@@ -394,7 +397,14 @@ def admit(email: Any, sub: Any, verified: Any) -> str:
         got = UNRECORDED
     if got:
         _access.refusal("invite_refused", "refused", actor=address, account=address, board=_door.settings().board, reason=got)
+    elif recorded and recorded[0]:
+        _personal_board_due(address, _door.settings().board)
     return got
+
+
+def _personal_board_due(address: str, board: str) -> None:
+    """The one line a sign-up leaves for the owner: this address has no personal board yet if none was made by hand. Nothing is made here (`stackshot board-personal` makes it; core/personal_boards.py)."""
+    _access.event("personal_board_due", "ok", actor=address, account=address, board=board)
 
 
 def invited(path: str, address: str) -> bool:
@@ -437,9 +447,12 @@ def has_former(address: str, s: Settings) -> bool:
 
 def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
     """Register `address` (as `address_of` gives it) on this board, by the admin `by`. (whether the file changed, whether an account has joined with it already)."""
+    created: list[bool] = []      # set when this call wrote a new entry: only a person new to the file is due a personal board
+
     def add(doc: _Object) -> tuple[tuple[bool, bool], bool]:
         holders = [(k, v) for k, v in doc.pairs if _holds(k, v, address, aliases=True)]
         if not holders:
+            created[:] = [True]
             doc[address] = _Object([])
             doc[address].update({"boards": [s.board], "emails": [address],
                                  KEY: {"by": by, "at": datetime.datetime.now(_cfg.tz()).isoformat(timespec="seconds"), PIN: ""}})
@@ -460,7 +473,10 @@ def register(address: str, by: str, s: Settings) -> tuple[bool, bool]:
             value[KEY][REMOVED] = [b for b in gone if b != s.board]
         value["boards"].append(s.board)
         return (True, joined), True
-    return _change(s.members_file, add, "invite_created", by, address, s.board)
+    got = _change(s.members_file, add, "invite_created", by, address, s.board)
+    if created:
+        _personal_board_due(address, s.board)
+    return got
 
 
 def join(member: str, boards: tuple[str, ...], path: str, by: str = "") -> bool:

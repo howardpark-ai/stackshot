@@ -10,6 +10,7 @@
   stackshot client mint NAME mint a token for another machine (on the server box); prints the token file's path
   stackshot render-cookie issue|list|revoke ID  (server box) a 30-day read-only cookie for a headless renderer: written to ~/.config/stackshot/render-cookie, never printed (docs/render-cookie.md)
   stackshot board check NAME|CONFIG [--live]  one FAIL line per piece a board still lacks or has as the template's (locale, names, audit, router, units, token, front-door route ...); exit 1 on any (docs/front-door.md, Checking a board)
+  stackshot board-personal [--yes]         print (or with --yes make) a personal board for each member who signed in and has none (docs/front-door.md, Creating a board)
   stackshot board-create NAME ADDRESS...  print the plan for one more board with its brain (database, process, token; or --brain-url to use one that already runs) and, per address, a new member or an existing one; with --yes make it (docs/front-door.md, Creating a board)
 
   stackshot <program> ...    run one of the package's programs with the arguments it takes: `stackshot pages clear <key>`,
@@ -622,6 +623,93 @@ def cmd_board_create(a: argparse.Namespace) -> int:
     say(f"\nthe board {req.name!r} is made. Nothing is started and nothing was sent. Next, by hand: add the front door entry above to the front door's config, "
         f"install and start {plan.home / ('stackshot-board-' + req.name + '.service')} and {plan.home / ('stackshot-brain-' + req.name + '.service')}, "
         f"and tell each member (the invite mail is the admin's own step).")
+    return 0
+
+
+def _personal_names(s, chosen: list[str]):
+    """The board_addresses.Roster a personal board's name is chosen against: the boards and backends the front door and the members file name, the folders of boards_dir, and `chosen`."""
+    from stackshot.core import board_addresses as ba
+    from stackshot.core import board_create as bc
+    from stackshot.core import frontdoor_files as files
+    boards, other, declared = ba.world(s.backends, s.members_file)
+    boards = list(boards)
+    try:
+        boards += [d.name for d in Path(os.path.expanduser(s.boards_dir)).iterdir() if d.is_dir() and d.name not in boards and d.name not in other]
+    except OSError:
+        pass
+    try:
+        file = ba.read_strict(s.members_file)
+    except (ba.AddressError, files.FileError):
+        file = {}
+    return ba.Roster(tuple(boards) + tuple(chosen), other | {bc.brain_backend_name(n) for n in chosen}, declared, file)
+
+
+def cmd_board_personal(a: argparse.Namespace) -> int:
+    """`stackshot board-personal [--yes] [--brain-url URL]`: a personal board for each member of the members file who is due one and holds none (core/personal_boards.py), made by board-create's own plan and apply."""
+    from stackshot.core import board_addresses as ba
+    from stackshot.core import board_create as bc
+    from stackshot.core import frontdoor_files as files
+    from stackshot.core import invites
+    from stackshot.core import personal_boards as pb
+    from stackshot.web.i18n import t
+    cfg = default_config()
+    if not cfg.exists():
+        say(f"no config at {cfg}: this command runs where the front door's config is (run bin/stackshot setup first)")
+        return 2
+    owner_cfg = load_config(cfg)
+    s = bc.settings_of(owner_cfg)
+    mine = pb.settings_of(owner_cfg)
+    if not mine.port_base:
+        say(t("personal.refuse.port_base"))
+        return 2
+    if mine.accounts not in pb.ACCOUNTS:
+        say(t("personal.refuse.accounts", value=mine.accounts))
+        return 2
+    if not s.members_file:
+        say(t("personal.refuse.members_file"))
+        return 2
+    try:
+        pairs = files.member_pairs(s.members_file)
+        brain_url = bc.check_brain_url(a.brain_url)[0] if a.brain_url else ""
+    except (files.FileError, bc.CreateError) as e:
+        say(t("personal.refuse.read", why=str(e)))
+        return 2
+    due = pb.missing(pairs, pb.kinds_in(s.boards_dir), registered=mine.accounts == pb.REGISTERED)
+    if not due:
+        say(t("personal.none", accounts=mine.accounts))
+        return 0
+    say(t("personal.head", count=len(due), accounts=mine.accounts))
+    base = Path(os.path.expanduser(s.boards_dir))
+    server = bc.PsqlServer(s.server) if s.server.usable() else None
+    minter = bc.GbrainMinter(s.gbrain_program) if shutil.which(s.gbrain_program) else None
+    chosen: list[str] = []
+    used: set[int] = set()
+    made = 0
+    for member, address in due:
+        try:
+            name = ba.default_for(member, _personal_names(s, chosen))
+            port = pb.next_port(mine.port_base, lambda p: bool(bc._port_holder(base, name, p)), used, not brain_url)
+            chosen.append(name)
+            req = bc.Request(bc.check_name(name), (invites.address_of(address),), port, "", 0, bc.check_kind("personal", (address,)), brain_url)
+            plan = bc.make_plan(s, req, server, minter=minter)
+            say(t("personal.member", member=member, address=address, name=name, port=port))
+            say(bc.render_plan(plan))
+            say(t("personal.door_line", member=member, name=name))
+            if not a.yes:
+                continue
+            if plan.done:
+                say(t("personal.present", name=name))
+                continue
+            bc.apply(plan, s, req, server, lambda p, r=req: board_files(p, r, owner_cfg, s.members_file), HERE, say, minter)
+            made += 1
+            say(t("personal.made", name=name, member=member, home=str(plan.home)))
+        except (bc.CreateError, ValueError) as e:
+            say(t("personal.failed", member=member, why=str(e)))
+            return 1 if a.yes else 2
+    if not a.yes:
+        say(t("personal.dry"))
+        return 0
+    say(t("personal.summary", count=made))
     return 0
 
 
@@ -1421,6 +1509,15 @@ def setup_main(argv: list[str]) -> int:
     b.add_argument("--base-url", help="the board's public base URL (default http://127.0.0.1:<port>)")
     b.add_argument("--yes", action="store_true", help="make what the plan marks new (without it the command only prints the plan)")
     b.set_defaults(fn=cmd_board_create)
+
+    bp = sub.add_parser("board-personal", help="make a personal board for each member who signed in and has none (a plan first; --yes makes them)",
+                        description="List the members of the members file who have signed in and hold no personal board of their own, and for each print board-create's plan for one (kind personal, the member its only member, "
+                                    "its name the member's name as a slug, its port the next free one above [board_create] personal_port_base, which must be set). With --yes make what the plans mark new. A second run changes nothing. "
+                                    "It sends no mail or message, writes neither the front door's config nor another board's config (the line to add is printed) and starts nothing. "
+                                    "[board_create] personal_accounts = registered counts every registered address, even before its first sign-in. Without --brain-url each board gets a brain of its own, as board-create makes it.")
+    bp.add_argument("--brain-url", metavar="URL", help="attach every board to a brain that already runs, at this http or https address of its MCP endpoint (as board-create --brain-url)")
+    bp.add_argument("--yes", action="store_true", help="make what the plans mark new (without it the command only prints them)")
+    bp.set_defaults(fn=cmd_board_personal)
 
     br = sub.add_parser("board-rename", help="change the name of a board (the one name: its web address, its label, the `board` argument)",
                         description="Set the name of the board BOARD (its id, as in [[frontdoor.backends]] name) to NAME: 2 to 32 lower-case letters, digits and hyphens, a letter first, "
