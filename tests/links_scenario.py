@@ -98,8 +98,11 @@ err, out = run("complete", item_id="a2", outcome="superseded", superseded_by="a1
 check("complete: the id, superseded_by and the reason linked", not err and L("a2") in out and f"folded into {L('a1')}" in out, out)
 err, out = run("brief")
 check("brief: item ids linked", not err and L("a1") in out, out[:600])
+from stackshot.core import config as _cfg_links
+_cfg_links.CFG.setdefault("board", {})["kind"] = "personal"   # the personal board lists the whole fleet
 err, out = run("sessions", name="home-x-main")
 check("sessions: answers, and a version or machine name is never taken for an id", not err and "home-x-main" in out and "](" not in out, out[:600])
+_cfg_links.CFG["board"].pop("kind", None)
 err, out = run("anchors", project="projects/x", add=["https://github.com/example/repo/issues/1"], items=["a1"])
 check("anchors: the scoped id linked, the anchor URL whole", not err and L("a1") in out and "https://github.com/example/repo/issues/1" in out, out)
 from stackshot.router import routing

@@ -41,15 +41,17 @@ def _sessions_listing(q: str = "", now: float | None = None) -> str:
     than the grace, "not running now") or while an open board item names it as mover ("not running", kept for its items); a
     session the fleet tool marks asleep (no process, its pane stays, a message wakes it) is listed as "sleeping" for as long as it is;
     a retired session nobody's item names is left out, though its identity stays in the view for the board (the owner
-    identity apart from presence). `now` is for tests."""
+    identity apart from presence). On a shared board only that board's own agents are listed (the sessions its project record lists, and the movers of its open items), and the operator is left out; the
+    personal board lists the whole fleet. `now` is for tests."""
     states = _machine_states()
     names = _fleet_names()
+    shared = _cfg.board_kind() != "personal"        # a shared board's agents belong to it alone: it lists no other board's session, only the personal board lists the whole fleet
     out = ["Machines:"]
     for L in _fleet.drawn_letters():                  # the fleet's boxes: a retired box's folder is not listed
         st = states.get(L) or "state unknown"
         m = _fleet.read(L, "machine")
         line = f"- {names[L]}: {'online' if st == 'live' else st} · Claude Code {m.get('claude') or '?'}"
-        if m.get("master") or m.get("master_session"):
+        if not shared and (m.get("master") or m.get("master_session")):
             # the operator ([fleet] operator_session: the session that runs the fleet; the former fleet master is retired): a cloud or Cowork session relays a recycle /
             # CLI-update cue to it with message(to=<name>) — it cannot ssh — and finds it here, and the operator queues it as a
             # fleet operation through the fleet tool; live = the session is running on that box right now. The machine keys
@@ -91,6 +93,9 @@ def _sessions_listing(q: str = "", now: float | None = None) -> str:
     for sid, v in _sessions_index().items():
         if not v.get("name") or (q and q not in v["name"].lower()):
             continue
+        held = sid in owners or v["name"] in owners          # the mover of an open item of this board
+        if shared and not (role(v["name"], sid) or held):      # on a shared board: an agent this board's project record lists, or the mover of one of its open items
+            continue
         if _lv.sleeping(v):                       # no process, its pane stays: a message wakes it
             at = _lv.ts(_lv.sleeping(v))
             tag = f" · sleeping{f' since {dt.datetime.fromtimestamp(at, ZONE):%m-%d %H:%M %Z}' if at else ''} (asleep until a message wakes it)"
@@ -98,12 +103,13 @@ def _sessions_listing(q: str = "", now: float | None = None) -> str:
             tag = ""
         elif _lv.present(v, now):                 # gone for less than the grace: a pane being relaunched, or just retired
             tag = " · not running now (relaunching, or retired; shown as last known)"
-        elif sid in owners or v["name"] in owners:   # an identity record the board still needs: say so, with its last sign of life
+        elif held:   # an identity record the board still needs: say so, with its last sign of life
             tag = f" · not running (last seen {dt.datetime.fromtimestamp(_clients._ts(v.get('seen')), ZONE):%m-%d %H:%M %Z}; kept as the mover of open items)"
         else:
             continue
         rows.append((v["name"].lower(), f"- {v['name']} — {v.get('url') or '(no link now)'} · {names.get(v.get('machine', ''), v.get('machine', ''))}{role(v['name'], sid)}{tag}"))
     out.append(f"Board kind: {_cfg.board_kind()}")
+    out.append("Sessions listed: this board's agents only (an agent belongs to one board)" if shared else "Sessions listed: the whole fleet (the personal board's agent acts across boards)")
     out.append(f"Sessions ({len(rows)}):")
     out += [r for _, r in sorted(rows)]
     return "\n".join(out)

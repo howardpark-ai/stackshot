@@ -955,6 +955,11 @@ def adopt(page: str, *, name: str = "", scope: str = "", by: str = "", io: Any =
         if why:
             raise VerbError(409, f"{why}: a name belongs to one project; give the project another with --name (the page's display-name: line follows it)")
         if ent["status"] != "archived":
+            for n in ent.get("agents") or {}:                         # the page's agents are listed on this board now: one that another board lists refuses here, as agent_add does
+                clash = _boards.one_board_refusal(n)
+                if clash:
+                    raise VerbError(409, clash)
+        if ent["status"] != "archived":
             fold_pending(ent, ctx.d["pending_agents"].get(pid) or {})
         ctx.d["pending_agents"].pop(pid, None)
         ctx.d["ids"][pid] = key
@@ -1546,6 +1551,9 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
             raise VerbError(400, f"{o} cannot be renamed {new}: {why[len('agent ' + new + ' '):]}")
         was = _kp.effective_mark(ag, _page_row(ctx, e))            # the mark as the readers see it: a flag in the record, or only the page's `keeper:` line
         retired = e.get("status") == "archived"                    # a retired project's mark is not moved by a verb (the `keeper` verb refuses it): a flag on the entry stays with it, a page-only mark is not written
+        clash = _boards.one_board_refusal(new)                     # the new name is a place on this board: another board's record that lists it refuses, as agent_add does
+        if clash:
+            raise VerbError(409, clash)
         if not pr.agent_is_front(ag[o]):
             _door_refuse("background agents", new)            # a background entry renamed to the front agent's name is a background place for it
         e["agents"] = {(new if k == o else k): v for k, v in ag.items()}

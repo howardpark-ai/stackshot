@@ -191,6 +191,21 @@ check("text: the kind line of a personal board names its owner's agents", "perso
 for kind, want in (("shared", "Board kind: shared"), ("personal", "Board kind: personal")):
     set_kind(kind)
     check(f"text: the sessions answer starts its list with the kind ({kind})", want in _wt_sessions._sessions_listing(""), _wt_sessions._sessions_listing("")[:300])
+# the fleet's sessions: a shared board lists its own agents only, the personal board the whole fleet
+_idx = {"s1": {"name": "home-beta-main", "machine": "a", "url": "https://link.test/n/own", "seen": "x"}, "s2": {"name": "other-board-agent", "machine": "a", "url": "https://link.test/n/other", "seen": "x"}}
+_saved = (_wt_sessions._sessions_index, _wt_sessions._lv.running, _wt_sessions._machine_states, _wt_sessions._fleet_names)
+_wt_sessions._sessions_index, _wt_sessions._lv.running, _wt_sessions._machine_states, _wt_sessions._fleet_names = (lambda: _idx), (lambda v: True), (lambda: {"a": "live"}), (lambda: {"a": "box-a"})
+try:
+    for kind in ("shared", "personal"):
+        set_kind(kind); ls = _wt_sessions._sessions_listing("")
+        check(f"sessions ({kind}): the board's own agent is listed", "- home-beta-main — " in ls, ls)
+        check(f"sessions ({kind}): another board's agent is {'left out' if kind == 'shared' else 'listed, the whole fleet'}", ("- other-board-agent — " in ls) == (kind == "personal"), ls)
+        check(f"sessions ({kind}): the list's own line says whose sessions these are", ("this board's agents only" in ls) == (kind == "shared") and ("the whole fleet" in ls) == (kind == "personal"), ls)
+        check(f"sessions ({kind}): the count follows the rows", f"Sessions ({2 if kind == 'personal' else 1}):" in ls, ls)
+    set_kind("shared"); ls = _wt_sessions._sessions_listing("other")
+    check("sessions (shared): the name filter does not bring another board's agent back", "other-board-agent" not in ls and "Sessions (0):" in ls, ls)
+finally:
+    _wt_sessions._sessions_index, _wt_sessions._lv.running, _wt_sessions._machine_states, _wt_sessions._fleet_names = _saved
 from stackshot.web.tools import brief as _wt_brief
 set_kind("personal")
 try: bt = _wt_brief._stackshot_brief_body()

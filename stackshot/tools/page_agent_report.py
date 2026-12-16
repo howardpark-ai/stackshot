@@ -22,6 +22,10 @@ What counts as a leftover (a page that is retired, done or moved is skipped; so 
   configured front  `[front] agent` is set and neither an active page nor the board's own record (its roster) names it as a front agent (`anchors.sole_front` over the active pages answers ""): the projects that have no front of their own then refuse questions and contacts (a page move or a retired page can
                    cause it). One line, page `[front] agent`, the name is the configured value. Made with the other checks, so only when sala's session list is read
 
+  agent on two boards  an agent of a project of this board that a project of another board lists too (`boards.agent_boards`, names matched without case), when at least one of the boards that lists it is shared: an agent
+                   belongs to exactly one board. A personal board's user agent (`boards.user_agents`) is left out: it acts across boards. One line for each agent, page `[boards] agents`, the name is the agent; it goes to the
+                   audit's builder, never to a page's agent. Each board's own run reports the agents it lists, so the agent is told on every board that holds it
+
 When sala's session list cannot be read (no fleet store configured, no sala, a timeout, a failing call) or is empty, nothing is flagged and the report says it was not checked: every name would look stale.
 A list that is cut short but not empty has the same effect on most names, so it is refused the same way: when `UNKNOWN_MIN` or more of the distinct names read are unknown and they are more than `UNKNOWN_SHARE` of all the distinct
 names read, nothing is flagged and the note says the list looks partial (a real run flags a few names of a few hundred).
@@ -66,6 +70,10 @@ LINE_NO_FRONT = "no lead"
 LINE_OFFMAP = "session off the map"
 LINE_FRONT = "configured front"
 PAGE_FRONT = "[front] agent"
+LINE_BOARDS = "agent on two boards"
+PAGE_BOARDS = "[boards] agents"
+FIX_BOARDS = ("{name} is listed on {on}, and an agent belongs to exactly one board (only a personal board's user agent acts across boards). Fix: keep it on the board it works for and retire it on the others "
+              "(`agent-retire` on that board), or give the other board a session of its own under another name")
 OFFMAP_SHOWN = 4         # sessions named on a page's line; the rest are counted
 FIX_OFFMAP = "the page's agents map has no line for it, so no agent knows it works here: add its line or move its items to a session on the map"
 FIX_FRONT = ("the settings name {name} as the front for projects that have none, but no page lists it as a front agent, so questions and contacts for those projects go to nobody. A page move or a retired page can cause this. "
@@ -197,7 +205,33 @@ def offmap(items: Any, reg: dict[str, dict[str, Any]], sessions: Sessions, nm: d
     return out
 
 
-def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict[str, dict[str, int]] | None = None, off: list[dict[str, str]] | None = None) -> dict[str, Any]:
+def two_boards() -> list[dict[str, str]]:
+    """The `agent on two boards` findings of this board (the main board of the process): each agent it lists that another board lists too, one of the boards being shared, and that is no personal board's user agent. A board
+    that cannot be read lists nobody (`boards.agent_boards`). Never raises: a failed read gives none."""
+    try:
+        boards = _boards.listing()[0]
+        mine = next(b.name for b in boards if b.main)
+        kind = {b.name: b.kind for b in boards}
+        users = _boards.user_agents(boards)
+        held: dict[str, dict[str, Any]] = {}
+        for agent, where in _boards.agent_boards(boards).items():
+            h = held.setdefault(agent.casefold(), {"name": agent, "on": {}})
+            for b, label in where:
+                h["on"].setdefault(b, label)
+    except Exception as ex:  # noqa: BLE001
+        print(f"page_agent_report: agents on two boards not checked ({type(ex).__name__}: {ex})", file=sys.stderr)
+        return []
+    out = []
+    for fold, h in sorted(held.items()):
+        on = h["on"]
+        if mine not in on or len(on) < 2 or fold in users or all(kind.get(b) == "personal" for b in on):
+            continue
+        where = " and ".join(f"{label} of the board {b}" for b, label in on.items())
+        out.append({"page": PAGE_BOARDS, "line": LINE_BOARDS, "name": h["name"], "fix": FIX_BOARDS.format(name=h["name"], on=where)})
+    return out
+
+
+def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict[str, dict[str, int]] | None = None, off: list[dict[str, str]] | None = None, boards: list[dict[str, str]] | None = None) -> dict[str, Any]:
     """The leftovers of the registry `reg` against the live sessions `(names, aliases)` as `anchors.sala_sessions` gives them. → {"checked", "note", "sessions", "pages", "findings"}; each finding is
     {"page", "line", "name", "fix"} (the recipient is added by `route`). Nothing is flagged when `sessions` is None or has no name (the list was not read), nor when the unknown names pass the cap
     (`UNKNOWN_SHARE`, from `UNKNOWN_MIN` names): the list looks cut short. `counts` is `item_counts`' answer: with it a `type: project` page with items and no front agent is a finding too (`agentless`)."""
@@ -240,7 +274,7 @@ def scan(reg: dict[str, dict[str, Any]], sessions: Sessions | None, counts: dict
     unknown = {f["name"] for f in found}
     if len(unknown) >= UNKNOWN_MIN and len(unknown) > UNKNOWN_SHARE * len(read_names):
         return {"checked": False, "note": f"sala's session list looks partial: {len(unknown)} of {len(read_names)} names unknown, over {round(UNKNOWN_SHARE * 100)}%", "sessions": len(names), "pages": seen_pages, "findings": []}
-    return {"checked": True, "note": "", "sessions": len(names), "pages": seen_pages, "findings": found + gaps + list(off or [])}
+    return {"checked": True, "note": "", "sessions": len(names), "pages": seen_pages, "findings": found + gaps + list(off or []) + list(boards or [])}
 
 
 def recipient(page: str, reg: dict[str, dict[str, Any]], live: set[str]) -> str:
@@ -255,7 +289,7 @@ def route(result: dict[str, Any], reg: dict[str, dict[str, Any]], sessions: Sess
     """`scan`'s result with `to` on every finding: whom its message goes to ("" = none is live)."""
     live = (sessions[0] | sessions[1]) if sessions else set()
     for f in result["findings"]:
-        f["to"] = recipient(f["page"], reg, live)
+        f["to"] = "" if f["page"] == PAGE_BOARDS else recipient(f["page"], reg, live)      # a board's own matter: the audit's builder, whatever page the agent sits on
     return result
 
 
@@ -281,7 +315,7 @@ def _read(reg: dict[str, dict[str, Any]] | None, sessions: Callable[[], Sessions
             off = offmap(items, reg, got)
         except Exception as ex:  # noqa: BLE001
             print(f"page_agent_report: sessions off the map not checked ({type(ex).__name__}: {ex})", file=sys.stderr)
-    return route(scan(reg, got, counts, off), reg, got)
+    return route(scan(reg, got, counts, off, two_boards()), reg, got)
 
 
 def line_of(f: dict[str, Any]) -> str:

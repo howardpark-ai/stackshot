@@ -24,6 +24,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg
 
 MAIN = "main"
@@ -458,11 +459,28 @@ def other_board_of(name: str) -> tuple[str, str] | None:
     return None
 
 
+def user_agents(boards: list[Board] | None = None) -> set[str]:
+    """The names (case-folded) of the user agents: the `front` field of the record of each personal board (`[board] kind = "personal"`, one owner). Only a personal board's user agent may act across boards;
+    every other agent belongs to exactly one. A board with no store, no record or no such field gives none. Never raises."""
+    try:
+        found = listing()[0] if boards is None else boards
+    except OSError:
+        return set()
+    out: set[str] = set()
+    for b in found:
+        if b.kind != "personal" or b.store is None:
+            continue
+        v = _bf.read_file(b.store / RECORD_FILE).get(_bf.FRONT)
+        if isinstance(v, str) and v.strip():
+            out.add(v.strip().casefold())
+    return out
+
+
 def one_board_refusal(name: str) -> str:
-    """The refusal text for listing `name` when another board already has it, or "" when it is free."""
+    """The refusal text for listing `name` when another board already has it, or "" when it is free. A personal board's user agent (`user_agents`) is never refused: it acts across boards."""
     hit = other_board_of(name)
-    if hit is None:
+    if hit is None or name.strip().casefold() in user_agents():
         return ""
     board, label = hit
-    return (f"{name} is already listed on {label} of the board {board}, and an agent belongs to exactly one board: retire it there first "
+    return (f"{name} is already listed on {label} of the board {board}, and an agent belongs to exactly one board (only a personal board's user agent acts across boards): retire it there first "
             f"(`agent-retire` on that board), or pick another name")

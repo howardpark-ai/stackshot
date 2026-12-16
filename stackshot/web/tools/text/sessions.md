@@ -7,5 +7,7 @@ slack agent or background agent of <project>; the front agent is the one session
 agent takes a turn only on {{FOR_OWNER}} on its first line). Each
 machine: online or offline, its Claude Code CLI version, and on the box that runs it the {{OPERATOR}} (the session a
 recycle or CLI-update cue goes to — from a cloud or Cowork session, relay the cue with message(to=<that name>)), live
-or not running. Cloud and Cowork sessions are listed when they own an open board item. name: optional case-insensitive
-filter on session names.
+or not running. Cloud and Cowork sessions are listed when they own an open board item. On a shared board only that board's
+own agents (the agents its projects list, and the movers of its open items) are listed, and the {{OPERATOR}} is left out: an agent
+belongs to exactly one board. The personal board lists the whole fleet. The answer's "Sessions listed" line says which. name:
+optional case-insensitive filter on session names.

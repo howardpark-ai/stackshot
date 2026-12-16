@@ -57,7 +57,7 @@ fallback, the first that sala knows; when none of them is live the audit's own -
 agent's starts with `[for <owner>]`; kind `page-agents` in `messages`). It repeats each day until the line is fixed. When sala's session list cannot be read or is empty nothing is flagged and the summary says "not checked". The lines
 are on the record as `page_agents` and are no finding of the item checks: they count in neither `by_category` nor the tightening. The same message carries a third kind of line: a `type: project` page that is no sub-page, with open items
 (or items touched in the last 30 days) and no front agent on its `agents:` map (`no agents map` / `no front agent`, the name is the item count); it goes the same way and repeats the same way. A fourth kind, `session off the map`, names the live sessions that move or hold an open step of
-an open item of a project and that no board's roster lists (`anchors.off_map`; a board whose roster cannot be read is named on stderr); one line for each project page, to the same recipient. A fifth, `configured front`, is raised when `[front] agent` is set and no active page lists it as a front agent (page `[front] agent`; no page agent takes it, so it goes to the audit's builder).
+an open item of a project and that no board's roster lists (`anchors.off_map`; a board whose roster cannot be read is named on stderr); one line for each project page, to the same recipient. A fifth, `configured front`, is raised when `[front] agent` is set and no active page lists it as a front agent (page `[front] agent`; no page agent takes it, so it goes to the audit's builder). A sixth, `agent on two boards`, names an agent of this board that another board lists too (one of them shared; a personal board's user agent is exempt); it goes to the audit's builder.
 
 The project registry (tools/registry_report.py, `audit.py registry` reads it without sending): every run checks the project record and the pages it points at, and the findings are on the run record as `registry` (they are no finding of the item
 checks: they count in neither `by_category` nor the tightening). Each is `page · problem · name · what fixes it`: a page with no project (`adopt`), a project whose page is gone, page lines that differ from the record (`mirror`), an agent on no
@@ -892,7 +892,7 @@ def page_agent_groups(res: dict[str, Any], env: Env, marked: bool = True) -> dic
         to, front = par_target(f, env, marked)
         g = groups.setdefault((to, front), {"front": front, "lines": [], "pages": set(), "gaps": 0})
         g["lines"].append(par_line(f))
-        g["gaps"] += f.get("line") in ("no agents map", "no lead", "session off the map", "configured front")      # a project with items and no agent, or a session its map has no line for (tools/page_agent_report.py `agentless`, `offmap`), not a name sala has lost
+        g["gaps"] += f.get("line") in ("no agents map", "no lead", "session off the map", "configured front", "agent on two boards")      # a project with items and no agent, or a session its map has no line for (tools/page_agent_report.py `agentless`, `offmap`), not a name sala has lost
         g["pages"].add(f["page"])
     return groups
 
@@ -1688,7 +1688,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     for (to, _front), g in sorted(page_agent_groups(pa, env, False).items()):
         head = (f"[stackshot] Page agent lines {label}: {len(g['lines'])} line(s) on {len(g['pages'])} page(s) name a session sala no longer knows (page · line · name · what fixes it); fix the line or retire the name."
                 if not g["gaps"] else
-                f"[stackshot] Page agent lines {label}: {len(g['lines'])} line(s) on {len(g['pages'])} page(s) need a fix (page · line · name · what fixes it): a session sala no longer knows, a project with items and no lead to build them, or a session working on a project whose agents map has no line for it; each line says the fix.")
+                f"[stackshot] Page agent lines {label}: {len(g['lines'])} line(s) on {len(g['pages'])} page(s) need a fix (page · line · name · what fixes it): a session sala no longer knows, a project with items and no lead to build them, a session working on a project whose agents map has no line for it, or an agent that another board lists too; each line says the fix.")
         text = compose(g["lines"], head, g["front"])
         ok, said = _send(env, to, text)
         sent.append({"to": to, "lines": len(g["lines"]), "delivered": ok, "said": _clip(said, 120), "kind": "page-agents"})
