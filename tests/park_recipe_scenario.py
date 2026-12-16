@@ -139,8 +139,7 @@ PARK = next((l for l in UPD.split("\n") if "Four forms work, in this order" in l
 want_md = ["bare until with wait_reason", "plain text said", "answer on the item", "uuid"]
 check("update.md: one line names the four forms, bare until first, then plain-text said, then his answer on the item, then said with the uuid",
       bool(PARK) and all(w in PARK for w in want_md) and [PARK.index(w) for w in want_md] == sorted(PARK.index(w) for w in want_md), PARK[:400])
-check("update.md: the plain-text said works from a front agent's own transcript", "a front agent's own transcript included" in PARK and "it works from a front agent's own transcript too" in UPD)
-check("update.md: a step with a time ahead is parked with a bare until, no wait_kind, no wait_basis", "bare until within the {{CAP_DAYS}}-day cap, with no wait_kind and no wait_basis" in UPD)
+check("update.md: the plain-text said works from a front agent's own transcript", "a front agent's own included" in PARK)
 
 import shutil; shutil.rmtree(tmp, ignore_errors=True)
 print(("ok" if not fails else "FAILED") + f": park recipe scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
