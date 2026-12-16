@@ -31,7 +31,7 @@ characters a message to a project returns ("notice a1b2c3"), which shows the rou
 ## description get
 Read one item by id as shown (<board name>#N, or the older letter-and-number form for an older item). It shows `needs:`
 (whose move it is: decision, external and the sessions named), `after:` (the items that must close first, each with
-its state), `observers:` and `contact:` (the agent the person talks to about the item: the one configured front or a front agent the project lists, else the project's lead). `project:` is the item's
+its state), `observers:` and `contact:` (the agent the person talks to about the item: the one configured front or a front agent the project lists, else the project's lead). `pr ref:` (an open item's public-safe name, `bx-` and eight characters: a pull request in a public repository may not name the item's id, so put the ref on a line of its own in the PR body or end the head branch with it, and the server anchors that PR to the item so the item follows its merge). `project:` is the item's
 top-level project; `(filed on <page>)` is the page it is filed on, the one update(project=) takes. It leads with
 `mover:` (who moves the item now) and `then:` (who takes it after his answer or step; shown only while he moves the item or picks it up); History says who created
 it. A `times:` line under the title gives `created <time>`, `completed <time>` (a closed item) and `last progress <time>`, read from the item's History in the store's git and shown in the board's time zone. Last

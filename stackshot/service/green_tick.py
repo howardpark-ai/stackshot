@@ -50,6 +50,7 @@ from stackshot.model.ids import _norm_id
 from stackshot.service import checks as _checks
 from stackshot.service import ladder as _laddersvc
 from stackshot.service import merge_progress as _mp
+from stackshot.service import pr_link as _prlink
 from stackshot.service import released_live as _rlive
 from stackshot.service import stall as _stallsvc
 from stackshot.service import telling as _telling
@@ -222,7 +223,8 @@ def _open_prs(repo: str) -> list[dict[str, Any]] | None:
     for p in r if isinstance(r, list) else []:
         try:
             out.append({"repo": repo, "n": int(p["number"]), "refs": _mlog.refs(p.get("body")), "sha": str((p.get("head") or {}).get("sha") or ""), "draft": bool(p.get("draft")), "body": str(p.get("body") or ""),
-                        "base": str((p.get("base") or {}).get("ref") or "main")})
+                        "base": str((p.get("base") or {}).get("ref") or "main"), "head_ref": str((p.get("head") or {}).get("ref") or ""),
+                        "own": _cfg.canon_repo(str(((p.get("head") or {}).get("repo") or {}).get("full_name") or "")) == _cfg.canon_repo(repo)})      # own: a branch of the repository itself, not a fork's
         except (KeyError, TypeError, ValueError):
             continue
     return out
@@ -416,6 +418,11 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
         got = _open_prs(repo)
         if got is not None:
             listed.add(repo); rows.extend(got)
+    try:
+        acted_link = _prlink.link(rows, now)      # a pull request that carries an item's public-safe name is anchored to that item before the tie is read
+    except Exception as e:  # noqa: BLE001  — the link is an extra: the pass goes on without it
+        acted_link = []
+        print(f"green pr: pr link failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     tied = _mp._merge_tied([{"repo": r["repo"], "n": r["n"], "refs": r["refs"]} for r in rows], now) if rows else []
     anchored = _rlive.released_anchors()
     live: dict[str, list[str]] = {}
@@ -428,7 +435,7 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
         if _cfg.canon_repo(key.partition("#")[0]) in listed and key not in live:
             del prs[key]      # merged or closed, or no live item is tied to it now (a wait, a hold, a close): the clock is dropped
     _skip_drop(st.setdefault("skipped", {}), live, listed)
-    acted: list[str] = []
+    acted: list[str] = list(acted_link)
     mq: dict[tuple[str, str], set[int] | None] = {}      # per repository and base branch, one read a pass
     for key, gids in live.items():
         row = by_key[key]
