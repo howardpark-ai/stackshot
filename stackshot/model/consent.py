@@ -40,6 +40,8 @@ STATE_TEXT = {
 SCOPE_TEXT = {"none": "a verdict only, no text and no summary crosses", "summary": "a verdict and a short summary the member ticked"}      # consent.scope.* in the catalog
 NOT_WATCHED = "not watched: this board is shared and does not read a person's own account"      # wait.not_watched_consent
 NOT_WATCHED_NONE = NOT_WATCHED + "; a member's personal board would have to tell the item"      # wait.not_watched (no consent record)
+NOT_WATCHED_CHANNEL = "not watched: this board is shared and does not read a Slack channel directly"      # wait.not_watched_channel_consent
+NOT_WATCHED_CHANNEL_NONE = NOT_WATCHED_CHANNEL + "; a member's personal board would have to tell the item"      # wait.not_watched_channel (no consent record)
 
 
 def faults(v: Any) -> list[str]:
@@ -95,9 +97,11 @@ def line(c: dict[str, str]) -> str:
     return f"consent: {state_words(c)}; for {c['source']} ({c['condition']}) on {c['item']}; may cross: {SCOPE_TEXT[c['may_cross']]}"
 
 
-def not_watched(c: dict[str, str] | None) -> str:
-    """The reason a shared board does not watch a personal-source anchor: with no consent record it says a member's personal board would have to tell the item; with one it points at the consent."""
-    return NOT_WATCHED_NONE if c is None else f"{NOT_WATCHED}; consent: {state_words(c)}"
+def not_watched(c: dict[str, str] | None, channel: bool = False) -> str:
+    """The reason a shared board does not watch a personal-source anchor: with no consent record it says a member's personal board would have to tell the item; with one it points at the consent.
+    `channel`: every anchor the wait holds is a Slack channel, which the line names as such (a channel is no person's own account)."""
+    base, none = (NOT_WATCHED_CHANNEL, NOT_WATCHED_CHANNEL_NONE) if channel else (NOT_WATCHED, NOT_WATCHED_NONE)
+    return none if c is None else f"{base}; consent: {state_words(c)}"
 
 
 def ref_part(meta: dict[str, Any] | None) -> list[str] | None:
