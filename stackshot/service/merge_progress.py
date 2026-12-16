@@ -8,6 +8,10 @@ one line for every merge it sees, from the read it makes anyway, with the board 
 (its sender is the server's own name) and its mover is sent ONE notice (`announce`, the settle path's `telling.tell_woken`). An item the board shows waiting, held or in the owner's lane gets both too (a merge is the
 event that ends many waits); for it only a firm tie counts (an anchor of the item, the pull request's body), because a stray mention of the item's own words must not reset its silence clock.
 
+A pull request that goes live gets its own line on the same items (`live_pass`): when release.sh's live check passed at a commit that holds the merge, `service/released.py` calls it once per released pull request. It writes
+"PR <n> live <HH:MM> (live check passed at <commit>)" and a History line with the proof, whether the item is waiting or not, once (the key in `metadata.live_seen`); it completes nothing, ticks nothing and tells nobody (the
+settle path of `released` does that, and a merge notice already told the mover).
+
 `_merge_progress_tick` is the minute pass (a wake-hook entry); `_merge_tied` is the tie the last-activity pass and the event pass share (`_TiedRows` carries its `problem`).
 
 A service module: it reads the store and writes an item only through `writes.save` under the item lock, and it reaches nothing in the surface. A suite that replaces one of these functions sets it on this module (and
@@ -194,6 +198,63 @@ def flush(sends: list[Any]) -> None:
             fn()
         except Exception as e:  # noqa: BLE001
             print(f"merge progress: a notice was not sent: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+
+
+LIVE_SEEN = "live_seen"      # metadata: the keys of the pull requests whose live line is on the item (the stored marker that makes it once, over a repeated call, a double poll and a restart)
+
+
+def _log_refs(repo: str, n: int) -> list[str]:
+    """The board ids the hub's merge log names for this pull request's body (all lines of it, whatever their age), [] when the log cannot be read."""
+    out: list[str] = []
+    try:
+        for row in _mlog.read(0)[0]:
+            r = _mlog.normal(row)
+            if _cfg.canon_repo(str(r["repo"])) == repo and int(r["n"]) == n:
+                out += [x for x in (r.get("refs") or []) if x not in out]
+    except Exception as e:  # noqa: BLE001
+        print(f"merge progress: merge log not read for {repo}#{n}: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return out
+
+
+def live_pass(key: str, proof: str, now: float, dry: bool = False) -> list[dict[str, Any]]:
+    """The pull request `key` ("owner/repo#n") is live and its live check passed (`proof`, the words of it: "live check passed at <commit>"; the caller read it against git). For each open item the pull request is
+    tied to (`_merge_tied`, as the merge line: an anchor, the merge log's body, the item's own words; an item the board shows waiting, held or in the owner's lane by a firm tie only) the server appends the timeline line
+    "PR <n> live <HH:MM> (<proof>)" and a History line, under the item lock, and stores the key in `live_seen`: one line per item and pull request, whatever repeats. Nothing is completed, ticked or told, and a closed item and
+    an item the pull request is not tied to are left alone. `dry`: writes nothing. → one row per item {item, shown, subject, action: written | already | would write}; an item that cannot be read or saved is logged and left out."""
+    repo, _, num = key.rpartition("#")
+    ref = _rlive.pr_shown(key)
+    ties = _merge_tied([{"repo": repo, "n": int(num), "refs": _log_refs(repo, int(num))}], now, waiting=True)
+    waiting = getattr(ties, "waiting", set())
+    rows: list[dict[str, Any]] = []
+    for _row, _key, tied in ties:
+        for gid, how in sorted(tied.items()):
+            if gid in waiting and how == _mtie.WORDS:
+                continue      # a stray mention on an item that waits: not a tie (the merge line keeps the same rule)
+            try:
+                with _writes.ITEM_LOCK:
+                    it = _svcstore._load(gid)
+                    meta = it.get("metadata")
+                    if it.get("status") != "open" or not isinstance(meta, dict):
+                        continue
+                    seen = [str(x) for x in (meta.get(LIVE_SEEN) or []) if str(x)]
+                    base = {"item": gid, "shown": _gh.shown(gid), "subject": _anc.notice_title(it)}
+                    if key in seen:
+                        rows.append({**base, "action": "already"})
+                        continue
+                    if dry:
+                        rows.append({**base, "action": "would write"})
+                        continue
+                    meta[LIVE_SEEN] = [*seen, key][-_MERGE_PROG_KEEP:]
+                    _timeline.add(meta, f"{ref} live {_clock(now)} ({proof})", NAME, now)
+                    what = f"{ref} is live ({proof}), and {_mtie.HOW[how]}"
+                    _stall.note(meta, now, what)
+                    it["metadata"] = meta
+                    it["updated"] = now
+                    _writes.save(gid, it, note=f"{NAME}: {what}", activity=_activity.EVENT)
+                    rows.append({**base, "action": "written"})
+            except Exception as e:  # noqa: BLE001  — one item that cannot be read or saved never stops the others
+                print(f"live line: {gid} not written for {key}: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return rows
 
 
 def _merge_progress_tick(now: float | None = None) -> list[str]:

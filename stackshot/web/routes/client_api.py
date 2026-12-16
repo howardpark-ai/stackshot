@@ -224,9 +224,9 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 200, _recycle_svc._recycle_due(machine, str(body.get("item") or ""), str(body.get("pr") or ""))
         except ToolError as e:
             return 400, {"error": str(e)}
-    if what == "released":      # release.sh: main's tests passed on a released merge, so the items built for that PR are settled (client.py released)
+    if what == "released":      # release.sh: main's tests passed on a released merge, so the items built for that PR are settled (client.py released; with `checked`, the live line of a release whose live check passed)
         try:
-            return 200, _relsvc.released(str(body.get("pr") or ""), str(body.get("sha") or ""), bool(body.get("dry_run")))
+            return 200, _relsvc.released(str(body.get("pr") or ""), str(body.get("sha") or ""), bool(body.get("dry_run")), str(body.get("checked") or ""))
         except ToolError as e:
             return 400, {"error": str(e)}
     if what == "event":         # a machine reports a fleet event an event wait may wait on: a recycle, a fleet op's end, a job's run (client.py event)
