@@ -4,9 +4,9 @@ import hashlib
 import html as H
 import re
 from stackshot.web.ui.render_js import (_ANSWER_JS, _APP_HEAD, _AUDIT_GROUPS, _BFCACHE_JS, _CARDS_JS, _COPY_JS, _FOLD_HEAD, _FOLD_JS, _HDR_JS, _HOME_JS, _LACT_JS,
-    _LANG_JS, _PANEL_JS, _PORDER_JS, _RELOAD_JS, _SENDKEY_JS, _STAMP_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS)
-from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAIR, _PANEL_BODY, _account_title, _audit_js, _audit_word, _logout_ui, _panel_btn,
-    _panel_frame, _rendered_line, _site_title, _theme_btn, _top_fold, _view, _viewer_is_admin, panel_label)
+    _PANEL_JS, _PORDER_JS, _RELOAD_JS, _SENDKEY_JS, _STAMP_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS)
+from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAIR, _PANEL_BODY, _account_title, _audit_js, _audit_word, _sessions_ui, _panel_btn,
+    _panel_frame, _rendered_line, _site_title, _top_fold, _view, _viewer_is_admin, panel_label)
 from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as _plan, runners as _runners
 from stackshot.web.ui import attach as _attach, groups as _grp, search as _search, kit as _ui, explain as _xp, under
 from stackshot.core import config as _cfg, datewords as _datewords
@@ -233,8 +233,8 @@ class PanelMixin:
         rl = (_rendered_line(self.stamp(self.now), _t("home.drawn_tip", when=self.when(self.now))) if rstamp is None
               else _rendered_line(rstamp))         # a page drawn per request says when it was drawn; home's line is about the published board
         css = f"<style>{_abv.HEADER_CSS}</style>" if chips and chips_css else ""      # the look of the shell's header (chips, account title, log-out dialog): a page that draws the chips carries the rules for them (the all-boards page has them in its head: chips_css=False)
-        acct = (chips or account) and _account_title(icon_href("favicon.svg"))      # the title of a page with chips or of an account page (`account`: Runners, Audits): the account; every page of a shell server holds the Log out button in its icon group (my_boards.logout_ui)
-        return (f'{css}<header class="top">\n{_theme_btn()}{_panel_btn()}{_logout_ui()}\n<div class="hbar">{acct or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{rl}</div>\n{conn}{counts}\n{'' if self.no_board else _search.box(q, in_place=search_page)}\n{chips}</header>')
+        acct = (chips or account) and _account_title(icon_href("favicon.svg"))      # the title of a page with chips or of an account page (`account`: Runners, Audits): the account; 
+        return (f'{css}<header class="top">\n{_panel_btn()}{_sessions_ui()}\n<div class="hbar">{acct or _site_title(self.title, icon_href("favicon.svg"), h1=h1, board=board_tag, named=board_named)}{rl}</div>\n{conn}{counts}\n{'' if self.no_board else _search.box(q, in_place=search_page)}\n{chips}</header>')
 
     def account_header(self) -> str:
         """The header of an account page (Runners, Audits): where the `/` shell is offered, the account title (`stackshot: <name>`, as the all-boards page has it) with no board's count cards and no chips, since the page belongs to no board; with no shell, the board's own header."""
@@ -252,7 +252,7 @@ class PanelMixin:
         """What follows a page's </main> on every page but home: the summary panel as the home page has it (the same frame, the same
         five blocks from panel_blocks), the end of <div id="layout"> (opened before the <main>, with <body class="panel-pin">: every page is drawn with the panel open, and apply_panel_open closes it for a person who has), the panel's scripts and the header's height script (_HDR_JS). The script of
         the Audit card is the home page's; the card's refresh on the page's poll stays the home page's (these pages do not poll). GitHub calls: see panel_blocks (none of its own; at most one throttled background runners refresh per 120 s, shared by all pages)."""
-        return _panel_frame(self.panel_blocks()) + f'</div><script>{_PANEL_JS}</script><script>{_PORDER_JS}</script><script>{_LANG_JS}</script><script>{_audit_js()}</script><script>{_HDR_JS}</script><script>{_FOLD_JS}</script>' + _STAMP_JS
+        return _panel_frame(self.panel_blocks()) + f'</div><script>{_PANEL_JS}</script><script>{_PORDER_JS}</script><script>{_audit_js()}</script><script>{_HDR_JS}</script><script>{_FOLD_JS}</script>' + _STAMP_JS
 
     def panel_blocks(self) -> dict:
         """The side panel's five blocks (Machines, Runners, Anchor hub, Audit, Projects) as HTML, keyed as the home page swaps them: the one builder the home page and every other page

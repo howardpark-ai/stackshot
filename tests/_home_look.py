@@ -20,8 +20,6 @@ OWN_NAME, OTHER_NAME = "harbor", "sidekick"      # the one name of each (board-a
 KOR = {
     "boards.signout": "\ub85c\uadf8\uc544\uc6c3",                 # Sign out
     "boards.account": "\uacc4\uc815",                              # Account
-    "boards.logout.ask": "\ub85c\uadf8\uc544\uc6c3\ud560\uae4c\uc694?",    # Log out?
-    "boards.logout.cancel": "\ucde8\uc18c",                        # Cancel
     "boards.title": "\ub0b4 \ubcf4\ub4dc",                         # My boards
     "boards.all": "\uc804\uccb4",                                  # all
     "home.step_done": "\uc644\ub8cc",                              # Done
@@ -146,9 +144,6 @@ KOR = {
     "panel.close": "\uc694\uc57d \ud328\ub110 \ub2eb\uae30",   # Close summary panel
     "panel.grip_tip": "\ub04c\uc5b4\uc11c \uc62e\uae30\uace0, \ub20c\ub7ec\uc11c \uc774\ub3d9 \uba54\ub274 \uc5f4\uae30",   # Drag to move; click for the move menu
     "panel.hide": "\uc694\uc57d \ud328\ub110 \uc228\uae30\uae30",   # Hide summary panel
-    "panel.lang": "\uc5b8\uc5b4",   # Language
-    "panel.lang.en": "English",   # English
-    "panel.lang.ko": "\ud55c\uad6d\uc5b4",   # Korean
     "panel.move.bottom": "\ub9e8 \uc544\ub798\ub85c",   # Move to bottom
     "panel.move.down": "\uc544\ub798\ub85c",   # Move down
     "panel.move.top": "\ub9e8 \uc704\ub85c",   # Move to top

@@ -299,12 +299,12 @@ with sync_playwright() as p:
     if pg.evaluate("s => !!document.querySelector(s)", link):
         want = pg.get_attribute(link, "href"); pg.tap(link); pg.wait_for_timeout(100)
         check("a link with a title: the tap follows it, and no popup opens", pg.evaluate("() => location.hash") == want and not pg.evaluate("() => document.querySelectorAll('.xt-pop').length"), (want, pg.evaluate("() => location.hash")))
-    theme = pg.evaluate("() => { const b = document.querySelector('button#theme[title]'); return b ? b.getAttribute('title') : null }")
-    check("the theme button is there to tap", theme is not None)
-    if theme is not None:
-        pg.evaluate("() => scrollTo(0, 0)"); pg.tap("button#theme"); pg.wait_for_timeout(100)
-        now_says = pg.get_attribute("button#theme", "title")
-        check("a button with a title: the tap presses it, and no popup opens", now_says != theme and not pg.evaluate("() => document.querySelectorAll('.xt-pop').length"), (theme, now_says))
+    pb = pg.evaluate("() => { const b = document.querySelector('button#panel-open[title]'); return b ? [b.getAttribute('title'), b.getAttribute('aria-expanded')] : null }")
+    check("the panel button (the title bar's one titled button) is there to tap, and the page has no theme button", pb is not None and pg.evaluate("() => document.querySelectorAll('button#theme').length") == 0)
+    if pb is not None:
+        pg.evaluate("() => scrollTo(0, 0)"); pg.tap("button#panel-open"); pg.wait_for_timeout(100)
+        now_says = pg.evaluate("() => { const b = document.querySelector('button#panel-open'); return [b.getAttribute('title'), b.getAttribute('aria-expanded')] }")
+        check("a button with a title: the tap presses it, and no popup opens", now_says != pb and not pg.evaluate("() => document.querySelectorAll('.xt-pop').length"), (pb, now_says))
     ctx.close()
     # the side panel's Audit card: as the server draws it and as the card's script redraws it from the status, and the popup of a dash
     for scheme in ("light", "dark"):

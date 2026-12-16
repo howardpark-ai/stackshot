@@ -3,13 +3,14 @@
 folder, no live store, no network) and served from a loopback server that answers the page and the logo's file (the real icon) and 404s the rest. At 1280 px and 390 px (touch), light and dark, each page:
 
   - opens under the account title (`stackshot: <name>`, the title's link goes to `/`), not under the board's name;
+  - the top bar of every page here (also the board home, Closed and Search) holds no theme, language, account, log-out or notification control, and the board pages keep their count cards, chips and search box;
   - draws no count cards (`#counts`, `.hcards`), no board chips (`.bchips`) and no search box over one board;
   - draws no Projects section in the side panel;
   - does not scroll sideways (`documentElement.scrollWidth` is not wider than the window) and every header part lies inside the window;
   - raises no script error;
   - on Runners, draws each running job's name on one line (a ref too long for the phone is cut off, not wrapped);
-  - as the board's owner sees them, with the Sessions icon beside the other three (four header icons), at 390 px the title keeps room to read: its link is at least 96 px wide, on one line, whole,
-    clear of every icon, the four icons keep their 44 px touch size, and the page does not scroll sideways.
+  - as the board's owner sees them, with the Sessions icon beside the panel button (two header icons; the theme, language, log-out and notification controls are in the sala app account popup), at 390 px the title keeps room to read: its link is at least 96 px wide, on one line, whole,
+    clear of every icon, the two icons keep their 44 px touch size, and the page does not scroll sideways.
 
     tests/run-suite account_pages_check     -> exit 0 / 1
     (the browser, once per machine: uvx playwright@1.63.0 install chromium)
@@ -107,14 +108,16 @@ _runners.serve = lambda: {"ts": time.time(), "runners": [{"name": "r1", "box": "
                           "switch": {"box-a": {"ok": True, "mode": "on"}}, "route": {}, "recent": {}}
 
 PAGES = {}
+ACCOUNT = ("/runners", "/audits")      # the pages of the account: no board's counts, chips or search
+BOARD_PAGES = ("/", "/closed", "/search?q=job")      # the pages of the board's own: its counts and filters stay in the top bar
 app = server.mcp.http_app()
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
 with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
-    for path in ("/runners", "/audits"):
+    for path in ACCOUNT + BOARD_PAGES:
         c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
         r = c.get(path, follow_redirects=False)
         check(f"{path} answers 200 at its bare address", r.status_code == 200, (r.status_code, r.headers.get("location")))
-        PAGES[path] = r.text
+        PAGES[path.split("?", 1)[0]] = r.text
 print(f"drew {len(PAGES)} account pages: {[len(v) for v in PAGES.values()]}", flush=True)
 
 
@@ -141,9 +144,17 @@ MEASURE = """() => {
   return {vw, sw: document.documentElement.scrollWidth, wide, title: title ? title.textContent.trim() : '', head: !!head,
           cards: q('#counts, .hcards').length, chips: q('.bchips, .bchip').length, search: q('header.top form[action$="/search"], header.top input[type=search], header.top .sbox').length,
           projects: q('#projects-panel, #projects-panel *').length, body: document.body.innerText,
-          icons: ['.theme', '.pbtn', '.lbtn', '.sbtn'].map(s => { const e = document.querySelector('header.top ' + s), r = e && e.getBoundingClientRect(); return r ? {s, l: r.left, r: r.right, w: r.width, h: r.height} : {s}; }),
+          icons: ['.pbtn', '.sbtn'].map(s => { const e = document.querySelector('header.top ' + s), r = e && e.getBoundingClientRect(); return r ? {s, l: r.left, r: r.right, w: r.width, h: r.height} : {s}; }),
           t: title ? (() => { const r = title.getBoundingClientRect(); return {l: r.left, r: r.right, w: r.width, h: r.height, line: parseFloat(getComputedStyle(title).lineHeight) || 1.4 * parseFloat(getComputedStyle(title).fontSize), cut: title.scrollWidth > title.clientWidth}; })() : null};
 }"""
+TOPBAR = """() => {
+  const q = (s, r) => Array.from((r || document).querySelectorAll(s)), h = document.querySelector('header.top');
+  const own = h ? q('button, a, [role=switch], input', h).map(e => ({tag: e.tagName, id: e.id, cls: String(e.className), label: (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 40)})) : [];
+  const words = /theme|dark|light mode|language|log ?out|sign ?out|switch account|notification|push/i;
+  return {own, theme: q('#theme, .theme').length, logout: q('#logout-open, #logout-dialog, .lbtn').length, lang: q('#panel-lang, .plg, [data-lang]').length,
+          notif: q('[id*=notif], [class*=notif], [id*=push], [class*=push], [role=switch]', h || document).length,
+          words: own.filter(o => words.test(o.id + ' ' + o.cls + ' ' + o.label)).map(o => o.id || o.cls || o.label),
+          counts: q('#counts, .hcards, header.top .hcard').length, panel: q('#panel-open').length, sbox: q('header.top .sbox, header.top input[type=search]').length}; }"""
 JOBS = """() => Array.from(document.querySelectorAll('.rjob')).map(j => { const w = j.querySelector('.rwhat'), t = j.querySelector('.rtail').getBoundingClientRect();
   return {text: w.textContent, h: j.getBoundingClientRect().height, line: parseFloat(getComputedStyle(j.closest('li')).lineHeight), cut: w.scrollWidth > w.clientWidth, right: t.right, tail: t.width, vw: document.documentElement.clientWidth}; })"""
 try:
@@ -163,20 +174,34 @@ try:
                     pg.goto(ORIGIN + path, wait_until="load"); pg.wait_for_timeout(300)
                     m = pg.evaluate(MEASURE)
                     check(f"{label}: the page has its header", m["head"], m)
-                    check(f"{label}: it opens under the account title, not the board's name ({m['title']!r})", m["title"].startswith("stackshot") and NAME not in m["title"].lower(), m["title"])
-                    check(f"{label}: no board count cards ({m['cards']}) and no chips ({m['chips']})", m["cards"] == 0 and m["chips"] == 0, m)
-                    check(f"{label}: no search box over one board ({m['search']})", m["search"] == 0, m)
-                    check(f"{label}: no Projects panel ({m['projects']})", m["projects"] == 0, m)
+                    if path in ACCOUNT:
+                        check(f"{label}: it opens under the account title, not the board's name ({m['title']!r})", m["title"].startswith("stackshot") and NAME not in m["title"].lower(), m["title"])
+                        check(f"{label}: no board count cards ({m['cards']}) and no chips ({m['chips']})", m["cards"] == 0 and m["chips"] == 0, m)
+                        check(f"{label}: no search box over one board ({m['search']})", m["search"] == 0, m)
+                        check(f"{label}: no Projects panel ({m['projects']})", m["projects"] == 0, m)
+                    tb = pg.evaluate(TOPBAR)
+                    check(f"{label}: the top bar holds no theme button ({tb['theme']})", tb["theme"] == 0, tb)
+                    check(f"{label}: the top bar holds no log-out button or dialog ({tb['logout']})", tb["logout"] == 0, tb)
+                    check(f"{label}: no language switch is in the page ({tb['lang']})", tb["lang"] == 0, tb)
+                    check(f"{label}: the top bar holds no notification switch ({tb['notif']})", tb["notif"] == 0, tb)
+                    check(f"{label}: no control of the top bar is named theme, language, account or notifications ({tb['words']})", not tb["words"], tb["own"])
+                    check(f"{label}: the summary panel button stays ({tb['panel']})", tb["panel"] == 1, tb)
+                    if path not in ACCOUNT:
+                        check(f"{label}: the board's count cards stay in the top bar ({tb['counts']})", tb["counts"] >= 1, tb)
+                        if path == "/":
+                            check(f"{label}: the board filters (chips) stay ({m['chips']})", m["chips"] >= 1, m)
+                        check(f"{label}: the search box stays ({tb['sbox']})", tb["sbox"] >= 1, tb)
                     check(f"{label}: no sideways scroll (page {m['sw']} px in a window of {m['vw']})", m["sw"] <= m["vw"], m)
                     check(f"{label}: every header part lies inside the window ({m['wide'][:3]})", not m["wide"], m["wide"])
                     check(f"{label}: no script error", not errs, errs)
-                    check(f"{label}: the owner's header has the four icons, the Sessions one among them", all("w" in i for i in m["icons"]), m["icons"])
-                    if phone:
+                    if path in ACCOUNT:
+                        check(f"{label}: the owner's header has the two icons left, the panel button and the Sessions one", all("w" in i for i in m["icons"]), m["icons"])
+                    if phone and path in ACCOUNT:
                         t = m["t"] or {}
                         check(f"{label}: the title link is at least 96 px wide ({t.get('w')} px)", t.get("w", 0) >= 96, t)
                         check(f"{label}: the title stands on one line ({t.get('h')} px high) and whole, not cut", bool(t) and t["h"] < 2 * t["line"] and not t["cut"], t)
                         check(f"{label}: the title ends before the first icon starts", bool(t) and all("l" in i and t["r"] <= i["l"] + 0.5 for i in m["icons"]), (t, m["icons"]))
-                        check(f"{label}: each of the four icons keeps its 44 px touch size", all(i.get("w", 0) >= 44 and i.get("h", 0) >= 44 for i in m["icons"]), m["icons"])
+                        check(f"{label}: each of the two icons keeps its 44 px touch size", all(i.get("w", 0) >= 44 and i.get("h", 0) >= 44 for i in m["icons"]), m["icons"])
                     if path == "/runners":
                         jobs = pg.evaluate(JOBS)
                         check(f"{label}: each running job's name stands on one line, its time inside the window", len(jobs) == 2 and all(j["h"] < 1.5 * j["line"] and j["tail"] > 0 and j["right"] <= j["vw"] for j in jobs), jobs)

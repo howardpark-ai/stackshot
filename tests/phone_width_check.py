@@ -342,9 +342,9 @@ with sync_playwright() as p:
         if nm == "runners page": continue      # the Runners page has never had the search box (the board item gave it the title bar and panel only)
         for w in (360, 1440):
             ctx = br.new_context(viewport={"width": w, "height": 900}); pg = ctx.new_page(); pg.goto(f.as_uri())
-            d = pg.evaluate("() => { const i = document.querySelector('form.sbox input'), t = document.querySelector('#theme'); if (!i) return null; const r = i.getBoundingClientRect(), q = t.getBoundingClientRect(); "
+            d = pg.evaluate("() => { const i = document.querySelector('form.sbox input'), t = document.querySelector('#panel-open'); if (!i) return null; const r = i.getBoundingClientRect(), q = t.getBoundingClientRect(); "
                             "return {n: document.querySelectorAll('form.sbox').length, l: r.left, r: r.right, w: r.width, h: r.height, t: r.top, b: r.bottom, tl: q.left, tr: q.right, tt: q.top, tb: q.bottom}; }")
-            check(f"search box {nm} {w}: one box, inside the screen, 200 px or wider, 28 px or taller, clear of the theme button", bool(d) and d["n"] == 1 and d["l"] >= 0 and d["r"] <= w + 0.5 and d["w"] >= 200 and d["h"] >= 28
+            check(f"search box {nm} {w}: one box, inside the screen, 200 px or wider, 28 px or taller, clear of the panel button", bool(d) and d["n"] == 1 and d["l"] >= 0 and d["r"] <= w + 0.5 and d["w"] >= 200 and d["h"] >= 28
                   and (d["r"] <= d["tl"] + 0.5 or d["l"] >= d["tr"] - 0.5 or d["b"] <= d["tt"] + 0.5 or d["t"] >= d["tb"] - 0.5), d)
             ctx.close()
     # ---- the item page's Your step block with a draft: "Message to paste" label with Copy beside it, right under the step's text, above the note box and buttons, in the body font, inside the screen
@@ -851,7 +851,7 @@ with sync_playwright() as p:
     # top, 10 px above it, on the same right edge, at every width, scrolled or not, with the title bar clear of it; a click reloads the page (a marker set on
     # window is gone) and Back to top scrolls to the top ----
     FAB = "() => { const q = e => { const r = document.querySelector(e).getBoundingClientRect(), s = getComputedStyle(document.querySelector(e)); return {r: [r.left, r.top, r.right, r.bottom], size: [r.width, r.height], bd: s.borderTopWidth, pos: s.position, rad: s.borderRadius, bg: s.backgroundColor, col: s.color, bs: s.boxShadow, z: s.zIndex}; }; return {rl: q('#reload'), tt: q('#totop'), n: document.querySelectorAll('#reload').length, nt: document.querySelectorAll('#totop').length, inhdr: !!document.querySelector('header.top #reload, .topline #reload'), vh: innerHeight}; }"
-    TB = "() => { const t = document.querySelector('#theme').getBoundingClientRect(), p = document.querySelector('#panel-open'), pr = p ? p.getBoundingClientRect() : null, h = document.querySelector('header.top .site'), rg = document.createRange(); rg.selectNodeContents(h); return {hr: [...rg.getClientRects()].map(q => [q.left, q.top, q.right, q.bottom]), bx: [[t.left, t.top, t.right, t.bottom]].concat(pr ? [[pr.left, pr.top, pr.right, pr.bottom]] : [])}; }"
+    TB = "() => { const t = document.querySelector('#panel-open').getBoundingClientRect(), pr = null, h = document.querySelector('header.top .site'), rg = document.createRange(); rg.selectNodeContents(h); return {hr: [...rg.getClientRects()].map(q => [q.left, q.top, q.right, q.bottom]), bx: [[t.left, t.top, t.right, t.bottom]].concat(pr ? [[pr.left, pr.top, pr.right, pr.bottom]] : [])}; }"
     for nm in ("board", "item page", "project page"):
       for scheme in ("light", "dark"):
         for w in (360, 412, 960, 1440):
@@ -870,7 +870,7 @@ with sync_playwright() as p:
             check(f"{tag}: the page is the screen's width", sw == vw == w, (sw, vw, wide))
             th = pg.evaluate(TB)
             hit = [q for q in th["hr"] for bx in th["bx"] if q[0] < bx[2] - 0.5 and q[2] > bx[0] + 0.5 and q[1] < bx[3] - 0.5 and q[3] > bx[1] + 0.5]
-            check(f"{tag}: no line of the title (the back link on the project and item pages) runs under the theme or panel button", th["hr"] and not hit, (hit, th["hr"]))
+            check(f"{tag}: no line of the title (the back link on the project and item pages) runs under the panel button", th["hr"] and not hit, (hit, th["hr"]))
             pg.evaluate("window.scrollTo(0, 400)"); pg.wait_for_timeout(100)
             if pg.evaluate("window.scrollY") > 0:
                 pg.click("#totop"); pg.wait_for_timeout(100)
@@ -1018,16 +1018,16 @@ with sync_playwright() as p:
         mp = pg.evaluate(RECT, "main#top"); pp = pg.evaluate(RECT, "#panel"); sw0, vw0, wide0 = pg.evaluate(WIDE)
         check(f"{tag}: pinned on load, the button expanded and offering to hide it", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel") and pg.get_attribute("#panel-open", "aria-expanded") == "true" and pg.get_attribute("#panel-open", "title") == "Hide summary panel", pg.evaluate(CLS))
         check(f"{tag}: pinned on load, the main column is 920 px, the panel 280 px beside it, the page the screen's width", abs((mp[2] - mp[0]) - 920) < 1 and abs((pp[2] - pp[0]) - 280) < 1 and mp[2] <= pp[0] and sw0 == vw0 == 1440, (mp, pp, sw0, vw0, wide0))
-        BT = lambda: [[round(v, 1) for v in pg.evaluate(RECT, q)] for q in ("#panel-open", "#theme")]   # the two buttons' boxes, to compare across the states
+        BT = lambda: [[round(v, 1) for v in pg.evaluate(RECT, q)] for q in ("#panel-open",)]   # the button's box, to compare across the states
         bt0 = BT(); pt0 = pg.evaluate(RECT, "#panel")
-        check(f"{tag}: pinned on load, the panel button and the theme button sit at the window's top right (16 px from the right, 12 px from the top), the panel right under them: top 56 px, flush with the right edge",
-              abs(bt0[1][2] - (1440 - 16)) < 1 and abs(bt0[1][1] - 12) < 1 and abs(bt0[0][2] - (1440 - 56)) < 1 and abs(bt0[0][1] - 12) < 1 and abs(pt0[1] - 56) < 1 and abs(pt0[2] - 1440) < 1 and max(b[3] for b in bt0) <= pt0[1], (bt0, pt0))
+        check(f"{tag}: pinned on load, the panel button sits at the window's top right (16 px from the right, 12 px from the top), the panel right under it: top 56 px, flush with the right edge",
+              abs(bt0[0][2] - (1440 - 16)) < 1 and abs(bt0[0][1] - 12) < 1 and abs(pt0[1] - 56) < 1 and abs(pt0[2] - 1440) < 1 and max(b[3] for b in bt0) <= pt0[1], (bt0, pt0))
         st = pg.evaluate(STORE); check(f"{tag}: no storage or cookie holds the panel", st == [[], ""], st)
         pg.click("#panel-open"); pg.mouse.move(600, 400); pg.wait_for_timeout(500)
         check(f"{tag}: a click on the button unpins it in this page view", closed(pg))
         m0 = pg.evaluate(RECT, "main#top"); w0 = m0[2] - m0[0]
         check(f"{tag}: the main column is 920 px", abs(w0 - 920) < 1, w0)
-        check(f"{tag}: closed, the two buttons are where they were pinned", BT() == bt0, (BT(), bt0))
+        check(f"{tag}: closed, the button is where it was pinned", BT() == bt0, (BT(), bt0))
         hb = pg.evaluate(RECT, "header.top")[3]
         pg.mouse.move(1436, 500); pg.wait_for_timeout(350)       # the strip along the right edge
         r = pg.evaluate(RECT, "#panel"); m1 = pg.evaluate(RECT, "main#top")
@@ -1380,7 +1380,7 @@ with sync_playwright() as p:
     # 360 px and 1300 px in both themes; the item page's Details column moves above the main column while the pinned panel leaves too little room (below _ITEM_PIN_STRIP_PX) ----
     TP = """() => { const a = [...document.querySelectorAll('header.top .site a')], s = document.querySelector('header.top .site'), pn = document.getElementById('panel'), r = pn ? pn.getBoundingClientRect() : null, m = document.querySelector('main'), mr = m.getBoundingClientRect(), cs = a[0] ? getComputedStyle(a[0]) : null, im = a[0] ? a[0].querySelector('img.logo') : null;
       return {hrefs: a.map(x => x.getAttribute('href')), size: s ? getComputedStyle(s).fontSize : '', deco: cs ? cs.textDecorationLine : '', color: cs ? cs.color : '', fg: getComputedStyle(document.body).color, logo: im ? im.getBoundingClientRect().width : 0,
-              pin: document.body.classList.contains('panel-pin'), layout: !!document.getElementById('layout'), panel: r ? [r.left, r.width, r.right, r.top] : null, pb: (e => e ? [e.getBoundingClientRect().left, e.getBoundingClientRect().top, e.getBoundingClientRect().right] : null)(document.getElementById('panel-open')), tbtn: (e => e ? [e.getBoundingClientRect().left, e.getBoundingClientRect().top, e.getBoundingClientRect().right] : null)(document.getElementById('theme')), vis: pn ? getComputedStyle(pn).visibility : '', mainRight: mr.right, vw: document.documentElement.clientWidth,
+              pin: document.body.classList.contains('panel-pin'), layout: !!document.getElementById('layout'), panel: r ? [r.left, r.width, r.right, r.top] : null, pb: (e => e ? [e.getBoundingClientRect().left, e.getBoundingClientRect().top, e.getBoundingClientRect().right] : null)(document.getElementById('panel-open')), vis: pn ? getComputedStyle(pn).visibility : '', mainRight: mr.right, vw: document.documentElement.clientWidth,
               btn: !!document.getElementById('panel-open'), theme: !!document.getElementById('theme'), cards: document.querySelectorAll('.hcards').length, edge: !!document.getElementById('panel-edge'), scrim: !!document.getElementById('panel-scrim')}; }"""
     DET = """() => { const side = document.querySelector('.iside').getBoundingClientRect(), ms = [...document.querySelectorAll('.imain > *')].map(e => e.getBoundingClientRect()).filter(r => r.height > 0), m = ms[0], below = ms.filter(r => r.top >= side.bottom - 1).length;
       return {below: below, sideTop: side.top, sideLeft: side.left, sideRight: side.right, sideBottom: side.bottom, mainTop: m.top, mainLeft: m.left, mainRight: m.right, pin: document.body.classList.contains('panel-pin'), vw: document.documentElement.clientWidth, sw: document.documentElement.scrollWidth}; }"""
@@ -1395,18 +1395,18 @@ with sync_playwright() as p:
                 d = pg.evaluate(TP)
                 check(f"{tag}: the title is the home's h1 look (logo and name) as one link whose href is exactly '/', 17 px, in the text colour, not underlined at rest",
                       d["hrefs"] == ["/"] and d["size"] == "17px" and d["logo"] > 10 and d["deco"] == "none" and d["color"] == d["fg"], d)
-                check(f"{tag}: the panel button and the theme button are in the title bar, the panel, its edge and scrim and the layout wrapper on the page, and the one row of count cards", d["btn"] and d["theme"] and d["edge"] and d["scrim"] and d["layout"] and d["cards"] == 1 and d["panel"] is not None, d)
+                check(f"{tag}: the panel button is in the title bar (and no theme button), the panel, its edge and scrim and the layout wrapper on the page, and the one row of count cards", d["btn"] and not d["theme"] and d["edge"] and d["scrim"] and d["layout"] and d["cards"] == 1 and d["panel"] is not None, d)
                 if w == 1300:
                     check(f"{tag}: the panel is pinned on load (the item page too; a person's stored closed state is the server's, panel_prefs_scenario): body.panel-pin, visible, 280 px wide, beside the main column and inside the screen",
                           d["pin"] and d["vis"] == "visible" and abs(d["panel"][1] - 280) < 1 and d["panel"][0] >= d["mainRight"] - 0.5 and d["panel"][2] <= d["vw"] + 0.5, d)
-                    check(f"{tag}: the panel button and the theme button are fixed at the window's top right (right edges 56 and 16 px in, top 12 px) and the panel starts 56 px from the top, right under them",
-                          abs(d["tbtn"][2] - (w - 16)) < 1 and abs(d["pb"][2] - (w - 56)) < 1 and abs(d["pb"][1] - 12) < 1 and abs(d["tbtn"][1] - 12) < 1 and abs(d["panel"][3] - 56) < 1, d)
+                    check(f"{tag}: the panel button is fixed at the window's top right (right edge 16 px in, top 12 px) and the panel starts 56 px from the top, right under it",
+                          abs(d["pb"][2] - (w - 16)) < 1 and abs(d["pb"][1] - 12) < 1 and abs(d["panel"][3] - 56) < 1, d)
                     pg.evaluate("window.scrollTo(0, 400)"); pg.wait_for_timeout(100); d2 = pg.evaluate(TP)
-                    check(f"{tag}: scrolled, the buttons and the panel have not moved", d2["pb"] == d["pb"] and d2["tbtn"] == d["tbtn"] and d2["panel"][3] == d["panel"][3], (d["pb"], d2["pb"], d["panel"], d2["panel"]))
+                    check(f"{tag}: scrolled, the buttons and the panel have not moved", d2["pb"] == d["pb"] and d2["panel"][3] == d["panel"][3], (d["pb"], d2["pb"], d["panel"], d2["panel"]))
                     pg.click("#panel-open"); pg.mouse.move(300, 400); pg.wait_for_timeout(400); d3 = pg.evaluate(TP)
-                    check(f"{tag}: unpinned, the buttons stay where they were", not d3["pin"] and d3["pb"] == d["pb"] and d3["tbtn"] == d["tbtn"], (d["pb"], d3["pb"], d3["pin"]))
+                    check(f"{tag}: unpinned, the buttons stay where they were", not d3["pin"] and d3["pb"] == d["pb"], (d["pb"], d3["pb"], d3["pin"]))
                     pg.hover("#panel-open"); pg.wait_for_timeout(400); d4 = pg.evaluate(TP)
-                    check(f"{tag}: peeking, the buttons stay and the panel is the same box as pinned: 280 px wide, flush right, 56 px from the top", d4["pb"] == d["pb"] and d4["tbtn"] == d["tbtn"] and abs(d4["panel"][1] - 280) < 1 and abs(d4["panel"][2] - w) < 1 and abs(d4["panel"][3] - 56) < 1, d4)
+                    check(f"{tag}: peeking, the buttons stay and the panel is the same box as pinned: 280 px wide, flush right, 56 px from the top", d4["pb"] == d["pb"] and abs(d4["panel"][1] - 280) < 1 and abs(d4["panel"][2] - w) < 1 and abs(d4["panel"][3] - 56) < 1, d4)
                     pg.mouse.move(300, 400); pg.wait_for_timeout(500)
                     if scheme == "light":
                         pg.hover("header.top .site a"); pg.wait_for_timeout(50)
@@ -1514,7 +1514,7 @@ with sync_playwright() as p:
       const cards = [...document.querySelectorAll('header.top #counts a.hcard')].map(a => { const b = r(a); return {href: a.getAttribute('href'), label: [...a.querySelector('span').childNodes].filter(x => !(x.nodeType === 1 && x.matches('i.hnew'))).map(x => x.textContent).join('').trim(), h: Math.round(b.height), l: b.left, r: b.right, top: Math.round(b.top)}; });
       return {n: document.querySelectorAll('header.top').length, boxes: document.querySelectorAll('form.sbox').length, cards, vw, hdrw: r(H).width, hl: r(H).left, hr: r(H).right,
               site: r(q('header.top .site')).top, counts: r(q('#counts')).top, box: r(q('header.top .sbox')).top, boxb: r(q('header.top .sbox')).bottom, hb: r(H).bottom, pos: getComputedStyle(H).position,
-              hdrvar: document.documentElement.style.getPropertyValue('--hdr'), hh: H.offsetHeight, theme: r(q('#theme')), title: r(q('header.top .site a')), over: document.documentElement.scrollWidth - vw}; }"""
+              hdrvar: document.documentElement.style.getPropertyValue('--hdr'), hh: H.offsetHeight, theme: r(q('#panel-open')), title: r(q('header.top .site a')), over: document.documentElement.scrollWidth - vw}; }"""
     LABELS = ["Your move", "On agent", "Queued for release", "Waiting", "Closed"]
     HINTW = """() => { const i = document.querySelector('header.top form.sbox input'), cs = getComputedStyle(i), c = document.createElement('canvas').getContext('2d');
       c.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
@@ -1532,7 +1532,7 @@ with sync_playwright() as p:
                       d["n"] == 1 and d["boxes"] == 1 and [x.replace(" for release", "") for x in labels] == [x.replace(" for release", "") for x in LABELS] and len(d["cards"]) == 5, (d["n"], d["boxes"], labels))
                 check(f"{tag}: the list cards go to home's lists, Closed to /closed", [c["href"] for c in d["cards"]] == ["/#your-move", "/#agents-at-work", "/#queued-release", "/#waiting-list", "/closed"], [c["href"] for c in d["cards"]])
                 check(f"{tag}: the cards are 60 px tall and inside the header, which is inside the screen", all(c["h"] == 60 and c["l"] >= -0.5 and c["r"] <= w + 0.5 for c in d["cards"]) and d["hl"] >= -0.5 and d["hr"] <= w + 0.5, d["cards"])
-                check(f"{tag}: top to bottom the title, the cards, the search box; the title clear of the theme button",
+                check(f"{tag}: top to bottom the title, the cards, the search box; the title clear of the panel button",
                       d["site"] < d["counts"] < d["box"] and (d["title"]["right"] <= d["theme"]["left"] + 0.5 or d["title"]["bottom"] <= d["theme"]["top"] + 0.5 or d["title"]["left"] >= d["theme"]["right"] - 0.5), d)
                 hh = pg.evaluate(HINTW)       # the search hint is whole: its text, in the box's own font, fits the room inside the box's padding (a placeholder is no element, so the box's scrollWidth alone does not show a cut), and the box does not scroll
                 check(f"{tag}: the search hint ({hh['hint']!r}) fits inside its box ({hh['text']:.0f} px of {hh['room']:.0f}) and the box does not scroll sideways ({hh['sw']} of {hh['cw']}); the short line on a phone, the full line wide",
@@ -1662,7 +1662,7 @@ with sync_playwright() as p:
     CT_RECT = "(s) => { const e = document.querySelector(s); if (!e) return null; const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') return null; const r = e.getBoundingClientRect(); return r.width && r.height ? {l: r.left, t: r.top, r: r.right, b: r.bottom} : null; }"
     CT_ALL = "(sel) => [...document.querySelectorAll(sel)].map(e => { const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') return null; const r = e.getBoundingClientRect(); return r.width && r.height ? {l: r.left, t: r.top, r: r.right, b: r.bottom} : null; }).filter(Boolean)"
     CT_HIT = lambda a, c: bool(a and c and a["l"] < c["r"] - 0.5 and c["l"] < a["r"] - 0.5 and a["t"] < c["b"] - 0.5 and c["t"] < a["b"] - 0.5)
-    CT_FIXED = ["#reload", "#totop", "#theme", "#panel-open", "#panel-edge"]
+    CT_FIXED = ["#reload", "#totop", "#panel-open", "#panel-edge"]
     CT_SHOWN = "() => { const b = document.getElementById('ct-btn'); if (!b) return false; const r = b.getBoundingClientRect(), cs = getComputedStyle(b); return cs.display !== 'none' && r.width > 0 && r.right > 0 && r.left < innerWidth - 4 && r.top < innerHeight; }"
     def ct_show(pg):
         """The button lives in the side panel: where the panel is shut (a phone, or a wide screen with it closed) open it with the title bar's button, as a person does."""
@@ -1716,7 +1716,7 @@ with sync_playwright() as p:
             check(f"{tag}: the button sits at the very bottom of the side panel (its bottom within 24 px of the panel's, whatever the panel's height) and at its left", btn is not None and pan is not None and 0 <= pan["b"] - btn["b"] <= 24 and btn["l"] - pan["l"] <= 24, (btn, pan))
             if touch: check(f"{tag}: a coarse pointer gets a 44 px button", btn and btn["b"] - btn["t"] >= 43.5, btn)
             hit = [s for s in CT_FIXED if CT_HIT(btn, pg.evaluate(CT_RECT, s))]
-            check(f"{tag}: the button overlaps none of the reload, Back to top, theme and panel buttons", not hit, hit)
+            check(f"{tag}: the button overlaps none of the reload, Back to top and panel buttons", not hit, hit)
             dot = pg.evaluate(CT_DOT)
             check(f"{tag}: the button is a bare round two-color mark split by a diagonal line, with no text and no frame, named Colors by its aria-label: the upper left half the live page color, the lower right half the live solid fill (rgb {dot['bg']} and {dot['solid']})",
                   dot["label"] == "" and dot["text"] == 0 and dot["nodes"] == 1 and dot["aria"] == "Colors" and dot["frame"][0] == "0px" and dot["frame"][1] == "rgba(0, 0, 0, 0)" and "135deg" in dot["image"] and "90deg" not in dot["image"] and dot["a"] == dot["bg"] and dot["b"] == dot["solid"] and "linear-gradient" in dot["image"] and dot["bg"] in dot["image"] and dot["solid"] in dot["image"] and dot["round"] in ("50%", "9px"), dot)

@@ -7,7 +7,7 @@ at 1280 and 390 px, light and dark:
   - it is the muted grey while the page is current (just drawn: "just now") and the warn amber once its age passes data-stale (the page's own clock moved 20 minutes on: the 30-second tick, home's or
     the other pages' script, turns it), and grey again for a stamp 14 minutes old;
   - on desktop it says "rendered <age>" (the word and the age); on a phone the word is left off and the age stays;
-  - nothing overflows at 1280 or 390 px: the line is inside the screen, clear of the theme and panel buttons, on one line, and the page has no sideways scroll, also with a long site title (the title wraps,
+  - nothing overflows at 1280 or 390 px: the line is inside the screen, clear of the panel button, on one line, and the page has no sideways scroll, also with a long site title (the title wraps,
     the line stays on the title's row and inside the screen);
   - the rest of the header still works: five count cards 60 px tall, the search box, the theme and panel buttons, the header sticky when wide and not on a phone; on home the connection notice, shown,
     is inside the screen and under the buttons; a page without the line (a bare document) breaks nothing in the stamp script.
@@ -86,13 +86,13 @@ STALE_S = 900       # [publish] every_minutes 10 × 1.5, in seconds: the line's 
 MEASURE = """() => {
   const R = e => e.getBoundingClientRect(), q = s => document.querySelector(s), cs = e => getComputedStyle(e), hd = q('header.top');
   const probe = (v) => { const d = document.createElement('i'); d.style.color = 'var(' + v + ')'; document.body.appendChild(d); const c = cs(d).color; d.remove(); return c; };
-  const g = q('#rendered'), line = q('header.top .rline'), site = q('header.top .site'), sa = site.querySelector('a'), th = q('#theme'), pb = q('#panel-open'), rw = line.querySelector('.rw');
+  const g = q('#rendered'), line = q('header.top .rline'), site = q('header.top .site'), sa = site.querySelector('a'), pb = q('#panel-open'), rw = line.querySelector('.rw');
   const lr = R(line), sr = R(site), ar = R(sa), cards = [...document.querySelectorAll('nav#counts a.hcard')], sbox = q('header.top .sbox');
   const lh = parseFloat(cs(line).lineHeight) || 16, conn = q('#conn');
   return {n: document.querySelectorAll('#rendered').length, inHeader: hd.contains(g), inRow: !!g.closest('.hbar'), text: line.innerText.replace(/\\s+/g, ' ').trim(), word: cs(rw).display !== 'none',
     stale: g.getAttribute('data-stale'), titleAttr: g.getAttribute('title') || '', color: cs(g).color, lineColor: cs(line).color, mut: probe('--mut'), warn: probe('--warn'), old: g.classList.contains('old'),
     lineLeft: lr.left, lineRight: lr.right, lineTop: lr.top, lineBottom: lr.bottom, lineH: lr.height, lineLh: lh, siteRight: ar.right, siteTop: sr.top, siteBottom: sr.bottom, siteH: ar.height,
-    themeLeft: R(th).left, pbtnLeft: R(pb).left, pbtnRight: R(pb).right, themeRight: R(th).right, cardsTop: R(q('nav#counts')).top, sboxTop: R(sbox).top,
+    pbtnLeft: R(pb).left, pbtnRight: R(pb).right, cardsTop: R(q('nav#counts')).top, sboxTop: R(sbox).top,
     cards: cards.map(a => R(a).height), pos: cs(hd).position, sw: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth,
     connBox: conn ? (() => { const r = R(conn); return {left: r.left, right: r.right, top: r.top, bottom: r.bottom, shown: cs(conn).display !== 'none'}; })() : null};
 }"""
@@ -116,7 +116,7 @@ try:
                 check(f"{tag}: #rendered is once on the page, in the header, in the title's row", m["n"] == 1 and m["inHeader"] and m["inRow"], m)
                 check(f"{tag}: the line is to the right of the site title, on the title's row, above the count cards and the search box",
                       m["lineLeft"] >= m["siteRight"] - 0.5 and m["lineTop"] >= m["siteTop"] - 1 and m["lineBottom"] <= m["siteBottom"] + 1 and m["lineBottom"] <= m["cardsTop"] and m["cardsTop"] < m["sboxTop"], m)
-                check(f"{tag}: it is one line, inside the screen and clear of the theme and panel buttons", m["lineH"] <= m["lineLh"] * 1.6 and m["lineRight"] <= min(m["pbtnLeft"], m["themeLeft"]) + 0.5 and m["lineLeft"] >= 0, m)
+                check(f"{tag}: it is one line, inside the screen and clear of the panel button", m["lineH"] <= m["lineLh"] * 1.6 and m["lineRight"] <= m["pbtnLeft"] + 0.5 and m["lineLeft"] >= 0, m)
                 check(f"{tag}: it carries the stale threshold {STALE_S} s and its title text (home: about publishing; the others: when the page was drawn)", m["stale"] == str(STALE_S) and (("re-rendered at least every 10 minutes" in m["titleAttr"] and "older than 15 minutes" in m["titleAttr"]) if name == "home"
                       else (re.fullmatch(r"this page was drawn at \w{3} \w{3} \d+(?:st|nd|rd|th)(?: \d{4})? \d\d:\d\d; reload for the current board", m["titleAttr"]) is not None and "server has not published" not in m["titleAttr"])), (m["stale"], m["titleAttr"]))
                 check(f"{tag}: it says the age ({'rendered just now' if w >= 600 else 'just now, without the word rendered'})",
@@ -124,7 +124,7 @@ try:
                 check(f"{tag}: grey (the muted colour) while the page is current", m["color"] == m["mut"] and m["lineColor"] == m["mut"] and not m["old"] and m["mut"] != m["warn"], (m["color"], m["mut"], m["warn"]))
                 check(f"{tag}: five count cards 60 px tall, the page has no sideways scroll", m["cards"] == [60] * 5 and m["sw"] <= m["vw"], (m["cards"], m["sw"], m["vw"]))
                 check(f"{tag}: the header is {'sticky' if w > 600 else 'not sticky'}", m["pos"] == ("sticky" if w > 600 else "relative"), m["pos"])
-                check(f"{tag}: the theme and panel buttons are inside the screen", 0 <= m["themeLeft"] and m["themeRight"] <= w and 0 <= m["pbtnLeft"] and m["pbtnRight"] <= m["themeLeft"] + 0.5, m)
+                check(f"{tag}: the panel button is inside the screen", 0 <= m["pbtnLeft"] and m["pbtnRight"] <= w, m)
                 if name == "home":
                     check(f"{tag}: the connection notice is in the header, hidden while the board is current", m["connBox"] is not None and not m["connBox"]["shown"], m["connBox"])
                     pg.evaluate("(() => { const c = document.getElementById('conn'); c.className = 'conn down'; c.hidden = false; })()"); pg.wait_for_timeout(100)
@@ -137,7 +137,7 @@ try:
                 pg.clock.fast_forward("20:00"); pg.wait_for_timeout(200)
                 o = pg.evaluate(MEASURE)
                 check(f"{tag}: amber (the warn colour) once the page is 20 minutes old, reading 20m ago", o["color"] == o["warn"] and o["old"] and o["text"].endswith("20m ago"), (o["color"], o["warn"], o["old"], o["text"]))
-                check(f"{tag}: aged, the line is still beside the title, inside the screen and one line", o["lineLeft"] >= o["siteRight"] - 0.5 and o["lineRight"] <= min(o["pbtnLeft"], o["themeLeft"]) + 0.5 and o["lineH"] <= o["lineLh"] * 1.6 and o["sw"] <= o["vw"], o)
+                check(f"{tag}: aged, the line is still beside the title, inside the screen and one line", o["lineLeft"] >= o["siteRight"] - 0.5 and o["lineRight"] <= o["pbtnLeft"] + 0.5 and o["lineH"] <= o["lineLh"] * 1.6 and o["sw"] <= o["vw"], o)
                 if scheme == "light":
                     # a stamp 14 minutes old is under the 15-minute threshold: still grey
                     pg.evaluate("document.querySelector('#rendered [data-ts]').setAttribute('data-ts', String(Math.floor(Date.now() / 1000) - 14 * 60))"); pg.clock.fast_forward("00:31"); pg.wait_for_timeout(200)
@@ -147,7 +147,7 @@ try:
                     pg.evaluate("document.querySelector('header.top .site a').lastChild.textContent = 'stackshot of the Example team board and its long name'"); pg.wait_for_timeout(100)
                     l = pg.evaluate(MEASURE)
                     check(f"{tag}: with a long site title the line is inside the screen, clear of the buttons, beside the title (its top inside the title's box), no sideways scroll",
-                          l["lineRight"] <= min(l["pbtnLeft"], l["themeLeft"]) + 0.5 and l["lineTop"] >= l["siteTop"] - 1 and l["lineTop"] <= l["siteBottom"] and l["sw"] <= l["vw"], l)
+                          l["lineRight"] <= l["pbtnLeft"] + 0.5 and l["lineTop"] >= l["siteTop"] - 1 and l["lineTop"] <= l["siteBottom"] and l["sw"] <= l["vw"], l)
                 ctx.close()
     # a page without the line: the stamp script finds nothing and throws nothing
     ctx = ctx_for(br, 1280, "light"); pg = ctx.new_page(); errs = []; pg.on("pageerror", lambda e: errs.append(str(e)))

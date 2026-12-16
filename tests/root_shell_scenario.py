@@ -195,8 +195,8 @@ title = "Extra room"
         check("a member's page is 200 html, never cached", r.status_code == 200 and r.headers["content-type"].startswith("text/html") and r.headers["cache-control"] == "no-store", (r.status_code, dict(r.headers)))
         check("the member of three listed names sees main and side only: a brain and a reserved word are no board of the list", rows(r.text) == [("/?board=main", TITLE), ("/?board=side", "side")], rows(r.text))
         check("a `title` key does not make a second label: no text of it is in the page", "desk" not in visible(r.text) and "shared brain" not in visible(r.text) and "extra room" not in visible(r.text), r.text[:300])
-        check("the page is in the shared shell: the header with the account title and the Log out button, the theme head, the side panel and the font and color rules",
-              all(m in r.text for m in ('<header class="top">', 'class="site acct-n"', 'id="logout-open"', '<main id="top">', "color-scheme", "--bg")) and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
+        check("the page is in the shared shell: the header with the account title and no Log out button (it is in the sala app's account popup), the theme head, the side panel and the font and color rules",
+              all(m in r.text for m in ('<header class="top">', 'class="site acct-n"', '<main id="top">', "color-scheme", "--bg")) and 'id="logout-open"' not in r.text and "<style>body{margin:0 auto;max-width:42rem" not in r.text, r.text[:400])
         check("the shared shell's page rules (the board's own, the other pages' CSS) are the page's: it has no style of its own", "header.top{" in r.text)
         check("the page's header has the logo and the title `stackshot: <name>` in one link to /", re.search(r'<p class="site acct-n"><a href="/"><img class="logo"[^>]*>stackshot: <span class="acct-e">ada</span></a></p>', r.text) is not None, r.text[:300])
         home = reqo("GET", "/index.html", ADA).text
@@ -244,13 +244,13 @@ title = "Extra room"
         menu_form = '<form class="lgd-f" method="get" action="/ui/logout">'
         for label, who in (("a member of two boards", ADA), ("a member of one board", DEE)):
             r = req("GET", "/", who)
-            check(f"the list page of {label} has one Sign out control, the confirm dialog's, and no bare link under the list", r.text.count(menu_form) == 1 and out_link not in r.text, r.text[-300:])
+            check(f"the list page of {label} has no Sign out control of its own (the sala app's account popup holds it) and no bare link under the list", r.text.count(menu_form) == 0 and 'id="logout-dialog"' not in r.text and out_link not in r.text, r.text[-300:])
         r = req("GET", "/", GUS)
         check("the list page of a person on no board has no header menu, so it keeps the Sign out link, once, under the list", r.text.count(out_link) == 1 and r.text.find(out_link) > r.text.find("<main") and menu_form not in r.text, r.text[-300:])
         nm = _mb.page((("main", "x"),), member=False)
         check("the page without a header or menu (a person who is no member of this board) has the Sign out link and no menu", nm.count(out_link) == 1 and 'class="bsw"' not in nm and "<header" not in body_of(nm), body_of(nm)[:300])
         mem = _mb.page((("main", "x"),), member=True)
-        check("the member's page with no chips (no list of reads) has the Log out dialog's form once, no menu row and no bare link", mem.count(menu_form) == 1 and 'class="bso"' not in mem and out_link not in mem)
+        check("the member's page with no chips (no list of reads) has no Log out dialog, no menu row and no bare link", mem.count(menu_form) == 0 and 'id="logout-dialog"' not in mem and 'class="bso"' not in mem and out_link not in mem)
         PAGE = {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "same-origin"}
         for label, h in (("an in-page link click", PAGE), ("a typed address", {**PAGE, "Sec-Fetch-Site": "none"})):
             r = req("GET", "/ui/logout", ADA, headers=h)
@@ -323,20 +323,20 @@ title = "Extra room"
         for label, path in (("home", "/index.html"), ("an item page", "/items/a1?board=main"), ("a project page", "/projects/alpha")):
             r = reqo("GET", path, ADA)
             check(f"{label} answers a member and carries no board dropdown", r.status_code == 200 and mylinks(r.text) == 0 and 'class="bsw"' not in r.text and 'class="bmenu"' not in r.text, (r.status_code, r.text.count("bsw")))
-            check(f"{label}: its header keeps the site title and the Log out button, with no explaining text beside them", r.text.find('id="logout-open"') < r.text.find("</header>") and 'class="myb"' not in r.text and "boards.menu" not in r.text
+            check(f"{label}: its header keeps the site title and holds no Log out button, with no explaining text beside it", 'id="logout-open"' not in r.text and 'class="myb"' not in r.text and "boards.menu" not in r.text
                   and re.search(r'<(?:p|h1) class="site(?: acct-n)?">' if label == "home" else r'<p class="site acct-n">', r.text) is not None)      # an item's and a project's page draw the shell's header, the account title with the chips (the board's own title is the home's alone)
         for who, why in ((ADA, "two boards"), (DEE, "one board")):
             for path in ("/index.html", "/items/a1?board=main"):
                 r = reqo("GET", path, who)
                 top = r.text.split("</header>")[0]
                 got = {"status": r.status_code, "bsw": mylinks(r.text), "menu": 'role="menu"' in top, "menuitem": 'role="menuitem"' in top, "tri": "&#9662;" in top, "check": "&#10003;" in top, "tip": "Other boards appear here" in r.text, "dialogs": r.text.count(menu_form)}
-                check(f"{why}, {path}: no board dropdown in the header (no menu, no board row, no check mark, no triangle, no helper sentence), and the Log out dialog is there once",
-                      got == {"status": 200, "bsw": 0, "menu": False, "menuitem": False, "tri": False, "check": False, "tip": False, "dialogs": 1}, got)
+                check(f"{why}, {path}: no board dropdown in the header (no menu, no board row, no check mark, no triangle, no helper sentence), and no Log out dialog",
+                      got == {"status": 200, "bsw": 0, "menu": False, "menuitem": False, "tri": False, "check": False, "tip": False, "dialogs": 0}, got)
         # one control: the page that draws the chips (the landing page, at any scope) has the chips as its only board selector; its title is `stackshot: <display name>`, plain text in one link to `/`: no menu, no button,
         # no accent colour, never an address; the way out is the Log out icon in the icon group and its confirm dialog
         TITLE_RE = re.compile(r'<p class="site acct-n"><a href="/"><img class="logo"[^>]*>stackshot: <span class="acct-e">([^<]*)</span></a></p>')
         ADDR = re.compile(r"[\w.+-]+@[\w.-]+")
-        KO = {"boards.signout": "\ub85c\uadf8\uc544\uc6c3", "boards.logout.ask": "\ub85c\uadf8\uc544\uc6c3\ud560\uae4c\uc694?", "boards.logout.cancel": "\ucde8\uc18c", "boards.account": "\uacc4\uc815"}
+        KO = {"boards.signout": "\ub85c\uadf8\uc544\uc6c3", "boards.account": "\uacc4\uc815"}
 
         def header_of(text):
             return re.search(r"<header class=\"top\">.*?</header>", text, flags=re.S).group(0)
@@ -346,20 +346,10 @@ title = "Extra room"
 
         def logout_checks(label, text, words):
             head = header_of(text)
-            btn = re.search(r'<button type="button" class="b ico lbtn" id="logout-open" aria-label="([^"]*)" title="([^"]*)" aria-haspopup="dialog"><svg[^>]*>.*?</svg></button>', head, flags=re.S)
             icons = re.findall(r'<button type="button" class="b ico[^"]*" id="([^"]*)"', head)
-            dlg = re.search(r'<dialog id="logout-dialog" class="lgd" aria-labelledby="logout-q">(.*?)</dialog>', head, flags=re.S)
-            d = dlg.group(1) if dlg else ""
-            forms = [f for f in re.findall(r'<form[^>]*>.*?</form>', head, flags=re.S) if "/ui/logout" in f]
-            js = re.search(r"__lgd.*?</script>", text, flags=re.S)
-            check(f"{label}: the Log out icon is in the icon group after the theme and panel buttons, the same `b ico` button, its label the tooltip and the aria-label, with an svg",
-                  btn is not None and btn.group(1) == words["boards.signout"] == btn.group(2) and icons == ["theme", "panel-open", "logout-open"], (icons, btn.groups() if btn else None))
-            check(f"{label}: the dialog asks the question and has Cancel (a plain button) and the confirm button; one form binds the sign-out, a GET of /ui/logout, and holds the confirm button alone",
-                  dlg is not None and f'<p id="logout-q" class="lgd-q">{words["boards.logout.ask"]}</p>' in d and f'<button type="button" class="b" id="logout-cancel">{words["boards.logout.cancel"]}</button>' in d
-                  and forms == [f'<form class="lgd-f" method="get" action="/ui/logout"><button type="submit" class="b main" id="logout-confirm">{words["boards.signout"]}</button></form>']
-                  and head.count("/ui/logout") == 1 and d.count("<button") == 2, (forms, d[:300]))
-            check(f"{label}: the script opens the dialog from the icon, closes it on Cancel and on a click on the backdrop, and never submits or navigates itself (Escape is the dialog's own)",
-                  js is not None and "showModal" in js.group(0) and "#logout-cancel" in js.group(0) and "t===d" in js.group(0) and "location" not in js.group(0) and "submit" not in js.group(0), js.group(0)[:200] if js else None)
+            check(f"{label}: the icon group holds the panel button and no theme or Log out button, and the page carries no Log out dialog, form or script (the sala app's account popup signs out)",
+                  icons == ["panel-open"] and 'id="logout-open"' not in text and 'id="logout-dialog"' not in text and "/ui/logout" not in text and "__lgd" not in text and 'id="theme"' not in text, (icons, head.count("/ui/logout")))
+            check(f"{label}: the Log out word is not in the header", words["boards.signout"] not in head, head[:200])
 
         EN_WORDS = {k: _i18n.t(k) for k in KO}
         for who, name, path in ((ADA, "ada", "/"), (ADA, "ada", "/?board=main,side"), (ADA, "ada", "/?board=side,main"), (DEE, "dee", "/")):
@@ -632,7 +622,7 @@ function settle(){return new Promise(function(r){setImmediate(r)})}
 
     # ================================================================ the links module: every name moved out of my_boards is still read there
     from stackshot.web.routes import my_boards_links as _mbl
-    _MOVED = ("PATH ROOT LOGOUT LOGIN _HEADERS enabled ACCT acct_slot account_title _LOGOUT_ICON _LOGOUT_JS logout_ui account_name _SLOT with_account _scope_href closed_of closed_href home_href "
+    _MOVED = ("PATH ROOT LOGOUT LOGIN _HEADERS enabled ACCT acct_slot account_title sessions_ui account_name _SLOT with_account _scope_href closed_of closed_href home_href "
               "closed_of_in own_name own_closed own_view page_at _SENT item_at item_page_at item_redirect canvas_at canvas_redirect").split()
     gone = [n for n in _MOVED if getattr(_mb, n, None) is not getattr(_mbl, n, object())]
     check("every name routes/my_boards_links.py holds is the same object under `my_boards`, for the renderers, the routes and the tests that read it there", not gone, gone)
@@ -1067,19 +1057,19 @@ token_file = "{tmp}/secrets/main-token"
                 left = [k for k in DROP if re.search(rf'(?<![\w-]){k}(?![\w-])', pg)]
                 check(f"{label}: no board dropdown (no bsw, bmenu, bmi, bmc, bmn, bso or __bsw anywhere in the page, its markup, rules or script)", not left, left)
                 check(f"{label}: no ▾ menu and no 'Switch board' text", "&#9662;" not in pg and "<details class=\"bsw" not in pg and "Switch board" not in pg and "Other boards appear here" not in pg)
-                check(f"{label}: a way to sign out stays (the Log out icon button and its confirm dialog, once)", pg.count('id="logout-open"') == 1 and pg.count('id="logout-dialog"') == 1 and 'action="/ui/logout"' in pg, pg.count('id="logout-open"'))
+                check(f"{label}: the page draws no sign-out of its own (no Log out icon button, no confirm dialog; the sala app's account popup signs out)", pg.count('id="logout-open"') == 0 and pg.count('id="logout-dialog"') == 0 and 'action="/ui/logout"' not in pg, pg.count('id="logout-open"'))
                 check(f"{label}: no sign-out row of a menu (no button.out, no form.bso)", 'class="bmi out"' not in pg and '<form class="bso"' not in pg)
                 if titled:
                     check(f"{label}: the account title and the board chips are still there", 'class="site acct-n"' in pg and 'class="bchips"' in pg, re.findall(r'<(?:p class="site[^>]*|nav class="bchips")', pg))
 
-            # the pages that drew the board's own title (an item's brief, a project, the projects list, the search) draw the shell's header: the account title and the chips, no board-named title, the Log out button where it was
+            # the pages that drew the board's own title (an item's brief, a project, the projects list, the search) draw the shell's header: the account title and the chips, no board-named title, no Log out button
             for label, path in (("item's brief page", "/main/items/a1/brief"), ("project", "/projects/alpha?board=main"), ("projects", "/projects?board=main"), ("search", "/main/search?q=item")):
                 pg = drawn(path).text
                 check(f"{label} ({path}): the shell's header, the account title and the board chips, with `main` marked, and no board's own title or tag",
                       'class="site acct-n"' in pg and 'class="bchips"' in pg and 'aria-current="page">main</a>' in pg and '<p class="site">' not in pg and 'class="btag"' not in pg and "<h1 class=\"site\"" not in pg,
                       re.findall(r'<(?:p|h1) class="site[^>]*|<nav class="bchips"', pg))
                 check(f"{label} ({path}): the chips come with the rule that draws them", "nav.bchips a.bchip{" in pg and "header.top .acct-n" in pg, "nav.bchips a.bchip{" in pg)
-                check(f"{label}: the Log out button stays once in the icon group, before the title", pg.count('id="logout-open"') == 1 and pg.find('id="logout-open"') < pg.find('class="site acct-n"'), pg.count('id="logout-open"'))
+                check(f"{label}: no Log out button in the icon group", pg.count('id="logout-open"') == 0 and 'id="theme"' not in pg, pg.count('id="logout-open"'))
 
             # with the old addresses' redirects off ([web] legacy_redirects), the shell's addresses still answer, the old ones are the one 404
             from stackshot.core import config as _cfgmod
