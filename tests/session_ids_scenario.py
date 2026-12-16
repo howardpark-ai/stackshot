@@ -703,7 +703,7 @@ tip = b_ws.work_row({"metadata": meta(gs), "gid": gs})
 check("step status: the row's tooltip names the session", "(home-sparrow-docs)" in tip and S["docs"] not in tip, tip)
 pg = b_ws.item_html(gs)
 more = pg[pg.find('data-fold="item.more"'):]
-check("step status: the item page's details name the session in the agent field", "home-sparrow-docs" in more.split("</details>")[0] and S["docs"] not in more.split("</details>")[0], more[:600])
+check("step status: the item page's details name no session in an agent field", "home-sparrow-docs" not in more.split("</details>")[0] and "On agent" not in more.split("</details>")[0] and S["docs"] not in more.split("</details>")[0], more[:600])
 lm = {"work": [{"id": "w1", "text": "migrating", "agent": S["docs"], "state": "in progress", "ts": 1.0}]}
 lm2 = {"work": [{"id": "w1", "text": "migrating", "agent": S["main"], "state": "in progress", "ts": 1.0}]}
 lg = [*_work.legacy_changes(None, lm), *_work.legacy_changes(lm, {"work": [{**lm["work"][0], "state": "done"}]}), *_work.legacy_changes(lm, lm2)]
@@ -711,7 +711,7 @@ check("old work list: the History lines name the session, and a changed id is st
 check("old work list: the same id stored once as an id and once as the name is a change by the stored value", _work.legacy_changes(lm, {"work": [{**lm["work"][0], "agent": "home-sparrow-docs"}]}) == ["work: migrating → home-sparrow-docs (in progress)"])
 lw = json.loads(raw); lw["metadata"]["work"] = lm["work"]; writes.save(gs, lw)
 wh = b_ws.work_html({"metadata": meta(gs), "gid": gs})
-check("old work list: the item page's work field names the session", 'class="wagent">' in wh and "home-sparrow-docs" in wh.split('class="wagent">')[1].split("</span>")[0] + wh.split('class="wagent">')[1][:200] and S["docs"] not in wh, wh)
+check("old work list: the item page's work field names no session", 'class="wagent"' not in wh and "migrating" in wh and "home-sparrow-docs" not in wh and S["docs"] not in wh, wh)
 writes.save(gs, json.loads(raw))
 
 # ---- 9. a registry that disappears again: everything reads as stored, nothing raises

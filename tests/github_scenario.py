@@ -1811,9 +1811,9 @@ check("a checked Acked-by (Remote Control: origin human, promptSource queued): s
 check("…the reply says it was checked, against which transcript", "(said: Acked-by checked against home-here's transcript)" in out, out)
 check("…his words are a change nothing of the issue carries: no job, no call, no comment", qlen() == 0 and not comments(n_t), (qlen(), comments(n_t)))
 p_t = page(g_t)
-check("the item page: the History line of that write carries the tag 'Acked-by <owner>' (a details element anchored said-1), the quote, the session's name, the message time in the instance timezone and 'checked' behind it; the trailer line is not in the body",
+check("the item page: the History line of that write carries the tag 'Acked-by <owner>' (a details element anchored said-1), the quote, no session name, the message time in the instance timezone and 'checked' behind it; the trailer line is not in the body",
       f'<details class="said" id="said-1"><summary><span class="badge said">Acked-by {OWN}</span></summary><div class="sbody"><blockquote>ok, acked-by it is</blockquote>'
-      f'<span class="smeta">{OWN} in home-here · {MSG_AT} · checked against the transcript</span></div></details>' in p_t
+      f'<span class="smeta">{OWN} · {MSG_AT} · checked against the transcript</span></div></details>' in p_t
       and "Acked-by: " not in p_t and 'id="said-1"' in p_t and "hashchange" in p_t, re.findall(r'<details class="said".*?</details>', p_t))
 check("…the entry's bullet is the next text alone", '<div class="eb">next: ship it' in p_t, re.findall(r'<div class="eb">.*?</div>', p_t, re.S))
 check("get shows the entry: the tag, the session, the time, checked, the quote", f"Acked-by: {OWN} · home-here · {MSG_AT} · checked · “ok, acked-by it is”" in _wt_get.stackshot_get(g_t), _wt_get.stackshot_get(g_t))
@@ -1872,8 +1872,8 @@ check("…the reply says so", "(said: Acked-by stored unchecked: no transcript f
 p_t = page(g_t)
 check("…and the page's tag itself reads 'Acked-by <owner> · unchecked', with why behind it",
       f'<details class="said" id="said-8"><summary><span class="badge said unchecked">Acked-by {OWN} · unchecked</span></summary><div class="sbody"><blockquote>said in the cloud</blockquote>'
-      f'<span class="smeta">{OWN} in cse_01ABC · unchecked: no transcript for this session on this box</span></div></details>' in p_t,
-      re.findall(r'<details class="said" id="said-8".*?</details>', p_t))   # a cloud session has no pane: its name is text, as any session's without a live pane
+      f'<span class="smeta">{OWN} · unchecked: no transcript for this session on this box</span></div></details>' in p_t,
+      re.findall(r'<details class="said" id="said-8".*?</details>', p_t))   # a session is named nowhere on the page
 check("…get says unchecked", f"Acked-by: {OWN} · cse_01ABC · unchecked · “said in the cloud”" in _wt_get.stackshot_get(g_t), _wt_get.stackshot_get(g_t))
 # relayed: his words reached the writer through another session; session names where he said it (a pane name, resolved to its transcript)
 _update_svc._update(g_t, sender="home-here", said=[{"tag": "Acked-by", "quote": "yes, go with the trailers", "msg": U(21), "session": "home-front"}]); G.drain(GH, STORE, say=lambda s: None)
@@ -1881,7 +1881,7 @@ e9 = said_of(g_t)[-1]
 check("relayed: session=home-front (a pane name) resolves to that pane's transcript uuid, the message is found there (under the second configured root): checked, the front session stored, the sender as by",
       e9["checked"] and e9["session"] == FRONT and e9["by"] == OWNER and e9["ts"] == calendar.timegm((2026, 6, 16, 9, 57, 0)), e9)
 _cfg.CFG["client"]["session_view"] = "https://sala.example.org/#s={name}"   # session names link to the fleet tool's view while they have a live pane
-check("…the page's tag names and links the front session to its view, like other session names (no [fleet] tool_name: the title names none)", f'<span class="smeta">{OWN} in <a href="https://sala.example.org/#s=home-front" target="_blank" rel="noopener" title="open this session\'s view">home-front</a> · Tue Jun 16th {MSG_YEAR}{9 + ZONE_HOURS:02d}:57 · checked against the transcript</span>' in page(g_t),
+check("…the page's tag names no session, neither as text nor as a link to its view (no [fleet] tool_name: the title names none)", f'<span class="smeta">{OWN} · Tue Jun 16th {MSG_YEAR}{9 + ZONE_HOURS:02d}:57 · checked against the transcript</span>' in page(g_t) and "home-front" not in re.findall(r'<details class="said" id="said-9".*?</details>', page(g_t))[0],
       re.findall(r'<details class="said" id="said-9".*?</details>', page(g_t)))
 _cfg.CFG["client"]["session_view"] = ""
 # the item page draws no Discuss button (a link to the fleet tool's side conversation), with a fleet tool's address configured or not

@@ -131,7 +131,7 @@ check("item page and get never say 'keeper of record'", NOKEEP(page_html) and NO
 bd.item_versions = lambda r: [(now0 - 60, json.loads((T / "store/a/11.json").read_text()))]
 evs, more = bd.item_events(row)
 created = [h for _t, k, h in evs if k == "created"]
-check("History: the creation line says 'created by <creator>' and nothing of a keeper of record", created and re.search(r"created by", created[0]) and NOKEEP(created[0]), evs)
+check("History: a session's creation line names no creator and nothing of a keeper of record", created and re.search(r"created as", created[0]) and "created by" not in created[0] and NOKEEP(created[0]), evs)
 
 # ---- 5. D7: an item Oliver moves sits under its `then` agent, else a 'no agent' group
 put(12, needs=["decision"], ask="Decide: a or b · Recommend: a · Stakes: none · By: no date", then=BUILD)
