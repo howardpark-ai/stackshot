@@ -207,6 +207,15 @@ class PanelMixin:
             runs = (f'<div class="atw"><table><tr><th>{_t("audit.th_started")}</th><th>{_t("audit.th_took")}</th><th>{_t("audit.th_items")}</th><th>{_t("audit.th_findings")}</th><th>{_t("audit.th_calls")}</th></tr>' + "".join(run_row(r) for r in ov["runs"]) + "</table></div>")
         else:
             runs = f'<p class="aempty">{_t("audit.no_runs")}</p>'
+        from stackshot.audit.red_minutes import view as _red_numbers
+        try: rm = _red_numbers(ts)["boards"]
+        except Exception: rm = {}      # an extra: the page is drawn without it (the no-red-minutes line)
+        fmt_min = lambda m: _t("audit.red_min", n=f"{m:.0f}" if m == int(m) else f"{m:.1f}")
+        rm_days = sorted({d for v in rm.values() for d in v["days"]}, reverse=True)      # the same days for every board, today first
+        red_html = ((f'<div class="atw"><table><tr class="rmhead"><th>{_t("audit.red_board")}</th><th>{_t("audit.red_now")}</th>' + "".join(f"<th>{e(d[5:])}</th>" for d in rm_days) + "</tr>"
+                     + "".join(f'<tr class="rmrow"><td>{e(n)}</td><td class="rmnow">{v["red_now"]}</td>' + "".join(f"<td>{e(fmt_min(m))}</td>" for m in v["days"].values()) + "</tr>" for n, v in rm.items())
+                     + "</table></div>") if any(v["sampled_at"] for v in rm.values()) else f'<p class="aempty">{_t("audit.red_none")}</p>')
+        red_head = _xp.head(f'<h2>{_t("audit.red")}</h2>', _xp.explain("audit-red", _t("audit.red_help"), _t("audit.red")))
         about = _t("audit.groups_help") + (" " + _t("audit.note_logged") if ov["log"] else "")
         note = "" if ov["log"] else f'<p class="anote">{e(_t("audit.note_off"))} {_xp.explain("audit-log-off", _t("audit.note_off_help"), _t("audit.findings"))}</p>'      # a setting that is off is said on the page
         groups_head = _xp.head(f'<h2>{_t("audit.groups")}</h2>', _xp.explain("audit-groups", about, _t("audit.groups")))
@@ -220,7 +229,7 @@ class PanelMixin:
                 f'<div class="atop"><h1>{_t("audit.title")}</h1>{btn}</div><p class="asub">{e(sub)}{off_tip}</p><div class="apaces">{paces_html}</div>'
                 f'{groups_head}<div class="agroups">{groups_html}</div>'
                 f'<h2>{_t("audit.findings")} <small>{e(fsub)}</small></h2>{feed}'
-                f'{runs_head}{runs}{note}</main>'
+                f'{runs_head}{runs}{red_head}{red_html}{note}</main>'
                 + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + '</body></html>')
 
     def page_header(self, q: str = "", counts: str | None = None, h1: bool = False, conn: str = "", rstamp: str | None = None, search_page: bool = False, chips: str = "", board_tag: str = "", board_named: bool = False, chips_css: bool = True, account: bool = False) -> str:

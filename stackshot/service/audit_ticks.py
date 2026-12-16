@@ -170,9 +170,25 @@ def _twin_daily_tick(now: float | None = None) -> "dict[str, Any] | None":
     return _twin_pass.run(lambda to, text: _wait_gates._filing_deliver(to, text, True), now)
 
 
+def _red_minutes_tick(now: "float | None" = None, items: "dict[str, dict[str, Any]] | None" = None) -> "dict[str, Any] | None":
+    """The red-minutes sample (audit/red_minutes.py): the open items that read "idle over 1 h" are counted and their minutes since the last sample added to today's total in `<state>/red-minutes.json`. Reads the store and
+    writes only that file: no item is saved, nobody is told. Stands still in a read-only copy and never raises. `now` and `items` are for tests and the tick. -> the new record, None when it did nothing."""
+    if _ro.is_read_only():
+        return None
+    try:
+        _rm = _hooks().audit_mod("red_minutes")
+        now = time.time() if now is None else now
+        items = items if items is not None else _hooks().next_report_all(None)
+        return _rm.sample(_cfg.state(_rm.FILE), items, now, _queue_map(now, items))
+    except Exception as e:  # noqa: BLE001  — a number kept for watching: never stops the audit tick
+        print(f"audit: red minutes not sampled: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return None
+
+
 def _silence_tick() -> "dict[str, Any] | None":
     """The ten-minute audit tick (the name is the runner's key and stays): the hourly audit line (`_hourly_tick`), then the hand-over of the items it found idle (`_hand_idle_tick`), then the hand-on of an idle front agent's item with an open step of its own to a free background agent (`_front_handon_tick`; `[audit] hand_idle` and it rides `[audit] hourly_line`), then, for the items that went to none, the turn started for the idle front agent (`_front_pickup_tick`, its fallback, which rides `[audit] hourly_line`), then the tell of an idle item's mover (`_mover_tell_tick`, `[audit] mover_tell`, whether or not the hand-over is on; a front agent's item the hand-on acted on or the pick-up told within the hour is left to them), then the stale wake (`_stale_wake_tick`: an item with no visible activity for over an hour wakes its mover once), then the one message about an item whose lines have only said "busy" for hours (`_busy_tell_tick`), then the anchors' daily pass (`_anchor_daily_tick`, once a day), then the daily twin check (`_twin_daily_tick`, once a day). Each is switched by
     its own `[audit]` key and stands still when off (the daily pass has no key of its own: it follows the audit's own switch and mode). Stands still when the audit is off or runs in agent mode. One that raises never stops the other; the first error is printed."""
+    _red_minutes_tick()      # first, and whatever the audit's switch says: the number is a count of the board, not an audit finding
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
     try:

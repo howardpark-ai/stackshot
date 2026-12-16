@@ -155,6 +155,17 @@ def red(item: dict[str, Any] | None, now: float) -> bool:
     return rec is not None and age_band(rec, now)[1] == BAD
 
 
+def band_of(rec: dict[str, Any], now: float) -> str:
+    """The band the row draws for a stored record at `now`: the age from the record's whole seconds (the value the page's data-at carries), banded by `band`. The red-minutes count reads it; the home row bands the same whole-second age."""
+    return band(max(0.0, now - float(int(rec["at"]))))
+
+
+def is_red(item: dict[str, Any] | None, now: float) -> bool:
+    """Does the item's activity line read "idle over 1 h" (the BAD band)? False for an item with no usable record. Says nothing of whether the item is on an agent: the caller's list decides that (audit/red_minutes.py)."""
+    rec = read(item, now)
+    return rec is not None and band_of(rec, now) == BAD
+
+
 def signal(kind: str, at: Any, what: Any = "") -> dict[str, Any] | None:
     """A signal of a named kind at a time, None when it is torn (an unknown kind, a bad time, no words). `what` is the words; for `update` and `audit` it is the short text itself."""
     return clean({"at": at, "kind": kind, "what": what})
