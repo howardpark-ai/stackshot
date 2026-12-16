@@ -9,6 +9,8 @@ session's old name (`OLD`) and one that holds a name two sessions carry (`TWIN`,
   2  the hand-off notice and `get`'s hand-off lines name the sender and the recipient by their current names
   3  the audit's name compare, the hand-off match, the server's own `same_ref` and the writer check treat the id, the current name and the old name as one session
   4  a name two sessions carry stays the bare string it was stored as: shown as written, never equal to either session
+  5  the server's own compares (the hand-off gate, the create's admission, the owner-state mover step, the ladder entry) read two spellings of one session as one
+  6  a name the registry does not hold at all is shown as stored and is never equal to a session
 
     tests/run-suite item_session_refs       → exit 0 / 1"""
 import html, json, os, re, sys, pathlib, time, logging
@@ -29,7 +31,7 @@ now = time.time(); H = 3600.0
 def uid(n): return f"00000000-0000-4000-8000-{n:012d}"
 PL, BD, X1, X2 = uid(101), uid(102), uid(103), uid(104)         # the lead (renamed), the builder, two sessions that both carry the name `proj-twin`
 TL, TB, T1, T2 = uid(201), uid(202), uid(203), uid(204)         # their transcripts
-LEAD, LEAD_OLD, BUILD, TWIN = "proj-lead", "proj-lead-old", "proj-build", "proj-twin"
+LEAD, LEAD_OLD, BUILD, TWIN, GHOST = "proj-lead", "proj-lead-old", "proj-build", "proj-twin", "proj-ghost"
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"}))
 (T / "fleet/a/sessions.json").write_text(json.dumps({TL: {"name": LEAD, "machine": "a", "seen": now}, TB: {"name": BUILD, "machine": "a", "seen": now}}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "name": "Alpha", "org": "home", "tags": [], "type": "project", "session": LEAD, "status": "active", "board": [], "board_open": 0,
@@ -60,6 +62,7 @@ def hand(to, frm): return {"to": to, "from": frm, "at": now - 600, "delivered_at
 for i, (who, then, frm) in {1: (PL, BD, BD), 2: (LEAD_OLD, BUILD, BUILD), 3: (TWIN, TWIN, TWIN)}.items():
     item(i, f"[home] ref item {i}", mover=who, then=then, next=f"{who}: first thing\n{then}: second thing", handoff=hand(who, frm),
          steps=[{"text": "an earlier step", "status": "done", "by": who, "at": now - 2 * H}])
+item(4, "[home] ref item 4", mover=GHOST, then=GHOST, next=f"{GHOST}: first thing", handoff=hand(GHOST, GHOST), steps=[{"text": "an earlier step", "status": "done", "by": GHOST, "at": now - 2 * H}])   # a name the registry does not hold at all, not a twin
 (T / "store/next-id").write_text("10"); (T / "store/anchors.json").write_text("{}")
 
 from stackshot.web import server  # noqa: F401  installs the server hooks the readers use
@@ -121,6 +124,73 @@ check("4 the twin name is one session to nobody but itself", A.same_session(TWIN
 check("4 the audit's compare keeps it apart from both", AC._norm(TWIN) == TWIN and AC._norm(TWIN) not in (AC._norm("proj-x1"), AC._norm("proj-x2")))
 check("4 a status line under the twin name is not the lead's, nor the first twin's", SIL.subagent_running(working(TWIN), now, LEAD) is False and SIL.subagent_running(working(TWIN), now, "proj-x1") is False)
 check("4 the display never turns it into one of them", RS.shown_ref(TWIN) == TWIN and sr.display_name(TWIN) is None)
+
+# ---- 5. the server's own compares: the hand-off gate, the create's admission, the mover step and the ladder entry read two spellings of one session as one
+import contextlib, types
+from fastmcp.exceptions import ToolError
+from stackshot.model import holders as HOLD
+from stackshot.service import create as CR, gates as G, mover_steps as MS
+from stackshot.waits import handoff as WH
+@contextlib.contextmanager
+def patched(obj, **kw):
+    was = {k: getattr(obj, k) for k in kw}
+    for k, v in kw.items(): setattr(obj, k, v)
+    try: yield
+    finally:
+        for k, v in was.items(): setattr(obj, k, v)
+def gate(mover, then, needs=(), dflt=LEAD, to=LEAD):
+    """gate_handoff for a write that hands the item to `to` while the project's default mover is `dflt` → "refused" | "ok" """
+    meta = {"project": "projects/alpha", "mover": mover, "then": then, **({"needs": list(needs)} if needs else {})}
+    with patched(ho_svc, handoff_on=lambda: True, handoff_pane=lambda who: "the pane is closed", handoff_background=lambda p: []), patched(WH, detect=lambda *a, **k: to), patched(G._telling, fallback_mover=lambda p: dflt):
+        try: G.gate_handoff("a1", {}, {"status": "open", "metadata": meta}, "proj-writer"); return "ok"
+        except ToolError: return "refused"
+check("5 gate: a `then` the server defaulted to the builder is no hand-off the writer made, in plain names", gate(BUILD, LEAD, needs=[LEAD]) == "ok")
+check("5 gate: …the same when `then` holds the id and a need the current name, the current name and the id, or the old name",
+      [gate(BUILD, PL, needs=[LEAD]), gate(BUILD, LEAD, needs=[PL]), gate(BUILD, PL, needs=[LEAD_OLD]), gate(BUILD, LEAD_OLD, needs=[LEAD])] == ["ok"] * 4)
+check("5 gate: a mover that holds another session's current name stays named whichever way `then` spells the default", gate(BUILD, PL, needs=[LEAD], to=BUILD) == "refused" and gate(BUILD, LEAD, needs=[LEAD], to=BUILD) == "refused")
+check("5 gate: a hand-off to the mover is refused whichever way the mover and `then` spell the session", [gate(m, t) for m in (LEAD, PL, LEAD_OLD) for t in (LEAD, PL)] == ["refused"] * 6)
+check("5 gate: a need that is another session than the default `then` is a hand-off the writer made", gate(BUILD, LEAD, needs=[BD], to=BUILD) == "refused" and gate(BD, LEAD, needs=[LEAD_OLD], dflt=BUILD) == "refused")
+check("5 gate: a name the registry does not hold is never the default session (and is itself when it is the one named)", gate(BUILD, LEAD, needs=[GHOST], to=GHOST) == "refused" and gate(BUILD, GHOST, needs=[GHOST], dflt=GHOST, to=GHOST) == "ok")
+
+def admitted(mover, dflt):
+    """does a create that names no mover ask admission, when the derived mover is `mover` and the project's builder is `dflt`"""
+    asked = []
+    with patched(CR._item_read, _model_of=lambda it: types.SimpleNamespace(state=CR._model.ALIVE, mover=mover)), patched(CR._telling, fallback_mover=lambda p: dflt), \
+         patched(CR._admission, place_new=lambda meta, now=None: asked.append(meta.get("project")) or ""):
+        CR.create_item(subject="[home] admitted", description="- Goal: Done when the thing is done\n- A second bullet", project="projects/alpha", owner="proj-writer", next="proj-writer: begin")
+    return bool(asked)
+check("5 create: the derived mover is the project's builder when it is the same session, whichever way each is named, so admission is asked",
+      [admitted(m, d) for m, d in ((LEAD, LEAD), (PL, LEAD), (LEAD_OLD, LEAD), (LEAD, PL), (LEAD, LEAD_OLD), (GHOST, GHOST), (TWIN, TWIN))] == [True] * 7)
+check("5 create: …and not when it is another session, a name the registry does not hold, or a twin name read as one of its two sessions",
+      [admitted(m, d) for m, d in ((BUILD, LEAD), (BD, LEAD), (GHOST, LEAD), (LEAD, GHOST), (TWIN, "proj-x1"), ("proj-x1", TWIN))] == [False] * 6)
+
+def stepped(then, mover=LEAD):
+    """does the owner-state mover step look for a better `then` (the front agent that relayed the ask is the `then`), when the settle's `then` is `then` and the item's mover is `mover` → asked"""
+    me = MS._members.first().name
+    asked = []
+    item_ = {"id": "1", "status": "open", "metadata": {"project": "projects/alpha", "mover": mover, "needs": ["decision"]}}
+    meta = dict(item_["metadata"])
+    with patched(MS._model, settle=lambda *a, **k: {"mover": me, "then": then}), patched(MS, _owner_then=lambda *a, **k: asked.append(1) or BUILD), patched(HOLD, _is_background=lambda *a, **k: False):
+        MS._owner_state_mover(item_, meta, False, item_)
+    return bool(asked)
+check("5 mover step: the settle's `then` is the item's mover whichever way each is named, so a better `then` is looked for",
+      [stepped(t, m) for t, m in ((LEAD, LEAD), (PL, LEAD), (LEAD_OLD, LEAD), (LEAD, PL), (LEAD, LEAD_OLD), (GHOST, GHOST))] == [True] * 6)
+check("5 mover step: …and not when it is another session, a name the registry does not hold, or a twin name read as one of its two sessions",
+      [stepped(t, m) for t, m in ((BUILD, LEAD), (BD, LEAD), (GHOST, LEAD), (LEAD, GHOST), (TWIN, "proj-x1"), ("proj-x1", TWIN))] == [False] * 6)
+
+kept = lambda old, mover: ladder.enter(old, mover, [1.0, 2.0], 0.0).get("restarts") == 2
+check("5 ladder: the entry keeps the count of confirms for the mover whichever way it is named (id, current name, old name)",
+      [kept({"mover": a, "ver": [1.0, 2.0], "restarts": 2}, b) for a in (PL, LEAD, LEAD_OLD) for b in (PL, LEAD, LEAD_OLD)] == [True] * 9)
+check("5 ladder: …not for another session, a changed version, a twin name read as one of its sessions, or a name the registry does not hold",
+      not any((kept({"mover": BD, "ver": [1.0, 2.0], "restarts": 2}, LEAD), kept({"mover": LEAD, "ver": [9.0], "restarts": 2}, LEAD), kept({"mover": TWIN, "ver": [1.0, 2.0], "restarts": 2}, "proj-x1"),
+               kept({"mover": GHOST, "ver": [1.0, 2.0], "restarts": 2}, LEAD), kept({"mover": LEAD, "ver": [1.0, 2.0], "restarts": 2}, GHOST))) and kept({"mover": GHOST, "ver": [1.0, 2.0], "restarts": 2}, GHOST))
+check("5 ladder: a missing old entry or an old entry with no mover keeps nothing", not kept(None, LEAD) and not kept({"ver": [1.0, 2.0], "restarts": 2}, LEAD) and not kept({"ver": [1.0, 2.0], "restarts": 2}, ""))
+
+# ---- 6. a name the registry does not hold: shown as stored, never one of the sessions
+check("6 a name not in the registry is shown unchanged on the page and by get", GHOST in text_of(4) and GHOST in get_of(4) and all(n not in text_of(4) + get_of(4) for n in (PL, BD, LEAD_OLD, "proj-x1", "proj-x2")), (GHOST in text_of(4), GHOST in get_of(4)))
+check("6 …and is no session to any compare: never the lead, the builder or either twin, only itself", sr.resolve(GHOST) is None and sr.display_name(GHOST) is None and RS.shown_ref(GHOST) == GHOST
+      and A.same_session(GHOST, GHOST) and RS.same_ref(GHOST, GHOST) and not any(A.same_session(GHOST, o) or RS.same_ref(GHOST, o) or A.same_session(o, GHOST) for o in (PL, LEAD, LEAD_OLD, BD, BUILD, TWIN, X1, "proj-x1")))
+check("6 …the audit's compare keeps it as it is", AC._norm(GHOST) == GHOST and AC._norm(GHOST) not in (AC._norm(LEAD), AC._norm(BUILD)))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
