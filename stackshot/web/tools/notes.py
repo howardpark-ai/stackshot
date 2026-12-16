@@ -395,7 +395,7 @@ def _model_lines(item: dict[str, Any], short: bool = False) -> list[str]:
         if short:
             return [_model.words(mod, _sr._session_label, _gh.shown, derived=False, when=_arrival_when) + shown_as] if mod.state != _model.DEAD else []
         got = _watching.anchor_matches(item) if mod.wait and mod.wait.kind == "anchor" else None      # an open anchor wait: how many notices came since its stamp (read from the routing log, nothing stored)
-        mline = _watch.matches_line(*got, when=_arrival_when, unwatched=_watching.anchors_unwatched(item), consent=_consent.of(item.get("metadata"))) if got else ""
+        mline = _watch.matches_line(*got, when=_arrival_when, unwatched=_watching.anchors_unwatched(item), consent=_consent.of(item.get("metadata")), channel=_watching.anchors_unwatched_channel(item)) if got else ""
         extra = [x for x in (_watch.chases_line(item.get("metadata") or {}, _sr._session_label), _watch.woke_line(item.get("metadata") or {}, _sr._session_label), mline) if x and item.get("status") == "open"]
         return [_model.words(mod, _sr._session_label, _gh.shown, when=_arrival_when) + shown_as] + extra + [f"model conflict: {c}" for c in mod.conflicts]
     except Exception as e:  # noqa: BLE001

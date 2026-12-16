@@ -654,7 +654,11 @@ class ItemMixin:
         try: dropped = _watching.anchors_unwatched(r, getattr(self, "anchors", None))
         except Exception: dropped = False
         if dropped:      # the hub drops this anchor on a shared board: no count, whatever the log holds; the row says so and where the consent stands
-            return [(_t("wait.matches"), _t("wait.not_watched_consent" if _consent.of(r.get("metadata")) else "wait.not_watched"))]
+            try: chan = _watching.anchors_unwatched_channel(r, getattr(self, "anchors", None))
+            except Exception: chan = False
+            has = _consent.of(r.get("metadata")) is not None
+            key = ("wait.not_watched_channel" if chan else "wait.not_watched") + ("_consent" if has else "")
+            return [(_t("wait.matches"), _t(key))]
         n, last, floor = got
         since = esc(self.when(floor))
         text = _t("wait.matches_n", n=n, since=since, last=esc(self.when(last))) if n else _t("wait.matches_none", since=since)

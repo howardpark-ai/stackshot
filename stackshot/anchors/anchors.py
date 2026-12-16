@@ -180,11 +180,33 @@ def same_url_key(u: str) -> str:
     return _GH_HOST.sub(lambda m: m.group(1) + _cfg.canon_name(m.group(2)), str(u or "").strip(), count=1)
 
 
+def is_slack_channel(aid: str) -> bool:
+    """Is the anchor id a Slack channel (`slack:C...`, a public or private channel, not a direct message or a group message)?"""
+    return re.match(r"slack:C", str(aid or ""), re.I) is not None
+
+
+def slack_channels_from(cfg: dict[str, Any] | None = None) -> Any:
+    """The day `[consent] slack_channels_from` names (a datetime.date), None when it is unset or not YYYY-MM-DD."""
+    raw = _cfg.get("consent", "slack_channels_from", default=None, cfg=cfg)
+    if not isinstance(raw, str) or len(raw.strip()) != 10:
+        return None
+    try:
+        return datetime.fromisoformat(raw.strip()).date()
+    except ValueError:
+        return None
+
+
+def channel_rule_live() -> bool:
+    """Has the day `[consent] slack_channels_from` come (the board's zone)? Before it, or with the key unset, a Slack channel anchor is still allowed on a shared board: the hub only logs what it would drop."""
+    day = slack_channels_from()
+    return day is not None and datetime.now(_cfg.tz()).date() >= day
+
+
 def reads_own_account(aid: str) -> bool:
     """Does the anchor id (see anchor_id) make the hub read a person's own account: a Gmail thread or query, a Drive file, a Slack direct message (channel id `D...`) or a repo's notifications (read with a
-    person's token). Only a personal board may hold one (`[board] kind`; core/config.py kind_of)."""
+    person's token), and, from the day `[consent] slack_channels_from` (channel_rule_live), a Slack channel (`C...`): no direct Slack link on a shared board. Only a personal board may hold one (`[board] kind`; core/config.py kind_of)."""
     a = str(aid or "")
-    return a.startswith(("gmail:", "drive:")) or re.match(r"slack:[DG]", a, re.I) is not None or (a.startswith("github:") and a.endswith("@notifications"))
+    return a.startswith(("gmail:", "drive:")) or re.match(r"slack:[DG]", a, re.I) is not None or (a.startswith("github:") and a.endswith("@notifications")) or (is_slack_channel(a) and channel_rule_live())
 
 
 def anchor_id(url: str) -> str | None:

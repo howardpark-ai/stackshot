@@ -314,12 +314,17 @@ def _refuse(board: str, anchor: str):
     if board not in _REFUSED: log.warning("notice for board %s (%s) not delivered: the board has no state", board, anchor); _REFUSED.add(board)
 
 
-_KIND_SAID: dict[str, tuple] = {}      # board name → the anchor ids last said dropped for it (said again only when they change, not at every rescan)
+_KIND_SAID: dict = {}      # board name → the anchor ids last said dropped for it (said again only when they change, not at every rescan)
 def _personal_only(name: str, kind: str, routes: dict) -> dict:
     """The routes a board of this kind may be sent. A route whose anchor reads a person's own account (anchors.reads_own_account: Gmail, Drive, a Slack direct message, a repo's notifications) is for a
     personal board only: on a shared board, or one with no kind, it is dropped here, so the hub never delivers what it read from that account to it. A drop is logged with the board's name."""
-    if kind == "personal": _KIND_SAID.pop(name, None); return routes
+    if kind == "personal": _KIND_SAID.pop(name, None); _KIND_SAID.pop((name, "would"), None); return routes
     drop = tuple(sorted(a for a in routes if _anc.reads_own_account(a)))
+    if not _anc.channel_rule_live():      # before [consent] slack_channels_from: the channel routes stay, and the log says what the day will drop
+        would = tuple(sorted(a for a in routes if _anc.is_slack_channel(a)))
+        if would != _KIND_SAID.get((name, "would"), ()):
+            if would: log.warning("board %s is %s, not personal: %d Slack channel route(s) would be dropped from [consent] slack_channels_from (%s); kept until then", name, kind, len(would), ", ".join(would[:5]) + (", ..." if len(would) > 5 else ""))
+            _KIND_SAID[(name, "would")] = would
     if drop != _KIND_SAID.get(name, ()):
         if drop: log.warning("board %s is %s, not personal: %d route(s) to a person's own account dropped (%s); set kind = \"personal\" under [board] in its stackshot.toml to allow them", name, kind, len(drop), ", ".join(drop[:5]) + (", ..." if len(drop) > 5 else ""))
         _KIND_SAID[name] = drop

@@ -526,6 +526,13 @@ def anchors_unwatched(it: dict[str, Any], store: Any = None) -> bool:
     return bool(urls) and _cfg.board_kind() != "personal" and all(_anc.reads_own_account(anchor_key(u)) for u in urls)
 
 
+def anchors_unwatched_channel(it: dict[str, Any], store: Any = None) -> bool:
+    """True when anchors_unwatched holds and every anchor of the wait is a Slack channel: the display line then says a channel is not read directly, not that a person's account is not."""
+    if not anchors_unwatched(it, store):
+        return False
+    return all(_anc.is_slack_channel(anchor_key(u)) for u in _wait_urls(it, watched_anchors(it), store)[1])
+
+
 def anchor_matches(it: dict[str, Any], store: Any = None) -> tuple[int, float, float] | None:
     """How an open item's anchor wait is going: (n, last, floor), the notices the anchor receiver logged for the wait's anchor since `watch_floor` (n; the newest one's time as `last`, 0.0 when none), or None
     when the item is not open or does not wait on an anchor. Computed from the routing log on each call, nothing stored. It counts the log's lines, so a burst of events is one line; a read looks back 30 days at
