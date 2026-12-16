@@ -67,7 +67,7 @@ reported commit (`stackshot`) and it is the server's commit, the failed attempt 
 The fleet tool gives every session an id that never changes (the permanent id, a UUID) and publishes `<letter>/session-registry.json` in the directory
 `client.session_links` names. With that file, `stackshot/fleet/sessions_registry.py` turns any reference to a session (a permanent id, a name, an alias, a
 Claude transcript id) into one permanent id, or into nothing when it cannot tell (a name two sessions carry, an id it does not list: it never
-picks). An open item stores its creator (`metadata.owner`), its needs entries and its observers as the permanent id where it resolves, and everything people read
+picks). A write stores a session as its permanent id wherever the registry resolves the name to exactly one session: the creator (`metadata.owner`), `mover`, `then`, the session entries of `needs` and `observers`, the `from` and `to` of the hand-off record, `by` of a checked step, and the name that opens a line of `next` (`next_by` keeps the writer of each line). A person, `decision`, `external`, a cloud session and a name two sessions carry stay as written, and with no registry a write stores what it was given. A tool call may still pass a name, a short id or a transcript id: the id is what is stored. Everything people read
 (`get`, `brief`, the board, the item page, the GitHub mirror, the client API) shows the session's current name, so a rename or a fresh start
 changes nothing stored. Where a session is compared (needs gates, mover checks, who sent a write) the two sides are compared as permanent ids
 when both resolve, and by the old rule otherwise. A message, a notice or an inbox line addressed to a permanent id goes to the session by the name
