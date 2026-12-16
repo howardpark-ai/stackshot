@@ -808,7 +808,7 @@ Covers:
 
 
     def record(store, **projects):
-        (store / "project-record.json").write_text(json.dumps({"projects_schema": 1, "projects": {k: {"name": k, "agents": {a: {"front": True} for a in v}} for k, v in projects.items()}}))
+        (store / "project-record.json").write_text(json.dumps({"projects_schema": 1, "projects": {k: {"name": k, "agents": {a: {"role": "front"} for a in v}} for k, v in projects.items()}}))
 
 
     def agent_lines():
@@ -836,7 +836,7 @@ Covers:
         (store / "project-record.json").write_text(json.dumps({"projects_schema": 1, "projects": projects}))
 
 
-    ag = lambda *n: {a: {"front": True} for a in n}
+    ag = lambda *n: {a: {"role": "front"} for a in n}
     raw(MAIN_STORE, proj_a={"name": "Alpha", "page": "projects/alpha.md", "status": "active", "agents": ag("ops-build")})
     raw(OTHER_STORE, proj_b={"name": "Beta", "page": "projects/beta", "agents": ag("ops-build")})
     lines, got, sk = agent_lines()

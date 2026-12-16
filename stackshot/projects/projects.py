@@ -16,7 +16,7 @@ key; every API entry point accepts the id or the key.
   <state>/projects.json         the published file (sync): {"schema": 1, "generated": <ISO Z>, "projects": {<id>: {id, key, keeper,
                                 agents: {<name>: {front, role, mandate_line}}}}, "by_key": {<key>: <id>}}; rewritten when it changed and
                                 at least every EVERY seconds, so a reader treats a file older than 10 minutes as stale.
-                                (`front` here is derived for the readers of this file: a record agent entry itself stores a role, `front`, `lead`, `builder` or none for a plain background agent, and no `front` flag)
+                                (`front` here is derived for the readers of this file: a record agent entry itself stores a role, `front`, `lead`, `builder` or none for a plain background agent, and no `front` flag; a leftover flag is not read)
   <state>/projects-own.json     written beside it with the same stamp: this board's own entries only (build_own), none of the other boards' merged in; the other boards read it
                                 for their published file (merge_others) and treat it as stale the same way.
                                 An agent in the pending table (registered before the project had an entry in the record; the migration folds it into the

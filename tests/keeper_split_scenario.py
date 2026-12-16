@@ -91,7 +91,7 @@ from stackshot.anchors import anchors; from stackshot.router import router_live 
 p.cmd_registry(quiet=True)
 def raw(): return json.loads((T / "store/projects.json").read_text())["pages"]
 ids = {k: e["id"] for k, e in raw().items()}
-def agent(front, mandate, **kw): return {"front": front, "mandate_line": mandate, **kw}
+def agent(front, mandate, **kw): return {**({"role": "front"} if front else {}), "mandate_line": mandate, **kw}
 def write_record(entries):
     d = json.loads(REC.read_text()) if REC.exists() else {}
     d.update({"projects": entries, "projects_schema": 1}); REC.write_text(json.dumps(d, indent=1) + "\n", encoding="utf-8"); pr._CACHE["sig"] = None

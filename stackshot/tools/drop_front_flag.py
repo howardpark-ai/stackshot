@@ -12,7 +12,7 @@ Checked before anything is written; any failure refuses, exits 1, and writes not
   - an agent that stores a role stores a valid one (`front`, `lead` or `builder`); an agent with no role is a background agent, and its flag is dropped when it is false. A flag that is true with no role is listed
     as "no role stored" and refused: no role is ever invented here;
   - no agent's `front` flag disagrees with its role;
-  - equivalence: for every agent, agent_is_front(a) answers the same before and after the drop.
+  - equivalence: for every agent, the side the record read before the drop (the rule of the time, flag_read: the stored role, else the flag) equals what agent_is_front (the role alone) answers after it.
 After --apply writes, the record is read back: it parses, no agent holds `front`, every other field of every agent, project and top-level section equals the pre-image minus `front`, and the equivalence holds
 again. If the read-back fails the tool says so and prints the command that puts the undo copy back; the write is one atomic replace, so the record is never half written.
 A record with no `front` anywhere (or no record file) is a no-op that says so: running it again changes nothing. The agents waiting in `pending_agents` are not agent entries of a project and are left as they are.
@@ -57,6 +57,17 @@ def role_problems(doc: Any) -> list[str]:
     return out
 
 
+def flag_read(a: Any) -> bool:
+    """The side an agent entry was read to be on before the flag went: its stored role (front exactly when `front`), else, where it stores none, its flag. Kept here, apart from project_registry.agent_is_front (the role alone
+    now), so the equivalence check compares the old rule on the pre-image with the new rule on the result: a flag true with no role answers True here and False there, and the drop is refused."""
+    if not isinstance(a, dict):
+        return False
+    role = a.get("role")
+    if isinstance(role, str) and role in pr.AGENT_ROLES:
+        return role == pr.FRONT
+    return a.get(FLAG) is True
+
+
 def drop_front(ents: dict) -> dict:
     """A copy of the entries with `front` taken off every agent. Pure."""
     out = copy.deepcopy(ents)
@@ -66,15 +77,15 @@ def drop_front(ents: dict) -> dict:
 
 
 def equivalence(before: dict, after: dict) -> list[str]:
-    """One line per agent whose answer to agent_is_front differs between `before` and `after` (or that is gone or new); [] when every agent answers the same."""
+    """One line per agent whose side differs between `before` (read by the old rule, flag_read) and `after` (read by agent_is_front); [] when every agent answers the same."""
     b = {(i, n): a for i, n, a in _agents(before)}
     f = {(i, n): a for i, n, a in _agents(after)}
     bad = [f"{i} {n}: not in the record after the drop" for (i, n) in b if (i, n) not in f] + [f"{i} {n}: new after the drop" for (i, n) in f if (i, n) not in b]
     for k, a in b.items():
         if k in f:
-            was, now = pr.agent_is_front(a), pr.agent_is_front(f[k])
+            was, now = flag_read(a), pr.agent_is_front(f[k])
             if was != now:
-                bad.append(f"{k[0]} {k[1]}: agent_is_front answered {was} before and answers {now} after")
+                bad.append(f"{k[0]} {k[1]}: read as front {was} before the drop and agent_is_front answers {now} after")
     return bad
 
 
@@ -186,7 +197,7 @@ def _run(path: Path, prj: Any, undo_dir: str) -> int:
     total = len(_agents(ents))
     print("\n".join(table(ents)))
     pend = sum(1 for m in (doc.get("pending_agents") or {}).values() if isinstance(m, dict) for _ in m)
-    print(f"\nagents: {total}   hold front (dropped): {len(rows)}   already without: {total - len(rows)}   equivalence: agent_is_front answers the same for every agent")
+    print(f"\nagents: {total}   hold front (dropped): {len(rows)}   already without: {total - len(rows)}   equivalence: every agent's side is the same before and after")
     if pend:
         print(f"pending agents ({pend}) are not project agent entries and are left as they are")
     if not rows:

@@ -62,7 +62,7 @@ def ent(name, page, agents=None, status="active", scope="home", **more):
     if agents is not None: e["agents"] = agents
     if status == "archived": e["retired"] = {"at": "2026-11-08T00:00:00Z", "by": "cli", "how": "made"}
     e.update(more); return e
-def ag(**kw): return {n: {"front": f, "mandate_line": m} for n, (f, m) in kw.items()}
+def ag(**kw): return {n: {**({"role": "front"} if f else {}), "mandate_line": m} for n, (f, m) in kw.items()}
 def put(ents, ids, marks=None, pending=None, commit=None, date=None):
     d = {"schema": 1, "ids": ids, "pending_agents": pending or {}, "marks": marks or {}, "extra": {}}
     if ents: d["extra"][pr.SECTION] = ents; d["extra"][pr.VERSION] = pr.SCHEMA
@@ -82,11 +82,11 @@ beta = ent("home-beta", "projects/beta", ag(**{"home-beta-main": (True, "does it
 R1 = put({A: alpha, B: beta}, {A: "projects/alpha", B: "projects/beta", S: "projects/alpha/sub", Q: "projects/old-thing"}, {A: {"scope": "home", "on_purpose": True}},
          commit="r1", date="2026-11-05T10:00:00+09:00")
 gamma = ent("home-gamma", "projects/gamma", ag(**{"home-gamma-main": (True, "does gamma")}))
-alpha2 = {**alpha, "agents": {**alpha["agents"], "home-alpha-docs": {"front": True, "mandate_line": "keeps the docs"}}}
+alpha2 = {**alpha, "agents": {**alpha["agents"], "home-alpha-docs": {"role": "front", "mandate_line": "keeps the docs"}}}
 R2 = put({A: alpha2, B: beta, C: gamma}, {A: "projects/alpha", B: "projects/beta", C: "projects/gamma", S: "projects/alpha/sub", Q: "projects/old-thing"}, {A: {"scope": "home", "on_purpose": True}},
          commit="r2", date="2026-11-08T22:38:00+09:00")
 gamma3 = ent("home-gamma", "projects/gamma", ag(**{"home-gamma-main": (True, "does gamma")}), status="archived")
-beta3 = {**beta, "agents": {"home-beta-main": {"front": True, "mandate_line": "does it, newly worded"}}}
+beta3 = {**beta, "agents": {"home-beta-main": {"role": "front", "mandate_line": "does it, newly worded"}}}
 R3 = put({A: alpha2, B: beta3, C: gamma3}, {A: "projects/alpha", B: "projects/beta", C: "projects/gamma", S: "projects/alpha/sub", Q: "projects/old-thing"}, {A: {"scope": "home", "on_purpose": True}},
          commit="r3", date="2026-11-09T03:38:00+09:00")
 # now: alpha was lost, a project made since (delta) exists, beta carries a later change, and a later commit holds the lost state

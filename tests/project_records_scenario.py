@@ -405,7 +405,7 @@ the order of an agents map surviving a rewrite of the file.
     check("baseline: a pending agent is in the record, shown as the page's owed line", "home-sparrow-x" in S0["build"]["projects"][A]["agents"] and S0["build"]["projects"][A]["agents"]["home-sparrow-x"].get("page_owed") is True)
 
     # ---- 1. the entry schema
-    GOOD = {"name": "home-x", "title": "X", "type": "project", "scope": "home", "status": "active", "agents": {"b": {"front": True, "mandate_line": "m"}}, "hub": "", "page": "projects/x",
+    GOOD = {"name": "home-x", "title": "X", "type": "project", "scope": "home", "status": "active", "agents": {"b": {"role": "front", "mandate_line": "m"}}, "hub": "", "page": "projects/x",
             "former_keys": ["projects/y"], "former_names": ["old"], "made": {"at": "2026-11-05T00:00:00Z", "by": "migration", "how": "migrated"}}
     X = "prj_0000000a"
     def bad(**ch): return {**GOOD, **ch}
@@ -531,7 +531,7 @@ the order of an agents map surviving a rewrite of the file.
         return f
     SCOPE2 = prj.scopes()[-1]
     upd(entry_set(A, name="home-renamed", title="Alpha, from the record", scope=SCOPE2, hub="projects/zeta",
-                  agents={"home-sparrow-docs": {"front": False, "mandate_line": "docs, now background"}, "home-sparrow-main": {"front": True, "mandate_line": "main, from the record"}}))
+                  agents={"home-sparrow-docs": {"front": False, "mandate_line": "docs, now background"}, "home-sparrow-main": {"role": "front", "mandate_line": "main, from the record"}}))
     R = prj.registry(); a = R["projects/alpha"]
     check("record first: title, name (the name line, which keeps no one), hub, agents and the background map are the entry's", a["title"] == "Alpha, from the record" and a["name_line"] == "home-renamed" and not a.get("session") and a["hub"] == "projects/zeta"
           and a["agents"] == {"home-sparrow-docs": "docs, now background", "home-sparrow-main": "main, from the record"} and a["back_agents"] == {"home-sparrow-docs": "docs, now background"}, a)
@@ -581,7 +581,7 @@ the order of an agents map surviving a rewrite of the file.
     check("scope: the entry's scope removed too, the derived scope answers again", prj.ref(G)["scope"] == DERIVED)
 
     # ---- 7. the agents map keeps its order when the file is rewritten by anything
-    upd(entry_set(A, agents={"home-sparrow-z": {"front": True, "mandate_line": "z first"}, "home-sparrow-b": {"front": True, "mandate_line": "b second"}}))
+    upd(entry_set(A, agents={"home-sparrow-z": {"role": "front", "mandate_line": "z first"}, "home-sparrow-b": {"role": "front", "mandate_line": "b second"}}))
     prj.set_mark(G, on_purpose=True, by="home-sparrow-main")
     raw = recfile()
     check("order: an agents map is written in the order it holds, not sorted — and a rewrite of the file for another reason keeps it", list(raw["projects"][A]["agents"]) == ["home-sparrow-z", "home-sparrow-b"], list(raw["projects"][A]["agents"]))
@@ -590,7 +590,7 @@ the order of an agents map surviving a rewrite of the file.
 
     # ---- 8. a project with no page
     NOPAGE = "prj_0000beef"
-    upd(lambda e: e.update({NOPAGE: {"name": "home-nopage", "title": "No page", "type": "project", "scope": "home", "status": "active", "agents": {"home-nopage-main": {"front": True, "mandate_line": "keeps it"}},
+    upd(lambda e: e.update({NOPAGE: {"name": "home-nopage", "title": "No page", "type": "project", "scope": "home", "status": "active", "agents": {"home-nopage-main": {"role": "front", "mandate_line": "keeps it"}},
                                      "made": {"at": "2026-11-05T00:00:00Z", "by": "home-sparrow-main", "how": "made"}}}))
     keys0 = set(prj.registry())
     v = pr.resolve(NOPAGE)

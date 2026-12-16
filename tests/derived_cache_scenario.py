@@ -117,7 +117,7 @@ def part_derived_cache():
     # ================================================================ 2. the same results
     reset()
     check("2 same: the registry equals the uncached one, byte for byte", same(_anc.registry(), uncached()), (list(_anc.registry()), list(uncached())))
-    reset(record={"projects_schema": 1, "projects": {PID[1]: {"page": "projects/alpha", "title": "Alpha by record", "agents": {"home-front": {"front": True, "mandate_line": "the front"}, "home-extra": {"front": False, "mandate_line": "extra"}}}}})
+    reset(record={"projects_schema": 1, "projects": {PID[1]: {"page": "projects/alpha", "title": "Alpha by record", "agents": {"home-front": {"role": "front", "mandate_line": "the front"}, "home-extra": {"front": False, "mandate_line": "extra"}}}}})
     cached = _anc.registry()
     check("2 same: with a project record laid over the pages, the registry equals the uncached one", same(cached, uncached()) and cached["projects/alpha"].get("title") == "Alpha by record", cached["projects/alpha"].get("title"))
     check("2 same: the roles built from it equal the roles built from the uncached registry", same(_anc.session_roles(cached), _anc.session_roles(uncached())) and "home-extra" in _anc.session_roles(cached), list(_anc.session_roles(cached)))

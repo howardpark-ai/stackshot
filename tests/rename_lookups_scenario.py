@@ -131,8 +131,8 @@ def rec(): return json.loads(REC.read_text(encoding="utf-8"))
 def proj_world(front):
     page("projects/rnp", [front], [BUILD]); page("projects/rno", [OTHER], [])
     REC.write_text(json.dumps({"projects_schema": 1, "ids": {PID: "projects/rnp", PID_O: "projects/rno"}, "projects": {
-        PID: {"name": "rn-proj", "page": "projects/rnp", "agents": {front: {"front": True, "mandate_line": "talks to the member", "keeper": True}, BUILD: {"front": False, "mandate_line": "builds it", "role": "builder"}}},
-        PID_O: {"name": "rn-other", "page": "projects/rno", "agents": {OTHER: {"front": True, "mandate_line": "talks"}}}}}), encoding="utf-8")
+        PID: {"name": "rn-proj", "page": "projects/rnp", "agents": {front: {"role": "front", "mandate_line": "talks to the member", "keeper": True}, BUILD: {"front": False, "mandate_line": "builds it", "role": "builder"}}},
+        PID_O: {"name": "rn-other", "page": "projects/rno", "agents": {OTHER: {"role": "front", "mandate_line": "talks"}}}}}), encoding="utf-8")
     p.cmd_registry(quiet=True)
 IOP = page_debt.PlainIO(); psvc.PAGE_IO = IOP
 M, U, UB = "box-rn", "8a000000-0000-4000-8000-0000000000a1", "8b000000-0000-4000-8000-0000000000b1"
@@ -140,8 +140,8 @@ def reg_client(uuid, name): return CL.register(M, {"uuid": uuid, "name": name, "
 rd = lambda: (T / "brain/projects/rnp.md").read_text(encoding="utf-8")
 proj_world(FRONT0); reg_client(U, FRONT0); reg_client(UB, BUILD)
 reg_client(U, FRONT1); ag = rec()["projects"][PID]["agents"]
-check("4 registry rename: the agent's record entry, its front flag, its mandate and its keeper mark move to the new name, and the other agent stays",
-      FRONT0 not in ag and ag.get(FRONT1, {}).get("keeper") is True and ag[FRONT1].get("front") is True and ag[FRONT1].get("mandate_line", "").startswith("talks to the member") and BUILD in ag, ag)
+check("4 registry rename: the agent's record entry, its role, its mandate and its keeper mark move to the new name, and the other agent stays",
+      FRONT0 not in ag and ag.get(FRONT1, {}).get("keeper") is True and ag[FRONT1].get("role") == "front" and ag[FRONT1].get("mandate_line", "").startswith("talks to the member") and BUILD in ag, ag)
 check("4 registry rename: the page's agents map follows, and another project's agent is as it was", "  " + FRONT1 + ":" in rd() and FRONT0 + ":" not in rd() and OTHER in rec()["projects"][PID_O]["agents"], rd())
 proj_world(FRONT0); r = pv.agent_rename(PID, FRONT0, FRONT1, io=IOP); ag = rec()["projects"][PID]["agents"]
 check("4 agent_rename verb: the same move through the verb: entry, keeper mark and page line, with the keeper reported", r["result"] == "renamed" and r.get("keeper") == {"from": FRONT0, "to": FRONT1} and ag.get(FRONT1, {}).get("keeper") is True and FRONT0 not in ag and "  " + FRONT1 + ":" in rd(), (r, ag))

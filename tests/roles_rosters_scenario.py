@@ -225,8 +225,8 @@ The roster and the page lists differ in two ways here: the roster leaves an arch
     from stackshot.projects import roster_read as RD
     p.cmd_registry(quiet=True)
     (T / "store/project-record.json").write_text(json.dumps({"projects": {DESK: {"name": "demo-desk", "agents": {
-        CLERK: {"front": True, "mandate_line": "answers at the desk"},
-        CHAT: {"front": True, "mandate_line": "answers in chat", "surface": "slack"}}}}}), encoding="utf-8")
+        CLERK: {"role": "front", "mandate_line": "answers at the desk"},
+        CHAT: {"role": "front", "mandate_line": "answers in chat", "surface": "slack"}}}}}), encoding="utf-8")
     RJ = T / "state/roles.json"
     t = time.time()
     def passes(*at):

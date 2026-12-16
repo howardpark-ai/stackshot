@@ -240,11 +240,11 @@ def entry(page_key, agents, status="active"):
             "made": {"at": "2026-11-05T00:00:00Z", "by": "migration", "how": "migrated"}}
 def pid(n): return "prj" + "_" + format(n, "08x")      # a project id, made at run time: the shape is the record's, no id is written as a literal
 rec = {"projects_schema": 1, "projects": {
-    pid(10): entry("projects/rec-one", {"rec-main": {"front": True, "mandate_line": "talks"}, "rec-build": {"front": False, "mandate_line": "builds"}}),
-    pid(11): entry("projects/rec-gone", {"gone-main": {"front": True, "mandate_line": "talks"}}, "archived"),
+    pid(10): entry("projects/rec-one", {"rec-main": {"role": "front", "mandate_line": "talks"}, "rec-build": {"front": False, "mandate_line": "builds"}}),
+    pid(11): entry("projects/rec-gone", {"gone-main": {"role": "front", "mandate_line": "talks"}}, "archived"),
     pid(12): entry("projects/rec-empty", {}),
     pid(13): entry("projects/rec-twice", {}),
-    pid(14): entry("projects/rec-twice", {"twice-main": {"front": True, "mandate_line": "talks"}})}}
+    pid(14): entry("projects/rec-twice", {"twice-main": {"role": "front", "mandate_line": "talks"}})}}
 RECF = T / "store" / "project-record.json"; had = RECF.read_text() if RECF.exists() else None
 RECF.write_text(json.dumps(rec), encoding="utf-8")
 try:
@@ -262,7 +262,7 @@ try:
             from stackshot.projects import project_registry as _pr
             _pr._CACHE["sig"] = None
         except Exception: pass
-    FRONT = {"src-main": {"front": True, "mandate_line": "talks"}}; BACK = {"dst-build": {"front": False, "mandate_line": "builds"}}
+    FRONT = {"src-main": {"role": "front", "mandate_line": "talks"}}; BACK = {"dst-build": {"front": False, "mandate_line": "builds"}}
     for order in (("old", "new"), ("new", "old")):
         two(order, BACK, FRONT)
         check(f"_record_agents: the destination's own agents answer (background only), not the old slug's front agent, record order {'/'.join(order)}",
@@ -276,7 +276,7 @@ try:
     check("_record_agents: a project that has not moved yet (no entry points at the destination at all) is read at the old slug", _REAL_RECORD_AGENTS("projects/dst-page", "projects/src-page") == ({"src-main": "talks"}, {}), _REAL_RECORD_AGENTS("projects/dst-page", "projects/src-page"))
     # an entry that points at the destination decides it alone, whatever it lists and however it stands: the old slug's front agent never stands in for a destination that has none
     for label, dst, status, want, why in (("lists no agents", {}, "active", ({}, {}), "no agents map"),
-                                          ("is archived", {"dst-main": {"front": True, "mandate_line": "talks"}}, "archived", ({}, {}), "no agents map"),
+                                          ("is archived", {"dst-main": {"role": "front", "mandate_line": "talks"}}, "archived", ({}, {}), "no agents map"),
                                           ("lists background agents only", BACK, "active", ({"dst-build": "builds"}, {"dst-build": "builds"}), "only background agents")):
         for order in (("old", "new"), ("new", "old")):
             two(order, dst, FRONT, status)
