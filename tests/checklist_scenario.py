@@ -146,7 +146,7 @@ check("done=[1]: the first step is checked, by home-here and now, and keeps its 
 check("…and next is the open lines exactly, one per line, as every reader reads it", m1["next"] == "home-agent: test it\nOliver: In PowerShell run `ssh -t box-a 'ls'`\nhome-agent: tell the keeper", m1["next"])
 check("…the reply says which step was checked", "(step 1 done: home-agent: build the thing)" in r, r)
 check("the readers of next read the open lines: the home row's first step, the hand-off names, get's next block",
-      H.first_next(m1["next"], ("home-agent",)) == ("home-agent", "test it") and "next:\nhome-agent: test it\nOliver: In PowerShell run `ssh -t box-a 'ls'`\nhome-agent: tell the keeper" in _get_tool._fmt({**rd(1), "gid": "a1"}))
+      H.first_next(m1["next"], ("home-agent",)) == ("", "test it") and "next:\nhome-agent: test it\nOliver: In PowerShell run `ssh -t box-a 'ls'`\nhome-agent: tell the keeper" in _get_tool._fmt({**rd(1), "gid": "a1"}))
 g1 = _get_tool._fmt({**rd(1), "gid": "a1"})
 check("get lists the checklist once a step is done: every step with its position, status, who and when",
       re.search(r"checklist:\n1\. \[done · home-here · [^\]]+\] home-agent: build the thing\n2\. \[open\] home-agent: test it\n3\. \[open\] Oliver: In PowerShell run `ssh -t box-a 'ls'`\n4\. \[open\] home-agent: tell the keeper", g1) is not None, g1[g1.find("next:"):])
@@ -242,9 +242,9 @@ snap()
 # ---- 9. History: the page's and the mirror's
 bd = ui_render.Board(str(STORE))
 ev1 = [re.sub(r"<[^>]+>", "", h) for _t, k, h in bd.item_events(bd.item("a1"))[0] if k == "step"]
-check("History says 'step done: …' for a step checked, one line each", any(x == "step done: home-agent: build the thing" for x in ev1) and any(x == "step done: home-agent: test it" for x in ev1), ev1)
+check("History says 'step done: …' for a step checked, one line each", any(x == "step done: build the thing" for x in ev1) and any(x == "step done: test it" for x in ev1), ev1)
 ev3 = [re.sub(r"<[^>]+>", "", h) for _t, k, h in bd.item_events(bd.item("a3"))[0] if k == "step"]
-check("…and 'step dropped: …' for one dropped", "step dropped: home-agent: test it" in ev3 and "step done: home-agent: build the thing" in ev3, ev3)
+check("…and 'step dropped: …' for one dropped", "step dropped: test it" in ev3 and "step done: build the thing" in ev3, ev3)
 check("a step that left next with nobody marking it is no step event (the next line says it)", S.changes({"next": L4}, {"next": "home-agent: test it"}) == [])
 
 # ---- 10. Oliver's Done and Send note (the two buttons of the step form)
@@ -274,12 +274,12 @@ lis = re.findall(r'<li class="cl-(open|done|dropped)">', n1)
 check("the page's Next folds the older done steps behind one line, then shows the newest done step and the open steps in the order written: two open, two done",
       lis == ["done", "done", "open", "open"] and '<ul class="inext" aria-label="Next steps">' in n1 and '<summary>1 step done · <span class="sh-show">show</span>' in n1, lis)
 check("a done step: a checked box (CSS, aria-hidden), a hidden 'Done' for a screen reader, the text, who · when under it",
-      re.search(r'<li class="cl-done"><span class="cb" aria-hidden="true">✓</span><div class="cl-b"><span class="sr">Done: </span><span class="cl-t">home-agent: build the thing</span><span class="cl-by"><b>done</b> by home-here · [^<]+</span></div></li>', n1) is not None, n1[:900])
+      re.search(r'<li class="cl-done"><span class="cb" aria-hidden="true">✓</span><div class="cl-b"><span class="sr">Done: </span><span class="cl-t">build the thing</span><span class="cl-by"><b>done</b> · [^<]+</span></div></li>', n1) is not None, n1[:900])
 check("an open step: an empty box and a hidden 'To do'", '<li class="cl-open"><span class="cb" aria-hidden="true"></span><div class="cl-b"><span class="sr">To do: </span>' in n1)
 p3 = bd.item_html("a3")
 n3 = nx(p3)
 check("a dropped step: a box with a cross, 'dropped · who · when' under the text, the text in the struck span",
-      re.search(r'<li class="cl-dropped"><span class="cb" aria-hidden="true">×</span><div class="cl-b"><span class="sr">Dropped: </span><span class="cl-t">home-agent: test it</span><span class="cl-by"><b>dropped</b> by home-here · [^<]+</span></div></li>', n3) is not None, n3[:900])
+      re.search(r'<li class="cl-dropped"><span class="cb" aria-hidden="true">×</span><div class="cl-b"><span class="sr">Dropped: </span><span class="cl-t">test it</span><span class="cl-by"><b>dropped</b> · [^<]+</span></div></li>', n3) is not None, n3[:900])
 css = bd._css()
 check("the style: a done or dropped step is muted, a dropped one struck through, the boxes are CSS, the list is one column that wraps",
       "ul.inext li.cl-dropped .cl-t{text-decoration:line-through}" in css and "ul.inext li.cl-dropped{color:var(--mut);opacity:.75}" in css and "ul.inext .cl-b{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}" in css
@@ -288,8 +288,8 @@ check(" style: a done step is a green-filled box with the tick in the page colou
       "ul.inext li.cl-done .cb{border-color:var(--ok);background:var(--ok);color:var(--bg)}" in css and "ul.inext li.cl-done .cl-by b{color:var(--ok);font-weight:600}" in css
       and "ul.inext li.cl-dropped .cb{border-color:var(--mut);color:var(--mut)}" in css and "ul.inext li.cl-dropped .cl-by b{font-weight:600}" in css
       and "ul.inext li.cl-done{color:var(--mut)" not in css and "ul.inext li.cl-done," not in css)
-check("the byline says the verb and the session, 'done by' for a done step and 'dropped by' for a dropped one, in the same shape",
-      "<b>done</b> by home-here · " in n1 and "<b>dropped</b> by home-here · " in n3 and "dropped · home-here" not in n3)
+check("the byline says the verb and no session, 'done' and 'dropped' for a done step and 'dropped by' for a dropped one, in the same shape",
+      "<b>done</b> · " in n1 and "<b>dropped</b> · " in n3 and "home-here" not in n1 + n3)
 check("no form input is drawn in the checklist", "<input" not in n1 + n3 and "checkbox" not in n1 + n3)
 check("a legacy item (all open) is a checklist too", re.findall(r'<li class="cl-(\w+)">', nx(bd.item_html("a20"))) == ["open"] * 4)
 p14 = bd.item_html("a14")
@@ -318,8 +318,8 @@ check("each command is a code block with a Copy button under its line: a backtic
       and "Get-Date -Format o</code></pre><button" in sn_html and sn_html.count('class="b copy"') == 3, sn_html[:1200])
 check("hostile text is escaped", "<script>alert(3)" not in p21 and "&lt;script&gt;alert(3)&lt;/script&gt;" in sn_html, sn_html[:900])
 nx21 = nx(p21)
-check("Next stays whole: every step of the checklist, his and the agent's, open, the openers in place, so it reads on its own",
-      re.findall(r'<li class="cl-(\w+)">', nx21) == ["open"] * 5 and nx21.count("Oliver:") >= 3 and "home-agent: prepare the box" in nx21 and "home-agent: check what he pasted" in nx21, nx21[:900])
+check("Next stays whole: every step of the checklist, his and the agent's, open, his openers in place and a session's left out, so it reads on its own",
+      re.findall(r'<li class="cl-(\w+)">', nx21) == ["open"] * 5 and nx21.count("Oliver:") >= 3 and "home-agent" not in nx21 and ">prepare the box<" in nx21 and ">check what he pasted<" in nx21, nx21[:900])
 p22, p23 = bd.item_html("a22", answer={**BOX, "action": "/items/a22/answer"}), bd.item_html("a23", answer={**BOX, "action": "/items/a23/answer"})
 check("with no line of his in next the block has no list; an unnamed line is his",
       'class="istepnext"' not in p22 and 'class="iask istep"' in p22 and '<div class="istepnext"><ol' in p23 and "run the command below and say so" in p23, p23[p23.find("istepnext") - 40:][:400])
@@ -370,7 +370,7 @@ r = upi(31, clear_next=True); snap()
 check("clear_next=true is a deliberate wipe: every line, whoever wrote it, becomes a dropped step by the sender; next and its writers are gone",
       [s for s, _ in st(31)] == ["dropped"] * 3 and all(x["by"] == "home-agent" for x in mt(31)["steps"]) and "next" not in mt(31) and "next_by" not in mt(31), (st(31), mt(31)))
 ev31 = [re.sub(r"<[^>]+>", "", h) for _t, k, h in ui_render.Board(str(STORE)).item_events(ui_render.Board(str(STORE)).item("a31"))[0] if k == "step"]
-check("…and History says 'step dropped: …' for each", {"step dropped: home-here: keeper line one", "step dropped: Oliver: keeper line two", "step dropped: home-agent: agent line"} <= set(ev31), ev31)
+check("…and History says 'step dropped: …' for each", {"step dropped: keeper line one", "step dropped: Oliver: keeper line two", "step dropped: agent line"} <= set(ev31), ev31)
 upa(32, next="home-agent: agent line")
 r = upa(32, clear_next=True, next="home-agent: a fresh start")
 check("clear_next with a next: the wipe comes first (the lines become dropped steps), then the sender's lines are the open steps",
@@ -431,7 +431,7 @@ item(41, next="home-agent: step A\nhome-agent: step C", steps=[
 snap()
 n41 = nx(ui_render.Board(str(STORE)).item_html("a41"))
 check("the page's Next folds the earlier steps by the time they were marked (dropped and done together), then shows the newest done step and the open steps in their planned order",
-      re.findall(r'<span class="cl-t">home-agent: step (.)</span>', n41) == ["D", "B", "E", "A", "C"] and re.findall(r'<li class="cl-(open|done|dropped)">', n41) == ["dropped", "done", "done", "open", "open"], n41[:900])
+      re.findall(r'<span class="cl-t">step (.)</span>', n41) == ["D", "B", "E", "A", "C"] and re.findall(r'<li class="cl-(open|done|dropped)">', n41) == ["dropped", "done", "done", "open", "open"], n41[:900])
 check("…while the stored steps, next and the checklist the tools list stay in the stored order",
       [x["text"][-1] for x in mt(41)["steps"]] == list("ABCDE") and mt(41)["next"] == "home-agent: step A\nhome-agent: step C" and [x["text"][-1] for x in S.view(mt(41))] == list("ABCDE"), mt(41))
 g41 = _get_tool._fmt({**rd(41), "gid": "a41"})
@@ -447,7 +447,7 @@ snap()
 n42 = nx(ui_render.Board(str(STORE)).item_html("a42"))
 check("his decision answers are drawn among the finished rows by time (a pick with its option line, a pick without one, his words); comments and notes on his step are not drawn; the fold holds the older rows, the newest finished row and the open step follow it",
       re.findall(r'<li class="cl-(\w+)">', n42) == ["done", "decided", "decided", "dropped", "decided", "open"]
-      and re.findall(r'<span class="cl-t">(.*?)</span>', n42) == ["home-agent: first look", "Oliver: picked A (do it the &lt;b&gt;short&lt;/b&gt; way)", "Oliver: picked Approve", "home-agent: second look", "Oliver: go ahead, please", "home-agent: build option A"]
+      and re.findall(r'<span class="cl-t">(.*?)</span>', n42) == ["first look", "Oliver: picked A (do it the &lt;b&gt;short&lt;/b&gt; way)", "Oliver: picked Approve", "second look", "Oliver: go ahead, please", "build option A"]
       and "just a comment" not in n42 and "a note on his step" not in n42, n42[:1400])
 check("…a decided row: a checked box, a hidden 'Decided', 'decided on the board · when' under the text",
       re.search(r'<li class="cl-decided"><span class="cb" aria-hidden="true">✓</span><div class="cl-b"><span class="sr">Decided: </span><span class="cl-t">Oliver: picked Approve</span><span class="cl-by"><b>decided on the board</b> · [^<]+</span></div></li>', n42) is not None, n42[:1400])
@@ -593,39 +593,40 @@ dr = lambda t: {"text": t, "status": "dropped", "by": "home-agent", "at": now - 
 def opens(i):          # the open steps as the item page draws them: the order of the boxes
     h = ui_render.Board(str(STORE)).item_html(f"a{i}")
     return [re.sub("<[^>]+>", "", t) for t in re.findall(r'<li class="cl-open">.*?<span class="cl-t">(.*?)</span>', h)]
+PG = lambda L: [re.sub(r"^home-(agent|here): ", "", x) for x in L]     # the page leaves a session's name out of a line; his own opener stays
 A_, B_, C_, D_ = "home-agent: step a", "home-agent: step b", "home-agent: step c", "home-agent: step d"
 aitem(80, [dr(A_), op(B_), op(C_)], [B_, C_])
 before80 = st(80)
 upa(80, next="\n".join([A_, B_, C_]))
 check("a step dropped and written again first in next is drawn first among the open ones, not last (A dropped, B, C, next A B C)",
-      opens(80) == [A_, B_, C_] and mt(80)["next"] == "\n".join([A_, B_, C_]), (opens(80), st(80)))
+      opens(80) == PG([A_, B_, C_]) and mt(80)["next"] == "\n".join([A_, B_, C_]), (opens(80), st(80)))
 check("…no step's number changed for it: the three steps keep theirs, the new step has the next number (4), the one after the last",
       st(80)[:3] == before80 and st(80)[3] == OPEN(A_) and len(st(80)) == 4, (before80, st(80)))
 upa(80, next="\n".join([A_, B_, C_]))
-check("…and the same next written again leaves the order as it is", opens(80) == [A_, B_, C_] and mt(80)["next"] == "\n".join([A_, B_, C_]), (opens(80), st(80)))
+check("…and the same next written again leaves the order as it is", opens(80) == PG([A_, B_, C_]) and mt(80)["next"] == "\n".join([A_, B_, C_]), (opens(80), st(80)))
 CL_, URI_, AUD_ = "home-agent: open the client", "home-agent: add the URI", "home-agent: check the audience"
 aitem(81, [op(URI_), op(AUD_), dr(CL_)], [URI_, AUD_])
 upa(81, next="\n".join([CL_, URI_, AUD_]))
 check("the sign-in shape: 'open the client' dropped and written again must come first: it does, and the dropped one keeps its number",
-      opens(81) == [CL_, URI_, AUD_] and st(81)[:3] == [OPEN(URI_), OPEN(AUD_), ("dropped", CL_)] and st(81)[3] == OPEN(CL_), (opens(81), st(81)))
+      opens(81) == PG([CL_, URI_, AUD_]) and st(81)[:3] == [OPEN(URI_), OPEN(AUD_), ("dropped", CL_)] and st(81)[3] == OPEN(CL_), (opens(81), st(81)))
 aitem(82, [op(B_), op(C_)], [B_, C_])
 upa(82, next="\n".join([B_, D_, C_]))
-check("a new line between two open steps is drawn between them", opens(82) == [B_, D_, C_] and st(82)[:2] == [OPEN(B_), OPEN(C_)], (opens(82), st(82)))
+check("a new line between two open steps is drawn between them", opens(82) == PG([B_, D_, C_]) and st(82)[:2] == [OPEN(B_), OPEN(C_)], (opens(82), st(82)))
 aitem(83, [op(B_), op(C_)], [B_, C_])
 upa(83, next="\n".join([B_, C_, D_]))
 check("a write that adds one line at the end: still last, the earlier steps keep their numbers", st(83) == [OPEN(B_), OPEN(C_), OPEN(D_)], st(83))
 aitem(84, [op(B_), op(C_)], [B_, C_])
 upa(84, next="\n".join(["home-agent: n1", B_, "home-agent: n2", "home-agent: n3", C_]))
-check("more than one new line in one write: each at its place, the ones side by side keep their order", opens(84) == ["home-agent: n1", B_, "home-agent: n2", "home-agent: n3", C_], st(84))
+check("more than one new line in one write: each at its place, the ones side by side keep their order", opens(84) == PG(["home-agent: n1", B_, "home-agent: n2", "home-agent: n3", C_]), st(84))
 K_ = "home-here: keeper line"
 aitem(85, [op(K_), op(B_), op(C_)], [K_, B_, C_], [OWNER, AGENT, AGENT])
 upa(85, next="\n".join([A_, B_, C_]))
 check("another sender's line keeps its slot and number; the new line of the writer stands after it, at its own place in next",
-      opens(85) == [K_, A_, B_, C_] and st(85)[:3] == [OPEN(K_), OPEN(B_), OPEN(C_)] and opens(85) == [x.split("\n")[0] for x in NL.split(mt(85)["next"])], (opens(85), mt(85)["next"]))
+      opens(85) == PG([K_, A_, B_, C_]) and st(85)[:3] == [OPEN(K_), OPEN(B_), OPEN(C_)] and opens(85) == PG([x.split("\n")[0] for x in NL.split(mt(85)["next"])]), (opens(85), mt(85)["next"]))
 aitem(86, [op(B_), op(K_), op(C_)], [B_, K_, C_], [AGENT, OWNER, AGENT])
 upa(86, next="\n".join([A_, B_, C_]))
 check("…and with the other sender's line between the writer's two, the open steps follow the lines of next as nextlines stores them, the new one first of the writer's",
-      opens(86) == [x.split("\n")[0] for x in NL.split(mt(86)["next"])] and opens(86).index(A_) < opens(86).index(B_) < opens(86).index(C_) and K_ in opens(86), (opens(86), mt(86)["next"]))
+      opens(86) == PG([x.split("\n")[0] for x in NL.split(mt(86)["next"])]) and opens(86).index(PG([A_])[0]) < opens(86).index(PG([B_])[0]) < opens(86).index(PG([C_])[0]) and PG([K_])[0] in opens(86), (opens(86), mt(86)["next"]))
 aitem(87, [op(B_), op(C_), op(D_)], [B_, C_, D_])
 upa(87, reword={2: "home-agent: run the gate"})
 check("a reword of a step the sender wrote keeps its number, its place and its open state (no new line)", st(87) == [OPEN(B_), OPEN("home-agent: run the gate"), OPEN(D_)], st(87))
@@ -633,7 +634,7 @@ OLD_O = "Oliver: look at the page"
 aitem(88, [op(B_), op(OLD_O), op(D_)], [B_, OLD_O, D_])
 upa(88, reword={2: "Oliver: look at the other page"})
 check("a reword of his step (done as drop plus add) puts the new words where the old line stood: the old step stays dropped with its number, the new one has a new number and is drawn in its place",
-      opens(88) == [B_, "Oliver: look at the other page", D_] and st(88)[:3] == [OPEN(B_), ("dropped", OLD_O), OPEN(D_)] and st(88)[3] == OPEN("Oliver: look at the other page")
+      opens(88) == PG([B_, "Oliver: look at the other page", D_]) and st(88)[:3] == [OPEN(B_), ("dropped", OLD_O), OPEN(D_)] and st(88)[3] == OPEN("Oliver: look at the other page")
       and mt(88)["next"].split("\n") == [B_, "Oliver: look at the other page", D_], (opens(88), st(88), mt(88)["next"]))
 HIS1, HIS2, MINE = "Oliver: read the draft", "Oliver: sign the form", "home-agent: file the form"
 NEW1, NEW2, NEWM = "Oliver: read the final draft", "Oliver: sign both forms", "home-agent: send the forms"
@@ -697,11 +698,11 @@ refused("a next the caller passes that still lists a step the call marks done is
 aitem(89, [dr(A_), op(B_), op(C_)], [B_, C_])
 upa(89, next="\n".join([A_, B_]), done=[3])
 check("a number read before the write names the same step in that write (done=[3] is step c), and a finished step keeps its number and place",
-      st(89) == [("dropped", A_), OPEN(B_), ("done", C_), OPEN(A_)] and opens(89) == [A_, B_], (opens(89), st(89)))
+      st(89) == [("dropped", A_), OPEN(B_), ("done", C_), OPEN(A_)] and opens(89) == PG([A_, B_]), (opens(89), st(89)))
 aitem(90, [op(B_), op(C_)], [B_, C_])
 upa(90, next="\n".join([A_, B_, C_]))
 upa(90, done=[B_])
-check("done by the exact text after an insertion still marks that step (the text is the reference that survives any later reorder)", ("done", B_) in st(90) and opens(90) == [A_, C_], (opens(90), st(90)))
+check("done by the exact text after an insertion still marks that step (the text is the reference that survives any later reorder)", ("done", B_) in st(90) and opens(90) == PG([A_, C_]), (opens(90), st(90)))
 
 # ---- 14e. get lists the checklist as the page draws it, each step with its stored number (numbers never move for the order)
 N_ = "home-agent: step n"
@@ -719,7 +720,7 @@ upa(92, next="\n".join([N_, A_, C_]), done=[2])
 snap()
 ev92 = [re.sub(r"<[^>]+>", "", h) for _t, k, h in ui_render.Board(str(STORE)).item_events(ui_render.Board(str(STORE)).item("a92"))[0] if k == "step"]
 check("a call that marks step 2 done and inserts a new line first still writes History's 'step done' line for step 2, and the numbers stay (2 done, the new step is 4)",
-      f"step done: {B_}" in ev92 and st(92) == [OPEN(A_), ("done", B_), OPEN(C_), OPEN(N_)] and cl_of(92) == [f"2 done {B_}", f"4 open {N_}", f"1 open {A_}", f"3 open {C_}"], (ev92, st(92), cl_of(92)))
+      f"step done: {PG([B_])[0]}" in ev92 and st(92) == [OPEN(A_), ("done", B_), OPEN(C_), OPEN(N_)] and cl_of(92) == [f"2 done {B_}", f"4 open {N_}", f"1 open {A_}", f"3 open {C_}"], (ev92, st(92), cl_of(92)))
 aitem(95, [dr(A_), op(B_), op(C_)], [B_, C_])
 upa(95, next="\n".join([A_, B_, C_]))
 check("a step dropped and written again (one write) is listed where its line stands: the dropped one first, the new one (4) before the old open ones, the numbers unchanged",
@@ -743,7 +744,7 @@ item(97, next="", steps=[])
 upd(97, next=X1_); upa(97, next=Y1_); upd(97, next=X1_ + "\n" + X2_)
 upd(97, next=X2_ + "\n" + X1_)
 check("H reorders its own two lines: the stored numbers stay (x1 is 1, y1 is 2, x2 is 3) and the page draws the open steps by their lines",
-      st(97) == [OPEN(X1_), OPEN(Y1_), OPEN(X2_)] and opens(97) == [X2_, X1_, Y1_], (st(97), opens(97)))
+      st(97) == [OPEN(X1_), OPEN(Y1_), OPEN(X2_)] and opens(97) == PG([X2_, X1_, Y1_]), (st(97), opens(97)))
 item(98, next="", steps=[])
 upd(98, next=X1_); upa(98, next=Y1_); upd(98, next=X1_ + "\n" + X2_)
 upd(98, next="- " + X1_ + "\n**" + X2_ + "**")
@@ -786,7 +787,7 @@ check("steps.open_in_line_order: the open steps as their lines stand in next, ea
       [x["text"] for x in S.open_in_line_order(S.view(mt(120)))] == all120 and S.open_order(S.view(mt(120))) == [3, 4, 5, 1, 6]
       and [x["text"] for x in S.open_in_line_order([{"text": "a", "status": "open"}, {"text": "b", "status": "done"}, {"text": "c", "status": "open"}])] == ["a", "c"], S.open_order(S.view(mt(120))))
 upa(120, done=[2])
-check("a done=[2] written after the reorder marks D (slot 2), the step at the last place of next: the numbers did not move for the order", ("done", OD_) in st(120) and opens(120) == [OA_, OB_, OC_, OX_], st(120))
+check("a done=[2] written after the reorder marks D (slot 2), the step at the last place of next: the numbers did not move for the order", ("done", OD_) in st(120) and opens(120) == PG([OA_, OB_, OC_, OX_]), st(120))
 
 # ---- 14i. the A B C D shape (D open in the lowest slot, last in next) in the readers that walked the stored list: the N3 refusal, the step-kept notice and its carry-over, open_members, the work line, the wait-loop reads
 from stackshot.waits import stall_alarm as _stall_alarm, wait_loop as _wait_loop

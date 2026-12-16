@@ -264,7 +264,7 @@ put_registry([r_ if r_["id"] != S["main"] else {**r_, "name": "home-sparrow-lead
 put_fleet({**FLEET, Tr["main_b"]: "home-sparrow-lead"})
 check("rename: the stored item did not change", hashlib.sha256(_service_store._path(g1).read_bytes()).hexdigest() == before)
 check("rename: get shows the new name", "mover: home-sparrow-lead" in _wt_get.stackshot_get(g1), _wt_get.stackshot_get(g1))
-check("rename: the web page shows the new name, the board.md the new name", "home-sparrow-lead" in ui_render.Board(str(_core_store.STORE)).item_html(g1) and "home-sparrow-lead" in _rmod.render(str(_core_store.STORE), "full"))
+check("rename: the web page names no session (neither the old name nor the new), the board.md the new name", "home-sparrow-lead" not in ui_render.Board(str(_core_store.STORE)).item_html(g1) and "home-sparrow" not in re.sub(r"<(script|style).*?</\1>", "", ui_render.Board(str(_core_store.STORE)).item_html(g1), flags=re.S) and "home-sparrow-lead" in _rmod.render(str(_core_store.STORE), "full"))
 check("rename: the item page never shows the bare id", S["main"] not in ui_render.Board(str(_core_store.STORE)).item_html(g1))
 gm = create("home-sparrow-docs").split()[1]; it = item(gm)      # marks stored with a permanent id (a write made during a bad registry read), shown as the session's name
 it["metadata"]["next"] = "home-sparrow-docs: still to do"

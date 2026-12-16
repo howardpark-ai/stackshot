@@ -154,9 +154,9 @@ check("Last: every kind the record has (la.KINDS) is worded: '<what> at <HH:MM>'
 check("Last: the words the server stamps are shown as they are (a state change, a merge, a step, a CI result)", all(w in "".join(row(130 + n) for n in range(len(KINDS))) for w in ("state: waiting (time)", "PR 124 merged", "step 3 done", "CI passing again on PR 124")))
 check("Last: an activity of another day carries its date ('Wed Nov 11th 05:48'), one of today only the clock", last_of(row(150)).group(1) == "Last: step 1 done at Wed Nov 11th 05:48" and last_of(row(101)).group(1).endswith(" at 10:04"), last_of(row(150)).group(1))
 check("Last: the words are escaped", "&lt;b&gt;bold&lt;/b&gt; &amp; more" in row(151) and "<b>bold</b>" not in row(151), last_of(row(151)).group(1))
-check("the activity line is under the mover and above the detail, in a div.ir-actl: pill first, then the words",
-      re.search(r'class="ir-who">.*?</div><div class="ir-actl"><span class="ir-pill".*?</span><span class="ir-lwhat">.*?</span></div><div class="ir-det">', row(101)) is not None, row(101))
-check("the title, the id and the mover stay: the row is still the one row", 'class="ir-link"' in row(101) and 'class="ir-who"' in row(101) and "worker-a" in row(101))
+check("the activity line is under the title and above the detail (the session that holds it is not named), in a div.ir-actl: pill first, then the words",
+      re.search(r'</div><div class="ir-actl"><span class="ir-pill".*?</span><span class="ir-lwhat">.*?</span></div><div class="ir-det">', row(101)) is not None, row(101))
+check("the title and the id stay and the session is not named: the row is still the one row", 'class="ir-link"' in row(101) and 'class="ir-who"' not in row(101) and "worker-a" not in row(101))
 
 # ---- the fallback ----
 for i, why in ((160, "no record"), (161, "a record of an unknown kind"), (162, "a record with no time"), (163, "a record whose time is a bool"), (164, "a record whose time is a string"), (165, "a record two hours ahead of the clock")):

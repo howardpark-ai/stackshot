@@ -501,8 +501,8 @@ def part_mover_picker():
     bd = ui_render.Board(str(T / "store"), now=datetime.datetime.now(datetime.timezone.utc))
     r_ = {"gid": "a1", "metadata": {}}
     mk = lambda **kw: model.Model(model.WAITING, then=kw.pop("then", ""), wait=model.Wait(kind="time", kind_explicit=True, until=FUT, **kw))
-    check("who line: an agent picks it up", strip(bd.wait_who(r_, mk(mover=HELP))) == "zed-helper picks it up · watched by the scheduler", strip(bd.wait_who(r_, mk(mover=HELP))))
-    check("who line: the owner picks it up, with the then", strip(bd.wait_who(r_, mk(mover=OWN, then=BACK))) == f"{OWN}, then zed-back · watched by the scheduler", strip(bd.wait_who(r_, mk(mover=OWN, then=BACK))))
+    check("who line: a session picks it up, and the line does not name it", strip(bd.wait_who(r_, mk(mover=HELP))) == "watched by the scheduler", strip(bd.wait_who(r_, mk(mover=HELP))))
+    check("who line: the owner picks it up, and the then, a session, is not named", strip(bd.wait_who(r_, mk(mover=OWN, then=BACK))) == f"{OWN} picks it up · watched by the scheduler", strip(bd.wait_who(r_, mk(mover=OWN, then=BACK))))
     check("who line: …the owner alone", strip(bd.wait_who(r_, mk(mover=OWN))).startswith(f"{OWN} picks it up"), strip(bd.wait_who(r_, mk(mover=OWN))))
     check("who line: nobody", strip(bd.wait_who(r_, mk(mover=""))).startswith("nobody set to pick it up"), strip(bd.wait_who(r_, mk(mover=""))))
 

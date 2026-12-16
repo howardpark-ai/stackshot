@@ -283,8 +283,8 @@ Covers:
     b = board()
     side = {n: b.owner_row(b.item(f"a{n}"), None)[1] for n in (1, 2, 4)}
     detail = b.item_html("a1")
-    check("the item page's side column still names the owner (Owner row): a link with a live pane, text without one, no row without an owner",
-          LIVE in side[1] and "<a" in side[1] and GONE in side[2] and "<a" not in side[2] and LIVE in side[4] and f"<dd>{side[1]}</dd>" in detail and b.owner_row(b.item("a3"), None) == ("", ""),
+    check("the item page's side column names no session as owner (no Owner row): not for a live pane, not for none, nor for an item without an owner",
+          all(side[n] == "" for n in (1, 2, 4)) and LIVE not in detail.split('<aside class="iside"', 1)[1].split("</aside>", 1)[0] and GONE not in detail and b.owner_row(b.item("a3"), None) == ("", ""),
           (side, b.owner_row(b.item("a3"), None)))
     h1 = re.search(r'<h1[^>]*>(.*?)</h1>', detail, re.S)
     check("…and the item page's own header (h1) does not carry it", h1 is not None and not named(h1.group(1)), h1 and h1.group(1)[:200])

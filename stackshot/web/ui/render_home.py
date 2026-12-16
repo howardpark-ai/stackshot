@@ -13,7 +13,7 @@ from stackshot.anchors import anchor_scope as _ascope
 from stackshot.core import config as _cfg, members as _members
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _cmd_blocks, badge, box_words as _box_words, esc, landed_ago, link_label
-from stackshot.model import (draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
+from stackshot.model import (actor_names as _actors, draft_head as _dhead, draft as _draft, step_howto as _howto, last_activity as _lastact, member_gates as _mgates, model as _model,
     option_labels as _ol, owner_steps as _os, queued as _queued, ref_links as _reflinks, said_wait as _saidwait, step_commands as _sc, steps as _steps)
 from stackshot.waits import event_waits as _ew, handoff as _ho, watchers as _watch, waiting as _wt
 from stackshot.web.ui import groups as _grp, releasing as _rel, kit as _ui, explain as _xp, under
@@ -129,15 +129,11 @@ class HomeMixin:
             mine = _model.names_member(who, self.viewer)
             return f'<span class="{"hwho own" if mine else "hwho"}">{esc(_model.norm_who(who))}</span>'
         if _members.is_member(who): return f'<span class="hwho own">{esc(_model.norm_who(who))}</span>'
-        return self.sess_html(self.mover_name(who), cls="hwho")
-    def acts_for(self, who) -> str:
-        """The member the session `who` acts as (`[[members]] agents`, by its name or any reference to it), "" for every other session: the board's agent."""
-        if not who: return ""
-        named = lambda ref: " ".join(self.mover_name(ref).split()).casefold()
-        name = named(who)
-        for agent, p in _members.agent_names():
-            if named(agent) == name: return p.name
-        return ""
+        return ""      # whoever is no member is a session, and a session is no name a member reads (actor_names): the callers leave its words out
+    def mover_line(self, key, who, **kw) -> str:
+        """A line of words that names the mover `who` (the catalog's `{who}`), or "" when it names a session: the line is left out then, never read without its subject."""
+        w = self.home_mover(who)
+        return _t(key, who=w, **kw) if w else ""
     def day_words(self, s):
         """A stored date (YYYY-MM-DD, or with THH:MM) as "Mon Mar 30th" ("… 09:00"); text that is no date as it is."""
         t = wake_of({"metadata": {"wake": s}})
@@ -501,13 +497,14 @@ class HomeMixin:
         w = mod.wait
         if w is None: return ""
         if not w.mover: bits = [esc(_t("home.nobody_picks"))]
-        elif _members.is_member(w.mover): bits = [_t("home.owner_then", who=self.home_mover(w.mover), then=self.home_mover(mod.then)) if mod.then else _t("home.picks_up", who=self.home_mover(w.mover))]
-        else: bits = [_t("home.picks_up", who=self.home_mover(w.mover))]
+        elif _members.is_member(w.mover): bits = [self.mover_line("home.owner_then", w.mover, then=self.home_mover(mod.then)) if mod.then and self.home_mover(mod.then) else self.mover_line("home.picks_up", w.mover)]
+        else: bits = [self.mover_line("home.picks_up", w.mover)]
+        bits = [x for x in bits if x]
         noticed = {"time": bool(w.until), "relay": bool(w.until), "item": bool(w.after or w.backstop), "anchor": bool(w.anchor or self.scoped_urls(r["gid"]))}.get(w.kind, True)
         if w.kind == "list" and mod.waits: bits.append(_t("home.watched_by", who=", ".join(esc(_home.watcher_word(x)) for x in _ip.list_watchers(mod))))      # each kind of line has its own watcher; the arrived lines need none
         elif noticed: bits.append(_t("home.watched_by", who=esc(_home.watcher_word("the scheduler" if w.kind == "item" and not w.after else _home.watched_by(w.kind)))))      # an item wait with only its backstop date is the scheduler's (watchers.can_end)
         wb = (r["metadata"] or {}).get("wait_basis")
-        if w.kind == "time" and w.basis and isinstance(wb, dict): bits.append(_t("home.set_by", who=esc(shown_ref(str(wb.get("by") or "")) or _t("home.unknown"))))
+        if w.kind == "time" and w.basis and isinstance(wb, dict) and not _actors.is_agent(str(wb.get("by") or "")) and _members.is_member(str(wb.get("by") or "")): bits.append(_t("home.set_by", who=esc(shown_ref(str(wb.get("by") or "")))))      # a session that set the date is named to nobody: no clause
         return " · ".join(bits)
     def known_movers(self, r, mod):
         """The names a next line may open with and have the row drop them: the item's mover, owner and the one who picks it up when its wait ends, as stored (a name or a session id) and as the board names them
@@ -577,14 +574,12 @@ class HomeMixin:
             ho = _ho.record_of(r)
             front, _b = self.agent_roles(self.row_of(proj_key(r))) if proj_key(r) else ({}, {})
             exempt = self.mover_name(mv) in front        # a front agent is no hand-off waiting to be taken
-            if ho and same_ref(ho.get("to"), mv) and _ho.awaiting_session(r) and not exempt: who.append(f'<span class="attn">{_t("home.handed", who=self.home_mover(mv))}</span>')
+            if ho and same_ref(ho.get("to"), mv) and _ho.awaiting_session(r) and not exempt: who.append(f'<span class="attn">{self.mover_line("home.handed", mv)}</span>' if self.home_mover(mv) else "")
             else: who.append(self.home_mover(mv))
-            person = self.acts_for(mv) if self.viewer else ""
-            if person: who.append(f'<span class="dim">{_t("home.acts_for", name=e(person))}</span>')
         elif theirs:
             pick = _mgates.pick_of(m)
             if pick and not _model.names_member(mod.mover, pick): who.append(_t("home.waits_pick", name=e(pick)))      # the row waits for that member's pick, not for the mover
-            else: who.append(_t("home.theirs", who=self.home_mover(mod.mover), name=e(_model.norm_who(mod.mover))))
+            else: who.append(self.mover_line("home.theirs", mod.mover, name=e(_model.norm_who(mod.mover))))
         elif which == _home.WAITING:
             who.append(self.wait_who(r, mod))
         if flags:
@@ -594,7 +589,7 @@ class HomeMixin:
         notes = []
         wk = m.get("woke")
         if which != _home.WAITING and isinstance(wk, dict) and wk.get("what"):
-            notes.append(f'<div class="hnote">{_t("home.woke", what=e(_ww.woke(m.get("ask"), wk["what"])), who=self.home_mover(str(wk.get("to") or mod.mover)))}</div>')
+            notes.append(f'<div class="hnote">{_t("home.woke", what=e(_ww.woke(m.get("ask"), wk["what"])), who=self.home_mover(str(wk.get("to") or mod.mover))).rstrip(" →")}</div>')
         mine = self.viewer if which == _home.YOUR_MOVE else ""      # a member's own row: their part of the item, never another member's
         ask = self.home_ask(r, "", self.viewer) if which == _home.YOUR_MOVE and not self.asks_other(r, mine) else None
         pick = self.cards_form(r) if mine and not ask and _mgates.pick_of(m) == mine and open_options(r) else ""      # their question with options and no ask: the cards, in place of any step form

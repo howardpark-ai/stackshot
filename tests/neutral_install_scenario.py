@@ -399,10 +399,9 @@ def part_sala_absent():
                   and "sala" not in (out + err).lower() and "--when-idle" not in out, (rc, out, err))
             rc, out, err = cli("recycle-due", "--item", item)
             check(f"[{label}] recycle-due --item marks the item: it waits for a recycle, no fleet tool named", rc == 0 and "now waits for a recycle" in out and "sala" not in (out + err).lower(), (rc, out, err))
-            # ---- 4. a page render gives session names without links
+            # ---- 4. a page render names no session and links to no fleet tool
             st, page = get(f"/items/{item}")
-            owner_cell = page.split("<dt>Mover</dt><dd>")[1].split("</dd>")[0] if "<dt>Mover</dt><dd>" in page else ""
-            check(f"[{label}] the item page renders and names the owner session as plain text", st == 200 and OWNER in owner_cell and "<a " not in owner_cell, (st, owner_cell[:300], page[:200]))
+            check(f"[{label}] the item page renders and names no session (a member reads none)", st == 200 and OWNER not in re.sub(r"<(script|style)\b.*?</\1>", "", page, flags=re.S) and UUID not in page, (st, [m.group(0) for m in re.finditer(r".{60}(?:%s|%s).{40}" % (OWNER, UUID), page)][:4]))
             check(f"[{label}] the item page: no link to a fleet tool, no sala, no decoy link", "fleet-tool.invalid" not in page and "sala" not in page.lower(), [m.group(0) for m in re.finditer(r".{30}sala.{30}", page, re.I)][:3])
             st, page = get("/projects/alpha")
             page = page.replace("SalaAttach", "")        # the attach module the project page inlines names its own script object SalaAttach; that is not a fleet tool

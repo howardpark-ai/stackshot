@@ -696,7 +696,7 @@ ix(235, "Decision rows", mover=OWN, needs=["decision"], ask=ASKX, options=OPX, n
    answers=[{"ts": now0 - 4 * HR, "kind": "decision", "choice": "Buy", "letter": "A", "text": "", "via": "", "options": OPX}])
 ix(236, "Misshaped ask", mover=OWN, needs=["decision"], ask="whether to buy the lamp", next=f"{OWN}: decide")
 ix(237, "Project missing", mover="alpha-main", project="projects/nowhere", next="alpha-main: x")
-ix(238, "Handed to a session", mover="alpha-helper", next="alpha-helper: x", handoff={"to": "alpha-helper", "from": "alpha-main", "at": now0 - 600, "delivered_at": now0 - 590, "taken_at": None})
+ix(238, "Handed to a session", mover="alpha-late", next="alpha-late: x", handoff={"to": "alpha-late", "from": "alpha-main", "at": now0 - 600, "delivered_at": now0 - 590, "taken_at": None})
 ix(239, "Handed to the owner", mover=OWN, next=f"{OWN}: do it", handoff={"to": OWN, "from": "alpha-main", "at": now0 - 600, "delivered_at": None, "taken_at": None, "no_clock": True})
 ix(240, "Your step", mover=OWN, state="your-step", step="open the drawer and say done", next="alpha-main: check it")
 ix(241, "Open question", mover=OWN, needs=["decision"], ask=ASKX, next=f"{OWN}: decide")
@@ -753,6 +753,12 @@ IPX_IDS = [201, 202, 203, 204, 205, 210, 211, 212, 213, 214, 215, 216, 217, 218,
 IPX_BOX = {"action": "/items/a1/answer", "token": "TOKEN", "sent": ""}
 def ipx_pages():
     """Every fixture item page, plain and with the answer box, in the language now current; {(id, variant): html}."""
+    _mw = _cfg.CFG.get("members"); _cfg.CFG["members"] = [{"name": OWN, "aliases": ["alpha-main", "alpha-helper", "alpha-gone"], "emails": ["owner@example.org"]}]      # a session is named to nobody, so the fixture's names are made aliases of the one member here: the strings that name a mover, an owner or a then still read on a page
+    try: return _ipx_pages()
+    finally:
+        if _mw is None: _cfg.CFG.pop("members", None)
+        else: _cfg.CFG["members"] = _mw
+def _ipx_pages():
     bd_ = r2.Board(f"{tmp}/store"); out = {}
     for i in IPX_IDS:
         for k_, kw in (("plain", {}), ("box", {"answer": IPX_BOX})):
@@ -792,7 +798,7 @@ def _ipx_pat(v):
 # keys no item-page render reaches (the home page or a direct call uses them): the direct calls below mark them
 IPX_DIRECT = {
               "link.mockup", "more.age_hour", "more.age_min", "wait.what.an_item", "wait.what.anchor_event", "wait.what.close_of", "wait.what.queued", "wait.what.news_from", "wait.what.outside_news",
-              "item.step_howto", "item.cloud", "item.due_overdue", "item.due_today", "item.when.poll", "item.when.quiet", "item.when.unreadable", "item.when.unreadable_tip", "item.work",
+              "item.step_howto", "item.due_overdue", "item.due_today", "item.when.poll", "item.when.quiet", "item.when.unreadable", "item.when.unreadable_tip", "item.work",
               "link.mockup_chip", "link.mockup_tip", "link.session_in", "link.session_view", "wait.more", "wait.what.list", "wait.list.arrived", "wait.list.row_head", "wait.words_behind", "item.group", "wait.not_watched", "wait.not_watched_consent", "wait.not_watched_channel", "wait.not_watched_channel_consent", "item.show_original", "item.show_translation"}      # left off the Project row when it already names the scope (has_proj_page): every IPX fixture item is filed on a page, so no fixture page ever shows Group; item_group's own reading of the table is checked direct, below
 check("every name in the direct-call list is a key of the table's item-page areas (a stale name cannot hide in it)", IPX_DIRECT <= set(IPX_NEW), sorted(IPX_DIRECT - set(IPX_NEW)))
 # a board of several members heads the words behind a wake for nobody (the source beside them names whose they are): a heading no page of a one-member board draws
@@ -925,7 +931,7 @@ with i18n.use("ko"):
     d_work = bdx.work_html({"gid": "a1", "metadata": {"work": [{"text": "oil the hinges", "agent": "alpha-main", "state": "defined", "ts": 0}]}})
     ps_ = _cfg.CFG.setdefault("project_scopes", {}); had_order = "order" in ps_; order_old = ps_.get("order")
     try:
-        ps_["order"] = ["work", "home"]      # every IPX fixture is one scope ([project_scopes] order left at its default), so item.group never shows on a fixture page: forced here, as item.work and item.cloud are
+        ps_["order"] = ["work", "home"]      # every IPX fixture is one scope ([project_scopes] order left at its default), so item.group never shows on a fixture page: forced here, as item.work is
         d_grp = bdx.item_group({"gid": "a1", "metadata": {"project": "projects/alpha"}})
     finally:
         if had_order: ps_["order"] = order_old
@@ -957,8 +963,8 @@ _d0, _d3, _d5 = bdx.now.date(), bdx.now.date() - DT(days=3), bdx.now.date() + DT
 check("step_howto_html in the test locale: the fold's summary reads from the table with the count, closed", d_howto.startswith('<details class="istephowto"><summary>' + _m("item.step_howto", n=2) + "</summary>") and "open" not in d_howto.split(">", 1)[0], d_howto)
 check("due_badge in the test locale: today, overdue and ahead each read from their own template, the weekday from the table; no date, no badge",
       d_due == [r2.badge(_m("item.due_today", n=0, md=_wd(_d0)), "due"), r2.badge(_m("item.due_overdue", n=3, md=_wd(_d3)), "due"), r2.badge(_m("item.due_in", n=5, md=_wd(_d5)), "due"), ""], d_due)
-check("mover_row in the test locale: a cloud session names 'cloud' and an item under no session says 'no agent', each from the table",
-      f'<span class="dim">· {MARK(EN["item.cloud"])}</span>' in d_mc[1] and "cloud-x" in d_mc[1] and MARK(EN["item.no_agent"]) in d_mn[1] and "cloud-x" not in d_mn[1], (d_mc, d_mn))
+check("mover_row in the test locale: a session (a cloud one too) gets no row, a member reads no session name, and an item under no session says 'no agent' from the table",
+      d_mc == ("", "") and MARK(EN["item.no_agent"]) in d_mn[1] and "cloud-x" not in d_mn[1], (d_mc, d_mn))
 check("work_html in the test locale: the legacy Work field's name from the table, the line's own text as written", f'<dt>{MARK(EN["item.work"])} <span class="count">1</span></dt>' in d_work and "oil the hinges" in d_work, d_work)
 check("item_group reads work from the table too, on a multi-scope instance (no IPX fixture page carries more than one scope)", d_grp == "work", d_grp)
 check("_when in the test locale: an unreadable anchor (its tip with the reason), a quiet one and a polled one read from the table",
@@ -990,8 +996,8 @@ en_more = bdx.wait_anchor_html({"gid": "a1", "metadata": {}}, W("anchor")); en_m
 bdx.scoped_urls = lambda gid: []; en_none = bdx.wait_anchor_html({"gid": "a1", "metadata": {}}, W("anchor")); del bdx.scoped_urls
 en_work = bdx.work_html({"gid": "a1", "metadata": {"work": [{"text": "oil the hinges", "agent": "alpha-main", "state": "defined", "ts": 0}]}})
 check("English wording, pinned: due today and due in N days (the date with its weekday)", bdx.due_badge(_dueof(0)) == r2.badge(f"Due today ({_wd_en(_d0)})", "due") and bdx.due_badge(_dueof(5)) == r2.badge(f"Due in 5 d ({_wd_en(_d5)})", "due"), (bdx.due_badge(_dueof(0)), bdx.due_badge(_dueof(5))))
-check("English wording, pinned: a cloud session's row says 'cloud', the legacy Work field is named 'Work', a polled anchor says ' · poll'",
-      '<span class="dim">· cloud</span>' in en_mc[1] and '<dt>Work <span class="count">1</span></dt>' in en_work and en_poll == "quiet · poll", (en_mc, en_work, en_poll))
+check("English wording, pinned: a cloud session has no row, the legacy Work field is named 'Work', a polled anchor says ' · poll'",
+      en_mc == ("", "") and '<dt>Work <span class="count">1</span></dt>' in en_work and en_poll == "quiet · poll", (en_mc, en_work, en_poll))
 _a = lambda i, label: f'<a href="https://example.com/{i}" target="_blank" rel="noopener">{label}</a>'
 check("English wording, pinned: five anchors say '+2 more' after the first three (the whole fragment), all five listed say no more, none recorded says exactly 'an anchor (none recorded)'",
       en_more == ", ".join(_a(i, f"example.com ({i + 1})") for i in range(3)) + ' <span class="dim">+2 more</span>'
@@ -1028,7 +1034,7 @@ _all_keys = list(EN); _block = _all_keys[_all_keys.index("item.unknown") + 1:]
 _src_all = "\n".join(pathlib.Path(STACK, rel).read_text(encoding="utf-8") for rel in ("stackshot/web/ui/render.py", "stackshot/web/ui/render_text.py", "stackshot/web/ui/render_state.py", "stackshot/web/ui/render_chrome.py", "stackshot/web/ui/render_parts.py", "stackshot/web/ui/render_lookup.py", "stackshot/web/ui/render_item.py", "stackshot/web/ui/render_brief.py", "stackshot/web/ui/render_home.py", "stackshot/web/ui/render_panel.py", "stackshot/web/ui/render_js.py", "stackshot/web/ui/kit.py", "stackshot/web/home.py", "stackshot/web/itempage.py", "stackshot/cli.py",
                                                                                       "stackshot/web/ui/brief.py", "stackshot/web/ui/brief_assets.py", "stackshot/web/ui/canvas.py"))
 _unused = [k for k in _block if k not in used and not re.search(r"""['"]""" + re.escape(k) + r"""['"]""", _src_all)]
-_STAGE_PREFIXES = ("item.log.", "item.when.", "js.answer.", "home.rendered_line", "home.command", "link.mockup_", "link.session_", "item.due_", "item.no_agent", "item.cloud", "item.work", "wait.")      # the groups that stage added: each one must still be found after item.unknown, so the scan cannot go quiet by finding no block
+_STAGE_PREFIXES = ("item.log.", "item.when.", "js.answer.", "home.rendered_line", "home.command", "link.mockup_", "link.session_", "item.due_", "item.no_agent", "item.work", "wait.")      # the groups that stage added: each one must still be found after item.unknown, so the scan cannot go quiet by finding no block
 _missing_prefix = [pf for pf in _STAGE_PREFIXES if not any(k.startswith(pf) for k in _block)]
 check("every key the string table gained after item.unknown is asked for by the source", not _missing_prefix and not _unused, (_missing_prefix, _unused))
 

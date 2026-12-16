@@ -358,31 +358,30 @@ def dts_of(h): return [re.sub(r"<[^>]+>", "", d) for d in re.findall(r"<dt>(.*?)
 TIP = "the agent to talk to about this item"
 s30 = side_of(board().item_html("a30", answer=None))
 dts = re.findall(r"<dt>(.*?)</dt>", s30)
-check("item page: the Owner row is the side column's second row, right after Mover and above Creator and Project", len(dts) > 3 and dts[0] == "Mover" and dts[1].startswith("<span") and re.sub(r"<[^>]+>", "", dts[1]) == "Owner" and [re.sub(r"<[^>]+>", "", d) for d in dts][2:4] == ["Creator", "Project"], dts)
-check("item page: the label carries the hover text as a title", f'<dt><span title="{TIP}">Owner</span></dt>' in s30, s30[:400])
-check("item page: the value is the contact's session name linked to sala", f'<a href="https://sala.example.org/#s={SIDE}"' in s30 and f">{SIDE} ↗</a>" in s30, s30[:600])
-grp0 = re.search(r"<dt><span title=\"[^\"]*\">Owner</span></dt><dd>.*?</dd>", s30, re.S).group(0)      # the Owner row alone (the Mover row above it carries the machine in a dim span)
-check("item page: no explanatory line under the row (the text is only the title)", grp0.count(TIP) == 1 and "<p" not in grp0 and 'class="dim"' not in grp0 and s30.count(TIP) == 1, grp0)
+check("item page: a session contact makes no Owner row (the side column opens with Project; no Mover row either)", "Owner" not in [re.sub(r"<[^>]+>", "", d) for d in dts] and "Mover" not in dts and [re.sub(r"<[^>]+>", "", d) for d in dts][:1] == ["Project"], dts)
+check("item page: the label's hover text is not on the page", TIP not in s30, s30[:400])
+check("item page: the contact's session name and its sala link are not on the page", SIDE not in s30 and f"sala.example.org/#s={SIDE}" not in s30, s30[:600])
+check("item page: no explanatory line for a contact either (its hover text is not on the page)", s30.count(TIP) == 0 and "Owner" not in s30.split("<h3>More details</h3>")[0], s30[:400])
 s31 = side_of(board().item_html("a31", answer=None))
-check("item page: an item with no contact shows no Owner row (the Creator row follows Mover)", "Owner" not in s31 and TIP not in s31 and [re.sub(r"<[^>]+>", "", x) for x in re.findall(r"<dt>(.*?)</dt>", s31)[:3]] == ["Mover", "Creator", "Project"], re.findall(r"<dt>(.*?)</dt>", s31)[:3])
+check("item page: an item with no contact shows no Owner row, and no Mover or Creator row for a session either", "Owner" not in s31 and TIP not in s31 and [re.sub(r"<[^>]+>", "", x) for x in re.findall(r"<dt>(.*?)</dt>", s31)[:1]] == ["Project"], re.findall(r"<dt>(.*?)</dt>", s31)[:3])
 s32 = side_of(board().item_html("a32", answer=None, contact=MAIN))
-check("item page: the contact the server passes (the derived one) is the row's value", f"#s={MAIN}" in s32 and "home-delta-gone" not in s32, s32[:500])
+check("item page: the contact the server passes (the derived one) is not named on the page", f"#s={MAIN}" not in s32 and MAIN not in s32 and "home-delta-gone" not in s32, s32[:500])
 check("item page: an empty contact from the server (nobody to name) draws no row", "Owner" not in side_of(board().item_html("a32", answer=None, contact="")))
-check("item page: a closed item shows the contact it had", f"#s={SIDE}" in side_of(board().item_html("a33", answer=None)))
+check("item page: a closed item names the contact it had to no one", f"#s={SIDE}" not in side_of(board().item_html("a33", answer=None)) and SIDE not in side_of(board().item_html("a33", answer=None)))
 _cfg.CFG["client"]["session_view"] = ""
-check("item page: with no fleet tool set the name is plain text", f">{SIDE}</dd>" in side_of(board().item_html("a30", answer=None)) and "#s=" not in side_of(board().item_html("a30", answer=None)))
+check("item page: with no fleet tool set the name is not on the page either", SIDE not in side_of(board().item_html("a30", answer=None)) and "#s=" not in side_of(board().item_html("a30", answer=None)))
 _cfg.CFG["client"]["session_view"] = "https://sala.example.org/#s={name}"
 g_ = board().item_html("a30", answer=None, contact="home-delta-nopane")
-check("item page: a contact whose session has no live pane is plain text, as every session on the page (no link)", "<dd>home-delta-nopane</dd>" in side_of(g_) and "#s=home-delta-nopane" not in g_, side_of(g_)[:400])
+check("item page: a contact whose session has no live pane is not named, linked or plain", "home-delta-nopane" not in side_of(g_) and "#s=home-delta-nopane" not in g_, side_of(g_)[:400])
 # the routes: the item page through the server, whichever renderer draws it
 from starlette.testclient import TestClient
 with TestClient(server.mcp.http_app(), base_url="http://localhost") as c:
     ra32, ra31 = c.get("/items/a32"), c.get("/items/a31")
-    check("route: /items/<n> answers 200 with the Owner row, the derived contact (a stored one that is no front agent any more reads as the project's -main agent)",
-          ra32.status_code == 200 and dts_of(ra32.text)[:3] == ["Mover", "Owner", "Creator"] and f"#s={MAIN}" in side_of(ra32.text) and "home-delta-gone" not in side_of(ra32.text), (ra32.status_code, dts_of(ra32.text)[:3]))
-    check("route: an item with no contact (a31 stores none; its project has a -main agent) shows the -main agent as its Owner", ra31.status_code == 200 and f"#s={MAIN}" in side_of(ra31.text), ra31.status_code)
+    check("route: /items/<n> answers 200 with no Owner row and no session (not the derived contact, not the stored one)",
+          ra32.status_code == 200 and "Owner" not in dts_of(ra32.text) and MAIN not in side_of(ra32.text) and "home-delta-gone" not in side_of(ra32.text), (ra32.status_code, dts_of(ra32.text)[:3]))
+    check("route: an item with no contact (a31 stores none; its project has a -main agent) does not show the -main agent", ra31.status_code == 200 and MAIN not in side_of(ra31.text), ra31.status_code)
     ra34 = c.get("/items/a34")
-    check("route: an item of a project with no front agent shows the lead as its Owner", ra34.status_code == 200 and f"#s={LONE}" in side_of(ra34.text), (ra34.status_code, dts_of(ra34.text)[:3]))
+    check("route: an item of a project with no front agent does not show the lead", ra34.status_code == 200 and LONE not in side_of(ra34.text), (ra34.status_code, dts_of(ra34.text)[:3]))
 _cfg.CFG["client"]["session_view"] = ""; _cfg.CFG["fleet"]["tool_name"] = ""
 
 # ---- the tool text says it

@@ -273,8 +273,8 @@ check("folds: a hash to a section, or to a row inside a closed one, opens it on 
       and "go(location.hash,false)" in _hj and "addEventListener('hashchange'" in _hj and "addEventListener('load'" in _hj, _hj[:300])
 check("folds: the hash stays in the address after it has opened its section, as on the item and project pages (the home page no longer drops it: a reload shows the folds as they were left)",
       "replaceState" not in _hj and "replaceState" not in render._FOLD_GO and "replaceState" not in render._FOLD_HEAD, _hj[:700])
-check("lists: items that store the model's fields (a mover, a time wait with its mover, who picks it up) land by them", "task-a-40" in YM and f"home-other picks it up" in re.sub(r"<[^>]+>", "", row_of(WL, 41)), row_of(WL, 41))
-check("lists: a model-less item (needs a session, no stored mover) is Agents at work with its needs session as the mover, by model.derive", "task-a-10" in AW and "team-back" in row_of(AW, 10))
+check("lists: items that store the model's fields (a mover, a time wait with its mover, who picks it up) land by them, and name no session", "task-a-40" in YM and "home-other" not in re.sub(r"<[^>]+>", "", row_of(WL, 41)) and "picks it up" not in re.sub(r"<[^>]+>", "", row_of(WL, 41)), row_of(WL, 41))
+check("lists: a model-less item (needs a session, no stored mover) is Agents at work with its needs session as the mover, by model.derive; the row does not name it", "task-a-10" in AW and "team-back" not in row_of(AW, 10))
 
 # ---- every row ----
 r1 = row_of(YM, 1)
@@ -292,10 +292,10 @@ check("row: the number is the one the item page's title shows, for every row of 
       f'<a class="ir-link" href="/items/a{n}" target="_blank" rel="noopener"><span class="ir-id">a{n}</span>' in body and re.search(rf'<span class="hid">a{n}</span>', b.item_html(f"a{n}")) for n, body in rows(YM) + rows(AW) + rows(WL)))
 r10 = row_of(AW, 10)
 check("row: the immediate next step is the first next line with its `<mover>:` prefix (and bold marks) stripped", 'class="hnext">write the code' in r10 and "team-back: write" not in r10 and "**" not in r10, r10)
-check("row: the mover is a session linked to the fleet tool while its pane lives", '<a class="hwho" href="https://sala.example.org/#s=team-back"' in r10, r10)
-check("row: the top line is the number and the goal, linking the item page, and the age; the mover is under it, then the step alone",
+check("row: a session mover is not linked to the fleet tool or named, pane or no pane", "sala.example.org/#s=team-back" not in r10 and "team-back" not in r10.replace("team-back: write", ""), r10)
+check("row: the top line is the number and the goal, linking the item page, and the age; no mover under it, then the step alone",
       re.fullmatch(r'<div class="ir-top"><span class="ir-title"><a class="ir-link"[^>]*><span class="ir-id">a10</span> <span class="hgoal">[^<]*</span></a></span><span class="tip ir-age" data-ts="\d+"[^>]*>[^<]*</span></div>'
-                   r'<div class="ir-who"><a class="hwho" href="[^"]*#s=team-back"[^>]*>team-back</a></div><div class="ir-det"><span class="hnext">write the code[^<]*</span></div>', r10, re.S), r10)
+                   r'<div class="ir-det"><span class="hnext">write the code[^<]*</span></div>', r10, re.S), r10)
 check("row: no gbrain page label or old project class is drawn on any row", "hproj" not in YM + AW + WL and "hwhom" not in YM + AW + WL and "gbrain" not in YM + AW + WL, re.findall(r'class="hproj"', YM + AW + WL)[:2])
 # the project's name above the title (the owner's pick on the row format): a small quiet line first in the row, a link to the project's page, on every home row whose item has a project
 _raw = lambda sec, n: (re.search(rf'<li class="irow hrow" id="task-a-{n}" data-st="[a-z]+">(.*?)</li>', sec, re.S) or [None, ""])[1]
@@ -312,11 +312,11 @@ check("row: the card's edge is the list's color: data-st you on Your move, agent
 check("row: the age is a stamp the page script keeps current (data-ts), since the state began", re.search(r'<span class="tip ir-age" data-ts="%d"' % int(now - D), r10), r10)
 check("row: an item with no next line says so", "no next step on the item" in row_of(AW, 16))
 # a Your move row has no who line, since there it is always him; Agents at work and Waiting rows name the mover (or the post-wake mover) on theirs
-check("row: a Your move row has no who line (the woke note under it keeps its own mover); Agents at work and Waiting rows all have one", all('class="ir-who"' not in b_ for _i, b_ in rows(YM)) and "sala.example.org/#s=Oliver" not in YM
-      and all('class="ir-who"' in b_ for _i, b_ in rows(AW) + rows(WL)), YM[:300])
-check("row: Agents at work rows still name the mover on their who line", 'class="hwho' in row_of(AW, 10).split('class="ir-det"')[0] and 'class="hwho' in row_of(AW, 11).split('class="ir-det"')[0], [row_of(AW, 10).split('class="ir-det"')[0], row_of(AW, 11).split('class="ir-det"')[0]])
-check("row: a mover with no live pane is plain text", b.home_mover("home-gone") == "home-gone" or ("home-gone" in b.home_mover("home-gone") and "<a " not in b.home_mover("home-gone")), b.home_mover("home-gone"))
-check("row: an Agents at work or Waiting row is the top line (number, goal, age), then the who line, then the detail, in that order, and no action area", all(re.fullmatch(r'<div class="ir-top">.*?</div><div class="ir-who">.*?</div><div class="ir-det">.*</div>', body, re.S) and 'class="ir-act"' not in body for _i, body in rows(AW) + rows(WL)))
+check("row: a Your move row has no who line (the woke note under it keeps its own mover); Agents at work and Waiting rows have one only when something member-facing is on it (no session is)", all('class="ir-who"' not in b_ for _i, b_ in rows(YM)) and "sala.example.org/#s=Oliver" not in YM
+      and all('class="hwho' not in b_.split('class="ir-det"')[0] for _i, b_ in rows(AW)), YM[:300])
+check("row: Agents at work rows do not name the session mover on a who line", 'class="hwho' not in row_of(AW, 10).split('class="ir-det"')[0] and 'class="hwho' not in row_of(AW, 11).split('class="ir-det"')[0], [row_of(AW, 10).split('class="ir-det"')[0], row_of(AW, 11).split('class="ir-det"')[0]])
+check("row: a mover with no live pane is no name either (a session is named to no member)", b.home_mover("home-gone") == "", b.home_mover("home-gone"))
+check("row: an Agents at work or Waiting row is the top line (number, goal, age), then the who line when there is one, then the detail, in that order, and no action area", all(re.fullmatch(r'<div class="ir-top">.*?</div>(?:<div class="ir-who">.*?</div>)?<div class="ir-det">.*</div>', body, re.S) and 'class="ir-act"' not in body for _i, body in rows(AW) + rows(WL)))
 # a Your move row is one top line, the number, the title, the age, in that order; the step and the notes under it in the detail
 _YTOP = re.compile(r'<li class="irow hrow" id="task-a-\d+" data-st="you"><div class="ir-top"><span class="ir-title"><a class="ir-link" href="[^"]*" target="_blank" rel="noopener"><span class="ir-id">[^<]*</span> <span class="hgoal">([^<]*)</span></a></span>'
                    r'<span class="tip ir-age( amber| red)?" data-ts="\d+"[^>]*>[^<]*</span></div><div class="ir-det">.*', re.S)
@@ -401,42 +401,42 @@ check("Agents at work: the item just confirmed (its `updated` a minute ago, its 
 check("Agents at work: the mover does not sort: one agent's rows are not grouped (team-back, home-other, team-back, home-other down the list)",
       (lambda mv: any(mv[k] != mv[k + 1] and mv[k] in mv[k + 2:] for k in range(len(mv) - 2)))([m.mover for _r, m in b.home_pairs()[home.AGENTS]]), [(r["gid"], m.mover) for r, m in b.home_pairs()[home.AGENTS]])
 r11 = row_of(AW, 11)
-check("Agents at work: a hand-off not yet taken shows 'handed to X, not yet taken' on its who line", '<div class="ir-who"><span class="attn">handed to <a class="hwho"' in r11 and "not yet taken</span>" in r11, r11)
-check("Agents at work: an old hand-off the builder has not taken shows 'not yet taken' like any other (no rank queue exempts it)", "not yet taken</span>" in row_of(AW, 13), row_of(AW, 13))
+check("Agents at work: a hand-off to a session shows no 'handed to X, not yet taken' line (it would name the session)", "handed to" not in r11 and "not yet taken" not in r11 and 'class="hwho' not in r11, r11)
+check("Agents at work: an old hand-off the builder has not taken is no different: no 'not yet taken' line naming it", "not yet taken" not in row_of(AW, 13) and 'class="hwho' not in row_of(AW, 13), row_of(AW, 13))
 check("Agents at work: a hand-off whose recovery was asked of the fleet's builder shows no stuck line (the state is retired); the row is the item's own", "stuck" not in row_of(AW, 15) and "nobody can take it" not in row_of(AW, 15) and "recovery-asked hand-off" in row_of(AW, 15))
-check("Agents at work: woke shows 'woke: <what> → <mover>' until its mover writes", '<div class="hnote">woke: the wake day came → <a class="hwho"' in row_of(AW, 14), row_of(AW, 14))
+check("Agents at work: woke shows 'woke: <what>' until its mover writes, with no session after it", '<div class="hnote">woke: the wake day came</div>' in row_of(AW, 14) and "→" not in row_of(AW, 14), row_of(AW, 14))
 check("Your move: a relay's woke line shows with Oliver as the mover", '<div class="hnote">woke: Acme&#x27;s reply is due today → <span class="hwho own">Oliver</span></div>' in r5, r5)
 
 # ---- Waiting ----
 w = lambda n: row_of(WL, n)
 # a Waiting row: the top line (number, title, the end date), the who line ("then <who>", "watched by <what>" when something does watch, "set by <who>" when the wait was set by someone), and the detail: what it waits on with the backstop,
 # then the next step after the wait on its own span
-WROW = re.compile(r'<div class="ir-top">.*?</div><div class="ir-who">(.*?)</div><div class="ir-det"><span class="hwait">(.*?)</span>(<span class="hnext hafter">.*?</span>)?</div>$', re.S)
+WROW = re.compile(r'<div class="ir-top">.*?</div>(?:<div class="ir-who">(.*?)</div>)?<div class="ir-det"><span class="hwait">(.*?)</span>(<span class="hnext hafter">.*?</span>)?</div>$', re.S)
 plain = lambda x: _html.unescape(re.sub(r"<[^>]+>", "", x))
-parts = lambda n: (lambda m: {"ok": bool(m), "who": m.group(1) if m else "", "wait": m.group(2) if m else "", "step": (m.group(3) or "") if m else "", "age": (re.search(r'<span class="tip ir-age[^"]*"[^>]*>([^<]*)</span>', w(n)) or [0, ""])[1]})(WROW.search(w(n)))
+parts = lambda n: (lambda m: {"ok": bool(m), "who": (m.group(1) or "") if m else "", "wait": m.group(2) if m else "", "step": (m.group(3) or "") if m else "", "age": (re.search(r'<span class="tip ir-age[^"]*"[^>]*>([^<]*)</span>', w(n)) or [0, ""])[1]})(WROW.search(w(n)))
 txt = lambda n: plain(parts(n)["wait"]) if parts(n)["ok"] else "NO ROW %s: %s" % (n, w(n)[:300])
 rt = lambda n: plain(parts(n)["who"]) if parts(n)["ok"] else "NO ROW %s" % n
-check("Waiting rows: every row is the top line (number, title, end date), the who line, the wait (what it waits on), the next step after the wait",
-      all(parts(int(i))["ok"] for i in ids(WL)) and all(w(int(i)).count('class="ir-top"') == 1 and w(int(i)).count('class="ir-who"') == 1 and w(int(i)).count('class="hwait"') == 1 and w(int(i)).count('class="hnext hafter"') == 1 for i in ids(WL)), [i for i in ids(WL) if not parts(int(i))["ok"]])
-check("Waiting rows: 'picks it up' and 'watched by' are on the who line, not in the wait; the wait text itself says what it waits on (and the backstop), not who",
-      all(re.search(r" (picks|to pick) it up", rt(int(i))) for i in ids(WL)) and all("watched by" not in txt(int(i)) and "picks it up" not in txt(int(i)) and "hwho" not in parts(int(i))["wait"] for i in ids(WL))
-      and all(re.match(r"(Until |On |After |With no date)", txt(int(i))) for i in ids(WL)), [(i, rt(int(i)), txt(int(i))) for i in ids(WL)][:3])
-check("Waiting rows: the who line is in the order picks it up, watched by, set by; the top line carries the end date and no mover of its own",
-      all(re.fullmatch(r'.*? (picks|to pick) it up( · watched by [^·]*)?( · set by [^·]*)?', rt(int(i))) for i in ids(WL))
-      and all(re.fullmatch(r'(until .*|no end date)', parts(int(i))["age"]) and "hwho" not in w(int(i)).split('class="ir-who"')[0] for i in ids(WL)), [(parts(int(i))["age"], rt(int(i))) for i in ids(WL)][:2])
-check("Waiting rows: the lines come in order in the markup, the top line, the who line, the wait, the step last", all(w(int(i)).find('class="ir-top"') < w(int(i)).find('class="ir-who"') < w(int(i)).find('class="hwait"') < w(int(i)).find('class="hnext hafter"') for i in ids(WL)))
-check("Waiting: a time wait names the date and his words; then who picks it up and the scheduler watching follow it",
-      txt(20) == f"Until {b.day_words(day(3))}: “park it until Friday”" and re.sub(r"\s+", " ", rt(20)).startswith("team-back picks it up · watched by the scheduler"), (txt(20), rt(20)))
+check("Waiting rows: every row is the top line (number, title, end date), the who line when something is on it, the wait (what it waits on), the next step after the wait",
+      all(parts(int(i))["ok"] for i in ids(WL)) and all(w(int(i)).count('class="ir-top"') == 1 and w(int(i)).count('class="ir-who"') <= 1 and w(int(i)).count('class="hwait"') == 1 and w(int(i)).count('class="hnext hafter"') == 1 for i in ids(WL)), [i for i in ids(WL) if not parts(int(i))["ok"]])
+check("Waiting rows: no session 'picks it up' on the who line, 'watched by' is, and neither is in the wait; the wait text itself says what it waits on (and the backstop), not who",
+      all(not re.search(r"(?<!nobody set )(picks|to pick) it up", rt(int(i))) for i in ids(WL)) and all("watched by" not in txt(int(i)) and "picks it up" not in txt(int(i)) and "hwho" not in parts(int(i))["wait"] for i in ids(WL))
+      and all(re.match(r"(Until |On |After |With no date)", txt(int(i))) for i in ids(WL)), [(i, rt(int(i)), txt(int(i))) for i in ids(WL) if re.search(r"(?<!nobody set )(picks|to pick) it up", rt(int(i))) or "watched by" in txt(int(i)) or not re.match(r"(Until |On |After |With no date)", txt(int(i)))])
+check("Waiting rows: the who line is in the order watched by, set by (a member); the top line carries the end date and no mover of its own",
+      all(re.fullmatch(r'(nobody set to pick it up)?( · )?(watched by [^·]*)?( · )?(set by [^·]*)?', rt(int(i))) and "team-back" not in rt(int(i)) for i in ids(WL))
+      and all(re.fullmatch(r'(until .*|no end date)', parts(int(i))["age"]) and "hwho" not in w(int(i)).split('class="ir-who"')[0] for i in ids(WL)), [(i, parts(int(i))["age"], rt(int(i))) for i in ids(WL) if not re.fullmatch(r'(nobody set to pick it up)?( · )?(watched by [^·]*)?( · )?(set by [^·]*)?', rt(int(i)))])
+check("Waiting rows: the lines come in order in the markup, the top line, the who line (if any), the wait, the step last", all(w(int(i)).find('class="ir-top"') < (w(int(i)).find('class="ir-who"') if 'class="ir-who"' in w(int(i)) else w(int(i)).find('class="ir-top"') + 1) < w(int(i)).find('class="hwait"') < w(int(i)).find('class="hnext hafter"') for i in ids(WL)))
+check("Waiting: a time wait names the date and his words; then the scheduler watching follows it (no session that picks it up is named)",
+      txt(20) == f"Until {b.day_words(day(3))}: “park it until Friday”" and re.sub(r"\s+", " ", rt(20)).startswith("watched by the scheduler") and "team-back" not in rt(20), (txt(20), rt(20)))
 check("Waiting: a wait on a real-world date names its basis (the facts of the old 'Parked on an outside event' block)", f"Until {b.day_words(day(1))}: the vendor ships on {day(2)}" in txt(24), txt(24))
 check("Waiting: a verifying item waits on its end date with the proof named", f"Until {b.day_words(day(2))}: proof: the dashboard shows green" in txt(25), txt(25))
 check("Waiting: another item's close names it, the server watches", 'After <a href="/items/a10"' in w(21) and "watched by the server" in rt(21), (w(21), rt(21)))
 check("Waiting: an anchor wait names the anchor and the event and the backstop, the anchor module watches, the step after the wait on its own span", 'On <a href="https://github.com/o/r/pull/9"' in w(22) and ": the PR merges" in txt(22) and f"· backstop {b.day_words(day(9))}" in txt(22)
       and "watched by the anchor module" in rt(22) and parts(22)["step"].startswith('<span class="hnext hafter"><span class="dim">after the wait:</span> deploy it'), (w(22), rt(22)))
 check("Waiting: a relay names the party's news and the ask-by day, the scheduler watches", f"On Acme's reply, ask by {b.day_words(day(5))}" in txt(23) and "watched by the scheduler" in rt(23), (txt(23), rt(23)))
-check("Waiting: the one who picks it up is linked while its pane lives, before the watcher", parts(22)["who"].startswith('<a class="hwho" href="https://sala.example.org/#s=team-back"') and " picks it up" in parts(22)["who"], parts(22)["who"])
-check("Waiting: a long then-mover is whole (it wraps on its line, never cut off)", "falcon-engineer-with-a-very-long-name picks it up" in re.sub(r"\s+", " ", rt(43)), rt(43))
+check("Waiting: the session that picks it up is neither named nor linked, the watcher is the whole who line", "team-back" not in parts(22)["who"] and 'class="hwho' not in parts(22)["who"] and parts(22)["who"].startswith("watched by"), parts(22)["who"])
+check("Waiting: a long then-mover (a session) is not named, so there is nothing to wrap: the who line is the watcher alone", "falcon-engineer" not in w(43) and re.sub(r"\s+", " ", rt(43)) == "watched by the scheduler", rt(43))
 check("Waiting: the chases count shows when there are any, and only then, at the end of the wait", txt(23).endswith("chased 2×") and "chased" not in txt(22) and "chased" not in rt(23), (txt(23), rt(23)))
-check("Waiting: a wait with no date says so and nothing watches it, so the who line has no 'watched by'", "With no date set" in txt(26) and "watched by" not in rt(26) and " picks it up" in rt(26), (txt(26), rt(26)))
+check("Waiting: a wait with no date says so and nothing watches it, so the who line has no 'watched by'", "With no date set" in txt(26) and "watched by" not in rt(26) and "picks it up" not in rt(26), (txt(26), rt(26)))
 check("Waiting: sorted by end date, the soonest first (a time, a relay's ask-by day, a backstop, then the dateless)", ids(WL) == ["24", "25", "41", "20", "43", "23", "44", "28", "29", "22", "21", "26"], ids(WL))
 check("Waiting: the next step is the last span of the detail, after the wait", '<span class="hnext hafter"><span class="dim">after the wait:</span> pick it up after</span>' in w(20), w(20))
 check("Waiting: the end date shows in the age's place (no colour), the age since the wait began is its hover, and no ask form", 'data-tip="waiting since' in w(20) and "ir-age amber" not in WL and "ir-age red" not in WL and "hanswer" not in WL)
@@ -446,7 +446,7 @@ check("Waiting: the wait carries the post-wake mover on the who line only: no ot
 check("Waiting: an anchor wait whose anchor is scoped to the item (no wait_anchor stored) names that anchor, as many as are scoped, with its event", '<a href="https://github.com/o/r/pull/12"' in w(29) and '<a href="https://example.invalid/thread/2"' in w(29)
       and "none recorded" not in w(29) and "no anchor stored" not in w(29) and txt(29).startswith("On ") and "watched by the anchor module" in rt(29), (w(29), rt(29)))
 check("Waiting: an anchor wait with no anchor anywhere says so truthfully, keeps the event and the backstop, and has no watcher", txt(28) == f"On an anchor (none recorded): the vendor answers · backstop {b.day_words(day(6))}" and "no anchor stored" not in WL
-      and "watched by" not in rt(28) and "team-back picks it up" in rt(28), (txt(28), rt(28)))
+      and "watched by" not in rt(28) and "team-back" not in rt(28), (txt(28), rt(28)))
 check("Waiting: the page steps over a hand-edited anchors file: an entry whose url is no string or whose items is no list names nothing; the Waiting row still draws, with the real anchors", "123" not in w(29).replace("123456789", "") and "junk" not in w(29)
       and b.scoped_urls("a29") == ["https://github.com/o/r/pull/12", "https://example.invalid/thread/2", "https://example.invalid/thread/3", "https://example.invalid/thread/4"], b.scoped_urls("a29"))
 _b2 = render.Board(str(T / "store"), now=NOW); _b2.anchors = {**_b2.anchors, "projects/alpha": _b2.anchors["projects/alpha"] + [{"url": "https://example.invalid/odd-added", "items": ["a44"], "added": "yesterday"}, {"url": "https://example.invalid/first", "items": ["a44"], "added": 1}]}
@@ -558,7 +558,7 @@ check("…and a second draw gives the same anchors", [h for h, _t, _s, _v in pro
 b0._sc = _sc0
 
 # ---- the pure half ----
-check("home.first_next: marker, bold marks and the name opener are stripped; a fenced block and a server note are no line", home.first_next("- **team-back**: do `x y` first\nhome-front: second", ("team-back",)) == ("team-back", "do `x y` first")
+check("home.first_next: marker, bold marks and the name opener are stripped; a fenced block and a server note are no line", home.first_next("- **team-back**: do `x y` first\nhome-front: second", ("team-back",)) == ("", "do `x y` first")
       and home.first_next("(a server note)\nOliver: the real one") == ("Oliver", "the real one") and home.first_next("") == ("", "") and home.first_next("no opener at all") == ("", "no opener at all"))
 check("home.first_next: only a mover's prefix is stripped — Oliver, a hyphenated session name, a name the caller knows; any other prefix stays in the step",
       home.first_next("Check the result: it works") == ("", "Check the result: it works") and home.first_next("Step 1: run the thing") == ("", "Step 1: run the thing")

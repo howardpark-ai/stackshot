@@ -5,8 +5,8 @@ One fixture store is drawn for a board of one member and for a board of two (mem
   * one member (the old keys, and one [[members]] entry that also lists agents, with and without a viewer): the counts and the four lists are byte for byte what
     tests/home_members.snapshot.json holds, in English and in a second language. The snapshot was written by this suite with --write from the code BEFORE the home page knew a viewer;
   * two members, drawn for each: Your move holds only what names the viewer (a stored mover, a name or alias that opens a line of next); another member's move is listed first under Waiting,
-    oldest first, with the age, "<member> picks it up · on <member>'s move", its question or next step, and no form, draft or command to copy; On agent is the same for both, a session that
-    acts as a member saying "acts for <member>" (a hand-off not yet taken and a session named by its id too); an outside wait names the member it is for, in the viewer's color only for the
+    oldest first, with the age, "<member> picks it up · on <member>'s move", its question or next step, and no form, draft or command to copy; On agent is the same for both and names no session (a
+    session that acts as a member says nothing of it: no name, no "acts for", no hand-off line); an outside wait names the member it is for, in the viewer's color only for the
     viewer; the count cards follow the viewer; nobody, a stranger and a session get the page every member shares;
   * the server: each signed-in member is served their own kept draw, per language, never another's; a drop clears every draw; the render stamp and the background draw are the viewer's; the
     kept draws are bounded, the one used longest ago going first;
@@ -240,16 +240,16 @@ with group("two members, another member's row"):
 with group("two members, On agent and the sessions that act as a member"):
     check("On agent is the same for both members", section(A, "agents-at-work") == section(B, "agents-at-work"), (section(A, "agents-at-work")[:300], section(B, "agents-at-work")[:300]))
     check("Queued for release is the same for both members", section(A, "queued-release") == section(B, "queued-release"))
-    check("a session that acts as member-a says so after its name", plain(who(A, 11)) == "scribe-agent · acts for member-a" and '<span class="dim">acts for member-a</span>' in who(A, 11), who(A, 11))
-    check("…to the member it acts for as to the other", plain(who(B, 11)) == "scribe-agent · acts for member-a", who(B, 11))
-    check("a hand-off not yet taken says it too, the agents name read in any case", plain(who(A, 12)) == "handed to mail-agent, not yet taken · acts for member-b", who(A, 12))
-    check("a mover stored as the session's id is matched by its name", plain(who(A, 13)) == "scribe-agent · acts for member-a", who(A, 13))
-    check("a Queued for release row says it as well", ids(A, "queued-release") == [14] and "acts for member-a" in who(A, 14), who(A, 14))
-    check("every other session is the board's: no 'acts for'", plain(who(A, 10)) == "alpha-build", who(A, 10))
+    check("a session that acts as member-a is not named, nor does its row say 'acts for' (a member reads no session)", 11 in ids(A, "agents-at-work") and "scribe-agent" not in row(A, 11) and "acts for" not in row(A, 11) and who(A, 11) == "", who(A, 11))
+    check("…the same to the member it acts for as to the other", "scribe-agent" not in row(B, 11) and who(B, 11) == "", who(B, 11))
+    check("a hand-off not yet taken names no session and has no 'acts for' (the hand-off line is left out)", "mail-agent" not in row(A, 12) and who(A, 12) == "", who(A, 12))
+    check("a mover stored as the session's id is not named either", SESS["scribe-agent"] not in row(A, 13) and "scribe-agent" not in row(A, 13) and who(A, 13) == "", who(A, 13))
+    check("a Queued for release row names no session either", ids(A, "queued-release") == [14] and "scribe-agent" not in row(A, 14) and "acts for" not in row(A, 14), who(A, 14))
+    check("every other session is no row's name either", "alpha-build" not in row(A, 10) and who(A, 10) == "", who(A, 10))
     check("a wait an ordinary session picks up has no 'acts for'", "acts for" not in who(A, 20))
     check("the shared page says no 'acts for'", "acts for" not in S)
     _cfg.CFG["members"] = [{**TWO[0], "agents": [SESS["scribe-agent"]]}, TWO[1]]
-    check("agents may name a session by its id", plain(who(draw(viewer="member-b"), 11)) == "scribe-agent · acts for member-a")
+    check("agents may name a session by its id: still no name on the page", "scribe-agent" not in row(draw(viewer="member-b"), 11) and who(draw(viewer="member-b"), 11) == "")
     _cfg.CFG["members"] = TWO
 
 with group("two members, outside waits"):
@@ -269,7 +269,7 @@ with group("two members, who is a viewer"):
 
 with group("two members, the second language"):
     KA, KB = draw("ko", viewer="member-a"), draw("ko", viewer="member-b")
-    check("the new row words come from the language's table", plain(who(KA, 4)) == "[x:member-b picks it up · on member-b's move]" and "[x:acts for member-a]" in who(KA, 11), (who(KA, 4), who(KA, 11)))
+    check("the new row words come from the language's table", plain(who(KA, 4)) == "[x:member-b picks it up · on member-b's move]" and "acts for" not in who(KA, 11) and "scribe-agent" not in row(KA, 11), (who(KA, 4), who(KA, 11)))
     check("the same lists in the second language", all(ids(KA, s) == ids(A, s) and ids(KB, s) == ids(B, s) for s in ("your-move", "agents-at-work", "queued-release", "waiting-list")))
 
 with group("a project's page keeps the shared reading"):

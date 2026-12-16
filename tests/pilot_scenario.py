@@ -727,11 +727,11 @@ check("…the rows are the home page's own, drawn by home_row: the same row as t
       _row(_r11, ui_render._home.YOUR_MOVE) in _gsl("your-move") and _row(_r1, ui_render._home.AGENTS) in _gsl("agents") and _row(_r4, ui_render._home.AGENTS) in _gsl("agents")
       and _row(_r13, ui_render._home.WAITING) in _gsl("waiting"), _gsl("agents")[:900])
 _l1 = _gsl("agents")[_gsl("agents").find('<li class="irow hrow" id="task-a-1"'):]; _l1 = _l1[:_l1.find("</li>")]
-check("…a row is a top line (the item's number and goal linking its item page, then the age), the mover under it, then the next step on its own line",
-      re.search(r'<li class="irow hrow" id="task-a-1" data-st="agent"><div class="ir-top"><span class="ir-title"><a class="ir-link" href="/items/a1"[^>]*><span class="ir-id">a1</span> <span class="hgoal">item 1</span></a></span><span class="tip ir-age"[^>]*>[^<]*</span></div><div class="ir-who"><span class="hwho">[^<]*</span></div><div class="ir-det"><span class="hnext">.+?</span></div>', _l1, re.S), _l1)
+check("…a row is a top line (the item's number and goal linking its item page, then the age), no mover under it (a session is named to no member), then the next step on its own line",
+      re.search(r'<li class="irow hrow" id="task-a-1" data-st="agent"><div class="ir-top"><span class="ir-title"><a class="ir-link" href="/items/a1"[^>]*><span class="ir-id">a1</span> <span class="hgoal">item 1</span></a></span><span class="tip ir-age"[^>]*>[^<]*</span></div><div class="ir-det"><span class="hnext">.+?</span></div>', _l1, re.S) and "hwho" not in _l1, _l1)
 _l13 = _gsl("waiting")[_gsl("waiting").find('<li class="irow hrow" id="task-a-13"'):]; _l13 = _l13[:_l13.find("</li>")]
-check("…a Waiting row carries the Waiting fields: the wait line says what it waits on, and above it who picks it up (and who watches, when something does: this one has no date)", '<span class="hwait">' in _l13
-      and re.search(r'<div class="ir-who"><span class="hwho">[^<]*</span> picks it up</div><div class="ir-det"><span class="hwait">[^<]*</span></div>', _l13) and "watched by" not in _l13
+check("…a Waiting row carries the Waiting fields: the wait line says what it waits on, and no line above it says which session picks it up", '<span class="hwait">' in _l13
+      and re.search(r'</div><div class="ir-det"><span class="hwait">[^<]*</span></div>', _l13) and "picks it up" not in _l13 and "hwho" not in _l13 and "watched by" not in _l13
       and 'class="hr"' not in _l13, _l13)
 _ag = _gsl("agents"); _a4 = _ag[_ag.find('id="task-a-4"'):]; _a1 = _ag[_ag.find('id="task-a-1"'):_ag.find("</li>", _ag.find('id="task-a-1"'))]
 check("…a row draws no project label, a sub-page's item included (the page says the project, and the row no longer links to the page it is on)",
@@ -962,10 +962,10 @@ _istat = lambda h: h[h.find('<div class="istat">'):h.find("</div>", h.find('<div
 check("item page: the state line (item model) — the state tag and since; the mover and who takes it next are the sidebar's Mover and Then rows, due and priority are in the sidebar too, not here (the id in the title)",
       _istat(ip).startswith('<div class="istat"><p class="istate"><span class="tag t-you">Your move</span> · since ') and " · then " not in _istat(ip) and "mover" not in _istat(ip) and "your call" not in _istat(ip) and "Due " not in _istat(ip)
       and "prio-" not in _istat(ip) and 'class="iid"' not in _istat(ip), _istat(ip))
-check("item page: the sidebar opens with the mover, then holds project, then, priority, each a small heading over its value, and no Expected by; due sits in the closed More details fold, the mover does not",
-      '<dl class="sgrp"><dt>Then</dt><dd>' in _side(ip) and 'Expected by' not in _side(ip)
-      and _side(ip).startswith('<aside class="iside" aria-label="Details"><dl class="sgrp"><dt>Mover</dt><dd><a href="https://sala.example.org/#s=home-beta"') and _side(ip).count("<dt>Mover</dt>") == 1
-      and _side(ip).find("<h3>More details</h3>") > _side(ip).find("<dt>Mover</dt>") and "<dt>Mover</dt>" not in _side(ip).split("<h3>More details</h3>")[1] and '<dt>Project</dt><dd><a href="/projects/beta">home/Beta</a>' in _side(ip)
+check("item page: the sidebar opens with project (no mover and no then, a session is named to no member), then priority, each a small heading over its value, and no Expected by; due sits in the closed More details fold",
+      '<dt>Then</dt>' not in _side(ip) and 'Expected by' not in _side(ip)
+      and _side(ip).startswith('<aside class="iside" aria-label="Details"><dl class="sgrp"><dt>Project</dt>') and "<dt>Mover</dt>" not in _side(ip) and "home-beta" not in _side(ip)
+      and '<dt>Project</dt><dd><a href="/projects/beta">home/Beta</a>' in _side(ip)
       and '<dt>Priority</dt><dd>P2</dd></dl>' in _side(ip) and _side(ip).find("<h3>More details</h3>") < _side(ip).find('<dt>Due</dt><dd><span class="badge due">Due in 5 d')
       and '<details class="fold imore" data-fold="item.more"><summary><h3>More details</h3></summary>' in _side(ip) and "<dt>Whose move</dt>" not in _side(ip), _side(ip))
 check("item page: two columns — the title over a wrapper holding the sidebar (first in the source, for the phone) and the main column",
@@ -983,7 +983,7 @@ check("item page: on a phone the Ask and the answer box come before the fields: 
       ".imain{display:contents}.imain>*{order:2}.imain>.istat,.imain>.iask,.imain>.ianswer,.imain>.iwait,.imain>.ioutcome{order:0}.iside{order:1}" in ip[ip.find("@media(max-width:767px)"):], ip[ip.find("@media(max-width:767px)"):][:400])
 check("item page: the id in the h1 is the title's first word, drawn as the title is, and the <title> starts with the id",
       ip.find("<title>a61 · ") > 0 and "main.itempage h1 .hid{font-family:inherit;font-weight:400;color:inherit}" in bq._css(), ip[:400])
-check("item page: the model's state as a tag for an outside wait (Waiting) and an agent's item (On agent)", '<span class="tag t-wait">Waiting</span>' in bq.item_html("a64") and '<span class="tag t-agent">On agent</span> · since ' in bq.item_html("a63") and " · mover <b>" not in bq.item_html("a63") and "<dt>Mover</dt>" in bq.item_html("a63"), bq.item_html("a64")[bq.item_html("a64").find("istate"):][:300])
+check("item page: the model's state as a tag for an outside wait (Waiting) and an agent's item (On agent)", '<span class="tag t-wait">Waiting</span>' in bq.item_html("a64") and '<span class="tag t-agent">On agent</span> · since ' in bq.item_html("a63") and " · mover <b>" not in bq.item_html("a63") and "<dt>Mover</dt>" not in bq.item_html("a63"), bq.item_html("a64")[bq.item_html("a64").find("istate"):][:300])
 # every badge is a GitHub-style label: a pill with a tinted fill, text and border in the value's colour, 12px medium;
 # one colour per value, from the theme tokens, so the board's rows and the item page draw the same label
 _css = bq._css()
@@ -1003,9 +1003,9 @@ check("labels: --relay is the purple in both themes, so the on-others badge matc
 check("labels: p2 is a true yellow in both themes, its text kept to 45% of it in light (5.5:1 on its tint) and all of it in dark",
       "--yellow:#d9b200;--ink:65%;--yellow-ink:45%}" in _css and _css.count("--yellow:#f0c929;--ink:100%;--yellow-ink:100%;") == 2
       and ".badge.prio-p2{--bc:var(--yellow);--ink:var(--yellow-ink)}" in _css, re.findall(r"--yellow[-\w]*:[^;}]*|\.badge\.prio-p2\{[^}]*\}", _css))
-check("item page: the owner links to its view in sala in a new tab, with its machine", f'{_sl("home-beta", arrow=" ↗")} <span class="dim">· testbox</span>' in ip, ip[ip.find("iprops"):][:600])
+check("item page: the owner session is not linked to its view in sala (no session is named)", f'{_sl("home-beta", arrow=" ↗")}' not in ip and "· testbox" not in _side(ip), ip[ip.find("iprops"):][:600])
 _ia60 = bq.item_html("a60")
-check("item page: an owner with no live pane is plain text", '<dt>Mover</dt><dd>work-osprey-main <span class="dim">· testbox</span></dd>' in _side(_ia60), _side(_ia60))
+check("item page: an owner with no live pane is not named either", "work-osprey-main" not in _side(_ia60) and "<dt>Mover</dt>" not in _side(_ia60), _side(_ia60))
 sala_on(False)
 check("item page: the project links its details page in the same tab, and its gbrain page", '<dd><a href="/projects/beta">home/Beta</a> <span class="dim">·</span> <a href="https://example.invalid/Beta" target="_blank" rel="noopener">gbrain page ↗</a></dd>' in ip, ip[ip.find("iprops"):][:600])
 check("item page: next as a list, a line whole with its mover named, description as on the board", '<h2>Next</h2></summary><ul class="inext" aria-label="Next steps"><li class="cl-open"><span class="cb" aria-hidden="true"></span><div class="cl-b"><span class="sr">To do: </span><span class="cl-t">the owner: pick vendor A or B; then tell the keeper</span></div></li></ul>' in ip and '<h2>Background</h2></summary><div class="desc md"><p>x</p>\n</div>' in ip, ip[ip.find("<h2>Next"):][:400])
@@ -1157,7 +1157,7 @@ check("history: every event, newest first, in the instance timezone, with the un
     ("Sat Feb 21st 08:00", "hold", "parked · wake Mon Mar 2nd"),
     ("Fri Feb 20th 11:30", "due", "due moved: Fri Feb 27th → Mon Mar 2nd"),
     ("Thu Feb 19th 10:00", "needs", "moved to Waiting"),
-    ("Thu Feb 19th 09:00", "created", "created as “history item” · Your move · mover the owner · created by home-beta")] and more == 0, txt)
+    ("Thu Feb 19th 09:00", "created", "created as “history item” · Your move · mover the owner · created by nobody")] and more == 0, txt)
 gp = bgs.item_html("a70")
 check("history: on the page, with the time and the event", '<h2>History <span class="count">8</span></h2></summary><ul class="hist"><li class="ev ev-edit"><div class="eh"><span class="t">Sun Feb 22nd 18:30</span></div>' in gp
       and '<li class="ev ev-completed"><div class="eh"><span class="t">Sun Feb 22nd 18:05</span></div><div class="w"><div class="eb">completed</div></div></li>' in gp, gp[gp.find("<h2>History"):][:600])
@@ -2330,7 +2330,7 @@ jcommit(m_next="decide", updated=at(4, 9), state_updated=at(4, 9), confirmed=at(
 bj = ui_render.Board(str(J), now=know); jev = [(bj.when(ts), k_, re.sub(r"<[^>]+>", "", h_)) for ts, k_, h_ in bj.item_events(bj.item("a90"))[0]]
 check("ask/stale history: a confirm alone reads 'confirmed' at its time; an ask set or edited reads 'ask edited'; a state change is not a confirm event", jev == [
     ("Sun Feb 22nd 09:00", "edit", "next: decide"), ("Sat Feb 21st 12:00", "edit", "ask edited"), ("Sat Feb 21st 11:00", "confirm", "confirmed"),
-    ("Fri Feb 20th 10:00", "edit", "ask edited"), ("Thu Feb 19th 09:00", "created", "created as “confirm item” · Your move · mover the owner · created by home-beta")], jev)
+    ("Fri Feb 20th 10:00", "edit", "ask edited"), ("Thu Feb 19th 09:00", "created", "created as “confirm item” · Your move · mover the owner · created by nobody")], jev)
 
 # ---- error handling on the landing page
 # stale / unreachable: the render stamp, the banner, the poll and its guards, the warn threshold
