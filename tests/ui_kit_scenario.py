@@ -198,11 +198,11 @@ for name, sec in (("Your move", yours), ("On agent", agents), ("Waiting", waits)
 check("Your move: the answer form sits under the detail, in the actions", re.search(r'<div class="ir-det">.*?</div><div class="ir-act"><form class="hanswer', yours, flags=re.S) is not None)
 check("Your move: the form keeps the hooks the page script reads (data-gid, hgoal)", 'data-gid="a1"' in yours and 'class="hgoal"' in yours)
 check("an amber or red age only on Your move", ("ir-age amber" in yours or "ir-age red" in yours) and "ir-age amber" not in waits + agents and "ir-age red" not in waits + agents)
-check("Waiting: the who line says who picks it up / watched by", all(re.search(r'class="ir-who">.*? (picks|to pick) it up', li) for li in lis(waits)))
+check("Waiting: the who line names no session (no 'picks it up' of a session's)", all(not re.search(r'class="ir-who">[^<]*(picks|to pick) it up', li) and "alpha-" not in "".join(re.findall(r'class="ir-who">.*?</span>', li)) for li in lis(waits)))
 check("Waiting: 'Until <day>: <what>' leads the detail", "Until Thu Nov 5th" in waits)
 check("Waiting: the next step follows as 'after the wait: X' on its own line", waits.count("after the wait:") == 3, waits.count("after the wait:"))
 check("Waiting: no old 'waits until' prose, no 'next:' label", "waits until" not in waits and "next:" not in waits)
-check("On agent: the mover is the who line", 'class="ir-who">' in agents)
+check("On agent: the who line names no session", not re.search(r'class="ir-who">[^<]*(alpha|beta|gamma)-', agents))
 check("a row carries its anchor id for the page script (closest li[id])", all(re.search(r'<li class="irow[^"]*" id="[^"]+"', li) for li in lis(yours) + lis(waits)))
 check("headings are sentence case with a count", all(f"<h2>{w} <span" in home for w in ("Your move", "On agent", "Queued for release", "Waiting")) and "<h2>Agents at work" not in home and "at work" not in home.lower() and "<h2>YOUR MOVE" not in home)
 
@@ -376,17 +376,16 @@ def page(gid, **kw): return bd.item_html(gid, answer=None)
 p14, p1, p6, p10 = page("a14"), page("a1"), page("a6"), page("a10")
 check("item page: the title is `#id subject` (no '[work]', no ' · ' between), never the goal", re.search(r'<h1><span class="hid">a14</span> An item with steps behind it</h1>', p14) is not None and "<title>a14 · An item with steps behind it</title>" in p14, re.findall(r"<h1>.*?</h1>", p14))
 check("item page: the goal is the line under the title", '<p class="igoal">Ship the review</p>' in p14)
-check("item page: the header line is the state tag and since, never the mover (the sidebar's Mover row opens the panel and names it, once)",
+check("item page: the header line is the state tag and since, never the mover, and the sidebar has no Mover row naming a session",
       re.search(r'<p class="istate"><span class="tag t-agent">On agent</span> · since <span class="tip[^>]*>[^<]+</span></p>', p14, flags=re.S) is not None
-      and re.search(r'<aside class="iside"[^>]*><dl class="sgrp"><dt>Mover</dt><dd>[^<]*(?:<[^>]*>[^<]*)*?</dd><dt><span title="[^"]*">Creator</span>', p14) is not None and p14.count("<dt>Mover</dt>") == 1
-      and "<dt>Mover</dt>" not in p14.split("More details")[-1], re.findall(r'<p class="istate">.*?</p>', p14))
+      and "<dt>Mover</dt>" not in p14, re.findall(r'<p class="istate">.*?</p>', p14))
 check("item page: Your move and Waiting say so in the tag", 'class="tag t-you">Your move</span>' in p1 and 'class="tag t-wait">Waiting</span>' in p6)
 check("item page: a closed item says Done with its reason in plain words", 'class="tag t-done">Done</span>' in p10 and '<p class="ireason">' in p10 and "Alive" not in p10)
 check("item page: no 'Last change' line under the title (the state line stands alone); the state line and the History still render",
       all("ilast" not in p_ and "Last change" not in p_ and "· updated" not in p_ for p_ in (p14, p1, p6, p10)) and re.search(r'<p class="istate">', p14) is not None and re.search(r'<p class="istate">', p10) is not None
       and 'id="history"' in p14 and '<ul class="hist">' in p14)
 check("item page: the old state words are gone (Alive, Mover and then, whose move)", not re.search(r"\bAlive\b|Mover and then|whose move", p14 + p1 + p6))
-check("item page: Details of a waiting item have no Then row (an agent picks it up, in the wait block), and no Expected by, without the owner's name or the basis", ">Then</dt>" not in p6 and ">Picks it up</dt>" in p6 and "Expected by" not in p6 and "needs set" not in p6 + p1 + p14 and "no date of its own" not in p6 + p1 + p14)
+check("item page: Details of a waiting item have no Then row (an agent picks it up, in the wait block), and no Expected by, without the owner's name or the basis", ">Then</dt>" not in p6 and ">Picks it up</dt>" not in p6 and "Expected by" not in p6 and "needs set" not in p6 + p1 + p14 and "no date of its own" not in p6 + p1 + p14)
 check("item page: priority P1 is a red tag, P2 is plain text", 'class="tag t-p1">P1</span>' in p14 and "<dd>P2</dd>" in p1 and "badge prio" not in p14 + p1)
 nx14 = p14[p14.find("<h2>Next</h2>"):p14.find('<details class="fold" data-fold="item.description"')]
 check("item page: Next shows the newest finished step and the open step, and one fold of the other earlier ones with their count (a dropped step is not a done one)",
@@ -410,7 +409,7 @@ bd2 = Bd()
 h31, h32, h33 = (bd2.item_html(g, answer=None) for g in ("a31", "a32", "a33"))
 check("History: your-call → your-step reads 'moved to Your move' (the stored state's word, not the lane's)", "moved to <b>Your move</b>" in h31 and "moved to <b>On agent</b>" not in h31, re.findall(r"moved to <b>[^<]*</b>", h31))
 check("History: an item with no stored state is read by its lane", "moved to <b>On agent</b>" in h32, re.findall(r"moved to <b>[^<]*</b>", h32))
-check("History: the creation line says the list's word (item 32 was born asking for a decision), not 'your call' / 'on agent'", re.search(r"created as “[^”]*” · Your move · ", h31) is not None and re.search(r"created as “[^”]*” · Your move · ", h32) is not None and re.search(r"created as “[^”]*” · On agent · ", h33) is not None, re.findall(r"created as [^<]*", h31 + h32 + h33)[:3])
+check("History: the creation line says the list's word (item 32 was born asking for a decision), not 'your call' / 'on agent'", re.search(r"created as “[^”]*” · Your move · ", h31) is not None and re.search(r"created as “[^”]*” · Your move · ", h32) is not None and re.search(r"created as “[^”]*” · On agent\b", h33) is not None, re.findall(r"created as [^<]*", h31 + h32 + h33)[:3])
 check("History: no page carries 'your call', 'on others' or 'on agent' as a whose-move word", not re.search(r"· (?:your call|on others|on agent)\b|whose move", h31 + h32 + h33 + p1 + p6 + p14), None)
 check("History: a stored state that is no string does not raise", "<h1>" in h33 and "state cleared" in h33, re.findall(r"state cleared[^<]*", h33))
 check("list_word is looked up safely: a list, None and an unknown word give no word", [r2.list_word(x) for x in (["a"], None, "nonsense", {"a": 1})] == ["", "", "", ""] and r2.list_word("your-step", "") == "Your move" and r2.list_word(["a"], "relay") == "Waiting")
@@ -575,7 +574,7 @@ finally:
     if _all: ld.unclear(_keys)
 check("Closed card: the closes are back after the Undo (the later checks read them)", len(ld.records()) == 3 and closed_card(Bd())["new"] == 3)
 check("queued: the renamed header and card say On agent, never Agents at work, on the home page", "<h2>On agent <span" in ag and "at work" not in h.lower(), None)
-check("queued: the row is the agent row (mover on its who line)", 'class="ir-who">' in q)
+check("queued: the row is the agent row, its who line names no session", 'class="ir-id">' in q and not re.search(r'class="ir-who">[^<]*alpha-', q))
 bq = r2.Board(str(T / "store"), now=None)
 HEADS = ("Your move", "On agent", "Queued for release", "Waiting")
 def group_heads(pg): return re.findall(r'<h3 class="iscope">([^<]*?) <span class="count">(\d+)</span>', pg)
@@ -1082,7 +1081,7 @@ check("the item page says 'handed over, not yet taken' for a session that has no
       "handed over, not yet taken" in b15.item_html("a74") and "not yet taken" not in b15.item_html("a75") and "not yet taken" not in b15.item_html("a76"))
 def row_of14(h, gid): return next((li for li in lis(h) if f'<span class="ir-id">a{gid}</span>' in li), "")
 h15 = b15.html()
-check("the home row says 'handed to <session>, not yet taken' for a session, in the wrapping who line; never for his own hand-over", "handed to" in row_of14(h15, 74) and "not yet taken" in row_of14(h15, 74)
+check("the home row names no session for a hand-over to one: no 'handed to <session>, not yet taken', no session name, and never 'not yet taken' for his own hand-over", "not yet taken" not in row_of14(h15, 74) and "gamma-sweeper" not in row_of14(h15, 74) and 'class="ir-link"' in row_of14(h15, 74)
       and "not yet taken" not in row_of14(h15, 75) and "not yet taken" not in row_of14(h15, 76), (row_of14(h15, 74)[-400:], row_of14(h15, 75)[-300:]))
 
 # the Done button and the notice after Done
@@ -1132,8 +1131,8 @@ check("the dated wait row says what it waits for: 'Until <day>' and the step aft
 check("the brief counts the doing items that read as waiting for their dates", "have a date more than" in b17.brief(), b17.brief()[:600])
 
 pg14 = Bd().item_html("a14")
-check("Next: a done step and a dropped step each open their byline with the verb, then who and when", re.search(r'<span class="cl-by"><b>done</b> by alpha-builder · [^<]+</span>', pg14) is not None
-      and re.search(r'<span class="cl-by"><b>dropped</b> by alpha-builder · [^<]+</span>', pg14) is not None, pg14[pg14.find("iearlier"):][:900])
+check("Next: a done step and a dropped step each open their byline with the verb, then when, and no session (who) between", re.search(r'<span class="cl-by"><b>done</b> · [^<]+</span>', pg14) is not None
+      and re.search(r'<span class="cl-by"><b>dropped</b> · [^<]+</span>', pg14) is not None and "by alpha-builder" not in pg14, pg14[pg14.find("iearlier"):][:900])
 
 item(77, owner="deadbeef-dead-4dea-8dea-deadbeefdead", project="projects/alpha", subject="[work] closed with no session", status="completed", age=2 * 86400, outcome="done", reason="it shipped on schedule", needs=[])
 b18 = Bd(); d77 = next(r for r in b18.done if r["gid"] == "a77")

@@ -361,7 +361,7 @@ def part_brief():
               and 'name="choice"' in article(brief("a18")[0].text), (asked("a18"), article(brief("a18")[0].text)[:1500]))
         check("with no options stored its line keeps all it says", asked("a19") == "has relayword arrived? · Options: tailword or drop", asked("a19"))
         r3, d3 = brief("a3"); a3 = article(r3.text)
-        check("an item on its agent has the Now box with who has it, not the state or the age the head says, and the comment box at the foot, outside it", re.search(r'<div class="nbox"><b class="nl">Now</b><p class="nq"><b>Mover</b> (?:(?!</p>).)+</p></div>', a3) and 'class="tip ir-age"' in a3 and a3.find("</ol>") < a3.find("<form")
+        check("an item on its agent has the Now box without the session that has it (a session is no one a member reads), not the state or the age the head says, and the comment box at the foot, outside it", '<div class="nbox"><b class="nl">Now</b>' in a3 and "<b>Mover</b>" not in a3 and 'class="tip ir-age"' in a3 and a3.find("</ol>") < a3.find("<form")
               and set(d3.tips) == {"xp-brief-help-a3"} and 'class="iask"' not in a3, a3)
         r4, d4 = brief("a4"); a4 = article(r4.text)
         check("a closed item shows its goal and its result box, no other background and no answer box", 'class="nbox ok"' in a4 and not d4.forms and "zebraword" not in a4 and "pointone" not in a4 and set(d4.tips) == {"xp-brief-help-a4"}, a4)
@@ -520,7 +520,7 @@ def part_brief():
         check("…and its Next is the item's own next step, the old brief's After under Background", "look again" in nx and "40 seconds" not in nx
               and "it ends in 40 seconds." in fold_of(a34, "Background")[1], a34)
         a35, box = now_box("a35")
-        check("an item an agent holds names who has it, and draws no old question", "team-back" in box and "briefq" not in box and "briefq" in fold_of(a35, "Background")[1], a35)
+        check("an item an agent holds names no session, and draws no old question", "team-back" not in box and "Mover" not in box and "briefq" not in box and "briefq" in fold_of(a35, "Background")[1], a35)
         put_canvas(16, "a34", PAGE("waitingcanvasword"))
         a34, box = now_box("a34")
         check("a waiting item's canvas that asks nothing is shown in the Now box", "/canvas/16/raw" in box and a34.count("/canvas/16/raw") == 1, a34)
@@ -550,9 +550,9 @@ def part_brief():
               {"text": "Oliver: picked A", "status": "decided", "at": 40.0}, {"text": "Oliver: pressed it", "status": "done", "at": 50.0},
               {"text": "home-here: gone", "status": "dropped", "at": 60.0}, {"text": "home-here: open", "status": "open"}]
         words = [w for w, _ in _ptl.rows(cl, {"timeline": [{"at": 20.0, "by": "x", "text": "said20"}, {"at": 45.0, "by": "x", "text": "said45"}]}, [{"kind": "decision", "step": True, "ts": 50.0}])]
-        check("rows: sentences and his answers in time order, a step done after the first sentence left out unless it is his Done", words == ["home-here: early", "said20", "Oliver: picked A", "said45", "Oliver: pressed it"], words)
+        check("rows: sentences and his answers in time order, a step done after the first sentence left out unless it is his Done", words == ["early", "said20", "Oliver: picked A", "said45", "Oliver: pressed it"], words)
         words = [w for w, _ in _ptl.rows(cl, {})]
-        check("rows: an item with no sentence shows every finished step and answer, as before", words == ["home-here: early", "home-here: later", "Oliver: picked A", "Oliver: pressed it"], words)
+        check("rows: an item with no sentence shows every finished step and answer, as before", words == ["early", "later", "Oliver: picked A", "Oliver: pressed it"], words)
 
         # ---- 4g. the head says the state and its age once: nothing under it says them again, and what the head does not say stays
         for k, what in (("a35", "an agent's"), ("a34", "a waiting"), ("a9", "a to-do"), ("a1", "a decision"), ("a4", "a completed")):

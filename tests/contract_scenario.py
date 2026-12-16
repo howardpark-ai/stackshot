@@ -264,7 +264,7 @@ cfg.CFG["client"]["session_view"] = "https://sala.example.org/#s={name}"; cfg.CF
 SV = '<a href="https://sala.example.org/#s=work-term" target="_blank" rel="noopener" title="open this session in sala">work-term'
 bt = ui_render.Board(str(T / "store"))      # the item page is drawn by the ui renderer
 ip3 = bt.item_html("a3")
-check("sala link: the item page's owner, live from its checkin, links to its view in sala", f'{SV} ↗</a>' in ip3 and TERM not in ip3, ip3[ip3.find("iside"):][:600])
+check("sala link: the item page names no session, so it has no link to the owner's view in sala", f'{SV} ↗</a>' not in ip3 and SV not in ip3.split("<script", 1)[0] and TERM not in ip3, ip3[ip3.find("iside"):][:600])
 check("sala link: an inline mention of the session links to it too", f'Ask {SV}</a> about it' in ip3, ip3[ip3.find('class="desc"'):][:400])
 check("a cloud session keeps its claude.ai link in board.md (cloud.py)", bt.url(r4) == "https://claude.ai/code/session_01XYZ", bt.url(r4))
 ip4 = bt.item_html("a4"); _own4 = ip4[ip4.find("<dt>Mover</dt>"):ip4.find("</dd>", ip4.find("<dt>Mover</dt>"))]

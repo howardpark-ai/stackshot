@@ -82,11 +82,11 @@ def get_of(i):
 for i, label in ((1, "id"), (2, "old name")):
     pg, gt = text_of(i), get_of(i)
     check(f"1 {label}: the item page never shows the id", PL not in pg and BD not in pg, [m for m in (PL, BD) if m in pg])
-    check(f"1 {label}: the item page names the current name of the mover", LEAD in pg and LEAD_OLD not in pg, pg[:400])
+    check(f"1 {label}: the item page names no session, not the current name of the mover and not the old one", LEAD not in pg and LEAD_OLD not in pg, [m for m in (LEAD, LEAD_OLD) if m in pg])
     check(f"1 {label}: get never shows the id or the old name", PL not in gt and BD not in gt and LEAD_OLD not in gt, gt[:600])
     st, body = client_item.payload(f"a{i}")
     check(f"1 {label}: the client item names the current mover", st == 200 and body.get("mover") == LEAD, body)
-check("1 twin: a name two sessions carry is shown as stored, never as either of them", TWIN in text_of(3) and TWIN in get_of(3) and "proj-x1" not in text_of(3) and "proj-x2" not in get_of(3))
+check("1 twin: a name two sessions carry is not on the item page; get shows it as stored, never as either of them", TWIN not in text_of(3) and TWIN in get_of(3) and "proj-x1" not in text_of(3) and "proj-x2" not in get_of(3))
 
 # ---- 2. the hand-off
 for i, label in ((1, "id"), (2, "old name")):

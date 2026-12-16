@@ -237,7 +237,7 @@ check("the item page's layout (GitHub's issue layout): the title, then the sideb
       "state line, Ask, the answer box, Next, Background and History in that order; the form is in the main column, not the sidebar",
       0 < p1.index("</h1>") < p1.index('<aside class="iside"') < p1.index("</aside>") < p1.index('<div class="imain">')
       and 0 <= _m1.find('<div class="istat">') < _m1.find('<div class="iask">') < _m1.find('<form class="ianswer"') < _m1.find("<h2>Next</h2>")
-      < _m1.find("<h2>Background</h2>") < _m1.find("<h2>History") and "<dt>Then</dt>" in p1[p1.index('<aside class="iside"'):p1.index("</aside>")],
+      < _m1.find("<h2>Background</h2>") < _m1.find("<h2>History") and "<dt>Then</dt>" not in p1[p1.index('<aside class="iside"'):p1.index("</aside>")],
       p1[p1.find("</h1>"):][:600])
 check("the note box and its one Send: an answer while the item needs his decision",
       '<textarea id="atext" name="text"' in p1 and '<button type="submit" class="b main sendbtn" name="act" value="answer" aria-label="Send"><svg' in p1 and ">Send</button>" not in p1
@@ -758,12 +758,12 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
           'class="iask istep"' in pg and 'name="act" value="done">Done</button>' in pg and 'name="act" value="note" aria-label="Send" data-needs-text><svg' in pg and "Send note" not in pg and pg.count('name="act"') == 2 and re.findall(r'name="act" value="([a-z]+)"', pg) == ["note", "done"]
           and 'class="b done" name="act" value="done"' in pg and 'class="b main" name="act" value="done"' not in pg and 'value="send"' not in pg and 'value="comment"' not in pg and 'placeholder="Note' not in pg
           and "Note for the next mover (optional)" in pg and "Send with an empty box finishes the step" not in pg and "A note, or nothing to finish the step" not in pg and 'name="token"' in pg and 'name="choice"' not in pg, pg[pg.find("Your step") - 200:][:600] if "Your step" in pg else pg[:300])
-    check("after Done the item page's notice names who takes it: Done: home-agent takes it from here.", "Done: home-agent takes it from here." in pg_done, re.findall(r'class="isent[^>]*>.*?</p>', pg_done))
+    check("after Done the item page's notice names no session: Done: the item goes on to its next mover.", "Done: the item goes on to its next mover." in pg_done and "home-agent" not in "".join(re.findall(r'class="isent[^>]*>.*?</p>', pg_done)), re.findall(r'class="isent[^>]*>.*?</p>', pg_done))
     pg_dn = page("/items/a13?sent=donenote").text; pg_en = page("/items/a13?sent=emptynote").text
-    check("after Done with a note the item page's notice says the note went along and names who takes it; after Send note on a blank box it says a note is needed, not that an option is to be picked",
-          "Done: home-agent takes it from here, and your note went along." in pg_dn and "Nothing sent: write a note to send it." in pg_en and "pick an option" not in pg_en, (re.findall(r'class="isent[^>]*>.*?</p>', pg_dn), re.findall(r'class="isent[^>]*>.*?</p>', pg_en)))
+    check("after Done with a note the item page's notice says the note went along and names no session; after Send note on a blank box it says a note is needed, not that an option is to be picked",
+          "Done: the item goes on to its next mover, and your note went along." in pg_dn and "home-agent" not in "".join(re.findall(r'class="isent[^>]*>.*?</p>', pg_dn)) and "Nothing sent: write a note to send it." in pg_en and "pick an option" not in pg_en, (re.findall(r'class="isent[^>]*>.*?</p>', pg_dn), re.findall(r'class="isent[^>]*>.*?</p>', pg_en)))
     b_ = ui_render.Board(str(STORE))
-    check("after a note on the step the item page's notice names who has it", "Sent: home-agent has your note and decides whether the step is done." in page("/items/a41?sent=stepreply").text
+    check("after a note on the step the item page's notice names no session who has it", "Sent: your note is on the item and its next mover has it." in page("/items/a41?sent=stepreply").text and "home-agent" not in "".join(re.findall(r'class="isent[^>]*>.*?</p>', page("/items/a41?sent=stepreply").text))
           and "Sent: home-agent has your note" in ui_render.Board(str(STORE)).sent_html({"sent": "stepreply"}, "home-agent") and "hands the item back to you if it was a question" in ui_render.Board(str(STORE)).sent_html({"sent": "stepreply"}))
     check("sent_html: Done with a name says who takes it, without one it says the item goes on; nostep warns", "Done: home-agent takes it from here." in b_.sent_html({"sent": "done"}, "home-agent") and "goes on to its next mover" in b_.sent_html({"sent": "done"}) and "no step for you any more" in b_.sent_html({"sent": "nostep"})
           and "went along" not in b_.sent_html({"sent": "done"}, "home-agent") and "your note went along" in b_.sent_html({"sent": "donenote"}) and "Done: home-agent takes it from here, and your note went along." in b_.sent_html({"sent": "donenote"}, "home-agent"))
@@ -787,9 +787,9 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
 snap("answers")
 # ---- 7. History: one line per answer
 h1, h5, h2 = ui_render.Board(str(STORE)).item_html("a1"), ui_render.Board(str(STORE)).item_html("a5"), ui_render.Board(str(STORE)).item_html("a2")
-check("History: the answer is one entry per revision — its author and time on the header, a bullet each for what the answer changed (whose move, the ask and the options leaving, each with its line), then Oliver (board): <choice>",
+check("History: the answer is one entry per revision — its author and time on the header, a bullet each for what the answer changed (the ask and the options leaving, no line for a session's move, each with its line), then Oliver (board): <choice>",
       re.search(r'<li class="ev ev-answer"><div class="eh"><b>Oliver</b> · <span class="t">[^<]+</span></div><div class="w"><div class="eb">moved to <b>On agent</b></div><div class="eb">the ask was: whether to ship<details class="ehold"><summary class="more">the whole ask</summary><div class="body md">.*?</div></details></div>'
-                r'<div class="eb">the options were:</div><div class="eb osub"><b>Wait</b>: Wait for the next release</div><div class="eb osub"><b>Ship</b> \(recommended\): Ship it now as it is · <b>picked</b></div><div class="eb osub"><b>Drop</b>: Drop the feature</div><div class="eb">mover: [^<]+ → <b>[^<]+</b></div><div class="eb">ask cleared</div><div class="eb">options cleared</div><div class="eb">Oliver \(board\): <b>Ship</b></div></div></li>', h1, re.S) is not None,
+                r'<div class="eb">the options were:</div><div class="eb osub"><b>Wait</b>: Wait for the next release</div><div class="eb osub"><b>Ship</b> \(recommended\): Ship it now as it is · <b>picked</b></div><div class="eb osub"><b>Drop</b>: Drop the feature</div><div class="eb">ask cleared</div><div class="eb">options cleared</div><div class="eb">Oliver \(board\): <b>Ship</b></div></div></li>', h1, re.S) is not None,
       re.findall(r'<li class="ev ev-answer">.*?</li>', h1))
 check("History: a comment's line is marked comment; a choice with a note shows both",
       "Oliver (board): What about the\nother box? <span class=\"dim\">· comment</span>" in h5 and "Oliver (board): <b>Approve</b> — go, but tell Pat first" in h2,

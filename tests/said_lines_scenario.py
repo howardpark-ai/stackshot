@@ -795,10 +795,10 @@ release runs is under Queued for release whether it read on an agent or waiting 
     pq = {int(r["gid"][1:]): (r, m) for ps in bq.home_lists().values() for r, m in ps}
     r11, m11 = pq[11]
     html = bq.home_row(r11, m11, "release", named=True)
-    check("4 the row of a waiting item in the queue names its mover", "worker-a" in html and "no mover" not in html.lower(), html[:600])
+    check("4 the row of a waiting item in the queue names no session", "worker-a" not in html and "no mover" not in html.lower(), html[:600])
     r14, m14 = pq[14]
     h14 = bq.home_row(r14, m14, "release", named=True)
-    check("4 an item with no mover in the queue is under Queued for release and its row is not blank (its project's front agent, or the dim no-mover word)", 14 in Lq["release"] and 14 not in Lq["waiting"] and re.search(r'class="ir-who"><span class="hwho[^"]*">[^<]+<', h14), h14[:600])
+    check("4 an item with no mover in the queue is under Queued for release and its row names no session", 14 in Lq["release"] and 14 not in Lq["waiting"] and 'class="ir-who"' not in h14 and 'class="ir-link"' in h14, h14[:600])
     check("4 the state kind of such an item is the release's, of a plain waiting one the wait's", bq.state_kind(rd(11) | {"gid": "a11"}) == bq.state_kind(rd(10) | {"gid": "a10"}) and bq.state_kind(rd(2) | {"gid": "a2"}) != bq.state_kind(rd(11) | {"gid": "a11"}), (bq.state_kind(rd(11) | {"gid": "a11"}), bq.state_kind(rd(2) | {"gid": "a2"})))
     check("4 with no release running the lists are the same as without the rule", lists_of(board())["release"] == [], lists_of(board())["release"])
 

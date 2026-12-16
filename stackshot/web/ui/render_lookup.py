@@ -3,6 +3,7 @@ import datetime
 import html as H
 import re
 from stackshot.anchors.anchors import KINDS as _KIND, hub_of as _hub_of
+from stackshot.model import actor_names as _actors
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import _LINK_OR_CODE, _cmd_blocks, ago, anchor_key, badge, box_words as _box_words, esc, esc_dq, linkify, md_block, md_inline, when_words
 from stackshot.core import config as _cfg, datewords as _datewords, members as _members, front_pick as _fp
@@ -486,7 +487,7 @@ class LookupMixin:
         rank = {"in progress": 0, "assigned": 1, "defined": 2, "done": 3}
         e = esc; L = lambda x: self.mentions(e(_words.tr(x)), r["gid"])
         items = "".join(f'<li class="w-{e(l["state"].replace(" ", "-"))}"><span class="wtext">{L(l["text"])}</span>{badge(l["state"], "w-" + l["state"].replace(" ", "-"))}'
-                        + (f'<span class="wagent">{L(_work.agent_name(l["agent"]))}</span>' if l["agent"] else "") + (f'<span class="dim">· {e(self.when(l["ts"]))}</span>' if l["ts"] else "") + '</li>'
+                        + (f'<span class="wagent">{L(_actors.label(_work.agent_name(l["agent"])))}</span>' if l["agent"] and _actors.label(_work.agent_name(l["agent"])) else "") + (f'<span class="dim">· {e(self.when(l["ts"]))}</span>' if l["ts"] else "") + '</li>'
                         for l in sorted(ls, key=lambda l: rank.get(l["state"], 4)))
         return f'<dt>{esc(_t("item.work"))} <span class="count">{len(ls)}</span></dt><dd><ul class="iwork">{items}</ul></dd>'
     # ---------------- the trailers: his words on an item ----------------
@@ -503,13 +504,10 @@ class LookupMixin:
         summary = f'<summary>{badge(label, "said" + ("" if checked else " unchecked"))}</summary>'
         if ent is None:
             return f'<details class="said" id="{e(_said.anchor(n))}">{summary}<div class="sbody"><span class="dim">{_t("said.no_record")}</span></div></details>'
-        x = self.sess_of(ent["session"]) or {}
-        nm = x.get("name") or ent["session"] or _t("said.unknown_session")
-        sess = self.sess_html(nm)
         when = f' · {e(self.when(ent["ts"]))}' if ent["ts"] else ""
         chk = _t("said.checked") if checked else (_t("said.unchecked_why", why=e(ent["why"])) if ent.get("why") else _t("said.unchecked"))
         return (f'<details class="said" id="{e(_said.anchor(n))}">{summary}<div class="sbody"><blockquote>{e(ent["quote"])}</blockquote>'
-                f'<span class="smeta">{_t("said.meta", owner=e(self._owner_name()), sess=sess, when=when, chk=chk)}</span></div></details>')
+                f'<span class="smeta">{_t("said.meta_bare", owner=e(self._owner_name()), when=when, chk=chk)}</span></div></details>')
     def words_language(self, ref):
         """The language the project of the item `ref` (its row, or its board id) is marked with, "" for none or an item the board does not hold."""
         try:

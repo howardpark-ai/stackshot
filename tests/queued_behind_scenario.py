@@ -218,11 +218,11 @@ for label, md in (("the home page's Board", False), ("board.md's Board", True)):
     check(f"4 {label}: only the two idle items changed list", sorted(set(L0[AG]) - set(L1[AG])) == ["a2", "a4"] and sorted(set(L1[WT]) - set(L0[WT])) == ["a2", "a4"] and set(L1[AG]) <= set(L0[AG]), (L0, L1))
 on(); b = board()
 pairs = {r["gid"]: m for ps in b.home_pairs().values() for r, m in ps}
-check("4 a queued item's reading is waiting on an item, after the item in hand, with its own mover (the home page names the mover on the row)", pairs["a2"].state == MODEL.WAITING and pairs["a2"].wait.kind == "item" and pairs["a2"].wait.after == ("a1",)
+check("4 a queued item's reading is waiting on an item, after the item in hand, with its own mover (the home page names no session on the row)", pairs["a2"].state == MODEL.WAITING and pairs["a2"].wait.kind == "item" and pairs["a2"].wait.after == ("a1",)
       and pairs["a2"].wait.queued and pairs["a2"].wait.mover == "home-peer" and pairs["a4"].wait.after == ("a1",), pairs["a2"])
 rows = {r["gid"]: r for ps in b.home_pairs().values() for r, m in ps}
 hrow = b.home_row(rows["a2"], pairs["a2"], WT, named=True)
-check("4 its row says `Queued behind` with a link to the item in hand, never `After`, and names the mover", "Queued behind <a" in hrow and 'href="/items/a1"' in hrow and "After <a" not in hrow and "home-peer" in hrow, hrow[:900])
+check("4 its row says `Queued behind` with a link to the item in hand, never `After`, and names no session", "Queued behind <a" in hrow and 'href="/items/a1"' in hrow and "After <a" not in hrow and "home-peer" not in hrow, hrow[:900])
 page = b.item_html("a2")
 check("4 its item page names the item in hand, says why it waits, and shows it as waiting (the item in hand shows no such line)", 'href="/items/a1"' in page and "· queued</span>" in page and "Its mover is working on that item first." in page and "Its mover is working on that item first." not in b.item_html("a1"), page[:200])
 cnt = b.phase_counts()

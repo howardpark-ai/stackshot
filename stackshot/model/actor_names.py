@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from stackshot.core import members as _members
+from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import sessions_registry as _sr
 
 UUID_RX = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
@@ -22,7 +23,13 @@ def is_agent(name: Any) -> bool:
     n = " ".join(str(name or "").split())
     if not n or _members.is_member(n):
         return False
-    return bool(UUID_RX.fullmatch(n)) or _sr.resolve(n) is not None or n in _sr.load().by_name
+    return bool(UUID_RX.fullmatch(n)) or _sr.resolve(n) is not None or n in _sr.load().by_name or n in _fleet_names()
+
+
+def _fleet_names() -> set[str]:
+    """The names of the sessions the fleet view holds (a board with no registry still knows its panes by these)."""
+    try: return {" ".join(str(x.get("name") or "").split()) for x in _fleet.sessions().values() if isinstance(x, dict)} - {""}
+    except Exception: return set()
 
 
 def drop_opener(line: Any) -> str:

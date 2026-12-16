@@ -54,6 +54,7 @@ from stackshot.core import store as _core_store, members as _members
 from stackshot.web.ui import render as ui_render, brief as _brief
 from stackshot.web import i18n as _i18n, home as _home, itempage as _ip
 from stackshot.model import steps as _steps
+from stackshot.web.ui import search as _search
 try: from stackshot.model import actor_names as _actors
 except ImportError: _actors = None      # main's code: the rule has no home yet, the checks that name it fail
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
@@ -82,6 +83,17 @@ store_meta(CASES["gone"], next=f"{GONE}: {SECRET} two", mover="site-builder",
 CASES["name"] = create("home-sparrow-main")
 store_meta(CASES["name"], next=f"home-sparrow-main: {SECRET} three\nsite-builder: and then this", mover="home-sparrow-main",
            steps=[{"text": f"home-sparrow-main: {SECRET} three", "status": "open"}, {"text": "site-builder: and then this", "status": "done", "by": "site-builder", "at": 1760000000.0}])
+# 5. the people around the lines: a session as the item's mover, its creator and owner (the sidebar rows), the one who takes it after the owner (`then`), and the one who wrote the last revision (search row)
+CASES["people"] = create("home-sparrow-main")
+store_meta(CASES["people"], mover="home-sparrow-main", written_by=SESS["eng"][0], next=f"home-sparrow-main: {SECRET} four")
+CASES["then"] = create("home-sparrow-main")
+store_meta(CASES["then"], mover=OWNER, then="site-builder", written_by="site-builder", next=f"site-builder: {SECRET} five")
+# 6. the More details fold: an open step a session opened, with a status tag (On agent), a legacy work line (the Work list), a session observer, and a said entry the owner spoke in a session
+CASES["tagged"] = create("home-sparrow-main")
+store_meta(CASES["tagged"], mover="home-sparrow-main", next=f"home-sparrow-main: {SECRET} six", observers=["home-sparrow-main", "site-builder"],
+           steps=[{"text": f"home-sparrow-main: {SECRET} six", "status": "open", _steps.TAG: {"text": "on it", "state": "in progress", "ts": 1760000200.0}}],
+           work=[{"text": "a legacy line", "agent": "site-builder", "state": "in progress", "ts": 1760000300.0}],
+           said=[{"tag": "Acked-by", "quote": "go ahead", "session": SESS["main"][0], "msg": "x1", "ts": 1760000400.0, "checked": True}])
 before = {k: item(g)["metadata"] for k, g in CASES.items()}
 
 def plain(h): return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)\b.*?</\1>", " ", str(h), flags=re.S))).strip()
@@ -104,6 +116,10 @@ def member_fields(g, board):
             home = board.html()
             out[f"home cards [{lang}]"] = " ".join(blocks(home, "hnext"))
             out[f"brief [{lang}]"] = _brief.article(board, g, None)[0]
+            out[f"item page whole [{lang}]"] = board.item_html(g)      # the sidebar (Mover, Owner, Creator, Then), the History's who labels and the notice after a send
+            out[f"item page sent [{lang}]"] = board.item_html(g, answer={"action": "/none", "token": "t", "sent": "done", "member": OWNER})
+            out[f"search rows [{lang}]"] = _search.results_html(board, "carry")
+            out[f"home whole [{lang}]"] = home
     return out
 
 board = ui_render.Board(str(_core_store.STORE))
@@ -111,9 +127,8 @@ seen = 0
 for case, g in CASES.items():
     for field, html in member_fields(g, board).items():
         seen += 1
-        # the brief's own facts row may name the mover as a field of its own; this suite is about a session as the actor of a LINE, so it scans the lines
-        if field.startswith("brief"):
-            html = " ".join(m.group(0) for m in re.finditer(r"<li\b.*?</li>", html, flags=re.S) if "mover" not in plain(m.group(0)).lower())
+        if field.startswith("search rows"):      # the rows of the item the case is about
+            html = " ".join(m.group(0) for m in re.finditer(r"<li\b.*?</li>", html, flags=re.S) if f"#{g}" in plain(m.group(0)) or f'/{g}' in m.group(0))
         check(f"{case}: {field} names no session actor", not bad(html), (bad(html), plain(html)[:300]))
 
 # the owner's line keeps its label; the step text itself stays

@@ -42,6 +42,7 @@ def item(i, subject, status="open", su=None, written_by=None, **meta):
 WHOLE80 = "[home] " + "Make the export run finish before the queue change lands on every box today"[:73].rstrip()      # a title at the limit, never cut
 LEGACY_CUT = "[home] Make the export run finish before the queue change lands on every …"        # what an older server stored for a longer one: shown as stored (the repair and the title audit put it right)
 item(90, WHOLE80, mover="home-other", next="home-other: x"); item(91, LEGACY_CUT, mover="home-other", next="home-other: x")
+item(83, "[home] made by Oliver", owner="Oliver", mover="Oliver", next="Oliver: go")
 FIVE = "\n".join(f"Oliver: step {k}" for k in range(1, 6))
 item(1, "[home] ask item", goal="Ship the thing", needs=["decision"], ask=ASK, options=OPTS, mover="Oliver", then="home-other", next=FIVE, priority="p1")
 item(2, "[home] agent item", mover="home-other", next="do the first thing\nhome-other: second thing\n- a sub step\nhome-other: third\nhome-other: fourth",
@@ -151,10 +152,11 @@ check("a your-call item handed to Oliver shows no 'not yet taken' warning", ista
 check("a your-step item handed to Oliver shows no 'not yet taken' warning", istate(p61).startswith("Your move") and "not yet taken" not in p61, istate(p61))
 check("a hand-off to a session that has not taken it shows the warning; one taken does not", "handed over, not yet taken" in istate(p62) and "not yet taken" not in p63, (istate(p62), istate(p63)))
 check("waiting on a time: the state line says Waiting; the wait block has what (his reason), watched by the scheduler, until",
-      istate(p3) == "Waiting · since 3h ago" and re.search(r"Waits on\s+the vendor's holiday\s+Watched by\s+the scheduler\s+Until\s+Thu Jan 1st 2099\s+Picks it up\s+home-other", wt(p3)) is not None, (istate(p3), wt(p3)))
-check("waiting on an item: its close, watched by the server", istate(p4).startswith("Waiting · since") and re.search(r"Waits on\s+a2\s+\(open\)\s+Watched by\s+the server\s+Picks it up\s+home-other", wt(p4)) is not None and "no end date set" not in wt(p4), (istate(p4), wt(p4)))
-check("waiting on an anchor: the event, watched by the anchor module, the backstop", istate(p5).startswith("Waiting · since") and re.search(r"(?s)the review lands\s+Watched by\s+the anchor module\s+Notices seen\s+none since .*?Backstop\s+Sun Feb 1st 2099\s+Picks it up\s+home-other", wt(p5)) is not None, (istate(p5), wt(p5)))
-check("waiting on news only he relays: the party's event, ask by", istate(p6).startswith("Waiting · since") and re.search(r"Acme's the contract\s+\(news only Oliver relays\)\s+Watched by\s+the scheduler\s+Ask by\s+Sun Mar 1st 2099\s+Picks it up\s+home-other", wt(p6)) is not None, (istate(p6), wt(p6)))
+      istate(p3) == "Waiting · since 3h ago" and re.search(r"Waits on\s+the vendor's holiday\s+Watched by\s+the scheduler\s+Until\s+Thu Jan 1st 2099", wt(p3)) is not None, (istate(p3), wt(p3)))
+check("waiting on an item: its close, watched by the server", istate(p4).startswith("Waiting · since") and re.search(r"Waits on\s+a2\s+\(open\)\s+Watched by\s+the server", wt(p4)) is not None and "no end date set" not in wt(p4), (istate(p4), wt(p4)))
+check("waiting on an anchor: the event, watched by the anchor module, the backstop", istate(p5).startswith("Waiting · since") and re.search(r"(?s)the review lands\s+Watched by\s+the anchor module\s+Notices seen\s+none since .*?Backstop\s+Sun Feb 1st 2099", wt(p5)) is not None, (istate(p5), wt(p5)))
+check("a waiting item's wait block does not say which session picks it up (a member reads none)", all("Picks it up" not in wt(h_) and "home-other" not in wt(h_) for h_ in (p3, p4, p5, p6)), [wt(h_) for h_ in (p3, p4)])
+check("waiting on news only he relays: the party's event, ask by", istate(p6).startswith("Waiting · since") and re.search(r"Acme's the contract\s+\(news only Oliver relays\)\s+Watched by\s+the scheduler\s+Ask by\s+Sun Mar 1st 2099", wt(p6)) is not None, (istate(p6), wt(p6)))
 check("dead: Done <age>, and the close's reason under the state line", re.fullmatch(r"Done · \d+d ago", istate(p7)) is not None and '<p class="ireason">shipped as asked</p>' in p7, istate(p7))
 # the project is not on the line under the title: it stays on the sidebar's Project row. The page is one document in both layouts (the stylesheet moves the side panel beside the item from 768px and stacks it on a phone), so one read of the markup covers both
 _proj = "Alpha"
@@ -192,8 +194,8 @@ check("five lines: all five drawn in order in one checklist, no '+N more', no fo
       and n1.count("<ul") == 1 and "more" not in n1 and "<details" not in n1 and "<summary" not in n1 and "inextmore" not in p1 and "next-more" not in p1 and "start=" not in n1, n1)
 check("three lines or fewer: no fold", "+" not in nx(p3) and "<details" not in nx(page("a10")))
 check("the fold's style is gone from the page", "inextmore" not in p1 and "summary.more" not in p1)
-check("every line starts with its mover: an unnamed one gets the item's mover; a bare bullet is a step of its own (nextlines' lines) and takes no mover in front of it", '<span class="cl-t">home-other: do the first thing</span>' in n2 and '<span class="cl-t">home-other: second thing</span></div></li>' in n2 and '<span class="cl-t">a sub step</span></div></li>' in n2 and n2.count("<li ") == 5 and "more" not in n2, n2)
-check("a waiting item's unnamed next would name the post-wake mover", '<span class="cl-t">home-other: check the date</span>' in nx(p3), nx(p3))
+check("no line starts with a session: an unnamed one gets no mover in front of it; a bare bullet is a step of its own (nextlines' lines) and takes no mover in front of it", '<span class="cl-t">do the first thing</span>' in n2 and '<span class="cl-t">second thing</span></div></li>' in n2 and '<span class="cl-t">a sub step</span></div></li>' in n2 and n2.count("<li ") == 5 and "more" not in n2, n2)
+check("a waiting item's unnamed next names no post-wake session", '<span class="cl-t">check the date</span>' in nx(p3), nx(p3))
 check("no Next on a closed item", "<h2>Next</h2>" not in p7)
 check("every section is a fold with the same heading markup: Next and Background open, History and Comments closed; the description is headed Background",
       all(f'<details class="fold" data-fold="item.{k}"{o} id="{k}"><summary><h2>{t}' in p1 for k, o, t in (("next", " open", "Next"), ("description", " open", "Background"), ("history", "", "History"), ("comments", "", "Comments")))
@@ -205,7 +207,7 @@ check("the Background shows the stored description (the field keeps its name) an
 # ---- 5. the wait and its chases
 wt5, wt6, wt3 = wt(p5), wt(p6), wt(p3)
 check("the wait block of an anchor wait: the anchor linked, the event, who watches, the backstop, then, the chases (count, when, who, note)",
-      '<a href="https://github.com/o/r/pull/9"' in p5 and "the review lands" in wt5 and "Watched by" in wt5 and "the anchor module" in wt5 and "Backstop" in wt5 and "Picks it up" in wt5
+      '<a href="https://github.com/o/r/pull/9"' in p5 and "the review lands" in wt5 and "Watched by" in wt5 and "the anchor module" in wt5 and "Backstop" in wt5 and "Picks it up" not in wt5
       and "Chases" in wt5 and "2 " in wt5 and "asked in the PR" in wt5 and "pinged the reviewer" in wt5 and "whether to stop waiting" in wt5, wt5)
 check("a relay wait: the party's event, ask by, none chased yet", "Acme" in wt6 and "Ask by" in wt6 and "none yet" in wt6, wt6)
 check("a time wait: his reason and no chases row; an alive or closed item has no wait block", "the vendor's holiday" in wt3 and "Chases" not in wt3 and all('class="iwait"' not in p for p in (p1, p2, p7)))
@@ -222,41 +224,41 @@ check("…a time wait, an item wait and a relay wait have no match row", all("No
 # ---- 6. the sidebar
 sd1 = side(p1)
 labels = lambda h: [re.sub(r"<[^>]+>", "", x).strip() for x in re.findall(r"<dt>(.*?)</dt>", h)]      # every row's label, tags dropped (Owner and Creator carry a hover span, Anchors a count)
-check("the sidebar's fields in order: mover, creator (no contact), project, then, priority, wake, anchors, then the More details fold with the rest (Group is left out: a single-scope instance has nothing to tell one group from another, same rule as the Project row's own label)",
-      labels(sd1) == ["Mover", "Creator", "Project", "Then", "Priority", "Anchors 1", "Confirmed"], labels(sd1))
-check("then: the session that takes the item after the owner's move, a sidebar row (the line under the title no longer says it)", re.search(r"<dt>Then</dt><dd>home-other</dd>", sd1) is not None and "Mover and then" not in sd1 and " then " not in istate(p1), sd1[:600])
+check("the sidebar's fields in order, with no Mover, Creator or Then row naming a session: project, priority, anchors, then the More details fold with the rest (Group is left out: a single-scope instance has nothing to tell one group from another, same rule as the Project row's own label)",
+      labels(sd1) == ["Project", "Priority", "Anchors 1", "Confirmed"], labels(sd1))
+check("then: the session that takes the item after the owner's move is no row a member reads", "<dt>Then</dt>" not in sd1 and "home-other" not in sd1 and "Mover and then" not in sd1 and " then " not in istate(p1), sd1[:600])
 check("priority is a tag, the anchor scoped to the item is listed", '<span class="tag t-p1">P1</span>' in sd1 and "slack.com" in sd1 and '<dt>Anchors <span class="count">1</span></dt>' in sd1)
-check("a waiting item's sidebar: the one who picks it up is the Mover row and there is no Then row (it stands only beside the owner); its wake, backstop or ask by", "<dt>Then</dt>" not in side(p3) and "<dt>Mover</dt><dd>home-other" in side(p3) and "<dt>Wake</dt><dd>Thu Jan 1st 2099</dd>" in side(p3) and "<dt>Backstop</dt>" in side(p5) and "<dt>Ask by</dt>" in side(p6), side(p3))
+check("a waiting item's sidebar: the session that picks it up is no row (no Mover, no Then); its wake, backstop or ask by", "<dt>Then</dt>" not in side(p3) and "<dt>Mover</dt>" not in side(p3) and "home-other" not in side(p3) and "<dt>Wake</dt><dd>Thu Jan 1st 2099</dd>" in side(p3) and "<dt>Backstop</dt>" in side(p5) and "<dt>Ask by</dt>" in side(p6), side(p3))
 check("a closed item's sidebar has no Expected by (an open one has none either) and no then; the header says how it ended", "<dt>Expected by</dt>" not in side(p7) and "<dt>Then</dt>" not in side(p7) and istate(p7).startswith("Done"), side(p7))
 check("today's other fields (due, confirmed) sit in a closed More details fold; the Mover row is not among them (it opens the panel); Whose move is gone", '<details class="fold imore" data-fold="item.more"><summary><h3>More details</h3></summary>' in sd1
       and "<dt>Mover</dt>" not in sd1.split("More details")[1] and "<dt>Confirmed</dt>" in sd1.split("More details")[1] and "<dt>Whose move</dt>" not in sd1)
 
 # ---- 6a. the Mover row: first in the panel (Mover, Owner, Creator in one group), drawn once, on every kind of item; the title line names neither the mover nor the `then`
+CR_LBL0 = '<dt><span title="who created this item">Creator</span></dt>'
 grp1 = lambda h: re.search(r'<aside class="iside"[^>]*><dl class="sgrp">(.*?)</dl>', h, re.S).group(1)
-kinds = {"alive, a session moves it": ("a2", "home-other"), "alive, the owner moves it, a session next": ("a1", "home-other"), "alive, no mover and no then": ("a23", "no agent"),
-         "waiting on a time": ("a3", "home-other"), "waiting on an item": ("a4", "home-other"), "closed": ("a7", "no agent")}
+kinds = {"alive, a session moves it": ("a2", ""), "alive, the owner moves it, a session next": ("a1", ""), "alive, no mover and no then": ("a23", "no agent"),
+         "waiting on a time": ("a3", ""), "waiting on an item": ("a4", ""), "closed": ("a7", "no agent")}
 for what, (g, who) in kinds.items():
     h_ = page(g); sl_ = istate(h_)
-    check(f"the Mover row opens the panel ({what}): Mover, then Creator, in the first group; it names {who}; drawn once on the whole page",
-          labels(grp1(h_)) == ["Mover", "Creator"] and re.match(rf"<dt>Mover</dt><dd>{who}\b", grp1(h_)) is not None and h_.count("<dt>Mover</dt>") == 1 and "mover" not in sl_ and "then" not in sl_, (labels(grp1(h_)), sl_))
-check("with a contact the group is Mover, Owner, Creator, in that order, and every other row keeps its place after it",
-      labels(grp1(page("a1", contact="home-other"))) == ["Mover", "Owner", "Creator"] and labels(side(page("a1", contact="home-other")))[:6] == ["Mover", "Owner", "Creator", "Project", "Then", "Priority"], labels(side(page("a1", contact="home-other"))))
-check("a hostile mover name is escaped in the Mover row", "<dt>Mover</dt><dd>&lt;i&gt;evil&lt;/i&gt;</dd>" in grp1(page("a26")) and "<i>evil" not in page("a26").split("<h2>")[0], grp1(page("a26")))
-check("a waiting item says who picks it up in the sidebar's Mover row and in the wait block, never on the line under the title (nothing is lost with it); it has no Then row",
-      all("<dt>Then</dt>" not in side(h_) and "<dt>Mover</dt><dd>home-other" in side(h_) and re.search(r"Picks it up\s+home-other", wt(h_)) is not None and "then" not in istate(h_) for h_ in (p3, p4, p5, p6)), [istate(h_) for h_ in (p3, p4)])
+    check(f"the sidebar of an item ({what}) names no session: no Then or Creator row; the Mover row says {who or 'nothing'}; the title line names none",
+          "home-other" not in side(h_) and "<dt>Then</dt>" not in side(h_) and CR_LBL0 not in side(h_) and (h_.count("<dt>Mover</dt>") == (1 if who else 0)) and (not who or f"<dt>Mover</dt><dd>{who}" in side(h_)) and "mover" not in sl_ and "then" not in sl_, (labels(side(h_)), sl_))
+check("with a session as the contact there is no Owner row either, and no session name in the sidebar",
+      "Owner" not in labels(side(page("a1", contact="home-other"))) and "home-other" not in side(page("a1", contact="home-other")), labels(side(page("a1", contact="home-other"))))
+check("a hostile mover name is shown nowhere (no Mover row names it)", "evil" not in side(page("a26")) and "evil" not in page("a26").split("<h2>")[0], grp1(page("a26")))
+check("a waiting item says no session picks it up: no Mover, no Then row, no Picks it up in the wait block, nothing on the line under the title",
+      all("<dt>Then</dt>" not in side(h_) and "<dt>Mover</dt>" not in side(h_) and "Picks it up" not in wt(h_) and "home-other" not in side(h_) and "then" not in istate(h_) for h_ in (p3, p4, p5, p6)), [istate(h_) for h_ in (p3, p4)])
 
 # ---- 6b. the Creator row: under Owner, on open and closed items, the History's name, a clear label when there is none
 CR_LBL = '<dt><span title="who created this item">Creator</span></dt>'
 cre = lambda h: re.search(r"<dt><span title=\"who created this item\">Creator</span></dt><dd>(.*?)</dd>", side(h))
-created_by = lambda g: re.search(r"created by ([^<]*?)$", [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).strip().split("\n") for x in hist(page(g))][-1][-1]).group(1)
+created_line = lambda g: [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).strip().split("\n") for x in hist(page(g))][-1][-1]
+created_by = lambda g: re.search(r"created by ([^<]*?)$", created_line(g)).group(1)
 hist = lambda h: re.findall(r'<li class="ev ev-[a-z]+">.*?</li>', h[h.find('id="history"'):h.find('id="comments"')], re.S)
 p80, p81, p82 = page("a80"), page("a81"), page("a82")
-check("a Creator row is in the sidebar of an open item and of a closed one", all(CR_LBL in side(h) for h in (p1, p2, p7, p80)), side(p1)[:500])
-check("…right below Owner when the item has a contact (the same group, Mover above them), and right below Mover when it has none",
-      re.search(r'<dl class="sgrp"><dt>Mover</dt><dd>[^\n]*?</dd><dt><span title="[^"]*">Owner</span></dt><dd>home-other</dd>' + re.escape(CR_LBL), side(page("a1", contact="home-other"))) is not None
-      and re.match(r'<aside class="iside" aria-label="Details"><dl class="sgrp"><dt>Mover</dt><dd>.*?</dd>' + re.escape(CR_LBL), side(p1)) is not None, side(page("a1", contact="home-other"))[:500])
-check("…and it names the creator, the same name as the History's \"created by\" (home-here, and home-other for a session that is not the mover's)",
-      cre(p1).group(1) == "home-here" == created_by("a1") and cre(p7).group(1) == "home-here" == created_by("a7") and cre(p80).group(1) == "home-other" == created_by("a80"), (cre(p1), cre(p80)))
+check("no Creator row names a session: an open item and a closed one created by a session have none", all(CR_LBL not in side(h) for h in (p1, p2, p7, p80)), side(p1)[:500])
+check("…and the History's \"created by\" names no one for a session that created it, never its name", all("created by" not in created_line(g) for g in ("a1", "a7", "a80")), [created_line(g) for g in ("a1", "a7", "a80")])
+p19 = page("a83")
+check("a Creator row names a person who created the item (the owner), as the History's \"created by\" does", cre(p19) is not None and cre(p19).group(1) == "Oliver" == created_by("a83"), (cre(p19), created_by("a83")))
 check("an item that names no creator reads \"unknown\" in a muted span, never blank, on an open and a closed item",
       all(cre(h) is not None and cre(h).group(1) == '<span class="dim">unknown</span>' for h in (p81, p82)), (cre(p81), cre(p82)))
 check("…and the History keeps its own wording for it (\"nobody\")", created_by("a81") == "nobody", created_by("a81"))
@@ -265,21 +267,21 @@ check("…and the History keeps its own wording for it (\"nobody\")", created_by
 h8 = page("a8")
 hist = lambda h: re.findall(r'<li class="ev ev-[a-z]+">.*?</li>', h[h.find('id="history"'):h.find('id="comments"')], re.S)
 lines = [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).strip().split("\n") for x in hist(h8)]
-check("one entry per revision, newest first: a header line with the author and the time, then one bullet per change",
+check("one entry per revision, newest first: a header line with the time (and the author when he is a person, never a session), then one bullet per change",
       len(lines) == 3 and re.fullmatch(r"Oliver · \w{3} \w{3} \d+\w\w(?: \d{4})? \d\d:\d\d", lines[0][0]) and lines[0][1:] == ["subject edited (was “history item”)"]
-      and lines[1][0].startswith("home-other · ") and lines[1][1:] == ["priority: p2 → p1"] and lines[2][0].startswith("home-other · ") and lines[2][1:] == ["created as “history item” · On agent · mover home-other · created by home-here"], lines)
+      and "home-other" not in lines[1][0] and lines[1][1:] == ["priority: p2 → p1"] and "home-other" not in lines[2][0] and lines[2][1:] == ["created as “history item” · On agent"], lines)
 h41 = page("a41")
 lines41 = [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).strip().split("\n") for x in hist(h41)]
-check("History writes a mover change as `mover: A → B`, and no line for a change of the stored creator, never `owner:`",
-      ["mover: home-other → home-here"] in [l[1:] for l in lines41] and not any(("keeper of record" in " ".join(l)) for l in lines41) and "owner:" not in " ".join(sum(lines41, [])), lines41)
+check("History writes no mover change between two sessions (a member reads no session), and no line for a change of the stored creator, never `owner:`",
+      not any("home-" in " ".join(l) for l in lines41) and not any(("keeper of record" in " ".join(l)) for l in lines41) and "owner:" not in " ".join(sum(lines41, [])), lines41)
 lines42 = [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).strip().split("\n") for x in hist(page("a42"))]
 lines43 = [html.unescape(re.sub(r"<[^>]+>", "", x.replace("</div>", "\n"))).strip().split("\n") for x in hist(page("a43"))]
-check("History: a step handed to the next session shows the plain mover change and its own `step hand-over:` line", lines42[0][1:] == ["needs: home-here", "mover: home-other → home-here", "step hand-over: item moved from home-other to home-here"], lines42)
-check("History: a hand-over that could not be made says the session isn't running and who keeps the item (and no mover change)", lines43[0][1:] == ["step hand-over: the next step is home-gone's but that session isn't running; it stays with home-other"], lines43)
-check("History: in the two hand-over fixtures (moved, fallback) the line sits once on the revision that made it and the creation revision has none", [sum(x.startswith("step hand-over:") for x in l) for l in lines42] == [1, 0] and [sum(x.startswith("step hand-over:") for x in l) for l in lines43] == [1, 0], (lines42, lines43))
-check("…the creation line names the mover",  any(l[1:] == ["created as “mover history” · On agent · mover home-other · created by home-here"] for l in lines41), lines41)
-check("…the author in bold and the time in the board's zone share the header line, as on GitHub",
-      all(re.match(r'<li class="ev ev-[a-z]+"><div class="eh"><b>[^<]+</b> · <span class="t">\w{3} \w{3} \d+\w\w(?: \d{4})? \d\d:\d\d</span></div><div class="w"><div class="eb">', x) for x in hist(h8)), hist(h8)[:2])
+check("History: a step handed to another session names no session: no needs, mover or hand-over line", not any("home-" in " ".join(l) for l in lines42), lines42)
+check("History: a hand-over that could not be made names no session either", not any("home-" in " ".join(l) for l in lines43), lines43)
+check("History: in the two hand-over fixtures (moved, fallback) no hand-over line is drawn, as it would name a session", not any(x.startswith("step hand-over:") for l in lines42 + lines43 for x in l), (lines42, lines43))
+check("…the creation line names neither the mover nor the creator when they are sessions",  any(l[1:] == ["created as “mover history” · On agent"] for l in lines41), lines41)
+check("…the author (a person) in bold and the time in the board's zone share the header line, as on GitHub; a session author leaves the time alone",
+      all(re.match(r'<li class="ev ev-[a-z]+"><div class="eh">(?:<b>[^<]+</b> · )?<span class="t">\w{3} \w{3} \d+\w\w(?: \d{4})? \d\d:\d\d</span></div><div class="w"><div class="eb">', x) for x in hist(h8)), hist(h8)[:2])
 check("the count on the History fold is the number of lines", '<h2>History <span class="count">3</span></h2>' in h8, h8[h8.find('id="history"'):][:200])
 check("the three folds: Background open, History and Comments closed by default, with their counts", '<details class="fold" data-fold="item.description" open id="description">' in h8
       and '<details class="fold" data-fold="item.history" id="history">' in h8 and '<details class="fold" data-fold="item.comments" id="comments">' in h8
@@ -303,11 +305,11 @@ except KeyError: check("an unknown id is a KeyError", True)
 # ---- 9. review findings: bulleted and numbered next lines, fenced blocks, his ask on old data, clipping, escaping
 bul = nx(page("a11"))
 check("five named bullets or numbers: all five drawn in one list, nothing folded; no marker doubles the list's own numbering",
-      bul.count("<li ") == 5 and OLI("home-other: step 1", "home-other: step 2", "home-other: step 3", "home-other: step 4", "home-other: step 5") in bul and "more" not in bul and not re.search(r'cl-t">\s*(?:[-*+•]|\d+[.)])\s', bul), bul)
+      bul.count("<li ") == 5 and OLI("step 1", "step 2", "step 3", "step 4", "step 5") in bul and "more" not in bul and not re.search(r'cl-t">\s*(?:[-*+•]|\d+[.)])\s', bul), bul)
 nb = nx(page("a12"))
-check("a bullet that opens with a name is a line of its own: two lines, the marker dropped", nb.count("<li ") == 2 and '<span class="cl-t">home-other: do x</span>' in nb and '<span class="cl-t">Oliver: run <code>cmd</code></span>' in nb, nb)
+check("a bullet that opens with a name is a line of its own: two lines, the marker dropped", nb.count("<li ") == 2 and '<span class="cl-t">do x</span>' in nb and '<span class="cl-t">Oliver: run <code>cmd</code></span>' in nb, nb)
 nu = nx(page("a16"))
-check("an unnamed bullet and a numbered one are steps of their own, an indented line belongs to the step above (nextlines' lines)", nu.count("<li ") == 3 and nu == OLI("home-other: do x", "an unnamed bullet", "a numbered one").replace("<span class=\"cl-t\">an unnamed bullet</span>", "<span class=\"cl-t\">an unnamed bullet</span><ul><li>an indented line</li></ul>"), nu)
+check("an unnamed bullet and a numbered one are steps of their own, an indented line belongs to the step above (nextlines' lines)", nu.count("<li ") == 3 and nu == OLI("do x", "an unnamed bullet", "a numbered one").replace("<span class=\"cl-t\">an unnamed bullet</span>", "<span class=\"cl-t\">an unnamed bullet</span><ul><li>an indented line</li></ul>"), nu)
 from stackshot.web import itempage; from stackshot.model import model as _mdl
 ls = itempage.next_lines("home-other: do x\n- Oliver: run `cmd`", "home-other")
 check("itempage.next_lines counts a named bullet as a line", [x.text for x in ls] == ["home-other: do x", "Oliver: run `cmd`"] and all(not x.subs for x in ls), ls)
@@ -359,9 +361,9 @@ check("…and a mover who is not Oliver keeps no Your step block", 'class="iask 
 # ---- 14. review of the state line: a hostile step, mover and author; italics in clip_md; the comment box's words
 w25, w26, w28 = page("a25"), page("a26"), page("a28")
 top = lambda h: h[h.find('<div class="istat">'):h.find("<h2>Next</h2>")]      # the state line, the step form under it and the ask: everything above Next
-check("a hostile step and mover label are escaped above Next and in the sidebar's Mover row",
+check("a hostile step and mover label are escaped above Next and never in the sidebar",
       all("<script>" not in top(x) and "<img" not in top(x) and "<i>evil" not in top(x) and "<u>" not in top(x) and "<b>x</b>" not in top(x) for x in (w25, w26))
-      and "<i>evil" not in side(w26) and "&lt;script&gt;alert(1)&lt;/script&gt;" in top(w25) and "&lt;i&gt;evil&lt;/i&gt;" in side(w26), (top(w25), side(w26)))
+      and "<i>evil" not in side(w26) and "&lt;script&gt;alert(1)&lt;/script&gt;" in top(w25) and "evil" not in side(w26), (top(w25), side(w26)))
 IT = "run the *careful pass* over snake_case_names and _every other_ file, then go on with the rest of the list for the day, one at a time"
 cuts = {n: itempage.clip_md(IT, n) for n in range(12, len(IT))}
 check("clip_md protects *italic* and _italic_ spans like bold (no stray marker after a cut) and leaves snake_case alone",
@@ -378,15 +380,15 @@ h21 = page("a21"); hs21 = h21[h21.find('id="history"'):h21.find('id="comments"')
 es21 = ['<li class="ev ev-' + x for x in hs21.split('<li class="ev ev-')[1:]]      # a fold's own list holds <li>s: split on the entries
 tx21 = lambda x: [y.strip() for y in html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"</(div|summary)>", "\n", x))).split("\n") if y.strip()]
 check("History: three revisions, newest first, one entry each, the author and the time on one header line",
-      len(es21) == 4 and all(re.match(r'<li class="ev ev-[a-z]+"><div class="eh"><b>[^<]+</b> · <span class="t">[^<]+</span></div>', x) for x in es21[:3]) and "<b>Oliver</b>" in es21[0] and "<b>home-other</b>" in es21[1], [x[:140] for x in es21])
+      len(es21) == 4 and all(re.match(r'<li class="ev ev-[a-z]+"><div class="eh">(?:<b>[^<]+</b> · )?<span class="t">[^<]+</span></div>', x) for x in es21[:3]) and "<b>Oliver</b>" in es21[0] and "home-other" not in es21[1][:140], [x[:140] for x in es21])
 check("History: a scalar field reads 'state your-step → doing' and a next line shows its first line with the rest folded",
-      "state your-step → <b>doing</b>" in es21[0] and "next: home-other: short one" in tx21(es21[0]), tx21(es21[0]))
+      "state your-step → <b>doing</b>" in es21[0] and "next: short one" in tx21(es21[0]), tx21(es21[0]))
 check("History: the description edited again reads 'description edited' and holds the new text in a closed fold, never inline",
       '<div class="eb">description edited<details class="ehold"><summary class="more">the new description</summary>' in es21[1] and "<details class=\"ehold\" open" not in es21[1]
       and "a fifth fact" in es21[1] and "a fifth fact" not in re.sub(r"<details.*?</details>", "", es21[1], flags=re.S), es21[1][:500])
 bl = re.findall(r'<div class="eb">(.*?)(?:<details|</div>)', es21[2], re.S)
 check("History: a next line over 160 characters is clipped to one line with no half link and a fold for the whole next; the fold holds the rest",
-      bl[0].startswith("next: home-other: go through") and bl[0].endswith("PR #28…") and "](" not in bl[0] and 'summary class="more">the whole next' in es21[2] and "second line" in es21[2].split("the whole next")[1], bl)
+      bl[0].startswith("next: go through") and bl[0].endswith("…") and "PR #28" in bl[0] and "](" not in bl[0] and 'summary class="more">the whole next' in es21[2] and "second line" in es21[2].split("the whole next")[1], bl)
 check("History: the dump (next, ask, options and the description in one revision) is four bullets, the field text only inside closed folds",
       len(bl) == 4 and bl[1:] == ["ask edited", "options edited", "description edited"] and es21[2].count('<details class="ehold">') == 4 and "<details class=\"ehold\" open" not in es21[2], bl)
 bare = re.sub(r"<details.*?</details>", "", es21[2], flags=re.S)

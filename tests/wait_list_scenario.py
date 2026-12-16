@@ -820,13 +820,13 @@ def part_display():
           and p310.count("news") == 2 and "SK's final ticket and its feedback" in p310 and "the signing order the team agrees" in p310 and "arrived " not in p310.replace("0 arrived", ""), p310)
     check("row: …the lines come in the stored order", p310.index("SK's final ticket") < p310.index("the signing order"), p310)
     check("row: …the end slot on the right is the backstop day, as an item or anchor wait's is", end_slot("a310") == f"until {W(day(4))}", end_slot("a310"))
-    check("row: …the who line: who picks it up and who watches (relay lines: the scheduler)", who_line("a310") == "team-back picks it up · watched by the scheduler", who_line("a310"))
+    check("row: …the who line: who watches (relay lines: the scheduler), no session named", who_line("a310") == "watched by the scheduler", who_line("a310"))
     check("row: …no `ask by`, no chases (a list has only its backstop day and is never chased)", "ask by" not in p310 and "chased" not in p310, p310)
     # any of 2, a date with a time, anchors
     c311 = wait_cell("a311"); p311 = plain(c311)
     check("row (any): \"any of 2\", the backstop day with its time, two anchor lines each with the anchor as a link", plain(re.search(r'class="wmode">(.*?)</span>', c311).group(1)) == "any of 2" and f"0 arrived · back anyway {W(day(2) + 'T10:00')}" in p311
           and "10:00" in p311 and c311.count('<a href="https://github.com/o/r/pull/') == 2 and p311.count("anchor") == 2 and "GitHub's confirmation posted" in p311, p311)
-    check("row: …anchor lines are watched by the anchor module; the end slot carries the time", who_line("a311") == "team-back picks it up · watched by the anchor module" and "10:00" in end_slot("a311"), (who_line("a311"), end_slot("a311")))
+    check("row: …anchor lines are watched by the anchor module; the end slot carries the time", who_line("a311") == "watched by the anchor module" and "10:00" in end_slot("a311"), (who_line("a311"), end_slot("a311")))
     # six lines of every kind, two arrived
     c312 = wait_cell("a312"); p312 = plain(c312)
     check("row (all of 6, two arrived): the head counts them; the arrived lines are ticked and carry the time of their arrival, the other four are open", f"2 arrived · back anyway {W(day(6))}" in p312 and "all of 6" in p312
@@ -834,14 +834,14 @@ def part_display():
     check("row: …each kind says its own words: the date, the close of an item (a link to it), an anchor (its event and a link), a fleet event, news",
           f"the date {W(day(3))}" in p312 and "the close of a300" in p312 and 'href="/items/a300"' in c312 and "PR merged ( r PR #5 )" in p312 and 'href="https://github.com/o/r/pull/5"' in c312 and "recycle" in p312 and "the lease" in p312
           and [x for x in re.findall(r'class="wkind">(.*?)</span>', c312)] == ["date", "item", "item", "anchor", "event", "news"], (p312, re.findall(r'class="wkind">(.*?)</span>', c312)))
-    check("row: …who watches: the arrived lines need no watcher, the open ones each have theirs, once (the server for an item and an event, the anchor module, the scheduler)", who_line("a312") == "team-back picks it up · watched by the server, the anchor module, the scheduler", who_line("a312"))
-    check("row: a list with an anchor that is no address still has its watcher (the anchor module)", who_line("a314") == "team-back picks it up · watched by the scheduler, the anchor module", who_line("a314"))
+    check("row: …who watches: the arrived lines need no watcher, the open ones each have theirs, once (the server for an item and an event, the anchor module, the scheduler)", who_line("a312") == "watched by the server, the anchor module, the scheduler", who_line("a312"))
+    check("row: a list with an anchor that is no address still has its watcher (the anchor module)", who_line("a314") == "watched by the scheduler, the anchor module", who_line("a314"))
 
     # ================================================================ the item page
     pg310, pg311, pg312 = page_wait("a310"), page_wait("a311"), page_wait("a312")
     p_310 = plain(pg310)
     check("page (all, nothing arrived): Waits on holds the list: the mode, how many arrived (how it ends is behind the \"?\"), one line per wait with its kind", "all of 2" in p_310 and "0 arrived" in p_310 and "It comes back when the last one arrives." in p_310 and box_on(pg310) == [False, False] and p_310.count("news only") == 2, p_310)
-    check("page: …Backstop is its own row (the day; that it is back at the latest whatever has arrived is behind its \"?\"); Picks it up follows; there is no Watched by row and no Chases row", re.findall(r"<dt>(.*?)</dt>", pg310) == ["Waits on", "Backstop", "Picks it up"]
+    check("page: …Backstop is its own row (the day; that it is back at the latest whatever has arrived is behind its \"?\"); there is no Picks it up row (a session is not named), no Watched by row and no Chases row", re.findall(r"<dt>(.*?)</dt>", pg310) == ["Waits on", "Backstop"]
           and b.wait_day(day(4)) in p_310 and "It comes back on this day at the latest, whatever has arrived." in p_310, re.findall(r"<dt>(.*?)</dt>", pg310))
     check("page: …each open line says what watches it: news only <owner> relays, watched by the scheduler", p_310.count("news only") == 2 and p_310.count("watched by the scheduler") == 2 and "Chases" not in p_310 and "Watched by" not in p_310, p_310)
     p_311 = plain(pg311)
@@ -874,9 +874,9 @@ def part_display():
           and W(day(7)) not in plain(b.item_html("a322")), plain(P322))
     check("single: …an anchor wait (on the anchor, its event, the backstop)", S323.startswith("On ") and "PR merged" in S323 and f"backstop {W(day(7))}" in S323, S323)
     check("single: …their who lines keep the watcher of their kind (scheduler, scheduler, server, anchor module)", [who_line(g) for g in ("a320", "a321", "a322", "a323")]
-          == ["team-back picks it up · watched by the scheduler", "team-back picks it up · watched by the scheduler", "team-back picks it up · watched by the server", "team-back picks it up · watched by the anchor module"], [who_line(g) for g in ("a320", "a321", "a322", "a323")])
+          == ["watched by the scheduler", "watched by the scheduler", "watched by the server", "watched by the anchor module"], [who_line(g) for g in ("a320", "a321", "a322", "a323")])
     check("single: …the item page keeps its Watched by row, its Until or Ask by row and (relay, anchor) its Chases row, and no list block", all('class="wl"' not in page_wait(g) for g in ("a320", "a321", "a322", "a323"))
-          and re.findall(r"<dt>(.*?)</dt>", page_wait("a321")) == ["Waits on", "Watched by", "Ask by", "Picks it up", "Chases"] and "Watched by" in page_wait("a322") and "Chases" in page_wait("a323"), re.findall(r"<dt>(.*?)</dt>", page_wait("a321")))
+          and re.findall(r"<dt>(.*?)</dt>", page_wait("a321")) == ["Waits on", "Watched by", "Ask by", "Chases"] and "Watched by" in page_wait("a322") and "Chases" in page_wait("a323"), re.findall(r"<dt>(.*?)</dt>", page_wait("a321")))
     c330 = wait_cell("a330")
     check("malformed: a stored list that does not hold (one line) is read as the date alone, everywhere: no list class on the row or the page", 'class="wl"' not in c330 and 'class="wl"' not in page_wait("a330") and "list" not in plain(c330).lower(), plain(c330))
 

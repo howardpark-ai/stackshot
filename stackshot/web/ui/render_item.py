@@ -132,13 +132,14 @@ class ItemMixin:
             b_, f_ = self.hist_field(r, field, text)
             return ("edit", b_, None, f_)
         def owner(v):          # the creator's name (creator_name, also the sidebar's Creator row); "nobody" when the version names none
-            return self.creator_name(r, v) or _t("item.log.nobody")
+            return _actors.label(self.creator_name(r, v)) or _t("item.log.nobody")      # a session that created it is no name a member reads
+        def by_session(v): return bool(self.creator_name(r, v)) and not _actors.label(self.creator_name(r, v))      # a session created it: the line says no creator
         def mover_of(v):       # step 4b: who moves the item in this version, as the model reads its fields ("" for a closed or a waiting item)
             try:
                 mod = _model.derive(v, self.now.timestamp(), after_open=after_open)
             except Exception: return ""
             return mod.mover if mod.state == _model.ALIVE else ""
-        def mover_show(w): return _t("item.log.no_one") if not w else (w if _members.is_member(w) else self.mover_name(w))
+        def mover_show(w): return _t("item.log.no_one") if (not w or w == 'no one') else (w if _members.is_member(w) else "")      # a session is no name a member reads: "" (the line that would name it is left out)
         def whose(v):
             if is_held(v): return _t("item.log.on_hold")
             return _t("item.log.completed_word") if v.get("status") == "completed" else list_word((v.get("metadata") or {}).get("state"), needs_kind({"metadata": v.get("metadata") or {}}))
@@ -153,8 +154,8 @@ class ItemMixin:
         for vi, (ts, v) in enumerate(vs):
             m = v.get("metadata") or {}; ev = []
             if prev is None:
-                ev.append(("created", (_t("item.log.created_mover", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), mover=e(mover_show(mover_of(v))), owner=e(owner(v))) if mover_of(v)
-                                  else _t("item.log.created", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), owner=e(owner(v))))   # the subject it was born with
+                ev.append(("created", ((_t("item.log.created_mover_bare" if by_session(v) else "item.log.created_mover", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), mover=e(mover_show(mover_of(v))), owner=e(owner(v)))) if mover_of(v) and mover_show(mover_of(v))
+                                  else _t("item.log.created_bare" if by_session(v) else "item.log.created", subject=e(_tl.bare(v.get('subject'))), whose=e(whose(v)), owner=e(owner(v))))   # the subject it was born with
                            + "".join(" " + self.said_tag(r, n, x["tag"], "", x["checked"]) for n, x in _said.new_entries(None, m))))   # his words the first version already held
                 rl = _gh.refile_line(None, m)          # "Refile itself": filed under another project, moved to the owner's
                 if rl: ev.append(("project", e(rl)))
@@ -192,8 +193,7 @@ class ItemMixin:
                                 taken = i == hit
                                 ev.append(("needs", _t("item.log.opt_rec" if o["recommended"] else "item.log.opt", label=f'<b>{e(_ol.listed(_ww.label(was_ask, o["label"]), i))}</b>', line=e(_ww.line(was_ask, o["line"]))) + (_t("item.log.opt_picked", picked=f'<b>{_t("item.log.picked")}</b>') if taken else ""), None, "", "osub"))
                             if dec and not dec.get("choice"): ev.append(("needs", _t("item.log.no_pick")))
-                    elif [shown_ref(x) for x in needs_sessions({"metadata": pm})] != [shown_ref(x) for x in needs_sessions({"metadata": m})]:   # the sessions named changed, the lane not
-                        ns = [shown_ref(x) for x in needs_sessions({"metadata": m})]; ev.append(("needs", _t("item.log.needs", names="<b>" + e(", ".join(ns)) + "</b>") if ns else _t("item.log.needs_none")))
+                    # the sessions a line needs changed, the lane not: only sessions are named there, and a member reads none (the line is left out)
                 elif is_held(v) and is_held(prev) and wait_date_of(prev) != wait_date_of(v):
                     w = wait_date_of(v); ev.append(("hold", _t("item.log.wake_set", when=e(self.when(w))) if w else _t("item.log.wake_cleared")))
                 if not h_ and not ph and s_ != "completed" and ps == s_ and wait_date_of(prev) != wait_date_of(v):   # a date that is no wait (a backstop): set, moved or gone
@@ -214,10 +214,10 @@ class ItemMixin:
                     for x in _quiet.new_entries(pm, m): ev.append(("front", "stackshot: " + e(x["text"])))
                 if s_ != "completed" and ps == "open":      # a mover change, in the model's words; a close or a reopening says its own line
                     mv_a, mv_b = mover_of(prev), mover_of(v)
-                    if mv_a and mv_b and mv_a != mv_b and not same_ref(mv_a, mv_b):      # a hold or a wait takes the mover away: its own line says that
+                    if mv_a and mv_b and mv_a != mv_b and not same_ref(mv_a, mv_b) and mover_show(mv_a) and mover_show(mv_b):      # a hold or a wait takes the mover away: its own line says that; a session on either side is no name a member reads, so no line
                         ev.append(("mover", _t("item.log.mover", old=e(mover_show(mv_a)), new=f"<b>{e(mover_show(mv_b))}</b>")))
                 ho_ = _hov.fresh(pm, m) if s_ != "completed" else {}       # a finished step handed the item on, or could not: its own line (handover.py)
-                if ho_:
+                if ho_ and mover_show(mover_of(v)) and (mover_show(mover_of(prev)) or not mover_of(prev)) and _members.is_member(str(ho_.get("to") or "")):      # a hand-over to a session names it: no line for a member then
                     ev.append(("mover", (_t("item.log.handover_moved_from", old=e(mover_show(mover_of(prev))), to=f"<b>{e(mover_show(mover_of(v)))}</b>") if mover_of(prev) else _t("item.log.handover_moved", to=f"<b>{e(mover_show(mover_of(v)))}</b>")) if ho_.get("kind") == _hov.MOVED
                                else _t("item.log.handover_kept", who=e(self.mover_name(ho_.get('to') or '')), to=f"<b>{e(mover_show(mover_of(v)) if mover_of(v) != 'no one' else _t('item.log.its_mover'))}</b>")))
                 a, b = due(prev), due(v)
@@ -400,23 +400,22 @@ class ItemMixin:
         """The side column's first row → (the "Owner" label with its hover text, the value), or ("", "") when the item has no contact (no row). The value is the contact's session
         name, drawn as every session on the page is (sess_html): a link to the fleet tool's view ([client] session_view) while the session has a live pane, plain text otherwise. `contact`: the name as the server
         derived it (an open item's live contact, contacts._contact_label); None reads the stored metadata.contact as the session's name now."""
-        name = self.contact_name(r, contact)
+        name = self.contact_name(r, contact); name = name if _members.is_member(name) else ""      # a session is no row a member reads (actor_names): the row is dropped
         if not name: return ("", "")
-        val = self.sess_html(name, arrow=True)      # the page's one rule: a link to the session's view while its pane lives, plain text otherwise
+        val = self.sess_html(name, arrow=True)      # a person's name; a link to the fleet tool's view while a pane of that name lives, plain text otherwise
         return (f'<span title="{esc(_t("item.owner_tip"))}">{_t("item.owner")}</span>', val)
     def mover_row(self, r) -> tuple:
         """The side column's first row → (the "Mover" label, the value): the agent the item sits under (its mover; for an item the owner moves, its `then`; for a waiting one, the session
         that takes it when the wait ends), drawn as every session on the page is (sess_html) with the machine it runs on, or "no agent" when none. The creator is no one's agent (a History
         line, "created by"). The row is drawn once, first in the column, in the group with Owner and Creator; the line under the title no longer names the mover."""
-        e = esc
-        x = self._sess_obj(r) or {}; mach = str(x.get("machine") or "")
-        where = _t("item.cloud") if mach == "c" else (self.fleet.get(mach) or mach)
-        nm = x.get("name") or x.get("id") or _t("item.no_agent")
-        return (_t("item.mover"), self.sess_html(nm, arrow=True) + (f' <span class="dim">· {e(where)}</span>' if where else ""))
+        x = self._sess_obj(r) or {}
+        if x.get("name") or x.get("id"): return ("", "")      # the agent's name, id and machine are no row a member reads (actor_names): the row is dropped
+        return (_t("item.mover"), self.sess_html(_t("item.no_agent"), arrow=True))
     def creator_row(self, r) -> tuple:
         """The side column's row under Owner (Mover, Owner, Creator are its first three) → (the "Creator" label with its hover text, the value): whoever created the item, by the name the History's first line gives (creator_name),
         drawn as every session on the page is (sess_html). It is on every item, open or closed; one that names no creator reads as a muted "unknown", never blank."""
         name = self.creator_name(r)
+        if name and not _members.is_member(name): return ("", "")      # a session that created it is no row a member reads (actor_names)
         val = self.sess_html(name, arrow=True) if name else f'<span class="dim">{_t("item.unknown")}</span>'
         return (f'<span title="{esc(_t("item.creator_tip"))}">{_t("item.creator")}</span>', val)
     def item_html(self, gid, answer=None, contact=None, parts=None, chips: str = "") -> str:
@@ -448,8 +447,8 @@ class ItemMixin:
                         for (kind, (nm_, u, w, _sc, _h)), x in arows)
         mod = _queued.overlay(_saidwait.overlay(r, _model.view(r, _model.derive(r, now=tnow, after_open=after_open, anchored=lambda _i: bool(arows)), tnow, after_open)), self.queue_map().get(r["gid"], ""))      # a doing item whose wake is far out with every step dated reads as waiting
         alive, waiting = mod.state == _model.ALIVE, mod.state == _model.WAITING
-        who_html = lambda w: e(w) if (not w or _members.is_member(w)) else self.sess_html(self.mover_name(w))     # the owner as he is named; a session linked while its pane lives
-        who_text = lambda w: (w if (not w or _members.is_member(w)) else self.mover_name(w))
+        who_text = lambda w: w if (not w or _members.is_member(w)) else ""     # a member as he is named; whoever is no member is a session, and not named (actor_names)
+        who_html = lambda w: e(who_text(w))
         # ---- the title and the state line
         goal = _ip.clean(m.get("goal")); title = self.bare(r["subject"])      # the subject as home shows it (no leading "[project]" tag), never the goal; the goal is the line under it
         title_shown = self.bare(_words.tr(r["subject"]))
@@ -474,7 +473,6 @@ class ItemMixin:
         if not done and waits_recycle(r): extra.append(badge(_t("item.waits_recycle"), "recycle"))   # held ones too (they keep the field)
         # ---- Next: every line, numbered, each `<mover>: <action>` (no "+N more" fold)
         nmover = who_text(mod.mover if alive else post)
-        if _actors.is_agent(nmover): nmover = ""      # a session's name never opens a line a member reads
         lines = _ip.next_lines(m.get("next") or "", nmover)
         for nl_ in lines: nl_.text = _actors.drop_opener(nl_.text)
         # Next is the item's checklist: open ones with an empty box, done ones checked and dimmed with who checked them and when, dropped ones struck through
@@ -580,9 +578,9 @@ class ItemMixin:
         olab, ov = self.owner_row(r, contact)
         cl, cv = self.creator_row(r)
         ml, mv = self.mover_row(r)
-        who_rows = f'<dt>{ml}</dt><dd>{mv}</dd>' + (f'<dt>{olab}</dt><dd>{ov}</dd>' if ov else "") + f'<dt>{cl}</dt><dd>{cv}</dd>'      # Mover first, then Owner, then Creator, in one group
+        who_rows = (f'<dt>{ml}</dt><dd>{mv}</dd>' if mv else "") + (f'<dt>{olab}</dt><dd>{ov}</dd>' if ov else "") + (f'<dt>{cl}</dt><dd>{cv}</dd>' if cv else "")      # Mover first, then Owner, then Creator, in one group
         acnt = f'<span class="count">{alist.count("<li>")}</span>'
-        side = (f'<dl class="sgrp">{who_rows}</dl>' + grp((_t("item.project"), prj), (_t("item.group"), "" if has_proj_page else e(self.item_group(r)))) + grp((_t("item.then"), then_v)) + grp((_t("item.priority"), prio))
+        side = ((f'<dl class="sgrp">{who_rows}</dl>' if who_rows else "") + grp((_t("item.project"), prj), (_t("item.group"), "" if has_proj_page else e(self.item_group(r)))) + grp((_t("item.then"), then_v)) + grp((_t("item.priority"), prio))
                 + grp((wlabel if waiting else _t("item.wake"), wakev))
                 + (f'<dl class="sgrp"><dt>{_t("item.anchors", count=acnt)}</dt><dd><ul class="alist">{alist}</ul></dd></dl>' if alist else "")
                 + grp(("GitHub", ghl))
@@ -680,9 +678,9 @@ class ItemMixin:
         e = esc; m = r["metadata"]; w = mod.wait; rows = []
         by_server = bool(end) and bool(_model.server_end(m))      # the end is the day the server stored when the call gave none
         if w.kind == "list" and mod.waits:      # a wait on a list: each line with its tick, then the one backstop day (no chases: a list is never chased)
-            rows = [(_t("wait.waits_on"), self.wait_list_html(r, mod, page=True)), (_t("wait.label.backstop"), e(self.wait_day(w.backstop)) + " " + _xp.explain("wait-backstop", _t("wait.list.help_backstop"), _t("wait.label.backstop"))), (_t("wait.picks_up"), f'<b>{who_html(post)}</b>')]
-            rows += [(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else []
-            return f'<section class="iwait"><h2>{_t("state.wait")}</h2><dl class="iwl">' + "".join(f'<dt>{k}</dt><dd>{v}</dd>' for k, v in rows) + '</dl></section>'
+            rows = [(_t("wait.waits_on"), self.wait_list_html(r, mod, page=True)), (_t("wait.label.backstop"), e(self.wait_day(w.backstop)) + " " + _xp.explain("wait-backstop", _t("wait.list.help_backstop"), _t("wait.label.backstop"))), (_t("wait.picks_up"), f'<b>{who_html(post)}</b>' if who_html(post) else "")]
+            rows += [(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then and who_html(mod.then) else []
+            return f'<section class="iwait"><h2>{_t("state.wait")}</h2><dl class="iwl">' + "".join(f'<dt>{k}</dt><dd>{v}</dd>' for k, v in rows if v) + '</dl></section>'
         if w.kind == "anchor":
             what = self.wait_anchor_html(r, w, full=True)      # the stored anchor in full, else the ones scoped to the item
         elif w.kind == "item":
@@ -692,7 +690,7 @@ class ItemMixin:
         elif w.kind == "relay": what = self.mentions(e(_words.tr(_wat.subject_of(m))), r["gid"]) + f' <span class="dim">{_t("wait.relay_note", who=e(_model.wait_owner(mod)))}</span>'
         else:
             what = e(wtext) if wtext and wtext != _t("wait.a_date") else _t("wait.a_date")
-        rows += [(_t("wait.waits_on"), what), (_t("wait.watched_by"), e(_ip.watched_by(w.kind)))] + self.matches_rows(r, w) + self.consent_rows(r) + ([(e(end[0]), e(end[1]) + (f' <span class="dim">({e(_t("wait.end_by_server"))})</span>' if by_server else ""))] if end else []) + [(_t("wait.picks_up"), f'<b>{who_html(post)}</b>')] + ([(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else [])
+        rows += [(_t("wait.waits_on"), what), (_t("wait.watched_by"), e(_ip.watched_by(w.kind)))] + self.matches_rows(r, w) + self.consent_rows(r) + ([(e(end[0]), e(end[1]) + (f' <span class="dim">({e(_t("wait.end_by_server"))})</span>' if by_server else ""))] if end else []) + [(_t("wait.picks_up"), f'<b>{who_html(post)}</b>' if who_html(post) else "")] + ([(_t("item.then"), f'<b>{who_html(mod.then)}</b>')] if mod.then else [])
         wwords = _wt.words_of(m)
         if wwords.get("quote"):
             rows.append((_t(self.words_key()), f'{e(wwords["quote"])}' + (f' <span class="dim">({e(wwords["source"])})</span>' if wwords.get("source") else "")))
@@ -701,11 +699,11 @@ class ItemMixin:
             def one(c):
                 try: at = self.when(float(c.get("at") or 0))
                 except (TypeError, ValueError): at = ""
-                return f'<li><span class="dim">{e(at)}</span> · <b>{self.mentions(e(shown_ref(str(c.get("by") or ""))), r["gid"])}</b>: {self.mentions(e(str(c.get("note") or "")), r["gid"])}</li>'
+                return f'<li><span class="dim">{e(at)}</span> · <b>{self.mentions(e(_actors.label(shown_ref(str(c.get("by") or "")))), r["gid"])}</b>: {self.mentions(e(str(c.get("note") or "")), r["gid"])}</li>'
             more = " " + _xp.explain("wait-chases", _t("wait.chase_help", n=_wat.CHASES_MAX, owner=_model.wait_owner(mod)), _t("wait.chases")) if w.kind in _wat.CHASE_KINDS else ""
             rows.append((_t("wait.chases"), f'{len(ch)}{more}<ul class="ichases">{"".join(one(c) for c in ch)}</ul>'))
         elif w.kind in _wat.CHASE_KINDS: rows.append((_t("wait.chases"), f'<span class="dim">{_t("wait.none_yet")}</span>'))
-        return f'<section class="iwait"><h2>{_t("state.wait")}</h2><dl class="iwl">' + "".join(f'<dt>{k}</dt><dd>{v}</dd>' for k, v in rows) + '</dl></section>'
+        return f'<section class="iwait"><h2>{_t("state.wait")}</h2><dl class="iwl">' + "".join(f'<dt>{k}</dt><dd>{v}</dd>' for k, v in rows if v) + '</dl></section>'
     def more_html(self, r, done) -> str:
         """The sidebar's closed "More details" fold: the fields the page showed before the item model and the sidebar's rows do not cover (agent at work on the item, due, confirmed and
         stale, a leftover old work list, after and observers, a wait's basis and his words). Nothing is dropped, and it is one fold to delete once the owner has seen the page."""
@@ -723,9 +721,9 @@ class ItemMixin:
             if af:
                 opn = set(after_open(r))
                 waits += f'<dt>{_t("more.after")}</dt><dd>' + " · ".join(f'<a href="{e(id_href(g))}">{e(shown(g))}</a> <span class="dim">{_t("wait.state_open" if g in opn else "wait.state_closed")}</span>' for g in af) + '</dd>'
-            ob = observers_of(r)
+            ob = [x for x in observers_of(r) if _actors.label(shown_ref(x))]      # a session observer is no name a member reads
             if ob: waits += f'<dt>{_t("more.observers")}</dt><dd>{self.mentions(e(", ".join(shown_ref(x) for x in ob)), r["gid"])}</dd>'
-        agents = [] if done else list(dict.fromkeys(_work.agent_name(l["agent"]) for l in _work.in_progress(m) if l["agent"]))   # who is working on it now
+        agents = [] if done else list(dict.fromkeys(a for a in (_actors.label(_work.agent_name(l["agent"])) for l in _work.in_progress(m) if l["agent"]) if a))   # who is working on it now
         wbasis = "" if done else e(_wt.basis_of(m))
         wwords = {} if done else _wt.words_of(m)
         wwhy = (f'{e(wwords["quote"])} <span class="dim">({e(wwords["source"])})</span>' if wwords.get("source") else e(wwords["quote"])) if wwords else ""

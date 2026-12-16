@@ -368,15 +368,15 @@ bm2 = ui_render.Board(f"{tmp}/store", now=mon)
 check("web: a basis in the row of each open item whose wake has a valid basis (66 and 67); none beside a stale basis or a plain wake, and no row for a closed item",
       sorted(r["gid"] for r in bm2.basis_waits) == ["a66", "a67"] and B(33) in rowof(hm, 66) and f"vendor answers on {day(43)}" in rowof(hm, 67)
       and "stale basis" not in sm and rowof(hm, 34) and rowof(hm, 212) and "set by" not in rowof(hm, 212) and "set by" not in rowof(hm, 34) and 'id="task-a-35"' not in sm
-      and sm.count("set by") == 2 and re.search(r'Waiting <span class="count">(\d+)</span>', sm).group(1) == str(sm.count('<li class="irow hrow')), (sm.count("set by"), re.findall(r'Waiting <span class="count">\d+</span>', sm), sm.count('<li class="irow hrow')))
-check("web: ...each row has the item link, the subject, the basis text, the wake as a date and who set it", "/items/a66" in rowof(hm, 66) and "item 66" in rowof(hm, 66) and B(33) in rowof(hm, 66)
-      and "set by home-owner" in rowof(hm, 66) and "set by home-stew" in rowof(hm, 67) and re.search(r"until \w{3} \w{3} \d+\w\w", rowof(hm, 66)), rowof(hm, 66))
+      and "set by" not in sm and re.search(r'Waiting <span class="count">(\d+)</span>', sm).group(1) == str(sm.count('<li class="irow hrow')), ("set by" in sm, re.findall(r'Waiting <span class="count">\d+</span>', sm), sm.count('<li class="irow hrow')))
+check("web: ...each row has the item link, the subject, the basis text, the wake as a date and who set it is a session and is not named", "/items/a66" in rowof(hm, 66) and "item 66" in rowof(hm, 66) and B(33) in rowof(hm, 66)
+      and "set by" not in sm and "home-owner" not in rowof(hm, 66) and "home-stew" not in rowof(hm, 67) and re.search(r"until \w{3} \w{3} \d+\w\w", rowof(hm, 66)), rowof(hm, 66))
 check("web: ...the oldest wake first and the newest last", sm.index('id="task-a-66"') < sm.index('id="task-a-67"'), sm)
 check("web: ...it is the Waiting block, in the live set, and there is no block of its own", ' waiting-list=' in ht and ' outside-event=' not in ht and 'id="outside-event"' not in ht, None)
 # no row once the wake changes (the basis is read only for the wake it was given for), and no section at all when none is left
 _update_svc._update("a67", clear_hold=True, sender="home-owner")      # the hold and its wake go (a new wake would need a reason of its own:), and the basis with them
 sm = sect(ui_render.Board(f"{tmp}/store", now=mon).html())
-check("web: once an item's wake goes its basis goes (the basis was for the old wake): one basis left on the Waiting list, and its heading counts the rows", f"vendor answers on {day(43)}" not in sm and B(33) in sm and sm.count("set by") == 1
+check("web: once an item's wake goes its basis goes (the basis was for the old wake): one basis left on the Waiting list, and its heading counts the rows", f"vendor answers on {day(43)}" not in sm and B(33) in sm and "set by" not in sm
       and re.search(r'Waiting <span class="count">(\d+)</span>', sm).group(1) == str(sm.count('<li class="irow hrow')), sm)
 _it = json.loads((T / "store/a/66.json").read_text()); (T / "store/a/66.json").write_text(json.dumps({**_it, "status": "completed", "outcome": "done"}))
 h_none = ui_render.Board(f"{tmp}/store", now=mon).html()
@@ -394,8 +394,12 @@ try:
 finally:
     ui_render._sr.display_name = _real_dn
 check("web: a hostile basis text, subject and setter are escaped in the row", "/items/a70" in sm and "<script>" not in sm and "&lt;script&gt;" in sm and "<img" not in sm and "&lt;img" in sm
-      and "&quot;q&quot;" in sm.replace("&#x27;", "'") and "<b>x</b>" not in sm and "set by &lt;b&gt;x&lt;/b&gt;" in sm and "<i>subject</i>" not in sm, sm)
-check("web: ...the setter is shown through the session's name, not its id", "/items/a71" in sm and "set by home-stew" in sm and U["home-stew"] not in sm, sm[sm.find("/items/a71"):][:400])
+      and "&quot;q&quot;" in sm.replace("&#x27;", "'") and "<b>x</b>" not in sm and "set by" not in sm and "&lt;b&gt;x" not in sm and "<i>subject</i>" not in sm, sm)
+check("web: ...the setter, a session, is shown neither by its name nor by its id", "/items/a71" in sm and "set by" not in sm and "home-stew" not in sm and U["home-stew"] not in sm, sm[sm.find("/items/a71"):][:400])
+item(72, hold=True, wake=day(42), wait_basis={"text": f"vendor answers on {day(45)}", "wake": day(42), "by": OWNER, "at": now0})      # a member set it: his name stays
+sm = sect(ui_render.Board(f"{tmp}/store", now=mon).html())
+check("web: ...a basis a member set shows 'set by <member>' (only a session's name is left out)", f"set by {OWNER}" in rowof(ui_render.Board(f"{tmp}/store", now=mon).html(), 72) and "set by" not in rowof(ui_render.Board(f"{tmp}/store", now=mon).html(), 71), sm[sm.find("/items/a72"):][:400])
+os.remove(T / "store/a/72.json")
 os.remove(T / "store/a/70.json"); os.remove(T / "store/a/71.json")
 
 # ================================================================ the client API (what tools/cap_words.py --apply sends)
