@@ -142,6 +142,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
   4  padded name   a name with spaces round it is the same agent: refused when the other board lists it, and the same entry (not a second one) when this board does
   5  roles file    the other board's roles-own.json missing, not JSON, or with `sessions` not an object says nothing of a rename, so the project record's listing stands: refused (409)
   6  record file   the other board's project record missing or not JSON lists nobody (a board that cannot be read lists nobody): the agent is added
+ 10  agent names   the audit's `agent name off its board's convention` line: an agent of an active project of this board whose name is not `<board name>-<suffix>` is one line for the builder; the names `[board] name_exempt` lists, an archived project's agent, the personal board's user agent and a board with no name of its own are not flagged
 
     tests/run-suite agent_views        -> exit 0 / 1"""
     import json, os, re, sys, pathlib, logging, time
@@ -166,7 +167,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     for root in (main, dev):
         for d in ("store/a", "state", "brain/projects", "secrets", "touch"): (root / d).mkdir(parents=True)
         (root / "store/next-id").write_text("10"); (root / "store/anchors.json").write_text("{}")
-    (main / "stackshot.toml").write_text(toml_of(main, f'\n[board_create]\nboards_dir = "{T / "boards"}"\n'), encoding="utf-8")
+    (main / "stackshot.toml").write_text(toml_of(main, f'\n[board_create]\nboards_dir = "{T / "boards"}"\nmembers_file = "{T / "members/members.json"}"\n'), encoding="utf-8")
     (dev / "stackshot.toml").write_text(toml_of(dev), encoding="utf-8")
     (main / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
     (T / "fleet/a").mkdir(parents=True); (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
@@ -298,7 +299,7 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     check("7: …and is adopted once that board no longer lists it", err(lambda: pv.adopt("projects/adoptme", io=page_debt.PlainIO()))[0] is None)
 
     # ---- 8. the audit: an agent of this board that another board lists too is one finding, for the builder
-    import types
+    import types, inspect
     from stackshot.tools import page_agent_report as PAR
     from stackshot.audit import audit_run as AR
     def dup_findings(): return [f for f in PAR.two_boards()]
@@ -348,6 +349,51 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     check("9: creating a project on an existing page whose agents map lists an agent of another board is refused with 409 and writes nothing", st == 409 and "HOME-MADE-DUP" in msg and "dev" in msg and RK.read_bytes() == before, (st, msg))
     put_dev({})
     check("9: …and is made once that board no longer lists it", err(lambda: pv.create("home-made", "home", "projects/made", io=page_debt.PlainIO()))[0] is None)
+
+    # ---- 10. the audit: an agent of this board named off the board's convention is one finding, for the builder
+    (dev / "stackshot.toml").write_text(dev_text, encoding="utf-8")      # the second board personal again (section 9 left it shared)
+    (T / "members").mkdir(exist_ok=True)
+    def name_board(name): (T / "members/board-addresses.json").write_text(json.dumps({"main": name} if name else {}))
+    def put_main(agents, status="active", front=""):
+        RECORD.write_text(json.dumps({"projects": {"y": {"page": "projects/y", "name": "y", "status": status, "agents": {a: {"role": "front", "mandate_line": "builds"} for a in agents}}}, "board": {"front": front}}))
+    def off(): return {f["name"]: f for f in PAR.off_names()}
+    name_board("stackshot-dev")
+    put_main(["ops-foo-engineer", "stackshot-dev-foo-engineer"])
+    got = off()
+    check("10: an agent not named for the board is one finding; one named `<board>-<suffix>` is none", sorted(got) == ["ops-foo-engineer"], got)
+    f = got.get("ops-foo-engineer", {})
+    check("10: …the line names the agent, the project, the board and the expected prefix", f.get("line") == "agent name off its board's convention" and "projects/y" in f.get("fix", "") and "stackshot-dev-" in f.get("fix", ""), f)
+    routed = PAR.route({"checked": True, "findings": [dict(f)] if f else []}, {}, ({"home-mine-main"}, set()))["findings"]
+    check("10: …and it is addressed to nobody's page: the audit's builder gets it", len(routed) == 1 and routed[0]["to"] == "" and AR.par_target(routed[0], types.SimpleNamespace(role_map=lambda: {}), False) == (AR._cfg.audit_builder(), False), routed)
+    check("10: …and the audit counts it with the lines that need the builder", "agent name off its board's convention" in inspect.getsource(AR.page_agent_groups), PAR.LINE_NAME)
+    put_main(["ops-front-main", "ops-keep-name", "Stackshot-Dev-Mixed-Case"])
+    check("10: with no `name_exempt` key the two off-name agents are findings (and a name that differs only in case is none)", sorted(off()) == ["ops-front-main", "ops-keep-name"], off())
+    from stackshot.core import config as _c9
+    _c9.CFG.setdefault("board", {})["name_exempt"] = ["ops-front-main", " OPS-KEEP-NAME "]
+    check("10: the names `[board] name_exempt` lists, whatever their case, are no finding", off() == {}, off())
+    put_main(["ops-front-main", "ops-other-name"])
+    check("10: …and an off-name agent that is not listed still is", sorted(off()) == ["ops-other-name"], off())
+    _c9.CFG["board"]["name_exempt"] = "ops-other-name"
+    check("10: a value that is no list exempts nobody", sorted(off()) == ["ops-front-main", "ops-other-name"], off())
+    _c9.CFG["board"]["name_exempt"] = ["ops-front-main"]
+    put_main(["stackshot-dev-"])
+    check("10: the bare prefix with no suffix is a finding", sorted(off()) == ["stackshot-dev-"], off())
+    put_main(["ops-foo-engineer"], status="archived")
+    check("10: an off-name agent of an archived project is no finding", off() == {}, off())
+    put_main(["ops-foo-engineer"])
+    DREC.write_text(json.dumps({"projects": {}, "board": {"front": "Ops-Foo-Engineer"}}))
+    check("10: setup: the second board is personal and names the agent as its user agent", "ops-foo-engineer" in boards.user_agents(), boards.user_agents())
+    check("10: a personal board's user agent is exempt", off() == {}, off())
+    DREC.write_text(json.dumps({"projects": {}, "board": {"front": "someone-else"}}))
+    check("10: …and is flagged again once it is no user agent", sorted(off()) == ["ops-foo-engineer"], off())
+    name_board("sample")
+    put_main(["sample-x"])
+    check("10: a board named sample's agent named `sample-x` is no finding", off() == {}, off())
+    put_main(["sample-x", "stackshot-dev-x"])
+    check("10: …and an agent named for another board is one", sorted(off()) == ["stackshot-dev-x"], off())
+    name_board("")
+    put_main(["ops-foo-engineer"])
+    check("10: a board with no name of its own is not checked", off() == {}, off())
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
