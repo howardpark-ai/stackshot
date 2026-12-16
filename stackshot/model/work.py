@@ -226,7 +226,7 @@ def tag_events(before: dict[str, Any] | None, after: dict[str, Any] | None) -> l
 
 def say(ev: dict[str, Any], agent: str = "") -> str:
     """One status-line change as a line of text: "status: PR 83 up · in progress (my-engineer)"."""
-    ag = f" ({agent})" if agent else ""
+    ag = f" ({agent_name(agent)})" if agent else ""
     return f"status: {ev['text']} cleared" if ev.get("removed") else f"status: {ev['text']} · {ev['state']}{ag}"
 
 
@@ -239,7 +239,7 @@ def legacy_changes(before: dict[str, Any] | None, after: dict[str, Any] | None) 
     out = []
     for k, l in b.items():
         p = a.get(k)
-        ag = f" ({l['agent']})" if l["agent"] else ""
+        ag = f" ({agent_name(l['agent'])})" if l["agent"] else ""
         if p is None:
             out.append(f"work: {l['text']} · {l['state']}{ag}")
             continue
@@ -248,7 +248,7 @@ def legacy_changes(before: dict[str, Any] | None, after: dict[str, Any] | None) 
         if p["state"] != l["state"]:
             out.append(f"work: {l['text']} → {l['state']}{ag}")
         elif p["agent"] != l["agent"]:
-            out.append(f"work: {l['text']} → {l['agent'] or 'no agent'} ({l['state']})")
+            out.append(f"work: {l['text']} → {agent_name(l['agent']) or 'no agent'} ({l['state']})")
     out += [f"work: {p['text']} removed" for k, p in a.items() if k not in b and p["state"] != "done"]
     return out
 

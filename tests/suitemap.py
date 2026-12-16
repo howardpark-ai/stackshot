@@ -452,7 +452,7 @@ A commit this checkout lacks (the map's, in a copy of the tree sent without hist
 (SUITEMAP_FETCH_TIMEOUT: a number above 0, any other value is an error, checked when a command starts). Without that an ssh remote with no key or known host asks on the terminal and `select` never returned;
 now the commit stays missing, and `select` says so at once: without the map's commit it picks every suite, without --base's it counts everything since the map.
 """
-import argparse, ast, atexit, collections, contextlib, datetime, difflib, fcntl, hashlib, io, json, os, pickle, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time, tomllib, zlib
+import argparse, ast, atexit, collections, contextlib, datetime, difflib, fcntl, hashlib, io, json, os, pickle, re, shutil, signal, stat, statistics, subprocess, sys, tempfile, threading, time, tomllib, zlib
 
 FORMAT = 1
 CI_MAP_DIR = ".suitemap-ci"   # where `fetch` keeps main's map and `select` looks when no --map is named: NOT .suitemap/ (CI's, gitignored): a test runner's copy of the tree carries only the files git does not ignore
@@ -4098,6 +4098,62 @@ def map_notes(path, explicit, m, why, to, since=None):
     return f"{line}: no base for the change, so the pick counts everything since the map (`--base <sha>` narrows it)"
 
 
+PICKSTAT_HARNESS = ("tests/suitemap.py", ".github/workflows/tests.yml")   # a PR that edits one of these picks every suite by design: listed by `pickstat`, left out of its median
+
+
+def merged_prs(rev, n):
+    """[(number, merge commit, its first parent)], newest first, of the last n pull requests merged into `rev`: the first-parent commits titled `Merge pull request #N from ...`"""
+    out = git("log", "--first-parent", "-n", str(n), "--grep=^Merge pull request #", "--format=%H%x09%P%x09%s", rev)
+    prs = []
+    for line in (out or "").split("\n"):
+        sha, _, rest = line.partition("\t")
+        parents, _, subject = rest.partition("\t")
+        words = subject.split()
+        if subject.startswith("Merge pull request #") and len(words) > 3 and words[3][1:].isdigit() and parents:
+            prs.append((int(words[3][1:]), sha, parents.split()[0]))
+    return prs
+
+
+def pickstat(args):
+    """for each of the last N pull requests merged into --rev, how many suites `select` picks for the PR's own change (the merge commit against its first parent, through pr_selection like `select`),
+    of how many, then the median over the PRs that do not edit the harness. Read-only: no pick rule is touched here, so this is the measure a change to a rule is judged by."""
+    path = args.map or ci_map_path()
+    m, why = read_map(path)
+    if m is None:
+        print(f"suitemap: pickstat: no usable map ({why}): run `tests/suitemap.py fetch` first", file=sys.stderr)
+        return 1
+    a = m["commit"]
+    if not have(a):
+        print(f"suitemap: pickstat: the map is of main {a[:12]}, which this checkout does not hold", file=sys.stderr)
+        return 1
+    rev = args.rev or ("origin/main" if git("rev-parse", "--verify", "--quiet", "origin/main^{commit}") else "HEAD")
+    prs = merged_prs(rev, args.last)
+    if not prs:
+        print(f"suitemap: pickstat: no merged pull request found in the history of {rev}", file=sys.stderr)
+        return 1
+    print(f"pickstat: the last {len(prs)} pull requests merged into {rev}, map of main {a[:12]}")
+    picks, harness = [], 0
+    for number, to, base in prs:
+        rows = diff_rows(base, to)
+        if rows is None:
+            print(f"suitemap: pickstat: git diff failed for PR {number}", file=sys.stderr)
+            return 1
+        sel, _ = pr_selection(m, a, base, to, rows)
+        total = len(suites_at(to))
+        n = total if sel == "all" else len(sel)
+        edits_harness = any(p in PICKSTAT_HARNESS for _, names in rows for p in names)
+        harness += edits_harness
+        if not edits_harness:
+            picks.append(n)
+        print(f"PR {number}: {n} of {total} suites" + ("  (edits the harness: not in the median)" if edits_harness else ""))
+    print(f"excluded from the median: {harness} harness PR(s) (they edit {' or '.join(PICKSTAT_HARNESS)})")
+    if picks:
+        print(f"median over {len(picks)} PR(s): {statistics.median(picks):g} suites")
+    else:
+        print("median: no PR left after the harness ones")
+    return 0
+
+
 def select(args):
     explicit = args.map is not None
     path = args.map if explicit else ci_map_path()
@@ -4327,7 +4383,7 @@ LAUNCH_FETCH_TIMEOUT = 60   # seconds each gh call of the fetch before a launch 
 def fetch_before_launch(args):
     """on the machine that sends its runs away (a launcher configured, this run not launched yet), a `select` that would find no map in this tree fetches it first, so the map travels with
     the tree (the far side need have no GitHub token). Tried once; nothing of it reaches stdout; any failure is one line on stderr and the run goes on"""
-    if args.cmd != "select" or args.map is not None or os.path.exists(ci_map_path()):
+    if args.cmd not in ("select", "pickstat") or args.map is not None or os.path.exists(ci_map_path()):
         return
     import _launcher
     if not _launcher.configured():
@@ -4348,7 +4404,7 @@ def relaunch(args):
     """a machine that sends its test runs elsewhere (tests/_launcher.py: the launcher file and the contract) runs this invocation there, as typed:
     the subcommands that run or read the test tree, never --help or a bad command line (argparse has ended those already). `measure` needs the
     test environment's coverage, so it goes as the `uv run` form CI uses; the others need only git and the standard library."""
-    if args.cmd not in ("run", "measure", "select", "audit", "list", "plan"):
+    if args.cmd not in ("run", "measure", "select", "pickstat", "audit", "list", "plan"):
         return
     import _launcher
     names = getattr(args, "suites", None) or []
@@ -4372,6 +4428,9 @@ def main():
     p = sub.add_parser("select", description="print `all`, or the suites the change reaches. With --base (or a merge base of origin/main and --to that is not --to) only the files the change itself changes are counted, each from the map's commit; with none, everything since the map's commit.")
     p.add_argument("--map", help="the map (default: .suitemap-ci/map.json, the one `fetch` wrote)"); p.add_argument("--to", default="HEAD", help="the head of the change (default HEAD)")
     p.add_argument("--base", metavar="REV", help="the commit the change starts from, fetched from origin when this checkout lacks it (default: the merge base of origin/main and --to)")
+    p = sub.add_parser("pickstat", description="for each of the last N merged pull requests, the suites `select` picks for its own change (merge commit against first parent), of how many, and the median over those that do not edit the harness (tests/suitemap.py, tests.yml), which are listed and left out.")
+    p.add_argument("--last", type=int, default=20, help="how many merged pull requests (default 20)"); p.add_argument("--rev", help="the history to read them from (default origin/main, else HEAD)")
+    p.add_argument("--map", help="the map (default: .suitemap-ci/map.json, the one `fetch` wrote)")
     p = sub.add_parser("fetch"); p.add_argument("--sha"); p.add_argument("--repo")
     p = sub.add_parser("warm"); p.add_argument("--rev", default="HEAD")
     p = sub.add_parser("lock"); p.add_argument("--map")
@@ -4393,7 +4452,7 @@ def main():
     if args.cmd == "list":
         print("\n".join(suites()))
         return 0
-    return {"measure": measure, "run": run, "plan": plan, "shard": shard, "merge": merge, "complete": complete, "quarantine-check": quarantine_check, "select": select, "fetch": fetch, "audit": audit, "lock": lock, "warm": warm}[args.cmd](args)
+    return {"measure": measure, "run": run, "plan": plan, "shard": shard, "merge": merge, "complete": complete, "quarantine-check": quarantine_check, "select": select, "pickstat": pickstat, "fetch": fetch, "audit": audit, "lock": lock, "warm": warm}[args.cmd](args)
 
 
 if __name__ == "__main__":

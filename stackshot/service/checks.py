@@ -386,6 +386,21 @@ def delivered_tick(gid: str, it: dict[str, Any], check: str, now: float, prev: d
     return {"state": state, "told_n": n, "told_at": last}
 
 
+UNREAD_UNKNOWN = ("sala cannot find the message in the sender's transcript (it was sent before the part sala reads, or its answer carried no message id), "
+                  "so the reply can never read as drawn however long the item waits")
+
+
+def unread_tick(check: str, now: float, prev: dict[str, Any], err: str, more: dict[str, Any]) -> dict[str, Any]:
+    """The pass's record of a check it cannot evaluate: `unread` (why, in plain words), `since` (when this stretch began), `n` (the passes in it) and `check` (the text it was read for, so a changed check starts nothing from
+    the old one). An error (a kind the server does not know, a source it cannot read, an exception) or a delivered check that sala reads as `unknown` is unreadable; waiting, answered and held are readings, not failures. {} once
+    the check reads again, which ends the stretch. The filing pass (audit_checks.check_unread) tells the item's mover from this record."""
+    why = err or (UNREAD_UNKNOWN if check.startswith("delivered ") and more.get("state") == "unknown" else "")
+    if not why:
+        return {}
+    same = prev.get("unread") and prev.get("check") == check
+    return {"unread": why, "check": check, "since": float(prev.get("since") or now) if same else now, "n": int(prev.get("n") or 0) + 1 if same else 1}
+
+
 def check_eval(check: str, now: float, gh_st: dict[str, Any]) -> tuple[bool, str]:
     """One stored check → (passed, error). An error is a condition the server could not read this pass; (False, "") is a check
     that has not passed yet."""
@@ -637,7 +652,7 @@ def check_tick(now: float | None = None) -> list[str]:
         elif not err:
             CHECK_LOGGED.pop(gid, None)
         more = delivered_tick(gid, it, check, now, st["items"].get(gid) or {}, err) if check.startswith("delivered ") else {}      # the state sala gave, and the sender told again after a wait
-        items[gid] = {"err": err, "at": now, **(keep if err else {}), **more}
+        items[gid] = {"err": err, "at": now, **(keep if err else {}), **more, **unread_tick(check, now, st["items"].get(gid) or {}, err, more)}
     st["items"] = items
     st["github"] = {k: v for k, v in st["github"].items() if k in seen_refs}
     try:
