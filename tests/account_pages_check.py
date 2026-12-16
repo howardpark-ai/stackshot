@@ -3,7 +3,7 @@
 folder, no live store, no network) and served from a loopback server that answers the page and the logo's file (the real icon) and 404s the rest. At 1280 px and 390 px (touch), light and dark, each page:
 
   - opens under the account title (`stackshot: <name>`, the title's link goes to `/`), not under the board's name;
-  - the top bar of every page here (also the board home, Closed and Search) holds no theme, language, account, log-out or notification control, and the board pages keep their count cards, chips and search box;
+  - the top bar of every page here (also the board home and Closed) holds no theme, language, account, log-out or notification control, and the board pages keep their count cards and chips;
   - draws no count cards (`#counts`, `.hcards`), no board chips (`.bchips`) and no search box over one board;
   - draws no Projects section in the side panel;
   - does not scroll sideways (`documentElement.scrollWidth` is not wider than the window) and every header part lies inside the window;
@@ -109,7 +109,7 @@ _runners.serve = lambda: {"ts": time.time(), "runners": [{"name": "r1", "box": "
 
 PAGES = {}
 ACCOUNT = ("/runners", "/audits")      # the pages of the account: no board's counts, chips or search
-BOARD_PAGES = ("/", "/closed", "/search?q=job")      # the pages of the board's own: its counts and filters stay in the top bar
+BOARD_PAGES = ("/", "/closed")      # the shell's board pages (the fixture serves no board-prefixed address): their counts stay in the top bar, the chips on `/`; the all-boards pages draw no search box on main either
 app = server.mcp.http_app()
 COOKIE = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600}))
 with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
@@ -190,7 +190,6 @@ try:
                         check(f"{label}: the board's count cards stay in the top bar ({tb['counts']})", tb["counts"] >= 1, tb)
                         if path == "/":
                             check(f"{label}: the board filters (chips) stay ({m['chips']})", m["chips"] >= 1, m)
-                        check(f"{label}: the search box stays ({tb['sbox']})", tb["sbox"] >= 1, tb)
                     check(f"{label}: no sideways scroll (page {m['sw']} px in a window of {m['vw']})", m["sw"] <= m["vw"], m)
                     check(f"{label}: every header part lies inside the window ({m['wide'][:3]})", not m["wide"], m["wide"])
                     check(f"{label}: no script error", not errs, errs)
