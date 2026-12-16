@@ -1202,6 +1202,23 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     _cfg.CFG["ui"].pop("locale_dir", None); _i18n._LOADED.clear(); _i18n._WARNED.clear()
     cfg(guards=False)
 
+    # ================================================================ a time park that ends never puts a generic question on him: his own open steps are the question, with none the session that moves the item takes it, a real ask stays
+    cfg(guards=True)
+    GEN = "whose wait ended"
+    item(960, wait_kind="time", until=f"{day(-1)}T09:00", mover=OWN, needs=[], next=f"{OWN}: call the landlord\n{OWN}: sign the lease", subject="[home] park ended with his steps open")
+    item(961, wait_kind="time", until=f"{day(-1)}T09:00", mover=BACK, needs=[], subject="[home] park ended with no step of his")
+    item(962, wait_kind="time", until=f"{day(-1)}T09:00", mover=OWN, needs=[], ask="Decide: sign the lease? \u00b7 Recommend: Sign \u00b7 Stakes: the offer lapses Friday \u00b7 By: 2026-12-30",
+         options=[{"label": "Sign", "line": "sign it", "recommended": True}, {"label": "Pass", "line": "pass on it", "recommended": False}], subject="[home] park ended with a real ask")
+    reset(); wakes_svc.wake_pass()
+    m960, m961, m962 = mt(960), mt(961), mt(962)
+    check("park end: his open steps stay and no generic question is put on top of them", GEN not in str(m960.get("ask") or "") and not m960.get("options") and "decision" not in (m960.get("needs") or [])
+          and "call the landlord" in str(m960.get("next")) and "wait_kind" not in m960 and "until" not in m960 and m960.get("woke", {}).get("to") == OWN, m960)
+    check("park end: the item reads as his move, alive", model.derive(rd(960)).state == "alive" and model.derive(rd(960)).mover == OWN, (model.derive(rd(960)).state, model.derive(rd(960)).mover))
+    check("park end: with no step of his the item's mover (the session) is woken and he is not asked", m961.get("mover") == BACK and GEN not in str(m961.get("ask") or "") and not m961.get("options")
+          and "decision" not in (m961.get("needs") or []) and m961.get("woke", {}).get("to") == BACK and any(x[0] == "a961" or "a961" in str(x[0]) for x in sent("watch")), (m961, sent()))
+    check("park end: a real ask of its own stays as written, no generic one is added", m962.get("ask", "").startswith("Decide: sign the lease?") and [o["label"] for o in m962.get("options") or []] == ["Sign", "Pass"] and GEN not in m962.get("ask", "") and m962.get("woke", {}).get("to") == OWN and m962.get("needs") == ["decision"], m962)
+    cfg(guards=False)
+
     # ================================================================ every question a due wait puts to the owner offers exactly the three choices, unfolded, and each does what it says
     OLD_BACK = "Decide: when should the lab report come back? I kept your answer but it holds no date it could read. Pick a day, or write a date in the box · Options: arrived / not yet, ask again on <date> / drop"
     def three_kinds(base):
