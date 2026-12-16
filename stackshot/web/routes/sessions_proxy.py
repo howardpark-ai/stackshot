@@ -224,5 +224,5 @@ async def sessions(request: Request) -> Response:
 
 def register(mcp: Any) -> None:
     """Add the routes, before the catch-all of board_pages. The bare `/sessions` and everything under it. Always registered: with no `[sessions_proxy]` table they answer 404, so a config change needs no restart."""
-    mcp.custom_route(PREFIX, methods=list(METHODS))(sessions)
-    mcp.custom_route(PREFIX + "/{rest:path}", methods=list(METHODS))(sessions)
+    mcp.custom_route("/sessions", methods=["GET", "HEAD", "POST"])(sessions)      # literal paths and methods: tests/read_only_scenario.py reads each route's declared methods from these lines
+    mcp.custom_route("/sessions/{rest:path}", methods=["GET", "HEAD", "POST"])(sessions)
