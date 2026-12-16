@@ -41,6 +41,7 @@ from stackshot.model import model as _model
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.ids import _GID
 from stackshot.model import said as _said
+from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_of, _needs_store
 from stackshot.projects import projects as _prj
@@ -486,8 +487,8 @@ def handoff_text(gid: str, item: dict[str, Any], r: dict[str, Any], again: bool 
     """The notice a hand-off sends. `again`: the second one, after the pane was relaunched before the item was written to; it says so. A record whose mover was reminded
     (`reminded_at`) words it as the reminder: the item was handed over, no work on it has started, start its subagent alongside the current work."""
     meta = item.get("metadata") or {}
-    nxt = _clip_line((str(meta.get("next") or "").strip().splitlines() or [""])[0], 160)
-    by = str(r.get("from") or "a session")
+    nxt = _clip_line((_steps.shown(meta.get("next")).strip().splitlines() or [""])[0], 160)
+    by = _session_label(str(r.get("from") or "")) or "a session"      # the sender as its current name, whatever the record holds (a permanent id, an old name)
     if float(r.get("reminded_at") or 0) > float(r.get("resent_at") or 0):      # the later of the two is what this notice is (a reminder's retry stays a reminder; a resend after it is a resend)
         if handoff_peer(item, str(r.get("to") or "")):      # a front agent has no subagent to start: it takes the item by working it, or hands it back
             return (f"[stackshot] reminder: {_gh.shown(gid)} was handed to you by {by} and no work on it has started in {handoff_minutes():g} min: {_anc.notice_title(item)} ({meta.get('project') or ''})"

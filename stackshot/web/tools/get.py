@@ -241,7 +241,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
     idle = m.get("idle") if isinstance(m.get("idle"), dict) else {}
     if idle.get("poked"):                    # what the idle pass did; the audit skips an item it poked after its last confirm. The idle pass only ever asked the fleet's builder (no code writes `recovery` now; the line reads the record it left), so this line keeps that wording: the hand-off and stall ladders, which can ask a front-only project's front agent, write their own lines ("handoff:", "stall:")
         w = lambda k: _rmod.when_words(dt.datetime.fromtimestamp(float(idle[k]), _wttext.ZONE))
-        out.append(f"idle: poked {idle.get('to') or '?'} {w('poked')}" + (f", the fleet's builder was asked to recover it {w('recovery')}" if idle.get("recovery") else ""))
+        out.append(f"idle: poked {_shown_ref(str(idle.get('to') or '')) or '?'} {w('poked')}" + (f", the fleet's builder was asked to recover it {w('recovery')}" if idle.get("recovery") else ""))
     from stackshot.audit import hourly_log as _hlog
     for x in _hlog.log_of(m)[-1:]:           # the newest hourly audit line (audit/hourly.py), with its own prefix: it is no step of the stall pass
         out.append(f"audit: {_rmod.when_words(dt.datetime.fromtimestamp(float(x.get('at') or 0), _wttext.ZONE))} {x.get('text') or ''}")
@@ -277,7 +277,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         fresh, age = _rmod.freshness(item, time.time())
         out.append(f"confirmed: {_rmod.when_words(dt.datetime.fromtimestamp(seen, _wttext.ZONE))} ({'stale ' + _rmod.age_words(age) if fresh == 'stale' else fresh})")
     if m.get("next"):
-        out.append("next:\n" + str(m["next"]))
+        out.append("next:\n" + _steps.shown(m["next"]))
         if item.get("status") == "open" and not brief:
             out.extend(_next_names_lines(item))      # the live state of each item next names, so nobody relays a stale status
     try:                                     # with a step done or dropped, the whole checklist with its positions (done=[…] and dropped=[…] take them)
@@ -286,7 +286,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
             def _cl_line(i: int, x: dict[str, Any]) -> str:
                 who = f" · {_shown_ref(str(x['by']))}" if x.get("by") else ""
                 when = f" · {_rmod.when_words(dt.datetime.fromtimestamp(float(x['at']), _wttext.ZONE))}" if x.get("at") else ""
-                return f"{i}. [{x['status']}{who}{when}] {_clip_line(_steps.first_line(x['text']), 110)}"
+                return f"{i}. [{x['status']}{who}{when}] {_clip_line(_steps.first_line(_steps.shown(x['text'])), 110)}"
             out.append("checklist:\n" + "\n".join(_cl_line(x["n"], x) for x in cl))
     except Exception:  # noqa: BLE001  — a reading that fails never fails the get
         pass

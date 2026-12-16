@@ -164,7 +164,6 @@ check("the count rule: as many hits as the entry permits pass; one more fails wi
 
 # What is in the tree today: (file, enclosing function qualname, rule) → (hits it permits, reason, the change that removes it)
 ALLOWED_TODAY = {
-    ("stackshot/audit/silence.py", "subagent_running", "R2"): (1, "fix pending: the fallback compares a status's agent name to the mover's name case-folded when no `same` is passed", "every caller passes the registry's `same`, and the fallback goes"),
     ("stackshot/core/board_addresses.py", "one_name_problems", "R1"): (1, "safe: `b.name` is a board's name, not a session's", "none needed"),
     ("stackshot/core/boards.py", "other_board_of", "R2"): (1, "fix pending: a name is matched case-folded against the agent names of the boards' name-keyed role maps", "the boards list agents by permanent id (or `names_of`) and this compares ids"),
     ("stackshot/core/config.py", "personal_owner_ok", "R1"): (1, "safe: `x.name` is a member's key, not a session's", "none needed"),

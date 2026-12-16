@@ -1812,7 +1812,7 @@ def gate_handoff(gid: str, before: dict[str, Any] | None, after: dict[str, Any],
             return
         am = after.get("metadata") or {}
         dflt = _telling.fallback_mover(str(am.get("project") or ""))      # D9: a `then` the server defaulted to the project's builder is no hand-off the writer made
-        named = [x for x in (_model.norm_who(am.get("mover")), _model.norm_who(am.get("then")), *_needs_sessions(am)) if x and not (dflt and _handoff.ho_same(x, dflt) and x == _model.norm_who(am.get("then")) and x != _model.norm_who(am.get("mover")))]
+        named = [x for x in (_model.norm_who(am.get("mover")), _model.norm_who(am.get("then")), *_needs_sessions(am)) if x and not (dflt and _handoff.ho_same(x, dflt) and _anc.same_session(x, _model.norm_who(am.get("then"))) and not _anc.same_session(x, _model.norm_who(am.get("mover"))))]
         if not any(_handoff.ho_same(to, x) for x in named):      # a session the write did not name (the project's builder or -main agent, which an item with no mover falls to) is no hand-off the writer made
             return
         why = _handoff.handoff_pane(to)

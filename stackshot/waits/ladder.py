@@ -37,6 +37,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from stackshot.anchors import anchors as _anc
 from stackshot.fleet import liveness as _lv
 from stackshot.waits import stall as _stall
 
@@ -79,7 +80,7 @@ def enter(old: dict[str, Any] | None, mover: str, ver: list[float], confirmed: f
     rec["via"] = "handoff"
     rec["ho_at"] = float(at or 0)
     rec["ladder"] = True
-    if old and old.get("mover") == mover and list(old.get("ver") or []) == list(ver):
+    if old and _anc.same_session(old.get("mover"), mover) and list(old.get("ver") or []) == list(ver):
         for k in ("restarts", "capped"):
             if old.get(k):
                 rec[k] = old[k]
