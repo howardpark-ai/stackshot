@@ -1175,6 +1175,12 @@ def his_unparked_step(item: dict[str, Any]) -> str:
     m = item.get("metadata") or {}
     if _wt.wake_value(m) or m.get("until") or any(m.get(k) for k in _WAIT_KEYS) or not _model.stood_his(item, h.after_open):
         return ""
+    return his_step_text(item)
+
+
+def his_step_text(item: dict[str, Any]) -> str:
+    """His step of an item whatever its mover or wait: metadata.step, else his first line of next, else the Decide part of the ask."""
+    m = item.get("metadata") or {}
     name = _model.item_name(m)
     return str(m.get("step") or "") or next((c for c in _steps.split(str(m.get("next") or "")) if not _steps.is_bare(c) and (_states.next_names_owner(c, name) or _steps.is_his(c, False))), "") or _hs.decide_of(m.get("ask"))
 
@@ -1182,6 +1188,12 @@ def his_unparked_step(item: dict[str, Any]) -> str:
 def dated_step_plan(item: dict[str, Any]) -> "dict[str, Any] | None":
     """The wait the server stores for a step of his that names a time ahead (model/step_moment.py `park_plan`: until ten minutes before the moment, a moment within 30 days), None when the item's step names none."""
     chunk = his_unparked_step(item)
+    return _stepmoment.park_plan(chunk, dt.datetime.now(_cfg.tz())) if chunk else None
+
+
+def dated_step_moment_any(item: dict[str, Any]) -> "dict[str, Any] | None":
+    """`dated_step_plan` for an open item whoever moves it and whether or not it waits: the moment of his step that the server would park, to be left alone when a write ends the wait and takes the item off his move."""
+    chunk = his_step_text(item) if item.get("status") == "open" else ""
     return _stepmoment.park_plan(chunk, dt.datetime.now(_cfg.tz())) if chunk else None
 
 

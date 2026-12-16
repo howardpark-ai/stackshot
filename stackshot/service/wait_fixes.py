@@ -197,7 +197,7 @@ def _dated_step_park(gid: str, now: float, sent_back: bool = False) -> "dict[str
         meta = item.get("metadata")
         if not isinstance(meta, dict):
             return {"parked": False, "why": "not an item"}
-        plan = _gates.dated_step_plan(item)
+        plan = _gates.dated_step_moment_any(item) if sent_back else _gates.dated_step_plan(item)      # a write that ends the wait may also take the item off his move: its step's moment is declined all the same
         token = plan["at"].strftime("%Y-%m-%dT%H:%M") if plan else ""
         if sent_back:      # the write ended the wait: the server's park is sent back and the moment its step names is left alone from here
             before = json.dumps(meta, sort_keys=True, default=str)

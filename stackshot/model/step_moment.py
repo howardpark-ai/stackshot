@@ -109,9 +109,8 @@ def opens_ahead(text: Any, now: dt.datetime, min_hours: float) -> str:
 # ---------------------------------------------------------------- a moment ANYWHERE in the step (the self-park of a dated step of his)
 # The opening form above is the write gate's. This reader serves the server's own park of a step that names a time he cannot act before ("call the clinic after 08:00 Thu"): it finds a clock time in the
 # step's text and the day written beside it, and nothing else. A clock is read with the day written right before it ("Thu 08:00", "after Dec 12 08:00", "2026-12-12 08:00", "12\uC6D4 12\uC77C \uC624\uD6C4 5\uC2DC") or right
-# after it ("08:00 Thu", "08:00 on Dec 12", "08:00 \uBAA9\uC694\uC77C"), a weekday being its next occurrence after now. A clock with no day is read only after a marker word (after, at, from, around, starting, "@", or
-# "\uC774\uD6C4"/"\uBD80\uD130" after it) and only when it is still ahead today (no guess that it means tomorrow), and only when the step names no other day. A moment after by/before/until/till/through/within/due
-# (or before "\uAE4C\uC9C0", "\uC804\uC5D0") is a deadline, kind "deadline": he can act before it, so it never parks. A step that names two moments, a day that no clock sits beside, or today's weekday with a clock
+# after it ("08:00 Thu", "08:00 on Dec 12", "08:00 \uBAA9\uC694\uC77C"), a weekday being its next occurrence after now. A clock with no day is read only after a marker word (after, from, starting, not before, or
+# "\uC774\uD6C4"/"\uBD80\uD130" after it) and only when it is still ahead today (no guess that it means tomorrow), and only when the step names no other day. A step with a deadline or closing word is kind "deadline" and a moment with no not-before word beside it is "event" (see below): neither parks. A step that names two moments, a day that no clock sits beside, or today's weekday with a clock
 # already past is ambiguous and reads as none. Pure: the caller passes now.
 _WD_EN_ANY = r"(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)"
 _SCAN_CLOCK_RX = re.compile(rf"(?<![\d:.]){_ANY_CLOCK}")
@@ -125,15 +124,23 @@ _A_ISO_RX = re.compile(_A_LEAD + r"(?P<y>\d{4})-(?P<mo>\d{2})-(?P<d>\d{2})(?![\d
 _A_EN_WD_RX = re.compile(_A_LEAD + rf"(?P<wd>{_WD_EN_ANY})\b(?!\s*\d)", re.I)
 _A_KO_DATE_RX = re.compile(r"^\s*(?P<mo>\d{1,2})\s*\uC6D4\s*(?P<d>\d{1,2})\s*\uC77C\s*(?:\(?(?P<wd>[" + _WD_KO + r"])(?:\uC694\uC77C)?\)?)?")
 _A_KO_WD_RX = re.compile(r"^\s*(?P<wd>[" + _WD_KO + r"])\uC694\uC77C")
-_DEADLINE_BEFORE_RX = re.compile(r"\b(?:by|before|until|till|through|within|due|no later than)\b[\s:,]*(?:the\s+)?$", re.I)
-_DEADLINE_AFTER_RX = re.compile(r"^\s*(?:\uAE4C\uC9C0|\uC804\uC5D0|\uC804\uAE4C\uC9C0)")
-_BARE_MARK_BEFORE_RX = re.compile(r"(?:\b(?:after|at|from|around|starting)|@)\s*$", re.I)
-_BARE_MARK_AFTER_RX = re.compile(r"^\s*(?:\uC774\uD6C4|\uBD80\uD130)")
+# A moment is a time he must wait for (kind "start") only when a NOT-BEFORE word stands right beside it (after, from, starting, not before; "\uC774\uD6C4"/"\uBD80\uD130" right after it) or the step
+# opens with it ("Thu Dec 10th 17:00 ..."); "at" alone is no such word (a time the world fixes: "meeting at 16:00 Thu"), and neither is a bare clock after "at" or "around". A step that holds a
+# deadline or closing word anywhere (by, before, until, deadline, due, expires, ends, closes, ..., "\uAE4C\uC9C0", "\uC804\uC5D0", "\uC774\uC804", "\uB9C8\uAC10", ...) is kind "deadline" for every moment in it.
+_NOT_BEFORE_RX = re.compile(r"\bnot\s+before\b", re.I)
+_DEADLINE_WORD_RX = re.compile(
+    r"\b(?:by|before|until|till|til|through|thru|within|due|deadlines?|no\s+later\s+than|not\s+after|expires?|expired|expiry|expiration|ends?|ended|ending|end\s+of|closes?|closed|closing|"
+    r"last\s+day|cut-?offs?|final\s+day|ahead\s+of|prior\s+to)\b|\uAE4C\uC9C0|\uC804\uC5D0|\uC804\uAE4C\uC9C0|\uC774\uC804|\uB9C8\uAC10|\uB9CC\uB8CC|\uC885\uB8CC|\uAE30\uD55C|\uB370\uB4DC\uB77C\uC778", re.I)
+_START_MARK_BEFORE_RX = re.compile(r"(?:\b(?:after|from|starting|not\s+before))[\s:,]*(?:(?:the|on)\s+)?$", re.I)
+_START_MARK_AFTER_RX = re.compile(r"^\s*(?:\uC774\uD6C4|\uBD80\uD130)")
+_OPENS_RX = re.compile(r"^[\s\-*\u2022>#]*$")
+_BARE_MARK_BEFORE_RX = re.compile(r"(?:\b(?:after|from|starting|not\s+before))\s*$", re.I)
+_BARE_MARK_AFTER_RX = _START_MARK_AFTER_RX
 _FULL_WD_RX = re.compile(r"\b(?i:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b\.?")
 
 
 class Moment(tuple):
-    """(words, at, kind): the words that name the moment, the moment (a datetime in now's zone) and "start" (he cannot act before it) or "deadline" (he can)."""
+    """(words, at, kind): the words that name the moment, the moment (a datetime in now's zone) and "start" (he cannot act before it), "deadline" (the step holds a deadline or closing word) or "event" (a time the world fixes: no not-before word beside it)."""
     __slots__ = ()
 
     def __new__(cls, words: str, at: dt.datetime, kind: str) -> "Moment":
@@ -246,8 +253,10 @@ def _moments(t: str, now: dt.datetime) -> list[Moment]:
             if at <= now:
                 raise _Ambiguous      # today's clock already past: "tomorrow" would be a guess
         pre, post = t[:start], t[end:end + 8]
-        kind = "deadline" if _DEADLINE_BEFORE_RX.search(pre[-24:]) or _DEADLINE_AFTER_RX.match(post) else "start"
+        kind = "start" if (_OPENS_RX.match(pre) or _START_MARK_BEFORE_RX.search(pre[-24:]) or _START_MARK_AFTER_RX.match(post)) else "event"
         out.append(Moment(t[start:end].strip(), at, kind))
+    if _DEADLINE_WORD_RX.search(_NOT_BEFORE_RX.sub(" ", t)):      # a deadline or closing word anywhere in the step: none of its moments is a time to wait for
+        out = [Moment(m.words, m.at, "deadline") for m in out]
     nd = _states.named_dates(t, now.date())
     rest = t
     for word, _d in nd:

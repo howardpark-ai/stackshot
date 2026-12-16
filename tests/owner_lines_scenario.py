@@ -649,6 +649,27 @@ def part_dated_step_park():
     rep = run_pass(11, 12, 13, 14, 15, 16, 17)
     check("4 past, over 30 days, a deadline, a bare time, two moments, a session's step, a moment under ten minutes: none is parked", rep["parked"] == [] and all(raw(i) == before[i] for i in before), (rep, [meta_of(i).get("until") for i in before]))
 
+    # ---- 4b. a deadline or a time the world fixes is no time to wait for: through the update tool and through the pass
+    NOPARK = (f"submit by end of day {WHEN3}", f"deadline: {WHEN3}", f"{WHEN3} is the deadline", f"do it not after {WHEN3}", f"finish it by ({WHEN3})", f"expires {WHEN3}",
+              f"ends at 08:00 {WHEN3.split()[0]}", f"buy X, store closes at 08:00 {WHEN3.split()[0]}", f"the office closes at {WHEN3}", f"review the doc; meeting at {WHEN3}",
+              f"submit form (closes after {WHEN3})", "send it at 18:00", f"buy it at {WHEN3}", "\uBAA9\uC694\uC77C 17:00 \uC774\uC804\uC5D0")
+    wrote = 0
+    for n, text in enumerate(NOPARK):
+        put(100 + n, mover=BUILD, needs=[BUILD], next=f"{BUILD}: work on it")
+        why = refusal(lambda: _wt_update.stackshot_update(item_id=f"a{100 + n}", sender=BUILD, step=text, mover=OWNER, then=BUILD))      # a phrase another gate refuses (a "submit" text) is stored nowhere: nothing to park
+        m = meta_of(100 + n)
+        if why:
+            check(f"4b update: {text[:40]!r} refused by another gate, nothing stored or parked", not m.get("until") and m.get("mover") == BUILD, (why, m))
+        else:
+            wrote += 1
+            check(f"4b update: no park for {text[:40]!r}: no wait, he stays the mover, his step is as written",
+                  not m.get("until") and not m.get("wait_basis") and m.get("mover") == OWNER and text in (m.get("next") or "") + (m.get("step") or ""), m)
+        hers(200 + n, text)
+        before = raw(200 + n)
+        rep = run_pass(200 + n)
+        check(f"4b pass: no park for {text[:40]!r}", rep["parked"] == [] and raw(200 + n) == before, rep)
+    check("4b at least four of the phrases went through the update tool", wrote >= 4, wrote)
+
     # ---- 5. a write that ends the wait is not fought
     hers(20, until=want_until, wait_kind="time"); m20 = meta_of(20)
     _wt_update.stackshot_update(item_id="a20", sender=BUILD, clear_wait=True)
@@ -665,6 +686,14 @@ def part_dated_step_park():
     hers(30, until=f"{DAY3 + datetime.timedelta(days=1):%Y-%m-%d}", wait_kind="time"); b6 = raw(30)
     rep = run_pass(30)
     check("6 an item that already has a wait is left as it is", rep["parked"] == [] and raw(30) == b6, rep)
+
+    # ---- 7. a write that ends the wait and also takes the item off his move still leaves that moment alone
+    put(40, mover=OWNER, needs=[OWNER], then=BUILD, step=STEP, next=f"{BUILD}: work on it\n{OWNER}: {STEP}", until=want_until, wait_kind="time")
+    _wt_update.stackshot_update(item_id="a40", sender=BUILD, clear_wait=True, mover=BUILD)
+    m = meta_of(40)
+    check("7 clear_wait with the item sent off his move: no wait, and the moment is declined", not m.get("until") and "dated_step" in json.dumps(m.get("fix_declined") or {}), m)
+    _wt_update.stackshot_update(item_id="a40", sender=BUILD, mover=OWNER, then=BUILD, step=STEP)
+    check("7 …and when it returns to him the server does not park it again", not meta_of(40).get("until") and run_pass(40)["parked"] == [], meta_of(40))
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.stdout.flush()
