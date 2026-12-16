@@ -460,11 +460,11 @@ def other_board_of(name: str) -> tuple[str, str] | None:
 
 
 def main_name() -> str:
-    """The name this process's board goes by (its address, else `[behind_frontdoor] board_name`), "" when it has neither: the first board's id `main` is no name an agent's name starts with."""
-    v = address_of(MAIN)
-    if not v:
-        v = _cfg.get("behind_frontdoor", "board_name")
-        v = v.strip() if isinstance(v, str) else ""
+    """The name this process's board goes by: its own `[behind_frontdoor] board_name` when that is set and is not `main`, else the address of the id `main`. "" when it has neither: the first board's id `main` is no name an agent's name starts with.
+    The own name comes first because the boards of one host can share one members file, in which `main` is the first board's address."""
+    own = _cfg.get("behind_frontdoor", "board_name")
+    own = own.strip() if isinstance(own, str) else ""
+    v = own if own not in ("", MAIN) else address_of(MAIN)
     return "" if v in ("", MAIN) else v
 
 
