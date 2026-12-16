@@ -149,17 +149,28 @@ try:
     check("…and get reads on without raising (no name shown)", "pr ref:" not in shown_bin)
     k3 = pr_link.key()
     check("…and the pass repairs it: a new key, mode 0600, no temp left", len(k3) == 32 and len(kf.read_text().strip()) == 64 and (kf.stat().st_mode & 0o777) == 0o600 and not list(kf.parent.glob(".pr-ref.*")), kf.read_bytes()[:8])
-    # ---- two open items with one name: the later wins, and the clash is logged
+    # ---- two open items with one name: the greater id wins whatever order the store lists them in, and the clash is logged
     import io, contextlib, types as _types
     real_ref = pr_link._ref
+    real_items = _anc.items
     pr_link._ref = _types.SimpleNamespace(token=lambda k, gid: "bx-clashclash" if gid in ("a4", "a5") else real_ref.token(k, gid), found=lambda body, ref: ["bx-clashclash"])
-    err = io.StringIO()
+    seen = {}
     try:
-        with contextlib.redirect_stderr(err):
-            clash = pr_link.link([{"repo": "acme/widgets", "n": 98, "body": "", "head_ref": "x", "own": True}])
+        for label, order in (("listed a4 first", lambda xs: xs), ("listed a4 last", lambda xs: xs[::-1])):
+            _anc.items = lambda order=order: order(real_items())
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                seen[label] = (pr_link.link([{"repo": "acme/widgets", "n": 98, "body": "", "head_ref": "x", "own": True}]), err.getvalue())
+            _anc.items = real_items
+            st = _anc.load()      # drop the anchor this pass wrote, so the next pass links again
+            for k in list(st):
+                st[k] = [e for e in st[k] if not e["url"].endswith("/98")]
+            _anc.save(st)
     finally:
         pr_link._ref = real_ref
-    check("two open items with one name: the later one is linked, and one line names both ids", clash == ["a5"] and err.getvalue().count("same name") == 1 and "a4" in err.getvalue() and "a5" in err.getvalue(), (clash, err.getvalue()))
+        _anc.items = real_items
+    check("two open items with one name: the greater id is linked whatever order the items are listed in, and one line names both ids",
+          len(seen) == 2 and all(r == ["a5"] and e.count("same name") == 1 and "a4" in e and "a5" in e and "a5 is the one linked" in e for r, e in seen.values()), seen)
     # ---- a folder the pass makes is 0700 (umask 0, so the mode is the one asked for)
     fresh = T / "fresh-secrets"
     real_cfg = pr_link._cfg
