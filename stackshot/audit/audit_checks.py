@@ -103,10 +103,11 @@ FIX = {
 #   no need of him  ask-missing, ask-options (the ask's wording and options), next rules, board checks (arbitrary-hold, mislabeled-state), reads-as-wait, why-not-now, wait-end (how the wait is filed),
 #                   next-done, wrong-needs, unneeded-escalation, older-than-page, obsolete-wait, goal-unclear (the judgment checks: each says what the item's text should say),
 #                   step-handover (a session hands the item on), proof-wait (a session stages the event and closes the item), wait-loop (items that wait on each other: a session ends the newest link)
-#   stale, step-time-passed   an item he moves: the date or the time of his step is over with no write. The front agent asks him and writes the item (done, a new date, a reworded step); he is never sent the finding (`to_front`)
+#   needs him       stale (an item he moves is past its own wake: only he writes a date, a decision or a done). The dates pass now makes such a finding itself, marked `to_front`: it goes to the front agent, never to him (`audit_run.quiet_bound`)
+#   step-time-passed   the time of his step is over with no write: the front agent asks him and writes the item; no need of him in the finding
 #   its own `to`    stuck-elsewhere (the session whose step it is), event-missing (the builder): not the person's findings, unchanged; mover-no-session (the project's front agent, which sets the mover; it needs nothing of him either)
 NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "ask-edited", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
-                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended", "stale", "step-time-passed"})
+                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended", "step-time-passed"})
 
 
 def needs_person(category: Any) -> bool:

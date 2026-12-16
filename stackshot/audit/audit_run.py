@@ -720,11 +720,16 @@ def quiet_target(f: dict[str, Any], env: Env, front_only: bool = False) -> tuple
     return (page_key(proj) if proj else main), False
 
 
+def quiet_bound(f: dict[str, Any]) -> bool:
+    """Is a finding on an item the person moves one that asks nothing of him: its category needs nothing of him, or it is marked `to_front` (the check made it for the front agent to act on)? Such a finding goes to the front or builder, never marked, and is sent once."""
+    return (not _ac.needs_person(f.get("category")) or bool(f.get("to_front"))) and person_moves(f.get("to") or f.get("mover"), f.get("mover"))
+
+
 def finding_route(f: dict[str, Any], env: Env) -> tuple[str, bool, bool]:
     """(where a finding goes, whether its message is marked for the person, whether it goes as a held note). `recipient` decides, except for a finding that needs nothing of the person (audit_checks.needs_person)
     on an item he moves: it goes to the project's builder or is held for its front agent (`quiet_target`), never marked. A finding that needs him, and a category not yet classified, keep `recipient`'s marked path."""
     who = f.get("to") or f.get("mover") or ""
-    if not _ac.needs_person(f.get("category")) and person_moves(who, f.get("mover")):
+    if (not _ac.needs_person(f.get("category")) or f.get("to_front")) and person_moves(who, f.get("mover")):
         to, held = quiet_target(f, env, front_only=bool(f.get("to_front")))
         return to, False, held
     to, front = recipient(who, f.get("project") or "", env, f.get("mover") or "")
@@ -779,7 +784,7 @@ def sent_before(rec: dict[str, Any] | None) -> dict[tuple[str, str, str], tuple[
 def once_only(f: dict[str, Any]) -> bool:
     """Is the finding sent once and never repeated or escalated: a category of ONCE, or a finding that needs nothing of the person on an item he moves (`finding_route`). A later try would only stack another held note on a
     front agent, and the one escalation that would follow is marked for the person, which a finding that asks nothing of him never is. The item's next write sends it again if it still stands."""
-    return f.get("category") in ONCE or (not _ac.needs_person(f.get("category")) and person_moves(f.get("to") or f.get("mover"), f.get("mover")))
+    return f.get("category") in ONCE or quiet_bound(f)
 
 
 _TRY = ("", "", "second try", "third try", "fourth try", "fifth try")
@@ -1108,7 +1113,7 @@ def deliver_findings(env: Env, fresh: list[dict[str, Any]], label: str, items: d
             front, held = False, True
         g = groups.setdefault((to, front, held, finding_key(f) if held else ("", "", "")), {"front": front, "held": held, "lines": [], "by": [], "fs": []})      # a held note is one finding's: a held line is one short line
         g["lines"].append(held_line_of(f) if held else line_of(f))
-        g["by"].append((f["project"], line_of(f), idle_item or (not _ac.needs_person(f.get("category")) and person_moves(f.get("to") or f.get("mover"), f.get("mover")))))      # the last: its item waits on nothing of the person's, or it needs nothing of him on an item he moves: never marked for him
+        g["by"].append((f["project"], line_of(f), idle_item or quiet_bound(f)))      # the last: its item waits on nothing of the person's, or it needs nothing of him on an item he moves: never marked for him
         g["fs"].append(f)
     for (to, _front, _held, _unit), g in sorted(groups.items(), key=lambda kv: (kv[0][0], _front_rank(kv[0][1]), kv[0][2], kv[0][3])):
         text = compose(g["lines"], f"[stackshot] {label}:" if g["held"] else f"[stackshot] {label}: {len(g['lines'])} item(s) for you (id · check · evidence · what fixes it).", g["front"])
