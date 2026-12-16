@@ -27,7 +27,7 @@ What counts as a leftover (a page that is retired, done or moved is skipped; so 
                    audit's builder, never to a page's agent. Each board's own run reports the agents it lists, so the agent is told on every board that holds it
 
   agent name off its board's convention  an agent on the `agents` map of a project of this board (not archived) whose name is not `<board name>-<suffix>` (the board's name: `boards.main_name`; a board with no name of its own
-                   is not checked). Left out: `[board] name_exempt` (`boards.name_exempt`) and a personal board's user agent (`boards.user_agents`). One line for each agent, page `[boards] agents`, the name is the agent; it goes to the audit's
+                   is not checked). Left out: `[board] name_exempt` (`boards.name_exempt`), a personal board's user agent (`boards.user_agents`) and an agent that another board's own roles (`roles-own.json`, `boards.other_roles_by_board`) hold: a board's record file can list agents of another board too, and that board's own run checks them. One line for each agent, page `[boards] agents`, the name is the agent; it goes to the audit's
                    builder, never to a page's agent. Each board's own run reports the agents it lists
 
 When sala's session list cannot be read (no fleet store configured, no sala, a timeout, a failing call) or is empty, nothing is flagged and the report says it was not checked: every name would look stale.
@@ -240,13 +240,14 @@ def two_boards() -> list[dict[str, str]]:
 
 def off_names() -> list[dict[str, str]]:
     """The `agent name off its board's convention` findings of this board (the main board of the process): each agent on the `agents` map of one of its projects (an archived project is skipped by `boards.agent_boards`)
-    whose name does not start with `<board name>-` and that is neither in `[board] name_exempt` (`boards.name_exempt`) nor a personal board's user agent. A board with no name of its own is not checked. Never raises: a failed read gives none."""
+    whose name does not start with `<board name>-` and that is neither in `[board] name_exempt` (`boards.name_exempt`) nor a personal board's user agent, and that no other board's own roles hold. A board with no name of its own is not checked. Never raises: a failed read gives none."""
     try:
         boards = _boards.listing()[0]
         main = next(b for b in boards if b.main)
         board = _boards.main_name()
         users = _boards.user_agents(boards)
         exempt = _boards.name_exempt()
+        elsewhere = {n.strip().casefold() for roles in _boards.other_roles_by_board().values() for n in roles}      # a record file can list another board's agents too: an agent another board's own roles hold is that board's, whose own run checks it
         held = _boards.agent_boards([main]) if board else {}
     except Exception as ex:  # noqa: BLE001
         print(f"page_agent_report: agent names not checked ({type(ex).__name__}: {ex})", file=sys.stderr)
@@ -255,7 +256,7 @@ def off_names() -> list[dict[str, str]]:
     out = []
     for agent, where in sorted(held.items()):
         fold = agent.strip().casefold()
-        if fold in exempt or fold in users or (fold.startswith(prefix) and len(fold) > len(prefix)):
+        if fold in exempt or fold in users or fold in elsewhere or (fold.startswith(prefix) and len(fold) > len(prefix)):
             continue
         on = " and ".join(f"project {label}" for label in dict.fromkeys(label for _, label in where))
         out.append({"page": PAGE_BOARDS, "line": LINE_NAME, "name": agent, "fix": FIX_NAME.format(name=agent, on=on, board=board, prefix=prefix)})

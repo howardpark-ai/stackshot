@@ -386,6 +386,12 @@ Same two real boards as roles_all_boards (this board and a second one in its boa
     check("10: a personal board's user agent is exempt", off() == {}, off())
     DREC.write_text(json.dumps({"projects": {}, "board": {"front": "someone-else"}}))
     check("10: …and is flagged again once it is no user agent", sorted(off()) == ["ops-foo-engineer"], off())
+    ROLES9 = dev / "state/roles-own.json"
+    ROLES9.write_text(json.dumps({"generated": time.time(), "sessions": {"dev-union-eng": {"role": "front"}}}))
+    put_main(["dev-union-eng", "ops-foo-engineer"])
+    check("10: an agent of the second board that this board's record lists too (named for that board) is no finding, an agent of this board is", sorted(off()) == ["ops-foo-engineer"], off())
+    ROLES9.unlink()
+    check("10: …and without that board's own roles the same agent is not told apart, so it is a finding", sorted(off()) == ["dev-union-eng", "ops-foo-engineer"], off())
     name_board("sample")
     put_main(["sample-x"])
     check("10: a board named sample's agent named `sample-x` is no finding", off() == {}, off())
