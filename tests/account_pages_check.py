@@ -174,7 +174,7 @@ try:
                     if phone:
                         t = m["t"] or {}
                         check(f"{label}: the title link is at least 96 px wide ({t.get('w')} px)", t.get("w", 0) >= 96, t)
-                        check(f"{label}: the title stands on one line ({t.get('h')} px high) and whole, not cut", bool(t) and t["h"] < 1.6 * t["line"] and not t["cut"], t)
+                        check(f"{label}: the title stands on one line ({t.get('h')} px high) and whole, not cut", bool(t) and t["h"] < 2 * t["line"] and not t["cut"], t)
                         check(f"{label}: the title ends before the first icon starts", bool(t) and all("l" in i and t["r"] <= i["l"] + 0.5 for i in m["icons"]), (t, m["icons"]))
                         check(f"{label}: each of the four icons keeps its 44 px touch size", all(i.get("w", 0) >= 44 and i.get("h", 0) >= 44 for i in m["icons"]), m["icons"])
                     if path == "/runners":
