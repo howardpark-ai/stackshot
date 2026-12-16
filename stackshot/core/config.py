@@ -1466,6 +1466,12 @@ def sessions_proxy_notes(cfg: dict[str, Any] | None = None) -> list[str]:
     return sessions_proxy_config.notes(cfg)
 
 
+def sala_app_notes(cfg: dict[str, Any] | None = None) -> list[str]:
+    """The lines for the `[sala_app]` table (core/sala_app_config.py judges it): [] when the config has no such table. Imported at call time: that module reads this one."""
+    from stackshot.core import sala_app_config
+    return sala_app_config.notes(cfg)
+
+
 _bad = refused()
 if _bad:
     raise SystemExit("\n".join(_bad))
