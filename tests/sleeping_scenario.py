@@ -313,7 +313,8 @@ cfg.CFG["fleet"]["operator_session"] = ""; push.REG = os.path.expanduser("~/.cla
 REGF.unlink(); _sr.reset()
 push.inbox_serves = lambda name: False
 
-# ---- 4. the sessions tool
+# ---- 4. the sessions tool (the personal board lists the whole fleet and the operator line; a shared board lists only its own agents)
+cfg.CFG.setdefault("board", {})["kind"] = "personal"
 ls = _wt_sessions._sessions_listing("", now=NOW0).split("\n")
 zone = dt.timezone(dt.timedelta(hours=4))
 want = dt.datetime.fromtimestamp(T0 + 300, zone).strftime("%m-%d %H:%M +04")
