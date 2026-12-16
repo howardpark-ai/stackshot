@@ -801,7 +801,7 @@ def gate_model_args(vals: dict[str, str], clears: dict[str, bool], stored: dict[
         setv["wait_kind"] = setv["wait_kind"].lower()
     for k in ("mover", "then"):
         if k in setv:
-            setv[k] = _sr.named(_model.norm_who(setv[k]))      # a short session id (`sala sessions`) is stored as the session's name: a mover that is an id would not be told from its name
+            setv[k] = _sr._store_ref(_model.norm_who(setv[k]))      # a session is stored by its permanent id (a name, a short id and a transcript id all become it) when the registry resolves it to one session; a person and an unknown name stay as written
     probs = _model.check_fields(setv)
     if probs:
         faults.append("Refused: " + "; ".join(probs))

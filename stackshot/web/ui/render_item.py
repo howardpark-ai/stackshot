@@ -16,6 +16,7 @@ from stackshot.waits import handoff as _hand, handover as _hov, quiet as _quiet,
 from stackshot.audit import hourly_log as _hlog
 from stackshot.web import i18n as _i18n, item_history as _ihist, itempage as _ip, wait_words as _ww
 from stackshot.model import consent as _consent
+from stackshot.model import actor_names as _actors
 from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model as _model, option_labels as _ol, queued as _queued, said as _said, said_wait as _saidwait, states as _states,
     steps as _steps, title_label as _tl, work as _work)
 from stackshot.web.i18n import t as _t
@@ -242,8 +243,8 @@ class ItemMixin:
                         just_closed.add(g["step"])
                 for word, line in _steps.changes(pm, m, s_ == "completed"):     # a step checked or dropped, one line each (a step with status updates has the folded line instead)
                     if line in just_closed: continue
-                    ev.append(("step", _t("item.log.step_mark", mark=step_word(word), line=self.md_line(_ip.clip_md(_ww.step(line), HIST_NEXT_CLIP), r["gid"]))))
-                if (pm.get("next") or "") != (m.get("next") or ""): ev.append(fev("next", m.get("next") and _ww.steps(m["next"])))
+                    ev.append(("step", _t("item.log.step_mark", mark=step_word(word), line=self.md_line(_ip.clip_md(_actors.text(_ww.step(line)), HIST_NEXT_CLIP), r["gid"]))))
+                if (pm.get("next") or "") != (m.get("next") or ""): ev.append(fev("next", m.get("next") and _actors.text(_ww.steps(m["next"]))))
                 pa, a_ = str(pm.get("ask") or "").strip(), str(m.get("ask") or "").strip()
                 if pa != a_: ev.append(fev("ask", _ww.one_line(a_)))
                 if (pm.get("options") or []) != (m.get("options") or []): ev.append(fev("options", _gh._options_text(_ww.worded(a_, m.get("options")))))
@@ -468,12 +469,14 @@ class ItemMixin:
         # ---- the History, split: what changed, and what people said
         evs, more = self.item_log(r) if (parts is None or self.PANEL_READS_LOG) else ([], 0)      # the brief panel (parts) never draws the History or Comments, and reading them is the store's git (a whole `git log --follow` for an item not read since the server started)
         changes, said_ = [x for x in evs if not x["comment"]], [x for x in evs if x["comment"]]
-        li = lambda x: f'<li class="ev ev-{x["kind"]}"><div class="eh">{"<b>" + e(x["who"]) + "</b> · " if x["who"] else ""}<span class="t">{e(self.span_words(x["ts_from"], x["ts"]) if x.get("ts_from") else self.when(x["ts"]))}</span>{" " + x["mark"] if x.get("mark") else ""}</div><div class="w">{self.mentions(x["html"], r["gid"])}</div></li>'
+        li = lambda x: f'<li class="ev ev-{x["kind"]}"><div class="eh">{"<b>" + e(_actors.label(x["who"])) + "</b> · " if _actors.label(x["who"]) else ""}<span class="t">{e(self.span_words(x["ts_from"], x["ts"]) if x.get("ts_from") else self.when(x["ts"]))}</span>{" " + x["mark"] if x.get("mark") else ""}</div><div class="w">{self.mentions(x["html"], r["gid"])}</div></li>'
         extra = []
         if not done and waits_recycle(r): extra.append(badge(_t("item.waits_recycle"), "recycle"))   # held ones too (they keep the field)
         # ---- Next: every line, numbered, each `<mover>: <action>` (no "+N more" fold)
         nmover = who_text(mod.mover if alive else post)
-        lines = _ip.next_lines(_steps.shown(m.get("next") or ""), nmover)
+        if _actors.is_agent(nmover): nmover = ""      # a session's name never opens a line a member reads
+        lines = _ip.next_lines(m.get("next") or "", nmover)
+        for nl_ in lines: nl_.text = _actors.drop_opener(nl_.text)
         # Next is the item's checklist: open ones with an empty box, done ones checked and dimmed with who checked them and when, dropped ones struck through
         # drawn with the finished steps first, in the order they were marked, then the open ones in their planned order (steps.drawn_order); the stored order and the positions in get are unchanged
         # his decisions on the board (option picks, Approve/Decline/Yes/No/Done) are drawn among the finished rows by time, as rows of their own: not steps, nothing stored, no position in get
@@ -483,11 +486,12 @@ class ItemMixin:
             if x["status"] == "decided":
                 return (f'<li class="cl-decided"><span class="cb" aria-hidden="true">✓</span><div class="cl-b"><span class="sr">{_t("item.sr", word=_t("item.step.decided"))}</span><span class="cl-t">{self.md_line(x["text"], r["gid"])}</span>'
                         f'<span class="cl-by"><b>{_t("item.stamp.decided")}</b>{" · " + e(self.when(float(x["at"]))) if x.get("at") else ""}</span></div></li>')
-            nl = (_ip.next_lines(_steps.shown(_ww.step(x["text"])), "" if _steps.is_bare(x["text"]) else nmover) or [_ip.NextLine("", True)])[0]      # a bare bullet is a step of its own (nextlines) and reads as a sub-step: no mover put in front of it
+            nl = (_ip.next_lines(_ww.step(x["text"]), "" if _steps.is_bare(x["text"]) else nmover) or [_ip.NextLine("", True)])[0]
+            nl.text = _actors.drop_opener(nl.text)      # a bare bullet is a step of its own (nextlines) and reads as a sub-step: no mover put in front of it
             st = x["status"]; fmt = self.cmd_step if st == _steps.OPEN else (lambda t_, g_, f_: f_(t_, g_))      # a command block (with Copy) only on a step still to do
             subs = "".join(f"<li class=\"icode\"><div class=\"md\">{self.md_html(s_, r['gid'])}</div></li>" if _ip.is_fence(s_) else f"<li>{fmt(s_, r['gid'], self.md_line)}</li>" for s_ in nl.subs)
             body = fmt(nl.text, r['gid'], self.md_line) if nl.text else ''
-            who = e(shown_ref(str(x.get("by") or ""))); when_ = e(self.when(float(x["at"]))) if x.get("at") else ""
+            who = e(_actors.label(shown_ref(str(x.get("by") or "")))); when_ = e(self.when(float(x["at"]))) if x.get("at") else ""
             stamp = " · ".join(b_ for b_ in ((f"<b>{_t('item.stamp.done') if st == _steps.DONE else _t('item.stamp.dropped')}</b>" + (" " + _t("item.by", who=who) if who else "")), when_) if b_)      # the verb opens the byline, done and dropped alike
             word = {_steps.OPEN: _t("item.step.todo"), _steps.DONE: _t("item.step.done"), _steps.DROPPED: _t("item.step.dropped")}[st]
             glyph = {_steps.OPEN: "", _steps.DONE: "✓", _steps.DROPPED: "×"}[st]
@@ -610,7 +614,7 @@ class ItemMixin:
         canvas_html = "" if parts is not None else (lambda b: b[0] + _ui_canvas.ITEM_FIT if b[1] else "")(_ui_canvas.item_block(r["gid"], fit=True))      # every canvas of the item, whatever its state (the brief draws its own, ui/brief.py)
         if parts is not None:      # what the brief draws (ui/brief.py): the goal, what happened, what the item holds now and what comes next
             gline = (_bt.goal_of(desc) if desc != r["subject"] else None) or goal      # the goal the description states, else the stored one
-            nline = next((_steps.first_line(x["text"]) for x in opens if not _steps.is_his(x["text"])), "")      # the first open step that is not his (a line that names nobody counts as his)
+            nline = next((_actors.text(_steps.first_line(x["text"])) for x in opens if not _steps.is_his(x["text"])), "")      # the first open step that is not his (a line that names nobody counts as his)
             until = f'<b>{e(wlab.capitalize())}</b> {e(self.wait_day(wend))}' if wend else ""      # the wait's end, in the words and the date style of the item page's wait block
             dated = bool(until) and wtext == _t("wait.a_date")      # "a date" says nothing beside the date itself
             parts.update(until=until, holder=who_html(mod.mover) if alive and mod.mover else "")
@@ -620,7 +624,7 @@ class ItemMixin:
             parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said_shown) if said else "",
                          rows=_ptl.rows(checklist, m, answers_of(r)), closed=done, ended=since if done else None, kind=kind_, own_since=since, not_taken=not_taken, waiting_on="" if dated else e(wtext), oc=oc,
                          reason=M(_words.tr(_ip.clean(why))) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",
-                         outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", then=e(who_text(mod.then)) if mod.then else "",
+                         outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", then=e(_actors.label(who_text(mod.then))) if mod.then else "",
                          stepdraft=self.draft_alone_html(r) if sb_html and not others_draft else "",
                          r=r, mod=mod, ask=ask_html, pa=pa, ol=ol, step=sb_html, box="" if sb_html else (form or cform), draft=draft_html, wait=wait_html,
                          sent=self.sent_html(answer, who_text(mod.mover) if alive else ""))

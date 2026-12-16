@@ -40,6 +40,7 @@ from stackshot.core import board_names as _bn      # the id words of this board:
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro      # on a read-only standby copy the index lives in memory only (no file, no directory in the state dir)
 from stackshot.model import title_label as _tl      # the leading tag an older title carries is not indexed or shown (title_label.py)
+from stackshot.model import actor_names as _actors      # a session actor never opens a line of next in a result
 
 SCHEMA = 3                   # a change to the tables or to what is indexed bumps it (2: an item's title is indexed without the leading tag an older title carries; 3: an item's title holds every form of its id, board#N and <board name>#N): the next start drops the index and builds it again
 MIN_CHARS = 2                # a query shorter than this finds nothing
@@ -225,7 +226,7 @@ def _prepare_item(board: Any, r: dict[str, Any], history: bool) -> dict[str, Any
     except (OSError, ValueError, KeyError):
         pass
     m = r.get("metadata") or {}
-    body = "\n".join(_clean(x, CAP["item"]) for x in (m.get("goal"), r.get("description"), m.get("outcome_text"), m.get("next"), m.get("ask")) if x and str(x).strip())
+    body = "\n".join(_clean(x, CAP["item"]) for x in (m.get("goal"), r.get("description"), m.get("outcome_text"), _actors.text(m.get("next")), m.get("ask")) if x and str(x).strip())
     ids = _id_words(gid)
     events: list[tuple[float, str, str]] = []
     if history:

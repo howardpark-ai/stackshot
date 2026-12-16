@@ -208,8 +208,11 @@ def _push_history(meta: dict[str, Any], old: dict[str, Any], now: float, why: st
 push_history = _push_history
 
 
+STORE_REF: Callable[[str], str] = str      # what a session reference is stored as in `to` and `from` (service/handoff.py sets the registry's: the permanent id when it resolves to one session); this module keeps no registry
+
+
 def new_record(to: str, to_id: str, frm: str, now: float, **extra: Any) -> dict[str, Any]:
-    r: dict[str, Any] = {"to": clean(to), "to_id": clean(to_id), "from": clean(frm), "at": now, "delivered_at": None, "taken_at": None}
+    r: dict[str, Any] = {"to": STORE_REF(clean(to)), "to_id": clean(to_id), "from": STORE_REF(clean(frm)), "at": now, "delivered_at": None, "taken_at": None}
     if _members.is_member(to):
         r["no_clock"] = True
     r.update({k: v for k, v in extra.items() if v not in (None, "", [], False)})
