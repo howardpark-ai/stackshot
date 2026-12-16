@@ -535,6 +535,8 @@ async def audit_status(request: Request):
         return g
     out = _audit.status()
     out["card"] = _audit_overview.card(time.time())      # the side panel card's shortlist: per audit group its audits and its findings in 24 hours (null where the group keeps no findings log)
+    from stackshot.audit import red_minutes as _red_minutes
+    out["red_minutes"] = _red_minutes.view(time.time())      # per board the items red now and the minutes red today and on the three days before (audit/red_minutes.py)
     out["runner"] = _runner_status()        # the minute set: which mode, and per tick its last run and last error (runner.py)
     out["phase_sweep"] = _phase_sweep_status()      # the stored phase kept true at the clock edges: runs, items swept, stamped, moved, differences seen, last run (_phase_sweep)
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
