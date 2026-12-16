@@ -40,7 +40,7 @@ toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = t
 (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: never the host's pane registry
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
-NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "gamma-main", "delta-main", "delta-one", "delta-two", "eps-main", "eps-one", "eps-two", "eps-recv")
+NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "gamma-main", "delta-main", "delta-one", "delta-two", "eps-main", "eps-one", "eps-two", "eps-recv", "zeta-main", "zeta-one", "zeta-two", "zeta-three")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
 now0 = float(int(time.time()))
 if min((now0 + 4 * 3600) % 86400, 86400 - (now0 + 4 * 3600) % 86400) < 4000: now0 -= 7200      # not near a local midnight: the times in the lines stay on one day
@@ -52,7 +52,8 @@ LONE = {"lone-main": "the front", "lone-back": "reviews the notes"}
 GAMMA = {"gamma-main": "the front"}                                      # a project with no background agent at all
 DELTA = {"delta-main": "the front", "delta-one": "builds the code", "delta-two": "builds and releases the code"}      # a project with two builders
 EPS = {"eps-main": "the front", "eps-one": "builds the code", "eps-two": "builds and releases the code", "eps-recv": "receives the anchor hubs' deliveries"}      # two builders and a receiver whose mandate is no builder's
-pages = {"projects/epsilon": ("home-stew", EPS), "projects/alpha": ("home-stew", ALPHA), "projects/beta": ("beta-main", BETA), "projects/gamma": ("gamma-main", GAMMA), "projects/delta": ("delta-main", DELTA)}
+ZETA = {"zeta-main": "the front", "zeta-one": "builds the code", "zeta-two": "builds the code", "zeta-three": "builds the code"}      # a project with three builders
+pages = {"projects/zeta": ("zeta-main", ZETA), "projects/epsilon": ("home-stew", EPS), "projects/alpha": ("home-stew", ALPHA), "projects/beta": ("beta-main", BETA), "projects/gamma": ("gamma-main", GAMMA), "projects/delta": ("delta-main", DELTA)}
 (T / "store/projects.json").write_text(json.dumps({"pages": {k: {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": s, "status": "active", "board": [], "board_open": 0,
                                                                   "agents": ag, "back_agents": {n: m for n, m in ag.items() if not n.endswith("-main")}} for k, (s, ag) in pages.items()}}))
 for k, (s, ag) in pages.items():
@@ -1025,6 +1026,15 @@ check("12c the project's main agent is told as for any hand-over, and the owner 
 def probe_cap():
     return HI.BUSY_MAX_PER_TICK == 2 and HI.BUSY_MAX_PER_TICK <= HI.MAX_PER_TICK
 check("12c at most two such moves per pass, inside the pass's three", probe_cap() is True)
+def probe_busy_cap_in_pass():
+    wipe(); sleep_reset(); on()
+    for i, who in ((1, "home-peer"), (2, "home-peer2"), (3, "home-stew")):
+        bput(i, mover=who, project="projects/zeta", steps=[{**STEPS_IP[0], "text": f"{who}: do the thing"}]); panes[who] = "busy"
+    for n in ("zeta-one", "zeta-two", "zeta-three"): panes[n] = "idle"
+    moved = lambda: [i for i in (1, 2, 3) if mover_of(i) in ("zeta-one", "zeta-two", "zeta-three")]
+    first = tick(); m1 = moved(); h1 = {i: history(i) for i in m1}; m0 = {i: mover_of(i) for i in m1}; kept = [mover_of(i) for i in (1, 2, 3) if i not in m1]; tick(now0 + 10 * MIN)
+    return (len(first) == 2 and len(m1) == 2 and len(kept) == 1 and kept[0] in ("home-peer", "home-peer2", "home-stew") and all(history(i) == h1[i] and mover_of(i) == m0[i] for i in m1)) or (first, m1, h1)
+rule("12c three red started items on busy movers with free builders: two move in one pass, the third stays, and a following pass does not move the two again", probe_busy_cap_in_pass, [(HI, "BUSY_MAX_PER_TICK", 3)])
 # the untied-subagent exemption has a time limit (hourly.UNTIED_S)
 def hr_kind(act):
     wipe(); put(1, act=act, idle_line=False); put(2, act=10, idle_line=False); panes["home-peer"] = "busy"
