@@ -174,6 +174,9 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("the path is sent without /sessions and with its query", bool(got) and got[0]["path"] == "/api/sessions?a=1&b=two%20words", got)
     check("the owner's address and the key go as the two trusted headers", h.get("x-forwarded-user") == ADA and h.get("x-stackshot-proxy-key") == KEY1, {k: v for k, v in h.items() if k != "x-stackshot-proxy-key"})
     check("Host and the TLS server name are the certificate name (the certificate was checked: the call worked with the authority only the test knows)", h.get("host") == NAME and got[0]["sni"] == NAME, (h.get("host"), got and got[0]["sni"]))
+    check("the prefix header is ours: X-Forwarded-Prefix: /sessions", h.get("x-forwarded-prefix") == "/sessions", h.get("x-forwarded-prefix"))
+    r, got = req("GET", "/sessions/api/sessions", ADA, headers={"x-forwarded-prefix": "/elsewhere"})
+    check("a prefix header the browser sends never reaches the upstream (only ours does)", r.status_code == 200 and got and got[0]["headers"].get("x-forwarded-prefix") == "/sessions", got and got[0]["headers"].get("x-forwarded-prefix"))
     check("the board's cookie, authorization and referer never leave", not any(k in h for k in ("cookie", "authorization", "referer")), sorted(h))
     check("the accept header goes", h.get("accept") == "application/json", h)
     check("the upstream's Set-Cookie is dropped", "up=1" not in r.headers.get("set-cookie", ""), r.headers.get("set-cookie", "")[:40])
@@ -226,8 +229,15 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     setkey(KEY1 + "\n", bump=40)
     r, got = req("GET", "/sessions/api/sessions", ADA)
     check("the file back in order: sent with the key again", r.status_code == 200 and got and got[0]["headers"].get("x-stackshot-proxy-key") == KEY1, (r.status_code, got))
-    setkey(KEY2 + "\n", bump=50)
+    reads = []
+    _orig_read = _sp._files.read_secret
+    _sp._files.read_secret = lambda *a, **k: (reads.append(1), _orig_read(*a, **k))[1]
+    req("GET", "/sessions/api/sessions", ADA); req("GET", "/sessions/api/sessions", ADA)
+    check("an unchanged key file is not read again (the cache holds)", reads == [], len(reads))
+    setkey(KEY2 + "\n", bump=50)      # same size as KEY1: only the modification time differs
     r, got = req("GET", "/sessions/api/sessions", ADA)
+    check("a changed time is one fresh read of the file", len(reads) == 1, len(reads))
+    _sp._files.read_secret = _orig_read
     check("the key re-read after its file's time changes (no restart)", r.status_code == 200 and got and got[0]["headers"].get("x-stackshot-proxy-key") == KEY2, (r.status_code, got and got[0]["headers"].get("x-stackshot-proxy-key")))
 
     # ------------------------------------------------------------ the link

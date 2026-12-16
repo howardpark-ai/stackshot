@@ -45,6 +45,7 @@ _DROP_ANSWER = frozenset({"connection", "keep-alive", "proxy-authenticate", "pro
 _REFUSED_FIRST = frozenset({"tty", "terminal"})      # the terminal's two addresses: never passed on
 KEY_HEADER = "X-Stackshot-Proxy-Key"
 USER_HEADER = "X-Forwarded-User"
+PREFIX_HEADER = "X-Forwarded-Prefix"      # tells the manager where its pages are mounted, so it builds its links under /sessions
 
 
 class _Key:
@@ -131,6 +132,7 @@ def _forward_headers(request: Request, s: _conf.Settings, who: str, key: str) ->
     h["host"] = s.host
     h[USER_HEADER] = who
     h[KEY_HEADER] = key
+    h[PREFIX_HEADER] = PREFIX      # always ours: a value the browser sent is not in FORWARD and never goes on
     if request.headers.get("origin"):
         h["origin"] = f"https://{s.host}"
     return h
