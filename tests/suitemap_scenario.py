@@ -1637,6 +1637,36 @@ check("shard plan: a suite with no plain time (and one the map lacks) is still p
       sorted(x for p in sm.shard_plan([*tr, "fresh"], 3, mixed, plain=True) for x in p) == sorted([*tr, "fresh"]), sm.shard_plan([*tr, "fresh"], 3, mixed, plain=True))
 check("shard plan: every suite is in exactly one shard, by plain times, by traced times and with no map",
       all(sorted(x for p in pl for x in p) == sorted(tr) for pl in (p_new, p_old, p_traced, sm.shard_plan(list(tr), 3, None, plain=True))), (p_new, p_old))
+# The plan balances by what the merge queue's own runs measured: the median of the newest runs' per-suite times, not the map's (measured on another runner, and with no time for a new suite).
+# A fixture: the map overstates the five big suites (200 s, really 120 s) and lacks one that is the heaviest of all (400 s, new since the map). Planned by the map alone, the heavy new suite counts as a median one and
+# lands on a shard that already holds a big suite; planned by the recent runs it fills a shard alone.
+RB = {f"big{i}": 120 for i in range(5)}; RS = {f"small{i:02d}": 10 for i in range(30)}
+REAL_T = {**RB, **RS, "heavy_new": 400}
+RUNS = [{"kind": sm.RUN_REPORT, "commit": "a" * 40, "suites": {k: {"ok": True, "seconds": v + d} for k, v in REAL_T.items()}} for d in (-4, 0, 3, 90)]   # one run is slow (a busy runner): the median shrugs it off
+MAP_F = {"suites": {**{k: {"seconds": 200} for k in RB}, **{k: {"seconds": 10} for k in RS}}}
+def holds(f):
+    try: return bool(f())
+    except Exception: return False
+def attempt(f):
+    try: return f()
+    except Exception as e: return f"{type(e).__name__}: {e}"
+ideal = sum(REAL_T.values()) / 3
+def real_max(pl): return max(sum(REAL_T[k] for k in p) for p in pl)
+p_map = sm.shard_plan(list(REAL_T), 3, MAP_F)
+p_rec = attempt(lambda: sm.shard_plan(list(REAL_T), 3, MAP_F, recent=sm.recent_medians(RUNS)))
+check("shard plan: by the map alone, a heavy suite the map lacks lands beside a big one: the slowest real shard is over 10% above the ideal (the case this fixes)",
+      real_max(p_map) > 1.10 * ideal, (real_max(p_map), ideal))
+check("shard plan: by the median of the recent runs, the slowest real shard is within 10% of the ideal, and every suite is in exactly one shard",
+      isinstance(p_rec, list) and real_max(p_rec) <= 1.10 * ideal and sorted(x for p in p_rec for x in p) == sorted(REAL_T), (p_rec, ideal))
+check("recent_medians: the median of each suite's times over the runs (a slow run does not move it); a failed entry and a bad time count for nothing",
+      holds(lambda: sm.recent_medians(RUNS)["big0"] == 121.5
+            and sm.recent_medians([{"suites": {"a": {"ok": False, "seconds": 9}, "b": {"ok": True, "seconds": -1}, "c": {"ok": True, "seconds": "x"}, "d": {"ok": True, "seconds": 7}}}]) == {"d": 7.0}),
+      attempt(lambda: sm.recent_medians(RUNS)))
+check("shard plan: a suite that no recent run timed is planned by the map's time scaled to the runs' (never 0), and one neither knows by the median of the known",
+      attempt(lambda: sm.shard_plan(["a", "b", "c", "n"], 2, {"suites": {"a": {"seconds": 100}, "b": {"seconds": 50}, "c": {"seconds": 10}}}, recent={"a": 50.0, "b": 25.0})) == [["a", "c"], ["b", "n"]],
+      attempt(lambda: sm.shard_plan(["a", "b", "c", "n"], 2, {"suites": {"a": {"seconds": 100}, "b": {"seconds": 50}, "c": {"seconds": 10}}}, recent={"a": 50.0, "b": 25.0})))
+check("shard plan: with the same inputs the plan is the same (deterministic), recent times or not",
+      attempt(lambda: sm.shard_plan(list(REAL_T), 3, MAP_F, recent=sm.recent_medians(RUNS))) == p_rec and sm.shard_plan(list(REAL_T), 3, MAP_F) == p_map, None)
 check("carried: a clean entry is kept with the commit of its map; an unclean one gives up the carry it has; none for one that failed plainly, lacks a file half, has no carry or is unknown",
       sm.carried(pv, "clean") == {**{k: cl[k] for k in sm.CARRY_KEYS}, "at": "c" * 40} and sm.carried(pv, "bad") == {**cl, "at": "d" * 40}
       and all(sm.carried(pv, n) is None for n in ("bad0", "gone", "nofiles", "nosuch")) and sm.carried(None, "clean") is None, [sm.carried(pv, n) for n in pv["suites"]])
@@ -1690,6 +1720,21 @@ check("shards: with no map the plan is a stable hash of the name (the same twice
 TIMES = T / "times.json"   # measured times for all but the first suite (a new one: counted as the median)
 TIMES.write_text(json.dumps({"format": sm.FORMAT, "commit": "f" * 40, "suites": {n: {"seconds": 5 + (i * 37) % 300} for i, n in enumerate(every) if i}}))
 timed = plan_of("--map", str(TIMES))
+# The CLI: `plan --runs-dir D` reads the reports of the runs in D (a folder a run); too few runs, or an unreadable folder, plans by the newest map and says so on stderr, exit 0.
+RD = T / "recent-runs"
+for i in range(3):
+    (RD / f"run{i}").mkdir(parents=True)
+    (RD / f"run{i}" / "run-0.json").write_text(json.dumps({"kind": sm.RUN_REPORT, "commit": "a" * 40, "suites": {n: {"ok": True, "seconds": 500.0 if j == 3 else 1.0} for j, n in enumerate(every)}}))
+r_on = real("plan", "--of", str(sm.SHARDS), "--map", str(TIMES), "--runs-dir", str(RD))
+heavy = every[3]
+check("plan --runs-dir: a suite the recent runs time at 500 s is alone in its shard, and stderr says the plan is by the recent runs",
+      r_on.returncode == 0 and any(l.split("=", 1)[1].split() == [heavy] for l in r_on.stdout.splitlines() if l.startswith("shard")) and "median of the last 3 runs" in r_on.stderr, (r_on.returncode, r_on.stdout[:300], r_on.stderr[-400:]))
+base_out = real("plan", "--of", str(sm.SHARDS), "--map", str(TIMES)).stdout
+for label, d in (("too few runs", T / "recent-one"), ("a folder that does not exist", T / "recent-none")):
+    if d.name == "recent-one": (d / "run0").mkdir(parents=True); (d / "run0" / "run-0.json").write_text((RD / "run0" / "run-0.json").read_text())
+    r_off = real("plan", "--of", str(sm.SHARDS), "--map", str(TIMES), "--runs-dir", str(d))
+    check(f"plan --runs-dir: {label}: the plan is the newest map's, exit 0, and stderr says the recent times were not used",
+          r_off.returncode == 0 and r_off.stdout == base_out and "not used" in r_off.stderr, (r_off.returncode, r_off.stderr[-400:]))
 secs = {n: 5 + (i * 37) % 300 for i, n in enumerate(every) if i}; med = sorted(secs.values())[len(secs) // 2]
 loads = [sum(secs.get(n, med) for n in p) for p in timed]
 check("shards: with a map, every suite is in exactly one shard, and the shards' measured times differ by no more than the longest suite",
