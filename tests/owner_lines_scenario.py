@@ -525,6 +525,7 @@ def part_dated_step_park():
   2  create: the same step on his move is stored with the wait
   3  the ten-minute pass parks an item stored that way before the fix, and a second run changes nothing
   4  not parked: a moment past, under ten minutes away, over 30 days away, a deadline, an ambiguous step, a step of a session
+  4a a bare clock time: still ahead today it parks, already past or under ten minutes away it is left alone (the clock is pinned to noon today in the board's zone, so no check depends on the hour)
   5  a write that ends the wait is not fought: clear_wait leaves the moment alone, in the write and in the pass
   6  the pass only reads the moments of an open item whose step is on his move with no wait: a kept wait is left as it is
 """
@@ -596,8 +597,16 @@ def part_dated_step_park():
     from stackshot.audit import audit_run as AR
     from stackshot.service import wait_fixes as _wf
     tz = _cfg.tz()
+    # The server reads the board's clock in service/gates.py; this part pins it to noon of today in the board's zone, so what a bare clock time means does not depend on the hour the suite runs.
+    import types
+    from stackshot.service import gates as _gates
+    NOON = datetime.datetime.now(tz).replace(hour=12, minute=0, second=0, microsecond=0)
+    class _Pinned(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None): return NOON if tz is None else NOON.astimezone(tz)
+    _gates.dt = types.SimpleNamespace(**{**{k: getattr(datetime, k) for k in ("timedelta", "date", "time", "timezone", "tzinfo")}, "datetime": _Pinned})
     def at_(days, clock="08:00"):
-        d = datetime.datetime.now(tz).date() + datetime.timedelta(days=days)
+        d = NOON.date() + datetime.timedelta(days=days)
         return d, f"{d:%a} {clock}"
     DAY3, WHEN3 = at_(3)
     STEP = f"call the clinic after {WHEN3}"
@@ -643,11 +652,17 @@ def part_dated_step_park():
     hers(14, "call after 08:00")
     hers(15, "call the clinic after 08:00 Tue or 09:00 Wed")
     put(16, mover=BUILD, needs=[BUILD], step=STEP, next=f"{BUILD}: {STEP}")
-    now_ = datetime.datetime.now(tz); soon = now_ + datetime.timedelta(minutes=5)
-    hers(17, f"call at {soon:%H:%M}") if soon.date() == now_.date() else hers(17, "call the clinic")
+    soon = NOON + datetime.timedelta(minutes=5)
+    hers(17, f"call at {soon:%H:%M}")
     before = {i: raw(i) for i in (11, 12, 13, 14, 15, 16, 17)}
     rep = run_pass(11, 12, 13, 14, 15, 16, 17)
     check("4 past, over 30 days, a deadline, a bare time, two moments, a session's step, a moment under ten minutes: none is parked", rep["parked"] == [] and all(raw(i) == before[i] for i in before), (rep, [meta_of(i).get("until") for i in before]))
+
+    # ---- 4a. a bare clock time is read against the day it is said: still ahead today it parks, already past it is left alone (no guess that it means tomorrow)
+    hers(50, "call after 23:00"); rep = run_pass(50)
+    check("4a a bare clock still ahead today parks until ten minutes before it", rep["parked"] == ["a50"] and meta_of(50).get("until") == f"{NOON:%Y-%m-%d}T22:50", (rep, meta_of(50)))
+    hers(51, "call after 12:05"); b51 = raw(51); rep = run_pass(51)
+    check("4a a bare clock five minutes ahead (under the ten-minute lead) is not parked", rep["parked"] == [] and raw(51) == b51, rep)
 
     # ---- 4b. a deadline or a time the world fixes is no time to wait for: through the update tool and through the pass
     NOPARK = (f"submit by end of day {WHEN3}", f"deadline: {WHEN3}", f"{WHEN3} is the deadline", f"do it not after {WHEN3}", f"finish it by ({WHEN3})", f"expires {WHEN3}",
