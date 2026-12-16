@@ -275,7 +275,7 @@ gm_get = _wt_get.stackshot_get(gm)
 check("a mark stored with an id: get shows the session's name, never the id", "[done · site-builder ·" in gm_get and "[dropped · home-sparrow-lead ·" in gm_get and S["eng"] not in gm_get and S["main"] not in gm_get, gm_get)
 check("a mark by a name no session carries is shown as stored", "[done · ghost-session ·" in gm_get, gm_get)
 gm_page = ui_render.Board(str(_core_store.STORE)).item_html(gm)
-check("a mark stored with an id: the item page shows the name too", "site-builder" in gm_page and S["eng"] not in gm_page and S["main"] not in gm_page and "ghost-session" in gm_page)
+check("a mark stored with an id: the item page names no session (get does), and a name no session carries is shown as stored", "site-builder" not in gm_page and "home-sparrow-lead" not in gm_page and S["eng"] not in gm_page and S["main"] not in gm_page and "ghost-session" in gm_page)
 check("rename: the owner is still the same session by its old name and by its id (comparisons by sala id)", sr._same_sess("home-sparrow-main", meta(g1)["owner"]) and sr._same_sess("home-sparrow-lead", meta(g1)["owner"]) and sr._session_label(meta(g1)["owner"]) == "home-sparrow-lead")
 check("rename: the client API lists the item for the session by its new name, its old name, its id and its first transcript", all(
       g1 in {i["gid"] for i in json.loads(client_reads_svc._client_items(k)[2])["items"]} for k in ("home-sparrow-lead", "home-sparrow-main", S["main"], Tr["main_a"], Tr["main_b"])))
