@@ -7,7 +7,7 @@ the filing pass (every ten minutes, in the server) share one copy of the rules.
                                               stale; an item with no date of its own is given the hourly audit line and the idle hand-over, audit/hourly.py, audit/hand_idle.py); → (findings, idle-pass entries, open items read); `env` supplies role_map().
                                               `ten_minute=True` adds the filing and dates passes' checks back, which is how the scenarios compare the passes with what the daily run used to find
   check_stale / check_ask_missing / check_stuck_elsewhere / idle_pass    the per-item rules behind it
-  filing_findings(items, anchors, now, env)   the filing rules (is the item filed in the right state?): stuck-elsewhere, arbitrary-hold, mislabeled-state, mover-no-session (the mover is no session), reads-as-wait, step-handover, ask-options (check_ask_options), title-cut (check_title_cut: a stored subject that ends in "..." or an ellipsis), and why-not-now for a wake that is the
+  filing_findings(items, anchors, now, env)   the filing rules (is the item filed in the right state?): stuck-elsewhere, arbitrary-hold, mislabeled-state, mover-no-session (the mover is no session), reads-as-wait, step-handover, ask-options (check_ask_options), pr-ended (pr_ended.finding: an open item whose named pull request merged or closed 10 or more minutes ago), title-cut (check_title_cut: a stored subject that ends in "..." or an ellipsis), and why-not-now for a wake that is the
                                               whole of a wait (date_only_wait: the shape the write parks, found in code every ten minutes, no model call, no cap); → (findings, flags)
   check_mover_no_session(mover, names)        an open item whose mover is a session name that no live or known session carries (its notices wait in a queue nobody reads); `session_names()` reads the names once per pass
   check_ask_edited(meta)                      an item on his move whose draft or options were changed after its ask was written (the two times the save stamps in ask_rec)
@@ -56,6 +56,7 @@ from stackshot.waits import wait_end as _we  # noqa: E402
 from stackshot.anchors import anchors as _anc  # noqa: E402
 from stackshot.waits import waiting as _wt  # noqa: E402
 from stackshot.github import ghsync as _gh  # noqa: E402
+from stackshot.audit import pr_ended as _pe  # noqa: E402
 
 
 CHECKS_CODE = ("stale", "ask-missing", "next rules", "board checks")      # the categories of the checks that read item fields (stuck-elsewhere, and the filing kinds of board checks, are the filing pass's, stale the dates pass's)
@@ -84,6 +85,7 @@ FIX = {
     "ask-options": f"rewrite the ask with options ({_render.OPTIONS_MIN} to {_render.OPTIONS_MAX} answers {_cfg.owner()} could pick, one recommended and named in the Recommend part), or reword the Decide part as a yes/no whose Recommend answers yes or no",
     "title-cut": "reword the subject as the whole short title (never a clipped one, no \"...\" or ellipsis at its end); the rest of the thought goes in the description bullets",
     "ask-edited": "the draft, the options or the links changed after the ask was written, so what he sees is not what was asked: write the ask again with its options in one call (ask=, options=), or take the item off his move (needs back to its mover, with the mover's name)",
+    "pr-ended": "write what the pull request's end means for the item: close it with the merge as proof, or say the next step and the pull request that carries it",
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
 }
 
@@ -96,7 +98,7 @@ FIX = {
 #   needs him       stale (an item he moves is past its own wake: only he writes a date, a decision or a done; the dates pass leaves an item he moves alone today, so it is kept for a pass that does)
 #   its own `to`    stuck-elsewhere (the session whose step it is), event-missing (the builder): not the person's findings, unchanged; mover-no-session (the project's front agent, which sets the mover; it needs nothing of him either)
 NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "ask-edited", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
-                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut"})
+                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended"})
 
 
 def needs_person(category: Any) -> bool:
@@ -422,7 +424,7 @@ def field_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], no
 
 # ---------- the filing rules: is the item filed in the right state? ----------
 FILING_KINDS = ("arbitrary-hold", "mislabeled-state")      # the board report's kinds that are filing rules (all of them now)
-CHECKS_FILING = ("stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
+CHECKS_FILING = ("stuck-elsewhere", "mover-no-session", "board checks", "reads-as-wait", "step-handover", "ask-options", "ask-edited", "why-not-now", "wait-end", "event-missing", "wait-loop", "title-cut", "pr-ended")      # the categories the filing pass can raise (`wait-loop` is the minute walk's, audit/wait_loops.py, told through the same delivery)
 
 
 _YESNO_FIRST_RX = re.compile(r"\s*(?:yes|no|approve|decline)\b", re.I)      # a Recommend part that opens by answering a yes/no
@@ -644,6 +646,7 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
     names = session_names()      # once for the pass; None (no registry) leaves the mover-no-session check quiet
     _br.install_fallback()
     queue_memo: list[dict[str, str]] = []
+    feed = _pe.Feed()      # when each named pull request ended: the records the server keeps, read once per pass
 
     def queue() -> dict[str, str]:
         """{item: the item it is queued behind} (silence.queued), read once and only when a clock-wait finding needs it; {} when it cannot be read."""
@@ -697,6 +700,9 @@ def filing_findings(items: dict[str, dict[str, Any]], anchors: dict[str, Any], n
         tc = check_title_cut(it)
         if tc:
             add(gid, meta, mover, "title-cut", tc)
+        pe = _pe.finding(_pe.anchor_prs(anchors, gid, str(meta.get("project") or "")), feed.ended_at, now)
+        if pe:
+            add(gid, meta, mover, "pr-ended", pe)
         hits, broad = wait_words(it, after_open, now)
         wgaps, handled = wait_end_gaps(gid, it, meta, mover, after_open, by_shown, items, now, wfacts)
         spoken = covered_lines(meta, [g for g in wgaps if g.kind != _we.EVENT]) | handled if (wgaps or handled) else set()

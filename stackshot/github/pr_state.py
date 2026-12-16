@@ -10,7 +10,7 @@ the caller persists (checks.json, step-proof.json) and what `checks.check_dead` 
 What stays as it was, for every caller: the return value `(merged, error)`; the record's fields (`next`, `back`, `err`, `merged`, `seen`, `dead`, and `merged_at`, GitHub's merge time, kept for the release notices);
 the pace (one GET per PR every github_minutes); the backoff (doubling from the pace, at most `backoff_max`, or what GitHub asked for) when GitHub is
 down or the budget is spent; a refusal (404, a token that cannot read the repo) tried again at the normal pace; a closed-unmerged PR carrying
-`dead`, a merged one `merged_at` (GitHub's merge time, when its answer has one). The conditional request (ETag, a 304 is free and not counted) is the GitHub client's own cache (ghsync.GitHub, `etag=True`), one per
+`dead` (and `closed_at`, GitHub's close time, when its answer has one), a merged one `merged_at` (GitHub's merge time, when its answer has one). The conditional request (ETag, a 304 is free and not counted) is the GitHub client's own cache (ghsync.GitHub, `etag=True`), one per
 client and process; this module asks for it on every read. The ledger tag of the read (ghbudget: done_check, step_proof, event_wait) is the
 caller's, set around the call as before (`with ghbudget.tag(...)`): the client reads the thread's tag.
 
@@ -124,6 +124,8 @@ def merged(ref: str, now: float, gh_st: dict[str, Any], client_for: Callable[[st
                 rec["merged_at"] = _epoch(r["merged_at"])      # when GitHub merged it: the time of a release notice (released_live.merged_time), not the merge commit's, which the merge queue makes up to an hour earlier
             if isinstance(r, dict) and r.get("state") == "closed" and not ok:     # closed unmerged: the check can never pass (the owner's one rule)
                 rec["dead"] = "its pull request was closed without being merged"
+                if _epoch(r.get("closed_at")) > 0:
+                    rec["closed_at"] = _epoch(r["closed_at"])      # when it closed: the audit's pr-ended check reads it
         gh_st[ref] = rec
         _store(ref, rec)
         return bool(rec["merged"]), str(rec["err"])

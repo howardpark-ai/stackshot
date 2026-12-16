@@ -247,6 +247,27 @@ clear_state(); r_tc = AR.filing_pass(now=now, items=tc_items, anchors={}, env=en
 lines_tc = [l for _to, t, _f in sent for l in t.splitlines() if l.startswith("board")]
 check("1e the pass sends the finding to the mover as '<id> · title-cut · <evidence> · <fix>', one line per item", sorted(l.split(" · ")[1] for l in lines_tc if l.split(" · ")[0] in (BID(70), BID(71))) == ["title-cut", "title-cut"] and r_tc["findings"] >= 2, (sent, r_tc))
 
+# ---- 1f. pr-ended: an open item whose named pull request merged or closed ten or more minutes ago is a finding
+from stackshot.anchors import merge_log as _mlog; from stackshot.github import pr_state as _prstate
+def pr_url(n): return f"https://github.com/acme/widgets/pull/{n}"
+def merged_min_ago(n, mins): _mlog.append({"ts": now - mins * 60, "repo": "acme/widgets", "n": n, "refs": []})
+merged_min_ago(801, 11); merged_min_ago(802, 9); merged_min_ago(803, 11); merged_min_ago(806, 8 * 24 * 60)
+_prstate.reset(); _prstate._store("acme/widgets#804", {"next": now + 600, "back": 0.0, "err": "", "merged": False, "dead": "its pull request was closed without being merged", "closed_at": now - 12 * 60})
+_prstate._store("acme/widgets#805", {"next": now + 600, "back": 0.0, "err": "", "merged": False, "seen": now})      # still open: no end
+pe_items = build(clean(80), clean(81), clean(82), item(83, status="completed", wrote=now - 40 * H, state="doing", needs=["home-agent"], next="home-agent: build it", outcome="done"), clean(84), clean(85), clean(86), clean(87))
+pe_anchors = {"projects/alpha": [{"url": pr_url(801), "items": ["a80"]}, {"url": pr_url(802), "items": ["a81"]}, {"url": pr_url(803), "items": ["a83"]}, {"url": pr_url(804), "items": ["a84"]},
+                                 {"url": pr_url(805), "items": ["a85"]}, {"url": pr_url(806), "items": ["a86"]}, {"url": "https://github.com/acme/widgets/issues/801", "items": ["a87"]}]}
+fs, _fl = AC.filing_findings(pe_items, pe_anchors, now, env())
+pe = [f for f in fs if f["category"] == "pr-ended"]
+check("1f an open item whose pull request merged 11 minutes ago, or closed unmerged 12 minutes ago, is a pr-ended finding; 9 minutes ago, a closed item, a pull request still open, one ended over a week ago and an issue are none",
+      sorted(f["id"] for f in pe) == [BID(80), BID(84)], cats(fs))
+f80 = next(f for f in pe if f["id"] == BID(80))
+check("1f the evidence names the pull request and how long ago it ended, to the item's mover", "acme/widgets#801" in f80["detail"] and "11 min ago" in f80["detail"] and f80["mover"] == f80["owner"] and f80["source"] == "code", f80)
+check("1f pr-ended is a filing category with a fix and needs no decision of the person", "pr-ended" in AC.CHECKS_FILING and AC.FIX["pr-ended"] and not AC.needs_person("pr-ended"), None)
+fs9, _fl = AC.filing_findings(pe_items, pe_anchors, now - 120, env())
+check("1f two minutes earlier the 11-minute merge is 9 minutes old and no finding", BID(80) not in [f["id"] for f in fs9 if f["category"] == "pr-ended"], cats(fs9))
+_prstate.reset()
+
 # ---- 2. the words of next
 alive = lambda nxt: item(20, wrote=now - H, state="doing", needs=["home-agent"], next=nxt)[1]
 ww = lambda it: AC.wait_words(it, None, now)
