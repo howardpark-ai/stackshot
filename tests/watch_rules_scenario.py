@@ -624,6 +624,28 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     check("session wait: an outsider's wait (external) and a wait on the owner still turn to the owner with the fixed ask", all(mt(i).get("needs") == ["decision"] and mt(i).get("ask", "").startswith("Decide: " + wk.Q_RELAY) for i in (401, 402)), (mt(401), mt(402)))
     check("session wait: the signal is the stored needs: a session beside decision or external is no session wait, nor is a time wait", wk.awaited_session({"wait_kind": "relay", "needs": [OTHER]}) == OTHER
           and not wk.awaited_session({"wait_kind": "relay", "needs": [OTHER, "external"]}) and not wk.awaited_session({"wait_kind": "relay", "needs": ["decision"]}) and not wk.awaited_session({"wait_kind": "time", "needs": [OTHER]}) and not wk.awaited_session({"wait_kind": "relay"}), None)
+
+    # an ask-by wake is never the system's own check handed to the owner: an item whose work is done goes to its mover to close, and a wait on a session the wait names goes to the mover to ask it
+    from stackshot.fleet import sessions_registry as _sr_w
+    _real_resolve = _sr_w.resolve
+    _sr_w.resolve = lambda x: "perm-engineer" if str(x) == "infra-eng-session" else None
+    try:
+        item(410, wait_kind="relay", wait_event="nothing, closing now", ask_by=day(-1), mover=BACK, needs=[], next="", subject="[home] work done, relay left on",
+             steps=[{"text": f"{BACK}: do the thing", "status": "done", "by": BACK, "at": now0 - 7200}, {"text": f"{BACK}: close with the result", "status": "dropped", "by": BACK, "at": now0 - 7100}])
+        item(411, wait_kind="relay", wait_event="infra-eng-session says the server side is live", ask_by=day(-1), mover=BACK, needs=[], subject="[home] waits on a named session")
+        item(412, wait_kind="relay", wait_event="infra-eng-session says the server side is live", ask_by=day(-1), mover=BACK, needs=["external"], subject="[home] a named session, but the wait is on an outsider")
+        item(413, wait_kind="relay", wait_event="the lease", ask_by=day(-1), mover=BACK, needs=[], next="", subject="[home] no step at all, the owner relays",
+             steps=[])
+        reset(); wakes_svc.wake_pass()
+        m = mt(410)
+        check("date wake, work done: the item goes to its mover to close, no question to the owner", m.get("mover") == BACK and m.get("needs") == [BACK] and "ask" not in m and "options" not in m and "wait_kind" not in m and "every step is done" in m["woke"]["what"], m)
+        check("date wake, work done: ...the mover is told", any(x[1] == UB and x[3] == "watch" and "every step is done" in x[2] for x in SENT), sent())
+        m = mt(411)
+        check("date wake, the wait names a session: the item goes to its mover to ask it, no question to the owner", m.get("mover") == BACK and m.get("needs") == [BACK] and "ask" not in m and "options" not in m and "wait_kind" not in m, m)
+        check("date wake, the wait names a session: ...the mover is told to ask that session", any(x[1] == UB and x[3] == "watch" and "ask infra-eng-session whether" in x[2] for x in SENT), sent())
+        check("date wake: a named session beside an outsider's wait, and a wait with no step and no session, still ask the owner", all(mt(i).get("needs") == ["decision"] and mt(i).get("ask", "").startswith("Decide: " + wk.Q_RELAY) for i in (412, 413)), (mt(412), mt(413)))
+    finally:
+        _sr_w.resolve = _real_resolve
     reset()
 
     # ================================================================ the relative-date table (no model, a small table)

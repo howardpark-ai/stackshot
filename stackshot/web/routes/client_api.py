@@ -69,6 +69,7 @@ from stackshot.service.projects import _new_project, _project_agent, _project_ag
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
 from stackshot.web import i18n as _i18n
+from stackshot.web import client_answer as _client_answer
 from stackshot.web import client_item as _client_item
 from stackshot.web import client_search as _client_search
 from stackshot.web.routes import canvas as _rt_canvas
@@ -223,9 +224,9 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 200, _recycle_svc._recycle_due(machine, str(body.get("item") or ""), str(body.get("pr") or ""))
         except ToolError as e:
             return 400, {"error": str(e)}
-    if what == "released":      # release.sh: main's tests passed on a released merge, so the items built for that PR are settled (client.py released)
+    if what == "released":      # release.sh: main's tests passed on a released merge, so the items built for that PR are settled (client.py released; with `checked`, the live line of a release whose live check passed)
         try:
-            return 200, _relsvc.released(str(body.get("pr") or ""), str(body.get("sha") or ""), bool(body.get("dry_run")))
+            return 200, _relsvc.released(str(body.get("pr") or ""), str(body.get("sha") or ""), bool(body.get("dry_run")), str(body.get("checked") or ""))
         except ToolError as e:
             return 400, {"error": str(e)}
     if what == "event":         # a machine reports a fleet event an event wait may wait on: a recycle, a fleet op's end, a job's run (client.py event)
@@ -451,9 +452,11 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _agent_state_svc.post(machine, body)
     if what == "machines":      # the fleet manager posts its machine list; the last good one is kept in the state folder (client.py post machines)
         return _machines_svc.post(machine, body)
+    if what == "answer":      # the sala app's tap on a decision card: the owner's answer on an item, the board's own answer path (web/client_answer.py)
+        return _client_answer.post(machine, body)
     if what == "canvas-import":      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
         return _canvas_svc.post(machine, body)
-    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project | project-list | question | question-close | terminal-prompt | job-gap | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import"}
+    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project | project-list | question | question-close | terminal-prompt | job-gap | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer"}
 
 
 _BODY_CUT = "the body ended before it was complete"
@@ -514,7 +517,7 @@ async def client_write(request: Request):
         return JSONResponse({"error": _PASS_ONLY_FORM}, status_code=403, headers={"Cache-Control": "no-store"})
     if not machine:
         return PlainTextResponse("unauthorized: a machine token is required (Authorization: Bearer …)", status_code=401)
-    capped = {_agent_state_svc.VERB: (_agent_state_svc, 400), _machines_svc.VERB: (_machines_svc, 413), _canvas_svc.VERB: (_canvas_svc, 413)}.get(what)     # the writes whose size is capped (a whole fleet's report or a whole page in one body), refused over the limit before it is parsed
+    capped = {_agent_state_svc.VERB: (_agent_state_svc, 400), _machines_svc.VERB: (_machines_svc, 413), _canvas_svc.VERB: (_canvas_svc, 413), _client_answer.VERB: (_client_answer, 413)}.get(what)     # the writes whose size is capped (a whole fleet's report or a whole page in one body), refused over the limit before it is parsed
     if capped:
         svc, over_status = capped
         over = svc.too_large(request.headers.get("content-length"))       # a declared length over the cap is refused before a byte is read
@@ -532,9 +535,13 @@ async def client_write(request: Request):
                 return JSONResponse({"error": _BODY_CUT}, status_code=400, headers={"Cache-Control": "no-store"})
         raw = b"".join(chunks)
         if over:
+            if what == _client_answer.VERB:
+                _client_answer.line(machine, "", over_status, "toolong")
             return JSONResponse({"error": over}, status_code=over_status, headers={"Cache-Control": "no-store"})
         body, why = _parse_body(raw)
         if why:
+            if what == _client_answer.VERB:
+                _client_answer.line(machine, "", 400, "badbody")
             return JSONResponse({"error": why}, status_code=400, headers={"Cache-Control": "no-store"})
     else:
         try:

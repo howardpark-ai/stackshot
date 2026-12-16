@@ -37,7 +37,7 @@ Every attempt to send from a page of the board (a pick, a step's Done, a note, a
 
 | Field | Meaning |
 |---|---|
-| `source` | `server`: the answer route's own line, one for every `POST /items/{key}/answer`. `page`: the page's report of a send that failed with no reply from that route. |
+| `source` | `server`: the answer route's own line, one for every `POST /items/{key}/answer`. `page`: the page's report of a send that failed with no reply from that route. `client`: one `POST /client/answer` ([client contract](client-contract.md#a-tap-on-a-decision-card)), accepted or refused, with the machine as `caller`, and no `surface`, `app`, `attempt` or `action`. |
 | `surface` | Where the press was: `home-card` (a row on the home, a project, Closed, search or all-boards page), `panel` (the item panel), `item-page`, `brief-page`, `answer-frame`; with `-canvas` after it when the option sent was picked in the item's canvas. `unknown` when the sender named none (an older cached page, a script, a form posted without script), and another site's own name when it gave one. |
 | `app` | `standalone` (the page runs as an installed app) or `browser`. Beside it, `dev` is `phone`, `desktop` or `bot` from the User-Agent. |
 | `action` | `decision` (an option picked), `step-done`, `step-note`, `note` (words in place of a pick), `comment`, `other`. Missing when the request was refused before its form was read. |

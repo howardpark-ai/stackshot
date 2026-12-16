@@ -170,7 +170,7 @@ def _twin_daily_tick(now: float | None = None) -> "dict[str, Any] | None":
 
 
 def _silence_tick() -> "dict[str, Any] | None":
-    """The ten-minute audit tick (the name is the runner's key and stays): the hourly audit line (`_hourly_tick`), then the hand-over of the items it found idle (`_hand_idle_tick`), then the hand-on of an idle front agent's item with an open step of its own to a free background agent (`_front_handon_tick`; `[audit] hand_idle` and it rides `[audit] hourly_line`), then, for the items that went to none, the turn started for the idle front agent (`_front_pickup_tick`, its fallback, which rides `[audit] hourly_line`), then the tell of an idle item's mover (`_mover_tell_tick`, `[audit] mover_tell`, whether or not the hand-over is on; a front agent's item the hand-on acted on or the pick-up told within the hour is left to them), then the one message about an item whose lines have only said "busy" for hours (`_busy_tell_tick`), then the anchors' daily pass (`_anchor_daily_tick`, once a day), then the daily twin check (`_twin_daily_tick`, once a day). Each is switched by
+    """The ten-minute audit tick (the name is the runner's key and stays): the hourly audit line (`_hourly_tick`), then the hand-over of the items it found idle (`_hand_idle_tick`), then the hand-on of an idle front agent's item with an open step of its own to a free background agent (`_front_handon_tick`; `[audit] hand_idle` and it rides `[audit] hourly_line`), then, for the items that went to none, the turn started for the idle front agent (`_front_pickup_tick`, its fallback, which rides `[audit] hourly_line`), then the tell of an idle item's mover (`_mover_tell_tick`, `[audit] mover_tell`, whether or not the hand-over is on; a front agent's item the hand-on acted on or the pick-up told within the hour is left to them), then the stale wake (`_stale_wake_tick`: an item with no visible activity for over an hour wakes its mover once), then the one message about an item whose lines have only said "busy" for hours (`_busy_tell_tick`), then the anchors' daily pass (`_anchor_daily_tick`, once a day), then the daily twin check (`_twin_daily_tick`, once a day). Each is switched by
     its own `[audit]` key and stands still when off (the daily pass has no key of its own: it follows the audit's own switch and mode). Stands still when the audit is off or runs in agent mode. One that raises never stops the other; the first error is printed."""
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
@@ -203,6 +203,10 @@ def _silence_tick() -> "dict[str, Any] | None":
         _folded_tell_tick()
     except Exception as e:  # noqa: BLE001  — the passes below are their own
         print(f"audit: folded items not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        _stale_wake_tick()
+    except Exception as e:  # noqa: BLE001  — the passes below are their own
+        print(f"audit: stale movers not woken: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     try:
         _busy_tell_tick()
     except Exception as e:  # noqa: BLE001  — the lines above have run
@@ -1069,6 +1073,51 @@ def _mover_tell_tick(now: float | None = None, items: "dict[str, dict[str, Any]]
                                 + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
         except Exception as e:  # noqa: BLE001
             print(f"audit: {mover} not told of its idle items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    return done
+
+
+def _stale_wake_tick(now: float | None = None, items: "dict[str, dict[str, Any]] | None" = None, env: Any = None) -> list[str]:
+    """The stale wake (audit/stale_wake.py), its own pass of the ten-minute audit tick, no key of its own: it follows `[audit] enabled` and the script mode through `_silence_tick`, so it runs on every board. An open item on an agent with
+    no visible activity for over an hour (`last_activity`, strictly more than 60 minutes) wakes its mover once with a message naming the item and its last line. The record `metadata.stale_wake = {at, for}` is saved before anything is sent,
+    and one History line, "woke <mover> at <time>", says so whether or not the mover is online (a message to an offline session waits in its queue). A later write moves the last-activity record on, so a second stale spell wakes again. The
+    wake is no activity. Stands still in a read-only copy and while the board is paused. → the ids woken."""
+    _sw = _hooks().audit_mod("stale_wake")
+    _silence = _hooks().audit_mod("silence")
+    if _ro.is_read_only() or _handoff.handoff_paused():
+        return []
+    now = time.time() if now is None else now
+    items = items if items is not None else _hooks().next_report_all(None)
+    env = env if env is not None else _silence_env()
+    rows = _sw.stale_wake_rows(items, now, _silence.queued(items, now, env), getattr(env, "is_front", None))
+    done: list[str] = []
+    told: dict[str, list[tuple[str, str]]] = {}      # mover -> (item, line) of its message
+    for gid, row in rows:
+        try:
+            with _writes.ITEM_LOCK:
+                item = _svcstore._load(gid)
+                cur = _sw.stale_wake_rows({**items, gid: item}, now, _silence.queued({**items, gid: item}, now, env), getattr(env, "is_front", None))
+                cur_row = next((r for g, r in cur if g == gid), None)
+                if cur_row is None or not _handoff.ho_same(cur_row["mover"], row["mover"]):
+                    continue      # read again under the lock: the item may have been written, parked, handed on or woken since
+                meta = item.setdefault("metadata", {})
+                _sw.mark(meta, now, cur_row["last_at"])
+                who = _sr._session_label(row["mover"])
+                _stall.note(meta, now, _sw.timeline_line(who, dt.datetime.fromtimestamp(now, _cfg.tz()).strftime("%H:%M")))
+                _writes.save(gid, item, note="audit: stale mover woken")
+            lead = f"{_gh.shown(gid)} \"{_anc.notice_title(items[gid])}\" ({row['project']})"
+            told.setdefault(row["mover"], []).append((gid, _sw.message(lead, cur_row["what"])))
+            done.append(gid)
+            print(f"audit: {gid} stale, mover {row['mover']} woken", file=sys.stderr, flush=True)
+        except Exception as e:  # noqa: BLE001  — one item never stops the others
+            print(f"audit: {gid} stale mover not woken: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+    for mover, pairs in told.items():
+        try:
+            gids, lines = [g for g, _l in pairs], [l for _g, l in pairs]
+            body = lines[0] if len(lines) == 1 else f"{len(lines)} items of yours have had nothing visible for over an hour:\n" + "\n".join("- " + x for x in lines)
+            _telling.tell_woken(",".join(gids), _hooks().session_id(mover) or mover, f"[stackshot] {body}\n{_notice.no_reply_owed()} → "
+                                + (_telling.notice_link(gids[0]) if len(gids) == 1 else _inst.BOARD_URL), tag="stall")
+        except Exception as e:  # noqa: BLE001
+            print(f"audit: {mover} not woken for its stale items: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return done
 
 

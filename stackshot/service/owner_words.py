@@ -106,7 +106,7 @@ def _owner_quote_on(item: dict[str, Any], said_l: list[dict[str, Any]], within_d
     for a in answers if isinstance(answers, list) else []:
         try:
             if isinstance(a, dict) and a.get("via") != "mail" and _mgates.owners(a) and (a.get("text") or a.get("choice")) and float(a.get("ts") or 0) >= clock - 0.5:      # a "mail" answer is the server settling a send step on a mail he sent: no word of his; nor is another member's record the owner's word
-                via = "the board" if a.get("via") == "board" else "GitHub"
+                via = "the board" if a.get("via") in ("board", "app") else "GitHub"
                 ans_hits.append(("a board answer", " ".join(str(a.get("text") or a.get("choice_line") or "").split()), f"{_members.first_name()}'s {'answer' if a.get('kind') == 'decision' else 'note on his step' if a.get('kind') == 'step-reply' else 'comment'} on {via}"))
         except (TypeError, ValueError):
             continue
@@ -192,7 +192,7 @@ def _cap_words_entry(gid: str, spec: dict[str, Any], item: dict[str, Any]) -> tu
     if not _mgates.owners(hit):
         raise ToolError(f"Refused: that entry is {_members.recorded_by(hit)}'s, not {_members.first_name()}'s own words")
     text = _wt.answer_words(hit)
-    if hit.get("kind") not in ("decision", "comment") or hit.get("via") not in ("board", "github") or not text:
+    if hit.get("kind") not in ("decision", "comment") or hit.get("via") not in ("board", "app", "github") or not text:
         raise ToolError(f"Refused: that entry is not {_members.first_name()}'s own words with text (kind decision or comment, via board or github)")
     if hit.get("via") == "github" and not (hit.get("comment_id") is not None and str(hit.get("url") or "").strip()):
         raise ToolError(f"Refused: a GitHub entry counts only with its comment id and url (the reader's mark that {_members.first_name()} wrote it by hand)")
@@ -238,7 +238,7 @@ def _record_cap_words(spec: dict[str, Any], machine: str) -> dict[str, Any]:
             raise ToolError(f"Refused: the quote is not what the entry says ({_clip_line(text, 80)!r}); the server records the entry's own text")
         when = _hooks().when_words(dt.datetime.fromtimestamp(float(hit.get("ts") or 0), _hooks().zone()))
         kind = "comment" if hit.get("kind") == "comment" else "answer"
-        src = f"{_members.first_name()}'s {kind} on {'the board' if hit.get('via') == 'board' else 'GitHub'}, {when}" + (f" (comment {hit['comment_id']}, {str(hit.get('url') or '').strip()})" if hit.get("comment_id") is not None else "")
+        src = f"{_members.first_name()}'s {kind} on {'the board' if hit.get('via') in ('board', 'app') else 'GitHub'}, {when}" + (f" (comment {hit['comment_id']}, {str(hit.get('url') or '').strip()})" if hit.get("comment_id") is not None else "")
         commit = re.sub(r"[^0-9a-f]", "", str(spec.get("commit") or "").lower())[:12]
         if commit:
             src += f"; first in store commit {commit}"

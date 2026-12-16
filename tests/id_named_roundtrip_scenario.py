@@ -344,9 +344,9 @@ CENSUS = {
         ("fleet/client.py", "_select_board"), ("model/ids.py", "_item_gid"), ("model/ids.py", "_norm_id"), ("model/model_guards.py", "add"), ("projects/pages.py", "_other_item_facts"), ("projects/pages.py", "tid_of"),
         ("router/router_live.py", "_item_refs_loose"), ("router/router_live.py", "_item_refs_plain"), ("service/agent_names.py", "_item_refs"), ("service/asks.py", "_ask_lookup"),
         ("service/update_waits.py", "_wait_refs"), ("waits/wait_end.py", "_item_refs"),
-        ("waits/wait_loop.py", "waits_on"), ("web/client_item.py", "payload"), ("web/tools/get.py", "_next_names_lines"))},
+        ("waits/wait_loop.py", "waits_on"), ("web/client_answer.py", "_answered"), ("web/client_item.py", "payload"), ("web/tools/get.py", "_next_names_lines"))},
     **{("stackshot/" + f, o): GRAMMAR for f, o in (
-        ("model/field_gates.py", "_NOT_WORDS"), ("model/migration.py", "resolve"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"))},
+        ("model/field_gates.py", "_NOT_WORDS"), ("model/migration.py", "resolve"), ("model/rebullet.py", "_ID_RX"), ("router/router.py", "_FINDING"), ("router/router.py", "_TOKEN"), ("service/request_item.py", "_LEAD_ID"))},
     ("stackshot/projects/pages.py", "_ITEM_TOKEN_TMP"): TMP,
     ("stackshot/service/translate.py", "_PROTECT"): "keeps <anything>#N untranslated: its name part (letters, digits, _ . -, or owner/repo, or none) takes every name board_names.NAME allows, other boards' and repositories' too",
     ("stackshot/anchors/merge_log.py", "BOARD_REF"): "the fallback when model/ids.py cannot be imported (refs): the board word alone, the form refs stores every id in",
