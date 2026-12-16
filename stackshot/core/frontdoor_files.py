@@ -246,6 +246,12 @@ def _members_object(path: str) -> list[tuple[str, object]]:
     return _members_loaded(path)[0]
 
 
+def member_pairs(path: str) -> list[tuple[str, object]]:
+    """The (key, value) pairs of the members as they are kept now (the registry database where there is one, else the file; the last good copy when neither reads), as written and in order.
+    Where `read_member_records` gives the records, this gives the entries' own fields (`invited` and the like). FileError as `read_member_records` says."""
+    return _members_object(path)
+
+
 def members_file_fault(path: str) -> str:
     """Why the members' source cannot be used as it should ("" when it can), whatever the last-good copy holds: what a doctor check says. The source is the registry database where there is one,
     else the members file. When the copy stands in, the line says so and for how long."""

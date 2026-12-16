@@ -975,5 +975,18 @@
   "js.brief.dismiss": "Dismiss",
   "js.brief.held_row": "An unsent note is kept with this item: open its contents to see it.",
   "js.brief.toast": "{item}: {why}",
-  "js.brief.open_item": "Open item"
+  "js.brief.open_item": "Open item",
+  "personal.refuse.port_base": "board-personal: no port base is set. Put personal_port_base (a port number: the boards take the ports above it) in [board_create] of the config, then run it again.",
+  "personal.refuse.accounts": "board-personal: [board_create] personal_accounts is {value}: write signed_in or registered.",
+  "personal.refuse.members_file": "board-personal: no members file is named: set [board_create] members_file (or [frontdoor] members_file).",
+  "personal.refuse.read": "board-personal: {why}",
+  "personal.none": "board-personal: no member lacks a personal board ({accounts}): nothing to do.",
+  "personal.head": "board-personal: {count} member(s) are due a personal board ({accounts}).",
+  "personal.member": "\nmember {member} ({address}): a personal board named {name}, on port {port}",
+  "personal.door_line": "to let a shared board offer {member}'s personal board, add this line to that member's [[members]] entry in the shared board's config (not written here): personal_board = \"{name}\"",
+  "personal.present": "the board {name} is in place: nothing to make.",
+  "personal.made": "the board {name} is made for {member} ({home}). Nothing is started and nothing was sent. Next, by hand: add the front door entry above to the front door's config, install and start the board's units, and tell the member.",
+  "personal.failed": "board-personal: member {member}: {why}",
+  "personal.dry": "\ndry run: nothing was written. Run again with --yes to make what the plans mark new.",
+  "personal.summary": "\nboard-personal: {count} board(s) made."
 }
