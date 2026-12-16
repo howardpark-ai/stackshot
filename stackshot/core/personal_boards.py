@@ -40,9 +40,11 @@ def settings_of(cfg: dict[str, Any]) -> Settings:
     return Settings(base if isinstance(base, int) and not isinstance(base, bool) and 0 < base < 65535 else 0, str(t.get("personal_accounts") or SIGNED_IN))
 
 
-def kinds_in(boards_dir: str) -> list[tuple[str, str]]:
+def kinds_in(boards_dir: str, cfg: dict[str, Any] | None = None) -> list[tuple[str, str]]:
     """(name, [board] kind) of each board of `boards_dir`, by name: the boards `boards.readable_in` lists, and, for a folder it cannot read as a board (a store not made yet), the kind its stackshot.toml says,
-    since a board that is not read still holds its member's place. A folder with no stackshot.toml that parses has no kind to count and is not listed."""
+    since a board that is not read still holds its member's place. A folder with no stackshot.toml that parses has no kind to count and is not listed.
+    With `cfg` (the front door's parsed config) the home instance is listed too, under the name the members file knows it by (`[behind_frontdoor] board_name`, else `main`) and the kind `config.board_kind` gives it:
+    it is no folder of `boards_dir`, yet a member alone on it holds a personal board."""
     folder = Path(os.path.expanduser(boards_dir))
     found, skipped = _boards.readable_in(folder)
     out = {b.name: b.kind for b in found}
@@ -53,6 +55,10 @@ def kinds_in(boards_dir: str) -> list[tuple[str, str]]:
             continue
         board = doc.get("board")
         out[name] = _cfg.kind_of(board.get("kind") if isinstance(board, dict) else None)
+    if cfg is not None:
+        door = cfg.get("behind_frontdoor") if isinstance(cfg.get("behind_frontdoor"), dict) else {}
+        home = door.get("board_name")
+        out[home.strip() if isinstance(home, str) and home.strip() else _boards.MAIN] = _cfg.board_kind(cfg)
     return sorted(out.items())
 
 
