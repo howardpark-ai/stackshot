@@ -33,6 +33,8 @@ from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
 from stackshot.model import brief_text as _bt, bullet_text as _bullets, steps as _steps
 from stackshot.model import option_labels as _ol
+from stackshot.service import canvas as _canvas
+from stackshot.service import page_nodes as _cnodes
 from stackshot.service import translate_spend as _spend
 
 LANG = "ko"
@@ -42,6 +44,8 @@ MAX_CHARS = 20_000          # a longer field is not sent
 POLL_S = 3.0                # how often the thread looks for changed item files
 WAIT_S = 60.0               # the pause after a failed string, and while no call can be made (no cap, cap reached, service or library missing)
 SLACK_S = 2.0               # a file's mtime may be a little behind the clock
+CANVAS_CHARS = 100_000      # a canvas page with more text in it than this is not translated
+CANVAS_BATCH = 6_000        # the text of one call for a canvas page: its text nodes, one to a line
 
 SYSTEM = f"""You translate the text of work items on a task board from English to Korean, for a Korean reader who knows software work.
 
@@ -179,6 +183,38 @@ def _shown_labels(item: dict[str, Any]) -> list[str]:
 def short_labels(item: dict[str, Any]) -> set[str]:
     """The labels of the item's options: a button is translated however short it is."""
     return {s.strip() for s in _shown_labels(item) if _LATIN.search(s) and not _HANGUL.search(s)}
+
+
+def canvas_gid(number: int) -> str:
+    """The name a canvas's translations are kept under, in the same folder as the items': an item's id is a letter and a number, so the two never meet."""
+    return f"canvas-{int(number)}"
+
+
+def canvas_mark(sha256: str) -> str:
+    return f"page:{sha256}"
+
+
+def canvas_wants(text: str) -> bool:
+    """Is this title or text node English to translate? As `wants`, but a short word counts (a heading, a button): 4 Latin letters, not mostly Hangul, not opening like a fence, and something left to send once code, links and names are set aside."""
+    s = text.strip()
+    if not s or len(s) > MAX_CHARS or s.startswith(("```", "~~~")) or "\n" in s:
+        return False
+    latin = len(_LATIN.findall(s))
+    return latin >= 4 and len(_HANGUL.findall(s)) * 6 < latin and bool(prepare(s).sent)
+
+
+def canvas_page(number: int, sha256: str, html: str) -> str | None:
+    """The Korean copy of a page of canvas `number` whose bytes hash to `sha256`, made from its text nodes; None while the translator has not finished it (the English page is then what is served)."""
+    have = cached(canvas_gid(number))
+    if canvas_mark(sha256) not in have:
+        return None
+    return _cnodes.localize(html, lambda node: have.get(key(node)))
+
+
+def canvas_title(number: int, title: str) -> str:
+    """The Korean of a canvas's title, or the title itself when none is stored."""
+    ko = cached(canvas_gid(number)).get(key(title)) if title.strip() else None
+    return ko if isinstance(ko, str) and ko.strip() else title
 
 
 def item_names(item: dict[str, Any]) -> list[str]:
@@ -386,19 +422,66 @@ class Translator:
         for source in item_strings(item):
             if not wants(source) and source not in labels:
                 continue
-            k = key(source)
-            have = _read(cache_dir() / f"{gid}.json")
-            if k in have["strings"] or have["tries"].get(k, 0) >= MAX_TRIES:
-                continue
-            if self.unsaved[gid, k] >= MAX_TRIES:
-                done = False                # not sent again by this process; after a restart the item is still due
-                continue
-            prepared = prepare(source, names)
-            if prepared.sent and not self._string(gid, k, prepared):
-                done = False
+            done = self._source(gid, source, names) and done
         return done
 
-    def _string(self, gid: str, k: str, prepared: Prepared) -> bool:
+    def _source(self, gid: str, source: str, names: list[str], put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
+        """Send one source string unless it is cached or out of tries. False when it failed and has tries left, or could not be saved. `put` stores the answer (default: under the source's own key)."""
+        k = key(source)
+        have = _read(cache_dir() / f"{gid}.json")
+        if k in have["strings"] or have["tries"].get(k, 0) >= MAX_TRIES:
+            return True
+        if self.unsaved[gid, k] >= MAX_TRIES:
+            return False                    # not sent again by this process; after a restart the item is still due
+        prepared = prepare(source, names)
+        return not prepared.sent or self._string(gid, k, prepared, put)
+
+    def canvas(self, number: int) -> bool:
+        """Translate what is missing of canvas `number`: its title, and the text nodes of its current page (service/page_nodes.py), a few lines of them to a call. They are kept by the text of each node, so a revision
+        sends only the words it changed. When every node has its Korean, the page's own sha256 is marked as done under the key `page:<sha256>`, which is what a reader's page asks before it serves the Korean copy.
+        True when nothing is left to try, as `item`."""
+        gid = canvas_gid(number)
+        try:
+            rec = _canvas.read(number)
+            entry = None if rec is None else rec["current"]
+            data = None if entry is None else _canvas.page(number, entry)
+            text = None if data is None else data.decode("utf-8")
+        except (_canvas.Unreadable, UnicodeDecodeError):
+            return True
+        if rec is None or entry is None or text is None:
+            return True
+        done = True
+        if canvas_wants(rec["title"]):
+            done = self._source(gid, rec["title"], [])
+        found = [n for n in _cnodes.nodes(text) if canvas_wants(n)]
+        if sum(map(len, found)) > CANVAS_CHARS:
+            return done
+        have = cached(gid)
+        todo = [n for n in found if key(n) not in have]
+        batches: list[list[str]] = [[]]
+        for n in todo:
+            if batches[-1] and sum(map(len, batches[-1])) + len(n) > CANVAS_BATCH:
+                batches.append([])
+            batches[-1].append(n)
+        for batch in batches:
+            if not batch:
+                continue
+
+            def put(c: dict[str, Any], answer: str, batch: list[str] = batch) -> None:
+                lines = answer.split("\n")
+                if len(lines) != len(batch):
+                    raise Rejected("a line is missing, or one was made up")
+                for n, line in zip(batch, lines):
+                    c["strings"][key(n)] = line
+            done = self._source(gid, "\n".join(batch), [], put) and done
+        have = cached(gid)
+        mark = canvas_mark(entry["sha256"])
+        if all(key(n) in have for n in found) and mark not in have:
+            with _cache(gid) as c:
+                c["strings"][mark] = "1"
+        return done
+
+    def _string(self, gid: str, k: str, prepared: Prepared, put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
         """One call for one field. True when it is settled (stored, or out of tries)."""
         log = _cfg.state(_spend.LOG_NAME)
         request = prepared.request()
@@ -424,19 +507,22 @@ class Translator:
             except OSError as e:
                 raise Stop(f"the spend could not be recorded: {e}") from None
         try:
-            return self._keep(gid, k, prepared, reply)
+            return self._keep(gid, k, prepared, reply, put)
         except OSError:
             self.unsaved[gid, k] += 1
             raise
 
-    def _keep(self, gid: str, k: str, prepared: Prepared, reply: Reply) -> bool:
+    def _keep(self, gid: str, k: str, prepared: Prepared, reply: Reply, put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
         """Save a paid answer, or count it as a failed try."""
         try:
             if reply.stop_reason != "end_turn":
                 raise Rejected(f"the answer stopped early ({reply.stop_reason})")
             text = prepared.restore(reply.text)
             with _cache(gid) as c:
-                c["strings"][k] = text
+                if put is None:
+                    c["strings"][k] = text
+                else:
+                    put(c, text)
                 c["tries"].pop(k, None)
         except Rejected as e:
             return self._failed(gid, k, f"answer rejected, {e}")
@@ -466,6 +552,18 @@ def _files() -> Iterator[tuple[str, Path, float]]:
                 if stem != e.name and stem.isdigit():
                     with contextlib.suppress(OSError):
                         yield f"{d.name}{stem}", Path(e.path), e.stat().st_mtime
+
+
+def _canvas_files() -> Iterator[tuple[str, Path, float]]:
+    """Every canvas record as (its translation name, path, mtime), as `_files` does for the items."""
+    try:
+        names = [d for d in os.scandir(_canvas.root()) if re.fullmatch(_canvas.NUMBER, d.name) and d.is_dir()]
+    except OSError:
+        return
+    for d in names:
+        path = Path(d.path) / "canvas.json"
+        with contextlib.suppress(OSError):
+            yield canvas_gid(int(d.name)), path, path.stat().st_mtime
 
 
 def _load(path: Path) -> dict[str, Any] | None:
@@ -516,15 +614,15 @@ class Watcher:
             mark.parent.mkdir(parents=True, exist_ok=True)
             _write(mark, since)
         upto = start
-        for mtime, gid, path in sorted((m, g, p) for g, p, m in _files() if m >= since - SLACK_S):
+        for mtime, gid, path in sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S):
             if self.seen.get(path) == mtime:
                 continue
             if self.retry_at.get(path, 0) > start:
                 upto = min(upto, mtime)
                 continue
-            item = _load(path)
+            item = None if gid.startswith("canvas-") else _load(path)
             try:
-                done = item is None or translator.item(gid, item)
+                done = translator.canvas(int(gid.removeprefix("canvas-"))) if gid.startswith("canvas-") else item is None or translator.item(gid, item)
             except Stop as e:
                 _write(mark, min(upto, mtime))
                 return self._say(str(e))
@@ -619,6 +717,14 @@ def backfill(translator: Translator) -> None:
         one(gid, item)
         if n % 100 == 0:
             print(f"translate: {n} of {len(items)} items, ${translator.usd:.4f}", flush=True)
+    for gid, _, _ in _canvas_files():
+        try:
+            translator.canvas(int(gid.removeprefix("canvas-")))
+        except (Stop, OSError):
+            raise
+        except Exception as e:  # noqa: BLE001  — one canvas that cannot be handled does not end the run
+            translator.skipped.add(gid)
+            print(f"translate: {gid}: {e.__class__.__name__}, skipped", file=sys.stderr, flush=True)
     print(f"translate: {len(items)} items done, now their earlier versions", flush=True)
     for gid, item in _history([(gid, path) for _, gid, path, _ in items]):
         one(gid, item)
