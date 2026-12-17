@@ -519,9 +519,9 @@ runs on every box.
                                 `--board all`: the call goes to every board this machine keeps; prints {"ok", "boards": {name: {status, result | error}}}; exit 1 when any board refused or was not reached (keep the ledger row).
   client.py get item-record <id> [--board <name>]
                                 one item's stored record exactly as the board's file holds it, open or closed, nothing derived, with the anchors that name it: {"id": the store's id, "shown": "<board name>#N", "record":
-                                {subject, status, metadata: {steps, phase, mover, wait fields …}, …}, "anchors": [{url, items, added, by, page, pages}]}. 400 a bad id, 404 an id that names no item, 503 a file that does not read. Reads only.
+                                {subject, status, metadata: {steps, phase, mover, wait fields …}, …}, "anchors": [{url, items, added, by, page, pages}], "pr_ref"?: "bx-<8 characters>"}. `pr_ref` is there only for an open item and only when the server has its key: the name a public pull request puts on a line of its own in its body (or ends its head branch with) so the server anchors the pull request to the item; closed item or no key: the key is left out. 400 a bad id, 404 an id that names no item, 503 a file that does not read. Reads only.
   client.py get open-records <session>
-                                the stored records of the open items a session moves, takes after an answer or is named on (the items of `get items`, each as `get item-record` gives it), in one call:
+                                the stored records of the open items a session moves, takes after an answer or is named on (the items of `get items`, each as `get item-record` gives it, but without `pr_ref`), in one call:
                                 {"session", "total": how many open items it has, "truncated": true when the answer left some out (at most 300 records and about 4 MB), "unreadable": [ids of items whose file does not read], "items": [{id, shown, record, anchors}]}.
                                 A closed item is not in it. 400 a bad key, 503 an anchors file that does not read. Reads only.
   client.py get consents <member>

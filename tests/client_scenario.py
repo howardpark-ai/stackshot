@@ -756,6 +756,13 @@ def part_client():
     check("item-record: nothing is read through: the retired status stays as stored, no derived field is added", st == 200 and j["record"] == raw(3) and j["record"]["status"] == "on_hold" and "hold" not in j["record"]["metadata"], b[:300])
     st, ct, b = cr._client_get("item-record", {"key": "a5"}); j = json.loads(b)
     check("item-record: a closed item is returned too", st == 200 and j["record"] == raw(5) and j["record"]["status"] == "completed", b[:300])
+    from stackshot.service import pr_link as _prl_
+    check("item-record: no key file, no pr_ref even for an open item (and the read makes no key)", "pr_ref" not in json.loads(cr._client_get("item-record", {"key": "a2"})[2]) and not (T / "secrets/pr-ref.key").exists())
+    _prl_.key()      # the green pass makes the key
+    j2 = json.loads(cr._client_get("item-record", {"key": "a2"})[2]); j5 = json.loads(cr._client_get("item-record", {"key": "a5"})[2])
+    check("item-record: an open item with a key carries pr_ref, the name `get` shows", re.fullmatch(r"bx-[a-z2-7]{8}", j2.get("pr_ref", "")) and j2["pr_ref"] == _prl_.name_of("a2") and set(j2) == {"id", "shown", "record", "anchors", "pr_ref"}, j2.get("pr_ref"))
+    check("item-record: a closed item has no pr_ref even with a key", "pr_ref" not in j5, list(j5))
+    (T / "secrets/pr-ref.key").unlink()      # the later sections read with no key, as before
     st, ct, b = cr._client_get("item-record", {"key": "A2"}); check("item-record: the id is read as the other reads read it (case)", st == 200 and json.loads(b)["id"] == "a2", (st, b[:100]))
     for bad in ("", "x; rm -rf", "a\n2", "a" * 201, "not an id"):
         st, ct, b = cr._client_get("item-record", {"key": bad}); check(f"item-record refuses the id {bad[:8]!r} cleanly (400, no traceback)", st == 400 and "Traceback" not in b, (st, b[:120]))
