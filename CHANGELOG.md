@@ -6,6 +6,62 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.13 - 2026-12-17
+
+### Features
+
+- feat(anchors): no direct Slack channel link on a shared board (#1300)
+- feat(consent): board-personal makes a personal board for each member who signed in (#1302)
+- feat(items): a session id reads as the session where a mover, then or hand-off is shown or compared (#1306)
+- feat(agents): one board per shared-board agent in rename, adopt, sessions and audit (#1307)
+- feat(audit): flag an agent whose name is off its board's convention (#1309)
+- feat(web): the sessions manager's pages under /sessions/ for the board's owner (#1310)
+- feat(suitemap): plan the shards by the median of recent merge-queue run times (#1311)
+- feat(session-ids): the migration also moves mover, then, hand-off, step and next-line actors of open items to ids (#1314)
+- feat(client-api): item text in Korean with locale=ko on the request, items and your-move reads (#1316)
+- feat(update): a step for him that names a future time parks itself until shortly before it (#1318)
+- feat(audit): check items on the person's move for dates, clock waits and a passed step time (#1320)
+- feat(runners): show the router's four variables live, with their set times in KST (#1321)
+- feat(audit): flag an open item whose named pull request ended 10+ minutes ago (#1322)
+- feat(client): POST /client/answer records a tap on a decision card as the owner's answer (#1323)
+- feat(anchors): a pull request ties itself to its item by a public-safe reference (#1324)
+- feat(merge-progress): an item shows a merged pull request and tells its mover (#1327)
+- feat(audit): flag a session that holds too many open items and has written nothing for an hour (#1328)
+- feat(session-ids): new writes store a session's permanent id instead of its name (#1329)
+- feat(audit): wake the mover of an open item once after 60 minutes with no visible activity (#1333)
+- feat(suitemap): pickstat prints the suites picked per merged PR and their median (#1336)
+- feat(release): a pull request that goes live gets one live line on its item (#1337)
+- feat(audit): keep red minutes per board per day (#1338)
+- feat(relay): a [sala_app] table and a streaming relay for the sala app's calls (#1340)
+- feat(client): POST /client/answer takes sala's key pass, the said-vouch verb's gate, instead of a machine list (#1345)
+
+### Fixes
+
+- fix(agents): reopen and create hold the one-board rule (#1308)
+- fix(boards): a board's own board_name is its name before the shared address of main (#1312)
+- fix(guards): a request item's held close is no relay wait missing its event or end (#1315)
+- fix(canvas): an item's card draws the canvas its ask links (#1317)
+- fix(update): a refused time park names every form that works (#1319)
+- fix(web): keep the board title readable beside four header icons at 390 px (#1325)
+- fix(request-item): hand-off item title has no item id and is cut at a word (#1326)
+- fix(member-views): drop a session actor from every line a member reads (#1330)
+- fix(waits): an ask-by wake of a finished item or of a wait on a named session goes to the mover (#1331)
+- fix(checks): tell the mover when a done check cannot be read (#1332)
+- fix(work): a step status shows the session's name, not its stored id (#1334)
+- fix(work): every place that prints a status line's agent shows the session's name (#1339)
+- fix(suitemap): a registry call that passes description= reads no docstring (#1341)
+- fix(audit): a red started item on a busy mover goes to a free engineer (#1342)
+- fix(member-views): a member reads no session name or id on any view (#1346)
+
+### Other
+
+- docs(changelog): v0.1.12 (#1299)
+- refactor(projects): agent_is_front reads the stored role alone (#1301)
+- complete: tell the mover of an open item that a closed item names (#1303)
+- board-personal: count the home instance as a member's personal board (#1304)
+- CI: plan the shards from the last 10 queue runs (#1313)
+- test(owner_lines): pin the server clock in the dated-step part (#1344)
+
 ## v0.1.12 - 2026-12-16
 
 ### Features
