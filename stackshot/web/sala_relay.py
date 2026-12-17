@@ -8,7 +8,7 @@ The relay does the part every such route shares:
   * the address, the certificate name (TLS server name and `Host`), the key file and the certificate check are exactly the sessions page's (web/routes/sessions_proxy.py): the same key
     reader, the same verifying context, the same list of request headers that may go on (FORWARD). Nothing the caller sent outside that list goes on: no cookie, no authorization,
     no door header, no forwarded-for. The key header is the relay's own and replaces any the caller sent; `Route.headers` adds headers the calling route chooses, and those win;
-  * `Origin` is checked here and never passed on (the listener compares it with the Host it sees). A write with no Origin is refused unless the route is marked `carve_out`;
+  * `Origin` is checked here and never passed on (the listener compares it with the Host it sees), unless the route sets `own_origin`: then a caller's Origin goes on as the listener's own name. A write with no Origin is refused unless the route is marked `carve_out`;
     an Origin that is `null` or not this server's own host is 403 either way;
   * bodies are never held: the request body is handed to the upstream chunk by chunk as it arrives and counted. A Content-Length above the cap is 413 before the listener is even
     contacted; a body that turns out longer than the cap (or than the length it declared) is cut there, the upstream connection is dropped and the answer is 413. The answer's body is
@@ -48,6 +48,7 @@ class Route:
     carve_out: bool = False                          # a write with no Origin is accepted (an app that sends none); an Origin that is present must still be this server's own
     set_cookies: frozenset[str] = frozenset()        # the names of the Set-Cookie headers of the answer that are passed on, byte for byte; any other is dropped
     headers: tuple[tuple[str, str], ...] = ()        # headers the route adds to the request, replacing what the caller sent of the same name (never Host, Origin, Cookie, the key or a length)
+    own_origin: bool = False                         # a caller that sent an Origin (it passed the check above) has it passed on as the listener's own name, which is what the listener compares it with; one that sent none still sends none
 
     def __post_init__(self) -> None:
         for name, _ in self.headers:
@@ -75,6 +76,8 @@ def _forward_headers(request: Request, s: _conf.Settings, key: str, route: Route
     h[KEY_HEADER] = key
     for name, value in route.headers:
         h[name.lower()] = value
+    if route.own_origin and request.headers.get("origin"):
+        h["origin"] = f"https://{s.host}"
     return h
 
 

@@ -13,7 +13,7 @@ How the request is passed on (what a strip-prefix reverse proxy does, and what t
 the connection goes to the address in `url` with the certificate name in `host` as the TLS server name and as `Host`, and the certificate is always checked; the caller's own cookies and
 authorization never leave this server (only a short list of request headers go: see FORWARD); a POST's `Origin` is checked against the `Host` the browser used (a cross-site POST is a 403) and
 then put in the manager's own name, which is what the manager compares it with; the answer is streamed as it arrives, so the live event stream is never held back; `Set-Cookie` and the
-connection headers of the answer are dropped. The terminal is not reachable: `/sessions/tty...` and `/sessions/terminal...` are a 404 before anything is sent.
+connection headers of the answer are dropped. `/sessions/api/upload` (the page's attachment) is the exception to the 1 MiB cap: it goes through the relay, the body streamed both ways and counted against the relay's cap. The terminal is not reachable: `/sessions/tty...` and `/sessions/terminal...` are a 404 before anything is sent.
 
 Standard shapes: an address that is no browser's (a dot segment, an empty part, a backslash, an encoded slash, dot or NUL) is a 404, as for a board's address (web/app.py BoardAddress).
 """
@@ -39,6 +39,7 @@ from stackshot.web.auth import signin as _signin
 
 PREFIX = "/sessions"
 MAX_BODY = 1 << 20      # a send or a dialog answer is text: a request body above 1 MiB is refused
+UPLOAD_PATH = "/api/upload"      # the one address under /sessions/ whose body is a file: it goes through the relay (web/sala_relay.py), the others are text and keep the 1 MiB cap
 METHODS = ("GET", "HEAD", "POST")
 _NO_STORE = {"Cache-Control": "no-store"}
 FORWARD = ("accept", "accept-encoding", "accept-language", "cache-control", "content-type", "if-modified-since", "if-none-match", "if-range", "last-event-id", "pragma", "range", "user-agent")
@@ -162,24 +163,40 @@ def _cross_origin(request: Request) -> bool:
     return urlsplit(origin).netloc.lower() != (request.headers.get("host") or "").lower()
 
 
+async def proven_address(request: Request, script: bool = False) -> tuple[str, Response | None]:
+    """(the address that is calling, None), or ("", the answer to give instead). The board's own sign-in says who; when that names nobody and the sala app's cookie is here, sala says who it is (an app's
+    request is never sent to the sign-in page: 401, or 503 when sala did not answer). `script` marks a route that is only ever called by a script (the app's root calls): never the sign-in page either."""
+    who = _signin._ui_signed_address(request)
+    sala_cookie = _sala.cookie_of(request) if not who and _sala.enabled() else None
+    if sala_cookie is not None:
+        v = await _sala.verify(sala_cookie)
+        if v.kind == "down":
+            return "", PlainTextResponse("sala did not answer", status_code=503, headers={**_NO_STORE, "Retry-After": str(_sala.RETRY_AFTER_SECONDS), _sala.UNREACHABLE_HEADER[0]: _sala.UNREACHABLE_HEADER[1]})
+        if v.kind == "no":
+            return "", _text(401, "signed out: open the app to sign in again")
+        who = v.email
+    if not who:
+        if script or not _signin._ui_is_navigation(request):
+            return "", _text(401, "signed out: open the board in the browser to sign in again")
+        nxt = request.url.path + (("?" + request.url.query) if request.url.query else "")
+        return "", RedirectResponse("/ui/login?next=" + quote(nxt, safe=""), status_code=302, headers=_NO_STORE)
+    return who, None
+
+
+def _relay_settings(s: _conf.Settings) -> Any:
+    """The relay's settings for a call of the sessions page: the `[sala_app]` limits when that table is on, else the defaults, always the address, name and key of `[sessions_proxy]`."""
+    from stackshot.core import sala_app_config as _ac
+    a = _ac.settings()
+    return a if a.enabled else _ac.Settings(True, s.url, s.host, s.key_file)
+
+
 async def sessions(request: Request) -> Response:
     s = _conf.settings()
     if not s.enabled:
         return _text(404, "not found")
-    who = _signin._ui_signed_address(request)
-    sala_cookie = _sala.cookie_of(request) if not who and _sala.enabled() else None
-    if sala_cookie is not None:      # the board's own sign-in names nobody and the sala app's cookie is here: sala says who it is (a script's request: never the sign-in page)
-        v = await _sala.verify(sala_cookie)
-        if v.kind == "down":
-            return PlainTextResponse("sala did not answer", status_code=503, headers={**_NO_STORE, "Retry-After": str(_sala.RETRY_AFTER_SECONDS), _sala.UNREACHABLE_HEADER[0]: _sala.UNREACHABLE_HEADER[1]})
-        if v.kind == "no":
-            return _text(401, "signed out: open the app to sign in again")
-        who = v.email
-    if not who:
-        if not _signin._ui_is_navigation(request):
-            return _text(401, "signed out: open the board in the browser to sign in again")
-        nxt = request.url.path + (("?" + request.url.query) if request.url.query else "")
-        return RedirectResponse("/ui/login?next=" + quote(nxt, safe=""), status_code=302, headers=_NO_STORE)
+    who, early = await proven_address(request)
+    if early is not None:
+        return early
     if not is_owner(who):
         return _text(403, "forbidden")
     if _ro.is_read_only():
@@ -196,6 +213,10 @@ async def sessions(request: Request) -> Response:
         return _text(403, "forbidden")
     if _cross_origin(request):
         return _text(403, "cross-origin request refused")
+    if path == UPLOAD_PATH:      # the page's attachment: one POST of a file (and its GET), streamed by the relay, never held, up to the relay's own cap
+        from stackshot.web import sala_relay as _relay      # here, not at the top: that module imports this one
+        route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX)), own_origin=True)
+        return await _relay.relay(request, path, route, _relay_settings(s))
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_BODY:
         return _text(413, "request too large")
