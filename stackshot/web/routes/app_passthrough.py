@@ -1,0 +1,112 @@
+"""app_passthrough.py (web/routes): the sala app's sign-in and update calls, passed through to the sala listener at the board's own address.
+
+    POST /app-signin/nonce      POST /app-signin/google      GET /app-signin/signout      GET /app-update/latest      GET /app-update/apk
+
+The board mints nothing here and checks no sign-in: these calls come from an app that has no session yet (or never will, for the update check), and the sala listener is the authority. What the
+board does is carry the call over (web/sala_relay.py: the key header is the relay's own, no door header, no cookie, no Origin, the body streamed) and hold the line at the edge of it:
+  * the route table below is the whole list. A request is passed on only when its path is, byte for byte, a key of TABLE (the decoded path and, where the server gives it, the raw one: an encoded
+    slash or dot, a trailing slash, another case, a `;` part are each a different path) and its method is one the key lists. The relay is handed the table's own path, never the request's, so no
+    prefix or lookalike can reach a listener path nobody listed. Every other address under /app-signin/ and /app-update/ (`/app-signin/verify` included) and the bare two are a 404 here;
+  * `Set-Cookie` of the answer passes for the one name `__Host-sala_app`, byte for byte; any other name is dropped (the relay's rule, set on each route);
+  * a write with no Origin is accepted (the app sends none); an Origin that is present must be this server's own host (the relay's carve-out). A POST body is capped at 64 KiB: a sign-in call is a
+    token, not a file;
+  * a per-address limit (nonce and google 10 a minute each, update calls 30 a minute together): the 11th call is a 429 with Retry-After, counted before anything is sent. The address is the
+    connection's, as uvicorn gives it (`request.client`), and goes to the listener as X-Forwarded-For;
+  * sign-out also deletes the board's own session cookie, so one tap signs the app out of both. It does so whatever sala answered: leaving the board's session standing after a failed sign-out
+    would be the worse mistake.
+With no `[sala_app]` table every path here is a 404 and nothing is sent. The routes are always registered, so a change of the table needs no restart.
+"""
+from __future__ import annotations
+
+import ipaddress
+from dataclasses import dataclass, replace
+from typing import Any
+
+from starlette.requests import Request
+from starlette.responses import PlainTextResponse, Response
+
+from stackshot.core import sala_app_config as _conf
+from stackshot.service.caller_pass import RateLimit, _source
+from stackshot.web import sala_relay as _relay
+from stackshot.web.auth import signin as _signin
+
+SALA_COOKIE = "__Host-sala_app"
+POST_BODY_CAP = 64 * 1024
+_NO_STORE = {"Cache-Control": "no-store"}
+
+
+@dataclass(frozen=True)
+class Door:
+    """One passed-through address: the methods it takes, the path asked of the listener, the limit it counts against and whether it also ends the board's own session."""
+    methods: frozenset[str]
+    upstream: str
+    bucket: str
+    ends_board_session: bool = False
+
+
+FAMILIES = frozenset({"app-signin", "app-update"})      # the first path segments this module owns (also reserved in core/board_names.py)
+TABLE: dict[str, Door] = {
+    "/app-signin/nonce": Door(frozenset({"POST"}), "/app-signin/nonce", "nonce"),
+    "/app-signin/google": Door(frozenset({"POST"}), "/app-signin/google", "google"),
+    "/app-signin/signout": Door(frozenset({"GET", "HEAD"}), "/app-signin/signout", "", ends_board_session=True),
+    "/app-update/latest": Door(frozenset({"GET", "HEAD"}), "/app-update/latest", "update"),
+    "/app-update/apk": Door(frozenset({"GET", "HEAD"}), "/app-update/apk", "update"),
+}
+_LIMITS = {"nonce": (10, 60), "google": (10, 60), "update": (30, 60)}
+LIMITS: dict[str, RateLimit] = {name: RateLimit(*spec) for name, spec in _LIMITS.items()}
+
+
+def in_families(name: str) -> bool:
+    """Whether a path (no leading slash needed) starts in one of the two families, in any case: the page catch-all answers such a path 404 (a case or a doubled slash the routes above do not take)."""
+    return name.lstrip("/").split("/", 1)[0].lower() in FAMILIES
+
+
+def _text(status: int, text: str, headers: dict[str, str] | None = None) -> Response:
+    return PlainTextResponse(text, status_code=status, headers={**_NO_STORE, **(headers or {})})
+
+
+def door_of(request: Request) -> Door | None:
+    """The table's entry for this request's path, only when the path is exactly its key: the decoded path is a key and, when the server hands over the raw one, it is the same text."""
+    path = request.url.path
+    door = TABLE.get(path)
+    if door is None:
+        return None
+    raw = request.scope.get("raw_path")
+    if raw is not None and bytes(raw).split(b"?", 1)[0].decode("latin-1") != path:
+        return None
+    return door
+
+
+def _caller_address(request: Request) -> str:
+    host = request.client.host if request.client else ""
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return ""
+
+
+async def passthrough(request: Request) -> Response:
+    s = _conf.settings()
+    door = door_of(request)
+    if not s.enabled or door is None:
+        return _text(404, "not found")
+    if request.method not in door.methods:
+        return _text(405, "method not allowed", {"Allow": ", ".join(sorted(door.methods))})
+    if door.bucket:
+        wait = LIMITS[door.bucket].allow(_source(_caller_address(request)))
+        if wait:
+            return _text(429, "too many calls; try again later", {"Retry-After": str(int(wait) + 1)})
+    address = _caller_address(request)
+    route = _relay.Route(carve_out=True, set_cookies=frozenset({SALA_COOKIE}), headers=(("X-Forwarded-For", address),) if address else ())
+    answer = await _relay.relay(request, door.upstream, route, replace(s, max_body_bytes=min(s.max_body_bytes, POST_BODY_CAP)))
+    if door.ends_board_session:
+        answer.delete_cookie(_signin._UI_COOKIE, path="/")
+    return answer
+
+
+def register(mcp: Any) -> None:
+    """Add the routes, before the catch-all of board_pages: each family and its bare name, so nothing under them falls to the page routes (which would send a signed-out browser to the sign-in)."""
+    mcp.custom_route("/app-signin", methods=["GET", "HEAD", "POST"])(passthrough)      # literal paths and methods: tests/read_only_scenario.py reads each route's declared methods from these lines
+    mcp.custom_route("/app-signin/{rest:path}", methods=["GET", "HEAD", "POST"])(passthrough)
+    mcp.custom_route("/app-update", methods=["GET", "HEAD", "POST"])(passthrough)
+    mcp.custom_route("/app-update/{rest:path}", methods=["GET", "HEAD", "POST"])(passthrough)

@@ -46,6 +46,7 @@ from stackshot.web import page_notes as _page_notes
 from stackshot.web.routes import join as _routes_join
 from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import sessions_proxy as _routes_sessions_proxy
+from stackshot.web.routes import app_passthrough as _routes_app_passthrough
 from stackshot.web.routes import ui_api as _routes_ui_api
 from stackshot.web.routes import board_pages as _routes_board_pages
 from stackshot.web.routes import answer_frame as _routes_answer_frame
@@ -217,7 +218,7 @@ def _custom_route_ro(path, methods, **kw):
 # With [web] path_prefix set (ui.PREFIX = "/<name>"), the board's pages are also served at /<name>/..., and every other first path segment that is no route of the server is the
 # address of some other board, which this server answers the way it answers a board it does not have. One pure ASGI wrapper does both, around the plain app (so the layers outside it, the
 # frame guard and the request log, treat an answer from here and an answer from a route alike). With the key empty the wrapper is not installed: nothing is served differently.
-_MACHINE_PATHS = frozenset({"mcp", "client", "ui", "frontdoor", ".well-known", "well-known", "authorize", "token", "register", "consent", "auth", "join", "healthz", "login", "verify", "keys", "hook"})   # the machines' and the sign-in's routes: only at the root address, never under a board's name
+_MACHINE_PATHS = frozenset({"app-signin", "app-update", "mcp", "client", "ui", "frontdoor", ".well-known", "well-known", "authorize", "token", "register", "consent", "auth", "join", "healthz", "login", "verify", "keys", "hook"})   # the machines' and the sign-in's routes: only at the root address, never under a board's name
 
 
 class BoardAddress:
@@ -519,6 +520,7 @@ def build(
     _routes_join.register(mcp)      # `GET /join`, the setup page an invite's link names, only on a board that can invite (web/routes/join.py); before the catch-all
     _routes_my_boards.register(mcp)      # `GET /boards`, the signed-in person's boards; a 404 on a board that reads no front door's members file (web/routes/my_boards.py); before the catch-all
     _routes_sessions_proxy.register(mcp)      # `/sessions/...`: the sessions manager's pages for the board's owner, passed through to its private listener when [sessions_proxy] names one (web/routes/sessions_proxy.py); before the catch-all
+    _routes_app_passthrough.register(mcp)      # `/app-signin/{nonce,google,signout}` and `/app-update/{latest,apk}`: the sala app's sign-in and update calls, passed through to the sala listener when [sala_app] is a table; every other address under them is a 404 (web/routes/app_passthrough.py); before the catch-all
     _routes_answer_frame.register(mcp)      # before the catch-all of board_pages, which answers the address for a person with no origin set
     _routes_canvas.register(mcp)      # before the catch-all too
     _routes_brief.register(mcp, contact_label=contact_label)      # /items/<key>/brief, before the catch-all too
