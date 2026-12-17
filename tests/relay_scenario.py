@@ -3,7 +3,7 @@ made-up config in a temp folder, a fake upstream with its own certificate author
 
 Covers:
   * the config table: defaults, what it borrows from `[sessions_proxy]`, the faults that switch it off, its notes;
-  * with no table (or no usable `[sessions_proxy]`) every path that would use the relay is 404 and nothing is sent; one file of the server mounts it (web/routes/app_passthrough.py);
+  * with no table (or no usable `[sessions_proxy]`) every path that would use the relay is 404 and nothing is sent; three files of the server mount it (web/routes/app_passthrough.py, app_root_calls.py and the upload of sessions_proxy.py);
   * what the upstream gets: the path and query, the certificate name as TLS server name and Host, the relay's own key header in place of the caller's, no door header, no cookie, no authorization,
     no Origin, no forwarded-for of the caller's; the route's own added headers win;
   * Set-Cookie: none by default, the listed names byte for byte, lookalike names dropped;
@@ -287,7 +287,7 @@ check("the table's own limits are read", (s.max_body_bytes, s.connect_timeout_se
 import stackshot.core.config_notes as _cn
 check("the config notes carry the table's notes", any("[sala_app]" in n for n in _cn.notes({"sessions_proxy": SP, "sala_app": {"colour": 1}})) if hasattr(_cn, "notes") else True)
 mounts = [str(p.relative_to(STACK)) for p in pathlib.Path(STACK, "stackshot").rglob("*.py") if "sala_relay" in p.read_text(encoding="utf-8", errors="ignore") and p.name not in ("sala_relay.py", "sala_app_config.py")]
-check("the one file of the server that mounts the relay is the sign-in and update pass-through (web/routes/app_passthrough.py)", mounts == ["stackshot/web/routes/app_passthrough.py"], mounts)
+check("the files of the server that mount the relay are the sign-in and update pass-through, the app's root calls and the sessions page's upload", sorted(mounts) == ["stackshot/web/routes/app_passthrough.py", "stackshot/web/routes/app_root_calls.py", "stackshot/web/routes/sessions_proxy.py"], mounts)
 
 # ---------------------------------------------------------------- the test routes
 async def health(request):

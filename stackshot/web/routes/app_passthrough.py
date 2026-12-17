@@ -65,10 +65,10 @@ def _text(status: int, text: str, headers: dict[str, str] | None = None) -> Resp
     return PlainTextResponse(text, status_code=status, headers={**_NO_STORE, **(headers or {})})
 
 
-def door_of(request: Request) -> Door | None:
-    """The table's entry for this request's path, only when the path is exactly its key: the decoded path is a key and, when the server hands over the raw one, it is the same text."""
+def door_of(request: Request, table: dict[str, Door] | None = None) -> Door | None:
+    """The table's entry (`TABLE`, or the one given) for this request's path, only when the path is exactly its key: the decoded path is a key and, when the server hands over the raw one, it is the same text."""
     path = request.url.path
-    door = TABLE.get(path)
+    door = (TABLE if table is None else table).get(path)
     if door is None:
         return None
     raw = request.scope.get("raw_path")
