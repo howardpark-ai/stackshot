@@ -49,7 +49,8 @@ def ko(n):      # a Korean text built from code points, so that no file holds Ha
 now = time.time()
 E = {"title4": "Pick how the release goes out", "ask4": "Decide: ship today or wait for the next window", "step4": "review the two options",
      "title5": "Choose the color of the badge", "ask5": "Decide: blue or green for the badge",
-     "desc4": "The release is ready\nTwo ways to ship it\nDone when it is out", "said4": "Ship it today please", "said5": "Use the blue one"}
+     "desc4": "The release is ready\nTwo ways to ship it\nDone when it is out", "said4": "Ship it today please", "said5": "Use the blue one",
+     "title6": "Fix", "title7": "Done", "title8": "Run"}      # short titles: under 12 characters, so the translator is never asked for them but its cache can hold them
 K = {k: ko(i) for i, k in enumerate(E)}
 K["desc4"] = "\n".join(ko(40 + i) for i in range(3))
 HANGUL = re.compile("[\uac00-\ud7a3]")
@@ -63,9 +64,16 @@ def put(n, subject, **meta):
 
 put(4, E["title4"], needs=["decision"], ask=E["ask4"], step=E["step4"], description=E["desc4"], then="alpha-main",
     answers=[{"ts": now - 30, "kind": "decision", "choice": "A", "text": E["said4"], "step": E["step4"], "via": "board"}])
+put(6, E["title6"]); put(7, E["title7"]); put(8, E["title8"])
+LONG_EN = "Lead " + "filler words " * 30 + "zebra crossing ahead"      # the matching word sits far into a line that the search cuts to a window
+LONG_KO = ko(60) + " " + ko(61) * 30 + " zebra " + ko(62)
+DESC9 = "First\n" + LONG_EN
+put(9, "Crossing", description=DESC9)
 put(5, E["title5"], needs=["decision"], ask=E["ask5"], then="alpha-main", answers=[{"ts": now - 20, "kind": "decision", "choice": "B", "text": E["said5"], "via": "board"}])
 
-KO = {"a4": {E["title4"]: K["title4"], E["ask4"]: K["ask4"], E["step4"]: K["step4"], E["desc4"]: K["desc4"], E["said4"]: K["said4"]}}      # a5 has none
+KO = {"a4": {E["title4"]: K["title4"], E["ask4"]: K["ask4"], E["step4"]: K["step4"], E["desc4"]: K["desc4"], E["said4"]: K["said4"]},      # a5 has none
+      "a6": {E["title6"]: K["title6"]}, "a7": {E["title7"]: K["title7"]}, "a8": {E["title8"]: K["title8"]},
+      "a9": {DESC9: ko(59) + "\n" + LONG_KO}}
 
 
 def store_korean(on=True):
@@ -105,6 +113,15 @@ check("for-you: no other field changes", all({k: v for k, v in rows[i].items() i
 st, body = get("for-you", locale="fr")
 check("for-you: another locale is refused", st == 400 and "locale" in body, (st, body))
 
+# a short title is swapped where the line shows the title, never inside the words the server wrote around it
+fy.add(key="k6", kind="closed", gid="a6", item=gh.shown("a6"), what=f"closed by Fixer-main (done): {E['title6']}", ts=now - 10)
+fy.add(key="k7", kind="closed", gid="a7", item=gh.shown("a7"), what=f"closed by alpha-main (done): {E['title7']} \u2014 {E['title7']} by hand", ts=now - 9)
+fy.add(key="k8", kind="reopened", gid="a8", item=gh.shown("a8"), what=f"reopened by Runner-main: {E['title8']}", ts=now - 8)
+rows_ko = {r["item"]: r["what"] for r in json.loads(get("for-you", locale="ko")[1])["rows"]}
+check("for-you: a short title is Korean where the line shows it, not inside the word of the server's own text", rows_ko[gh.shown("a6")] == f"closed by Fixer-main (done): {K['title6']}", rows_ko)
+check("for-you: a title that the line says twice is swapped where it is the title only", rows_ko[gh.shown("a7")] == f"closed by alpha-main (done): {K['title7']} \u2014 {E['title7']} by hand", rows_ko)
+check("for-you: a short title after the words of the reopen line", rows_ko[gh.shown("a8")] == f"reopened by Runner-main: {K['title8']}", rows_ko)
+
 # ---------------------------------------------------------------- 2  holds
 notes._holds_unexplained = lambda: [{"gid": "a4", "owner": "alpha-main", "wake": "", "by": "", "at": 0, "subject": "alpha \u00b7 " + E["title4"]},
                                     {"gid": "a5", "owner": "alpha-main", "wake": "", "by": "", "at": 0, "subject": E["title5"]}]
@@ -141,6 +158,8 @@ check("search: the subject and the matching line are Korean", hit.get("subject")
 check("search: the matching, the count and the other fields are as they were", st == 200 and ks["total"] == plain_s["total"] and ks["query"] == plain_s["query"] and {k: v for k, v in hit.items() if k not in ("subject", "line")} == {k: v for k, v in plain_s["items"][0].items() if k not in ("subject", "line")}, ks)
 st, k2 = cs.payload({"q": "badge", "locale": "ko"})
 check("search: an item with none stays English", st == 200 and k2["items"][0]["subject"] == E["title5"] and k2["items"][0]["line"] == cs.payload({"q": "badge"})[1]["items"][0]["line"], k2)
+st, kz = cs.payload({"q": "zebra", "locale": "ko"})
+check("search: the Korean line is cut around the word that matched, as the English one is", st == 200 and kz["items"] and "zebra" in kz["items"][0]["line"] and kz["items"][0]["line"].startswith("\u2026"), kz)
 st, subj_only = cs.payload({"q": "release", "locale": "ko"})
 check("search: a match in the subject alone gives the Korean subject as the line, or a Korean line", st == 200 and HANGUL.search(subj_only["items"][0]["line"]) is not None, subj_only)
 st, body = cs.payload({"q": "ship", "locale": "fr"})

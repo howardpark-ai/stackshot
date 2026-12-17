@@ -649,6 +649,11 @@ def part_brief():
         notice = re.search(r'<div class="bsent" data-ok="1">(.*?)</div>', ra.text, re.S)
         check("the notice that the answer was recorded says what happens next, once, under it",
               notice and notice.group(1).count('class="isent ok"') == 1 and '<p class="bnow">Next: nextword step</p>' in notice.group(1), notice and notice.group(1))
+        class _Md:      # the board's md_line, as `_after` calls it: the step's own words with a bold mark in them
+            def md_line(self, step, gid): return f"<b>{step}</b> for {gid}"
+        after = ui_brief._after(_Md(), {"gid": "a12", "metadata": {"next": "- the first step\n- the second step"}}, {})
+        check("_after: the first next line only, as plain text, in the notice's own paragraph", after == '<p class="bnow">Next: the first step for a12</p>', after)
+        check("_after: an item with no next line, or none at all, gives nothing", ui_brief._after(_Md(), {"gid": "a12", "metadata": {}}, {}) == "" == ui_brief._after(_Md(), {"gid": "a12"}, {}))
         check("no notice without a code, or with one the board does not know", 'class="bsent"' not in brief("a12")[0].text and 'class="bsent"' not in brief("a12", "?sent=made-up")[0].text)
         same = fp(brief("a13")[1])
         check("an item nobody touched keeps its fingerprint", fp(brief("a13")[1]) == same)

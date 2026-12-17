@@ -130,7 +130,7 @@ async def canvas_raw(request: Request):
     if request.query_params.get("lang") != "en" and _i18n.current() == _translate.LANG:      # a Korean reader gets the Korean copy where there is one; `?lang=en` is the original
         data = in_korean(data, got[0]["number"], got[2])
     decide = fit and got[1] is None and request.query_params.get("decide") == "1"      # the newest canvas of an item, current page, in the board's panel or item page: the only place a block decides
-    return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else "", fit, got[0] if decide else None), headers={"Content-Type": "text/html; charset=utf-8"})
+    return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else "", fit, got[0] if decide else None), headers={"Content-Type": "text/html; charset=utf-8", "Vary": "Cookie", "Cache-Control": "no-store"})
 
 
 async def canvas_revision(request: Request):
