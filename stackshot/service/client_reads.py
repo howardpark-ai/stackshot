@@ -39,6 +39,7 @@ from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
 from stackshot.model import item_project as _ip
+from stackshot.service import pr_link as _pr_link
 from stackshot.model import model as _model
 from stackshot.model import said_wait as _saidwait   # an alive item whose next line says it waits reads waiting (said_wait.py)
 from stackshot.model import queued as _queued
@@ -749,8 +750,8 @@ def _row(gid: str, rec: dict[str, Any], anchors: dict[str, Any]) -> dict[str, An
 
 def _client_item_record(key: str) -> tuple[int, str, str]:
     """`item-record?key=<item id>`: one item's stored record exactly as its file holds it (subject, status, metadata with its steps, phase, mover and wait fields), open or closed, nothing derived, with the anchors that
-    name it. -> {id, shown, record, anchors}: `id` the store's id now (an old id of a migrated item is read through the alias map), `shown` how it is written for a person (<board name>#N), `anchors` the
-    entries of the anchors file scoped to the item (`[]` for none). 400 for a bad id, 404 for an id that names no item, 503 when the item's file or the anchors file is there and does not read."""
+    name it. -> {id, shown, record, anchors[, pr_ref]}: `id` the store's id now (an old id of a migrated item is read through the alias map), `shown` how it is written for a person (<board name>#N), `anchors` the
+    entries of the anchors file scoped to the item (`[]` for none), `pr_ref` (open item only, and only when the server has its key) the `bx-` name a public pull request puts on a line of its own in its body. 400 for a bad id, 404 for an id that names no item, 503 when the item's file or the anchors file is there and does not read."""
     k = str(key or "").strip()
     if not k or len(k) > 200 or any(c in k for c in "\r\n\t"):
         return 400, "text/plain", "key = an item id as shown: <board name>#<n>, or <letter><n> for an older item"
@@ -764,7 +765,10 @@ def _client_item_record(key: str) -> tuple[int, str, str]:
     anchors = _anchors_file()
     if rec is None or anchors is None:
         return 503, "text/plain", f"the {'item' if rec is None else 'anchors'} file {_UNREADABLE}"
-    return 200, "application/json", json.dumps(_row(gid, rec, anchors), ensure_ascii=False)
+    row = _row(gid, rec, anchors)
+    if rec.get("status") in ("open", "on_hold") and (ref := _pr_link.name_of(gid)):      # the name a public pull request may carry, as `get` shows it; none for a closed item or while the server has no key
+        row["pr_ref"] = ref
+    return 200, "application/json", json.dumps(row, ensure_ascii=False)
 
 
 def _client_open_records(key: str) -> tuple[int, str, str]:
