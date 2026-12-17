@@ -228,6 +228,7 @@ check("raw: a Korean reader gets the Korean copy", r_ko.status_code == 200 and K
 tags = lambda s: re.findall(r"<[^>]*>", re.sub(r"<(?:style|script)[^>]*>.*?</(?:style|script)>", "", s, flags=re.S))
 check("raw: its tags, style, script, pre and code are the stored page's", tags(r_ko.text) == tags(r_orig.text) and "Do not translate this block" in r_ko.text and "<code>make check --full</code>" in r_ko.text and 'var note = "Do not translate this";' in r_ko.text and "body{color:red}" in r_ko.text, r_ko.text)
 check("raw: ?lang=en gives the page as stored", r_orig.status_code == 200 and not HANGUL.search(r_orig.text) and "on Monday morning." in r_orig.text, r_orig.text[:300])
+check("raw: the page varies by the reader's sign-in (its language) and is never kept", all("Cookie" in r.headers.get("vary", "") and r.headers.get("cache-control") == "no-store" for r in (r_ko, r_orig, r_en, r_nocopy)), [(r.headers.get("vary"), r.headers.get("cache-control")) for r in (r_ko, r_en)])
 check("raw: an English reader gets the page as stored, the same bytes", r_en.text == r_orig.text, r_en.text[:200])
 check("raw: a page with no finished copy is English", r_nocopy.status_code == 200 and not HANGUL.search(r_nocopy.text) and "Nothing translated for this page yet" in r_nocopy.text, r_nocopy.text[:300])
 check("raw: an older version with a finished copy of its own is served in Korean, with its own words", r_old.status_code == 200 and KO + " The team shipped the new board this week." in r_old.text and "Monday" not in r_old.text, r_old.text[:300])

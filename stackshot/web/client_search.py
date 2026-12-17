@@ -96,7 +96,7 @@ def _in_korean(gid: str, subject: str, body: str, words: list[str], w: _words.Wo
         en = _search._clean(field, _search.CAP["item"]).splitlines()
         ko = _search._clean(w(gid, field), _search.CAP["item"]).splitlines()
         if en_line in en and len(en) == len(ko):
-            return ko_subject, _cut(ko[en.index(en_line)], [])
+            return ko_subject, _cut(ko[en.index(en_line)], words)
     return ko_subject, _line(subject, body, words)
 
 

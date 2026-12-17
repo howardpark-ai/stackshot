@@ -65,10 +65,15 @@ def put(n, subject, **meta):
 put(4, E["title4"], needs=["decision"], ask=E["ask4"], step=E["step4"], description=E["desc4"], then="alpha-main",
     answers=[{"ts": now - 30, "kind": "decision", "choice": "A", "text": E["said4"], "step": E["step4"], "via": "board"}])
 put(6, E["title6"]); put(7, E["title7"]); put(8, E["title8"])
+LONG_EN = "Lead " + "filler words " * 30 + "zebra crossing ahead"      # the matching word sits far into a line that the search cuts to a window
+LONG_KO = ko(60) + " " + ko(61) * 30 + " zebra " + ko(62)
+DESC9 = "First\n" + LONG_EN
+put(9, "Crossing", description=DESC9)
 put(5, E["title5"], needs=["decision"], ask=E["ask5"], then="alpha-main", answers=[{"ts": now - 20, "kind": "decision", "choice": "B", "text": E["said5"], "via": "board"}])
 
 KO = {"a4": {E["title4"]: K["title4"], E["ask4"]: K["ask4"], E["step4"]: K["step4"], E["desc4"]: K["desc4"], E["said4"]: K["said4"]},      # a5 has none
-      "a6": {E["title6"]: K["title6"]}, "a7": {E["title7"]: K["title7"]}, "a8": {E["title8"]: K["title8"]}}
+      "a6": {E["title6"]: K["title6"]}, "a7": {E["title7"]: K["title7"]}, "a8": {E["title8"]: K["title8"]},
+      "a9": {DESC9: ko(59) + "\n" + LONG_KO}}
 
 
 def store_korean(on=True):
@@ -153,6 +158,8 @@ check("search: the subject and the matching line are Korean", hit.get("subject")
 check("search: the matching, the count and the other fields are as they were", st == 200 and ks["total"] == plain_s["total"] and ks["query"] == plain_s["query"] and {k: v for k, v in hit.items() if k not in ("subject", "line")} == {k: v for k, v in plain_s["items"][0].items() if k not in ("subject", "line")}, ks)
 st, k2 = cs.payload({"q": "badge", "locale": "ko"})
 check("search: an item with none stays English", st == 200 and k2["items"][0]["subject"] == E["title5"] and k2["items"][0]["line"] == cs.payload({"q": "badge"})[1]["items"][0]["line"], k2)
+st, kz = cs.payload({"q": "zebra", "locale": "ko"})
+check("search: the Korean line is cut around the word that matched, as the English one is", st == 200 and kz["items"] and "zebra" in kz["items"][0]["line"] and kz["items"][0]["line"].startswith("\u2026"), kz)
 st, subj_only = cs.payload({"q": "release", "locale": "ko"})
 check("search: a match in the subject alone gives the Korean subject as the line, or a Korean line", st == 200 and HANGUL.search(subj_only["items"][0]["line"]) is not None, subj_only)
 st, body = cs.payload({"q": "ship", "locale": "fr"})

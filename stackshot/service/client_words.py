@@ -49,7 +49,7 @@ class Words:
 
     def within(self, gid: str, line: Any) -> Any:
         """A line the server wrote around an item's own words ("closed by <who> (done): <title>", "needs your decision: <ask>"), with each stored text of the item that stands in it whole in Korean. The words the server wrote stay as they are,
-        and so does a line the item has nothing translated for (or one with no item): the longest text goes first, and a text under 12 characters is left, as the translator sends none so short but a button's label."""
+        and so does a line the item has nothing translated for (or one with no item): the longest text goes first, and a text under 12 characters (the translator sends none so short but a button's label) is swapped only where the line shows it as the title (`_shown_at`)."""
         if not self.on or not gid or not isinstance(line, str) or not line.strip():
             return line
         try:
@@ -58,11 +58,33 @@ class Words:
             return line
         subject = item.get("subject")
         pairs = {(_tl.bare(subject), self.title(gid, subject))}
-        pairs |= {(s, self(gid, s)) for s in _translate.item_strings(item) if len(s) >= 12}
+        pairs |= {(s, self(gid, s)) for s in _translate.item_strings(item) if len(s) >= _SHORT}
         for en, ko in sorted(pairs, key=lambda p: -len(p[0])):
-            if en and ko != en and en in line:
+            if not en or ko == en:
+                continue
+            if len(en) >= _SHORT:
                 line = line.replace(en, ko)
+            elif (at := _shown_at(line, en)) >= 0:
+                line = line[:at] + ko + line[at + len(en):]
         return line
+
+
+_SHORT = 12
+
+
+def _shown_at(line: str, en: str) -> int:
+    """Where `line` shows the short title `en`: the whole line, or its first whole-word match right after one of the lead-ins the server's lines use (": <title>", "<group> \u00b7 <title>", or "(<title>)" closing the line). A match inside another word ("Fix" in "Fixer-main") or past the first one
+    ("Done" again in a reason) is the server's wording or the item's other text, not the title. -1 when it is not shown."""
+    if line == en:
+        return 0
+    at = line.find(en)
+    while at >= 0:
+        end = at + len(en)
+        head = line[:at]
+        if (head.endswith((": ", " \u00b7 ")) and not line[end:end + 1].isalnum()) or (head.endswith("(") and line[end:] == ")"):
+            return at
+        at = line.find(en, at + 1)
+    return -1
 
 
 def _gid_of(shown: Any) -> str | None:
