@@ -10,8 +10,9 @@ Covers:
   * Origin: a write with none is 403 unless the route is a carve-out; null and cross-site are 403 on both; nothing is sent for a refusal;
   * the cap: a length above it is 413 before the listener is contacted; a body of unknown length and a body longer than its declared length are cut at the limit and the answer is 413;
   * the certificate is checked against the configured name (a listener with another name is a 502 and receives nothing); the key file is read again when it changes;
-  * a 90 MiB upload and a 90 MiB download through a board process of their own: same bytes, the process's memory grows by under 64 MiB, throughput at least 80% of a direct client to the same
-    listener, `GET /healthz` of that process stays under 250 ms (99th percentile) during the upload;
+  * a 90 MiB upload and a 90 MiB download through a board process of their own: same bytes, the process's memory grows by under 64 MiB, the relay's own CPU is under the cost of the direct
+    path and a relayed upload takes no longer than that CPU explains (5 direct and relayed uploads in pairs, medians: both hold on a loaded box, and a relay that waits or writes small pieces fails them),
+    `GET /healthz` of that process stays under 250 ms (99th percentile) during the upload;
   * the log capture holds no cookie value and no key.
 
     tests/run-suite relay        → exit 0 / 1"""
@@ -504,42 +505,58 @@ try:
         finally:
             stop.set(); [x.join() for x in ths]
 
+    import resource
+    TICK = os.sysconf("SC_CLK_TCK")
+
+    def board_cpu():
+        with open(f"/proc/{board.pid}/stat") as f:
+            rest = f.read().rpartition(")")[2].split()
+        return (int(rest[11]) + int(rest[12])) / TICK
+
+    def timed_upload(direct):
+        """One upload of the test body and what it cost: wall seconds (the client's own clock) and CPU seconds of the three processes it runs through (the client, this process as the listener, the board)."""
+        self0, kids0, board0 = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN), board_cpu()
+        n0 = len(UP.seen)
+        r, _ = run_client("put", f"{up_url}/sink" if direct else f"{board_url}/relay/open/sink", direct)
+        UP.settle(n0 + 1)
+        self1, kids1, board1 = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN), board_cpu()
+        last = UP.seen[-1] if len(UP.seen) > n0 else {}
+        label = "direct" if direct else "relayed"
+        check(f"{label} upload: 200 and the listener got {size} bytes with the sha the client made",
+              r["status"] == 200 and last.get("n") == size and last.get("sha") == expect and last.get("done"), (r, last.get("n")))
+        cpu = lambda a, b: a.ru_utime + a.ru_stime - b.ru_utime - b.ru_stime
+        return {"wall": r["seconds"], "client": cpu(kids1, kids0), "listener": cpu(self1, self0), "board": board1 - board0}
+
     def measure():
+        # Wall throughput is not the measure: with few CPUs the three processes share them, the relayed path (client, relay, listener) has more work than the direct one (client, listener), and the ratio of the
+        # two follows the CPU ratio, not the relay. So the two runs of a pair go back to back (alternating which is first) and are judged on CPU seconds, and on wall time against what that CPU explains.
         direct, relayed = [], []
-        for i in range(5):      # timing: no watcher thread in this process, so the listener (this process) is the same for both
-            n0 = len(UP.seen)
-            d, _ = run_client("put", f"{up_url}/sink", True)
-            UP.settle(n0 + 1)
-            check(f"direct upload {i + 1}: 200 and the listener hashed the bytes sent", d["status"] == 200 and json.loads(d["body"]).get("sha") == expect, d)
-            direct.append(size / d["seconds"])
-            n0 = len(UP.seen)
-            rr, _ = run_client("put", f"{board_url}/relay/open/sink", False)
-            UP.settle(n0 + 1)
-            last = UP.seen[-1] if len(UP.seen) > n0 else {}
-            check(f"relayed upload {i + 1}: 200, and the listener got {size} bytes with the sha the client made", rr["status"] == 200 and last.get("n") == size and last.get("sha") == expect and last.get("done"), (rr, last.get("n")))
-            relayed.append(size / rr["seconds"])
+        for i in range(5):
+            for d in ((True, False) if i % 2 == 0 else (False, True)):
+                (direct if d else relayed).append(timed_upload(d))
         return direct, relayed
 
-    ratios = []
-    for attempt in range(3):      # the box is shared: the whole measurement may be retried twice, and one attempt at 0.80 passes
-        direct, relayed = measure()
-        ratios.append(max(relayed) / max(direct))      # the fastest of 5 each: the slow runs say more about the box than about the relay
-        print(f"perf: throughput attempt {attempt + 1}: ratio {ratios[-1]:.2f}", flush=True)
-        if ratios[-1] >= 0.8:
-            break
+    MAX_RELAY_CPU, MAX_STALL = 1.0, 1.35
+    direct, relayed = measure()
+    total = lambda m: m["client"] + m["listener"] + m["board"]
+    # per pair (the two runs sit next to each other, so they met the same load): what the relay added in CPU, and how much longer the relayed run took than that CPU explains
+    cost = [total(r) / total(d) for d, r in zip(direct, relayed)]
+    board_share = [r["board"] / total(d) for d, r in zip(direct, relayed)]
+    stall = [(r["wall"] / d["wall"]) / c for d, r, c in zip(direct, relayed, cost)]
+    med = lambda xs: sorted(xs)[len(xs) // 2]
     n0 = len(UP.seen)
     (rr, _), pk, lats = watch(board.pid, lambda: (run_client("put", f"{board_url}/relay/open/sink", False), run_client("put", f"{board_url}/relay/open/sink", False))[1])      # two in a row: more samples of /healthz
     UP.settle(n0 + 2)
     check("the watched upload: 200 and the same bytes", rr["status"] == 200 and UP.seen[-1]["sha"] == expect, rr)
     growth = (pk - idle) / 1024
-    ratio = ratios[-1]
-    med = sorted(relayed)[2] / sorted(direct)[2]
     lats.sort()
     p99 = lats[min(len(lats) - 1, int(len(lats) * 0.99))] if lats else 1e9
-    print(f"perf: idle {idle / 1024:.1f} MiB, peak growth during the upload {growth:.1f} MiB, relayed best {max(relayed) / 1e6:.0f} MB/s, direct best {max(direct) / 1e6:.0f} MB/s, ratio {ratio:.2f} (medians {med:.2f}), "
-          f"/healthz p99 {p99:.1f} ms over {len(lats)} calls", flush=True)
+    print(f"perf: idle {idle / 1024:.1f} MiB, peak growth during the upload {growth:.1f} MiB, /healthz p99 {p99:.1f} ms over {len(lats)} calls", flush=True)
+    print(f"perf: relayed wall / direct wall {med([r['wall'] / d['wall'] for d, r in zip(direct, relayed)]):.2f} (median of 5 pairs), relay's CPU / the direct path's CPU {med(board_share):.2f} (median), "
+          f"CPU of all three processes relayed / direct {med(cost):.2f}, relayed wall beyond its CPU {med(stall):.2f}", flush=True)
     check("the board process's memory grows by under 64 MiB during a 90 MiB upload", growth < 64, growth)
-    check("throughput through the relay is at least 80% of a direct client to the same listener (the fastest of 5 runs each; any of up to 3 attempts)", max(ratios) >= 0.8, (ratios, relayed, direct))
+    check(f"the relay's own CPU for the upload stays under {MAX_RELAY_CPU:.0%} of the CPU the direct path uses (a relay that copies or writes in small pieces costs more)", med(board_share) < MAX_RELAY_CPU, board_share)
+    check(f"a relayed upload takes less than {MAX_STALL}x the time its CPU explains (a relay that waits between chunks takes about twice that)", med(stall) < MAX_STALL, stall)
     check("GET /healthz stays under 250 ms (99th percentile) during the upload", p99 < 250 and len(lats) > 20, (p99, len(lats)))
     (dn, dpk, dlat) = watch(board.pid, lambda: run_client("get", f"{board_url}/relay/open/big", False))
     (res, _), pk, lat = dn, dpk, dlat
