@@ -359,7 +359,7 @@ for rel in ("stackshot/web/ui/render.py", "stackshot/web/ui/render_text.py", "st
     used |= keys_in(pathlib.Path(STACK, rel).read_text(encoding="utf-8"))
 check("every key a page or a script asks for by its literal name is in the English catalog", not [k for k in used if k not in EN and not any(e.startswith(k) for e in EN)], [k for k in used if k not in EN and not any(e.startswith(k) for e in EN)])
 check("the state words and the panel sections the pages build a key for are all there", all(f"state.{k}" in EN for k in ("you", "agent", "release", "wait", "done", "dropped", "superseded", "closed"))
-      and all(f"panel.sec.{s}" in EN for s in up.PANEL_SECTIONS) and all(f"panel.move.{a}" in EN for a in r2._PANEL_MOVES) and all(f"panel.lang.{c}" in EN for c in i18n.LANGS)
+      and all(f"panel.sec.{s}" in EN for s in up.PANEL_SECTIONS) and all(f"panel.move.{a}" in EN for a in r2._PANEL_MOVES)
       and all(f"date.wd.{i}" in EN for i in range(7)) and all(f"date.mon.{i}" in EN for i in range(1, 13)))
 check("the English state words are the ones the pages always said", r2._ui.WORDS == {"you": "Your move", "agent": "On agent", "release": "Queued for release", "wait": "Waiting", "done": "Done", "dropped": "Dropped", "superseded": "Superseded", "closed": "Closed"})
 
@@ -468,26 +468,21 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     write_ko(test_locale()); set_dir(LOC); reset_warned(); _web_board_home._board_home_drop()
     up.set_lang(NOOR, "en")      # the board now has a default (ko): the English person chose English
     en_home = get("/", NOOR).text
-    check("English person, locale loaded: <html lang=\"en\">, the home in English with no marker, the switch drawn with EN pressed", '<html lang="en">' in en_home and "[x:" not in en_home and 'id="ssi"' not in en_home
-          and 'data-lang="en"' in lang_toggle(en_home) and re.search(r'data-lang="en"[^>]*aria-pressed="true"', lang_toggle(en_home)) and re.search(r'data-lang="ko"[^>]*aria-pressed="false"', lang_toggle(en_home)), lang_toggle(en_home))
-    check("the switch: a group labeled Language, two real buttons (focusable, in the tab order), each with a title, laid at the panel's foot after the sections",
-          'role="group" aria-label="Language"' in lang_toggle(en_home) and len(re.findall(r'<button type="button" class="b plg"', lang_toggle(en_home))) == 2 and "tabindex" not in lang_toggle(en_home)
-          and 'title="English"' in lang_toggle(en_home) and 'title="Korean"' in lang_toggle(en_home) and en_home.index("<!--ps:projects-panel-->") < en_home.index('id="panel-lang"') < en_home.index("</aside>"), lang_toggle(en_home))
-    check("…and styled with the page's buttons (the b class), pressed in the accent", ".b" in en_home and "#panel-lang .plg[aria-pressed=true]" in en_home)
-    check("the switch saves through /prefs/lang and reloads (its script, once)", en_home.count("fetch('/prefs/lang'") == 1 and "location.reload()" in en_home and "JSON.stringify({lang:b.getAttribute('data-lang')})" in en_home)
+    check("English person, locale loaded: <html lang=\"en\">, the home in English with no marker, and no language switch in the page (the choice is made in the sala app's account popup)", '<html lang="en">' in en_home and "[x:" not in en_home and 'id="ssi"' not in en_home
+          and 'id="panel-lang"' not in en_home and 'data-lang=' not in en_home and 'class="b plg"' not in en_home, lang_toggle(en_home))
+    check("...no style and no script of the switch either (nothing posts to /prefs/lang from the board's page)", "#panel-lang" not in en_home and ".plg" not in en_home and "fetch('/prefs/lang'" not in en_home)
     for pth in ("/", "/items/a1", "/projects/alpha", "/closed", "/runners"):
         v, s_ = get(pth, None), get(pth, NOOR)
-        check(f"signed out ({pth}), a catalog loaded: English page and no language switch; a signed-in person gets the switch", v.status_code == 200 and 'id="panel-lang"' not in v.text and '<html lang="en">' in v.text
-              and s_.status_code == 200 and 'id="panel-lang"' in s_.text, (v.status_code, 'id="panel-lang"' in v.text, s_.status_code, 'id="panel-lang"' in s_.text))
-    check("the switch taken out leaves the rest of the page as it was; a page with none comes back as it was",
-          r2.strip_lang_toggle(en_home) == en_home.replace("\n" + lang_toggle(en_home), "", 1) and 'id="panel-lang"' not in r2.strip_lang_toggle(en_home) and r2.strip_lang_toggle("<p>x</p>") == "<p>x</p>")
+        check(f"({pth}), a catalog loaded: signed out the page is English, and a signed-in person's page has no language switch either", v.status_code == 200 and 'id="panel-lang"' not in v.text and '<html lang="en">' in v.text
+              and s_.status_code == 200 and 'id="panel-lang"' not in s_.text, (v.status_code, 'id="panel-lang"' in v.text, s_.status_code, 'id="panel-lang"' in s_.text))
+    check("the switch's helpers are gone from the renderer", not hasattr(r2, "strip_lang_toggle") and not hasattr(r2, "_lang_toggle") and not hasattr(r2, "_LANG_JS"))
     r = post({"lang": "ko"})
     ko_home = get("/", MINA).text
     check("a person who picked it: <html lang=\"ko\"> and the script words put over the English ones", '<html lang="ko">' in ko_home and 'id="ssi"' in ko_home and "window.SSI=" in ko_home and MARK("Copied") in ko_home)
-    check("…with the switch drawn and KO pressed", re.search(r'data-lang="ko"[^>]*aria-pressed="true"', lang_toggle(ko_home)) and re.search(r'data-lang="en"[^>]*aria-pressed="false"', lang_toggle(ko_home)), lang_toggle(ko_home))
+    check("...with no switch drawn, whatever the language", 'id="panel-lang"' not in ko_home and 'data-lang=' not in ko_home)
     kv = visible(ko_home)
-    check("the side panel's chrome is in the test locale (title, buttons, section names, move menu, the language group)", all(MARK(s) in ko_home for s in (
-        "Summary", "Summary panel", "Hide summary panel", "Close summary panel", "Move section", "Move up", "Move to bottom", "Machines", "Runners", "Audit", "Projects", "Language")), [s for s in ("Summary", "Machines", "Language") if MARK(s) not in ko_home])
+    check("the side panel's chrome is in the test locale (title, buttons, section names, move menu)", all(MARK(s) in ko_home for s in (
+        "Summary", "Summary panel", "Hide summary panel", "Close summary panel", "Move section", "Move up", "Move to bottom", "Machines", "Runners", "Audit", "Projects")), [s for s in ("Summary", "Machines") if MARK(s) not in ko_home])
     check("the home's headings, count cards and state words are in the test locale", all(MARK(s) in kv for s in ("Your move", "On agent", "Queued for release", "Waiting", "Closed", "Counts")), [s for s in ("Your move", "On agent", "Waiting", "Closed") if MARK(s) not in kv])
     check("the home's empty lists and its connection notice are in the test locale", MARK("nothing waits on you") in kv or MARK("no agent has an open item") in kv, kv[:200])
     check("the fixed buttons every page carries are in the test locale", f'aria-label="{MARK("Reload")}" title="{MARK("Reload page")}"' in ko_home and f'aria-label="{MARK("Back to top")}"' in ko_home and 'aria-label="Reload"' not in ko_home)
@@ -498,7 +493,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("the item's title and the rest of the item's text stay English", TITLE in kv and MARK(TITLE) not in ko_home and "the next step" in kv and "[x:the next step]" not in ko_home)
     check("the search box in the header is in the test locale (placeholder, label, button) and English for the English person", f'placeholder="{MARK("Search items, history, projects, sessions")}"' in ko_home and f'aria-label="{MARK("Search the board")}"' in ko_home
           and f'aria-label="{MARK("Search")}" title="{MARK("Search")}"' in ko_home and 'placeholder="Search items, history, projects, sessions"' in en_home and 'aria-label="Search" title="Search"' in en_home)
-    check("the theme button's label is in the test locale, and the script words carry it", f'aria-label="{MARK("Theme: system")}"' in ko_home and MARK("Theme: dark") in ko_home)
+    check("the page draws no theme button, so no theme label is in it, in the test locale or not", 'id="theme"' not in ko_home and MARK("Theme: system") not in ko_home and MARK("Theme: dark") not in ko_home and "Theme: dark" not in en_home)
     en_vis = visible(en_home)
     check("the same page for an English person has the same English words where the other has the markers", all(s in en_vis for s in ("Your move", "On agent", "Waiting", "Closed")) and "A<" not in en_vis and re.search(r"\b(just now|\d+[mhd] ago)\b", en_vis))
     check("English output is what it was: the panel's English constants appear as they always did", r2._PANEL_BTN in en_home and "Hide summary panel" in en_home and '<span class="ptitle">Summary</span>' in en_home and 'aria-label="Reload" title="Reload page"' in en_home)
@@ -519,7 +514,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     check("the render stamp answers for the person's own draw (JSON, a ts)", st_en.status_code in (200, 503) and st_ko.status_code in (200, 503) and (st_ko.status_code == 503 or isinstance(st_ko.json().get("ts"), int)), (st_en.status_code, st_ko.text))
     r = post({"lang": "en"})
     back = get("/", MINA).text
-    check("a round trip: back to English, <html lang=\"en\">, no marker, the switch still drawn", '<html lang="en">' in back and "[x:" not in back and 'id="panel-lang"' in back and 'id="ssi"' not in back)
+    check("a round trip: back to English, <html lang=\"en\">, no marker, still no switch", '<html lang="en">' in back and "[x:" not in back and 'id="panel-lang"' not in back and 'id="ssi"' not in back)
     get("/", NOOR); held_at = _web_board_home._BOARD_HOME["at"]; held_html = _web_board_home._BOARD_HOME["html"]
     post({"lang": "ko"}); post({"lang": "en"})
     check("a save of the language leaves the kept draws alone (a toggle is not a write to the board)", held_at > 0 and _web_board_home._BOARD_HOME["at"] == held_at and _web_board_home._BOARD_HOME["html"] is held_html)

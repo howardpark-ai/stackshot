@@ -144,11 +144,11 @@ body.brief-resizing iframe{pointer-events:none}
 #brief-scrim{position:fixed;inset:0;z-index:29;background:rgba(0,0,0,.42)}
 body.brief-open::after{display:none}
 @media(min-width:800px){body.brief-open #layout,body.panel-pin.brief-open #layout{padding-right:var(--bw)}
-body.brief-open #panel,body.brief-open #panel-edge,body.brief-open #panel-scrim,body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
+body.brief-open #panel,body.brief-open #panel-edge,body.brief-open #panel-scrim,body.brief-open #panel-open{visibility:hidden}
 body.brief-open #reload,body.brief-open #totop{right:calc(var(--bw) + 20px)}      /* the page's pair stays in use, left of the panel */
 #brief-scrim{display:none}}
 @media__NARROW__{#brief-resize{display:none}
-body.brief-open #panel-open,body.brief-open header.top .theme{visibility:hidden}
+body.brief-open #panel-open{visibility:hidden}
 #brief{top:auto;left:0;width:auto;height:92vh;height:92dvh;border-left:0;border-radius:16px 16px 0 0;overflow:hidden}
 .brief-top,#brief .bhead{touch-action:none;user-select:none;-webkit-user-select:none}
 .bgrab{display:block;width:44px;height:5px;margin:0 auto;border-radius:3px;background:var(--ibd);position:relative;top:6px}

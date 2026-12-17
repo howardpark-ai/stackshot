@@ -102,11 +102,6 @@ _STAMP_JS = ("<script>(function(){var g=document.getElementById('rendered'),s=g&
              "tick();setInterval(tick,30000)})();</script>")
 _AUDIT_GROUPS = {v: k[len("panel.audit.group."):] for k, v in _i18n.EN.items() if k.startswith("panel.audit.group.")}     # an audit group's English name -> its key (audit_overview.GROUPS names, the audit card)
 _AUDIT_NOTES = {v: k[len("panel.audit.note."):] for k, v in _i18n.EN.items() if k.startswith("panel.audit.note.")}        # the card's note line, English -> key (audit_overview.NOTE_*)
-_LANG_JS = ("(function(){var G=document.getElementById('panel-lang');if(!G||!window.fetch)return;"
-            "G.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button[data-lang]');if(!b||b.getAttribute('aria-pressed')==='true')return;"
-            "[].forEach.call(G.querySelectorAll('button'),function(x){x.disabled=true});"
-            "fetch('@ROOT@/prefs/lang',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({lang:b.getAttribute('data-lang')})})"
-            ".then(function(r){if(!r.ok)throw 0;location.reload()},function(){[].forEach.call(G.querySelectorAll('button'),function(x){x.disabled=false})}).catch(function(){})})})();").replace("@ROOT@", PREFIX)
 # The copy button on a command block: the clipboard API on the https board, a hidden textarea where it is missing
 _COPY_JS = ("<script>document.addEventListener('click',function(ev){var b=ev.target.closest&&ev.target.closest('button.copy');if(!b)return;"
             "var p=b.closest('.draft')||b.parentNode,t=p.querySelector('code').textContent;function ok(){b.textContent=SST('js.copied');setTimeout(function(){b.textContent=SST('js.copy')},1500)}"
@@ -116,14 +111,10 @@ _COPY_JS = ("<script>document.addEventListener('click',function(ev){var b=ev.tar
             "if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,fb);else fb()});</script>")
 _SAID_JS = ("<script>(function(){function o(){var h=location.hash;if(!h||h.indexOf('#said-')!==0)return;var d=document.getElementById(h.slice(1));"
             "if(d&&d.tagName==='DETAILS'){d.open=true;d.scrollIntoView()}}o();addEventListener('hashchange',o)})()</script>")   # the issue's trailer link opens its entry
-_THEME_JS = ("<script>(function(){var b=document.getElementById('theme');if(!b)return;var r=document.documentElement,"
-             "o=['system','light','dark'],n={system:SST('js.theme.system'),light:SST('js.theme.light'),dark:SST('js.theme.dark')};"
+_THEME_JS = ("<script>(function(){var r=document.documentElement,o=['system','light','dark'];"
              "function show(p){if(o.indexOf(p)<0)p='system';r.setAttribute('data-pref',p);if(p==='system')r.removeAttribute('data-theme');"
-             "else r.setAttribute('data-theme',p);b.setAttribute('aria-label',n[p]);b.title=n[p]}"
-             "show(r.getAttribute('data-pref'));"
-             "b.addEventListener('click',function(){var p=o[(o.indexOf(r.getAttribute('data-pref'))+1)%3];show(p);"
-             "try{localStorage.setItem('" + _THEME_KEY + "',p)}catch(e){}});"
-             "window.addEventListener('storage',function(e){if(e.key==='" + _THEME_KEY + "')show(e.newValue||'system')})})();</script>")
+             "else r.setAttribute('data-theme',p)}"
+             "window.addEventListener('storage',function(e){if(e.key==='" + _THEME_KEY + "')show(e.newValue||'system')})})();</script>")   # no theme button on the board: the choice is made in the sala app's account popup and arrives here through localStorage (same origin)
 _PANEL_DOCK_PX = 800   # the one width at which the panel docks (was 960): the CSS media query below and _PANEL_JS's matchMedia both take it from here, so they cannot drift apart. A zoomed desktop window is narrower in CSS px, so 960 was too high; at 800 the pinned main column is 480 px (800 - 2*16 padding - 288 room for the panel), measured usable by tests/phone_width_check.py.
 _PANEL_JS = r"""(function(){var P=document.getElementById('panel'),B=document.getElementById('panel-open'),E=document.getElementById('panel-edge'),S=document.getElementById('panel-scrim'),X=document.getElementById('panel-close');
 if(!P||!B)return;

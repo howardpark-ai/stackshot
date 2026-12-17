@@ -515,7 +515,7 @@ try:
 finally:
     _signin._ui_email = _ue0
 check("language default: with no locale folder English is the only language (no switch drawn), a person with no saved language and a visitor read English, and a code that is not available reads English too",
-      _i18n.available() == ["en"] and r2._lang_toggle() == "" and _uip.lang_of("nobody-saved@example.org") == "en" and _uip.lang_of("") == "en" and _lang_nosaved == "en" and _lang_anon == "en"
+      _i18n.available() == ["en"] and not hasattr(r2, "_lang_toggle") and _uip.lang_of("nobody-saved@example.org") == "en" and _uip.lang_of("") == "en" and _lang_nosaved == "en" and _lang_anon == "en"
       and _i18n.norm("ko") == "en" and _i18n.norm(None) == "en" and _i18n.norm("") == "en" and _i18n.current() == "en", (_i18n.available(), _lang_nosaved, _lang_anon))
 ld.clear(_keys)
 try:
@@ -740,7 +740,7 @@ for nm, pg in ALLPG.items():
           pg.count('<header class="top">') == 1 and 0 < hd.find('class="site"') < hd.find('<nav class="hcards" id="counts"') < hd.find("</nav>") < hd.find('<form class="sbox"') and hd.count('<form class="sbox"') == 1 and len(cs) == 5, (len(cs), hd[:300]))
     check(f"header: {nm} page: the counts are home's, number for number (and the Closed badge)", [(c[1], c[2], c[3]) for c in cs] == [(c[1], c[2], c[3]) for c in HOME_CARDS], (cs, HOME_CARDS))
     check(f"header: {nm} page: the page has one h1 (the site title is the h1 on home only), one counts block and one search box", pg.count("<h1") == 1 and pg.count('id="counts"') == 1 and pg.count('<form class="sbox"') == 1 and ('<h1 class="site">' in hd) == (nm == "home"), (pg.count("<h1"), pg.count('id="counts"')))
-    check(f"header: {nm} page: the theme and panel buttons are in the header, and the old title bar (.topline) is gone", 'id="theme"' in hd and 'id="panel-open"' in hd and "topline" not in pg and pg.count('id="theme"') == 1 and pg.count('id="panel-open"') == 1)
+    check(f"header: {nm} page: the panel button is in the header, the theme, log-out and language controls are not (they are in the sala app's account popup), and the old title bar (.topline) is gone", 'id="panel-open"' in hd and 'id="theme"' not in pg and 'class="b ico theme"' not in pg and 'id="logout-open"' not in pg and 'id="logout-dialog"' not in pg and 'id="panel-lang"' not in pg and "topline" not in pg and pg.count('id="panel-open"') == 1)
     check(f"header: {nm} page: the header's height script is on the page (rows and sections keep clear of the sticky header)", "--hdr" in pg and "header.top" in pg)
     margin_sel = {x.strip() for m in re.finditer(r"(?:^|[{}])([^{}]+)\{scroll-margin-top:calc\(var\(--hdr,0px\) \+ 12px\)\}", re.sub(r"/\*.*?\*/", "", "".join(re.findall(r"<style>(.*?)</style>", pg, re.S)), flags=re.S)) for x in m.group(1).split(",")}
     check(f"header: {nm} page: the scroll margin under the sticky header covers every id a link scrolls to (a section, a task, a history line, a quote tag, a fold)",
@@ -749,11 +749,11 @@ for nm, pg in ALLPG.items():
     check(f"header: {nm} page: the title bar's buttons take a size from one variable, 32 px and 44 px on a touch screen, the same two sizes as .b.ico",
           "header.top{--ico:32px}@media(pointer:coarse){header.top{--ico:44px}}" in sheet and ".b.ico{width:32px;height:32px;min-width:0;padding:0}" in sheet
           and "@media(pointer:coarse){.b{min-height:44px}.b.ico{width:44px;height:44px;min-height:44px}}" in sheet)
-    check(f"header: {nm} page: the title row is as tall as the buttons and keeps clear of both (padding for two buttons and the gap), so the cards start below them",
-          "header.top h1,header.top p.site{display:flex;align-items:center;min-height:var(--ico);padding-right:calc(24px + 2 * var(--ico))}" in sheet
-          and "header.top .theme{position:absolute;top:12px;right:16px}header.top .pbtn{position:absolute;top:12px;right:calc(24px + var(--ico))}" in sheet)
+    check(f"header: {nm} page: the title row is as tall as the button and keeps clear of it (padding for one button and the gap), so the cards start below them",
+          "header.top h1,header.top p.site{display:flex;align-items:center;min-height:var(--ico);padding-right:calc(16px + var(--ico))}" in sheet
+          and "header.top .pbtn{position:absolute;top:12px;right:16px}" in sheet and "header.top .theme" not in sheet and "header.top .lbtn" not in sheet)
     check(f"header: {nm} page: on a phone the buttons sit at the header's top padding, so they line up with the title row, and the connection strip is a full-width row of its own under them (it wraps its text, reserves no room beside the buttons, and never says nowrap)",
-          "header.top{position:relative;margin:0 0 32px;padding:16px 0 0;border:0;box-shadow:none}header.top .theme{top:16px;right:0}header.top .pbtn{top:16px;right:calc(8px + var(--ico))}" in sheet
+          "header.top{position:relative;margin:0 0 32px;padding:16px 0 0;border:0;box-shadow:none}header.top .pbtn{top:16px;right:0}" in sheet
           and ".conn{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 8px;" in sheet and "overflow-wrap:anywhere}" in sheet[sheet.find(".conn{"):sheet.find(".conn{") + 300]
           and "white-space:nowrap" not in sheet[sheet.find(".conn{"):sheet.find("}", sheet.find(".conn{"))] and "--ico" not in sheet[sheet.find(".conn{"):sheet.find("}", sheet.find(".conn{"))])
     check(f"header: {nm} page: the search box's input is as tall as its button (the row stretches; the input has a minimum, never a fixed height)",
@@ -800,7 +800,7 @@ for nm, pg in GAP_PAGES.items():
 hc = header_of(ALLPG["home"])
 check("header: home's cards keep their own #anchors and the click that filters in place", [c[0] for c in HOME_CARDS] == ["#" + x[0] for x in LISTS] + ["/closed"]
       and "a.hcard[href^=\"#\"]" in ALLPG["home"] and "go(location.hash,false)" in ALLPG["home"] and "go(h,true)" in ALLPG["home"], [c[0] for c in HOME_CARDS])
-check("header: home's header runs buttons, title (the h1) with the rendered line beside it, connection strip, cards, search box", hc.find("<header") < hc.find('id="theme"') < hc.find('<h1 class="site">') < hc.find('<p class="rline">') < hc.find('id="conn"') < hc.find('<nav class="hcards"')
+check("header: home's header runs buttons, title (the h1) with the rendered line beside it, connection strip, cards, search box", hc.find("<header") < hc.find('id="panel-open"') < hc.find('<h1 class="site">') < hc.find('<p class="rline">') < hc.find('id="conn"') < hc.find('<nav class="hcards"')
       < hc.find('class="sbox"') < hc.find("</header>") and '<p class="sub">rendered' not in hc, hc[:200])
 # the rendered line is one helper's markup on every page with the header: in the header's title row (beside the title, before the cards), the stale threshold and the title text on it, and the age kept by the page: home's tick, every other page's _STAMP_JS
 _RL = re.compile(r'<div class="hbar">(<(?:h1|p) class="site">.*?</(?:h1|p)>)(<p class="rline"><span class="rw">rendered </span><span id="rendered" data-stale="(\d+)" title="([^"]*)" data-xt-also>(.*?)</span></p>)</div>', re.S)

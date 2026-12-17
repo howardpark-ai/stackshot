@@ -463,7 +463,7 @@ runs on every box.
                                 refusals hold (and the PR must be of this repository, its merge an ancestor of <commit>), nothing is
                                 settled and nobody is told: the server writes one timeline line "PR #N live HH:MM (live check passed at
                                 <commit>)" and a History line on each open item the PR is tied to, waiting or not, once. One line per item.
-                                Asks this board's server only. Exit 0 · 1 refused or not reached.
+                                The other boards are asked with the same --checked, as above. Exit 0 · 1 refused or not reached.
   client.py sweep-released [--dry-run]
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
@@ -1166,7 +1166,7 @@ def _released_lines(d: dict, dry: bool, board: str = "", none_line: bool = True)
 
 def _released_other(board, opt: dict, dry: bool, timeout: float) -> tuple[list[str], str]:
     """The release lookup on one other board: (its lines, "") or ([], why it was skipped). The call is `client.py released-one` run with the board's own client config (its address and token: the module's are fixed at import to this process's)."""
-    cmd = [sys.executable, os.path.abspath(__file__), "released-one", "--pr", opt["pr"], "--sha", opt["sha"], *(["--dry-run"] if dry else [])]
+    cmd = [sys.executable, os.path.abspath(__file__), "released-one", "--pr", opt["pr"], "--sha", opt["sha"], *(["--checked", opt["checked"]] if opt.get("checked") else []), *(["--dry-run"] if dry else [])]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 15, env={**{k: v for k, v in os.environ.items() if k not in ("STACKSHOT_URL", PASS_ENV)}, "STACKSHOT_CONFIG": board.client_config})      # this server's address and pass are not the other board's
         got = json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {}
@@ -1176,14 +1176,28 @@ def _released_other(board, opt: dict, dry: bool, timeout: float) -> tuple[list[s
     if got.get("status") != 200 or not isinstance(d, dict):
         why = (d.get("error") if isinstance(d, dict) else None) or got.get("error") or r.stderr.strip()[-120:] or "no answer"      # a JSON refusal is in d, any other answer in error
         return [], f"[{got.get('status', 0)}] {str(why)[:300]}"
+    if opt.get("checked"): return _live_lines(d, opt, dry, board=board.name), ""
     return _released_lines(d, dry, board=board.name, none_line=False), ""
+
+
+def _live_lines(d: dict, opt: dict, dry: bool, board: str = "") -> list[str]:
+    """One line per item a server wrote (or would write) the live line on, after a live check that passed. `board` names the board of an item that is not this server's own."""
+    m = re.search(r"/pull/(\d+)", str(d.get("pr") or opt["pr"]))
+    ref = f"PR #{m.group(1)}" if m else "PR"
+    out = []
+    for x in d.get("live") or []:
+        act = x.get("action")
+        what = (f"{x.get('item')} shows it live already" if act == "already"
+                else f"live check passed at {opt['checked'][:7]}: {'would write' if act == 'would write' else 'wrote'} the live line on {x.get('item')}")
+        out.append(f"stackshot: {f'[{board}] ' if board else ''}{ref}: {what} — {x.get('subject') or ''}"[:400])
+    return out
 
 
 def released_one(argv: list[str], timeout: float = 60.0) -> int:
     """The call `released` makes of another board's client config: prints one JSON line {status, d | error} and exits 0."""
     a = list(argv); dry = "--dry-run" in a
-    opt = _opts([x for x in a if x != "--dry-run"], ("pr", "sha"), RELEASED_USAGE)
-    if not opt or not opt.get("pr") or not opt.get("sha"): return 1
+    opt = _opts([x for x in a if x != "--dry-run"], ("pr", "sha", "checked"), RELEASED_USAGE)
+    if not opt or not opt.get("pr") or not opt.get("sha") or ("checked" in opt and not opt["checked"]): return 1
     status, d = post("released", {**opt, "dry_run": dry}, timeout)
     print(json.dumps({"status": status, "d": d} if isinstance(d, dict) else {"status": status, "error": str(d)[:200]}))
     return 0
@@ -1199,26 +1213,12 @@ def released(argv: list[str], timeout: float = 60.0) -> int:
     if opt is None or not opt.get("pr") or not opt.get("sha") or ("checked" in opt and not opt["checked"]):
         if opt is not None: print(RELEASED_USAGE, file=sys.stderr)
         return 1
-    if opt.get("checked"):      # after a live check that passed: the live line of this board's own server (the items of another board are written by that board's own server; nothing is settled here)
-        status, d = post("released", {**opt, "dry_run": dry}, timeout)
-        if status != 200 or not isinstance(d, dict):
-            print(f"stackshot: live line not written [{status}] {d.get('error') if isinstance(d, dict) else d}"[:600]); return 1
-        m = re.search(r"/pull/(\d+)", str(d.get("pr") or opt["pr"]))
-        ref = f"PR #{m.group(1)}" if m else "PR"
-        out = []
-        for x in d.get("live") or []:
-            act = x.get("action")
-            what = (f"{x.get('item')} shows it live already" if act == "already"
-                    else f"live check passed at {opt['checked'][:7]}: {'would write' if act == 'would write' else 'wrote'} the live line on {x.get('item')}")
-            out.append(f"stackshot: {ref}: {what} — {x.get('subject') or ''}"[:400])
-        print("\n".join(out) or f"stackshot: {ref}: no open item is tied to it")
-        return 0
     status, d = post("released", {**opt, "dry_run": dry}, timeout)
     rc = 0; lines: list[str] = []
     if status != 200 or not isinstance(d, dict):
-        print(f"stackshot: items not settled [{status}] {d.get('error') if isinstance(d, dict) else d}"[:600]); rc = 1
+        print(f"stackshot: {'live line not written' if opt.get('checked') else 'items not settled'} [{status}] {d.get('error') if isinstance(d, dict) else d}"[:600]); rc = 1
     else:
-        lines = _released_lines(d, dry, none_line=False)
+        lines = _live_lines(d, opt, dry) if opt.get("checked") else _released_lines(d, dry, none_line=False)
     from stackshot.core import boards as _boards
     try: others, skipped = _boards.listing(client_only=True)
     except Exception as e: others, skipped = [], [("boards", f"{type(e).__name__}: {str(e)[:120]}")]
@@ -1229,7 +1229,11 @@ def released(argv: list[str], timeout: float = 60.0) -> int:
         if why: print(f"stackshot: board {b.name} skipped: {why}"[:400]); missed.append(b.name); continue
         seen.append(b.name); lines += got
     if rc == 0 and not lines:
-        lines = ["stackshot: no open item has a release step for " + (f"PR {d.get('pr')}" if isinstance(d, dict) and d.get("pr") else "a pull request that is live") + (f" (looked on: {', '.join(seen)})" if len(seen) > 1 or missed else "") + (f" (not asked: {', '.join(missed)})" if missed else "")]
+        if opt.get("checked"):
+            m = re.search(r"/pull/(\d+)", str(d.get("pr") if isinstance(d, dict) and d.get("pr") else opt["pr"]))
+            what = f"{f'PR #{m.group(1)}' if m else 'PR'}: no open item is tied to it"
+        else: what = "no open item has a release step for " + (f"PR {d.get('pr')}" if isinstance(d, dict) and d.get("pr") else "a pull request that is live")
+        lines = ["stackshot: " + what + (f" (looked on: {', '.join(seen)})" if len(seen) > 1 or missed else "") + (f" (not asked: {', '.join(missed)})" if missed else "")]
     if lines: print("\n".join(lines))
     return rc
 

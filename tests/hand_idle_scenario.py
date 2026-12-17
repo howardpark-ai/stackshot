@@ -40,7 +40,7 @@ toml, n = re.subn(r'(?m)^(\[audit\][^\n]*\n)enabled = false', r'\g<1>enabled = t
 (T / "home/.claude/sessions").mkdir(parents=True)                                              # an isolated HOME: never the host's pane registry
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
 for d in ("store/a", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
-NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "gamma-main", "delta-main", "delta-one", "delta-two", "eps-main", "eps-one", "eps-two", "eps-recv")
+NAMES = ("home-main", "team-back", "team-aux", "other-back", "beta-main", "home-peer", "home-peer2", "home-stew", "lone-back", "lone-main", "gamma-main", "delta-main", "delta-one", "delta-two", "eps-main", "eps-one", "eps-two", "eps-recv", "zeta-main", "zeta-one", "zeta-two", "zeta-three")
 U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
 now0 = float(int(time.time()))
 if min((now0 + 4 * 3600) % 86400, 86400 - (now0 + 4 * 3600) % 86400) < 4000: now0 -= 7200      # not near a local midnight: the times in the lines stay on one day
@@ -52,7 +52,8 @@ LONE = {"lone-main": "the front", "lone-back": "reviews the notes"}
 GAMMA = {"gamma-main": "the front"}                                      # a project with no background agent at all
 DELTA = {"delta-main": "the front", "delta-one": "builds the code", "delta-two": "builds and releases the code"}      # a project with two builders
 EPS = {"eps-main": "the front", "eps-one": "builds the code", "eps-two": "builds and releases the code", "eps-recv": "receives the anchor hubs' deliveries"}      # two builders and a receiver whose mandate is no builder's
-pages = {"projects/epsilon": ("home-stew", EPS), "projects/alpha": ("home-stew", ALPHA), "projects/beta": ("beta-main", BETA), "projects/gamma": ("gamma-main", GAMMA), "projects/delta": ("delta-main", DELTA)}
+ZETA = {"zeta-main": "the front", "zeta-one": "builds the code", "zeta-two": "builds the code", "zeta-three": "builds the code"}      # a project with three builders
+pages = {"projects/zeta": ("zeta-main", ZETA), "projects/epsilon": ("home-stew", EPS), "projects/alpha": ("home-stew", ALPHA), "projects/beta": ("beta-main", BETA), "projects/gamma": ("gamma-main", GAMMA), "projects/delta": ("delta-main", DELTA)}
 (T / "store/projects.json").write_text(json.dumps({"pages": {k: {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": s, "status": "active", "board": [], "board_open": 0,
                                                                   "agents": ag, "back_agents": {n: m for n, m in ag.items() if not n.endswith("-main")}} for k, (s, ag) in pages.items()}}))
 for k, (s, ag) in pages.items():
@@ -953,6 +954,97 @@ def probe_awake_note():
     wipe(); sleep_reset(); off(); put(1, act=90, steps=STEPS_IP); mtick(); h = history(1)
     return len(h) == 1 and "has started it, so it stays with home-peer and goes to no builder while it is awake" in h[0]
 check("12b the first tell of an awake mover's started item still says it goes to no builder", probe_awake_note() is True)
+# ---- 12c. a RED started item whose mover is mid-turn on other work goes to a free engineer (the label's own clock, `last_activity.red`)
+from stackshot.model import last_activity as LA
+STEPS_FRESH = [{**STEPS_IP[0], "tag": {"text": "coding", "state": "in progress", "ts": now0 - 20 * MIN}}]      # a build subagent the mover started 20 minutes ago, still in progress
+TL = [{"at": now0 - 100 * MIN, "by": "home-peer", "text": "opened the parser work"}]
+def bput(i, act=90, la_age=None, mover="home-peer", **kw):
+    """A started item on `mover` (a step in progress, 95 minutes old: no running subagent) quiet for `act` minutes, whose last-activity record (the board's label) is `la_age` minutes old (default: the same)."""
+    kw.setdefault("steps", STEPS_IP); kw.setdefault("timeline", TL)
+    put(i, mover=mover, act=act, last_activity={"at": now0 - (act if la_age is None else la_age) * MIN, "kind": "update", "what": "wrote a note"}, **kw)
+def busy_setup(**kw):
+    wipe(); sleep_reset(); on(); bput(1, **kw); panes["home-peer"] = "busy"; panes["team-back"] = "idle"
+def probe_busy_moved_once():
+    busy_setup(); got = tick(); h = history(1); tb = to_builder("team-back")
+    return (got == ["a1"] and mover_of(1) == "team-back" and len(h) == 1 and "mid-turn on other work" in h[0] and "opened the parser work" in h[0] and "branch: not recorded" in h[0] and "PR: none" in h[0]
+            and len(tb) == 1 and "PR: none" in tb[0][2] and "opened the parser work" in tb[0][2]) or (got, mover_of(1), h)
+rule("12c a red started item on a busy mover with a free engineer moves once, with the last timeline line, the branch and the PR (none)", probe_busy_moved_once, [(HI, "busy_started", lambda *a, **k: False)])
+def probe_busy_not_again():
+    busy_setup(); tick(); second = tick(now0 + 10 * MIN); h = history(1)
+    return second == [] and mover_of(1) == "team-back" and len(h) == 1
+check("12c a second pass does not move it again", probe_busy_not_again() is True)
+def probe_busy_marker():
+    busy_setup(hand_idle={"handed_at": now0 - 2 * H, "from": "x", "to": "y"}); got = tick()
+    return got == [] and mover_of(1) == "home-peer"
+rule("12c the stored hand-over marker keeps an item that moved within the day where it is", probe_busy_marker, [(HI, "handed_recently", lambda meta, now: False)])
+def probe_not_red():
+    busy_setup(la_age=50); got = tick()
+    return got == [] and mover_of(1) == "home-peer" and to_builder("team-back") == []
+rule("12c an item that is not red on the label does not move", probe_not_red, [(LA, "red", lambda item, now: True)])
+def probe_exactly_hour():
+    busy_setup(act=90, la_age=60); return tick() == [] and mover_of(1) == "home-peer"
+rule("12c exactly an hour is amber on the label, so it does not move either", probe_exactly_hour, [(LA, "BAND_BAD_S", 3599.0)])
+def probe_label_rule_same():
+    busy_setup(); real = LA.age_band
+    LA.age_band = lambda rec, now: (0.0, LA.OK)
+    try: got = tick()
+    finally: LA.age_band = real
+    import inspect
+    from stackshot.web.ui import render_home as _rh
+    return got == [] and mover_of(1) == "home-peer" and "_lastact.age_band(" in inspect.getsource(_rh) and "_lastact.band(" not in inspect.getsource(_rh)
+check("12c the label and the moving rule read the same function: when it says not red, nothing moves, and the board row takes its band from it", probe_label_rule_same() is True)
+def probe_label_agree():
+    for age in (44 * MIN, 45 * MIN, 59 * MIN + 59, 60 * MIN, 60 * MIN + 1, 90 * MIN):
+        it = {"metadata": {"last_activity": {"at": now0 - age, "kind": "update", "what": "x"}}}
+        if LA.red(it, now0) != (LA.age_band(LA.read(it, now0), now0)[1] == LA.BAD) or LA.red(it, now0) != (age > 3600): return age
+    return True
+check("12c `last_activity.red` is the label's band BAD at every edge (red only strictly past an hour)", probe_label_agree() is True)
+def probe_subagent_tied():
+    busy_setup(steps=STEPS_FRESH); got = tick()
+    return got == [] and mover_of(1) == "home-peer" and to_builder("team-back") == []
+rule("12c a red item with a subagent running on it is not moved", probe_subagent_tied, [(HI, "_running_on", lambda item, now: False)])
+def probe_mover_not_busy():
+    busy_setup(); panes["home-peer"] = "idle"; got = tick(); return got == [] and mover_of(1) == "home-peer"
+rule("12c a mover that is not mid-turn keeps its started item", probe_mover_not_busy, [(HI, "busy_started", lambda *a, **k: True)])
+def probe_no_free():
+    busy_setup(); all_busy(); got = tick()
+    return got == [] and mover_of(1) == "home-peer" and history(1) == [] and to_main() == []
+check("12c no free engineer: nothing moves and nothing is written or said", probe_no_free() is True)
+def probe_target_busy_asleep():
+    busy_setup(); panes["team-back"] = "busy"; a = tick()
+    busy_setup(); dead["team-back"] = HI.ASLEEP; b = tick()
+    return a == [] and b == [] and mover_of(1) == "home-peer"
+check("12c an engineer that is busy or asleep is never the receiver", probe_target_busy_asleep() is True)
+def probe_front_kept():
+    wipe(); sleep_reset(); on(); bput(1, mover="home-main", steps=[{**STEPS_IP[0], "text": "home-main: do the thing"}]); panes["home-main"] = "busy"; panes["team-back"] = "idle"
+    return tick() == [] and mover_of(1) == "home-main"
+check("12c a front agent's started item is not moved by this rule", probe_front_kept() is True)
+def probe_main_told():
+    busy_setup(); tick(); tm = to_main()
+    return len(tm) == 1 and "busy on other work" in tm[0][2]
+check("12c the project's main agent is told as for any hand-over, and the owner nothing", probe_main_told() is True)
+def probe_cap():
+    return HI.BUSY_MAX_PER_TICK == 2 and HI.BUSY_MAX_PER_TICK <= HI.MAX_PER_TICK
+check("12c at most two such moves per pass, inside the pass's three", probe_cap() is True)
+def probe_busy_cap_in_pass():
+    wipe(); sleep_reset(); on()
+    for i, who in ((1, "home-peer"), (2, "home-peer2"), (3, "home-stew")):
+        bput(i, mover=who, project="projects/zeta", steps=[{**STEPS_IP[0], "text": f"{who}: do the thing"}]); panes[who] = "busy"
+    for n in ("zeta-one", "zeta-two", "zeta-three"): panes[n] = "idle"
+    moved = lambda: [i for i in (1, 2, 3) if mover_of(i) in ("zeta-one", "zeta-two", "zeta-three")]
+    first = tick(); m1 = moved(); h1 = {i: history(i) for i in m1}; m0 = {i: mover_of(i) for i in m1}; kept = [mover_of(i) for i in (1, 2, 3) if i not in m1]; tick(now0 + 10 * MIN)
+    return (len(first) == 2 and len(m1) == 2 and len(kept) == 1 and kept[0] in ("home-peer", "home-peer2", "home-stew") and all(history(i) == h1[i] and mover_of(i) == m0[i] for i in m1)) or (first, m1, h1)
+rule("12c three red started items on busy movers with free builders: two move in one pass, the third stays, and a following pass does not move the two again", probe_busy_cap_in_pass, [(HI, "BUSY_MAX_PER_TICK", 3)])
+# the untied-subagent exemption has a time limit (hourly.UNTIED_S)
+def hr_kind(act):
+    wipe(); put(1, act=act, idle_line=False); put(2, act=10, idle_line=False); panes["home-peer"] = "busy"
+    items = {f"a{i}": rd(i) for i in (1, 2)}
+    line = HR.due(items, "a1", now0, None, lambda who: "busy", None, lambda who: [{"id": "s1", "text": "Build part D. Nothing here names an item.", "at": now0 - 60}], {}, {})
+    return (line or {}).get("kind")
+def probe_untied_limit():
+    return hr_kind(100) == "audit_unknown" and hr_kind(130) == "audit_idle"
+rule("12c an untied running subagent keeps the item out of the rule for 2 hours of quiet only; past it the line is idle", probe_untied_limit, [(HR, "UNTIED_S", 1e12)])
+check("12c the limit is the 2 hours of the sleeper bound", HR.UNTIED_S == 2 * HR.HOUR == HI.SLEEPER_BOUND)
 _fleet_sessions_registry._sessions_index = _real_index
 sleep_reset()
 

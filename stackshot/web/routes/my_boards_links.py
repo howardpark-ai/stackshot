@@ -46,20 +46,11 @@ def acct_slot() -> str:
 
 def account_title(src: str) -> str:
     """The landing page's header title, '' when this server offers no sign-in: the logo and `stackshot: <display name>` in one link to `/` (the all-boards home), in the title's own colour like the title of every other
-    page. It is not a menu or a button; the way out is the icon button beside the theme and panel buttons (`logout_ui`). No board name and no address is in it; the name is the slot until `with_account` puts the person's in."""
+    page. It is not a menu or a button; the way out is the sala app account popup. No board name and no address is in it; the name is the slot until `with_account` puts the person's in."""
     if not enabled():
         return ""
     return (f'<p class="site acct-n"><a href="/"><img class="logo" src="{html.escape(src, quote=True)}" alt="" aria-hidden="true">'
             f'stackshot: <span class="acct-e">{acct_slot()}</span></a></p>')
-
-
-_LOGOUT_ICON = ('<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-                '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>')
-_LOGOUT_JS = ("<script>(function(){if(window.__lgd)return;window.__lgd=1;function dlg(){return document.getElementById('logout-dialog')}"
-              "document.addEventListener('click',function(e){var t=e.target,d=dlg();if(!d||!t||!t.closest)return;"
-              "if(t.closest('#logout-open')){if(d.showModal&&!d.open)d.showModal();return}"
-              "if(t.closest('#logout-cancel')){d.close();return}"
-              "if(t===d)d.close()})})();</script>")
 
 
 SESS = "\x00sess\x00"      # around the Sessions link: the page is drawn once for everyone, `with_account` keeps the link for the board's owner and takes it out for anyone else
@@ -69,26 +60,13 @@ _SESSIONS_ICON = ('<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="
 
 
 def sessions_ui() -> str:
-    """The Sessions link (an icon beside the Log out button, in the same group), wrapped in `SESS` so that `with_account` leaves it only on the page of the board's owner; '' when no `[sessions_proxy]` listener is named
+    """The Sessions link (an icon beside the panel button), wrapped in `SESS` so that `with_account` leaves it only on the page of the board's owner; '' when no `[sessions_proxy]` listener is named
     (web/routes/sessions_proxy.py `link_wanted`). The link opens `/sessions/`, which answers the owner alone."""
     from stackshot.web.routes import sessions_proxy as _sp
     if not _sp.link_wanted():
         return ""
     t = html.escape(_i18n.t("boards.sessions"), quote=True)
     return f'{SESS}<a class="b ico sbtn" href="{SESSIONS}" aria-label="{t}" title="{t}">{_SESSIONS_ICON}</a>{SESS}'
-
-
-def logout_ui() -> str:
-    """The Log out icon button (for the icon group beside the panel and theme buttons: the same `b ico` button, a tooltip and an aria-label) and the confirm dialog it opens; '' when this server offers no sign-in.
-    The dialog is a native modal `<dialog>`: Escape closes it, a click on its backdrop (the dialog element itself; its content is the inner box) and Cancel close it. The sign-out is a GET of `LOGOUT`, as the old
-    menu entry was (the page refuses any other way in), made by the form of the confirm button alone: nothing else in the page is bound to it."""
-    if not enabled():
-        return ""
-    e = lambda k: html.escape(_i18n.t(k), quote=True)
-    return (sessions_ui() + f'<button type="button" class="b ico lbtn" id="logout-open" aria-label="{e("boards.signout")}" title="{e("boards.signout")}" aria-haspopup="dialog">{_LOGOUT_ICON}</button>'
-            f'<dialog id="logout-dialog" class="lgd" aria-labelledby="logout-q"><div class="lgd-b"><p id="logout-q" class="lgd-q">{e("boards.logout.ask")}</p>'
-            f'<div class="lgd-r"><button type="button" class="b" id="logout-cancel">{e("boards.logout.cancel")}</button>'
-            f'<form class="lgd-f" method="get" action="{LOGOUT}"><button type="submit" class="b main" id="logout-confirm">{e("boards.signout")}</button></form></div></div></dialog>' + _LOGOUT_JS)
 
 
 def account_name(who: str) -> str:

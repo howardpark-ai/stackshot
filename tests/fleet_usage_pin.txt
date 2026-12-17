@@ -463,7 +463,7 @@ runs on every box.
                                 refusals hold (and the PR must be of this repository, its merge an ancestor of <commit>), nothing is
                                 settled and nobody is told: the server writes one timeline line "PR #N live HH:MM (live check passed at
                                 <commit>)" and a History line on each open item the PR is tied to, waiting or not, once. One line per item.
-                                Asks this board's server only. Exit 0 · 1 refused or not reached.
+                                The other boards are asked with the same --checked, as above. Exit 0 · 1 refused or not reached.
   client.py sweep-released [--dry-run]
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.

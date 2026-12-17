@@ -105,11 +105,8 @@ def _panel_ordered(request, resp):
             return resp
         email = _signin._ui_email(request)
         from stackshot.web.ui import render as r2
-        if not email:       # not signed in: nothing of a person's to put in, and the language switch (it saves per person) comes out
-            page = bytes(resp.body).decode("utf-8")
-            if 'id="panel-lang"' not in page:
-                return resp
-            page = r2.strip_lang_toggle(page)
+        if not email:       # not signed in: nothing of a person's to put in
+            return resp
         else:
             order, is_open = _uiprefs.panel_prefs(email)
             lang = _request_lang(request)

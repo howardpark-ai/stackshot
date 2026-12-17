@@ -330,7 +330,7 @@ try:
       const R = e => e.getBoundingClientRect(), q = s => document.querySelector(s), cs = e => getComputedStyle(e);
       const t = q('#totop'), rl = q('#reload');
       return {y: Math.round(scrollY), vh: innerHeight, panel: R(q('#panel')).top, panelVis: cs(q('#panel')).visibility, header: R(q('header.top')).top, sticky: cs(q('header.top')).position,
-              reload: [R(rl).top, R(rl).bottom, R(rl).right], totop: [R(t).top, R(t).bottom, R(t).right, cs(t).display, cs(t).bottom, cs(t).position], themeTop: R(q('header.top .theme')).top, pbtnTop: R(q('#panel-open')).top};
+              reload: [R(rl).top, R(rl).bottom, R(rl).right], totop: [R(t).top, R(t).bottom, R(t).right, cs(t).display, cs(t).bottom, cs(t).position], pbtnTop: R(q('#panel-open')).top};
     }"""
     for name, path in PAGES.items():
         for panel in ("open", "closed"):
@@ -343,7 +343,7 @@ try:
             top0 = pg.evaluate(SCROLLED); pg.evaluate("window.scrollTo(0, 1000)"); settle(pg, 400); top1 = pg.evaluate(SCROLLED)
             check(f"{tag}: the page scrolled to 1000", top0["y"] == 0 and top1["y"] == 1000, (top0["y"], top1["y"]))
             check(f"{tag}: the panel keeps its place in the window (top {top0['panel']:.0f} px before and after) and is {'shown' if panel == 'open' else 'hidden'}", top1["panel"] == top0["panel"] == 56 and top1["panelVis"] == ("visible" if panel == "open" else "hidden"), (top0["panel"], top1["panel"], top1["panelVis"]))
-            check(f"{tag}: the header still sticks (position sticky, top 0 in the window) and its theme and panel buttons stay at their place", top1["sticky"] == "sticky" and top1["header"] == 0 and top1["themeTop"] == top0["themeTop"] and top1["pbtnTop"] == top0["pbtnTop"], (top1["sticky"], top1["header"], top0["themeTop"], top1["themeTop"]))
+            check(f"{tag}: the header still sticks (position sticky, top 0 in the window) and its panel button stays at its place", top1["sticky"] == "sticky" and top1["header"] == 0 and top1["pbtnTop"] == top0["pbtnTop"], (top1["sticky"], top1["header"], top0["pbtnTop"], top1["pbtnTop"]))
             check(f"{tag}: the reload button keeps its place in the window", top1["reload"] == top0["reload"], (top0["reload"], top1["reload"]))
             tt = top1["totop"]
             check(f"{tag}: Back to top is shown, fixed, inside the window and at its CSS offset from the window's bottom ({tt[4]})", tt[3] != "none" and tt[5] == "fixed" and 0 <= tt[0] and tt[1] <= top1["vh"] and abs(top1["vh"] - tt[1] - float(tt[4][:-2])) < 1, tt)

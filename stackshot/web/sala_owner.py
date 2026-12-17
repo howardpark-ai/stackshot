@@ -1,0 +1,127 @@
+"""sala_owner.py (web): the sala app's cookie as proof of who is calling, for the few pages that accept it.
+
+    verdict = await verify(value)       # value: what the request's `__Host-sala_app` cookie holds
+    verdict.kind                        # "ok" (verdict.email is sala's answer), "no" (sala says the cookie is not a sign-in) or "down" (sala did not answer: say 503, never 401)
+
+Only web/routes/sessions_proxy.py asks, and only when the board's own sign-in (`stackshot_ui`) names nobody. The address sala gives still has to pass `members.is_admin_email` (the caller
+does that, on every request: it is cheap and a member's removal shows at once). No other route reads the cookie.
+
+How sala is asked: one `GET /app-signin/verify` to the listener `[sala_app]` names (the one of `[sessions_proxy]`, the certificate checked as the sessions page checks it), carrying the
+cookie and nothing else (no key, no board cookie, no forwarded-for). Sala answers 200 with the address in `X-Auth-Request-Email`, or 401. The wait is 3 seconds in all.
+  * An answer of 200 or 401 is kept for 60 seconds under the sha256 of the cookie (never the cookie), in memory, at most `MAX_ENTRIES` of them; sala's allow-list therefore takes effect
+    on the board within a minute. Calls for one cookie that arrive together make one request to sala.
+  * Anything else (no connection, a timeout, a certificate that does not match, a status other than 200 or 401, a 200 with no usable address) is "down": it is never kept and never
+    turns into an owner, so a request is refused (503 with `Retry-After`, because the app reads a 401 as a sign-out). The cache is never served after its 60 seconds.
+  * The cookie's value goes to sala's listener and nowhere else: not into a log line, not into an answer, not into the cache key. A log line names the class of a failure only.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import os
+import sys
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from stackshot.core import sala_app_config as _conf
+
+COOKIE = "__Host-sala_app"
+VERIFY_PATH = "/app-signin/verify"
+EMAIL_HEADER = "x-auth-request-email"
+TTL_SECONDS = 60.0
+TIMEOUT_SECONDS = 3.0
+MAX_ENTRIES = 512
+MAX_COOKIE = 4096
+RETRY_AFTER_SECONDS = 5
+UNREACHABLE_HEADER = ("X-Stackshot-Upstream", "sala-unreachable")
+
+
+@dataclass(frozen=True)
+class Verdict:
+    kind: str           # "ok", "no" or "down"
+    email: str = ""
+
+
+NO = Verdict("no")
+DOWN = Verdict("down")
+_now = time.monotonic      # the tests move this
+_cache: dict[str, tuple[float, Verdict]] = {}
+_flights: dict[str, asyncio.Future[Verdict]] = {}
+
+
+def enabled(settings: _conf.Settings | None = None) -> bool:
+    return (settings or _conf.settings()).enabled
+
+
+def cookie_of(request: Any) -> str | None:
+    """The sala cookie's value: None when the request holds none, '' when it holds one that no sign-in can be (empty, too long, or not printable ASCII without white space, `;`, `,` or `"`)."""
+    v = request.cookies.get(COOKIE)
+    if v is None:
+        return None
+    if not v or len(v) > MAX_COOKIE or not v.isascii() or not v.isprintable() or any(c in ' ;,"\\' for c in v):
+        return ""
+    return v
+
+
+def _remember(digest: str, verdict: Verdict) -> None:
+    t = _now()
+    if len(_cache) >= MAX_ENTRIES:
+        for k in [k for k, (until, _) in _cache.items() if until <= t]:
+            del _cache[k]
+        while len(_cache) >= MAX_ENTRIES:
+            del _cache[next(iter(_cache))]      # the oldest entry (a dict keeps insertion order)
+    _cache.pop(digest, None)
+    _cache[digest] = (t + TTL_SECONDS, verdict)
+
+
+def forget(value: str) -> None:
+    """Drop the kept answer for `value` (a sign-out through the board)."""
+    _cache.pop(hashlib.sha256(value.encode("ascii", "replace")).hexdigest(), None)
+
+
+async def _ask(value: str, s: _conf.Settings) -> Verdict:
+    import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
+    from stackshot.web.routes import sessions_proxy as _sp      # here, not at the top: that module imports this one
+    client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(TIMEOUT_SECONDS), verify=_sp._ssl_context(os.environ.get("SSL_CERT_FILE", "")))
+    try:
+        req = client.build_request("GET", s.url + VERIFY_PATH, headers={"host": s.host, "cookie": f"{COOKIE}={value}"}, extensions={"sni_hostname": s.host})
+        resp = await asyncio.wait_for(client.send(req), TIMEOUT_SECONDS)
+        if resp.status_code == 401:
+            return NO
+        email = (resp.headers.get(EMAIL_HEADER) or "").strip()
+        if resp.status_code == 200 and email and email.isprintable() and email.isascii():
+            return Verdict("ok", email)
+        print(f"sala_owner: sala's verify answered with an unusable answer (status {resp.status_code})", file=sys.stderr, flush=True)
+        return DOWN
+    except Exception as e:  # noqa: BLE001  (a connection, certificate or timeout failure: the class only)
+        print(f"sala_owner: sala's verify did not answer ({e.__class__.__name__})", file=sys.stderr, flush=True)
+        return DOWN
+    finally:
+        await client.aclose()
+
+
+async def verify(value: str, settings: _conf.Settings | None = None) -> Verdict:
+    """What sala says of the cookie `value` (see the module's text). Never raises; with the relay off, or for an unusable value, "no" and nothing is sent."""
+    s = settings or _conf.settings()
+    if not s.enabled or not value:
+        return NO
+    digest = hashlib.sha256(value.encode("ascii")).hexdigest()
+    hit = _cache.get(digest)
+    if hit and hit[0] > _now():
+        return hit[1]
+    flight = _flights.get(digest)
+    if flight is not None:
+        return await asyncio.shield(flight)
+    flight = asyncio.get_running_loop().create_future()
+    _flights[digest] = flight
+    verdict = DOWN
+    try:
+        verdict = await _ask(value, s)
+        if verdict.kind != "down":
+            _remember(digest, verdict)
+        return verdict
+    finally:
+        _flights.pop(digest, None)
+        if not flight.done():
+            flight.set_result(verdict)

@@ -24,13 +24,6 @@ def _panel_btn(is_open: bool = True, lang: str | None = None) -> str:
             '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M12.5 3.8v12.4"/></svg></button>')
 _PANEL_BTN = _panel_btn(True, "en")
 _PANEL_BTN_CLOSED = _panel_btn(False, "en")   # the button as drawn for a person whose panel is stored closed (apply_panel_open)
-def _theme_btn(lang: str | None = None) -> str:
-    """The theme button (system, light, dark) in `lang`; the page script puts the label of the theme in use on it (js.theme.*)."""
-    return _THEME_BTN.replace('aria-label="Theme: system" title="Theme: system"', 'aria-label="' + esc(_t("js.theme.system", lang)) + '" title="' + esc(_t("js.theme.system", lang)) + '"', 1)
-_THEME_BTN = ('<button type="button" class="b ico theme" id="theme" aria-label="Theme: system" title="Theme: system">'
-              '<svg class="i-system" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>'
-              '<svg class="i-light" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
-              '<svg class="i-dark" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>')
 # The reload button. It floats on every page, stacked right above the floating 'to the top' button: the same round 44 px
 # button as #totop (shared CSS rule), fixed 10 px above it at the bottom right. Back to top is always shown (it does not wait for a scroll),
 # so the pair is always a stack and neither moves. A full reload; the browser keeps the scroll position, every fold of every page is in localStorage and
@@ -100,9 +93,9 @@ def _at(path: str) -> str:
 def _audit_js() -> str:
     """The Audit card's script for a page's panel: its `/audit/status` and `/audit/now` at the root in the `/` shell (`_at`), as the module's text (filled with the prefix at import) otherwise."""
     return _AUDIT_JS.replace(PREFIX + "/audit/", _at("/audit/")) if PREFIX else _AUDIT_JS
-def _logout_ui() -> str:
+def _sessions_ui() -> str:
     from stackshot.web.routes import my_boards as _mb      # at the call, as `_landing` does
-    return _mb.logout_ui()
+    return _mb.sessions_ui()
 def _site_title(title: str, src: str, h1: bool = False, board: str = "", named: bool = False) -> str:
     """The site title, a link to the landing page. `board` (the landing page scoped to one board, web/routes/my_boards.py) adds that board's small tag after the link; `named` makes the board's name the
     title itself and draws no tag (a person on several boards: the chips row marks the board too, so the name is shown once)."""
@@ -130,7 +123,6 @@ def _panel_frame(B: dict) -> str:
     return ('<div id="panel-edge" aria-hidden="true"></div>\n<aside id="panel" aria-label="' + esc(_t("panel.title")) + '">\n'
             '<div class="phead"><span class="ptitle">' + esc(_t("panel.title")) + '</span><button type="button" class="b ico pbtn" id="panel-close" aria-label="' + esc(_t("panel.close")) + '">&times;</button></div>\n'
             + "\n".join(f'<!--ps:{k}-->{B[k]}<!--/ps:{k}-->' for k in _up.PANEL_SECTIONS)
-            + _lang_toggle()
             + '\n<div id="panel-colors-gap" aria-hidden="true"></div><div id="panel-colors"></div>'      # the color tool's mount (ui/colortool.py): the last thing in the panel, outside the sections that move, with the gap before it
             + '\n<div id="panel-menu" class="pmenu" role="menu" aria-label="' + esc(_t("panel.move_menu")) + '" hidden>'
             + "".join(f'<button type="button" role="menuitem" class="pmi" data-act="{a}" tabindex="-1">{esc(_t("panel.move." + a))}</button>' for a in _PANEL_MOVES)
@@ -154,18 +146,6 @@ _PANEL_MOVES = ("up", "down", "top", "bottom")      # the move menu's items; the
 def panel_label(sid: str) -> str:
     """A side-panel section's name in the request's language."""
     return _t("panel.sec." + sid)
-def _lang_toggle() -> str:
-    """The language switch at the foot of the side panel: EN and KO as two buttons (the pressed one is the language in use), drawn only when a second language has loaded (i18n.available()), so a board
-    with no locale folder shows none. _LANG_JS saves the choice (POST /prefs/lang) and reloads the page."""
-    langs = _i18n.available()
-    if len(langs) < 2: return ""
-    cur = _i18n.norm(_i18n.current())
-    btns = "".join(f'<button type="button" class="b plg" data-lang="{c}" lang="{c}" aria-pressed="{"true" if c == cur else "false"}" title="{esc(_t("panel.lang." + c))}">{c.upper()}</button>' for c in langs)
-    return f'\n<div id="panel-lang" role="group" aria-label="{esc(_t("panel.lang"))}">{btns}</div>'
-_LANG_TOGGLE_RX = re.compile(r'\n<div id="panel-lang" .*?</div>', re.S)
-def strip_lang_toggle(page: str) -> str:
-    """The page without its language switch. The switch saves a choice for a signed-in person (POST /prefs/lang), so a visitor who is not signed in gets none: the draw is shared, the server takes it out on the way."""
-    return _LANG_TOGGLE_RX.sub("", page, count=1)
 _PGRIP_SVG = ('<svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true" focusable="false"><g fill="currentColor"><circle cx="2.5" cy="3" r="1.4"/><circle cx="7.5" cy="3" r="1.4"/>'
               '<circle cx="2.5" cy="8" r="1.4"/><circle cx="7.5" cy="8" r="1.4"/><circle cx="2.5" cy="13" r="1.4"/><circle cx="7.5" cy="13" r="1.4"/></g></svg>')
 def _pgrip(sid: str) -> str:

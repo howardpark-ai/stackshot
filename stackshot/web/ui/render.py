@@ -16,7 +16,7 @@ from stackshot.web.ui import explain as _xp   # the "?" control that holds a pag
 from stackshot.web.ui import canvas as _ui_canvas   # the item's canvases, drawn on its page and in its brief (canvas.py)
 from stackshot.web.ui.render_css import (_ISTRIP_CSS, _ABOX_MAX_VH, _BTN_CSS, _PORDER_CSS, _ABOX_CSS, _MFILES_CSS, _CARDS_CSS,
     _MACH_CSS, _AUDITS_CSS, _RUN_CSS)   # the page CSS constants (render_css.py), under the names this module always had
-from stackshot.web.ui.render_js import (_THEME_KEY, _THEME_HEAD, _SST_HEAD, _AGE_FN, _TICK_JS, _LACT_JS, _APP_HEAD, _RELOAD_JS, _TOTOP_JS, _FOLD_GO, _FOLD_JS, _FOLD_HEAD, _HDR_JS, _STAMP_JS, _LANG_JS, _COPY_JS,
+from stackshot.web.ui.render_js import (_THEME_KEY, _THEME_HEAD, _SST_HEAD, _AGE_FN, _TICK_JS, _LACT_JS, _APP_HEAD, _RELOAD_JS, _TOTOP_JS, _FOLD_GO, _FOLD_JS, _FOLD_HEAD, _HDR_JS, _STAMP_JS, _COPY_JS,
     _SAID_JS, _THEME_JS, _PANEL_JS, _PORDER_JS, _ANSWER_JS, _CARDS_JS, _ABOX_JS, _SENDKEY_JS, _HOME_JS, _FORYOU_JS, _LANDED_JS, _BFCACHE_JS, _BUSY_JS, _LIVE_JS, _AUDIT_JS,
     _PANEL_DOCK_PX, _AUDIT_GROUPS, _AUDIT_NOTES)   # the page scripts and head blocks (render_js.py), under the names this module always had
 from stackshot.web.ui.render_text import (split_outside, next_steps, sentences, nested_html, _sent, when_words, age_words, link_label, m_link, anchor_key, dur, ago,
@@ -30,9 +30,9 @@ from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR
     ASK_FORM, parse_ask, OPTIONS_MIN, OPTIONS_MAX, OPTION_LABEL_MAX, OPTION_LINE_MAX, _watcher_ask, options_of, open_options, YESNO_OPTIONS, yesno_options, option_lines,
     confirmed_at, _FRESH_KEY, freshness, ask_of, open_ask, mockup_url, ref_links, draft_head_html, mockup_link, stale_tip, _vtime, id_href, item_href, shown_full, shown,
     rid, issue_url, rid_full, _page_key, proj_key, proj_top, NO_OUTCOME, outcome_word, _OUTCOME_KEYS, outcome_ui, outcome_of)   # the item and row state helpers (the render_state.py module), under the names this module always had
-from stackshot.web.ui.render_chrome import (_panel_btn, _PANEL_BTN, _PANEL_BTN_CLOSED, _theme_btn, _THEME_BTN, _RELOAD_FAB, _TOTOP_LINK, _FAB_PAIR, _top_fold, new_head,
-    completed_head, state_fold, _account_title, _viewer_is_admin, _landing, _view, _at, _audit_js, _logout_ui, _site_title, _AGE_AT, _rendered_line, _panel_frame,
-    _audit_word, _AUDIT_PACES, _AUDIT_MODES, _PANEL_LABELS, _PANEL_MOVES, panel_label, _lang_toggle, _LANG_TOGGLE_RX, strip_lang_toggle, _PGRIP_SVG, _pgrip, _PSEC_RX,
+from stackshot.web.ui.render_chrome import (_panel_btn, _PANEL_BTN, _PANEL_BTN_CLOSED, _RELOAD_FAB, _TOTOP_LINK, _FAB_PAIR, _top_fold, new_head,
+    completed_head, state_fold, _account_title, _viewer_is_admin, _landing, _view, _at, _audit_js, _sessions_ui, _site_title, _AGE_AT, _rendered_line, _panel_frame,
+    _audit_word, _AUDIT_PACES, _AUDIT_MODES, _PANEL_LABELS, _PANEL_MOVES, panel_label, _PGRIP_SVG, _pgrip, _PSEC_RX,
     apply_panel_order, _scoped, _PANEL_BODY, _PANEL_BODY_CLOSED, apply_panel_open, _CHROME, apply_lang, _abox, _SEND_ICON, _step_done_chip,
     _decision_send_chip, _send_btn, decide_words, _every_m, _stale_s)   # the panel, header and chrome helpers (the render_chrome.py module), under the names this module always had
 from stackshot.core.theme import CSS as _THEME_CSS   # the page colors: every :root color variable, in core/theme.css
@@ -354,7 +354,6 @@ class Board(LookupMixin, ItemMixin, BriefMixin, HomeMixin, PanelMixin):
 {_brief.panel_html()}
 <script>{_PANEL_JS}</script>
 <script>{_PORDER_JS}</script>
-<script>{_LANG_JS}</script>
 <script>{_FOLD_JS}</script>
 {self.sent_notes_html()}
 {_CARDS_JS}
