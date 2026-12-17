@@ -68,8 +68,8 @@ serves it.
     tok = open(client.mint("box-far")).read().strip(); H = {"Authorization": "Bearer " + tok}
     from starlette.testclient import TestClient
     seen_threads = []; _real = _rt_client._rt_canvas.client_payload
-    def spy(n):
-        seen_threads.append(threading.current_thread().name); return _real(n)
+    def spy(n, locale="en"):
+        seen_threads.append(threading.current_thread().name); return _real(n, locale)
     _rt_client._rt_canvas.client_payload = spy
     app = server.mcp.http_app()
     try:
@@ -201,7 +201,7 @@ other read; the answer is no-store JSON, made in a worker thread; a read-only st
         seen_threads.append(threading.current_thread().name); return _real(key, locale)
     _rt_client._client_item.payload = spy
     app = server.mcp.http_app()
-    FIELDS = ["key", "title", "state", "mover", "needs", "ask", "ask_ref", "step", "brief", "description", "canvases", "updated"]
+    FIELDS = ["key", "title", "state", "mover", "needs", "ask", "ask_ref", "step", "brief", "description", "options", "work", "answers", "timeline", "canvases", "updated"]
     try:
         with TestClient(app) as web:
             got = lambda key, h=None: web.get(f"/client/items/{key}", headers=H if h is None else h)
@@ -242,7 +242,7 @@ other read; the answer is no-store JSON, made in a worker thread; a read-only st
     check("a decision item: key, title without its prefix, state, mover, needs, ask and step",
           (j1["key"], j1["title"], j1["state"], j1["mover"], j1["needs"], j1["ask"], j1["step"]) == (_gh.shown("a1"), "a decision with its ask", "your-move", OWNER, ["decision"], ASK, "Oliver: pick one"), j1)
     check("brief and description are the stored text: the markdown link and the id stay, no HTML", j1["brief"] == BRIEF and j1["description"] == DESC and "<" not in j1["brief"] + j1["description"], j1)
-    check("no answer field: no options, no answers, and nothing of an answer's text is in the body", not ({"options", "answers", "answer", "choices"} & set(j1)) and "private answer text" not in a1.text and "Approve" not in a1.text, a1.text[:300])
+    check("options and answers are carried as stored: label and line, the answer's text, no more", j1["options"] == [{"label": "Approve", "line": "Take it."}, {"label": "Decline", "line": "Leave it."}] and [x["text"] for x in j1["answers"]] == ["a private answer text"] and j1["work"] == [] and j1["timeline"] == [], j1)
     check("the owner's step: state your-move, mover the owner, no ask, the step as stored, no needs", (j2["state"], j2["mover"], j2["needs"], j2["ask"], j2["step"]) == ("your-move", OWNER, [], "", "Oliver: open the preview and look at the header"), j2)
     check("an item an agent moves: state agents, the agent as mover", (j3["state"], j3["mover"], j3["step"], j3["ask"]) == ("agents", "alpha-builder", "", ""), j3)
     check("a closed item: state closed, no mover, no needs, no ask, no step", (j4["state"], j4["mover"], j4["needs"], j4["ask"], j4["step"]) == ("closed", "", [], "", ""), j4)

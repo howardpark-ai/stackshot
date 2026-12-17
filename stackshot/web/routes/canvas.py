@@ -19,6 +19,8 @@ from starlette.responses import HTMLResponse, PlainTextResponse, Response
 from stackshot.github import ghsync as _gh
 from stackshot.service import canvas as _canvas
 from stackshot.service import canvas_page as _canvas_page
+from stackshot.service import translate as _translate
+from stackshot.web import i18n as _i18n
 from stackshot.web.auth.signin import _ui_guard
 from stackshot.web.ui import canvas as _ui_canvas, under
 
@@ -61,8 +63,18 @@ def _with_defaults(data: bytes, theme: str = "", fit: bool = False, rec: dict[st
     return data if out == text else out.encode("utf-8")
 
 
-def client_payload(number: str) -> tuple[int, dict[str, Any]]:
-    """`GET /client/canvases/{n}` (routes/client_api.py): the current page of one canvas for a client caller, read only. (status, JSON body): 200 `{number, title, html}`, `html` the page as the raw address serves it (`_with_defaults`: the stored
+def in_korean(data: bytes, number: int, entry: dict[str, Any]) -> bytes:
+    """The Korean copy of a page that the translator has finished (service/translate.py `canvas_page`), else the stored bytes: a page with no copy yet, or not UTF-8 text, is served as it is."""
+    try:
+        text = data.decode("utf-8")
+        ko = _translate.canvas_page(number, entry["sha256"], text)
+    except (UnicodeDecodeError, OSError):
+        return data
+    return data if ko is None else ko.encode("utf-8")
+
+
+def client_payload(number: str, locale: str = "en") -> tuple[int, dict[str, Any]]:
+    """`GET /client/canvases/{n}` (routes/client_api.py): the current page of one canvas for a client caller, read only. (status, JSON body): 200 `{number, title, html}` (`locale` ko: the Korean title and page where the translator has them, the English where not), `html` the page as the raw address serves it (`_with_defaults`: the stored
     bytes with the base theme, link color and tooltip where the page needs them; an invalid byte read as U+FFFD, no decision block); 404 for a number that is no canvas number, a canvas the store lacks or one with no current page yet; 500 for a record
     or page file the store holds and cannot read. The page is the author's own markup: the caller draws it in a sandboxed frame without allow-same-origin, as the board's shell does."""
     n = str(number or "").strip()
@@ -76,7 +88,9 @@ def client_payload(number: str) -> tuple[int, dict[str, Any]]:
         return 500, {"error": f"canvas {n} cannot be read: {e.__class__.__name__}"}
     if rec is None or entry is None or data is None:
         return 404, {"error": f"no canvas {n}: the store has none, or it has no current page"}
-    return 200, {"number": int(n), "title": rec["title"], "html": _with_defaults(data).decode("utf-8", errors="replace")}
+    ko = locale == _translate.LANG
+    return 200, {"number": int(n), "title": _translate.canvas_title(int(n), rec["title"]) if ko else rec["title"],
+                 "html": _with_defaults(in_korean(data, int(n), entry) if ko else data).decode("utf-8", errors="replace")}
 
 
 def _not_found() -> Response:
@@ -113,6 +127,8 @@ async def canvas_raw(request: Request):
         return _not_found()
     theme = str(request.query_params.get("theme") or "")      # the board's theme, dark or light, when the page is drawn inside the board; anything else is the device's
     fit = request.query_params.get("fit") == "1"      # the board's panel asks for it; the shell's frame and the bare page do not
+    if request.query_params.get("lang") != "en" and _i18n.current() == _translate.LANG:      # a Korean reader gets the Korean copy where there is one; `?lang=en` is the original
+        data = in_korean(data, got[0]["number"], got[2])
     decide = fit and got[1] is None and request.query_params.get("decide") == "1"      # the newest canvas of an item, current page, in the board's panel or item page: the only place a block decides
     return Response(_with_defaults(data, theme if theme in _canvas_page.THEMES else "", fit, got[0] if decide else None), headers={"Content-Type": "text/html; charset=utf-8"})
 

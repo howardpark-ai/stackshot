@@ -33,6 +33,10 @@ The lists show the same translations: titles, the question and its options, the 
 
 It is a matter of drawing only. An answer button reads in Korean and posts the stored label. The text to paste (the draft) always shows as written, since it is copied and sent on as it is. The History and Comments folds show as written too.
 
+## Canvases and the client API
+
+The same thread translates a canvas's title and the text of its current page, and the one cache holds it (`canvas-<n>.json`, beside the items'). Only text nodes are translated, a few to a call: tags, attributes, comments, scripts, styles and the content of `pre`, `code`, `kbd`, `samp`, `svg`, `math`, `noscript`, `template` and `textarea` come back byte for byte, and a translation is escaped so it cannot open a tag. Each node is kept under the hash of its own text, so a revision sends only the words it changed; when every node has its Korean, the page's own sha256 is marked done (`page:<sha256>`), and until then the English page is what is served. No Korean copy of the HTML is stored, only the strings. A reader whose language is Korean gets the Korean copy at `/canvas/<n>/raw`; `?lang=en` gives the page as written. `GET /client/canvases/<n>?locale=ko` gives the Korean title and page the same way, and `GET /client/items/<key>?locale=ko` gives the options' `label` and `line`, the `text` of the `work`, `answers` and `timeline` rows and the canvases' titles in Korean, each in English where none is stored. `stackshot translate --backfill` also translates the canvases that were there before.
+
 ## The cache
 
 One file per item, `<state>/translations/ko/<id>.json`:

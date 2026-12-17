@@ -655,12 +655,15 @@ async def client_item(request: Request):
 
 
 async def client_canvas(request: Request):
-    """`GET /client/canvases/{n}`: the current page of one canvas, read only (routes/canvas.py `client_payload`). The callers `client_item` lets in: a machine's token or a live pass of an approved key."""
+    """`GET /client/canvases/{n}[?locale=ko]`: the current page of one canvas, read only (routes/canvas.py `client_payload`). The callers `client_item` lets in: a machine's token or a live pass of an approved key."""
     from starlette.concurrency import run_in_threadpool
     machine, _refused = _client_caller(request)
     if not machine:
         return PlainTextResponse("unauthorized: a machine token or a pass is required (Authorization: Bearer …)", status_code=401)
-    status, out = await run_in_threadpool(_rt_canvas.client_payload, str(request.path_params.get("n", "")))
+    locale = _client_words.asked(request.query_params)
+    if locale is None:
+        return JSONResponse({"error": _client_words.REFUSAL}, status_code=400, headers={"Cache-Control": "no-store"})
+    status, out = await run_in_threadpool(_rt_canvas.client_payload, str(request.path_params.get("n", "")), locale)
     return JSONResponse(out, status_code=status, headers={"Cache-Control": "no-store"})
 
 
