@@ -213,6 +213,12 @@ def _id_words(gid: str, names: tuple[str, ...] | None = None, prefix: str | None
     return " ".join(dict.fromkeys((*_gh.id_forms(_gh.shown(gid, prefix), names), gid)))
 
 
+def item_fields(r: dict[str, Any]) -> list[Any]:
+    """The texts of an item's record that its body is made of, in order: goal, description, outcome, next, ask (those that hold something)."""
+    m = r.get("metadata") or {}
+    return [x for x in (m.get("goal"), r.get("description"), m.get("outcome_text"), _actors.text(m.get("next")), m.get("ask")) if x and str(x).strip()]
+
+
 def _prepare_item(board: Any, r: dict[str, Any], history: bool) -> dict[str, Any]:
     """What one item's rows will be: no database and no lock (the History is a git read). → {gid, sig, title, body, events, full}.
     `full` is False when the History is not there: not asked for (the results page never waits on git), or empty, which is what a git timeout or error looks like
@@ -225,8 +231,7 @@ def _prepare_item(board: Any, r: dict[str, Any], history: bool) -> dict[str, Any
         r = {**r, "subject": cur.get("subject"), "description": cur.get("description"), "metadata": cur.get("metadata") or {}, "status": cur.get("status") or r.get("status")}
     except (OSError, ValueError, KeyError):
         pass
-    m = r.get("metadata") or {}
-    body = "\n".join(_clean(x, CAP["item"]) for x in (m.get("goal"), r.get("description"), m.get("outcome_text"), _actors.text(m.get("next")), m.get("ask")) if x and str(x).strip())
+    body = "\n".join(_clean(x, CAP["item"]) for x in item_fields(r))
     ids = _id_words(gid)
     events: list[tuple[float, str, str]] = []
     if history:

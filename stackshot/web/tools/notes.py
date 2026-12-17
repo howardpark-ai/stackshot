@@ -29,6 +29,7 @@ from stackshot.model.field_gates import _next_len, _next_line_max
 from stackshot.model.ids import _norm_id
 from stackshot.model.needs import _needs_kinds
 from stackshot.projects import projects as _prj
+from stackshot.service import client_words as _client_words
 from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
 from stackshot.service import foryou_events as _fyev
@@ -303,16 +304,17 @@ def _holds_unexplained() -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: (r["at"], r["gid"]))
 
 
-def _holds_report() -> str:
-    """The unexplained holds as the client prints them: one line each, for the item's mover to release one by one."""
+def _holds_report(locale: str = "en") -> str:
+    """The unexplained holds as the client prints them: one line each, for the item's mover to release one by one. `locale` ko: each line's title in the Korean the translator stored (service/client_words.py), else as stored."""
     rows = _holds_unexplained()
+    words = _client_words.Words(locale)
     if not rows:
         return "no open item is parked without something holding it\n"
     out = [f"{len(rows)} open item(s) parked that nothing holds now (no open after, pane recycle, needs external or item-scoped anchor); "
            "its mover releases each with update clear_hold=true (the server takes it from any session that writes the item), or gives it its condition; the mover shown is who holds it:"]
     for r in rows:
         when = _rmod.when_words(dt.datetime.fromtimestamp(r["at"], _wttext.ZONE)) if r["at"] else "before the record"
-        out.append(f"{_gh.shown(r['gid'])} · mover {r['owner'] or 'none'} · wake {r['wake'] or 'none'} · set by {r['by'] or 'unknown'} ({when}) · {r['subject']}")
+        out.append(f"{_gh.shown(r['gid'])} · mover {r['owner'] or 'none'} · wake {r['wake'] or 'none'} · set by {r['by'] or 'unknown'} ({when}) · {words.within(r['gid'], r['subject'])}")
     return "\n".join(out) + "\n"
 
 

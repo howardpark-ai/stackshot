@@ -69,7 +69,7 @@ from stackshot.waits import waiting as _wt
 NO_SUCH_READ = "no such read"       # what the client API answers (404) to a verb no branch of _client_get took; the route reads it to tell a verb it handled from a guess
 
 
-_LOCALE_READS = ("items", "involved", "your-move", "requests")
+_LOCALE_READS = ("items", "involved", "your-move", "requests", "for-you", "holds", "answer")
 
 
 def _in_locale(got: tuple[int, str, str], locale: str, fields: tuple[str, ...]) -> tuple[int, str, str]:
@@ -153,7 +153,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
     if what == "anchors-record":        # the anchors map as its file holds it (client.py get anchors-record)
         return _client_anchors_record()
     if what == "answer":                # a script reads the owner's latest board answer on an item (client.py get answer <board name>#N)
-        return _handover._client_answer(str(params.get("key") or ""))
+        return _handover._client_answer(str(params.get("key") or ""), _words.Words(locale))
     if what == "notice":                # a script reads what the router did with a notice (client.py get notice <id>): the text get(item_id=<id>) shows
         nid = _hooks().notice_asked("notice " + str(params.get("key") or "").strip())
         if not nid:
@@ -170,7 +170,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
     if what == "test-items":            # the explicit list of the test items, which no other list shows (client.py get test-items)
         return _client_test_items()
     if what == "holds":                 # the open items on hold whose hold names no reason: read only, each mover releases its own
-        return 200, "text/plain; charset=utf-8", _hooks().holds_report()
+        return 200, "text/plain; charset=utf-8", _hooks().holds_report(locale=locale)
     if what == "inbox-holds":           # what is held on sessions' inboxes (fleet/inbox_holds.py): {holds: [{kind, key, origin, since, expires}]}, one key's with ?key=
         return 200, "application/json", json.dumps(_inbox_holds.listing(str(params.get("key") or "").strip()), ensure_ascii=False)
     if what == "inbox-waiting":         # does a line wait for this session (?key=<name>[,<transcript id>]): {keys, hub, msg, waiting, held}; held or not it counts
@@ -186,8 +186,8 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         with _passmemo.scope():         # each row's mover reads the session roles: built once for the read
             return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale)), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
-        return 200, "application/json", json.dumps(_fy.payload(), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>] | open-records?key=<session> | anchors-record | projects-record | roster | answer?key=<item id> | notice?key=<notice id> | holds | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
+        return 200, "application/json", json.dumps(_words.localize_for_you(_fy.payload(), _words.Words(locale)), ensure_ascii=False)
+    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>] | open-records?key=<session> | anchors-record | projects-record | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
 
 
 def _json_file(path: Any) -> Any:

@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime as dt
 import sys
 import time
-from typing import Any
+from typing import Any, Callable
 
 from fastmcp.exceptions import ToolError
 
@@ -41,7 +41,7 @@ from stackshot.waits import waiting as _wt
 from stackshot.waits import watchers as _watch
 
 
-def _answer_line(item: dict[str, Any]) -> str:
+def _answer_line(item: dict[str, Any], tr: Callable[[Any], Any] | None = None) -> str:
     """The owner's answer on an item as the one line `client.py get answer` prints: `<kind>` TAB `<chosen option's label>` TAB `<text>` TAB
     `<when>`; "" when he has not answered. It is his newest decision (kind decision: he answered the item, with an option or in words),
     even when he commented after it; only when he has decided nothing, his newest comment (kind comment). So a later comment never
@@ -52,7 +52,7 @@ def _answer_line(item: dict[str, Any]) -> str:
     answered, which step, and whose step the item stayed on after it: one member's Done need not end the step (_share_step). That is read from
     the answer's record (`left_with`), so it stays true of the answer when a later step is set. A comment's text opens with who wrote it too (`<name>: <text>`, the name alone when there is no text). A decision's text stays the words typed, so a reader of the parked question's answer takes them as before; who decided is a fifth field, after the time, on such a board.
     There a decision that settles nothing for the one asked (member_gates.partial: another member's Done or note on a shared step) never takes the place of one, and when the line has to show it (the item
-    holds no decision that counts) its kind is comment."""
+    holds no decision that counts) its kind is comment. `tr` puts the text and the step the line quotes in the reader's language (the client's `locale=ko`: the Korean the translator stored, else the words as stored); the option's label stays as stored, since a script matches it."""
     ans = _hooks().answers_of(item)
     if not ans:
         return ""
@@ -62,7 +62,7 @@ def _answer_line(item: dict[str, Any]) -> str:
         when = dt.datetime.fromtimestamp(float(a["ts"]), _hooks().zone()).isoformat(timespec="seconds")
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         when = ""
-    text, step, held = one(a.get("text")), one(a.get("step")), one(a.get("left_with"))
+    text, step, held = one(tr(a.get("text")) if tr else a.get("text")), one(tr(a.get("step")) if tr else a.get("step")), one(a.get("left_with"))
     comment = a.get("kind") == "comment" or _mgates.partial(a)
     if held:
         part = f"{_members.recorded_by(a)}, on the step “{step}” (after this answer the item was still on a step, with {held})"
@@ -75,16 +75,17 @@ def _answer_line(item: dict[str, Any]) -> str:
     return f"{'comment' if comment else 'decision'}\t{one(a.get('choice'))}\t{text}\t{when}" + (f"\t{by}" if by else "")
 
 
-def _client_answer(key: str) -> tuple[int, str, str]:
+def _client_answer(key: str, words: Callable[[str, Any], Any] | None = None) -> tuple[int, str, str]:
     """`client.py get answer board#N` -> (status, content type, body): the answer line (_answer_line) or an empty body, 404 for an id that
-    names no item."""
+    names no item. `words` is the client's Words for the `locale` asked (service/client_words.py); None or English gives the line as it was."""
     if not key.strip():
         return 400, "text/plain", "key = an item id as shown: board#<n>"
     try:
-        it = _svcstore._load(_norm_id(key))
+        gid = _norm_id(key)
+        it = _svcstore._load(gid)
     except ToolError as e:
         return 404, "text/plain", str(e)
-    line = _answer_line(it)
+    line = _answer_line(it, (lambda v: words(gid, v)) if words is not None and getattr(words, "on", False) else None)
     return 200, "text/plain; charset=utf-8", line + "\n" if line else ""
 
 
