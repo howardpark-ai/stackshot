@@ -244,6 +244,45 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
 check("--checked with no --sha: usage, exit 1, nothing sent", rc == 1 and len(sent) == n_sent)
 check("client.py's help and usage name --checked", "--checked <commit>" in pathlib.Path(client.__file__).read_text() and "--checked" in client.RELEASED_USAGE)
 
+# ---- 7b. a [released.repos] repository: its release deploys the merge to its own checkout, and that deploy is the proof (`released --checked <the checkout's HEAD>`): the live line says "deployed at"
+SIB = "example-owner/sibling"; SC = T / "sib"
+def surl(n): return f"https://github.com/{SIB}/pull/{n}"
+def sg(*a): return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=SC, env=genv, capture_output=True, text=True, check=True).stdout.strip()
+SC.mkdir(); sg("init", "-q", "-b", "main"); (SC / "f").write_text("0"); sg("add", "f"); sg("commit", "-qm", "base"); SBASE = sg("rev-parse", "HEAD")
+sg("checkout", "-qb", "topic7"); (SC / "f").write_text("7"); sg("commit", "-qam", "change 7"); sg("checkout", "-q", "main")
+sg("merge", "-q", "--no-ff", "-m", "Merge pull request #7 from example-owner/topic7", "topic7"); SM7 = sg("rev-parse", "HEAD")
+sg("commit", "-q", "--allow-empty", "-m", "a later commit"); SHEAD = sg("rev-parse", "HEAD")
+fixtures()
+item(14, "home-builder: verify the pages")                                                        # anchored to the sibling's PR 7
+item(15, "home-builder: verify the pages")                                                        # anchored to this repository's PR #7 only: never the sibling's #7
+a = json.loads((T / "store/anchors.json").read_text())
+a["projects/alpha"] += [{"url": surl(7), "items": ["a14"], "added": 1, "by": "t"}, {"url": url(7), "items": ["a15"], "added": 1, "by": "t"}]
+(T / "store/anchors.json").write_text(json.dumps(a))
+SALL = (14, 15)
+def ssnap(): return {i: raw(i) for i in SALL}
+sline = lambda tip: re.compile(rf"^PR {re.escape(SIB)}#7 live \d\d:\d\d \(deployed at {tip[:7]}\)$")
+_cfg.CFG["released"] = {"repos": {SIB: {"checkout": str(SC)}}}
+try:
+    s1 = ssnap(); p1 = len(pushes())
+    for why, call in (("a checked commit that does not hold the merge", lambda: released_svc.released(surl(7), sha=SM7, checked=SBASE)),
+                      ("a checked commit the checkout does not know", lambda: released_svc.released(surl(7), sha=SM7, checked="deadbeef00")),
+                      ("a checked value that is no commit (a path)", lambda: released_svc.released(surl(7), sha=SM7, checked="../../etc/passwd"))):
+        try: call(); check(f"foreign refused: {why}", False)
+        except ToolError as e: check(f"foreign refused: {why}", str(e).startswith("Refused:") and "live check passed at a commit is of this repository's site" not in str(e), str(e))
+    check("…nothing written and nobody told by the refusals", ssnap() == s1 and len(pushes()) == p1)
+    r = released_svc.released(surl(7), sha=SM7, checked=SHEAD)
+    check("a [released.repos] PR with --checked: the live line is written on the item anchored to it, nothing settled, nothing else touched",
+          [x["item"] for x in r["live"]] == ["a14"] and r["items"] == [] and r["live"][0]["action"] == "written" and r["proof"] == f"deployed at {SHEAD[:7]}"
+          and [i for i in SALL if raw(i) != s1[i]] == [14], r)
+    check("…its timeline line says the PR of that repository is live, deployed at the checkout's commit", [t for t in lines(14) if " live " in t] and sline(SHEAD).match([t for t in lines(14) if " live " in t][0]), lines(14))
+    check("…the item stays open, no step is ticked and no mover is told", rd(14)["status"] == "open" and rd(14)["metadata"].get("next") == "home-builder: verify the pages" and len(pushes()) == p1, (rd(14)["status"], pushes()[p1:]))
+    check("…a live line is written once: a second call writes nothing", released_svc.released(surl(7), sha=SM7, checked=SHEAD)["live"][0]["action"] == "already" and sum(" live " in t for t in lines(14)) == 1)
+    d = released_svc.released(surl(7), sha=SM7, checked=SHEAD, dry=True)
+    check("…a dry call writes nothing", d["live"][0]["action"] == "already")
+finally:
+    _cfg.CFG.pop("released", None)
+fixtures()
+
 # ---- 8. release.sh: a live check that passed tells the server, once per released PR; one that did not tells nothing
 rel = pathlib.Path(STACK, "release.sh").read_text(encoding="utf-8")
 pass_lines = [l for l in rel.splitlines() if "lc_passed=1" in l or re.search(r'lc_sha="\$sha"', l)]

@@ -9,7 +9,7 @@ by-hand rollback; 2 SOFT files the item and reports, no pause; 64, 124 (timeout)
 report, no pause, no item. A host with no public address, and a live checkout that no longer holds the deployed commit, skip the check with a warning in the report. The arguments the check gets.
 
     tests/run-suite release_livecheck        → exit 0 / 1"""
-import http.server, json, os, pathlib, re, subprocess, sys, threading
+import http.server, json, os, pathlib, re, shutil, subprocess, sys, threading
 import _scratch
 
 STACK = pathlib.Path(__file__).resolve().parent.parent
@@ -49,6 +49,7 @@ DRIVER = '''set -uo pipefail
 D="$RT_DIR"; HERE="$RT_DIR/co"; cd "$HERE"
 LOCK_FILE="$D/deploy.lock"; LAST_GOOD="$D/last-good"; LOGDIR="$D/releases"; QUEUE="$LOGDIR/queue"; REPORT_TO=projects/example
 trace() { :; }
+OTHER="${RT_OTHER:-}"; E="${RT_E:-}"; LIVE_ENGINE="$D/engine"; REPO=example-owner/other; lc_passed="${RT_LC_PASSED:-0}"; lc_sha="${RT_LC_SHA:-}"
 say() { echo "SAY $*"; }
 tell() { printf '%s\\n' "$1" >> "$D/tell.log"; }
 @FUNCS@
@@ -56,6 +57,13 @@ tell() { printf '%s\\n' "$1" >> "$D/tell.log"; }
 [ -z "${RT_QLOCK_BUSY:-}" ] || q_locked() { say "the queue lock $QUEUE.lock was not free for 30 s"; return 3; }   # the lock held by someone else: q_locked's own 30 s wait is not waited for
 "$@"
 '''
+
+
+UV_STUB = """#!/bin/bash
+printf '%s\\n' "$*" >> "$RT_DIR/uv.log"
+[ -z "${RT_UV_FAIL:-}" ] || { echo "stackshot: 400 Refused: no" >&2; exit 1; }
+echo "stackshot: PR #7: wrote the live line"
+"""
 
 
 def world(name, cfg=None, live="stub"):
@@ -73,6 +81,9 @@ def world(name, cfg=None, live="stub"):
         (co / "stackshot/tools").mkdir()
         for rel in ("stackshot/__init__.py", "stackshot/tools/__init__.py", "stackshot/tools/unit_freshness.py", "deploy.sh"):
             (co / rel).write_text((STACK / rel).read_text())
+    (d / "bin").mkdir()
+    (d / "bin/uv").write_text(UV_STUB)
+    (d / "bin/uv").chmod(0o755)
     (d / "driver.sh").write_text(DRIVER.replace("@FUNCS@", FUNCS).replace("@BLOCK@", BLOCK))
     for a in (["init", "-q", "-b", "main"], ["commit", "-q", "--allow-empty", "-m", "one"], ["commit", "-q", "--allow-empty", "-m", "two"]):
         subprocess.run(["git", *a], cwd=co, env={**ENV, **GIT}, check=True, capture_output=True)
@@ -86,7 +97,7 @@ def git(d, *a):
 
 
 def run(d, *call, **env):
-    e = {**ENV, **GIT, "RT_DIR": str(d), "RT_CFG": (d / "cfg.json").read_text(), "PYTHONDONTWRITEBYTECODE": "1", **{k: str(v) for k, v in env.items()}}
+    e = {**ENV, **GIT, "PATH": f"{d}/bin:{ENV.get('PATH', '')}", "RT_DIR": str(d), "RT_CFG": (d / "cfg.json").read_text(), "PYTHONDONTWRITEBYTECODE": "1", **{k: str(v) for k, v in env.items()}}
     r = subprocess.run(["bash", str(d / "driver.sh"), *call], env=e, capture_output=True, text=True, timeout=120)
     return r
 
@@ -385,6 +396,36 @@ for fn, rel, lab in (("run_group", r'released "\$m" "\$M"', "group"), ("run", r'
         check(f"{lab} route: the not-live branch calls none", nl > 0 and end > nl and not [i for i in c if nl <= i <= end], (nl, end, c))
 check("rollback() calls none", not calls_in(body("rollback")))
 check("only the two routes call live_check_after (four calls outside its own block)", len([l for l in SRC.splitlines() if re.search(r"(^\s*|[;{]\s*)live_check_after ", l.split("   #")[0]) and not l.startswith("live_check_after")]) == 4)
+
+# ---------------------------------------------------------------- live_line: the call that writes a pull request's live line
+MERGE = "a" * 40
+
+
+def uv_calls(d):
+    return lines(rd(d, "uv.log"))
+
+
+d = world("live-line-own-pass")
+head = git(d, "rev-parse", "HEAD")
+r = run(d, "live_line", "7", MERGE, RT_LC_PASSED=1, RT_LC_SHA=head)
+check("live_line, this repository, live check passed: one `released --checked <the checked commit>` call", r.returncode == 0 and len(uv_calls(d)) == 1 and uv_calls(d)[0].endswith(f"released --pr https://github.com/example-owner/other/pull/7 --sha {MERGE} --checked {head}") and "live line of PR #7" in r.stdout, (r.stdout, uv_calls(d)))
+d = world("live-line-own-nopass")
+r = run(d, "live_line", "7", MERGE)
+check("live_line, this repository, no live check that passed: no call", r.returncode == 0 and not uv_calls(d) and "live line" not in r.stdout, (r.stdout, uv_calls(d)))
+d = world("live-line-other")
+head = git(d, "rev-parse", "HEAD")
+r = run(d, "live_line", "7", MERGE, RT_OTHER=1, RT_E=f"{d}/engine/")
+check("live_line, another repository (--repo, no live check), after its deploy: one `released --checked <the checkout's HEAD>` call through the engine's client",
+      r.returncode == 0 and len(uv_calls(d)) == 1 and uv_calls(d)[0].endswith(f"{d}/engine/stackshot/fleet/client.py released --pr https://github.com/example-owner/other/pull/7 --sha {MERGE} --checked {head}") and "live line of PR #7" in r.stdout, (r.stdout, uv_calls(d)))
+d = world("live-line-other-fail")
+r = run(d, "live_line", "7", MERGE, RT_OTHER=1, RT_UV_FAIL=1)
+check("live_line, another repository, the server refuses: a log line, the release is not failed", r.returncode == 0 and "the live line of PR #7 was not written" in r.stdout, (r.returncode, r.stdout))
+d = world("live-line-other-nohead")
+shutil.rmtree(d / "co/.git")
+r = run(d, "live_line", "7", MERGE, RT_OTHER=1)
+check("live_line, another repository, a checkout with no readable HEAD: no call", r.returncode == 0 and not uv_calls(d), (r.stdout, uv_calls(d)))
+live_calls = [l for l in SRC.splitlines() if re.search(r'\blive_line "', l.split("   #")[0]) and not l.startswith("live_line")]
+check("every live_line call follows a live_check_after call on its line, in the group and the single route (four calls: each after the deploy went through)", len(live_calls) == 4 and all(l.index("live_check_after ") < l.index("live_line ") for l in live_calls), live_calls)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} passed" + (f" — FAILED: {', '.join(fails)}" if fails else ""))
 sys.exit(1 if fails else 0)
