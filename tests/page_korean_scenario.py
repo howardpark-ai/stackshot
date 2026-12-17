@@ -103,6 +103,52 @@ bad = ct.localize("<p>Some words</p>", lambda s: "<script>alert(1)</script> & mo
 check("page_nodes: a translation is escaped, so it opens no tag", bad == "<p>&lt;script&gt;alert(1)&lt;/script&gt; &amp; more</p>", bad)
 check("page_nodes: an unclosed tag or script costs nothing and breaks nothing", ct.localize("<p>Some words <script>var a = 1;", lambda s: s.upper()) == "<p>SOME WORDS <script>var a = 1;" and ct.nodes("<p>x <b") == ["x <b"], ct.nodes("<p>x <b"))
 
+# the scan costs time in step with the page, not with its square (a page is user written, and a request thread or the translator thread reads it)
+OLD_TAG = re.compile(r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<[!?][^>]*>|</?[A-Za-z][^\s/>]*(?:\"[^\"]*\"|'[^']*'|[^>\"'])*>", re.S)   # the tag pattern as it was before the scan was made linear
+
+
+def old_nodes(text):
+    """The text nodes as the first scan found them (tags by OLD_TAG, then the same raw and skipped elements), for the pages below."""
+    raw, skip = {"script", "style", "textarea"}, {"pre", "code", "kbd", "samp", "svg", "math", "noscript", "template"}
+    out, depth, at, pos = [], 0, 0, 0
+    while True:
+        m = OLD_TAG.search(text, pos)
+        end = m.start() if m else len(text)
+        if end > at and not depth and text[at:end].strip():
+            out.append(text[at:end])
+        if not m:
+            return list(dict.fromkeys(c for c in (ct.collapse(x) for x in out) if c))
+        tag = m.group(0); named = re.match(r"</?([A-Za-z][^\s/>]*)", tag); pos = at = m.end()
+        if not named:
+            continue
+        name = named.group(1).lower(); closing = tag.startswith("</")
+        if name in raw and not closing and not tag.endswith("/>"):
+            close = re.compile(rf"</{re.escape(name)}(?![A-Za-z0-9])", re.I).search(text, pos); pos = at = close.start() if close else len(text)
+        elif name in skip:
+            depth = max(0, depth - 1) if closing else depth + (0 if tag.endswith("/>") else 1)
+
+
+NORMAL = [
+    SRC,
+    '<p title="a > b and c">Quoted greater than</p><a href=\'x>y\'>Single quoted</a><img alt="no > text" src="a.png"><p>After the image</p>',
+    '<!-- <p>hidden words</p> --><p>Shown words</p><!--> odd comment <p>Next words</p><![CDATA[ not text ]]><?php echo "x" ?><!DOCTYPE html><p>Last words</p>',
+    '<div><ul><li>One <b>bold <i>and italic</i></b> end</li><li>Two</li></ul><svg><text>Never listed</text></svg><p>Three</p></div><br/><p>Four<br>five</p>',
+    '<script src="a.js"></script><p>Between scripts</p><style>p > a { color: red }</style><SCRIPT>if (a<b) x()</SCRIPT><p>Upper case tags</p><template><p>Skipped</p></template><p>Back again</p>',
+    '<p>Unclosed words <b',
+    '<p>Fish &amp; chips &lt;tag&gt;</p><p>  spaced \n out  </p><textarea>kept <b>as is</b></textarea><p>Tail words',
+    '<a\nhref="x"\n  class=\'y\'>Multi line tag</a><input value="1 > 0" disabled><p>Done</p>',
+]
+for i, page in enumerate(NORMAL):
+    check(f"page_nodes: normal page {i + 1} gives the nodes it gave before the scan was linear", ct.nodes(page) == old_nodes(page), (ct.nodes(page), old_nodes(page)))
+check("page_nodes: the quoted greater-than page gives its words", ct.nodes(NORMAL[1]) == ["Quoted greater than", "Single quoted", "After the image"], ct.nodes(NORMAL[1]))
+check("page_nodes: comments, cdata and script bodies give no words", ct.nodes(NORMAL[2]) == ["Shown words", "odd comment", "Next words", "Last words"] and ct.nodes(NORMAL[4]) == ["Between scripts", "Upper case tags", "Back again"], (ct.nodes(NORMAL[2]), ct.nodes(NORMAL[4])))
+check("page_nodes: nested tags give each run of words", ct.nodes(NORMAL[3]) == ["One", "bold", "and italic", "end", "Two", "Three", "Four", "five"], ct.nodes(NORMAL[3]))
+check("page_nodes: a Korean copy is stitched back into a normal page the same way", ct.localize(NORMAL[3], lambda s: s.upper()) == "<div><ul><li>ONE <b>BOLD <i>AND ITALIC</i></b> END</li><li>TWO</li></ul><svg><text>Never listed</text></svg><p>THREE</p></div><br/><p>FOUR<br>FIVE</p>", ct.localize(NORMAL[3], lambda s: s.upper()))
+for label, unit, count, tail in (("unclosed div tags", "<div ", 8000, ""), ("unclosed tags with a quote", "<a '", 8000, '"'), ("unclosed tags, a word between", "<p x", 8000, " word ")):
+    page = "<p>Start words</p>" + unit * count + tail
+    t0 = time.monotonic(); got = ct.nodes(page); seen = time.monotonic() - t0
+    check(f"page_nodes: {count} {label} are scanned in under 2 seconds (took {seen:.2f}s)", seen < 2.0 and got[0] == "Start words", (seen, len(got)))
+
 # ---------------------------------------------------------------- 2  the translator
 turn(True)
 P1 = ('<!doctype html><html><head><title>Quarterly report</title><style>body{color:red}</style><script>var note = "Do not translate this";</script></head>'
