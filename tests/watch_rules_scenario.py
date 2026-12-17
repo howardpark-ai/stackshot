@@ -1207,7 +1207,7 @@ An item that stores a wait_kind (time | item | anchor | relay | event) is watche
     GEN = "whose wait ended"
     item(960, wait_kind="time", until=f"{day(-1)}T09:00", mover=OWN, needs=[], next=f"{OWN}: call the landlord\n{OWN}: sign the lease", subject="[home] park ended with his steps open")
     item(961, wait_kind="time", until=f"{day(-1)}T09:00", mover=BACK, needs=[], subject="[home] park ended with no step of his")
-    item(962, wait_kind="time", until=f"{day(-1)}T09:00", mover=OWN, needs=[], ask="Decide: sign the lease? \u00b7 Recommend: Sign \u00b7 Stakes: the offer lapses Friday \u00b7 By: 2026-12-30",
+    item(962, wait_kind="time", until=f"{day(-1)}T09:00", mover=OWN, needs=[], next=f"{OWN}: sign the lease", ask="Decide: sign the lease? \u00b7 Recommend: Sign \u00b7 Stakes: the offer lapses Friday \u00b7 By: 2026-12-30",
          options=[{"label": "Sign", "line": "sign it", "recommended": True}, {"label": "Pass", "line": "pass on it", "recommended": False}], subject="[home] park ended with a real ask")
     reset(); wakes_svc.wake_pass()
     m960, m961, m962 = mt(960), mt(961), mt(962)
