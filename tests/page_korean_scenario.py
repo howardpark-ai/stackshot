@@ -144,7 +144,7 @@ check("page_nodes: the quoted greater-than page gives its words", ct.nodes(NORMA
 check("page_nodes: comments, cdata and script bodies give no words", ct.nodes(NORMAL[2]) == ["Shown words", "odd comment", "Next words", "Last words"] and ct.nodes(NORMAL[4]) == ["Between scripts", "Upper case tags", "Back again"], (ct.nodes(NORMAL[2]), ct.nodes(NORMAL[4])))
 check("page_nodes: nested tags give each run of words", ct.nodes(NORMAL[3]) == ["One", "bold", "and italic", "end", "Two", "Three", "Four", "five"], ct.nodes(NORMAL[3]))
 check("page_nodes: a Korean copy is stitched back into a normal page the same way", ct.localize(NORMAL[3], lambda s: s.upper()) == "<div><ul><li>ONE <b>BOLD <i>AND ITALIC</i></b> END</li><li>TWO</li></ul><svg><text>Never listed</text></svg><p>THREE</p></div><br/><p>FOUR<br>FIVE</p>", ct.localize(NORMAL[3], lambda s: s.upper()))
-for label, unit, count, tail in (("unclosed div tags", "<div ", 8000, ""), ("unclosed tags with a quote", "<a '", 8000, '"'), ("unclosed tags, a word between", "<p x", 8000, " word ")):
+for label, unit, count, tail in (("unclosed div tags", "<div ", 8000, ""), ("unclosed tags with a quote", "<a '", 8000, '"'), ("unclosed tags, a word between", "<p x", 8000, " word "), ("unclosed comments", "<!--x>", 8000, "")):
     page = "<p>Start words</p>" + unit * count + tail
     t0 = time.monotonic(); got = ct.nodes(page); seen = time.monotonic() - t0
     check(f"page_nodes: {count} {label} are scanned in under 2 seconds (took {seen:.2f}s)", seen < 2.0 and got[0] == "Start words", (seen, len(got)))

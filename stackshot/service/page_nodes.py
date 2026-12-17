@@ -10,10 +10,68 @@ import html as _html
 import re
 from typing import Callable
 
-_TAG = re.compile(r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<[!?][^>]*>|</?[A-Za-z][^\s/>]*(?:\"[^\"]*\"|'[^']*'|[^>\"'])*>", re.S)
 _NAME = re.compile(r"</?([A-Za-z][^\s/>]*)")
+_OPEN = re.compile(r"</?[A-Za-z][^\s/>]*")      # a tag's name; what follows is read up to the `>` that is outside quotes
+_STEP = re.compile(r"[^>\"']*")
 _RAW = frozenset(("script", "style", "textarea"))      # their content ends at the next closing tag of the same name, whatever it holds
 _SKIP = frozenset(("pre", "code", "kbd", "samp", "svg", "math", "noscript", "template"))      # their content is skipped while one is open
+
+
+class _Tags:
+    """The tags of a page, found left to right in one pass. A tag that never closes (a `<` with no `>` outside quotes after it) is text. A tag is read to its `>` in steps, each ending at a `>` or a quote;
+    where one step ends decides the rest, so a step that led to a failure is remembered and a later tag that reaches it fails at once. That keeps a page of thousands of unclosed tags linear."""
+
+    def __init__(self, text: str):
+        self.text = text
+        self.failed: set[int] = set()     # step ends from which no tag closes
+        self.run = (0, -1)                # the last run of plain characters read: it starts at `run[0]` and ends at `run[1]`
+        self.no_comment_end = self.no_cdata_end = False      # a search for the end of a comment or CDATA section ran to the end of the page and found none
+
+    def _attrs(self, i: int) -> int:
+        """The end of the tag whose name ends at `i`, or -1 when it does not close."""
+        text, seen = self.text, []
+        while True:
+            lo, hi = self.run
+            if not lo <= i <= hi:
+                hi = _STEP.match(text, i).end()
+                self.run = (i, hi)
+            if hi in self.failed:
+                break
+            seen.append(hi)
+            c = text[hi:hi + 1]
+            if c == ">":
+                return hi + 1
+            j = text.find(c, hi + 1) if c else -1
+            if j < 0:
+                break
+            i = j + 1
+        self.failed.update(seen)
+        return -1
+
+    def search(self, pos: int) -> tuple[int, int] | None:
+        text = self.text
+        while True:
+            i = text.find("<", pos)
+            if i < 0:
+                return None
+            pos = i + 1
+            head = text[i + 1:i + 2]
+            if head in ("!", "?"):
+                if text.startswith("<!--", i) and not self.no_comment_end:
+                    if (j := text.find("-->", i + 4)) >= 0:
+                        return i, j + 3
+                    self.no_comment_end = True
+                if text.startswith("<![CDATA[", i) and not self.no_cdata_end:
+                    if (j := text.find("]]>", i + 9)) >= 0:
+                        return i, j + 3
+                    self.no_cdata_end = True
+                j = text.find(">", i + 2)
+                if j < 0:
+                    return None
+                return i, j + 1
+            m = _OPEN.match(text, i)
+            if m and (end := self._attrs(m.end())) >= 0:
+                return i, end
 
 
 def _segments(text: str) -> list[tuple[int, int]]:
@@ -22,16 +80,17 @@ def _segments(text: str) -> list[tuple[int, int]]:
     depth = 0
     at = 0
     pos = 0
+    tags = _Tags(text)
     while True:
-        m = _TAG.search(text, pos)
-        end = m.start() if m else len(text)
+        m = tags.search(pos)
+        end = m[0] if m else len(text)
         if end > at and not depth and text[at:end].strip():
             out.append((at, end))
         if not m:
             return out
-        tag = m.group(0)
+        tag = text[m[0]:m[1]]
         named = _NAME.match(tag)
-        pos = at = m.end()
+        pos = at = m[1]
         if not named:
             continue
         name = named.group(1).lower()
