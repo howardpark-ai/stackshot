@@ -459,10 +459,12 @@ runs on every box.
                                 too); a line of another board's item reads "stackshot: [<board>] …", a board that cannot be asked is one
                                 "skipped" line and never changes the exit, and the "no open item" line names the boards looked on and
                                 those not asked. A second board's server reads the last-good record named by its [released] last_good.
-                                --checked <commit>: for release.sh after its live check ended "live_check: PASS" at that commit. The same
-                                refusals hold (and the PR must be of this repository, its merge an ancestor of <commit>), nothing is
-                                settled and nobody is told: the server writes one timeline line "PR #N live HH:MM (live check passed at
-                                <commit>)" and a History line on each open item the PR is tied to, waiting or not, once. One line per item.
+                                --checked <commit>: for release.sh after its live check ended "live_check: PASS" at that commit, or, for a PR
+                                of a [released.repos] repository, after its deploy left that checkout at <commit> (read there). The same
+                                refusals hold (and the PR's merge must be an ancestor of <commit>), nothing is settled and nobody is
+                                told: the server writes one timeline line "PR #N live HH:MM (live check passed at <commit>)", or "(deployed
+                                at <commit>)" for another repository, and a History line on each open item the PR is tied to, waiting or
+                                not, once. One line per item.
                                 The other boards are asked with the same --checked, as above. Exit 0 · 1 refused or not reached.
   client.py sweep-released [--dry-run]
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the

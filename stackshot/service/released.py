@@ -13,8 +13,8 @@ the item's other open steps remain"), stamped on the item so a rerun never sends
 the merge commit must be an ancestor of the last-good commit and of the checkout's HEAD read at call time, so a rollback or a main run still going settles nothing. Held items, items whose needs name a decision or a
 session other than the mover, and closed ones are left alone.
 
-A call that carries `checked` (release.sh, after a live check that passed at that commit) settles nothing and tells nobody: it writes the live line on each open item the pull request is tied to
-(`merge_progress.live_pass`), once.
+A call that carries `checked` (release.sh, after a live check that passed at that commit, or, for a repository in [released.repos], after its deploy left its checkout at that commit) settles nothing and tells
+nobody: it writes the live line on each open item the pull request is tied to (`merge_progress.live_pass`), once.
 
 The settle of one item is `proofs.proof_item` (service/proofs.py), the readers of git are service/released_live.py. What it still reaches in server.py comes through `Hooks` in service/checks_hooks.py.
 
@@ -68,13 +68,11 @@ def released(pr: str, sha: str = "", dry: bool = False, checked: str = "") -> di
     (read now). A pull request of a repository [released.repos] lists is live when its merge is an ancestor of that checkout's HEAD (`sha` optional: without it the merge is found in the
     checkout's log). Then every open item built for it is settled (released_item). → {"pr", "sha", "items": [rows]}.
     `checked`: the commit release.sh's live check passed at, sent once that check ended `live_check: PASS`. The same refusals hold, and the merge must be an ancestor of `checked` (a pull request of this repository only: the live
-    check is of this site); then nothing is settled and nobody is told: `merge_progress.live_pass` writes the live line on each open item the pull request is tied to. → {"pr", "sha", "items": [], "live": [rows]}."""
+    check is of this site); then nothing is settled and nobody is told: `merge_progress.live_pass` writes the live line on each open item the pull request is tied to. → {"pr", "sha", "items": [], "live": [rows], "proof": the words written}."""
     key = _hooks().pr_key(pr)
     own = _cfg.canon_repo(_hooks().own_repo())
     repo = key.rsplit("#", 1)[0] if key else ""
     foreign = bool(key) and repo != own and _live.released_foreign(repo) is not None
-    if checked and foreign:
-        raise ToolError(f"Refused: a live check passed at a commit is of this repository's site, and {_live.pr_shown(key)} is of {repo}; nothing written")
     if not key or (not foreign and (not own or repo != own)):
         raise ToolError(f"Refused: --pr takes a pull request URL of this repository ({own or 'no origin remote'}) or of a repository in [released.repos] ({_live.released_foreign_why()}): https://github.com/<owner>/<repo>/pull/<n> — got {pr!r}")
     n = int(key.rsplit("#", 1)[1])
@@ -117,16 +115,21 @@ def released(pr: str, sha: str = "", dry: bool = False, checked: str = "") -> di
     if not_live:
         raise ToolError(f"Refused: {shown} is not {'passed and ' if not foreign else ''}live: {not_live}; nothing written")
     now = time.time()
-    if checked:      # the live check passed at `checked`: the proof is read here, from the checkout, never taken from the caller
-        ck = _live.git_commit(str(checked).strip())
+    if checked:      # the proof is read here, from the checkout, never taken from the caller: this repository's live check passed at `checked`, or another repository's deploy left its checkout at it
+        what = "the commit its deploy left the checkout at" if foreign else "the commit the live check passed at"
+        try:
+            ck = _live.git_commit(str(checked).strip(), co)
+        except _live.Unread:
+            raise ToolError(cannot) from None
         if not ck:
-            raise ToolError(f"Refused: the commit {str(checked)[:40]!r} the live check passed at is not a commit this checkout knows; nothing written")
-        if not _live.git_ancestor(msha, ck):
-            raise ToolError(f"Refused: the merge {msha[:7]} of {shown} is not in {ck[:7]}, the commit the live check passed at; nothing written")
-        rows = _mprog.live_pass(key, f"live check passed at {ck[:7]}", now, dry)
+            raise ToolError(f"Refused: the commit {str(checked)[:40]!r} {'its deploy left the checkout at' if foreign else 'the live check passed at'} is not a commit {'the checkout of ' + repo if foreign else 'this checkout'} knows; nothing written")
+        if not _live.git_ancestor(msha, ck, co):
+            raise ToolError(f"Refused: the merge {msha[:7]} of {shown} is not in {ck[:7]}, {what}; nothing written")
+        proof = f"{'deployed' if foreign else 'live check passed'} at {ck[:7]}"
+        rows = _mprog.live_pass(key, proof, now, dry)
         if not dry and any(r["action"] == "written" for r in rows):
             _hooks().publish()
-        return {"pr": pr, "sha": msha, "items": [], "live": rows}
+        return {"pr": pr, "sha": msha, "items": [], "live": rows, "proof": proof}
     when = f"merged at {msha[:7]} on {_stallsvc.stall_when(mct)}, " + (f"in the checkout at {head[:7]}" if foreign else f"in the last-good commit {good[:7]}")
     anchors = _live.released_anchors()
     rows = []
