@@ -202,9 +202,43 @@ client.post = lambda what, body, timeout=30.0: (sent.append((what, body)), (200,
     {"item": "a1", "shown": "a1", "action": "written", "subject": "[home] item 1"}, {"item": "a2", "shown": "a2", "action": "already", "subject": "[home] item 2"}]}))[1]
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = client.main(["client.py", "released", "--pr", PR, "--sha", "0606060", "--checked", "abcdef1"])
-check("client.py released --checked posts the commit and asks no other board", rc == 0 and sent == [("released", {"pr": PR, "sha": "0606060", "checked": "abcdef1", "dry_run": False})], sent)
+check("client.py released --checked posts the commit to this board's server (no other board is configured here)", rc == 0 and sent == [("released", {"pr": PR, "sha": "0606060", "checked": "abcdef1", "dry_run": False})], sent)
 check("…and prints one line per item: the live line written, or there already",
       buf.getvalue().splitlines() == ["stackshot: PR #41: live check passed at abcdef1: wrote the live line on a1 — [home] item 1", "stackshot: PR #41: a2 shows it live already — [home] item 2"], buf.getvalue())
+# a second board: its server holds the item the pull request is tied to, and its live line is asked for with the same --checked
+import types
+from stackshot.core import boards as _bd
+dev = types.SimpleNamespace(name="dev", main=False, client_config=f"{tmp}/dev.toml"); down = types.SimpleNamespace(name="down", main=False, client_config=f"{tmp}/down.toml")
+asked = []
+def fake_run(cmd, **kw):
+    cfg = kw["env"]["STACKSHOT_CONFIG"]; asked.append((cmd[3:], cfg))
+    if cfg.endswith("down.toml"): return subprocess.CompletedProcess(cmd, 0, json.dumps({"status": 502, "error": "no route"}), "")
+    return subprocess.CompletedProcess(cmd, 0, json.dumps({"status": 200, "d": {"pr": PR, "live": [{"item": "d7", "action": "written", "subject": "[dev] item 7"}]}}), "")
+real_run, real_listing, real_post = client.subprocess.run, _bd.listing, client.post
+client.subprocess.run = fake_run; _bd.listing = lambda client_only=False: ([dev, down], [])
+client.post = lambda what, body, timeout=30.0: (200, {"pr": PR, "sha": M[41], "live": []})
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf): rc = client.main(["client.py", "released", "--pr", PR, "--sha", "0606060", "--checked", "abcdef1"])
+finally: client.subprocess.run, _bd.listing, client.post = real_run, real_listing, real_post
+check("released --checked asks every other board with --checked passed through", [a[0][a[0].index("--pr"):] for a in asked] == [["--pr", PR, "--sha", "0606060", "--checked", "abcdef1"]] * 2 and [a[1] for a in asked] == [f"{tmp}/dev.toml", f"{tmp}/down.toml"], asked)
+check("…the live line of the item on the other board names the board, a board that cannot be asked is a skipped line, and the release does not fail",
+      rc == 0 and buf.getvalue().splitlines() == ["stackshot: board down skipped: [502] no route", "stackshot: [dev] PR #41: live check passed at abcdef1: wrote the live line on d7 — [dev] item 7"], buf.getvalue())
+posted = []
+client.post = lambda what, body, timeout=30.0: (posted.append(body), (200, {"pr": PR, "live": []}))[1]
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf): rc = client.main(["client.py", "released-one", "--pr", PR, "--sha", "0606060", "--checked", "abcdef1"])
+finally: client.post = real_post
+check("released-one carries --checked to the server of its board", rc == 0 and posted == [{"pr": PR, "sha": "0606060", "checked": "abcdef1", "dry_run": False}], posted)
+client.subprocess.run = fake_run; _bd.listing = lambda client_only=False: ([down], [("old", "no config")])
+client.post = lambda what, body, timeout=30.0: (200, {"pr": PR, "live": []})
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf): rc = client.main(["client.py", "released", "--pr", PR, "--sha", "0606060", "--checked", "abcdef1"])
+finally: client.subprocess.run, _bd.listing, client.post = real_run, real_listing, real_post
+check("no item is tied to it on any board: the line says which boards were looked on and which could not be asked",
+      rc == 0 and buf.getvalue().splitlines()[-1] == "stackshot: PR #41: no open item is tied to it (looked on: main) (not asked: old, down)", buf.getvalue())
 n_sent = len(sent)
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()): rc = client.main(["client.py", "released", "--pr", PR, "--checked", "abc"])
 check("--checked with no --sha: usage, exit 1, nothing sent", rc == 1 and len(sent) == n_sent)
