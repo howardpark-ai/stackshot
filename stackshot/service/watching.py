@@ -26,6 +26,7 @@ from stackshot.model import ask_leaves as _askl
 from stackshot.model import draft as _draft
 from stackshot.model import member_gates as _mgates
 from stackshot.model import model as _model
+from stackshot.model import steps as _steps
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.needs import _after_of, _waits_decision
 from stackshot.router import routing as _routing
@@ -88,10 +89,9 @@ def _front_to_background(post: str, meta: dict[str, Any]) -> str:
     return (_anc.builder_of(project) or [""])[0]
 
 
-def watch_ask(gid: str, meta: dict[str, Any], what: str) -> tuple[str, list[dict[str, Any]]]:
-    """The question the owner gets when HE is the post-wake mover of a time, item or anchor wait: the ask and options the item already carries when they are valid. With none that parses, the
-    question he had before, in this order: the ask the server took off his move (`metadata.ask_left`, its options with it); a draft the item still holds (a send decision whose step the park closed:
-    Send / Change it / Don't send); else one in the ask's shape with two buttons (take it up, drop it) whose Stakes name the stored ask that did not parse, or what ended the wait."""
+def kept_ask(gid: str, meta: dict[str, Any]) -> tuple[str, list[dict[str, Any]]] | None:
+    """The question the item already holds for the owner when a wait he picks up ends, or None: a valid stored ask (with its options), else the ask the server took off his move (`metadata.ask_left`, its
+    options with it), else a draft the item still holds (a send decision whose step the park closed: Send / Change it / Don't send)."""
     ask, opts = str(meta.get("ask") or ""), _hooks().rmod_options_of({"metadata": meta}, raw=True)
     if _hooks().rmod_parse_ask(ask) is not None:      # a valid ask with no options is a yes/no: it comes back as written
         return ask, opts
@@ -99,13 +99,32 @@ def watch_ask(gid: str, meta: dict[str, Any], what: str) -> tuple[str, list[dict
     if left and _hooks().rmod_parse_ask(str(left.get("ask") or "")) is not None:      # the ask that was taken off his move and never replaced
         lopts = [o for o in left.get("options") or [] if isinstance(o, dict) and o.get("label")]
         return str(left["ask"]), lopts
-    shaped = lambda stakes, head=_watch.END_QUESTION.format(item=_gh.shown(gid)), rec=_watch.END_TAKE: f"Decide: {head} · Recommend: {rec} · Stakes: {stakes} · By: {_watch.END_NO_DATE}"
     sent_pending = _draft.to_send({"metadata": meta})      # he already answered Send and the session has not sent it: asking again could send it twice
     if _draft.kept({"metadata": meta}) and not sent_pending:      # a draft is a text waiting for his Send: the question is about it
-        ask = shaped(_watch.END_DRAFT_STAKES, _watch.END_DRAFT_QUESTION.format(item=_gh.shown(gid)), _watch.END_DRAFT_SEND)
+        ask = _shaped(_watch.END_DRAFT_STAKES, _watch.END_DRAFT_QUESTION.format(item=_gh.shown(gid)), _watch.END_DRAFT_SEND)
         if _hooks().rmod_parse_ask(ask) is not None:
             return ask, [{"label": l, "line": t, "recommended": l == _watch.END_DRAFT_SEND} for l, t in _watch.END_DRAFT_OPTIONS]
+    return None
+
+
+def _shaped(stakes: str, head: str, rec: str = _watch.END_TAKE) -> str:
+    return f"Decide: {head} \u00b7 Recommend: {rec} \u00b7 Stakes: {stakes} \u00b7 By: {_watch.END_NO_DATE}"
+
+
+def his_open_steps(meta: dict[str, Any]) -> bool:
+    """Has a member an open step of his own on the item (the checklist, or a line of `next` that names him)?"""
+    return bool(_steps.open_members(meta))
+
+
+def watch_ask(gid: str, meta: dict[str, Any], what: str) -> tuple[str, list[dict[str, Any]]]:
+    """The question the owner gets when HE is the post-wake mover of a time, item or anchor wait: the ask and options the item already carries (kept_ask). With none, the question he had before:
+    one in the ask's shape with two buttons (take it up, drop it) whose Stakes name the stored ask that did not parse, or what ended the wait. (watch_fire asks it only for an item with no step of his open.)"""
+    kept = kept_ask(gid, meta)
+    if kept is not None:
+        return kept
+    sent_pending = _draft.to_send({"metadata": meta})
     was = " ".join(str(meta.get("ask") or "").replace(" \u00b7 ", ", ").split())      # an ask that did not parse is still the question the item had: it goes in the Stakes
+    shaped = lambda stakes: _shaped(stakes, _watch.END_QUESTION.format(item=_gh.shown(gid)))
     ask = shaped(_watch.END_SENT_PENDING) if sent_pending else shaped(_clip_line(f"it was waiting on: {was}", 120)) if was else shaped(_clip_line(what, 90))
     if _hooks().rmod_parse_ask(ask) is None:
         ask = shaped(_watch.END_PLAIN)
@@ -206,12 +225,16 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         chased = _watch.chased_out(meta)
         list_relay = kind == _wl.LIST and cause == "backstop" and bool(_wl.lines_by_kind(meta, "relay"))      # the backstop day with a relay line still open asks the owner, as a relay's ask-by day does
         ask_him = (cause == "relay" and kind != _wl.LIST and not awaited) or (cause == "backstop" and chased) or list_relay      # a relay LINE that arrived (the owner relayed it) is an arrival, not a question
+        his_steps = not ask_him and _members.is_member(post) and kept_ask(gid, meta) is None and his_open_steps(meta)      # no question of its own (a stored ask, one taken off his move, a draft) but steps of his own open: they are the question, a generic one is not added
         if ask_him:
             asked = "dropit" if chased else "relay"
             ask = _watch.drop_ask(meta) if chased else _watch.relay_ask(meta)
             opts = _watch.options()      # the same three buttons on either question
             _watch.remember(meta, asked, now)
             _watch.turn_to_owner(meta, mod.then if _members.is_member(post) else post, ask, opts, what, now, picker=post)
+            mover = _members.first_name()
+        elif _members.is_member(post) and his_steps:
+            _watch.turn_to_steps(meta, mod.then, what, now, picker=post)      # his own open steps are the question: the item goes back to his move showing them, with no generic ask on top
             mover = _members.first_name()
         elif _members.is_member(post):
             ask, opts = watch_ask(gid, meta, what)
@@ -241,7 +264,7 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         it["updated"] = it["state_updated"] = now
         by_front = passed_note(passed)
         told = meta.get("mover") if mover == _members.first_name() else ""      # of several members, the one it asks (turn_to_owner stores it; with one member it stores none)
-        _writes.save(gid, it, note=(f"woke: {what} → {watch_label(mover)}{by_front}" if mover != _members.first_name() else f"the wait ended: {what}; asks {told or _members.first_name()}: {meta.get('ask')}"))
+        _writes.save(gid, it, note=(f"woke: {what} → {watch_label(mover)}{by_front}" if mover != _members.first_name() else f"the wait ended: {what}; back on {told or _members.first_name()}'s own steps" if his_steps else f"the wait ended: {what}; asks {told or _members.first_name()}: {meta.get('ask')}"))
         print(f"watch: {gid} {kind} wait over ({cause}) → {told or mover}{' (passed over ' + passed + ')' if passed else ''} — {it.get('subject')}", file=sys.stderr, flush=True)
         if mover != _members.first_name():
             out.setdefault(_hooks().session_id(mover), []).append((gid, it, what + (f"; it was {watch_label(passed)}'s, a front agent's, and passes to you" if passed else "")))

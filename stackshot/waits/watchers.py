@@ -642,6 +642,21 @@ def turn_to_owner(meta: dict[str, Any], then: str, ask: str, options: list[dict[
     meta["woke"] = {"what": what, "to": who or _members.first().name, "at": now}
 
 
+def turn_to_steps(meta: dict[str, Any], then: str, what: str, now: float, picker: str = "") -> None:
+    """The wait is over and the item holds steps of the owner's own that are open: it is his move, showing them, with no question added. The wait's fields go (end_wait), `then` stays beside him
+    (the session that takes it after him), the stored ask and options (none that is valid, or this would not be called) stay as they are; on a board of several members the mover is the one who picks it up."""
+    who = _model.wake_member(meta, picker)
+    end_wait(meta)
+    meta.pop("mover", None)
+    if then:
+        meta["then"] = then
+    else:
+        meta.pop("then", None)
+    meta["needs"] = []
+    meta["mover"] = who or _members.first().name      # stored even with one member: with no stored mover an alive item with no session in needs reads as the project's agent's
+    meta["woke"] = {"what": what, "to": who or _members.first().name, "at": now}
+
+
 def woke_line(meta: dict[str, Any], label=str) -> str:
     """get's `woke: <what arrived> → <mover>` ("" when the item has no arrival on record)."""
     w = meta.get("woke")
