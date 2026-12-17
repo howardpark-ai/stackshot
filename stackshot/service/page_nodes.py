@@ -11,30 +11,38 @@ import re
 from typing import Callable
 
 _NAME = re.compile(r"</?([A-Za-z][^\s/>]*)")
-_OPEN = re.compile(r"</?[A-Za-z][^\s/>]*")      # a tag's name; what follows is read up to the `>` that is outside quotes
-_STEP = re.compile(r"[^>\"']*")
+_LETTER = re.compile(r"[A-Za-z]")
+_RUN = re.compile(r"[^\s/>]*")        # what a tag name can run on through
+_STEP = re.compile(r"[^>\"']*")       # plain characters in a tag, up to its `>` or a quote
 _RAW = frozenset(("script", "style", "textarea"))      # their content ends at the next closing tag of the same name, whatever it holds
 _SKIP = frozenset(("pre", "code", "kbd", "samp", "svg", "math", "noscript", "template"))      # their content is skipped while one is open
 
 
 class _Tags:
     """The tags of a page, found left to right in one pass. A tag that never closes (a `<` with no `>` outside quotes after it) is text. A tag is read to its `>` in steps, each ending at a `>` or a quote;
-    where one step ends decides the rest, so a step that led to a failure is remembered and a later tag that reaches it fails at once. That keeps a page of thousands of unclosed tags linear."""
+    where one step ends decides the rest, so a step that led to a failure is remembered and a later tag that reaches it fails at once. A tag name runs on through every character but white space, `/` and `>`;
+    when the tag does not close that way, the name is cut back to just before one of the quotes it passed (the last first), and that is read again: the same tags a backtracking pattern finds. Every name
+    that starts inside one run of such characters ends at the same place and meets the same quotes, so the run is read once. That keeps a page of thousands of unclosed tags linear."""
 
     def __init__(self, text: str):
         self.text = text
         self.failed: set[int] = set()     # step ends from which no tag closes
-        self.run = (0, -1)                # the last run of plain characters read: it starts at `run[0]` and ends at `run[1]`
+        self.run = (0, 0)                 # the run of name characters last read: its first name start, and where it ends
+        self.step = (0, -1)               # the last run of plain characters read: where it starts and where it ends
+        self.whole = -1                   # the end of a tag read through the whole run, or -1
+        self.cut = -1                     # the end of a tag read from the last quote in the run that gives one, or -1
+        self.cut_at = 0                   # that quote's place
+        self.below = 0                    # the quotes at or above this place in the run have been tried
         self.no_comment_end = self.no_cdata_end = False      # a search for the end of a comment or CDATA section ran to the end of the page and found none
 
-    def _attrs(self, i: int) -> int:
-        """The end of the tag whose name ends at `i`, or -1 when it does not close."""
+    def _read(self, i: int) -> int:
+        """The end of the tag whose plain steps start at `i`, or -1 when it does not close."""
         text, seen = self.text, []
         while True:
-            lo, hi = self.run
+            lo, hi = self.step
             if not lo <= i <= hi:
                 hi = _STEP.match(text, i).end()
-                self.run = (i, hi)
+                self.step = (i, hi)
             if hi in self.failed:
                 break
             seen.append(hi)
@@ -47,6 +55,29 @@ class _Tags:
             i = j + 1
         self.failed.update(seen)
         return -1
+
+    def _tag(self, i: int) -> int:
+        """The end of the tag that opens at `i`, or -1."""
+        text = self.text
+        ns = i + 2 if text.startswith("/", i + 1) else i + 1
+        if not _LETTER.match(text, ns):
+            return -1
+        lo, hi = self.run
+        if not lo <= ns < hi:
+            hi = _RUN.match(text, ns + 1).end()
+            self.run, self.whole, self.cut, self.cut_at, self.below = (ns, hi), -1, -1, 0, hi
+            self.whole = self._read(hi)
+        if self.whole >= 0:
+            return self.whole
+        while self.cut < 0 and self.below > ns + 1:
+            q = max(text.rfind('"', ns + 1, self.below), text.rfind("'", ns + 1, self.below))
+            if q < 0:
+                self.below = 0
+                break
+            self.below = q
+            self.cut = self._read(q)
+            self.cut_at = q
+        return self.cut if self.cut >= 0 and self.cut_at > ns else -1
 
     def search(self, pos: int) -> tuple[int, int] | None:
         text = self.text
@@ -69,8 +100,7 @@ class _Tags:
                 if j < 0:
                     return None
                 return i, j + 1
-            m = _OPEN.match(text, i)
-            if m and (end := self._attrs(m.end())) >= 0:
+            if (end := self._tag(i)) >= 0:
                 return i, end
 
 

@@ -8,7 +8,7 @@
   6  translation off: nothing is sent or written, and every read answers English with no error
 
     tests/run-suite page_korean  -> exit 0 / 1"""
-import hashlib, json, os, pathlib, re, shutil, sys, time
+import hashlib, json, os, pathlib, random, re, shutil, sys, time
 from decimal import Decimal
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
@@ -144,10 +144,19 @@ check("page_nodes: the quoted greater-than page gives its words", ct.nodes(NORMA
 check("page_nodes: comments, cdata and script bodies give no words", ct.nodes(NORMAL[2]) == ["Shown words", "odd comment", "Next words", "Last words"] and ct.nodes(NORMAL[4]) == ["Between scripts", "Upper case tags", "Back again"], (ct.nodes(NORMAL[2]), ct.nodes(NORMAL[4])))
 check("page_nodes: nested tags give each run of words", ct.nodes(NORMAL[3]) == ["One", "bold", "and italic", "end", "Two", "Three", "Four", "five"], ct.nodes(NORMAL[3]))
 check("page_nodes: a Korean copy is stitched back into a normal page the same way", ct.localize(NORMAL[3], lambda s: s.upper()) == "<div><ul><li>ONE <b>BOLD <i>AND ITALIC</i></b> END</li><li>TWO</li></ul><svg><text>Never listed</text></svg><p>THREE</p></div><br/><p>FOUR<br>FIVE</p>", ct.localize(NORMAL[3], lambda s: s.upper()))
-for label, unit, count, tail in (("unclosed div tags", "<div ", 8000, ""), ("unclosed tags with a quote", "<a '", 8000, '"'), ("unclosed tags, a word between", "<p x", 8000, " word "), ("unclosed comments", "<!--x>", 8000, "")):
+for label, unit, count, tail in (("unclosed div tags", "<div ", 20000, ""), ("unclosed tags with a quote", "<a '", 8000, '"'), ("unclosed tags, a word between", "<p x", 8000, " word "), ("unclosed comments", "<!--x>", 8000, ""), ("tag names that run on with no white space", "<a<a", 20000, ""), ("tag openers with nothing between", "<a", 100000, "")):
     page = "<p>Start words</p>" + unit * count + tail
     t0 = time.monotonic(); got = ct.nodes(page); seen = time.monotonic() - t0
     check(f"page_nodes: {count} {label} are scanned in under 2 seconds (took {seen:.2f}s)", seen < 2.0 and got[0] == "Start words", (seen, len(got)))
+
+# a quote, `=` or `<` inside a tag name: the first scan read the name back to the quote that closes the tag, and a page written so keeps its tags
+ODD = ['=<b=" word /">-->', '<a"=/<![CDATA[<![CDATA["&amp;<br/>></script><i word', ' word <br/><b\'\n\'</a> <a<</pre>', "<p--><p<!<?'<i \"</pre> '</style>", "><<p'\"<! word <!--'</p>", '<img"src="a b.png">Shown after', '<a"b c">Shown<b\'d>e\'>after']
+for i, page in enumerate(ODD):
+    check(f"page_nodes: odd tag page {i + 1} gives the nodes it gave before the scan was linear", ct.nodes(page) == old_nodes(page), (ct.nodes(page), old_nodes(page)))
+check("page_nodes: a quote inside a tag name keeps the tag whole", ct.nodes(ODD[5]) == ["Shown after"] and ct.localize(ODD[5], lambda s: s.upper()) == '<img"src="a b.png">SHOWN AFTER', ct.localize(ODD[5], lambda s: s.upper()))
+rnd = random.Random(7); soup = ["<", "<a", "<p ", ">", '"', "'", "x", " ", "<!--", "-->", "<![CDATA[", "]]>", "<!", "<?", "/", "word ", "=", "</b>", "\n"]
+bad = [t for t in ("".join(rnd.choice(soup) for _ in range(rnd.randint(1, 14))) for _ in range(30000)) if ct.nodes(t) != old_nodes(t)]
+check(f"page_nodes: 30000 random pages of tag pieces give the nodes they gave before ({len(bad)} differ)", not bad, bad[:3])
 
 # ---------------------------------------------------------------- 2  the translator
 turn(True)
