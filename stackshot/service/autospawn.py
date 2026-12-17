@@ -1,7 +1,7 @@
 """autospawn.py: the server asks sala for a scoped engineer on an idle item, once a minute (the runner's `autospawn_tick`). Stage 1 of the plan for engineers on idle items.
 
-An open p1 or p2 item its project's lead moves, with no real progress for [autospawn] idle_minutes (60), while that lead holds more than [autospawn] busy_over (5) open p1/p2 items counted over EVERY board of this
-machine (core/boards.py), and with no scoped engineer on it, gets one `sala op spawn` request that carries the item id as its reason. The server counts the caps first ([autospawn] per_project 1, total 4): over a
+An open p1 or p2 item its project's lead moves, with no real progress for [autospawn] idle_minutes (60), while that lead holds more than [autospawn] busy_over (6) STARTED items counted over EVERY board of this
+machine (core/boards.py; started is `hand_idle.started_reason`, the balancer's reading), and with no scoped engineer on it, gets one `sala op spawn` request that carries the item id as its reason. The server counts the caps first ([autospawn] per_project 3, total 9): over a
 cap nothing is asked and the escalation project's agent ([autospawn] escalate_project) gets one message with the item and the cap; with no such project set the refusal is logged only. The rules (progress, the limits, sala's exit codes) are in waits/autospawn.py; the clock is the stalled-item alarm's
 (`last_progress`, and the first sight of the item in scope for its mover).
 
@@ -33,6 +33,8 @@ from stackshot.core.store import _item_files, file_is_test
 from stackshot.service import handoff as _handoff
 from stackshot.service import stall as _stallsvc
 from stackshot.service import stall_alarm as _alarm_svc
+from stackshot.service import audit_ticks as _ticks
+from stackshot.service.save_hooks import hooks as _save_hooks
 from stackshot.service.stall_hooks import hooks as _hooks
 from stackshot.service.store import _load_open
 from stackshot.model import last_activity as _la
@@ -95,14 +97,19 @@ def lead_of(project: str) -> str:
     return b[0] if b else ""
 
 
-def lead_load(lead: str) -> int:
-    """How many open p1/p2 items `lead` moves, counted over every board of this machine (this one's store and each board of boards_dir that can be read)."""
+def started_counts(now: float | None = None) -> dict[str, int]:
+    """{a builder: how many STARTED items it holds}, counted over every board of this machine (this one's store and each board of boards_dir that can be read). An item is the builder's when it is open and its
+    metadata names the builder as mover; it is started by the audit's own reading (`hand_idle.started_reason`: a taken hand-off, a step in progress or done, a running subagent, an anchor, a pull request event).
+    Names of one session under an old and a new name are one builder."""
+    now = time.time() if now is None else now
     try:
         stores = [b.store for b in _boards.listing()[0] if b.store is not None]
     except Exception as e:  # noqa: BLE001
         print(f"autospawn: boards not listed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         stores = [_boards.main_board().store]
-    n = 0
+    hi = _save_hooks().audit_mod("hand_idle")
+    same, anchored = _ticks._same_session(), _ticks._anchored_check()
+    out: dict[str, int] = {}
     for store in stores:
         try:
             for d in sorted(store.iterdir()):
@@ -113,16 +120,53 @@ def lead_load(lead: str) -> int:
                         continue
                     try:
                         it = json.loads(p.read_text(encoding="utf-8"))
-                    except (OSError, ValueError):
+                        meta = it.get("metadata") if isinstance(it, dict) else None
+                        mover = str(meta.get("mover") or "").strip() if isinstance(meta, dict) else ""
+                        if not mover or it.get("status") != "open":
+                            continue
+                        key = next((k for k in out if same(k, mover)), mover)
+                        out.setdefault(key, 0)
+                        if hi.started_reason(it, mover, now, same, lambda x, g=f"{d.name}{p.stem}": anchored(g, x)):
+                            out[key] += 1
+                    except Exception:  # noqa: BLE001  — an item that cannot be read is not counted
                         continue
-                    meta = it.get("metadata") if isinstance(it, dict) else None
-                    if not isinstance(meta, dict) or it.get("status") != "open":
-                        continue
-                    if str(meta.get("priority") or "").strip().lower() in _as.PRIORITIES and _handoff.ho_same(meta.get("mover"), lead):
-                        n += 1
         except OSError as e:
             print(f"autospawn: store {store} not read: {e}", file=sys.stderr, flush=True)
-    return n
+    return out
+
+
+def lead_load(lead: str, now: float | None = None) -> int:
+    """How many STARTED items `lead` holds, counted over every board of this machine (`started_counts`)."""
+    return sum(n for k, n in started_counts(now).items() if _handoff.ho_same(k, lead))
+
+
+def counts(now: float | None = None) -> list[dict[str, Any]]:
+    """What the server shows per builder: the started items it holds, the cap they are read against, the engineers asked for (pending) and running, with the caps per project and in all. A builder is listed when it holds
+    a started item or has an engineer asked for. Off: nothing. In builder order."""
+    if not enabled():
+        return []
+    over = _busy_over()
+    per_project = _as.count(_cfg.get("autospawn", "per_project", default=_as.PER_PROJECT), _as.PER_PROJECT)
+    total = _as.count(_cfg.get("autospawn", "total", default=_as.TOTAL), _as.TOTAL)
+    held = started_counts(now)
+    recs = [r for r in load()["items"].values() if _as.live(r)]
+    names = sorted({*(k for k, n in held.items() if n), *(str(r.get("lead") or "") for r in recs)} - {""}, key=str.casefold)
+    rows = []
+    for name in names:
+        mine = [r for r in recs if _handoff.ho_same(r.get("lead"), name)]
+        rows.append({"builder": name, "started": sum(n for k, n in held.items() if _handoff.ho_same(k, name)), "cap": over,
+                     "asked": sum(1 for r in mine if _as.asked(r)), "running": sum(1 for r in mine if r.get("active")), "per_project": per_project, "total": total})
+    return rows
+
+
+def counts_line(row: dict[str, Any]) -> str:
+    return _as.counts_line(row)
+
+
+def status(now: float | None = None) -> dict[str, Any]:
+    """The counts for the status route and a session: {"enabled", "lines": one `counts_line` per builder, "builders": the rows}."""
+    rows = counts(now)
+    return {"enabled": enabled(), "lines": [counts_line(r) for r in rows], "builders": rows}
 
 
 def sala_exe() -> str:
@@ -226,7 +270,7 @@ def _pass(now: float) -> list[str]:
     for _since, gid, it, project, lead, _who in sorted(cand, key=lambda c: (c[0], c[1])):
         try:
             if lead not in loads:
-                loads[lead] = lead_load(lead)
+                loads[lead] = lead_load(lead, now)
             if not _as.busy(loads[lead], over):
                 continue
             rec = {**(recs.get(gid) or {}), "project": project, "lead": lead}

@@ -280,7 +280,7 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
         check("…and it says POST is allowed", c.get("/audit/now").headers.get("allow") == "POST")
         r = c.get("/audit/status")
         check("GET /audit/status: audit.status() as JSON, not cached", r.status_code == 200 and r.headers["content-type"].startswith("application/json")
-              and set(r.json()) == {"enabled", "agent", "running", "running_since", "last", "next", "runner", "phase_sweep", "card", "red_minutes"} and r.headers.get("cache-control") == "no-store", (r.status_code, r.text[:200]))
+              and set(r.json()) == {"enabled", "agent", "running", "running_since", "last", "next", "runner", "phase_sweep", "card", "autospawn", "red_minutes"} and r.headers.get("cache-control") == "no-store", (r.status_code, r.text[:200]))
         check("…and no waiting counts: the ladder's counts (open, overdue, stuck, undelivered, nodate, unaddressed) went with the ladder", "waiting" not in r.json(), list(r.json()))
         check("…and the runner's record instead (the minute set's mode and a record per tick)", r.json().get("runner", {}).get("mode") == "runner" and r.json()["runner"].get("enabled") is True, r.json().get("runner"))
         card_ = r.json().get("card") or {}
@@ -288,6 +288,17 @@ GET /audit/status (405 for any other method on /audit/now, the board's sign-in i
               [g["name"] for g in card_.get("groups", [])] == ["Silence", "Filing", "Wording", "Dates", "Proof and patterns", "Pages and agents", "Fleet and services", "Text and rules"]
               and [g["found"] for g in card_["groups"]][-2:] == [None, None] and all(isinstance(g["found"], int) and isinstance(g["audits"], int) for g in card_["groups"][:6])
               and card_.get("note") == "– keeps no findings log", card_)
+        from stackshot.service import autospawn as _asp
+        _real_asp = _asp.status
+        def _asp_boom(*a, **k): raise RuntimeError("secret detail /srv/demo/x")
+        _asp.status = _asp_boom
+        try:
+            r = c.get("/audit/status")
+        finally:
+            _asp.status = _real_asp
+        check("GET /audit/status: an error in the auto-spawn's status leaves the route 200 with the rest and `autospawn` as the class name only",
+              r.status_code == 200 and r.json().get("autospawn", {}).get("lines") == [] and r.json()["autospawn"].get("builders") == [] and r.json()["autospawn"].get("error") == "RuntimeError"
+              and "secret" not in r.text and "enabled" in r.json()["autospawn"] and "runner" in r.json() and "card" in r.json(), (r.status_code, r.text[:300]))
         check("POST /audit/status is not a route: 405", c.post("/audit/status").status_code == 405)
         real_mode, _signin._auth_mode = _signin._auth_mode, (lambda: "google"); config.CFG["auth"]["ui_open"] = False
         r1, r2 = c.post("/audit/now", follow_redirects=False), c.get("/audit/status", follow_redirects=False)

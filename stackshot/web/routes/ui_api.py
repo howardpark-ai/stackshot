@@ -14,6 +14,7 @@ from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, R
 
 from stackshot.audit import audit as _audit, audit_overview as _audit_overview
 from stackshot.core import readonly as _ro, store as _store
+from stackshot.service import autospawn as _autospawn
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import landed as _ld
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs, runners as _runners, colorcombos as _colorcombos, requestlog as _requestlog
@@ -528,6 +529,19 @@ async def audits_page(request: Request):
     return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).audits_html(runner=_runner_status())), headers={"Cache-Control": "no-store"})
 
 
+def _autospawn_status() -> dict[str, Any]:
+    """The auto-spawn's status; an error in it leaves the rest of the audit status as it is: the same keys, no lines, the exception's class name."""
+    try:
+        return _autospawn.status()
+    except Exception as e:  # noqa: BLE001
+        print(f"autospawn status not read: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        try:
+            on: bool | None = bool(_autospawn.enabled())
+        except Exception:  # noqa: BLE001
+            on = None
+        return {"enabled": on, "lines": [], "builders": [], "error": e.__class__.__name__}
+
+
 async def audit_status(request: Request):
     """The audit at a glance (audit.status): enabled, the agent, a run in progress and since when, the last run, the next."""
     g = _admin.guard(request)
@@ -539,6 +553,7 @@ async def audit_status(request: Request):
     try: out["red_minutes"] = _red_minutes.view(time.time())      # per board the items red now and the minutes red today and on the three days before (audit/red_minutes.py)
     except Exception as e: out["red_minutes"] = {"boards": {}, "error": type(e).__name__}      # an extra: the status is answered without it
     out["runner"] = _runner_status()        # the minute set: which mode, and per tick its last run and last error (runner.py)
+    out["autospawn"] = _autospawn_status()      # the scoped-engineer auto-spawn's counts: per builder the started items held, the cap, the engineers asked for and running, one `lines` entry each (off: nothing)
     out["phase_sweep"] = _phase_sweep_status()      # the stored phase kept true at the clock edges: runs, items swept, stamped, moved, differences seen, last run (_phase_sweep)
     return JSONResponse(out, headers={"Cache-Control": "no-store"})
 

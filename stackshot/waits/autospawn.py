@@ -2,8 +2,8 @@
 
 The rule (stage 1 of the scoped engineer auto-spawn; the plan is kept on the owner's dev board): an open p1 or p2 item its project's lead moves, with no real progress for
 [autospawn] idle_minutes (60) (`last_activity.PROGRESS_KINDS`: a step done, a pull request opened or merged, a commit, a passed verification; not a confirm, a next or work-line edit), while that lead holds more than
-[autospawn] busy_over (5) open p1/p2 items across every board, and with no scoped engineer on it, gets ONE request to sala for a scoped engineer. The server counts the caps before it asks: [autospawn] per_project (1)
-and total (4) engineers at once, an engineer asked for and still pending counting like a running one; one pass raises at most [autospawn] per_pass (2) requests. The feature is off unless [autospawn] enabled = true.
+[autospawn] busy_over (6) STARTED items across every board (an open item the lead moves and has started: `audit/hand_idle.started_reason`), and with no scoped engineer on it, gets ONE request to sala for a scoped
+engineer. The server counts the caps before it asks: [autospawn] per_project (3) and total (9) engineers at once, an engineer asked for and still pending counting like a running one; one pass raises at most [autospawn] per_pass (2) requests. The feature is off unless [autospawn] enabled = true.
 
 sala's answer is its exit code (OUTCOMES): 0 spawned, 10 the door is off (fails closed), 11 a cap reached, 12 logged no-op, 13 refused, 14 an engineer is already on the item, 15 stuck (asked, no engineer)."""
 from __future__ import annotations
@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from typing import Any
 
 MINUTES = 60.0          # [autospawn] idle_minutes: no real progress for this long
-BUSY_OVER = 5           # [autospawn] busy_over: the lead holds more than this many open p1/p2 items
-PER_PROJECT = 1         # [autospawn] per_project: scoped engineers at once on one project's items
-TOTAL = 4               # [autospawn] total: scoped engineers at once
+BUSY_OVER = 6           # [autospawn] busy_over: the lead holds more than this many STARTED items
+PER_PROJECT = 3         # [autospawn] per_project: scoped engineers at once on one project's items (beyond the lead)
+TOTAL = 9               # [autospawn] total: scoped engineers at once; three projects can each reach per_project
 PER_PASS = 2            # [autospawn] per_pass: requests to sala one pass (one minute) may raise; the rest wait for the next pass
 GAP = 3600.0            # a refused or closed-door item is asked again at most once in this long
 PENDING_RETRY = 300.0   # a stuck spawn (15) is asked once more after this long
@@ -108,3 +108,14 @@ def due(rec: dict[str, Any] | None, now: float) -> bool:
     if o.kind == "pending" and int(rec.get("tries") or 0) >= 2:
         return False
     return now - float(rec.get("at") or 0) >= o.retry
+
+
+def asked(rec: dict[str, Any] | None) -> bool:
+    """An engineer asked for and still pending (a stuck 15; it may yet appear): live but not yet running."""
+    return live(rec) and not (rec or {}).get("active")
+
+
+def counts_line(row: dict[str, Any]) -> str:
+    """One builder's counts as one line of key=value words, for a session to read: the started items it holds, the cap they are read against, the engineers asked for and the engineers running."""
+    return (f"autospawn builder={row['builder']} started={row['started']} cap={row['cap']} asked={row['asked']} running={row['running']} "
+            f"per_project={row['per_project']} total={row['total']}")
