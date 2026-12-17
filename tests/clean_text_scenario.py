@@ -182,6 +182,8 @@ rc, out = tool(["--message-file", write("msg-ok.txt", "Wrap the handoff row\n\n"
 check("an ordinary commit message passes (with a sign-off trailer)", rc == 0 and "ok" in out, (rc, out))
 rc, out = tool(["--message-file", write("msg-ok2.txt", "Document the Co-Authored-" + "By rule\n\nThe Claude-" + "Session trailer and the session links are refused; a pull request body says it in words.\n")])
 check("prose that only names a trailer passes", rc == 0, (rc, out))
+rc, out = tool(["--title", "Wrap the handoff row", "--body-file", write("body-ref.md", CLEAN_BODY + "\npr ref: bx-abcdefgh\n"), "--branch", "bot/fix-row-bx-abcdefgh"])
+check("the server's pr ref line (bx- and 8 characters) in the body and a branch ending -bx-abcdefgh pass", rc == 0 and "ok" in out, (rc, out))
 rc, out = tool([])
 check("no input is a usage error", rc == 2, (rc, out))
 
