@@ -395,8 +395,8 @@ check("board.md still links the project's gbrain mirror", "](https://example.inv
 # one theme switch on the board and on every routing page; the saved choice applies before the first paint, and the
 # dark palette follows the system unless light is chosen, and is forced when dark is chosen
 for nm, pg in (("board", bd.html()), ("routing page", bd.routing_html("projects/alpha"))):
-    check(f"{nm}: the theme button, its script, and the saved choice read in <head> before the stylesheet",
-          pg.count('id="theme"') == 1 and "localStorage.setItem('stackshot-theme'" in pg
+    check(f"{nm}: no theme button (the choice is made in the sala app's account popup), the saved choice read in <head> before the stylesheet, and a change of it in another tab followed",
+          pg.count('id="theme"') == 0 and "localStorage.setItem('stackshot-theme'" not in pg and "addEventListener('storage'" in pg
           and pg.find("localStorage.getItem('stackshot-theme')") < pg.find("<style>") < pg.find("</head>"), nm)
     check(f"{nm}: dark follows the system unless light is chosen, and dark is forced when chosen",
           ":root:not([data-theme=light]){--bg:#161617" in pg and ":root[data-theme=dark]{--bg:#161617" in pg, nm)
@@ -415,16 +415,16 @@ for nm, pg in (("routing page", bd.routing_html("projects/alpha")), ("item page"
           "#totop,.fab{position:fixed;right:calc(20px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));width:44px;height:44px;border-radius:50%;" in pg
           and "#totop:hover,.fab:hover{" in pg and ".fab{bottom:calc(74px + env(safe-area-inset-bottom));" in pg, nm)
     i = pg.find('<header class="top">'); j = pg.find("</header>", i)
-    check(f"{nm}: the title bar holds the theme and panel buttons, then the site title; the reload button is not in it", 0 < i < pg.find('id="theme"') < pg.find('id="panel-open"') < pg.find('<p class="site">') < j and 'id="reload"' not in pg[i:j], nm)
+    check(f"{nm}: the title bar holds the panel button, then the site title, and no theme button; the reload button is not in it", 0 < i < pg.find('id="panel-open"') < pg.find('<p class="site">') < j and 'id="theme"' not in pg[i:j] and 'id="reload"' not in pg[i:j], nm)
 _bh = bd.html()
 for nm, pg in (("board", _bh), ("routing page", bd.routing_html("projects/alpha")), ("item page", bd.item_html("a1"))):
     check(f"{nm}: the reload button's script reloads the page, delegated from the document", pg.count("e.target.closest('#reload'):null;if(b)location.reload()") == 1, nm)
 _hd = _bh[_bh.find('<header class="top">'):_bh.find("</header>")]
 check("board: the same shared pair, and one Back to top script that scrolls to the top (target: the main column, id=top)",
       ui_render._FAB_PAIR in _bh and _bh.count("document.getElementById('totop')") == 1 and re.search(r'<main[^>]*id="top"', _bh) and _bh.count('id="top"') == 1)
-check("board: the title bar reads theme, panel; the reload button is not in it", 'id="reload"' not in _hd and 'class="rbtn"' not in _bh
-      and 0 < _hd.find('id="theme"') < _hd.find('id="panel-open"') and "header.top .rbtn" not in _bh
-      and "header.top h1,header.top p.site{font-size:17px;margin:0 0 6px}" in _bh and "padding-right:calc(24px + 2 * var(--ico))}" in _bh)
+check("board: the title bar holds the panel button and no theme button; the reload button is not in it", 'id="reload"' not in _hd and 'class="rbtn"' not in _bh
+      and 'id="theme"' not in _hd and 0 < _hd.find('id="panel-open"') and "header.top .rbtn" not in _bh
+      and "header.top h1,header.top p.site{font-size:17px;margin:0 0 6px}" in _bh and "padding-right:calc(16px + var(--ico))}" in _bh)
 check("board: exactly one reload button, floating, right before the Back to top button (outside the header, the main column and the panel)",
       _bh.count('id="reload"') == 1 and _bh.count(_fab) == 1 and _bh.find("</aside>") < _bh.find(_fab) < _bh.find('id="totop"')
       and _bh.find('id="totop"') - _bh.find('id="reload"') < 1000 and _bh.find('id="reload"') > _bh.find("</header>"))
@@ -879,15 +879,15 @@ check("panel: nothing is stored in the browser (the state is the person's, kept 
 check("panel: every page, the item page too, is drawn pinned (<body class=\"panel-pin\">, nothing before the layout) and the closed form is a bare <body> with the button offering to show the panel (apply_panel_open)",
       ui_render._PANEL_BODY == '<body class="panel-pin">' and ui_render._PANEL_BODY in qh and ui_render._PANEL_BODY_CLOSED == '<body>'
       and ui_render._PANEL_BTN_CLOSED.count('aria-expanded="false" title="Show summary panel"') == 1 and 'aria-expanded="true"' not in ui_render._PANEL_BTN_CLOSED
-      and 'aria-expanded="true" title="Hide summary panel"' in ui_render._PANEL_BTN and '<header class="top">\n' + ui_render._THEME_BTN + ui_render._PANEL_BTN + "\n" in bq.page_header()
+      and 'aria-expanded="true" title="Hide summary panel"' in ui_render._PANEL_BTN and '<header class="top">\n' + ui_render._PANEL_BTN + "\n" in bq.page_header()
       and 'class="panel-pin"' in bd.item_html("a1") and ui_render._PANEL_BODY + '<div id="layout"><main class="itempage"' in bd.item_html("a1")
       and 'aria-expanded="true" title="Hide summary panel"' in bd.item_html("a1")
       and ui_render.apply_panel_open(qh, True) == qh and ui_render.apply_panel_open("<p>no panel</p>", False) == "<p>no panel</p>"
       and ui_render._PANEL_BODY_CLOSED + '<div id="layout"><main id="top">' in ui_render.apply_panel_open(qh, False) and 'class="panel-pin"' not in ui_render.apply_panel_open(qh, False)
-      and '<header class="top">\n' + ui_render._THEME_BTN + ui_render._PANEL_BTN_CLOSED + "\n" in ui_render.apply_panel_open(qh, False)
+      and '<header class="top">\n' + ui_render._PANEL_BTN_CLOSED + "\n" in ui_render.apply_panel_open(qh, False)
       and ui_render.apply_panel_open(qh, False).count('aria-expanded="false" title="Show summary panel"') == 1)
-check("theme button: the markup keeps a space between its attributes (id=\"theme\" aria-label=), on every page that carries it",
-      'id="theme" aria-label=' in ui_render._THEME_BTN and 'id="theme"aria-label' not in ui_render._THEME_BTN and 'id="theme" aria-label=' in qh and 'id="theme"aria-label' not in qh and 'id="theme"aria-label' not in bd.item_html("a1"))
+check("theme button: gone from the module and from every page (the board, its queue page and the item page), the choice is made in the sala app's account popup",
+      not hasattr(ui_render, "_THEME_BTN") and not hasattr(ui_render, "_theme_btn") and 'id="theme"' not in qh and 'id="theme"' not in bd.item_html("a1") and 'id="theme"' not in bd.html())
 _BMQ = re.search(r'<meta name="stackshot-blocks" content="([^"]*)">', qh).group(1)
 check("panel: the in-place update swaps only the blocks inside it; the frame (aside, edge, scrim, button) is no block, so a swap leaves it open or pinned",
       all(k in _BMQ for k in ("counts=", "your-move=", "machines=", "audit-panel=")) and all(f'id="{k}"' in qh for k in ("panel", "panel-edge", "panel-scrim", "panel-open")) and not any(k in {x.split("=")[0] for x in _BMQ.split()} for k in ("panel", "panel-edge", "panel-scrim", "overview", "tasks"))
@@ -900,11 +900,11 @@ check("panel: a click on a link in the open drawer closes it only for a plain sa
       "||a.origin!==location.origin||a.target)return;" in ui_render._PANEL_JS and ui_render._PANEL_JS.index("a.origin!==location.origin") < ui_render._PANEL_JS.index("a.pathname===location.pathname"), ui_render._PANEL_JS[-900:-500])
 # the board item: the buttons are fixed at the window's top right in every state, the panel starts right under them, 280 px wide, peeking or pinned alike
 _wcss = bq._css(); _wi = _wcss.find("@media(min-width:800px){\nbody::before"); _w = _wcss[_wi:]; _w = _w[:_w.find(".phead{display:none}}")]; _nw = _wcss[:_wi]   # the panel's own wide block (the item page's has an earlier one)
-check("panel placement: wide screens: the title bar's panel and theme buttons are position:fixed at the top right (the two buttons every page's title bar holds), above a 56 px band with the page background; no state class moves them",
-      "body::before{content:\"\";position:fixed;top:0;right:0;width:104px;height:56px;background:var(--bg);z-index:8;pointer-events:none}" in _w
-      and ui_render._THEME_BTN + ui_render._PANEL_BTN in bq.page_header()   # the title bar every page draws holds both buttons
-      and "header.top .theme,header.top .pbtn{position:fixed;z-index:10}" in _w
-      and "header.top .theme{position:absolute;top:12px;right:16px}header.top .pbtn{position:absolute;top:12px;right:calc(24px + var(--ico))}" in _nw
+check("panel placement: wide screens: the title bar's panel button is position:fixed at the top right (the one button every page's title bar holds), above a 56 px band with the page background; no state class moves them",
+      "body::before{content:\"\";position:fixed;top:0;right:0;width:64px;height:56px;background:var(--bg);z-index:8;pointer-events:none}" in _w
+      and ui_render._PANEL_BTN in bq.page_header() and 'id="theme"' not in bq.page_header()   # the title bar every page draws holds the panel button alone
+      and "header.top .pbtn{position:fixed;z-index:10}" in _w and "header.top .theme" not in _w
+      and "header.top .pbtn{position:absolute;top:12px;right:16px}" in _nw and "header.top .theme" not in _nw
       and re.search(r"panel-(?:pin|peek|open)[^{}]*[.](?:tb|theme|pbtn)\b|[.](?:tb|theme|pbtn)\b[^{}]*panel-(?:pin|peek|open)", _w) is None, _w[:900])
 check("panel placement: peeking and pinned, the panel is position:fixed at the window's right edge, 280 px wide, starting 56 px from the top (the band's bottom), and the hover strip starts there too; no --ptop or --hdr offset",
       "#panel{top:56px;height:calc(100dvh - 56px);width:280px;padding-top:14px}" in _w and "#panel-edge{display:block;position:fixed;z-index:29;top:56px;right:0;bottom:0;width:8px}" in _w
@@ -956,7 +956,7 @@ check("markdown keeps its expanded items", "- It lives here." in bd.markdown())
 
 # ---- 14. the item page (/items/<gid>): fields, whose move in words, links
 ip = bq.item_html("a61")
-check("item page: titled by its id and subject, back link to the board, theme switch", '<h1><span class="hid">a61</span> queue item 61</h1>' in ip and '<p class="site"><a href="/"><img class="logo"' in ip and '<a href="/">← ' not in ip and ip.count('id="theme"') == 1 and "<title>a61 · queue item 61</title>" in ip, ip[:900])
+check("item page: titled by its id and subject, back link to the board, no theme switch", '<h1><span class="hid">a61</span> queue item 61</h1>' in ip and '<p class="site"><a href="/"><img class="logo"' in ip and '<a href="/">← ' not in ip and ip.count('id="theme"') == 0 and "<title>a61 · queue item 61</title>" in ip, ip[:900])
 _side = lambda h: h[h.find('<aside class="iside"'):h.find("</aside>")]       # the right-hand sidebar (GitHub's issue layout)
 _istat = lambda h: h[h.find('<div class="istat">'):h.find("</div>", h.find('<div class="istat">'))]
 check("item page: the state line (item model) — the state tag and since; the mover and who takes it next are the sidebar's Mover and Then rows, due and priority are in the sidebar too, not here (the id in the title)",

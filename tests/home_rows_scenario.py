@@ -222,12 +222,12 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
             ck = env.cookie(who); client.cookies.clear(); client.cookies.set(ck["name"], ck["value"])
             return client.request("GET", path, headers=HL.NAV, follow_redirects=follow)
 
-        def opened(markup):      # the menu as a person sees it once opened
-            return markup.replace('<dialog id="logout-dialog"', '<dialog id="logout-dialog" open')
+        def opened(markup):      # the page as a person sees it (the header holds no menu or dialog to open any more)
+            return markup
 
         ENGLISH = HL.english()
         other = HL.other_board_section      # another board's rows are drawn by that board's server, in its words
-        check("the Korean values are real: more than a hundred keys, each a different text from its English one (but the language's own name, the HTTP label and the Runners name, which stay English)", len(HL.KOR) > 100 and sorted(k for k in HL.KOR if HL.KOR[k] == i18n.EN.get(k)) == ["panel.audit.http", "panel.lang.en", "panel.sec.runners"], (len(HL.KOR), [k for k in HL.KOR if HL.KOR[k] == i18n.EN.get(k)]))
+        check("the Korean values are real: more than a hundred keys, each a different text from its English one (but the language's own name, the HTTP label and the Runners name, which stay English)", len(HL.KOR) > 100 and sorted(k for k in HL.KOR if HL.KOR[k] == i18n.EN.get(k)) == ["panel.audit.http", "panel.sec.runners"], (len(HL.KOR), [k for k in HL.KOR if HL.KOR[k] == i18n.EN.get(k)]))
 
         # ---------------------------------------------------------------- the real page, every rendering
         pages = {}
@@ -248,10 +248,10 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
             for rule, found in (("empty-region", R.empty_regions(root)), ("repeated-text", R.repeated_text(root)), ("setting-agrees", R.settings_agree(root, named)), ("untranslated", R.untranslated(root, ENGLISH, other))):
                 check(f"{name}: the real page passes {rule}", not found, found[:4])
             check(f"{name}: the header's links are found", len(R.header_links(root)) >= 3, R.header_links(root))
-            check(f"{name}: the real page has the pieces the rules read (a title, chips with one marked, the Log out icon with its Korean label, a dialog with the Korean question and buttons)",
+            check(f"{name}: the real page has the pieces the rules read (a title, chips with one marked, the panel button with its Korean label) and no Log out icon or dialog (the sala app's account popup has them)",
                   root.first("header.top").first(".site") is not None and root.first("nav.bchips") is not None and len(R._selected_chips(root)) >= 1
-                  and root.first("button.lbtn") is not None and root.first("button.lbtn").attrs.get("aria-label") == root.first("button.lbtn").attrs.get("title") == HL.KOR["boards.signout"]
-                  and R.vtext(root.first("#logout-q")) == HL.KOR["boards.logout.ask"] and R.vtext(root.first("#logout-cancel")) == HL.KOR["boards.logout.cancel"] and R.vtext(root.first("#logout-confirm")) == HL.KOR["boards.signout"], name)
+                  and root.first("button.pbtn") is not None and root.first("button.pbtn").attrs.get("aria-label") == HL.KOR["panel.button"]
+                  and root.first("button.lbtn") is None and root.first("#logout-dialog") is None and root.first("#theme") is None, name)
         for name in ("all", "two", "one"):
             check(f"{name}: the title is `stackshot: <ada's display name>`, never her address, and nothing else (no board name), the one marked chip is the page's selection", R.vtext(R.parse(pages[name][0]).first("header.top").first(".acct-n")) == f"stackshot: {HL.ADA_NAME}" and "<title>stackshot: " + HL.ADA_NAME + "</title>" in pages[name][0] and HL.ADA not in R.vtext(R.parse(pages[name][0]).first("header.top")) and HL.ADA not in re.search(r"<title>.*?</title>", pages[name][0]).group(0) and R._selected_chips(R.parse(pages[name][0])), name)
         check("the board rows carry the board's name before the number, once (harbor#a2, sidekick#a2)", "harbor#a2" in pages["all"][0] and "sidekick#a2" in pages["all"][0] and not re.search(r"(\w+)#\1#", pages["all"][0]))
@@ -321,11 +321,9 @@ Two halves, over the real renderer (the real server on a loopback port, two boar
         check("(4d) chips with none marked is flagged", any("no chip is marked" in p for p in R.settings_agree(R.parse(bad), True)), R.settings_agree(R.parse(bad), True))
 
         # (5) English left on the Korean page
-        ko_out = HL.KOR["boards.signout"]
-        bad = opened(allp).replace(f'id="logout-confirm">{ko_out}</button>', 'id="logout-confirm">Log out</button>', 1)
-        check("(5) `Log out` on the confirm button of a Korean page dialog is flagged", bad != opened(allp) and any("'Log out'" in p for p in R.untranslated(R.parse(bad), ENGLISH, other)), R.untranslated(R.parse(bad), ENGLISH, other))
-        bad = opened(allp).replace(f'aria-label="{ko_out}"', 'aria-label="Log out"', 1)
-        check("(5) an English accessible label (Log out) on the icon is flagged", bad != opened(allp) and any("aria-label" in p for p in R.untranslated(R.parse(bad), ENGLISH, other)), R.untranslated(R.parse(bad), ENGLISH, other))
+        ko_btn = HL.KOR["panel.button"]
+        bad = opened(allp).replace(f'aria-label="{ko_btn}"', 'aria-label="Summary panel"', 1)
+        check("(5) an English accessible label (Summary panel) on the panel button is flagged", bad != opened(allp) and any("aria-label" in p for p in R.untranslated(R.parse(bad), ENGLISH, other)), R.untranslated(R.parse(bad), ENGLISH, other))
         bad = allp.replace(f'">{HL.KOR["boards.all"]}</a>', '">all</a>', 1)
         check("(5) the English `all` for a chip is flagged", bad != allp and R.untranslated(R.parse(bad), ENGLISH, other), R.untranslated(R.parse(bad), ENGLISH, other))
         check("(5) text that is not a control (an item's own title) is never judged", not R.untranslated(R.parse('<ul><li><span>Log out</span></li></ul>'), ENGLISH, other))

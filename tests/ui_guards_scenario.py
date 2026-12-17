@@ -339,9 +339,9 @@ def part_button_set():
     copies = [b for b in buttons(home) + buttons(pg["a4"]) if b[2] == "Copy"]
     check("Copy (a step's command block, the draft block, the home row's draft) is a plain .b, and keeps the .copy hook the page script finds it by",
           len(copies) >= 4 and all(b[0] == {"b", "copy"} for b in copies), [sorted(b[0]) for b in copies])
-    check("the summary panel button and its close button, the theme switch and the search submit are .ico buttons",
-          all(c(home, nv) for nv in ("=",)) and all(x >= {"b", "ico"} for x in [b[0] for b in buttons(home) if 'id="panel-open"' in b[3] or 'id="panel-close"' in b[3] or 'id="theme"' in b[3]])
-          and len([1 for b in buttons(home) if 'id="panel-open"' in b[3] or 'id="panel-close"' in b[3] or 'id="theme"' in b[3]]) == 3
+    check("the summary panel button and its close button and the search submit are .ico buttons, and the home has no theme switch",
+          all(c(home, nv) for nv in ("=",)) and all(x >= {"b", "ico"} for x in [b[0] for b in buttons(home) if 'id="panel-open"' in b[3] or 'id="panel-close"' in b[3]])
+          and len([1 for b in buttons(home) if 'id="panel-open"' in b[3] or 'id="panel-close"' in b[3]]) == 2 and not [1 for b in buttons(home) if 'id="theme"' in b[3]]
           and 'class="b ico" aria-label="Search"' in srch and 'class="b ico" aria-label="Search"' in home, srch)
     check("the newer-board notice has no button of its own (the floating Reload is its button); Audit now is a text link, a button with no .b class (a link look in _RUN_CSS, not a secondary button)",
           "conn-reload" not in home and one(home, "Audit now") == set(), one(home, "Audit now"))

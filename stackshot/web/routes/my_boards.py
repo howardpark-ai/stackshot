@@ -34,7 +34,7 @@ from stackshot.web.ui import brief_assets as _brief, explain as _xp
 from stackshot.web.auth import signin as _signin
 from stackshot.web.routes.my_boards_links import (      # noqa: F401  the moved names, still read as `my_boards.<name>` by the renderers, the routes and the tests
     PATH, ROOT, LOGOUT, LOGIN, _HEADERS, enabled,
-    ACCT, acct_slot, account_title, _LOGOUT_ICON, _LOGOUT_JS, logout_ui,
+    ACCT, acct_slot, account_title, sessions_ui,
     account_name, _SLOT, with_account, _scope_href, closed_of, closed_href,
     home_href, closed_of_in, own_name, own_closed, own_view, page_at,
     _SENT, render_read, bare_item, item_at, own_item, item_page_at, item_redirect, canvas_at, canvas_redirect,
