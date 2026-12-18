@@ -14,11 +14,17 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import os
+import subprocess
+import sys
 import threading
 from typing import Any
 
 from stackshot.anchors import anchors as _anc
+from stackshot import paths as _paths
+from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
+from stackshot.core import interp as _interp
 from stackshot.fleet import clients as _clients
 from stackshot.projects import brains as _brains
 from stackshot.projects import project_archive as _archive
@@ -315,9 +321,12 @@ def _projects_list(params: dict[str, str]) -> tuple[int, str, str]:
 
 
 def _agent_name(params: dict[str, str]) -> tuple[int, str, str]:
-    """`get agent-name?key=<project>&names=<a,b,c>` (or one `name=`): would `post project-agent` take each name as a new agent of the project? A pure read: no sender, no lock, nothing written.
-    The checks are project_verbs.name_verdict's, which are the register's own. → {project, key, results: [{name, valid, code, reason}], first_free, prefixes}; 400 a bad `key` or a bad `names` (none, or
-    more than project_verbs.NAME_LIMIT), 404 an unknown project, 400 an ambiguous one, 503 the project record cannot be read. A hub page, a hidden project and a retired one are answered 200, with that code for every name."""
+    """`get agent-name?key=<project>&names=<a,b,c>[&board=<name>]` (or one `name=`): would `post project-agent` take each name as a new agent of the project? A pure read: no sender, no lock, nothing written.
+    The checks are project_verbs.name_verdict's, which are the register's own. → {project, key, board, results: [{name, valid, code, reason}], first_free, prefixes}; `board` is the board whose record
+    answered. 400 a bad `key` or a bad `names` (none, or more than project_verbs.NAME_LIMIT), 404 an unknown project, 400 an ambiguous one, 503 the project record cannot be read. A hub page, a hidden
+    project and a retired one are answered 200, with that code for every name. A key this board holds only as an ARCHIVED record, while exactly one other board of this machine holds a live record of it,
+    is answered from that live record (that board's own checks, run as that board: `board` names it); both boards live, or none, answer as before. `board` in the query names the board the caller means:
+    it is answered from this board's record whatever other boards hold (the command line sends it for --board)."""
     parsed, bad = _verbs.name_params(params)
     if bad: return bad
     project, names = parsed
@@ -327,8 +336,34 @@ def _agent_name(params: dict[str, str]) -> tuple[int, str, str]:
     except ValueError as e:         # the id file is damaged and a page has no id in the registry: nothing is minted, the reader tries again
         return 503, "text/plain", f"the project record cannot be read right now: {e}"
     if refusal: return refusal[0], "text/plain", refusal[1]["error"]
+    if rec["retired"] and rec["key"] and not str(params.get("board") or "").strip():
+        live = _agent_name_elsewhere(rec["key"], names)
+        if live: return 200, "application/json", live
     out = _verbs.name_verdicts(names, rec, reg.get(rec["key"]) or {}, reg, _pr.entries(), _prj._pending_all(), lambda pid: _prj.id_to_key(pid, reg))
-    return 200, "application/json", json.dumps(out, ensure_ascii=False)
+    return 200, "application/json", json.dumps({**out, "board": _verbs.board_name() or _boards.MAIN}, ensure_ascii=False)
+
+
+AS_BOARD_TIMEOUT = 60      # s: the child process that answers a name check as another board
+
+
+def _agent_name_elsewhere(key: str, names: list[str]) -> str:
+    """The JSON body of `get agent-name` for `key` from the live record of the one other board that holds it, or "" when no board does, more than one does, or that board cannot answer (the caller then
+    answers from its own record as ever). The board's checks need its own record, registry and pending agents, which a process holds fixed at import: they are run by a child process of that board's
+    config (`python -m stackshot.service.projects agent-name`, as the anchor hub reads another board's routes). Never raises."""
+    try:
+        held = _boards.live_holders([key])
+        if len(held) != 1 or not held[0][0].config:
+            return ""
+        b = held[0][0]
+        r = subprocess.run(_interp.resilient([sys.executable, "-m", "stackshot.service.projects", "agent-name", held[0][1], ",".join(names)]), capture_output=True, text=True,
+                           timeout=AS_BOARD_TIMEOUT, cwd=str(_paths.ROOT), env={**os.environ, "STACKSHOT_CONFIG": b.config})
+        d = json.loads(r.stdout) if r.returncode == 0 else None
+        if not isinstance(d, dict) or not isinstance(d.get("results"), list) or d.get("key") != held[0][1]:
+            raise RuntimeError(((r.stderr.strip().splitlines() or r.stdout.strip().splitlines() or [""])[-1] or f"exit {r.returncode}")[:160])
+        return json.dumps({**d, "board": _boards.board_name_of(b)}, ensure_ascii=False)
+    except Exception as e:  # noqa: BLE001 — a board that cannot answer leaves the answer to this board's own record
+        log.warning("agent-name: the live record of %s on another board was not read (%r); answered from this board's record", key, e)
+        return ""
 
 
 def _one_project(project: str) -> tuple[dict[str, Any] | None, tuple[int, dict[str, Any]] | None]:
@@ -492,3 +527,10 @@ def _project_agent_retire(machine: str, body: dict[str, Any]) -> tuple[int, dict
     finally:
         with _PROJECT_LOCK:
             _RENAMING.discard(busy)
+
+
+if __name__ == "__main__":      # `python -m stackshot.service.projects agent-name <key> <a,b,c>`: the answer of this process's board, for another board's server (`_agent_name_elsewhere`); `board` is set so it never asks again
+    if len(sys.argv) == 4 and sys.argv[1] == "agent-name":
+        _st, _ct, _body = _agent_name({"key": sys.argv[2], "names": sys.argv[3], "board": "self"})
+        print(_body); sys.exit(0 if _st == 200 else 1)
+    print("usage: python -m stackshot.service.projects agent-name <key> <name,name,...>", file=sys.stderr); sys.exit(2)

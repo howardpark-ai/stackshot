@@ -402,19 +402,20 @@ def board_name_of(b: Board) -> str:
         return b.name
 
 
-def live_holder(keys: list[str], now: float | None = None) -> tuple[str, str] | None:
-    """(board name, project key) of the first OTHER board whose own, not retired project record (`projects-own.json`) holds one of the page keys `keys`, else None. Only the board's own record counts,
-    never a page a board reads through from another (a `[[brains]]` read-through) and never a retired entry. A board whose file cannot be read is skipped with a line to stderr (it never refuses
-    anything: a reader that finds nobody lets the call through). Never raises."""
+def live_holders(keys: list[str], now: float | None = None) -> list[tuple[Board, str]]:
+    """[(board, project key)] of every OTHER board whose own, not retired project record (`projects-own.json`) holds one of the page keys `keys`, one row per board, in the order of `listing()`. Only the
+    board's own record counts, never a page a board reads through from another (a `[[brains]]` read-through) and never a retired entry. A board whose file cannot be read is skipped with a line to stderr
+    (it never refuses anything: a reader that finds nobody lets the call through). Never raises."""
     want = {k for k in keys if k}
     if not want:
-        return None
+        return []
     try:
         boards = listing()[0]
     except OSError:
-        return None
+        return []
     now = time.time() if now is None else now
     extra = main_state_board()
+    out: list[tuple[Board, str]] = []
     for b in [x for x in boards if not x.main] + ([extra] if extra else []):
         if b.state is None:
             continue
@@ -432,8 +433,15 @@ def live_holder(keys: list[str], now: float | None = None) -> tuple[str, str] | 
             continue
         for e in got.values():
             if isinstance(e, dict) and isinstance(e.get("key"), str) and e["key"] in want and not e.get("retired"):
-                return board_name_of(b), e["key"]
-    return None
+                out.append((b, e["key"]))
+                break
+    return out
+
+
+def live_holder(keys: list[str], now: float | None = None) -> tuple[str, str] | None:
+    """(board name, project key) of the first OTHER board that holds one of the page keys `keys` on its own live record (see `live_holders`), else None. Never raises."""
+    got = live_holders(keys, now)
+    return (board_name_of(got[0][0]), got[0][1]) if got else None
 
 
 def other_board_of(name: str) -> tuple[str, str] | None:
