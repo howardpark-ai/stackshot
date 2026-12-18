@@ -1338,7 +1338,7 @@ function holds and why the order does not change what it does. A function whose 
         "stackshot/web/ui/render_panel.py:panel_blocks": (2, "`view` there is the machine list, not a checklist"),
         "stackshot/fleet/retired_recipient.py:_sender_session": (1, "`view` there is the session index, not a checklist"),
         "stackshot/projects/pages.py:agent_listed": (2, "`view` there is a project's registry record, not a checklist"),
-        "stackshot/projects/project_archive.py:verdict_record": (4, "`view` there is a project's registry record, not a checklist"),
+        "stackshot/projects/project_archive.py:verdict_record": (6, "`view` there is a project's registry record, not a checklist"),
     }
 
     fails: list[str] = []

@@ -34,6 +34,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from stackshot.core import board_fields as _bf
 from stackshot.core import config as _cfg
 from stackshot.model import item_project as _iproj
 from stackshot.router import page_debt as _page_debt
@@ -122,12 +123,21 @@ def verdict(content: str, pending_left: int, items: list[str], need_map: bool = 
     return "archive", ""
 
 
+def front_serves(pid: str) -> str:
+    """The name of the board's stored front agent when it is laid on the project `pid` (board_fields.served_project), else "". The record does not list that row; the roster lays it on the project while the project is active, and an archived project would leave the front agent with no project."""
+    try:
+        ents, flds = _pr.entries(), _bf.fields()
+        return str(flds[_bf.FRONT_AGENT]["name"]) if _bf.served_project(ents, flds) == pid else ""
+    except Exception: return ""      # noqa: BLE001 — a config without a store path: no front agent is stored
+
+
 def verdict_record(view: dict, pending_left: int, items: list[str], need_map: bool = True) -> tuple[str, str]:
     """`verdict` for a project the record holds: `view` is its project_registry view. The same words. "never" is a record with no agents field at all (the project was never staffed)."""
     if view["archived"]: return "done", "already archived"
     if STATUS not in _prj.retired_statuses(): return "unset", f"'{STATUS}' is not among the configured retired_statuses, so the page would not move to the Archived group"
     if need_map and "agents" not in (_pr.entries().get(view["id"]) or {}): return "never", "the project never had an agents map"
     if view["agents"]: return "staffed", f"{len(view['agents'])} agent(s) on the project"
+    if front_serves(view["id"]): return "staffed", f"the board's front agent {front_serves(view['id'])} serves it"
     if pending_left: return "staffed", f"{pending_left} agent(s) pending"
     if items: return "wait", f"{len(items)} open item(s): " + ", ".join(items[:5]) + (" …" if len(items) > 5 else "")
     return "archive", ""

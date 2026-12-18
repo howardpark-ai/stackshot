@@ -70,17 +70,15 @@ def parse(section: Any) -> dict[str, Any]:
     return out
 
 
-def lay_front_agent(ents: Mapping[str, Any], flds: Mapping[str, Any]) -> Mapping[str, Any]:
-    """The record's entries (id -> entry) with the board's `front_agent` laid as the front's row on the `agents` map of the project it serves, when no entry lists the front: {front: true, role: front, mandate_line, keeper?}.
-    The project it serves, the same answer every time: the non-archived entries that have an `agents` map, the one whose prefix (its `agent_prefix`, its `name`, its page key with `/` read as `-`) the front's name starts with
-    (`<prefix>-`), the longest prefix first, then the lower page key, then the lower id. No match, or an entry that already lists the front (a name is compared without case), lays nothing. `keeper` is laid only where no agent of the map
-    is flagged keeper already. `ents` itself is not changed: the answer is the same object when nothing is laid."""
+def served_project(ents: Mapping[str, Any], flds: Mapping[str, Any]) -> str:
+    """The id of the project the board's stored `front_agent` is laid on (lay_front_agent), "" when it is laid on none: no front_agent stored, a record entry that lists the front already, or no active project that has an
+    `agents` map and a prefix (its `agent_prefix`, its `name`, its page key with `/` read as `-`) the front's name starts with (`<prefix>-`). The longest prefix first, then the lower page key, then the lower id."""
     fa = flds.get(FRONT_AGENT) if isinstance(flds, Mapping) else None
     if not isinstance(fa, Mapping) or not _name_ok(fa.get("name")):
-        return ents
-    name = fa["name"]; fold = name.casefold()
+        return ""
+    fold = fa["name"].casefold()
     if any(isinstance(e, Mapping) and isinstance(e.get("agents"), Mapping) and any(str(n).casefold() == fold for n in e["agents"]) for e in ents.values()):
-        return ents                                       # the record lists the front already: nothing to lay
+        return ""                                         # the record lists the front already: nothing is laid
     best: tuple[int, str, str] | None = None
     for pid, e in sorted(ents.items()):
         ag = e.get("agents") if isinstance(e, Mapping) else None
@@ -92,9 +90,17 @@ def lay_front_agent(ents: Mapping[str, Any], flds: Mapping[str, Any]) -> Mapping
                 cand = (-len(pre), page, pid)
                 if best is None or cand < best:
                     best = cand
-    if best is None:
+    return best[2] if best else ""
+
+
+def lay_front_agent(ents: Mapping[str, Any], flds: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The record's entries (id -> entry) with the board's `front_agent` laid as the front's row on the `agents` map of the project it serves (served_project), when no entry lists the front: {front: true, role: front,
+    mandate_line, keeper?}. No such project lays nothing. `keeper` is laid only where no agent of the map is flagged keeper already. `ents` itself is not changed: the answer is the same object when nothing is laid."""
+    pid = served_project(ents, flds)
+    if not pid:
         return ents
-    pid = best[2]; e = ents[pid]; ag = dict(e["agents"])
+    fa = flds[FRONT_AGENT]; name = fa["name"]
+    e = ents[pid]; ag = dict(e["agents"])
     row: dict[str, Any] = {"role": "front", "mandate_line": str(fa.get("mandate_line") or "")}
     if fa.get("keeper") is True and not any(isinstance(a, Mapping) and a.get("keeper") for a in ag.values()):
         row["keeper"] = True
