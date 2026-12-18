@@ -7,7 +7,10 @@ Covers:
   * what the upstream gets: the path without `/sessions`, the query, the owner's address and the key as the two trusted headers, `Host` and the TLS server name as the certificate name, a POST's body, the Origin
     put in the upstream's own name; never the board's cookie or authorization; a cross-site POST is 403 and never sent;
   * the key file: missing, empty, too weak, or of a loose mode is 403 for every request and nothing is sent; it is read again when its modification time changes (no restart);
-  * the terminal and tricked addresses are 404 and not sent; bare `/sessions` goes to `/sessions/`; the answer's Set-Cookie is dropped and its Location is put under `/sessions`;
+  * the terminal's page passes like any other address; tricked addresses are 404 and not sent; bare `/sessions` goes to `/sessions/`; the answer's Set-Cookie is dropped and its Location is put under `/sessions`;
+  * PUT, DELETE and PATCH pass with the same checks as POST (owner, Origin, 1 MiB body cap), and the chunked upload's PUT streams a body above that cap through the relay; any other method is a 405;
+  * the terminal's WebSocket against a fake TLS upstream: text and binary frames both ways, the two trusted headers and the `tty` subprotocol upstream, the Origin in the upstream's name, no browser cookie or forged
+    identity header, a close on either side closes the other (same code), an idle socket is closed; refused (and nothing sent upstream) for no sign-in, a non-owner, a foreign, `null` or missing Origin, a standby copy, no table;
   * the event stream's first chunk is handed on while the upstream is still holding the rest;
   * the Sessions link is on the owner's page and nobody else's.
 
@@ -106,7 +109,43 @@ class Up(http.server.BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(out)
 
-    do_GET = do_POST = do_HEAD = _go
+    do_GET = do_POST = do_HEAD = do_PUT = do_DELETE = do_PATCH = _go
+
+
+# the terminal's socket: a second fake upstream (websockets, same certificate), because the HTTP one above cannot upgrade
+import websockets.asyncio.server as _wss
+ws_seen, ws_closed, ws_ready, ws_state = [], [], threading.Event(), {}
+
+
+async def _ws_handler(conn):
+    ws_seen.append({"path": conn.request.path, "headers": {k.lower(): v for k, v in conn.request.headers.items()}, "sub": conn.subprotocol})
+    try:
+        async for m in conn:
+            if m == "close-me":
+                await conn.close(4001, "bye"); return
+            await conn.send(("echo:" + m) if isinstance(m, str) else bytes(reversed(m)))
+    finally:
+        ws_closed.append((conn.request.path, conn.close_code))
+
+
+def _ws_thread():
+    loop = asyncio.new_event_loop(); asyncio.set_event_loop(loop)
+
+    async def main():
+        sctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); sctx.load_cert_chain(str(T / "srv.pem"))
+        srv = await _wss.serve(_ws_handler, "127.0.0.1", 0, ssl=sctx, subprotocols=["tty"], compression=None)
+        ws_state["port"], ws_state["srv"] = srv.sockets[0].getsockname()[1], srv
+        ws_ready.set()
+        await srv.serve_forever()
+    try:
+        loop.run_until_complete(main())
+    except BaseException:
+        pass
+    ws_state["loop"] = loop
+
+
+ws_state["thread"] = threading.Thread(target=_ws_thread, daemon=True); ws_state["thread"].start()
+assert ws_ready.wait(15)
 
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(str(T / "srv.pem"))
@@ -194,9 +233,14 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("bare /sessions goes to /sessions/ with its query", r.status_code == 302 and r.headers["location"] == "/sessions/?x=1" and not got, (r.status_code, r.headers))
     r, got = req("GET", "/sessions/", ADA)
     check("/sessions/ asks the upstream for /", r.status_code == 200 and got and got[0]["path"] == "/", (r.status_code, got))
-    for p in ("/sessions/tty", "/sessions/tty/", "/sessions/tty/abc", "/sessions/TTY/x", "/sessions/terminal", "/sessions/terminal/x", "/sessions/%74ty/x"):
+    for p, want in (("/sessions/tty", "/tty"), ("/sessions/tty/?arg=s1", "/tty/?arg=s1"), ("/sessions/tty/abc", "/tty/abc"), ("/sessions/TTY/x", "/TTY/x"), ("/sessions/terminal", "/terminal"), ("/sessions/terminal/x", "/terminal/x")):
         r, got = req("GET", p, ADA)
-        check(f"{p} is 404 and nothing is sent", r.status_code == 404 and not got, (r.status_code, got))
+        check(f"the terminal's address {p} is passed on as {want}, with the two trusted headers", r.status_code == 200 and len(got) == 1 and got[0]["path"] == want and got[0]["headers"].get("x-forwarded-user") == ADA
+              and got[0]["headers"].get("x-stackshot-proxy-key") == KEY1 and "cookie" not in got[0]["headers"], (r.status_code, got))
+    r, got = req("GET", "/sessions/tty/", None, headers={"accept": "application/json", "sec-fetch-mode": "cors"})
+    check("the terminal's page signed out is still 401 and nothing is sent", r.status_code == 401 and not got, (r.status_code, got))
+    r, got = req("GET", "/sessions/tty/", BEA)
+    check("the terminal's page for a member who is no owner is 403 and nothing is sent", r.status_code == 403 and not got, (r.status_code, got))
     for p in ("/sessions//api", "/sessions/a%2fb", "/sessions/a%5cb", "/sessions/%2e%2e/x", "/sessions/a%00b", "/sessions/a\\b"):
         r, got = req("GET", p, ADA)
         check(f"the tricked address {p} is 404 and nothing is sent", r.status_code == 404 and not got, (r.status_code, got))
@@ -211,8 +255,8 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("a page address goes through", r.status_code == 200 and got and got[0]["path"] == "/s/one", (r.status_code, got))
     r, got = req("GET", "/sessions/bounce", ADA)
     check("an upstream's own-name Location is put under /sessions", r.status_code == 302 and r.headers.get("location") == "/sessions/s/one", (r.status_code, dict(r.headers)))
-    r, got = req("DELETE", "/sessions/api/sessions", ADA)
-    check("a method that is none of GET, HEAD and POST is refused (405 or 404 from the route table) and nothing is sent", r.status_code in (404, 405) and not got, r.status_code)
+    r, got = req("OPTIONS", "/sessions/api/sessions", ADA)
+    check("a method that is none of GET, HEAD, POST, PUT, DELETE and PATCH is 405 and nothing is sent", r.status_code == 405 and not got, r.status_code)
 
     # ------------------------------------------------------------ writes
     r, got = req("POST", "/sessions/api/s/7/send", ADA, content=b'{"text":"hi"}', headers={"content-type": "application/json", "origin": BOARD})
@@ -229,6 +273,38 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("a body above 1 MiB is 413 and nothing is sent", r.status_code == 413 and not got, r.status_code)
     r, got = req("HEAD", "/sessions/api/sessions", ADA)
     check("HEAD goes and has no body", r.status_code == 200 and r.content == b"", r.status_code)
+
+    # ------------------------------------------------------------ PUT, DELETE, PATCH
+    OWN = {"origin": BOARD, "content-type": "application/json"}
+    for m, p, body in (("PUT", "/sessions/api/prefs", b'{"a":1}'), ("PUT", "/sessions/api/account/name", b'{"name":"x"}'), ("PATCH", "/sessions/api/s/7", b'{"b":2}'), ("DELETE", "/sessions/api/s/7", b"")):
+        r, got = req(m, p, ADA, content=body or None, headers=OWN)
+        h = got[0]["headers"] if got else {}
+        check(f"{m} {p} passes with its body, the two trusted headers and its Origin in the upstream's name", r.status_code == 200 and len(got) == 1 and got[0]["method"] == m and got[0]["path"] == p[len("/sessions"):] and got[0]["body"] == body
+              and h.get("x-forwarded-user") == ADA and h.get("x-stackshot-proxy-key") == KEY1 and h.get("origin") == f"https://{NAME}" and "cookie" not in h, (r.status_code, got))
+        r, got = req(m, p, ADA, content=body or None, headers={**OWN, "origin": "https://evil.example.invalid"})
+        check(f"{m} with a foreign Origin is 403 and nothing is sent", r.status_code == 403 and not got, (r.status_code, got))
+        r, got = req(m, p, ADA, content=body or None, headers={k: v for k, v in OWN.items() if k != "origin"})
+        check(f"{m} with no Origin is 403 and nothing is sent", r.status_code == 403 and not got, (r.status_code, got))
+        r, got = req(m, p, BEA, content=body or None, headers=OWN)
+        check(f"{m} by a member who is no owner is 403 and nothing is sent", r.status_code == 403 and not got, (r.status_code, got))
+        r, got = req(m, p, None, content=body or None, headers={**OWN, "sec-fetch-mode": "cors"})
+        check(f"{m} signed out is 401 and nothing is sent", r.status_code == 401 and not got, (r.status_code, got))
+        r, got = req(m, p, ADA, content=body or None, headers={**OWN, "x-forwarded-user": "someone@else.test", "x-stackshot-proxy-key": "forged-forged-forged"})
+        check(f"{m}: a forged identity or key header is never sent on, the server's own are", r.status_code == 200 and got and got[0]["headers"].get("x-forwarded-user") == ADA and got[0]["headers"].get("x-stackshot-proxy-key") == KEY1, (r.status_code, got and got[0]["headers"]))
+    r, got = req("PUT", "/sessions/api/prefs", ADA, content=b"x" * ((1 << 20) + 1), headers=OWN)
+    check("a PUT above 1 MiB on an ordinary address is 413 and nothing is sent", r.status_code == 413 and not got, r.status_code)
+    big = os.urandom((3 << 20) + 5)
+    r, got = req("PUT", "/sessions/api/upload/chunked/folder1?n=2", ADA, content=big, headers={"origin": BOARD, "content-type": "application/octet-stream"})
+    check("a chunked upload's PUT streams a body above 1 MiB through the relay, whole, with the two trusted headers", r.status_code == 200 and len(got) == 1 and got[0]["method"] == "PUT" and got[0]["path"] == "/api/upload/chunked/folder1?n=2"
+          and got[0]["body"] == big and got[0]["headers"].get("x-forwarded-user") == ADA and got[0]["headers"].get("x-stackshot-proxy-key") == KEY1 and got[0]["headers"].get("origin") == f"https://{NAME}", (r.status_code, got and (got[0]["path"], len(got[0]["body"]))))
+    r, got = req("PUT", "/sessions/api/upload/chunked/folder1", ADA, content=big, headers={"origin": "https://evil.example.invalid", "content-type": "application/octet-stream"})
+    check("a chunked upload's PUT with a foreign Origin is 403 and nothing is sent", r.status_code == 403 and not got, (r.status_code, got))
+    r, got = req("PUT", "/sessions/api/upload/chunked/folder1", BEA, content=b"abc", headers=OWN)
+    check("a chunked upload's PUT by a member who is no owner is 403 and nothing is sent", r.status_code == 403 and not got, (r.status_code, got))
+    r, got = req("DELETE", "/sessions/api/upload/chunked/folder1", ADA, headers=OWN)
+    check("a chunked upload's DELETE passes (through the relay)", r.status_code == 200 and len(got) == 1 and got[0]["method"] == "DELETE" and got[0]["path"] == "/api/upload/chunked/folder1" and got[0]["headers"].get("x-stackshot-proxy-key") == KEY1, (r.status_code, got))
+    r, got = req("PUT", "/sessions/api/upload/chunkedx/f", ADA, content=big, headers={"origin": BOARD, "content-type": "application/octet-stream"})
+    check("only the chunked upload's address is exempt from the 1 MiB cap: a look-alike is 413", r.status_code == 413 and not got, (r.status_code, got))
 
     # ------------------------------------------------------------ the key file
     for label, setup in (("empty", lambda: setkey("\n", bump=10)), ("too short", lambda: setkey("short\n", bump=20)), ("of a loose mode", lambda: setkey(KEY1 + "\n", mode=0o644, bump=30)),
@@ -279,6 +355,118 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         return resp.status_code, first, before, rest
     status, first, before, rest = asyncio.run(stream())
     check("the stream's first chunk arrives while the upstream still holds the rest", status == 200 and first == b"data: one\n\n" and before and rest == b"data: two\n\n", (status, first, before, rest))
+
+    # ------------------------------------------------------------ the terminal's socket
+    from starlette.websockets import WebSocketDisconnect
+    WSTABLE = {**TABLE, "url": f"https://127.0.0.1:{ws_state['port']}"}
+    _cfg.CFG["sessions_proxy"] = dict(WSTABLE)
+    WSP = "/sessions/tty/ws?arg=s1"
+
+    def wsargs(who=ADA, origin=BOARD, extra=None):
+        c.cookies.clear()      # the client's own jar goes on a socket too: only the header below says who is calling
+        h = {"host": "board.example.invalid"}      # the test client's own socket Host is `testserver`: a browser sends the board's name
+        if who:
+            h["cookie"] = f"{_signin._UI_COOKIE}={COOKIE[who]}"
+        if origin is not None:
+            h["origin"] = origin
+        h.update(extra or {})
+        return dict(headers=h, subprotocols=["tty"])
+
+    def refused(**kw):
+        n = len(ws_seen)
+        try:
+            with c.websocket_connect(WSP, **wsargs(**kw)):
+                return "accepted", len(ws_seen) - n
+        except WebSocketDisconnect as e:
+            return e.code, len(ws_seen) - n
+        except Exception as e:  # noqa: BLE001
+            return repr(e)[:100], len(ws_seen) - n
+
+    n0 = len(ws_seen)
+    try:
+        with c.websocket_connect(WSP, **wsargs(extra={"x-forwarded-user": "someone@else.test", "x-stackshot-proxy-key": "forged-forged-forged", "x-forwarded-prefix": "/elsewhere"})) as w:
+            sub = w.accepted_subprotocol
+            w.send_text("hello"); t = w.receive_text()
+            w.send_bytes(b"\x00\x01\x02abc"); b = w.receive_bytes()
+            w.send_bytes(b"y" * 300000); big_back = w.receive_bytes()
+            w.send_text("close-me")
+            try:
+                w.receive_text(); code = "no close"
+            except WebSocketDisconnect as e:
+                code = e.code
+        err = None
+    except Exception as e:  # noqa: BLE001
+        err = repr(e)[:200]; sub = t = b = big_back = code = None
+    check("the terminal's socket is accepted with the manager's subprotocol `tty`", err is None and sub == "tty", (err, sub))
+    check("a text frame goes up and its answer comes back", t == "echo:hello", (err, t))
+    check("a binary frame goes up and its answer comes back", b == b"cba\x02\x01\x00", (err, b))
+    check("a large binary frame (no size cap) goes both ways", big_back == b"y" * 300000, (err, big_back and len(big_back)))
+    up_h = ws_seen[n0]["headers"] if len(ws_seen) > n0 else {}
+    check("upstream: the path with its query, `tty` offered, the owner's address and the key, the prefix ours, the Host and Origin in the upstream's name",
+          len(ws_seen) == n0 + 1 and ws_seen[n0]["path"] == "/tty/ws?arg=s1" and ws_seen[n0]["sub"] == "tty" and up_h.get("x-forwarded-user") == ADA and up_h.get("x-stackshot-proxy-key") == KEY2
+          and up_h.get("x-forwarded-prefix") == "/sessions" and up_h.get("host") == NAME and up_h.get("origin") == f"https://{NAME}", (err, ws_seen[n0:]))
+    check("upstream: the Origin is the manager's own name, never the browser's (the manager compares it with the Host it sees)", up_h.get("origin") == f"https://{NAME}" and up_h.get("origin") != BOARD and up_h.get("host") == NAME, (up_h.get("origin"), up_h.get("host")))
+    check("upstream: the browser's cookie and its forged identity and key headers never arrive", "cookie" not in up_h and "forged" not in json.dumps({k: v for k, v in up_h.items() if k != "x-stackshot-proxy-key"}), sorted(up_h))
+    check("the manager closing (4001) closes the browser's socket with the same code", code == 4001, (err, code))
+
+    def closed_with(tag):      # the close code the manager saw on the socket opened with ?arg=<tag> (None if it never saw one closed)
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            for path, code in ws_closed:
+                if path.endswith("arg=" + tag):
+                    return code
+            time.sleep(0.05)
+        return None
+    with c.websocket_connect("/sessions/tty/ws?arg=byuser", **wsargs()) as w:
+        w.send_text("ping"); w.receive_text(); w.close(code=1001)
+    check("the browser closing closes the manager's side, with the same code", closed_with("byuser") == 1001, ws_closed)
+
+    sent_before = len(ws_seen)
+    for label, kw in (("a signed-out browser", {"who": None}), ("a member who is no owner", {"who": BEA}), ("a page with a foreign Origin", {"origin": "https://evil.example.invalid"}), ("a page with Origin null", {"origin": "null"}),
+                      ("a caller with no Origin", {"origin": None}), ("a page with a look-alike Origin", {"origin": "https://board.example.invalid.evil.test"})):
+        code, sent = refused(**kw)
+        check(f"a socket from {label} is refused with the policy code and the manager is never contacted", code == 1008 and sent == 0, (code, sent))
+    code, sent = refused(who=None, extra={"x-forwarded-user": ADA})
+    check("a forged X-Forwarded-User from a signed-out browser buys nothing: refused, never contacted", code == 1008 and sent == 0, (code, sent))
+    _cfg.CFG["sessions_proxy"] = {}
+    code, sent = refused()
+    check("with no table a socket is refused and nothing is sent", code == 1008 and sent == 0, (code, sent))
+    _cfg.CFG["sessions_proxy"] = dict(WSTABLE)
+    _orig_ro = _sp._ro.is_read_only; _sp._ro.is_read_only = lambda: True
+    code, sent = refused()
+    _sp._ro.is_read_only = _orig_ro
+    check("a read-only standby copy refuses the terminal's socket (it takes input) and nothing is sent", code == 1008 and sent == 0, (code, sent))
+    setkey("\n", bump=100)
+    code, sent = refused()
+    setkey(KEY1 + "\n", bump=110)
+    check("a key file that is empty refuses the socket and nothing is sent", code == 1008 and sent == 0, (code, sent))
+    code, sent = refused()
+    check("the socket works again with the file back in order", code == "accepted" and sent == 1, (code, sent))
+    check("no refused socket reached the manager", len(ws_seen) == sent_before + 1, len(ws_seen) - sent_before)
+
+    _orig_idle = _sp.WS_IDLE_SECONDS; _sp.WS_IDLE_SECONDS = 1.0
+    t0 = time.time()
+    try:
+        with c.websocket_connect("/sessions/tty/ws?arg=idle", **wsargs()) as w:
+            try:
+                w.receive_text(); idle_code = "got a frame"
+            except WebSocketDisconnect as e:
+                idle_code = e.code
+    except Exception as e:  # noqa: BLE001
+        idle_code = repr(e)[:100]
+    took = time.time() - t0
+    up_code = closed_with("idle")
+    _sp.WS_IDLE_SECONDS = _orig_idle
+    check("a socket with no traffic for the idle time is closed (both sides)", idle_code == 1000 and 0.8 < took < 6 and up_code == 1000, (idle_code, took, up_code))
+    _sp.WS_IDLE_SECONDS = 1.5
+    t0 = time.time()
+    with c.websocket_connect(WSP, **wsargs()) as w:
+        for _ in range(4):
+            time.sleep(0.8); w.send_text("k"); w.receive_text()
+        alive = time.time() - t0 > 3
+    _sp.WS_IDLE_SECONDS = _orig_idle
+    check("traffic in either direction keeps a socket open past the idle time", alive)
+    _cfg.CFG["sessions_proxy"] = dict(TABLE)
 
 httpd.shutdown()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed", flush=True)

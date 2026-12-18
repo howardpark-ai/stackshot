@@ -49,6 +49,7 @@ class Route:
     set_cookies: frozenset[str] = frozenset()        # the names of the Set-Cookie headers of the answer that are passed on, byte for byte; any other is dropped
     headers: tuple[tuple[str, str], ...] = ()        # headers the route adds to the request, replacing what the caller sent of the same name (never Host, Origin, Cookie, the key or a length)
     own_origin: bool = False                         # a caller that sent an Origin (it passed the check above) has it passed on as the listener's own name, which is what the listener compares it with; one that sent none still sends none
+    methods: tuple[str, ...] = METHODS               # the methods the route lets through: GET, HEAD and POST unless the calling route widens it (the sessions page's chunked upload takes PUT and DELETE); any other is a 405
 
     def __post_init__(self) -> None:
         for name, _ in self.headers:
@@ -121,11 +122,11 @@ async def relay(request: Request, path: str, route: Route = Route(), settings: _
     s = settings or _conf.settings()
     if not s.enabled:
         return _text(404, "not found")
-    if request.method not in METHODS:
-        return PlainTextResponse("method not allowed", status_code=405, headers={**_NO_STORE, "Allow": ", ".join(METHODS)})
+    if request.method not in route.methods:
+        return PlainTextResponse("method not allowed", status_code=405, headers={**_NO_STORE, "Allow": ", ".join(route.methods)})
     if not path.startswith("/") or "\x00" in path or "\\" in path or any(ord(c) < 32 or ord(c) == 127 for c in path):
         return _text(404, "not found")
-    if request.method == "POST" and _ro.is_read_only():
+    if request.method not in ("GET", "HEAD") and _ro.is_read_only():
         return _text(503, _ro.REFUSAL)
     key = _sp.KEY.get(s.key_file)
     if not key:
@@ -138,7 +139,7 @@ async def relay(request: Request, path: str, route: Route = Route(), settings: _
         return _text(400, "bad request")
     limit = s.max_body_bytes
     body: _Counted | None = None
-    if request.method == "POST":
+    if request.method not in ("GET", "HEAD"):      # a write carries a body (or none: a DELETE); it is counted the same way
         if declared is not None:
             if int(declared) > s.max_body_bytes:
                 return _text(413, _CHUNK_LIMIT_MESSAGE)

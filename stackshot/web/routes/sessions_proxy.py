@@ -1,6 +1,7 @@
 """sessions_proxy.py (web/routes): the sessions manager's pages under `/sessions/`, for the board's owner alone.
 
-    GET|HEAD|POST /sessions/<path>      is passed on as <path> to the manager's private HTTPS listener ([sessions_proxy], core/sessions_proxy_config.py)
+    GET|HEAD|POST|PUT|DELETE|PATCH /sessions/<path>      is passed on as <path> to the manager's private HTTPS listener ([sessions_proxy], core/sessions_proxy_config.py)
+    WebSocket /sessions/<path>                           the same, as a socket (the terminal's `/sessions/tty/ws`), see "The socket" below
 
 The board's own browser sign-in says who is calling (or, when that names nobody, the sala app's cookie, which sala's verify answers: web/sala_owner.py), so the check is made here and not at the edge (the edge's `forward_auth` answers a connector's bearer token, never a browser's cookie).
   * signed out: a browser is sent to the sign-in and comes back to the address it asked for, a script gets the plain 401 (`_ui_guard`'s rule);
@@ -11,24 +12,35 @@ The board's own browser sign-in says who is calling (or, when that names nobody,
 
 How the request is passed on (what a strip-prefix reverse proxy does, and what the manager's own docs ask for under a path prefix): `/sessions` is taken off the path; the query is kept;
 the connection goes to the address in `url` with the certificate name in `host` as the TLS server name and as `Host`, and the certificate is always checked; the caller's own cookies and
-authorization never leave this server (only a short list of request headers go: see FORWARD); a POST's `Origin` is checked against the `Host` the browser used (a cross-site POST is a 403) and
+authorization never leave this server (only a short list of request headers go: see FORWARD); a write's (POST, PUT, DELETE, PATCH) `Origin` is checked against the `Host` the browser used (a cross-site write is a 403) and
 then put in the manager's own name, which is what the manager compares it with; the answer is streamed as it arrives, so the live event stream is never held back; `Set-Cookie` and the
-connection headers of the answer are dropped. `/sessions/api/upload` (the page's attachment) is the exception to the 1 MiB cap: it goes through the relay, the body streamed both ways and counted against the relay's cap. The terminal is not reachable: `/sessions/tty...` and `/sessions/terminal...` are a 404 before anything is sent.
+connection headers of the answer are dropped. `/sessions/api/upload` (the page's attachment) and `/sessions/api/upload/chunked...` (its chunks: PUT, DELETE) are the exception to the 1 MiB cap: they go through the relay, the body streamed both ways and counted against the relay's cap.
+
+The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any other address, its page by the HTTP route and its socket (`/sessions/tty/ws`) by `sessions_socket`. The socket, for the owner alone and checked before it is accepted:
+  * an `Origin` that is missing, `null` or not the `Host` the browser used is refused (1008, which a browser sees as a 403 on the upgrade) before the manager is contacted, and so is a signed-out caller, a member who is no owner, a bad key file and a read-only standby copy
+    (the terminal takes input, so it is off there);
+  * the manager gets the owner's address and the key as the same two headers, `X-Forwarded-Prefix`, and the `Origin` in its own name; the browser's cookie, authorization and any identity or key header it sent never go;
+  * the subprotocol the manager chooses from the browser's offer (ttyd's `tty`) is the one accepted; text and binary frames go both ways without a size cap; a socket with no frame in either direction for WS_IDLE_SECONDS is closed;
+    when either side closes, the other is closed with the same code.
 
 Standard shapes: an address that is no browser's (a dot segment, an empty part, a backslash, an encoded slash, dot or NUL) is a 404, as for a board's address (web/app.py BoardAddress).
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import ssl
 import sys
 import threading
+import time
 from functools import lru_cache
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
-from starlette.requests import Request
+from starlette.requests import HTTPConnection, Request
 from starlette.responses import PlainTextResponse, RedirectResponse, Response, StreamingResponse
+from starlette.routing import WebSocketRoute
+from starlette.websockets import WebSocket
 
 from stackshot.core import frontdoor_files as _files
 from stackshot.core import members as _members
@@ -39,12 +51,15 @@ from stackshot.web.auth import signin as _signin
 
 PREFIX = "/sessions"
 MAX_BODY = 1 << 20      # a send or a dialog answer is text: a request body above 1 MiB is refused
-UPLOAD_PATH = "/api/upload"      # the one address under /sessions/ whose body is a file: it goes through the relay (web/sala_relay.py), the others are text and keep the 1 MiB cap
-METHODS = ("GET", "HEAD", "POST")
+UPLOAD_PATH = "/api/upload"      # the addresses under /sessions/ whose body is a file: this one, and the chunked upload under UPLOAD_CHUNKED, go through the relay (web/sala_relay.py), the others are text and keep the 1 MiB cap
+UPLOAD_CHUNKED = "/api/upload/chunked"      # its chunks are PUT to UPLOAD_CHUNKED/<folder> and the folder is DELETEd the same way
+METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH")
+BODY_METHODS = ("POST", "PUT", "PATCH")      # the methods whose body is read (DELETE's is not)
+WS_IDLE_SECONDS = 3600.0      # a terminal socket with no frame either way for this long is closed
+WS_CLOSE_POLICY = 1008      # a refused socket: policy violation (a browser sees a 403 on the upgrade, as nothing was accepted)
 _NO_STORE = {"Cache-Control": "no-store"}
 FORWARD = ("accept", "accept-encoding", "accept-language", "cache-control", "content-type", "if-modified-since", "if-none-match", "if-range", "last-event-id", "pragma", "range", "user-agent")
 _DROP_ANSWER = frozenset({"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer", "transfer-encoding", "upgrade", "set-cookie", "server"})
-_REFUSED_FIRST = frozenset({"tty", "terminal"})      # the terminal's two addresses: never passed on
 KEY_HEADER = "X-Stackshot-Proxy-Key"
 USER_HEADER = "X-Forwarded-User"
 PREFIX_HEADER = "X-Forwarded-Prefix"      # tells the manager where its pages are mounted, so it builds its links under /sessions
@@ -102,8 +117,8 @@ def _text(status: int, text: str) -> Response:
     return PlainTextResponse(text, status_code=status, headers=_NO_STORE)
 
 
-def _upstream_path(request: Request) -> str | None:
-    """The path to ask the manager for (the request's own raw path without `/sessions`, always starting with `/`), or None for an address no browser sends or one that must not be passed on."""
+def _upstream_path(request: HTTPConnection) -> str | None:
+    """The path to ask the manager for (the request's own raw path without `/sessions`, always starting with `/`), or None for an address no browser sends."""
     raw = request.scope.get("raw_path")
     raw_path = (raw.decode("latin-1") if isinstance(raw, (bytes, bytearray)) else quote(request.url.path, safe="/%:@!$&'()*+,;=~-._")).split("?", 1)[0]
     if not raw_path.startswith(PREFIX + "/"):
@@ -114,8 +129,6 @@ def _upstream_path(request: Request) -> str | None:
         return None
     parts = unquote(rest).split("/")[1:]
     if any(p in (".", "..") for p in parts) or any(p == "" for p in parts[:-1]):
-        return None
-    if parts and parts[0].lower() in _REFUSED_FIRST:
         return None
     return rest
 
@@ -163,7 +176,7 @@ def _cross_origin(request: Request) -> bool:
     return urlsplit(origin).netloc.lower() != (request.headers.get("host") or "").lower()
 
 
-async def proven_address(request: Request, script: bool = False) -> tuple[str, Response | None]:
+async def proven_address(request: HTTPConnection, script: bool = False) -> tuple[str, Response | None]:
     """(the address that is calling, None), or ("", the answer to give instead). The board's own sign-in says who; when that names nobody and the sala app's cookie is here, sala says who it is (an app's
     request is never sent to the sign-in page: 401, or 503 when sala did not answer). `script` marks a route that is only ever called by a script (the app's root calls): never the sign-in page either."""
     who = _signin._ui_signed_address(request)
@@ -213,14 +226,14 @@ async def sessions(request: Request) -> Response:
         return _text(403, "forbidden")
     if _cross_origin(request):
         return _text(403, "cross-origin request refused")
-    if path == UPLOAD_PATH:      # the page's attachment: one POST of a file (and its GET), streamed by the relay, never held, up to the relay's own cap
+    if path == UPLOAD_PATH or path == UPLOAD_CHUNKED or path.startswith(UPLOAD_CHUNKED + "/"):      # the page's attachment (one POST of a file and its GET) and its chunks (PUT, DELETE), streamed by the relay, never held, up to the relay's own cap
         from stackshot.web import sala_relay as _relay      # here, not at the top: that module imports this one
-        route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX)), own_origin=True)
+        route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX)), own_origin=True, methods=METHODS)
         return await _relay.relay(request, path, route, _relay_settings(s))
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_BODY:
         return _text(413, "request too large")
-    body = await request.body() if request.method == "POST" else b""
+    body = await request.body() if request.method in BODY_METHODS else b""
     if len(body) > MAX_BODY:
         return _text(413, "request too large")
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
@@ -252,7 +265,97 @@ async def sessions(request: Request) -> Response:
     return StreamingResponse(chunks(), status_code=resp.status_code, headers=headers)
 
 
+def _ws_origin_refused(conn: HTTPConnection) -> bool:
+    """A socket upgrade carries the browser's Origin always: a missing one, `null` or one that is not the `Host` the browser used is refused (the same rule as a write)."""
+    origin = conn.headers.get("origin")
+    if not origin or origin == "null":
+        return True
+    return urlsplit(origin).netloc.lower() != (conn.headers.get("host") or "").lower()
+
+
+def _ws_code(code: int | None) -> int:
+    """A close code that may be sent in a close frame (never 1005, 1006, 1015 or one outside the registered and private ranges), else a normal close."""
+    return code if code is not None and (1000 <= code <= 1003 or 1007 <= code <= 1014 or 3000 <= code <= 4999) else 1000
+
+
+async def sessions_socket(ws: WebSocket) -> None:
+    """The WebSocket of a sessions page (the terminal's `/sessions/tty/ws`), for the owner. Everything is checked before the socket is accepted and before the manager is contacted; see the module's text."""
+    async def refuse() -> None:
+        await ws.close(code=WS_CLOSE_POLICY)
+    s = _conf.settings()
+    if not s.enabled or _ro.is_read_only() or _ws_origin_refused(ws):
+        return await refuse()
+    who, early = await proven_address(ws, script=True)
+    if early is not None or not is_owner(who):
+        return await refuse()
+    path = _upstream_path(ws)
+    key = KEY.get(s.key_file)
+    if path is None or not key or not who.isprintable():
+        return await refuse()
+    import websockets.asyncio.client as _wsc
+    import websockets.exceptions as _wse
+    query = ("?" + ws.url.query) if ws.url.query else ""
+    target = urlsplit(s.url)
+    try:      # the name in the certificate is the URI's host (the Host header, the TLS server name and the certificate check); the address in `url` is where the connection goes
+        up = await _wsc.connect(f"wss://{s.host}{path}{query}", host=target.hostname, port=target.port or 443, ssl=_ssl_context(os.environ.get("SSL_CERT_FILE", "")),
+                                origin=f"https://{s.host}", subprotocols=list(ws.scope.get("subprotocols") or []) or None,
+                                additional_headers={USER_HEADER: who, KEY_HEADER: key, PREFIX_HEADER: PREFIX}, proxy=None, compression=None, max_size=None,
+                                open_timeout=s.timeout_seconds)
+    except Exception as e:  # noqa: BLE001  (a connection, certificate, handshake or timeout failure: one sentence, the class only)
+        print(f"sessions_proxy: the sessions manager did not take the socket ({e.__class__.__name__})", file=sys.stderr, flush=True)
+        return await ws.close(code=1011)
+    await ws.accept(subprotocol=up.subprotocol)
+    last = time.monotonic()
+    closing = {"code": 1000}
+
+    async def to_manager() -> None:
+        nonlocal last
+        while True:
+            msg = await ws.receive()
+            if msg["type"] == "websocket.disconnect":
+                closing["code"] = _ws_code(msg.get("code"))
+                return
+            last = time.monotonic()
+            if msg.get("text") is not None:
+                await up.send(msg["text"])
+            elif msg.get("bytes") is not None:
+                await up.send(msg["bytes"])
+
+    async def to_browser() -> None:
+        nonlocal last
+        try:
+            async for frame in up:
+                last = time.monotonic()
+                await (ws.send_text(frame) if isinstance(frame, str) else ws.send_bytes(frame))
+        except _wse.ConnectionClosed:
+            pass
+        closing["code"] = _ws_code(up.close_code)
+
+    async def idle() -> None:
+        while (left := last + WS_IDLE_SECONDS - time.monotonic()) > 0:
+            await asyncio.sleep(left)
+
+    tasks = [asyncio.ensure_future(f()) for f in (to_manager, to_browser, idle)]
+    cancelled: BaseException | None = None
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    except asyncio.CancelledError as e:      # the server is stopping: still close both sides
+        cancelled = e
+    for t in tasks:
+        t.cancel()
+    for step in (asyncio.gather(*tasks, return_exceptions=True), up.close(code=closing["code"]), ws.close(code=closing["code"])):
+        try:
+            await step
+        except asyncio.CancelledError as e:
+            cancelled = e
+        except Exception:  # noqa: BLE001  (a side that is already closed)
+            pass
+    if cancelled is not None:
+        raise cancelled
+
+
 def register(mcp: Any) -> None:
     """Add the routes, before the catch-all of board_pages. The bare `/sessions` and everything under it. Always registered: with no `[sessions_proxy]` table they answer 404, so a config change needs no restart."""
-    mcp.custom_route("/sessions", methods=["GET", "HEAD", "POST"])(sessions)      # literal paths and methods: tests/read_only_scenario.py reads each route's declared methods from these lines
-    mcp.custom_route("/sessions/{rest:path}", methods=["GET", "HEAD", "POST"])(sessions)
+    mcp.custom_route("/sessions", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(sessions)      # literal paths and methods: tests/read_only_scenario.py reads each route's declared methods from these lines
+    mcp.custom_route("/sessions/{rest:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH"])(sessions)
+    mcp._additional_http_routes.append(WebSocketRoute("/sessions/{rest:path}", sessions_socket))      # custom_route makes plain HTTP routes only: FastMCP keeps these in a list its app is built from, so a socket route goes into it directly

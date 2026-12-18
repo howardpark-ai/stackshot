@@ -333,7 +333,7 @@ with contextlib.redirect_stderr(cap), TestClient(app, base_url=BOARD, raise_serv
 
     # ------------------------------------------------------------ the short list only
     clear()
-    for p in ("/sessions/tty", "/sessions/tty/abc", "/sessions/terminal", "/sessions/%74ty/x", "/sessions//api", "/sessions/a%2fb"):
+    for p in ("/sessions//api", "/sessions/a%2fb"):
         r, got, ver = req("GET", p, GOOD)
         check(f"{p} is still 404 and nothing reaches the manager", r.status_code == 404 and not got, (r.status_code, got))
     # (GET / and GET /items/<key> are no longer here: they ask sala for a session at the root, tests/app_root_session_scenario.py)
