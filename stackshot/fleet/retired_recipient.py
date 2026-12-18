@@ -6,7 +6,8 @@ retired agent, an old name of a renamed session, a name that was never one. The 
   1. it is readdressed to the project the name belongs to (`project_of_name`: the page that lists the name, else the page whose project name the session name starts with),
      recorded for that project the way a message to a project is, and ruled by the router, which picks the receiver (router_live: find the agent, reuse it);
   2. when no page can be told that has an agent to take it (the name belongs to no project, or the project has no agent), it goes back to its sender, saying the receiver is retired;
-     when the sender is a script (a label that is no session: the server's own name, a client.py caller), the return is only logged;
+     when the sender is a script (a label that is no session: the server's own name, a client.py caller), the line is reported `undelivered`, never only logged: push.py prints the line and exits 4, so tell_woken records it on the item
+     and tells the front agent (a wake or hand-over notice is routed to the next awake session of the fallback order before it is pushed: service/wake_route.py);
   3. either way the sender is told, in one line, that the receiver is retired and who got it (`Result.line`, which push.py prints as its outcome and the message tool words in its own reply).
 
 Which names count (`gone_why`): a name no pane runs under and that is a retired session (a page lists it as a retired name-line session, or the fleet tool's registry says it is retired), an
@@ -182,7 +183,7 @@ def takes_other(project: str, name: str) -> bool:
 
 # ----------------------------------------------------------------------------- one line
 class Result:
-    """What became of one line: `action` is "rerouted" (recorded for `project`, notice `nid`), "returned" (told to its sender) or "logged" (a script sender: only the log has it);
+    """What became of one line: `action` is "rerouted" (recorded for `project`, notice `nid`), "returned" (told to its sender) or "logged" (a returned line that could not be), "undelivered" (a script's line no one on the fallback order took);
     `line` is the one sentence that tells the sender the receiver is retired and who got it."""
     def __init__(self, action: str, why: str, project: str = "", nid: str = "", line: str = "") -> None:
         self.action, self.why, self.project, self.nid, self.line = action, why, project, nid, line
@@ -229,6 +230,13 @@ def _envelope(name: str, project: str, why: str, sender: str, text: str) -> str:
     return (f"[stackshot message] from {sender or 'an unnamed script'}, sent to {name}, which is retired ({why}); it came to {project} instead.\n{text}")
 
 
+def _undelivered(name: str, project: str, why: str) -> "Result":
+    """A line from a script for a gone `name` that no project takes is not logged and forgotten: the line it returns starts `undelivered` (never `queued`), push.py exits 4 on it, and the sender that
+    records a failed delivery (service/telling.tell_woken: record_undelivered on the item, the board's front agent told) does. The fallback order (keeper, lead, operator, front agent) is the service
+    layer's to walk, `service/wake_route.py` before a wake or hand-over notice is pushed; this domain module imports nothing from it."""
+    return Result("undelivered", why, line=f"undelivered (retired: {name}, {why}; no project takes its messages and a script is not a session to return them to) → {name}")
+
+
 def handle(name: str, text: str, sender: str = "", *, age: float = 0.0, apply: bool = True, deliver: Callable[[str, str, str], Any] | None = None,
            view: tuple[Any, dict[str, Any]] | None = None, via: str = "push", t: Any = None, log_to: Path | None = None) -> Result | None:
     """The treatment of one line for `name`. None = as before (the name may be a live session, the view says nothing, the sender is the router, or anything failed): the caller queues it.
@@ -272,6 +280,8 @@ def handle(name: str, text: str, sender: str = "", *, age: float = 0.0, apply: b
                     res = Result("logged", why, line=f"queued (retired: {name}, {why}; no project takes its messages, and it could not be returned to {back}: logged) → {name}")
             elif back and back != name and not apply:
                 res = Result("returned", why, line=f"queued (retired: {name}, {why}; no project takes its messages, so it was returned to {back}) → {name}")
+            elif not back:
+                res = _undelivered(name, proj, why)      # a script's line (the server's own wake or stall notice among them) is never only logged: it is reported undelivered
             else:
                 res = Result("logged", why, line=f"queued (retired: {name}, {why}; no project takes its messages and its sender is a script: logged) → {name}")
         if apply:
