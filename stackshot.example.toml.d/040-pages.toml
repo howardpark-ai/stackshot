@@ -3,6 +3,7 @@ dirs = ["projects"]                                 # the sub-directories that h
                                                     # Keep [registries.projects] match in step with this list
 flavor = "plain"                                    # how a session is told to update its page: plain = edit <paths.brain>/<key>.md, commit and push ·
                                                     # gbrain = through gbrain's tools (add_timeline_entry, get_page/edit_page/put_page)
+                                                    # A plain instance never writes a file in a folder that holds gbrain's .gbrain-owner.json (gbrain manages it): its writes are refused; set flavor = "gbrain" and [gbrain] home
                                                     # With plain, the server itself writes the pages as markdown files in paths.brain (a new project's page, the router's timeline
                                                     # notes, the page-debt pass) and runs no git on them: committing and pushing that checkout is the instance's job. `stackshot/projects/rename_page.py` is a gbrain tool and
                                                     # refuses under plain with a message that says so.
