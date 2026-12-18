@@ -1616,7 +1616,12 @@ def part_caller_keys():
             check("the item of a key that is gone is closed at the next enroll after a minute", enroll(Caller()).status_code == 200 and not [g for g, it in open_items() if it["metadata"]["caller_key"] == e2.fp])
 
             # ---- 9. the routes
-            paths = {(r.path, tuple(sorted(r.methods or ()))) for r in server.mcp.http_app().routes if hasattr(r, "path")}
+            # a WebSocketRoute (the sessions relay's terminal socket) has a path but no methods and is no HTTP route: it is owner-checked in its own
+            # handler, so it is not a route of this table and is left out of it; every HTTP route is still listed with its methods, as before
+            _routes = server.mcp.http_app().routes
+            paths = {(r.path, tuple(sorted(r.methods or ()))) for r in _routes if hasattr(r, "path") and hasattr(r, "methods")}
+            check("the route table walk meets the terminal's websocket route and leaves it out: no entry of it, and no HTTP route lost",
+                  any(type(r).__name__ == "WebSocketRoute" for r in _routes) and not any(p[0].startswith("/sessions/") and p[1] == () for p in paths) and ("/keys/pass", ("POST",)) in paths)
             check("/keys/enroll and /keys/pass are routes of POST, and /client/{what} does not take them", ("/keys/enroll", ("POST",)) in paths and ("/keys/pass", ("POST",)) in paths, sorted(p for p in paths if "keys" in p[0]))
 
             # ---- 10. the limits: what a caller who proves nothing can and cannot take from one who does
