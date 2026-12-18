@@ -209,7 +209,7 @@ def _act(gid: str, why: str, trig: str, now: float, items: dict[str, dict[str, A
     project = str(meta.get("project") or "")
     mp = _seams.pane(mover) if not mover or _seams.usable(mover) else "gone"      # a retired mover is a gone pane
     _say(f"health: {gid} trigger {trig}: {why}, pane {mp or 'none'}")
-    cands = _route.candidates(_seams.main_operator(), _seams.keeper(project), _seams.lead(project), _seams.board_operator())
+    cands = _route.candidates(_seams.main_operator(), _seams.keeper(project), _seams.lead(project), _seams.board_operator(), _seams.front)
     progress = _tr.progress_at(it, now)
     ep0 = _state.episode(st, gid)
     tried = [str(a.get("to") or "") for a in (ep0 or {}).get("acts", []) if isinstance(a, dict)] if ep0 and not _tr.episode_over(ep0, mover, progress) else []

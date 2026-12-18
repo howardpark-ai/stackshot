@@ -1,9 +1,9 @@
 """route.py: whom the board health check turns to, and the one decision it makes for an item. Pure but for the callables it is given (`pane` and `usable` come from health/seams.py).
 
-The rungs, in order: the main board's operator, the project's keeper, the project's lead, then this board's own operator (each a separate name, so a sleeping operator never hides the keeper or the lead). A front agent is only the owner's contact: no rung is a front agent, so work never reaches one by this check. A rung that is
+The rungs, in order: the main board's operator, the project's keeper, the project's lead, then this board's own operator (each a separate name, so a sleeping operator never hides the keeper or the lead). A front agent is only the owner's contact: a rung held by one (the wake path's `front_sender`, passed in as `front`) is left out of the list, so work never reaches one by this check. A rung that is
 the mover itself, retired or gone, or already tried for the item, is skipped.
 
-  candidates(main_operator, keeper, lead, board_operator)           [(rung, name)] in order, each name once
+  candidates(main_operator, keeper, lead, board_operator, front)    [(rung, name)] in order, each name once, a front agent's rung left out
   choose(mover, trigger, pane, cands, pane_of, tried)       the deterministic decision: {"action": wait|wake|reroute, "to", "rung", "why"}
   parse_answer(text, listed)                                the model's answer, checked: None unless it is one JSON object naming wake, reroute or wait and, for the first two, a listed session
   ask_text(...)                                            the message the model is asked with
@@ -26,12 +26,13 @@ def _same(a: Any, b: Any) -> bool:
     return str(a or "").strip().casefold() == str(b or "").strip().casefold()
 
 
-def candidates(main_operator: str, keeper: str, lead: str, board_operator: str, same: Callable[[Any, Any], bool] = _same) -> list[tuple[str, str]]:
-    """[(rung, name)]: the main board's operator, the keeper, the lead, the board's operator; empty names and repeats are dropped."""
+def candidates(main_operator: str, keeper: str, lead: str, board_operator: str, front: Callable[[str], bool] = lambda n: False,
+               same: Callable[[Any, Any], bool] = _same) -> list[tuple[str, str]]:
+    """[(rung, name)]: the main board's operator, the keeper, the lead, the board's operator; empty names, repeats and a name `front` says is a front agent are dropped."""
     out: list[tuple[str, str]] = []
     for rung, name in zip(RUNGS, (main_operator, keeper, lead, board_operator)):
         n = str(name or "").strip()
-        if n and not any(same(n, x) for _r, x in out):
+        if n and not any(same(n, x) for _r, x in out) and not front(n):
             out.append((rung, n))
     return out
 
