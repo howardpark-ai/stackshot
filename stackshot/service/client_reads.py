@@ -28,6 +28,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.anchors import anchors as _anc
 from stackshot.model import title_label as _tl
+from stackshot.core import boards as _boards
 from stackshot.core import config as _cfg
 from stackshot.core import instance as _inst
 from stackshot.core import passmemo as _passmemo
@@ -48,6 +49,7 @@ from stackshot.core import members as _members
 from stackshot.model.ids import _GID, _norm_id
 from stackshot.model.needs import _needs_of, _needs_sessions, _observers_of
 from stackshot.projects import page_upstream as _page_upstream
+from stackshot.projects import project_registry as _pr
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import ROLES, ROSTER, _registry, _roles_sync_safe, _roster_sync_safe
 from stackshot.service import agents as _agents
@@ -78,6 +80,32 @@ def _in_locale(got: tuple[int, str, str], locale: str, fields: tuple[str, ...]) 
     return (status, ctype, _words.localize_rows(body, _words.Words(locale), fields)) if status == 200 and locale == "ko" else got
 
 
+def _live_on(page: str) -> list[str]:
+    """The other boards of this machine whose project record holds a live (not archived) record of the page `page`, sorted. [] when none, or when a board's record cannot be read."""
+    try:
+        return sorted(b for b, recs in _boards.other_records_by_board().items() if any(r.get("page") == page and r.get("status") != "archived" for r in recs.values()))
+    except Exception:
+        return []
+
+
+def _say_archived(rec: dict) -> dict:
+    """The record `get project` answers for a project: an active one as it is; an archived one (`retired` true) with `archived` true, `archive` = who, when, how and why the record says it
+    was archived (`at`, `by`, `how`, `why`; absent when only the page's status line says archived) and `live_on` = the other boards that hold a live record of its page now."""
+    if not rec.get("retired"):
+        return rec
+    v = _pr.resolve(rec["id"]) or {}
+    return {**rec, "archived": True, **({"archive": v["retired"]} if v.get("retired") else {}), "live_on": _live_on(rec["key"])}
+
+
+def _archived_without_page(key: str) -> dict | None:
+    """The answer of `get project` for an archived project the page registry does not hold (one with no page: the record keeps it and the registry is built from pages), else None."""
+    v = _pr.resolve(key)
+    if not v or not v["archived"] or v["via"] == "sub_page":
+        return None
+    return {"id": v["id"], "key": v["page"], "title": v["title"], "name": v["name"], "type": v["type"], "hub": v["hub"], "scope": v["scope"], "agents": {}, "status": "archived", "retired": True,
+            "listed": False, "archived": True, **({"archive": v["retired"]} if v.get("retired") else {}), "live_on": _live_on(v["page"]) if v["page"] else []}
+
+
 def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
     """One read of the client API → (status, content type, body)."""
     if what == "registry":
@@ -102,7 +130,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         return 200, "text/markdown; charset=utf-8", _hooks().rules_text("full")
     if what == "brief":
         return 200, "text/plain; charset=utf-8", _hooks().rmod_render(str(_store.STORE), "brief")
-    if what == "project":               # phase A: one project's record by id, full key or bare slug: {id, key, keeper, agents}
+    if what == "project":               # phase A: one project's record by id, full key or bare slug: {id, key, keeper, agents}; an archived project's also says archived: true, archive {at, by, how, why}, live_on [boards]
         key = str(params.get("key") or "").strip()
         if not key or len(key) > 200:
             return 400, "text/plain", "key = a project: its id (prj_<8 hex>), its page key or its bare slug"
@@ -111,10 +139,13 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         except ValueError as e:         # the id file is damaged and the registry has no id for the page: nothing is minted, the reader tries again
             return 503, "text/plain", f"the project record cannot be read right now: {e}"
         if not recs:
+            gone = _archived_without_page(key)
+            if gone:
+                return 200, "application/json", json.dumps(gone, ensure_ascii=False)
             return 404, "text/plain", f"no project {key!r}: an id (prj_<8 hex>), a page key (projects/<slug>, infra/<slug>) or a bare slug of a page in the registry"
         if len(recs) > 1:
             return 400, "text/plain", f"{key!r} is ambiguous: it names {' and '.join(r['key'] for r in recs)}; write the full key or the id"
-        return 200, "application/json", json.dumps(recs[0], ensure_ascii=False)
+        return 200, "application/json", json.dumps(_say_archived(recs[0]), ensure_ascii=False)
     if what == "projects":              # the fleet tool's New session form: the listed projects of a scope, hidden ones too when q matches (projects?scope=<s>&q=<text>)
         return _projects_list(params)
     if what == "agent-name":            # would `post project-agent` take these names as new agents of a project (agent-name?key=<project>&names=<a,b,c>): the same checks, nothing written
@@ -187,7 +218,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale)), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
         return 200, "application/json", json.dumps(_words.localize_for_you(_fy.payload(), _words.Words(locale)), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
+    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on) | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
 
 
 def _json_file(path: Any) -> Any:
