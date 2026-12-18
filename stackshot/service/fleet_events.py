@@ -208,8 +208,8 @@ def _agent_state(who: str, now: float) -> Any:
 
 def awake(name: str, now: float | None = None) -> tuple[bool, str]:
     """(True, "") when a wake sent to `name` starts a turn: its pane is in a turn or idle at the prompt. (False, why) when the pane is asleep (the sessions index marks it sleeping, or the agent-state snapshot's pane word
-    is `sleeping`), runs only a shell (the snapshot's `shell` word, or `NO_PANE`: claude is gone) or the session is retired or gone: a line sent there is queued or lost, not read. The same pane words `audit_ticks._pane_idle`
-    reads. A session the snapshot cannot place (stale, torn, not named) is not called asleep: "as before", (True, "")."""
+    is `sleeping`), runs only a shell (`NO_PANE`: claude is gone) or the session is retired or gone: a line sent there is queued or lost, not read. The snapshot's `shell` word is not that: it is a pane whose turn is over with a
+    background task running (salamander lib/agentstate.py), claude waits at the prompt and takes the line, so it is awake, as `audit_ticks._pane_idle` reads it. A session the snapshot cannot place (stale, torn, not named) is not called asleep: "as before", (True, "")."""
     now = time.time() if now is None else now
     if not str(name or "").strip():
         return False, "no session is named"
@@ -230,8 +230,6 @@ def awake(name: str, now: float | None = None) -> tuple[bool, str]:
             return (False, "its pane runs a shell, claude is gone") if _as.NO_PANE in st.why else (True, "")
         if st.pane == "sleeping":
             return False, "its pane is asleep"
-        if st.pane == "shell":
-            return False, "its pane shows a shell, no turn runs there"
     except Exception as e:  # noqa: BLE001  — a read that fails calls nothing asleep
         print(f"wake: the pane state of {name} could not be read ({e.__class__.__name__}: {e}); treated as awake", file=sys.stderr, flush=True)
         return True, ""
