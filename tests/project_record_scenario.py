@@ -309,6 +309,25 @@ with TestClient(app) as c:
     rc, o = run("get", "project", "projects/alpha"); check("client.py get project <key>", rc == 0 and json.loads(o)["id"] == A_ID, (rc, o[:200]))
     rc, o = run("get", "project", "alpha"); check("client.py get project <bare slug>", rc == 0 and json.loads(o)["id"] == A_ID, (rc, o[:200]))
     rc, o = run("get", "project", "projects/nowhere"); check("client.py get project, unknown: exit 1 with the status", rc == 1 and o.startswith("[404]"), (rc, o))
+    # an archived project's read says so and where the project lives now (client_reads: get project); archived by the verb the project tool's archive runs
+    from stackshot.projects import project_verbs as _pverbs; from stackshot.router import page_debt as _pdebt; from stackshot.core import boards as _boards
+    page("projects/vanished.md", "type: project\ntitle: Vanished\ndisplay-name: home-vanished\nstatus: active"); p.cmd_registry(quiet=True)
+    _aio = _pdebt.PlainIO()
+    _pverbs.archive("projects/vanished", by="home-sparrow", why="merged into projects/alpha", io=_aio, now="2026-11-05T03:00:00Z")
+    _pverbs.create("home-nopage", "home", io=_aio); NOPAGE = _pverbs.pid_of("home-nopage"); _pverbs.archive(NOPAGE, by="home-sparrow", why="folded into alpha", io=_aio, now="2026-11-05T04:00:00Z")   # a project with no page
+    def _read(key): st_, _c, b_ = client_reads_svc._client_get("project", {"key": key}); return st_, (json.loads(b_) if st_ == 200 else b_)
+    st_a, rec_a = _read("projects/vanished")
+    check("archived project read: says archived, with who, when, how and why from its record", st_a == 200 and rec_a.get("archived") is True and rec_a.get("retired") is True and rec_a.get("status") == "archived"
+          and rec_a.get("archive") == {"at": "2026-11-05T03:00:00Z", "by": "home-sparrow", "how": "made", "why": "merged into projects/alpha"}, (st_a, rec_a))
+    st_n, rec_n = _read(NOPAGE)
+    check("archived project read: a project with no page is not answered as unknown, it says archived", st_n == 200 and rec_n.get("archived") is True and rec_n.get("archive", {}).get("why") == "folded into alpha", (st_n, rec_n))
+    _was = _boards.other_records_by_board
+    _boards.other_records_by_board = lambda *a, **k: {"other-board": {"prj_other001": {"page": "projects/vanished", "status": "active"}, "prj_other002": {"page": "projects/alpha", "status": "archived"}}}
+    try: st_e, rec_e = _read("projects/vanished"); st_l, rec_l = _read("projects/alpha")
+    finally: _boards.other_records_by_board = _was
+    check("archived project read: names the boards whose live record holds the page now", st_e == 200 and rec_e.get("live_on") == ["other-board"], (st_e, rec_e))
+    check("archived project read: an active project's read is unchanged (no archive keys)", st_l == 200 and rec_l.get("retired") is False and not ({"archived", "archive", "live_on"} & set(rec_l)), (st_l, rec_l))
+    rc_a, o_a = run("get", "project", "projects/vanished"); check("client.py get project of an archived project: the JSON says archived, exit 0", rc_a == 0 and json.loads(o_a).get("archived") is True, (rc_a, o_a[:300]))
     st, body = client.get("page-ts", A_ID); check("client.get page-ts passes a project id", st == 200 and json.loads(body)["key"] == "projects/alpha", (st, body))
     rc, o = run("post", "project-agent", A_ID, "home-sparrow-cli", "--role", "cli", "--front", "--mandate", "added by the client", "--sender", U["home-sparrow-main"])
     check("client.py post project-agent: exit 0, the note printed, recorded", rc == 0 and "in the project record" in o and agents_of(A_ID)["home-sparrow-cli"] == {"front": True, "role": "cli", "mandate_line": "added by the client"}, (rc, o, agents_of(A_ID).get("home-sparrow-cli")))
