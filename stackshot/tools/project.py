@@ -17,7 +17,7 @@
     tools/project.py board-set (front|audit_agent|builder) NAME                           the agent the board itself names (its front, the session that runs its audit, the builder the audit's findings go to), stored in the project record and published in the roster; an empty NAME takes it off
     tools/project.py board-set front_agent NAME --mandate-line TEXT [--keeper]            the front's own entry (NAME is the board's front, set first): its mandate line and keeper flag, which stand for its line on the map of the project it serves
     tools/project.py agent-background PROJECT NAME                                        a listed front agent turned background in place: its keeper mark and the project's status stay
-    tools/project.py agent-retire PROJECT NAME                                            the agent off the map; the archive rule is applied (no agent and no open item archives); the board's front agent keeps the mark
+    tools/project.py agent-retire PROJECT NAME                                            the agent off the map; then the archive rule: a project left with no agent and no open item is ARCHIVED (the answer says `project KEY archived (its last agent retired)`, the record keeps the reason); a project the board's front agent is laid on is never archived by it; the front agent keeps the mark
     tools/project.py agent-rename PROJECT OLD NEW                                         the entry renamed in place (the board's front, audit_agent, builder that name it follow)
     tools/project.py keeper PROJECT AGENT [--apply]                                       moves the project's keeper mark to a listed agent: a dry run unless --apply (old mark, new mark, the sessions whose roles move); --apply keeps an undo file
     tools/project.py page-keeper PAGE [PAGE ...] (--agent AGENT | --hand-back) [--apply]  sets the own keeper mark of sub-pages to a listed agent, or hands them back to the keeper above (--hand-back): a dry run unless --apply
@@ -359,6 +359,11 @@ def main(argv: list[str]) -> int:
         print(head)
         if res.get("anchors"):                # a reopening names the anchors its archiving ended and where their restore calls are (anchor_sweep.page_reopen_note)
             print(res["anchors"])
+        arc = res.get("archive") or {}
+        if arc.get("archived"):               # agent-retire: the archive rule ran and archived the project; never left to be found in the record
+            print(f"project {res.get('key') or res.get('project')} archived (its last agent retired); {arc.get('archive_note')}")
+        elif arc.get("archive_note", "").startswith("not archived yet"):
+            print(f"project {res.get('key') or res.get('project')}: {arc['archive_note']}")
         if res.get("lines"):                  # agent-add and agent-retire that move the keeper mark say who moves and what each roles.json entry does, as `keeper` does
             print("\n".join(res["lines"]))
     return 0

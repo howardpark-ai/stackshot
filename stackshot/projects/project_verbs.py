@@ -1051,6 +1051,12 @@ def archive(project: str, *, by: str = "", how: str = "made", why: str = "", io:
         e = ctx.entry(pid)
         if e.get("status") == "archived":
             return {"pid": pid, "already": True}
+        try:
+            fa = (_bf.fields().get(_bf.FRONT_AGENT) or {}) if _bf.served_project(ctx.ents, _bf.fields()) == pid else {}
+        except Exception:  # noqa: BLE001 — a config without a store path stores no front agent
+            fa = {}
+        if fa:
+            ctx.warn = (ctx.warn + "; " if ctx.warn else "") + f"the board's front agent {fa['name']} is laid on this project and the roster lays it on active projects only: its roster row names no project now (reopen the project, or store the front agent for another)"
         e["status"] = "archived"
         e["retired"] = {"at": ctx.now, "by": by or "stackshot", "how": how, **({"why": why} if why else {})}
         return {"pid": pid, "already": False}
@@ -1426,7 +1432,8 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
     """Take an agent off the project's agents map (and any pending entry of the name). The page's block follows (mirror), with a timeline line when the page changed. The map stays present when it
     is emptied (the project was staffed once). A name that is not listed changes nothing, with one exception: the project's own name (the page's `display-name:`) on a project that has no agents map at all
     is a one-session project's session leaving, so the record gets an empty agents map (the project was staffed once, by that session) and the answer is "line removed" with `own` true.
-    → {project, key, changed, entry, mirror, result, name, front, left, own}, with `result` "line removed", "dropped" (it was only a pending entry) or "not listed"."""
+    → {project, key, changed, entry, mirror, result, name, front, left, own}, with `result` "line removed", "dropped" (it was only a pending entry) or "not listed". The verb only takes the agent off; the callers (tools/project.py agent-retire,
+    `post project-agent-retire`) then apply the archive rule (project_archive.after_retire), which archives a project with no agent and no open item and says so in their answers; it never archives a project the board's front agent is laid on."""
     name = str(name or "").strip()
     def work(ctx: Ctx) -> dict:
         pid = ctx.pid_of(project)
