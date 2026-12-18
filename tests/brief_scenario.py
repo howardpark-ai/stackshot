@@ -128,6 +128,8 @@ def part_brief():
     item("a", 60, needs=["decision"], ask="Decide: whether to ship cardwording · Recommend: yes · Stakes: a week · By: no date", options=OPTS,
          brief="Question: briefwording that differs from the ask\nRecommendation: yes")      # the ask and the brief's Question line say two things
     item("a", 63, needs=["decision"], ask=ASK, options=OPTS, brief="Question: q43\nRecommendation: yes, **boldreco** with [reflink](https://example.org/ref)")      # [p3]
+    item("a", 61, needs=["decision"], ask="Decide: whether to ship [linkedcanvas](https://board.example.org/canvas/30) · Recommend: yes · Stakes: a week · By: no date", options=OPTS)      # links a canvas that names another item
+    item("a", 62, needs=["decision"], ask="Decide: whether to ship prefixed · Recommend: yes · Stakes: a week · By: no date", options=OPTS, brief="Question: see [the mockup](https://board.example.org/main/canvas/31)")
     BRIEFTXT = ("Question: whether to ship briefq\nRecommendation: yes, briefreco <b>x</b>\nNow: today the nightly run takes 9 minutes;\nAfter: it ends in 40 seconds.\n"
                 "Risk: briefrisk\nHow to check: open the page briefcheck\nFirst said: in his message briefsaid")
     ask_(24, brief=BRIEFTXT); ask_(25, brief=BRIEFTXT)         # a24 has a brief and a canvas, a25 a brief and none
@@ -175,6 +177,7 @@ def part_brief():
     SHA7 = put_canvas(7, "a20", PAGE("newcanvasword"))
     SHA5 = put_canvas(5, BID(5), PAGE("numberedword"))      # an issue-numbered item, written the way the import may send it
     SHA8 = put_canvas(8, "a21", PAGE("secondcanvasword"))
+    put_canvas(30, "a99", PAGE("linkedword30")); put_canvas(31, "a99", PAGE("linkedword31"))      # canvases of another item that items a41 and a42 link in their text
     put_canvas(9, "a22", current=False)                           # versions only, no current page
     put_canvas(10, "nonsense")                                    # an item that is no id
     (CANVAS / "11").mkdir(); (CANVAS / "11/canvas.json").write_text("{not json")      # a record that cannot be read
@@ -421,6 +424,12 @@ def part_brief():
         check("the card and the panel hold one question text", "cardwording" in card and re.sub(r"<[^>]+>", "", card).strip() in d60.shown(), (card, d60.shown()[:300]))
         a63 = article(brief("a63")[0].text)
         check("brief text is drawn by the card's function: bold and a link read as the card draws them", "<strong>boldreco</strong>" in a63 and 'href="https://example.org/ref"' in a63, a63[a63.find("breco"):][:400])
+        from stackshot.service import canvas as _cv
+        check("an item whose ask links a canvas that names another item shows that canvas in its panel", "/canvas/30/raw" in article(brief("a61")[0].text) and 'href="/canvas/30"' in article(brief("a61")[0].text), article(brief("a61")[0].text)[:300])
+        _cv._own_name = lambda: "main"
+        got42 = article(brief("a62")[0].text)
+        check("a brief link of the form /<board>/canvas/<n> to this board's canvas shows it too, and another board's name does not",
+              "/canvas/31/raw" in got42 and _cv.asked_numbers("x https://h.example/main/canvas/5 y /main/canvas/6 main/canvas/7", "main") == [5, 6, 7] and _cv.asked_numbers("https://h.example/other/canvas/5 other/canvas/6", "main") == [], got42[:300])
         SHA9 = put_canvas(12, "a20", PAGE("revisedword"))
         a20b = article(brief("a20")[0].text)
         check("a newer canvas of the item changes the block's fingerprint and the frame's address", fp_of(a20b) != fp_of(a20) and f"/canvas/12/raw?v={SHA9[:12]}&amp;fit=1" in a20b)

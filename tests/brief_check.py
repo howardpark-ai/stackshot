@@ -12,6 +12,7 @@ board's cookie then checks that:
   - each of those fails when its line is taken out of the script as the page serves it (MUTANTS);
   - item text in Korean in the panel and on the item page, PC and phone width, with the button to the original and back, and English as written;
   - an item with a canvas shows it in the panel in a sandboxed frame whose own script runs, between the question and the choices, on a wide screen and at 390 px;
+  - an item whose own text links a canvas of another item shows that canvas in its panel with a link to open it in full, and its card and panel say the ask's one question;
   - after a send the next-item button stands clear of the notice's lines, and the notice does not repeat the head's state;
   - without the script a row leads to the item's page.
 
@@ -1406,6 +1407,24 @@ def briefmarkup(br, errors):
             pg.eval_on_selector_all("#brief .breco strong", "l => l.length") == 1 and pg.eval_on_selector_all("#brief .breco a[href='https://example.org/ref']", "l => l.length") == 1))
 
 
+def canvaslinked(br, errors):
+    """an item whose own text links a canvas that names another item: the panel shows that canvas inline, with a link that opens it in full"""
+    item(73, ask=f"Decide: whether to ship linkedq [the mockup]({BOARD}/canvas/21) · Recommend: yes · Stakes: a week · By: no date")
+    page = '<!doctype html><title>t</title><h1 id="cv">linkedcanvasword</h1><p>a mockup page</p>'.encode()
+    sha = hashlib.sha256(page).hexdigest(); cdir = T / "state/canvas/21"; cdir.mkdir(parents=True); (cdir / f"{sha}.html").write_bytes(page)
+    (cdir / "canvas.json").write_text(json.dumps({"schema": 1, "number": 21, "title": "another item's mockup", "item": "a71", "current": {"sha256": sha, "bytes": len(page), "modified": now - 60, "session": "x"}, "versions": []}))
+    git("add", "-A"); git("commit", "-q", "-m", "a73 links a canvas of a71"); board_home._board_home_drop()
+
+    def body(pg, name):
+        try:
+            pg.frame_locator("#brief iframe").locator("#cv").filter(has_text="linkedcanvasword").wait_for()
+            shown = True
+        except Exception:  # noqa: BLE001  (the check below says it)
+            shown = False
+        check(f"{name}: the canvas the item's text links is drawn inline in its panel, with a link that opens it in full", shown and pg.eval_on_selector_all("#brief a.bcanvas-open[href='/canvas/21']", "l => l.length") == 1)
+    _panels(br, errors, 73, body)
+
+
 def canvasitempage(br, errors):
     """the item's own page (/items/a45, a long canvas with no colors of its own): the canvas follows the board's theme the way the panel's does (the switch's choice wins over the device's), its backdrop is not
     pinned white, and its frame is as tall as the canvas page with no scroll box of its own, so the page is the one thing that scrolls"""
@@ -1649,7 +1668,7 @@ def run(br):
     floating(br, errors)
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
     timeline(br, errors); sentview(br, errors); korean(br, errors)
-    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); questionone(br, errors); briefmarkup(br, errors); canvastime(br, errors)
+    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); questionone(br, errors); briefmarkup(br, errors); canvaslinked(br, errors); canvastime(br, errors)
     check("no script error on any page", errors == [], errors)
 
 

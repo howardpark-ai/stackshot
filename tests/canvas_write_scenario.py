@@ -381,7 +381,8 @@ n_d = added(52, "<p>delta</p>")
 put_item(52, "Decide gamma or delta")
 check("ask canvas: an ask with no canvas link draws the newest", first_frame(_ui_canvas.item_block("g52")[0]) == n_d, numbers("g52"))
 put_item(52, f"Decide: {BOARD}/canvas/{n_a}")
-check("ask canvas: an ask that links a canvas that does not name the item draws the newest", first_frame(_ui_canvas.item_block("g52")[0]) == n_d, numbers("g52"))
+check("ask canvas: an ask that links a canvas that does not name the item draws that canvas first, the item's own canvases after it",
+      first_frame(_ui_canvas.item_block("g52")[0]) == n_a and f"/canvas/{n_d}/raw" in _ui_canvas.item_block("g52")[0], _ui_canvas.item_block("g52")[0])
 put_item(52, f"Decide: {BOARD}/canvas/{n_c}/versions/20200101T000000.000000Z")
 check("ask canvas: a version address of the canvas counts as a link to it", first_frame(_ui_canvas.item_block("g52")[0]) == n_c, numbers("g52"))
 
