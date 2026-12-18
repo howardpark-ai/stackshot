@@ -96,16 +96,16 @@ def _para(cls: str, inner: str, label: str = "") -> str:
 
 
 def _question(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, str], mockup: bool) -> tuple[str, str]:
-    """(the question, the recommendation) of an item that asks this viewer something: the brief's own, else the ask in one line and the recommendation with its reason."""
+    """(the question, the recommendation) of an item that asks this viewer something: the ask's Decide part, the same text the card draws (one stored field, never a second copy in the brief), else the brief's own for an item with no ask and the recommendation with its reason."""
     gid = r["gid"]
     pa, raw = p["pa"], _r.open_ask(r)
-    if "question" in mine:
-        words = _lines(board, gid, mine["question"])
-    else:
+    if raw:      # the ask's Decide part is the one stored question: the card draws it, so the panel draws that and never a second text (the brief's Question line is the brief's own, drawn only where the item has no ask)
         plain = pa["decide"] if pa else re.sub(r"^Decide:\s*", "", raw)      # an ask in no set form is its whole line, without the label
         if not pa and p["ol"]:      # …cut as the home row cuts it where its options are drawn below, so they are not said twice
             plain = _r.decide_words(raw)
-        words = board.linkify(plain, gid) if raw else ""
+        words = board.question_html(plain, gid)      # the card's function, so a link and the wait words read the same on both
+    else:
+        words = _lines(board, gid, mine["question"]) if "question" in mine else ""
     beside = _r.ref_links(r) + (_r.mockup_link(r, raw) if mockup else "") if raw else ""      # the reference links always sit beside the question; the mockup chip is for an item that has no canvas to show
     why = mine.get("recommendation") or (pa["recommend"].strip() if pa else "")
     return (f'<p class="bq nq"><span>{words}{beside}</span></p>' if words else ""), _para("breco nr", _lines(board, gid, why) if why else "", _t("item.ask.recommend"))

@@ -1377,6 +1377,27 @@ def canvasfit(br, errors):
         ctx.close()
 
 
+def _panels(br, errors, n, body):
+    """`body(pg, name)` with the panel of item a<n> opened at 1280 and at 390 px"""
+    for name, size in (("desktop", {"width": 1280, "height": 800}), ("phone", {"width": 390, "height": 844})):
+        ctx = br.new_context(ignore_https_errors=True, viewport=size); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        home(pg); open_(pg, n); body(pg, name)
+        ctx.close()
+
+
+def questionone(br, errors):
+    """the card and the panel of one item say one question, the ask's Decide text, never the brief's own Question line"""
+    item(70, ask="Decide: whether to ship oneqtext · Recommend: yes · Stakes: a week · By: no date", brief="Question: otherqtext from the brief\nRecommendation: yes")
+    git("add", "-A"); git("commit", "-q", "-m", "a70"); board_home._board_home_drop()
+
+    def body(pg, name):
+        text = pg.inner_text("#brief")
+        check(f"{name}: the panel says the ask's question and not the brief's own Question line", "oneqtext" in text and "otherqtext" not in text, text)
+        check(f"{name}: the card says the same question", "oneqtext" in pg.inner_text(row(70)) and "otherqtext" not in pg.inner_text(row(70)), pg.inner_text(row(70)))
+    _panels(br, errors, 70, body)
+
+
 def canvasitempage(br, errors):
     """the item's own page (/items/a45, a long canvas with no colors of its own): the canvas follows the board's theme the way the panel's does (the switch's choice wins over the device's), its backdrop is not
     pinned white, and its frame is as tall as the canvas page with no scroll box of its own, so the page is the one thing that scrolls"""
@@ -1620,7 +1641,7 @@ def run(br):
     floating(br, errors)
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
     timeline(br, errors); sentview(br, errors); korean(br, errors)
-    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); canvastime(br, errors)
+    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); questionone(br, errors); canvastime(br, errors)
     check("no script error on any page", errors == [], errors)
 
 
