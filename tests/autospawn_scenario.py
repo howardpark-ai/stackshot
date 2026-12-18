@@ -1,15 +1,15 @@
 """Scenario test for the server's auto-spawn of a scoped engineer (waits/autospawn.py, service/autospawn.py `autospawn_tick`) — fixture data, a fake sala that exits the code a test sets, no live store, no network.
 
 An open p1/p2 item its project's lead moves, with no real progress for 60 minutes while the lead holds more than 6 STARTED items on every board (a started item: hand_idle.started_reason), gets ONE `sala op spawn`
-request with the item id as its reason, under the caps (3 engineers per project, 9 in all); [autospawn] enabled (default false) switches the whole pass on.
+request in sala's own auto-spawn shape (`--auto --item <board>#N`), under the caps (3 engineers per project, 9 in all); [autospawn] enabled (default false) switches the whole pass on.
 
   1  the pure rules: the exit-code table, idle, busy, the caps, the retry rule
   2  the off switch: off by default, nothing asked, written or recorded; the runner holds the pass
-  3  the trigger: fires once with the item id as the reason, the log line; a confirm-only item still triggers; a commit is real progress; the scope
+  3  the trigger: fires once with the item as <board>#N, the log line; a confirm-only item still triggers; a commit is real progress; the scope
   4  busy is MORE than 6 started items, counted over every board; an item not started is not counted
   4b the counts the server shows: per builder the started items, the cap, the engineers asked and running (the line and the status)
   5  the caps: a refusal sends ONE message to the escalation agent, the cap frees when the item closes
-  6  sala's exit codes 10, 11, 12, 13, 14, 15, a stuck call, a missing sala and the `sala` setting
+  6  sala's exit codes 2, 10, 11, 12, 13, 14, 15, the other codes, a stuck call, a missing sala and the `sala` setting; the exact argv of the request
   6b the verifier's notes: a pending spawn counts toward the caps, per_pass, a save per request, an option-like key refused
   7  the alarm is unchanged
 
@@ -55,6 +55,8 @@ from stackshot.core import config as _cfg
 from stackshot.core import members as _own_members
 from stackshot.service import telling, stall as stall_svc, stall_alarm as alarm_svc, stall_tick as stalltick_svc, autospawn as auto_svc, runner as runner_svc
 from stackshot.waits import stall_alarm as SA, autospawn as AS
+BD = "demo-dev"; auto_svc._gh.id_prefix = lambda: BD       # the board's name as shown on it: the N of `<board>#N` is the item's number
+SALA_ARGS = "op spawn --auto --item {item} --project {project} --lead {lead} --from stackshot-auto"
 from stackshot.model import last_activity as LA
 from stackshot.anchors import event_log as EL
 _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
@@ -126,17 +128,19 @@ def on(**kw): _cfg.CFG["autospawn"] = {"enabled": True, "escalate_project": "pro
 def tick(at): return auto_svc.autospawn_tick(T0 + at * MIN)
 
 # ================================================================ 1. the pure rules
-check("1 outcome: the codes 0, 10..15 are the table, anything else (and no code) is `failed`",
-      [AS.outcome(c).kind for c in (0, 10, 11, 12, 13, 14, 15, 99, None)] == ["spawned", "door_off", "cap_reached", "noop", "refused", "exists", "pending", "failed", "failed"])
+check("1 outcome: sala's codes 0, 2, 10..15 are the table (13, 14, 15 are `refused` and asked again in an hour, 2 never), a timeout is a stuck call, anything else is `failed`",
+      [AS.outcome(c).kind for c in (0, 2, 10, 11, 12, 13, 14, 15, 1, 3, 16, 17, 99, 127, None)] == ["spawned", "refused", "door_off", "cap_reached", "exists", "refused", "refused", "refused", "failed", "failed", "failed", "failed", "failed", "failed", "pending"]
+      and [AS.outcome(c).retry for c in (2, 13, 14, 15, 11, 10, 1, None)] == [None, AS.GAP, AS.GAP, AS.GAP, AS.GAP, AS.GAP, AS.GAP, AS.PENDING_RETRY]
+      and [AS.outcome(c).escalate for c in (2, 11, 13, 14, 15, 10, 1, 12, None)] == [True, True, True, True, True, False, False, False, False] and AS.outcome(12).active and AS.STUCK not in range(256))
 check("1 idle: counted from the later of the last progress and the first sight", AS.idle(0, 1000.0, 1000.0 + 3599, 60) is False and AS.idle(0, 1000.0, 1000.0 + 3600, 60)
       and AS.idle(9000.0, 1000.0, 9000.0 + 600, 60) is False and AS.idle(0, 0, 5000.0, 60) is False)
 check("1 busy: MORE than the bound", [AS.busy(n, 6) for n in (6, 7)] == [False, True])
 check("1 defaults: more than 6 started items, 3 engineers a project, 9 in all (3 projects can each reach their cap)", (AS.BUSY_OVER, AS.PER_PROJECT, AS.TOTAL) == (6, 3, 9) and AS.TOTAL >= 3 * AS.PER_PROJECT, (AS.BUSY_OVER, AS.PER_PROJECT, AS.TOTAL))
 check("1 caps: the project's own first, then the total, else none", AS.cap_hit(1, 1, 1, 4) != "" and "project" in AS.cap_hit(1, 1, 1, 4) and "total" in AS.cap_hit(0, 4, 1, 4) and AS.cap_hit(0, 3, 1, 4) == "")
 check("1 settings: a bad count or minutes is the default", AS.count("x", 4) == 4 and AS.count(0, 4) == 4 and AS.count(True, 4) == 4 and AS.count(2, 4) == 2 and AS.minutes(-1) == 60.0 and AS.minutes(30) == 30.0)
-check("1 due: an active item never, a 13 never, a 10 after an hour, a 15 after five minutes and only twice",
-      not AS.due({"active": True, "code": 0, "at": 0}, 1e9) and not AS.due({"code": 13, "at": 0}, 1e9) and not AS.due({"code": 10, "at": 0}, 3599) and AS.due({"code": 10, "at": 0}, 3600)
-      and not AS.due({"code": 15, "at": 0, "tries": 1}, 299) and AS.due({"code": 15, "at": 0, "tries": 1}, 300) and not AS.due({"code": 15, "at": 0, "tries": 2}, 1e9) and AS.due(None, 0))
+check("1 due: an active item never, a 2 never, a 10 after an hour, a 13 after an hour, a stuck call after five minutes and only twice",
+      not AS.due({"active": True, "code": 0, "at": 0}, 1e9) and not AS.due({"code": 2, "at": 0}, 1e9) and not AS.due({"code": 13, "at": 0}, 3599) and AS.due({"code": 13, "at": 0}, 3600) and not AS.due({"code": 10, "at": 0}, 3599) and AS.due({"code": 10, "at": 0}, 3600)
+      and not AS.due({"code": AS.STUCK, "at": 0, "tries": 1}, 299) and AS.due({"code": AS.STUCK, "at": 0, "tries": 1}, 300) and not AS.due({"code": AS.STUCK, "at": 0, "tries": 2}, 1e9) and AS.due(None, 0))
 
 # ================================================================ 2. the off switch: off is the default and spawns nothing
 board()
@@ -148,13 +152,13 @@ _cfg.CFG["autospawn"] = {"enabled": "yes"}
 check("2 off: only a real true switches it on", tick(700) == [] and not calls())
 check("2 wiring: the runner's minute set holds the pass", "autospawn_tick" in [t.name for t in runner_svc.ticks()])
 
-# ================================================================ 3. the trigger fires once, with the item id as the reason
+# ================================================================ 3. the trigger fires once, with the item as <board>#N
 board(); on(); code(0)
 check("3 first sight starts the clock: nothing at once, nothing at 59 minutes", tick(0) == [] and tick(59) == [] and not calls(), calls())
 out = tick(61)
-check("3 an idle p1 item of a busy lead is asked for at 60 minutes: ONE request, the item id as the reason", out == ["a1"] and len(calls()) == 1 and "op spawn" in calls()[0] and "--reason a1" in calls()[0]
-      and "--kind server" in calls()[0] and "--project projects/alpha" in calls()[0] and "--role back" in calls()[0] and f"--lead {LEAD}" in calls()[0], calls())
-check("3 …and never the owner's words", OWN not in calls()[0] and "--words" not in calls()[0])
+check("3 an idle p1 item of a busy lead is asked for at 60 minutes: ONE request, in sala's own shape: the exact argv, the item as <board>#N", out == ["a1"] and len(calls()) == 1
+      and calls()[0] == SALA_ARGS.format(item=f"{BD}#1", project="projects/alpha", lead=LEAD), calls())
+check("3 …no flag sala's door does not take, and never the owner's words", not any(f in calls()[0].split() for f in ("--kind", "--reason", "--role", "--words", "--name", "--mandate", "--lane")) and OWN not in calls()[0])
 check("3 the log line names the item, the lead, the engineer, the lane and the time", len(logged()) == 1 and logged()[0]["event"] == "spawn" and logged()[0]["item"] == "a1" and logged()[0]["lead"] == LEAD
       and logged()[0]["name"] == "team-back-eng1" and logged()[0]["lane"] == "team-back" and logged()[0]["code"] == 0 and logged()[0]["at"] == T0 + 61 * MIN and logged()[0]["when"], logged())
 check("3 it fires once: later passes ask nothing more and write nothing", tick(62) == [] and tick(300) == [] and len(calls()) == 1 and len(logged()) == 1, calls())
@@ -211,7 +215,7 @@ line = auto_svc.counts_line(rows[0])
 check("4b the line is one line of key=value words a session can read", line == f"autospawn builder={LEAD} started=7 cap=6 asked=0 running=1 per_project=3 total=9" and "\n" not in line, line)
 st = auto_svc.status()
 check("4b status: enabled, the lines and the rows", st["enabled"] is True and st["lines"] == [line] and st["builders"] == rows, st)
-board(7, idle=(1, 2)); on(); code(15); tick(0); tick(61)
+board(7, idle=(1, 2)); on(sala_timeout=0.5); code("hang"); tick(0); tick(61)
 check("4b an engineer asked for and still pending shows as asked, not running", [(r["asked"], r["running"]) for r in auto_svc.counts()] == [(2, 0)], auto_svc.counts())
 board(5); on(); tick(0)
 check("4b a builder under the cap shows its started items and no engineers", [(r["builder"], r["started"], r["asked"], r["running"]) for r in auto_svc.counts()] == [(LEAD, 5, 0, 0)], auto_svc.counts())
@@ -221,13 +225,13 @@ check("4b off: the status says so and lists nothing", auto_svc.status() == {"ena
 # ================================================================ 5. the caps: checked by the server before any request
 board(8, idle=(1, 2)); on(per_project=1); code(0)
 tick(0); out = tick(61)
-check("5 two idle items of one project: the first is asked for, the second is over the per-project cap: ONE request", out == ["a1"] and len(calls()) == 1 and "--reason a1" in calls()[0], (out, calls()))
+check("5 two idle items of one project: the first is asked for, the second is over the per-project cap: ONE request", out == ["a1"] and len(calls()) == 1 and f"--item {BD}#1 " in calls()[0] + " ", (out, calls()))
 check("5 …and projects/ops-desk gets ONE message naming the item and the cap, none to the lead", len(desk_told()) == 1 and "a2" in desk_told()[0][2] and "cap 1 per project" in desk_told()[0][2] and not told(LEAD), TOLD)
 check("5 …and the log says cap_reached", events() == ["spawn", "cap_reached"] and logged()[1]["item"] == "a2", logged())
 tick(70); tick(120)
 check("5 the message is not repeated while the cap holds", len(desk_told()) == 1 and len(calls()) == 1 and len(logged()) == 2, (TOLD, calls()))
 d = rd(1); d["status"] = "closed"; put(1, d)
-check("5 when the engineer's item closes the cap frees: the capped item is asked for once its hour has passed", tick(200) == ["a2"] and len(calls()) == 2 and "--reason a2" in calls()[1], calls())
+check("5 when the engineer's item closes the cap frees: the capped item is asked for once its hour has passed", tick(200) == ["a2"] and len(calls()) == 2 and f"--item {BD}#2 " in calls()[1] + " ", calls())
 
 board(idle=(1, 2)); on(per_project=9, total=1); code(0)
 tick(0); out = tick(61)
@@ -256,19 +260,26 @@ code(0); out = tick(190)
 check("6 …and spawns when the door is on", out == ["a1"] and events() == ["door_off", "spawn"], (out, events()))
 run_code(11, [61])
 check("6 exit 11 (cap reached): one message to the escalation agent, a log line, asked again an hour on without a second message", len(desk_told()) == 1 and events() == ["cap_reached"] and (tick(125), len(calls()) == 2 and len(desk_told()) == 1)[1], (TOLD, events()))
+run_code(2, [61])
+check("6 exit 2 (a wrong shape: a defect of our own request): a log line `refused`, one message to the escalation agent, never asked again", len(desk_told()) == 1 and events() == ["refused"] and (tick(300), tick(900), len(calls()) == 1)[2], (TOLD, calls()))
 run_code(12, [61])
-check("6 exit 12 (logged no-op): a log line, no message", events() == ["noop"] and not desk_told() and len(calls()) == 1)
-run_code(13, [61])
-check("6 exit 13 (refused): one message to the escalation agent, and never asked again", len(desk_told()) == 1 and events() == ["refused"] and (tick(300), tick(900), len(calls()) == 1)[2], (TOLD, calls()))
-run_code(14, [61])
 st = json.loads((T / "state/autospawn.json").read_text())["items"]["a1"]
-check("6 exit 14 (an engineer is already on it): recorded as active, never asked again, no message", st["active"] and len(calls()) == 1 and (tick(300), len(calls()) == 1)[1] and not desk_told(), st)
-run_code(15, [61])
-check("6 exit 15 (stuck): asked once more after five minutes, not before", len(calls()) == 1 and (tick(63), len(calls()) == 1)[1] and (tick(67), len(calls()) == 2)[1], calls())
+check("6 exit 12 (sala has an engineer on the item already): recorded as active (`exists`), never asked again, no message", st["active"] and events() == ["exists"] and len(calls()) == 1 and (tick(300), len(calls()) == 1)[1] and not desk_told(), (st, events()))
+for c_ in (13, 14, 15):
+    run_code(c_, [61])
+    check(f"6 exit {c_} (sala cannot place the engineer): ONE message, a `refused` log line, not asked within the hour, asked again an hour on without a second message",
+          len(desk_told()) == 1 and events() == ["refused"] and len(calls()) == 1 and (tick(125), len(calls()) == 2 and len(desk_told()) == 1 and events() == ["refused"])[1], (c_, TOLD, calls(), events()))
+for c_ in (1, 3, 99, 16, 17):
+    run_code(c_, [61])
+    check(f"6 exit {c_} (the spawn verb's own refusal or an unknown code): `failed`, no message, asked again in an hour", events() == ["failed"] and not desk_told() and len(calls()) == 1 and (tick(125), len(calls()) == 2)[1], (c_, events(), calls()))
+_cfg.CFG["autospawn"] = {"enabled": True, "sala_timeout": 0.5}; board(); on(sala_timeout=0.5); code("hang"); tick(0)
+check("6 a request that does not end in sala_timeout is a stuck one (STUCK, none of sala's codes): asked once more after five minutes, not before", tick(61) == [] and json.loads((T / "state/autospawn.json").read_text())["items"]["a1"]["code"] == AS.STUCK
+      and len(calls()) == 1 and (tick(63), len(calls()) == 1)[1] and (tick(67), len(calls()) == 2)[1], calls())
 tick(300); tick(900)
 check("6 …a second stuck answer is ONE message to the escalation agent and no third request", len(calls()) == 2 and len(desk_told()) == 1 and events() == ["pending", "pending"], (calls(), TOLD, events()))
-_cfg.CFG["autospawn"] = {"enabled": True, "sala_timeout": 0.5}; board(); on(sala_timeout=0.5); code("hang"); tick(0)
-check("6 a request that does not end in sala_timeout is a stuck one (read as 15)", tick(61) == [] and json.loads((T / "state/autospawn.json").read_text())["items"]["a1"]["code"] == 15, calls())
+board(); on(); code(15); tick(0)
+tick(61); tick(67)
+check("6 a sala exit 15 is NOT a stuck call: no five-minute retry", len(calls()) == 1, calls())
 board(); on(); os.environ["STACKSHOT_SALA"] = str(T / "no-such-sala"); tick(0)
 check("6 a sala that cannot be started is a `failed` log line, no message", tick(61) == [] and events() == ["failed"] and not desk_told(), logged())
 os.environ["STACKSHOT_SALA"] = str(FAKE)
@@ -277,10 +288,10 @@ check("6 [autospawn] sala names the command, before the environment", tick(61) =
 os.environ["STACKSHOT_SALA"] = str(FAKE)
 
 # ================================================================ 6b. the verifier's notes: pending counts, a per-pass limit, a save per request, an option-like key
-board(idle=(1, 2)); on(per_project=1); code(15); tick(0); tick(61)
-check("6b a spawn still pending (exit 15) counts toward the cap: the second item is over the per-project cap, ONE request", len(calls()) == 1 and "cap 1 per project" in (desk_told() or [[0, 0, ""]])[0][2], (calls(), TOLD))
+board(idle=(1, 2)); on(per_project=1, sala_timeout=0.5); code("hang"); tick(0); tick(61)
+check("6b a spawn still pending (a stuck call) counts toward the cap: the second item is over the per-project cap, ONE request", len(calls()) == 1 and "cap 1 per project" in (desk_told() or [[0, 0, ""]])[0][2], (calls(), TOLD))
 tick(67)
-check("6b …and the pending item's own retry is not blocked by its own count", len(calls()) == 2 and "--reason a1" in calls()[1], calls())
+check("6b …and the pending item's own retry is not blocked by its own count", len(calls()) == 2 and f"--item {BD}#1 " in calls()[1] + " ", calls())
 d = rd(1); d["status"] = "closed"; put(1, d); tick(70)
 check("6b …a pending engineer whose item closed stops counting", not json.loads((T / "state/autospawn.json").read_text())["items"].get("a1"))
 
@@ -298,8 +309,8 @@ check("6b the state is saved after each request, not once at the end of the pass
 board(); on(); code(0)
 before = len(calls())
 check("6b a project key, lead or item id that starts with `-` is refused before the command line: no request",
-      all(auto_svc.ask_sala(g, p_, l) == (13, {}) for g, p_, l in (("a1", "--evil", LEAD), ("a1", "projects/alpha", "-x"), ("-a1", "projects/alpha", LEAD))) and len(calls()) == before, calls())
-check("6b …an ordinary key still goes through", auto_svc.ask_sala("a1", "projects/alpha", LEAD)[0] == 0 and len(calls()) == before + 1, calls())
+      all(auto_svc.ask_sala(g, p_, l, b_) == (2, {}) for g, p_, l, b_ in (("a1", "--evil", LEAD, BD), ("a1", "projects/alpha", "-x", BD), ("-a1", "projects/alpha", LEAD, BD), ("a1", "projects/alpha", LEAD, "-b"), ("a1", "projects/alpha", LEAD, ""), ("ax", "projects/alpha", LEAD, BD))) and len(calls()) == before, calls())
+check("6b …an ordinary key still goes through", auto_svc.ask_sala("a1", "projects/alpha", LEAD, BD)[0] == 0 and len(calls()) == before + 1, calls())
 
 # ================================================================ 7. a release with the switch off changes nothing for a board that never set it
 board(); _cfg.CFG["autospawn"] = {}

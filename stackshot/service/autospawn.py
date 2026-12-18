@@ -1,7 +1,7 @@
 """autospawn.py: the server asks sala for a scoped engineer on an idle item, once a minute (the runner's `autospawn_tick`). Stage 1 of the plan for engineers on idle items.
 
 An open p1 or p2 item its project's lead moves, with no real progress for [autospawn] idle_minutes (60), while that lead holds more than [autospawn] busy_over (6) STARTED items counted over EVERY board of this
-machine (core/boards.py; started is `hand_idle.started_reason`, the balancer's reading), and with no scoped engineer on it, gets one `sala op spawn` request that carries the item id as its reason. The server counts the caps first ([autospawn] per_project 3, total 9): over a
+machine (core/boards.py; started is `hand_idle.started_reason`, the balancer's reading), and with no scoped engineer on it, gets one `sala op spawn --auto` request that names the item as `<board>#N`. The server counts the caps first ([autospawn] per_project 3, total 9): over a
 cap nothing is asked and the escalation project's agent ([autospawn] escalate_project) gets one message with the item and the cap; with no such project set the refusal is logged only. The rules (progress, the limits, sala's exit codes) are in waits/autospawn.py; the clock is the stalled-item alarm's
 (`last_progress`, and the first sight of the item in scope for its mover).
 
@@ -173,13 +173,16 @@ def sala_exe() -> str:
     return str(_cfg.get("autospawn", "sala", default="") or "").strip() or os.environ.get("STACKSHOT_SALA") or shutil.which("sala") or os.path.expanduser("~/.local/bin/sala")
 
 
-def ask_sala(gid: str, project: str, lead: str) -> tuple[int | None, dict[str, Any]]:
-    """The one request: `sala op spawn --from stackshot --kind server --reason <item id> --project <key> --role back --lead <lead>` → (exit code, the JSON object sala printed, {} when none).
-    The code is None for a call that did not end in [autospawn] sala_timeout seconds (a stuck spawn: read as 15) and 127 for a sala that cannot be started. The name and the mandate file are stage 2's."""
+def ask_sala(gid: str, project: str, lead: str, board: str) -> tuple[int | None, dict[str, Any]]:
+    """The one request, sala's own auto-spawn door (docs/stackshot-contracts.md, interface 42): `sala op spawn --auto --item <board>#N --project <page key> --lead NAME --from stackshot-auto`, nothing else
+    (no words, name, mandate, lane, kind, reason or role: sala fills them) → (exit code, the JSON object sala printed, {} when none). `board` is the board's name as shown on it (`ghsync.id_prefix`), `gid` the
+    item's store id, whose number is the N. The code is None for a call that did not end in [autospawn] sala_timeout seconds (a stuck spawn: `waits.autospawn.STUCK`) and 127 for a sala that cannot be started;
+    2 (a defect of this request, sala's own code for a wrong shape) is returned without any call for an option-like word or an id that has no number."""
     limit = _as.minutes(_cfg.get("autospawn", "sala_timeout", default=_as.SALA_TIMEOUT), _as.SALA_TIMEOUT)
-    if _as.refusable(gid, project, lead):
-        return 13, {}       # an option-like word never reaches the command line: read as the gate's refusal, never asked again
-    cmd = [sala_exe(), "op", "spawn", "--from", "stackshot", "--kind", "server", "--reason", gid, "--project", project, "--role", "back", "--lead", lead]
+    number = str(gid or "")[1:]
+    if _as.refusable(gid, project, lead, board) or not board or not number.isdigit() or _gh.is_local(gid):
+        return 2, {}        # an option-like word, or an item with no board number, never reaches the command line: read as sala's own wrong-shape code, never asked again
+    cmd = [sala_exe(), "op", "spawn", "--auto", "--item", f"{board}#{number}", "--project", project, "--lead", lead, "--from", "stackshot-auto"]
     try:
         r = subprocess.run(_ab.argv(cmd, remote_timeout=limit), capture_output=True, text=True, timeout=limit, stdin=subprocess.DEVNULL, start_new_session=True)
     except subprocess.TimeoutExpired:
@@ -267,6 +270,7 @@ def _pass(now: float) -> list[str]:
     out: list[str] = []
     loads: dict[str, int] = {}
     asked = 0
+    board = _gh.id_prefix()
     for _since, gid, it, project, lead, _who in sorted(cand, key=lambda c: (c[0], c[1])):
         try:
             if lead not in loads:
@@ -289,7 +293,7 @@ def _pass(now: float) -> list[str]:
             if asked >= per_pass:
                 break       # the rest are still due: the next pass asks about them
             asked += 1
-            code, got = ask_sala(gid, project, lead)
+            code, got = ask_sala(gid, project, lead, board)
             eff = _as.STUCK if code is None else code
             o = _as.outcome(eff)
             rec.update(code=eff, at=now, tries=int(rec.get("tries") or 0) + 1, active=o.active, capped=False)
@@ -302,7 +306,7 @@ def _pass(now: float) -> list[str]:
                 log_line(now, "spawn" if o.kind == "spawned" else o.kind, gid, rec, "sala exit " + ("timeout" if code is None else str(code)))
             rec["last_kind"] = o.kind
             if (o.escalate or final_stuck) and not rec.get("told"):
-                escalate(gid, _said(gid, it, lead, project, "sala " + ("refused the request" if o.kind == "refused" else "reached its own cap" if o.kind == "cap_reached"
+                escalate(gid, _said(gid, it, lead, project, "sala " + ("could not take the request" if o.kind == "refused" else "reached its own cap" if o.kind == "cap_reached"
                                                                        else "did not answer twice")))
                 rec["told"] = True
             recs[gid] = rec
