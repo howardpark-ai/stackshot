@@ -57,7 +57,7 @@ _IN_BOX = ("answer", "question", "recommendation", "risk")      # the parts of a
 
 
 def _lines(board: Any, gid: str, body: str) -> str:
-    return "<br>".join(board.linkify(line, gid) for line in body.split("\n"))
+    return "<br>".join(board.md_line(line, gid) for line in body.split("\n"))      # the card's own text-to-HTML (ui/render_home.py question_html, md_line), so a link reads the same on both
 
 
 def _part(board: Any, gid: str, key: str, body: str) -> str:

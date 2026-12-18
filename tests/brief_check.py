@@ -1398,6 +1398,14 @@ def questionone(br, errors):
     _panels(br, errors, 70, body)
 
 
+def briefmarkup(br, errors):
+    """bold and a link in the brief's text are drawn as the card draws them"""
+    item(72, brief="Question: q72\nRecommendation: yes, **boldreco** with [reflink](https://example.org/ref)")
+    git("add", "-A"); git("commit", "-q", "-m", "a72"); board_home._board_home_drop()
+    _panels(br, errors, 72, lambda pg, name: check(f"{name}: bold and a link in the brief's recommendation are drawn as the card draws them",
+            pg.eval_on_selector_all("#brief .breco strong", "l => l.length") == 1 and pg.eval_on_selector_all("#brief .breco a[href='https://example.org/ref']", "l => l.length") == 1))
+
+
 def canvasitempage(br, errors):
     """the item's own page (/items/a45, a long canvas with no colors of its own): the canvas follows the board's theme the way the panel's does (the switch's choice wins over the device's), its backdrop is not
     pinned white, and its frame is as tall as the canvas page with no scroll box of its own, so the page is the one thing that scrolls"""
@@ -1641,7 +1649,7 @@ def run(br):
     floating(br, errors)
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
     timeline(br, errors); sentview(br, errors); korean(br, errors)
-    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); questionone(br, errors); canvastime(br, errors)
+    scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); questionone(br, errors); briefmarkup(br, errors); canvastime(br, errors)
     check("no script error on any page", errors == [], errors)
 
 

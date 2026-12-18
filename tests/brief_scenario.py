@@ -127,6 +127,7 @@ def part_brief():
     ask_(22); ask_(23)                                                                # a22's canvas is no page yet, a23's names no readable item
     item("a", 60, needs=["decision"], ask="Decide: whether to ship cardwording · Recommend: yes · Stakes: a week · By: no date", options=OPTS,
          brief="Question: briefwording that differs from the ask\nRecommendation: yes")      # the ask and the brief's Question line say two things
+    item("a", 63, needs=["decision"], ask=ASK, options=OPTS, brief="Question: q43\nRecommendation: yes, **boldreco** with [reflink](https://example.org/ref)")      # [p3]
     BRIEFTXT = ("Question: whether to ship briefq\nRecommendation: yes, briefreco <b>x</b>\nNow: today the nightly run takes 9 minutes;\nAfter: it ends in 40 seconds.\n"
                 "Risk: briefrisk\nHow to check: open the page briefcheck\nFirst said: in his message briefsaid")
     ask_(24, brief=BRIEFTXT); ask_(25, brief=BRIEFTXT)         # a24 has a brief and a canvas, a25 a brief and none
@@ -418,6 +419,8 @@ def part_brief():
               "cardwording" in d60.shown() and "briefwording" not in d60.shown() and "briefwording" not in a60, d60.shown()[:500])
         card = ui_render.Board(str(STORE)).home_ask(ui_render.Board(str(STORE)).item("a60"))[0]
         check("the card and the panel hold one question text", "cardwording" in card and re.sub(r"<[^>]+>", "", card).strip() in d60.shown(), (card, d60.shown()[:300]))
+        a63 = article(brief("a63")[0].text)
+        check("brief text is drawn by the card's function: bold and a link read as the card draws them", "<strong>boldreco</strong>" in a63 and 'href="https://example.org/ref"' in a63, a63[a63.find("breco"):][:400])
         SHA9 = put_canvas(12, "a20", PAGE("revisedword"))
         a20b = article(brief("a20")[0].text)
         check("a newer canvas of the item changes the block's fingerprint and the frame's address", fp_of(a20b) != fp_of(a20) and f"/canvas/12/raw?v={SHA9[:12]}&amp;fit=1" in a20b)
