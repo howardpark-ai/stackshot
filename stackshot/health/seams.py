@@ -42,7 +42,7 @@ def _rows(who: str) -> list[dict[str, Any]]:
 
 def pane(who: str) -> str:
     """What the session's pane is doing: busy (a turn is running), idle (awake, waiting at its prompt; this includes a pane whose turn is over with a background task running, which the CLI calls `shell` and which takes a line), shell (the process is a bare shell, claude is gone), asleep (every running row of it sleeps), gone (a retired session
-    or a pane that ended), none (no heartbeat row at all), remote (running on another machine: the server cannot see its turn, so it counts as working), or "" for a name that is no session (a person)."""
+    or a pane that ended), none (no heartbeat row at all), remote (running on another machine: the server cannot see its turn, so it counts as working), or "" for a name that is no session (a person). An unreadable snapshot makes a bare shell read as idle for one look: bounded, because the wake marks the mover tried and the next look reroutes."""
     from stackshot.service import handoff as _h
     from stackshot.fleet import liveness as _lv
     who = str(who or "").strip()
@@ -71,7 +71,7 @@ def pane(who: str) -> str:
 
 
 def awake(who: str) -> bool:
-    # Not fleet_events.awake: a pane that cannot be read counts as not awake here, which is stricter than there.
+    # Not fleet_events.awake: a pane that cannot be read counts as not awake here, which is stricter than there, except for a `shell` pane, which pane() decides with fleet_events.awake (an unreadable or stale snapshot counts as awake there).
     return pane(who) in ("busy", "idle", "remote")
 
 

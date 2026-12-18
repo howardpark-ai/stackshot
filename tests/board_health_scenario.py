@@ -260,9 +260,11 @@ if SEAMS:
     handoff_svc._sessions_index = lambda *a, **k: {"u1": {"name": "w-sleep", "sleeping": "2026-01-01T00:00:00Z"}, "u2": {"name": "w-remote"}}
     from stackshot.service import fleet_events as _fe0
     _fe0_awake = _fe0.awake; _fe0.awake = lambda name, now=None: (False, "its pane runs a shell, claude is gone")      # w-shell: claude is gone
-    got = {w: REAL_PANE(w) for w in ("w-busy", "w-idle", "w-shell", "gone-one", "w-sleep", "w-remote", "w-nobody")}
+    try:
+        got = {w: REAL_PANE(w) for w in ("w-busy", "w-idle", "w-shell", "gone-one", "w-sleep", "w-remote", "w-nobody")}
+    finally:
+        _fe0.awake = _fe0_awake
     check("5 the real reading: busy, idle, shell, gone, asleep, remote, none", got == {"w-busy": "busy", "w-idle": "idle", "w-shell": "shell", "gone-one": "gone", "w-sleep": "asleep", "w-remote": "remote", "w-nobody": "none"}, got)
-    _fe0.awake = _fe0_awake
 
 # a pane whose turn is over with a background task running (the CLI's `shell`) is awake: the real pane reading, the wake path's reader (fleet_events.awake) under it
 if SEAMS:
@@ -298,7 +300,7 @@ if SEAMS:
         # (4) a rung waiting on a background task counts as awake as a reroute target
         CLAUDE_GONE.update(("builder-a", "ops")); wipe(); put(1, prog=61); seed(1); OPERATOR = "ops"
         got = tick(0)
-        check("5 a bare-shell rung is skipped", mt(1).get("mover") != "ops", (got, mt(1), SENT))
+        check("5 a bare-shell rung is skipped: the next awake rung, the keeper, takes it", got.get("rerouted") == ["g1"] and mt(1).get("mover") == "keeper" and SENT[-1][1] == "keeper", (got, mt(1), SENT))
         CLAUDE_GONE.clear(); CLAUDE_GONE.add("builder-a"); wipe(); put(1, prog=61); seed(1); OPERATOR = "ops"
         got = tick(0)
         check("5 a rung waiting on a background task is awake as a reroute target", got.get("rerouted") == ["g1"] and mt(1).get("mover") == "ops" and SENT[-1][1] == "ops", (got, mt(1), SENT))
