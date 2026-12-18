@@ -96,6 +96,7 @@ FIX = {
     "pr-ended": "write what the pull request's end means for the item: close it with the merge as proof, or say the next step and the pull request that carries it",
     "check-unread": "if the work is done, close the item with complete (a person or a session that has seen the result may close it); if not, change the check to one the server can read (check=\"none\" clears it) or wait on something else",
     "reads-as-wait": "set the wait itself (a park with its reason, an after item, an event wait), or write next as the action to take now",
+    "no-operator": "name the session that runs the fleet in [fleet] operator_session (its name or session id), and point [client] session_links at the fleet tool's store so sessions can be told apart",
     "mover-load": "hand the oldest idle items to the engineer with the shortest queue (mover=), or write the items the session is on",
 }
 
@@ -109,7 +110,7 @@ FIX = {
 #   step-time-passed   the time of his step is over with no write: the front agent asks him and writes the item; no need of him in the finding
 #   its own `to`    stuck-elsewhere (the session whose step it is), event-missing (the builder): not the person's findings, unchanged; mover-no-session (the project's front agent, which sets the mover; it needs nothing of him either)
 NO_PERSON_NEED = frozenset({"ask-missing", "ask-options", "ask-edited", "next rules", "board checks", "reads-as-wait", "why-not-now", "wait-end", "next-done", "wrong-needs", "unneeded-escalation",
-                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended", "check-unread", "step-time-passed", "mover-load"})
+                            "older-than-page", "obsolete-wait", "goal-unclear", "step-handover", "proof-wait", "wait-loop", "mover-no-session", "title-cut", "pr-ended", "check-unread", "step-time-passed", "mover-load", "no-operator"})
 
 
 def needs_person(category: Any) -> bool:
@@ -957,6 +958,44 @@ def mover_load_findings(items: dict[str, dict[str, Any]], now: float, env: Any) 
         findings.append({"id": _nr.shown(rows[0][1]), "project": project, "owner": mover, "mover": mover, "category": "mover-load", "detail": detail, "fix": FIX["mover-load"], "source": "code",
                          **({"to": t} if (t := _load_to(env, project, mover)) else {}), "lastw": newest})
     return findings
+
+
+def operator_problems() -> list[str]:
+    """What is wrong with how this board finds the session that takes a stalled item when its own session is gone, each as one plain sentence; [] when nothing is. (1) [fleet] operator_session is empty, (2) it names no session
+    the registry knows, (3) no session registry can be read under [client] session_links, so a renamed or retired session cannot be told from a live one. Never raises."""
+    out: list[str] = []
+    try:
+        op = str(_cfg.get("fleet", "operator_session") or "").strip()
+        readable = _sr.available()
+        if not readable:
+            out.append("no list of sessions can be read from [client] session_links (it is empty, or the folder holds no session-registry.json), so a session that was renamed or retired cannot be told from a running one")
+        if not op:
+            out.append("[fleet] operator_session is empty, so when a stalled item's session is gone and its project has no keeper or lead, nobody is asked")
+        elif readable and not _sr.resolve(op):
+            out.append(f"[fleet] operator_session is {op}, and no known session goes by that name or id, so it is skipped when a stalled item needs someone to take it")
+    except Exception:  # noqa: BLE001
+        return []
+    return out
+
+
+def operator_findings(items: dict[str, dict[str, Any]], env: Any) -> list[dict[str, Any]]:
+    """ONE finding per board when `operator_problems` finds something. A finding is read by an item, so it is filed on the board's oldest open item that a session moves, and goes to that project's lead or -main
+    agent. Nothing for a board with no such item (nothing waits on anyone). It only says so: nothing is changed."""
+    from stackshot.tools import next_report as _nr  # noqa: PLC0415
+    problems = operator_problems()
+    if not problems:
+        return []
+    for gid in sorted(items, key=_num):
+        if items[gid].get("status") != "open":
+            continue
+        _it, meta, _after, mover = _item_view(items, gid)
+        if _nobody(mover) or _his(mover):
+            continue
+        project = str(meta.get("project") or "")
+        detail = "; ".join(problems) + ". This board's fallback for work whose session is gone is therefore weaker than it should be"
+        return [{"id": _nr.shown(gid), "project": project, "owner": mover, "mover": mover, "category": "no-operator", "detail": detail, "fix": FIX["no-operator"], "source": "code",
+                 **({"to": t} if (t := _load_to(env, project, mover)) else {})}]
+    return []
 
 
 # ---------- the proof-waits rule: an item held for a real event closes once the fix is tested and live ----------
