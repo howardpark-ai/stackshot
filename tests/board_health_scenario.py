@@ -86,9 +86,10 @@ MSGS = []                  # message-log rows
 WROTE = []                 # (gid, who, since) the writers
 def _pane(who): return PANE.get(who, "none")
 REAL_PANE = SEAMS.pane if SEAMS else None
+REAL_AWAKE = SEAMS.awake if SEAMS else None
 if SEAMS:
     SEAMS.pane = _pane
-    SEAMS.awake = lambda who: _pane(who) in ("busy", "idle", "remote")
+    SEAMS.awake = lambda who: _pane(who) in ("busy", "idle", "shell", "remote")
     SEAMS.usable = lambda who: bool(who) and who not in RETIRED and _pane(who) != "gone"
     SEAMS.tell = lambda gid, to, text: (SENT.append((gid, to, text)), (True, ""))[1]
     SEAMS.main_operator = lambda: OPERATOR
@@ -252,6 +253,14 @@ for state_, taken in (("asleep", False), ("shell", False), ("gone", False), ("no
     wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": state_, "ops": "idle"}); SENT.clear()
     got = tick(0)
     check(f"5 a {state_} pane is {'taken: left alone' if taken else 'not taken: acted on'}", (not SENT and got.get("woke") == [] and got.get("rerouted") == []) == taken, (got, SENT))
+# a mover whose pane reads shell has claude alive at the prompt (its turn is over, a background task runs): woken once like an idle one, never rerouted away
+wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": "shell", "ops": "idle"}); SENT.clear()
+got = tick(0)
+check("5 a shell pane mover is woken, its item stays with it", got.get("woke") and not got.get("rerouted") and mt(1).get("mover") == "builder-a" and any(to == "builder-a" for _g, to, _t in SENT), (got, SENT, mt(1)))
+PANE["w-shell"] = "shell"; PANE["w-asleep"] = "asleep"
+check("5 the real seams.awake reads a shell pane as awake, an asleep one not", REAL_AWAKE("w-shell") is True and REAL_AWAKE("w-asleep") is False, (REAL_AWAKE("w-shell"), PANE))
+check("5 route.choose: a shell mover is woken (trigger A), and a shell rung is awake", RT.choose("m", "A", "shell", [("operator", "o")], lambda n: "idle")["action"] == "wake"
+      and RT.choose("m", "A", "asleep", [("operator", "o")], lambda n: "shell")["to"] == "o", None)
 # the real pane reading, with the heartbeat and the registry replaced
 if SEAMS:
     handoff_svc.handoff_pane = lambda who, idx=None: "" if who != "gone-one" else "a retired session, its pane gone"
@@ -376,14 +385,17 @@ for label, ans in (("an unknown session", {"action": "reroute", "to": "nobody-he
 many(1); ANSWER[0] = json.dumps({"action": "reroute", "to": "keeper", "text": "Please take over this one."})
 got = tick(0, judge="model")
 check("9 a good answer is followed (the keeper) with the model's words", mt(1).get("mover") == "keeper" and SENT and "Please take over this one." in SENT[-1][2] or mt(1).get("mover") == "keeper", (mt(1), SENT))
-# a model `wake` is held to the same awake test as a reroute: a sleeping or shell-only target is the code's order instead
-for label, pane_state in (("a sleeping mover", "asleep"), ("a shell-only mover", "shell")):
+# a model `wake` is held to the same awake test as a reroute: a sleeping target is the code's order instead
+for label, pane_state in (("a sleeping mover", "asleep"),):
     many(1); PANE["builder-a"] = pane_state; ANSWER[0] = json.dumps({"action": "wake", "to": "builder-a", "text": "Please look at this."})
     got = tick(0, judge="model")
     check(f"9 a model wake to {label}: the code's order is taken (handed to ops, no notice to the mover)", len(CALLS) == 1 and mt(1).get("mover") == "ops" and not any(to == "builder-a" for _g, to, _t in SENT), (mt(1), SENT, got))
 many(1); PANE["builder-a"] = "idle"; ANSWER[0] = json.dumps({"action": "wake", "to": "builder-a", "text": "Please look at this."})
 got = tick(0, judge="model")
 check("9 a model wake to an awake mover is followed with the model's words", mt(1).get("mover") == "builder-a" and SENT and SENT[-1][1] == "builder-a" and "Please look at this." in SENT[-1][2], (mt(1), SENT, got))
+many(1); PANE["builder-a"] = "shell"; ANSWER[0] = json.dumps({"action": "wake", "to": "builder-a", "text": "Please look at this."})
+got = tick(0, judge="model")
+check("9 a model wake to a mover whose pane reads shell (its turn over, a background task running) is followed", mt(1).get("mover") == "builder-a" and SENT and SENT[-1][1] == "builder-a", (mt(1), SENT, got))
 many(1); got = tick(0, judge="code")
 check("9 judge = code makes no call", not CALLS and mt(1).get("mover") == "ops", (CALLS, mt(1)))
 check("9 parse_answer: one object, a known action, a listed session", RT.parse_answer('x {"action": "wake", "to": "KEEPER"} y', ["keeper"]) == {"action": "wake", "to": "keeper", "text": ""} and RT.parse_answer('{"action":"wait"}', []) is not None

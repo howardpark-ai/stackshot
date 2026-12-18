@@ -699,7 +699,7 @@ def _owner_present_reader(now: float) -> "Callable[[str], bool]":
     return present
 
 
-_PANE_IDLE = "idle"      # the snapshot's pane word of a pane that is not in a turn and takes a message at once; `shell` and `sleeping` are idle states too, but a notice sent to one of them is queued, not read
+_PANE_IDLE = "idle"      # the snapshot's pane word of a pane that is not in a turn and takes a message at once; a `shell` pane (turn over, a background task running) has claude alive, and `sleeping` is held; neither is counted as a started turn here, whatever a wake sent to `shell` may do (fleet_events.awake sends it)
 
 
 def _pane_idle(who: str, now: float, snap: Any) -> bool:

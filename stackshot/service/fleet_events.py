@@ -209,7 +209,8 @@ def _agent_state(who: str, now: float) -> Any:
 def awake(name: str, now: float | None = None) -> tuple[bool, str]:
     """(True, "") when a wake sent to `name` starts a turn: its pane is in a turn or idle at the prompt. (False, why) when the pane is asleep (the sessions index marks it sleeping, or the agent-state snapshot's pane word
     is `sleeping`), runs only a shell (`NO_PANE`: claude is gone) or the session is retired or gone: a line sent there is queued or lost, not read. The snapshot's `shell` word is not that: it is a pane whose turn is over with a background task
-    running (salamander lib/agentstate.py), claude waits at the prompt and takes the line, so it is awake, as `audit_ticks._pane_idle` reads it. A session the snapshot cannot place (stale, torn, not named) is not called asleep: "as before", (True, "")."""
+    running (salamander lib/agentstate.py: `no turn (background shell)`), claude is alive there, so it is not `NO_PANE`, and a wake is sent to it and not rerouted. Salamander's contract does not say that a typed line starts a turn there:
+    `audit_ticks._pane_idle` counts only the `idle` word as a started turn, and stays stricter than this. A session the snapshot cannot place (stale, torn, not named) is not called asleep: "as before", (True, "")."""
     now = time.time() if now is None else now
     if not str(name or "").strip():
         return False, "no session is named"
