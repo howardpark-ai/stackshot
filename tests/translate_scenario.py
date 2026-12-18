@@ -230,6 +230,11 @@ PLAIN_ANSWERS = {
     "-boja": HEAD + " \uAC19\uC774 \uD655\uC778\uD574 \uBCF4\uC790",
     "-dwae": HEAD + " \uC774\uB300\uB85C \uD574\uB3C4 \uB3FC",
     "-dwae alone": "\uC548 \uB3FC",
+    "-eottae": "\uC774\uAC74 \uC5B4\uB54C?",
+    "-lge": "\uBC14\uB85C \uD574 \uC904\uAC8C",
+    "-lge, another": "\uB0B4\uAC00 \uBCFC\uAC8C. \uACB0\uACFC\uB97C \uC801\uC744\uAC8C",
+    "-a": "\uC774\uAC8C \uB9DE\uC544",
+    "-a, a verb": "\uADF8\uAC74 \uC88B\uC544. \uC774\uBBF8 \uC54C\uC544",
 }
 POLITE_ANSWERS = {
     "-\uC138\uC694": HEAD + " \uBCF8 \uB0B4\uC6A9\uC744 \uC801\uC73C\uC138\uC694. \uC774\uC5B4\uC11C \uD074\uB9AD\uD558\uC138\uC694",
@@ -261,6 +266,18 @@ POLITE_ANSWERS = {
     "noun sea": "\uBC14\uB2E4",
     "noun user": "\uC0AC\uC6A9\uC790",
     "noun person in charge": "\uB2F4\uB2F9\uC790",
+    "-geyo": "\uBC14\uB85C \uD574 \uC904\uAC8C\uC694",
+    "-nayo": "\uC774\uAC74 \uC5B4\uB5A4\uAC00\uC694? \uB9DE\uB098\uC694?",
+    "-ayo": "\uC774\uAC8C \uB9DE\uC544\uC694",
+    "-eoyo": "\uC774\uAC74 \uC5B4\uB54C\uC694?",
+    "-haeyo": "\uBC14\uB85C \uD574\uC694",
+    "-seyo": "\uC774\uAC74 \uD655\uC778\uD558\uC138\uC694",
+    "-seumnida": "\uC774\uAC74 \uB9DE\uC2B5\uB2C8\uB2E4",
+    "noun layer": "\uAE30\uBCF8 \uB808\uC774\uC5B4",
+    "noun player": "\uD50C\uB808\uC774\uC5B4",
+    "noun media": "\uBBF8\uB514\uC5B4",
+    "an adverb": "\uBE60\uB974\uAC8C",
+    "the interjection": "\uC544",
 }
 for name, ans in PLAIN_ANSWERS.items():
     check(f"register: {name} is rejected", tr._plain(ans), ans)

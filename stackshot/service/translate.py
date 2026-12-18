@@ -71,10 +71,10 @@ _LABEL = re.compile(f"{_OPEN}(\\d+){_CLOSE}(:\\s+)")
 _HANGUL = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}{chr(0x3131)}-{chr(0x318E)}]")
 _LATIN = re.compile(r"[A-Za-z]")
 # the register check: a sentence of an answer must not end on a plain (not polite) verb form. These are Korean endings and words, written as escapes
-_PLAIN_ENDINGS = ("\uC918", "\uD574", "\uC57C", "\uB77C", "\uC5B4", "\uC9C0", "\uAE4C", "\uB2E4", "\uB3FC", "\uBCF4\uC790")             # -jwo, -hae, -ya, -ra, -eo, -ji, -kka, -da, -dwae, -boja (the plain "let's"; a bare -ja ends too many nouns, such as a user or an owner)
+_PLAIN_ENDINGS = ("\uC918", "\uD574", "\uC57C", "\uB77C", "\uC5B4", "\uC9C0", "\uAE4C", "\uB2E4", "\uB3FC", "\uBCF4\uC790", "\uC5B4\uB54C", "\uC544")             # -jwo, -hae, -ya, -ra, -eo, -ji, -kka, -da, -dwae, -boja (the plain "let's"; a bare -ja ends too many nouns, such as a user or an owner)
 _POLITE_ENDINGS = ("\uB2C8\uB2E4", "\uB2C8\uAE4C", "\uC2DC\uB2E4")                                                  # -nida, -nikka, -sida (-hapsida): they end in -da and -kka too
 _PARTICLES = ("\uAE4C\uC9C0", "\uBD80\uD130", "\uBCF4\uB2E4")                                                      # until, from, than: a deadline label ends in one, and they end like -ji and -da
-_NOUNS = tuple("\uD398\uC774\uC9C0 \uBA54\uC2DC\uC9C0 \uC774\uBBF8\uC9C0 \uD574\uC9C0 \uC815\uC9C0 \uC911\uC9C0 \uD3D0\uC9C0 \uBC29\uC9C0 \uAE08\uC9C0 \uBD84\uC57C \uC2DC\uC57C \uCE74\uBA54\uB77C \uC778\uD504\uB77C \uC774\uD574 \uC62C\uD574 \uC190\uD574 \uD53C\uD574 \uC5B8\uC5B4 \uC601\uC5B4 \uAD6D\uC5B4 \uC6A9\uC5B4 \uB2E8\uC5B4 \uBCF8\uC5B4 \uC544\uC774\uB514\uC5B4 \uB9AC\uBDF0\uC5B4 \uC2A4\uD1A0\uB9AC\uC9C0 \uD328\uD0A4\uC9C0 \uC624\uD574 \uC7AC\uD574 \uC18C\uC7AC\uC9C0 \uBC14\uB2E4".split())   # nouns that end like a plain verb
+_NOUNS = tuple("\uD398\uC774\uC9C0 \uBA54\uC2DC\uC9C0 \uC774\uBBF8\uC9C0 \uD574\uC9C0 \uC815\uC9C0 \uC911\uC9C0 \uD3D0\uC9C0 \uBC29\uC9C0 \uAE08\uC9C0 \uBD84\uC57C \uC2DC\uC57C \uCE74\uBA54\uB77C \uC778\uD504\uB77C \uC774\uD574 \uC62C\uD574 \uC190\uD574 \uD53C\uD574 \uC5B8\uC5B4 \uC601\uC5B4 \uAD6D\uC5B4 \uC6A9\uC5B4 \uB2E8\uC5B4 \uBCF8\uC5B4 \uC544\uC774\uB514\uC5B4 \uB9AC\uBDF0\uC5B4 \uC2A4\uD1A0\uB9AC\uC9C0 \uD328\uD0A4\uC9C0 \uC624\uD574 \uC7AC\uD574 \uC18C\uC7AC\uC9C0 \uBC14\uB2E4 \uB7EC\uC2DC\uC544 \uC544\uC2DC\uC544 \uB808\uC774\uC5B4 \uD50C\uB808\uC774\uC5B4 \uBBF8\uB514\uC5B4".split())   # nouns that end like a plain verb
 _HANGUL_WORD = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}]+")
 _SENTENCE_END = re.compile(r"(?<=[.!?\u3002])\s+|\n")
 _FENCE = re.compile(r"^\s*(```+|~~~+)")
@@ -117,9 +117,14 @@ def _plain(out: str) -> bool:
         if not words:
             continue
         w = words[-1]
+        final_l = len(w) > 1 and (ord(w[-2]) - 0xAC00) % 28 == 8          # the syllable before the last one ends in -l
+        if w.endswith("\uAC8C") and final_l:                                # -lge: "I will" ("\uC904\uAC8C"); the polite form adds -yo
+            return True
         if not w.endswith(_PLAIN_ENDINGS) or w.endswith(_POLITE_ENDINGS + _PARTICLES + _NOUNS):
             continue
-        if w.endswith("\uC9C0") and len(w) > 1 and (ord(w[-2]) - 0xAC00) % 28 == 8:       # -lji, -eulji: "whether it will be" is polite
+        if w.endswith("\uC9C0") and final_l:                                # -lji, -eulji: "whether it will be" is polite
+            continue
+        if w == "\uC544":                                                   # the interjection alone
             continue
         return True
     return False
