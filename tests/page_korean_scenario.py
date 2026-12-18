@@ -196,6 +196,25 @@ for _ in range(4):
     t10.canvas(10)
 check("translator: a rejected answer is tried three times at most per call and the page is never marked done", len(bad_model.calls) == 6 and not any(k.startswith("page:") for k in cache_of("canvas-10").get("strings", {})), (len(bad_model.calls), cache_of("canvas-10")))
 
+class Lossy(Fake):
+    """a model that, like the real one on a long batch, loses a line of any answer that holds more than one; a single line it does well"""
+    def __call__(self, system, user, max_tokens):
+        reply = super().__call__(system, user, max_tokens)
+        lines = reply.text.split("\n")
+        return tr.Reply("\n".join(lines[:-1]) if len(lines) > 1 else reply.text, reply.input_tokens, reply.output_tokens, reply.stop_reason)
+
+
+NODES = [f"Paragraph number {chr(97 + i) * 3} of the long page" for i in range(tr.MAX_SPLIT + 3)]          # more lines than a batch is asked again one line a call
+shaL = canvas(31, "A long page whose batch loses a line", ["<html><body>".encode() + "".join(f"<p>{x}</p>" for x in NODES).encode() + b"</body></html>"])
+lossy = Lossy()
+check("translator: a batch that comes back with a line missing is asked again a line to a call, and the page is whole in the first round", translator(lossy).canvas(31) is True and f"page:{shaL}" in cache_of("canvas-31")["strings"] and all(tr.key(x) in cache_of("canvas-31")["strings"] for x in NODES), (len(lossy.calls), cache_of("canvas-31")))
+check("translator: ... and the Korean page is served", tr.canvas_page(31, shaL, "<html><body>" + "".join(f"<p>{x}</p>" for x in NODES) + "</body></html>") is not None)
+shaE = canvas(32, "Short", [b"<html><body><p>Left menu follows the " + "\uBAA9\uC5C5".encode() + b"</p><p>Plain English paragraph here</p></body></html>"])
+MIX = "\uC67C\uCABD \uBA54\uB274\uB97C mockup\uB300\uB85C \uB9CC\uB4E4\uAE4C\uC694"
+shaM = canvas(33, "Mixed", ["<html><body><p>{}</p></body></html>".format(MIX).encode()])
+fakeM = Fake(); translator(fakeM).canvas(33)
+check("translator: a text node that is Korean with an English word in it is sent, so that page is marked done only when the word is rewritten", any("mockup" in c for c in fakeM.calls) and f"page:{shaM}" in cache_of("canvas-33")["strings"], (fakeM.calls, cache_of("canvas-33")))
+
 # ---------------------------------------------------------------- 3  the raw address
 from starlette.testclient import TestClient  # noqa: E402
 from stackshot.web import app as _app  # noqa: E402
@@ -284,6 +303,21 @@ finally:
 check("off: the raw address and the client read answer the stored English with no error", off_raw.status_code == 200 and off_raw.text == r_orig.text and off_cl.status_code == 200 and off_cl.json()["html"] == r_orig.text and off_cl.json()["title"] == "Quarterly report for the team", (off_raw.status_code, off_cl.status_code))
 check("off: the item read answers English", ci.payload("a5", "ko")[1] == ci.payload("a5", "en")[1])
 check("off: nothing was written by a read", not (T / "state/translations").exists())
+
+# the watcher meets a canvas that is older than its first run, once after a start
+import os as _os
+canvas(34, "An old canvas with no Korean yet", [b"<html><body><p>This page was written before the translator was switched on</p></body></html>"])
+for c in (T / "state/canvas").glob("*/canvas.json"):
+    _os.utime(c, (time.time() - 90_000, time.time() - 90_000))
+turn(True)
+(T / "state/translations/ko").mkdir(parents=True, exist_ok=True)
+(T / "state/translations/ko/watch.since").write_text(str(time.time() - 3600))
+fakeW = Fake()
+w = tr.Watcher(make_model=lambda s: fakeW)
+for _ in range(3):
+    w.run_once()
+check("watcher: a canvas older than the first run, with no Korean page, is translated after a start", any("before the translator" in c for c in fakeW.calls) and any(k.startswith("page:") for k in cache_of("canvas-34").get("strings", {})), (len(fakeW.calls), cache_of("canvas-34")))
+turn(False)
 
 print(f"{len(FAILS)} failed" if FAILS else "all passed")
 sys.exit(1 if FAILS else 0)

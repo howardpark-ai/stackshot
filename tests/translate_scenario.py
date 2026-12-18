@@ -146,7 +146,12 @@ check("a digit added is no loss", rejected("wait for three days before the retry
 
 # ---------------------------------------------------------------- 3  what is not sent
 hangul = chr(0xAC00) + chr(0xB098) + chr(0xB2E4)
-check("skip: text already Korean", not tr.wants(hangul * 10 + " the release note is done"))
+check("skip: text already Korean, its English only code, a file name and a product name", not tr.wants(hangul * 10 + " `a_call()` translate.py stackshot sala gbrain 74 tracker#12"))
+MIXED = "\uC67C\uCABD \uBA54\uB274\uB97C mockup\uB300\uB85C \uB9CC\uB4E4\uAE4C\uC694"          # a Korean sentence with the English word mockup in it
+check("send: Korean text with an English word of its own is not done", tr.wants(MIXED) and tr.wants(hangul * 10 + " the release note is done") and tr.canvas_wants(MIXED))
+check("send: the same Korean text without that word, or with it as code, a file name or a name, is done",
+      not tr.wants(MIXED.replace("mockup", "")) and not tr.wants(MIXED.replace("mockup", "`mockup`")) and not tr.wants(MIXED.replace("mockup", "mock_up.py")) and not tr.wants(MIXED.replace("mockup", "Stackshot")) and not tr.wants(MIXED.replace("mockup", "gbrain")))
+check("canvas term: the instructions name the Korean term for canvas and mockup", "\uCE94\uBC84\uC2A4" in tr.SYSTEM and '"canvas" and "mockup"' in tr.SYSTEM)
 check("send: mostly English with a Korean name", tr.wants("The release note for " + hangul[:2] + " is written and waits for the review today"))
 check("skip: fewer than 12 Latin letters", not tr.wants("Yes, ship it"[:10]))
 check("skip: only code and a link", not tr.wants("`a_very_long_code_span_here` https://example.com/very/long/path"))

@@ -125,6 +125,11 @@ def part_brief():
     item("a", 17, description=f"- [mockup]({ART})", needs=["decision"], ask=ASK, options=OPTS)
     ask_(20); ask_(21, description=f"- [mockup]({ART})")       # a20 has a canvas (and an older one), a21 has a mockup link and a canvas
     ask_(22); ask_(23)                                                                # a22's canvas is no page yet, a23's names no readable item
+    item("a", 60, needs=["decision"], ask="Decide: whether to ship cardwording · Recommend: yes · Stakes: a week · By: no date", options=OPTS,
+         brief="Question: briefwording that differs from the ask\nRecommendation: yes")      # the ask and the brief's Question line say two things
+    item("a", 63, needs=["decision"], ask=ASK, options=OPTS, brief="Question: q43\nRecommendation: yes, **boldreco** with [reflink](https://example.org/ref)")      # [p3]
+    item("a", 61, needs=["decision"], ask="Decide: whether to ship [linkedcanvas](https://board.example.org/canvas/30) · Recommend: yes · Stakes: a week · By: no date", options=OPTS)      # links a canvas that names another item
+    item("a", 62, needs=["decision"], ask="Decide: whether to ship prefixed · Recommend: yes · Stakes: a week · By: no date", options=OPTS, brief="Question: see [the mockup](https://board.example.org/main/canvas/31)")
     BRIEFTXT = ("Question: whether to ship briefq\nRecommendation: yes, briefreco <b>x</b>\nNow: today the nightly run takes 9 minutes;\nAfter: it ends in 40 seconds.\n"
                 "Risk: briefrisk\nHow to check: open the page briefcheck\nFirst said: in his message briefsaid")
     ask_(24, brief=BRIEFTXT); ask_(25, brief=BRIEFTXT)         # a24 has a brief and a canvas, a25 a brief and none
@@ -172,6 +177,7 @@ def part_brief():
     SHA7 = put_canvas(7, "a20", PAGE("newcanvasword"))
     SHA5 = put_canvas(5, BID(5), PAGE("numberedword"))      # an issue-numbered item, written the way the import may send it
     SHA8 = put_canvas(8, "a21", PAGE("secondcanvasword"))
+    put_canvas(30, "a99", PAGE("linkedword30")); put_canvas(31, "a99", PAGE("linkedword31"))      # canvases of another item that items a41 and a42 link in their text
     put_canvas(9, "a22", current=False)                           # versions only, no current page
     put_canvas(10, "nonsense")                                    # an item that is no id
     (CANVAS / "11").mkdir(); (CANVAS / "11/canvas.json").write_text("{not json")      # a record that cannot be read
@@ -409,6 +415,21 @@ def part_brief():
             check(f"an item with {why} draws no frame and no canvas link", "<iframe" not in got and "bcanvas" not in got)
         check("the item with a mockup link and no canvas keeps its chip", 'class="mockup"' in article(brief("a17")[0].text))
         check("a canvas that names its item as board#N is the issue-numbered item's", f"/canvas/5/raw?v={SHA5[:12]}&amp;fit=1" in article(brief("5")[0].text))
+
+        # ---- 4c. one question, links as the card draws them, a canvas the item's text links
+        r, d60 = brief("a60"); a60 = article(r.text)
+        check("the panel draws the ask's Decide text, the same words as the card, and not the brief's own Question line",
+              "cardwording" in d60.shown() and "briefwording" not in d60.shown() and "briefwording" not in a60, d60.shown()[:500])
+        card = ui_render.Board(str(STORE)).home_ask(ui_render.Board(str(STORE)).item("a60"))[0]
+        check("the card and the panel hold one question text", "cardwording" in card and re.sub(r"<[^>]+>", "", card).strip() in d60.shown(), (card, d60.shown()[:300]))
+        a63 = article(brief("a63")[0].text)
+        check("brief text is drawn by the card's function: bold and a link read as the card draws them", "<strong>boldreco</strong>" in a63 and 'href="https://example.org/ref"' in a63, a63[a63.find("breco"):][:400])
+        from stackshot.service import canvas as _cv
+        check("an item whose ask links a canvas that names another item shows that canvas in its panel", "/canvas/30/raw" in article(brief("a61")[0].text) and 'href="/canvas/30"' in article(brief("a61")[0].text), article(brief("a61")[0].text)[:300])
+        _cv._own_name = lambda: "main"
+        got42 = article(brief("a62")[0].text)
+        check("a brief link of the form /<board>/canvas/<n> to this board's canvas shows it too, and another board's name does not",
+              "/canvas/31/raw" in got42 and _cv.asked_numbers("x https://h.example/main/canvas/5 y /main/canvas/6 main/canvas/7", "main") == [5, 6, 7] and _cv.asked_numbers("https://h.example/other/canvas/5 other/canvas/6", "main") == [], got42[:300])
         SHA9 = put_canvas(12, "a20", PAGE("revisedword"))
         a20b = article(brief("a20")[0].text)
         check("a newer canvas of the item changes the block's fingerprint and the frame's address", fp_of(a20b) != fp_of(a20) and f"/canvas/12/raw?v={SHA9[:12]}&amp;fit=1" in a20b)
@@ -439,11 +460,11 @@ def part_brief():
         put_canvas(13, "a24", PAGE("briefcanvasword"))
         r, d24 = brief("a24"); a24 = article(r.text)
         check("an item with a brief asks its question in the box, then the canvas and the choices; the background fold comes after",
-              at(a24, "briefq", "briefreco", "briefrisk", "<iframe", 'class="acards"', 'class="bbrief"') and a24.count('class="bbrief"') == 1, [a24.find(x) for x in ("briefq", "<iframe", 'class="acards"', 'class="bbrief"')])
+              at(a24, "zebraword", "briefreco", "briefrisk", "<iframe", 'class="acards"', 'class="bbrief"') and a24.count('class="bbrief"') == 1, [a24.find(x) for x in ("zebraword", "<iframe", 'class="acards"', 'class="bbrief"')])
         parts_ = re.findall(r'<b class="bpl">([^<]*)</b>', a24)
         check("the parts that are background are the ones under a label there", parts_ == ["Now", "How to check", "First said"], parts_)
-        check("the brief's words are all on the page, as text, its lines kept", all(w in d24.shown() for w in ("briefq", "briefreco", "9 minutes;", "40 seconds.", "briefrisk", "briefcheck", "briefsaid")) and "<b>x</b>" not in a24 and "&lt;b&gt;x&lt;/b&gt;" in a24, d24.shown()[:500])
-        check("the brief's question and recommendation stand for the item's own ask words, which are not drawn", a24.count('class="bq nq"') == 1 and a24.count('class="breco nr"') == 1 and "zebraword" not in d24.shown() and "recoword" not in d24.shown(), d24.shown()[:400])
+        check("the brief's words are all on the page, as text, its lines kept", all(w in d24.shown() for w in ("zebraword", "briefreco", "9 minutes;", "40 seconds.", "briefrisk", "briefcheck", "briefsaid")) and "<b>x</b>" not in a24 and "&lt;b&gt;x&lt;/b&gt;" in a24, d24.shown()[:500])
+        check("the ask's Decide text is the one question (the brief's Question line is not drawn beside it) and the brief's recommendation stands for the ask's", a24.count('class="bq nq"') == 1 and a24.count('class="breco nr"') == 1 and "briefq" not in d24.shown() and "recoword" not in d24.shown(), d24.shown()[:400])
         check("the item's link, the choices and the answer box are still there", 'class="ir-link"' in a24 and "Ship it now as it is" in a24 and 'class="acards"' in a24, a24[:300])
         a25 = article(brief("a25")[0].text)
         check("an item with a brief and no canvas draws the brief and no frame", 'class="bbrief"' in a25 and "<iframe" not in a25)

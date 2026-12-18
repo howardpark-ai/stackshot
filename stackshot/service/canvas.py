@@ -146,25 +146,47 @@ def _naming(gid: str, newest_first: bool):
 _ASK_LINK = re.compile(rf"(?:https?://[^/\s)\"'<>]+|(?<![\w.:-]))/canvas/({NUMBER})\b")      # this board's canvas address in an ask: a host and path, or the bare path (`name/canvas/5` is another board's)
 
 
-def asked_numbers(ask: str | None) -> list[int]:
-    """The canvas numbers the ask text links, in order, each once."""
+def _own_name() -> str:
+    """The name this board's canvas addresses carry (`/<board>/canvas/<n>`), "" when the board has none."""
+    try:
+        from stackshot.github import ghsync as _gh
+        return _gh.board_name(str(_cfg.get("instance", "board_url") or "")).strip()
+    except Exception:      # noqa: BLE001  (no readable config: only the bare forms count)
+        return ""
+
+
+def asked_numbers(ask: str | None, own: str | None = None) -> list[int]:
+    """The canvas numbers the text links, in order, each once: this board's address in any form (`/canvas/<n>`, with a host in front, or with this board's name between: `/<board>/canvas/<n>`). `own` is the board's name (default: the configured one)."""
+    text, name = ask or "", (_own_name() if own is None else own)
+    found = [(m.start(), int(m.group(1))) for m in _ASK_LINK.finditer(text)]
+    if name:
+        named = re.compile(rf"(?:https?://[^/\s)\"'<>]+/|(?<![\w.:-])/?){re.escape(name)}/canvas/({NUMBER})\b", re.I)
+        found += [(m.start(), int(m.group(1))) for m in named.finditer(text)]
     out: list[int] = []
-    for m in _ASK_LINK.finditer(ask or ""):
-        if int(m.group(1)) not in out:
-            out.append(int(m.group(1)))
+    for _, n in sorted(found):
+        if n not in out:
+            out.append(n)
     return out
 
 
-def for_item(gid: str, ask: str | None = None) -> list[dict[str, Any]]:
+def for_item(gid: str, ask: str | None = None, linked: bool = False) -> list[dict[str, Any]]:
     """The records of the canvases the item `gid` (a store id) is shown with, newest (highest number) first: every canvas that has a current page and names the item, whatever the item's state;
     empty when there is none. With the item's `ask` text, the canvas it links (the first link that names the item) comes first, so a later page that only links the item never replaces it; an ask
-    with no such link leaves the order as it is. Reads every record's small file: a board holds a few hundred canvases at most."""
+    with no such link leaves the order as it is. With `linked` (the panel and the item page) `ask` is all the text the item itself writes, and a canvas of this board that text links is drawn
+    too, even when the canvas does not name the item (a go/no-go item that points at the mockup another item's work made): linked ones lead, in the order the text links them. Reads every record's small file: a board holds a few hundred canvases at most."""
     recs = list(_naming(gid, True))
+    lead: list[dict[str, Any]] = []
     for n in asked_numbers(ask):
         hit = [r for r in recs if r["number"] == n]
-        if hit:
-            return hit + [r for r in recs if r is not hit[0]]
-    return recs
+        if not hit and linked:
+            try:
+                rec = read(n)
+            except (Unreadable, OSError):
+                rec = None
+            hit = [rec] if rec is not None and rec["current"] is not None else []
+        if hit and hit[0] not in lead:
+            lead.append(hit[0])
+    return lead + [r for r in recs if r not in lead]
 
 
 def all_for_item(gid: str) -> list[dict[str, Any]]:
