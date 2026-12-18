@@ -20,7 +20,7 @@ BOARD = "https://board.example.org"
 
 def write_toml():
     toml = _instance.apply(_instance.base_toml())
-    toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml   # never the host's sala store (session links off)
+    toml = toml.replace('session_links = ""', f'session_links = "{tmp}/sala"', 1); assert f'session_links = "{tmp}/sala"' in toml   # the fixture registry below, never the host's sala store
     for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
                      ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
         toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
@@ -35,7 +35,11 @@ def write_toml():
 write_toml()
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
-for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets"): (T / d).mkdir(parents=True)
+for d in ("store/a", "fleet/a", "state/anchor-hub", "brain/projects", "secrets", "sala/a"): (T / d).mkdir(parents=True)
+SPARROW = "00000000-0000-4000-8000-000000000101"      # the one session the fixture registry holds: home-sparrow (the three above are in the heartbeat only)
+(T / "sala/a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-10-22T07:00:00Z", "sessions": {SPARROW: {
+    "id": SPARROW, "name": "home-sparrow", "aliases": [], "project": None, "project_key": None, "role": None, "lane": "max", "model": "opus", "effort": "medium", "pane": "home-sparrow",
+    "cwd": ".", "state": "live", "created": "2026-10-21T21:00:00Z", "retired_at": None, "transcripts": []}}}), encoding="utf-8")
 OWNER = "00000000-0000-4000-8000-000000000001"      # home-here, the items' keeper
 AGENT = "00000000-0000-4000-8000-000000000002"      # home-agent
 THIRD = "00000000-0000-4000-8000-000000000003"      # home-third
@@ -287,5 +291,20 @@ said = call(93, "A", next=f"{AF}\n{AM2}")
 st93, order93 = state(93)
 check("3 the caller reorders its own lines: each step keeps its writer (H's copy stays H's), whatever line order results",
       not said and st93[1] == ("A", AM2, "open") and st93[2] == ("A", AF, "open") and st93[3] == ("H", AF, "open") and stored_whole(93), (said, st93, order93, mt(93).get("next")))
+
+# ---- 4. a name that opens a step's line is stored as the session's permanent id on the two paths where the server writes step text: a reword and a next the server builds
+SP_OLD, SP_NEW = "home-sparrow: ship the build", "home-sparrow: ship the signed build"
+item(95, [op(SP_OLD), op(AM2)], [(SP_OLD, "A"), (AM2, "A")])
+said = call(95, "A", reword={1: SP_NEW})
+st95, _o = state(95)
+check("4 reword={1: '<registry name>: new words'} stores the id as the opener of the step and of its line of next, and next_by is keyed by the stored line",
+      not said and st95[1] == ("A", f"{SPARROW}: ship the signed build", "open") and mt(95)["next"].split("\n")[0] == f"{SPARROW}: ship the signed build"
+      and [SID["A"], kk(f"{SPARROW}: ship the signed build")] in mt(95)["next_by"] and not any(kk(SP_NEW) == k for _w, k in mt(95)["next_by"]), (said, st95, mt(95).get("next"), mt(95).get("next_by")))
+item(96, [op(SP_OLD), op(AM2)], [(SP_OLD, "A"), (AM2, "A")])
+said = call(96, "A", done=[2], step=LONG)
+st96, _o = state(96)
+check("4 a next the server builds (none sent, a long step= split) from open steps whose text opens with a registry name stores the id, the step still open and A's",
+      not said and mt(96)["next"].split("\n")[0] == f"{SPARROW}: ship the build" and st96[1][0] == "A" and st96[1][2] == "open" and st96[2][2] == "done", (said, st96, mt(96).get("next"), mt(96).get("next_by")))
+check("4 …and the name still shows: steps.shown of the stored line reads the session's current name", S.shown(mt(96)["next"].split("\n")[0]).startswith("home-sparrow:"), S.shown(mt(96)["next"]))
 
 print(("ok" if not fails else "FAILED") + f": step identity scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
