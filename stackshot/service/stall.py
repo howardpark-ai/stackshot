@@ -63,7 +63,8 @@ def stall_pause_log_project() -> str:
     """The project page the end of a pause is logged under in the routing log: the fleet operator's ([fleet] operator_session), else none (the journal line alone)."""
     try:
         op = str(_cfg.get("fleet", "operator_session") or "").strip()
-        return str((_anc.session_roles().get(op) or {}).get("project") or "") if op else ""
+        roles = _anc.session_roles() if op else {}
+        return str((roles.get(op) or roles.get(_session_label(op)) or {}).get("project") or "") if op else ""      # roles are keyed by name: an id is read as the name it has now
     except Exception:  # noqa: BLE001
         return ""
 

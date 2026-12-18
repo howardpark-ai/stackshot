@@ -19,9 +19,9 @@ def is_android(user_agent: str | None) -> bool:
 
 
 def plain_session_links(page: str, template: str) -> str:
-    """`page` with `target="_blank" rel="noopener"` taken off each `<a>` whose href starts with the part of `template` ([client] session_view) before `{name}`, as the board writes it (HTML-escaped).
-    A template with no address, or one that starts with `{name}`, changes nothing: no link could be told from another."""
-    prefix = (template or "").split("{name}", 1)[0]
+    """`page` with `target="_blank" rel="noopener"` taken off each `<a>` whose href starts with the part of `template` ([client] session_view) before `{id}` or `{name}`, as the board writes it (HTML-escaped).
+    A template with no address, or one that starts with `{id}` or `{name}`, changes nothing: no link could be told from another."""
+    prefix = re.split(r"\{(?:id|name)\}", template or "", maxsplit=1)[0]
     if not prefix or _NEW_TAB not in page:
         return page
     rx = re.compile(r'(<a\b[^>]*?\shref="' + re.escape(html.escape(prefix, quote=True)) + r'[^"]*")' + re.escape(_NEW_TAB))

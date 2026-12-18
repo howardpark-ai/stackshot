@@ -458,3 +458,20 @@ def _build_index() -> "_Index":
         for k, v in _fleet.read_shared(L, "sessions").items():
             if isinstance(v, dict) and not dict.__contains__(out, k): out[k] = {"machine": L, **v}
     return out
+
+
+def session_link(x: Any, template: str | None = None) -> tuple[str, str]:
+    """(href, label) for a session in the fleet tool's web view ([client] session_view, or `template`): `{id}` in it becomes the session's permanent id (url-quoted), `{name}` the
+    name given. A session is linked by its id because a name changes and a link made of one then goes stale; the label is the name it has now. A retired session keeps its id link
+    (the tool's page for it says it is retired) and its label carries no mark. A reference the registry does not resolve (an unknown or ambiguous name, a cloud session, no registry
+    readable) is linked by the name given, as before, and labelled with it. No template -> no href."""
+    from urllib.parse import quote
+    if template is None:
+        from stackshot.core import config as _cfg
+        template = str(_cfg.get("client", "session_view") or "")
+    s = _text(x)
+    sid = resolve(s)
+    label = (display_name(sid) if sid else None) or s
+    if not template or not s:
+        return "", label
+    return template.replace("{id}", quote(sid or s, safe="")).replace("{name}", quote(s, safe="")), label

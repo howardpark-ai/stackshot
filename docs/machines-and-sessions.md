@@ -4,8 +4,8 @@ What this page covers: how the board links to a session, and what the Machines p
 
 **Session links.** Both come from the fleet tool (see [The fleet tool](fleet-tool.md#the-fleet-tool)), and both are off until configured.
 On the web pages (the board, the item pages, the project pages and inline mentions) a session's name links to its view in
-the fleet tool's web UI, `client.session_view` with the name url-quoted for `{name}` (on an instance run with sala, sala's
-`https://sala.example.com/#s={name}`), in a new tab, while the session holding that name has a live pane by the one
+the fleet tool's web UI, `client.session_view` with the permanent session id for `{id}` (the name url-quoted for `{name}`, and for `{id}` when the registry cannot resolve the session) (on an instance run with sala, sala's
+`https://sala.example.com/s/{id}`), in a new tab, while the session holding that name has a live pane by the one
 presence rule (`fleet.present`: running, or relaunching within the grace); a name with no live pane, a cloud or Cowork
 session's included, is plain text (link the board and sala both ways). board.md, the brief
 and the `sessions` tool give the `url` the fleet tool writes for that transcript id in its own live store
