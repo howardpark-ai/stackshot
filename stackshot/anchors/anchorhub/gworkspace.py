@@ -209,7 +209,9 @@ def run(hub: Hub):
             f = c.get("file") or {}
             who = (f.get("lastModifyingUser") or {})
             if who.get("emailAddress") == a["email"] and not os.environ.get("ANCHOR_HUB_ALLOW_SELF"): continue
-            fid = c["fileId"]; a["parents"].pop(fid, None)
+            fid = c.get("fileId")
+            if not fid: continue        # a change about a shared drive itself carries a driveId, no file: nothing to bind to, and it must not stop the page token
+            a["parents"].pop(fid, None)
             targets = {fid} | parents_of(a, fid)
             with hub.lock: hits = [t for t in targets if f"drive:{t}" in hub.bindings]
             for t in hits:

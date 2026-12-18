@@ -732,8 +732,12 @@ with block("drive restart"):
                 self.asked.append(kw["pageToken"]); self.stop()
                 if self.gone: raise HttpErr(404, "Invalid page token")
                 if kw["pageToken"] == "d3": return {"changes": [{"fileId": "f1", "time": "2026-11-10T10:00:00Z", "file": {"name": "N", "lastModifyingUser": {"emailAddress": "other@example.test"}}}], "newStartPageToken": "d5"}
+                if kw["pageToken"] == "d7": return {"changes": [{"changeType": "drive", "driveId": "sd1", "time": "2026-11-10T09:59:00Z"},
+                    {"fileId": "f1", "time": "2026-11-10T10:00:00Z", "file": {"name": "N", "lastModifyingUser": {"emailAddress": "other@example.test"}}}], "newStartPageToken": "d8"}
                 return {"newStartPageToken": kw["pageToken"]}
             return super().handle(key, kw)
+    got, pg, sv, _m = run_fake(lambda: DriveFake(ADA), [DR], saved={"page": "d7"}, poll=("drive", ADA))
+    check("drive no file id: a change without a fileId (a shared drive's own change) is skipped, the next change on the page is still delivered and the page token moves on", got == [(DR, "changed it")] and pg.asked == ["d7"] and sv["page"] == "d8", (got, pg.asked, sv))
     got, pg, sv, _m = run_fake(lambda: DriveFake(ADA), [DR], saved={"page": "d3"}, poll=("drive", ADA))
     check("drive restart: a change made while the service was stopped is delivered after the restart (the saved page token is kept)", got == [(DR, "changed it")] and pg.asked == ["d3"] and sv["page"] == "d5", (got, pg.asked, sv))
     got, pg, sv, _m = run_fake(lambda: DriveFake(ADA), [DR], poll=("drive", ADA))
