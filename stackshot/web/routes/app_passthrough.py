@@ -1,12 +1,12 @@
 """app_passthrough.py (web/routes): the sala app's sign-in and update calls, passed through to the sala listener at the board's own address.
 
-    POST /app-signin/nonce      POST /app-signin/google      GET /app-signin/signout      GET /app-update/latest      GET /app-update/apk
+    POST /app-signin/nonce      POST /app-signin/google      POST /app-signin/pickup      GET /app-signin/signout      GET /app-update/latest      GET /app-update/apk
 
 The board mints nothing here and checks no sign-in: these calls come from an app that has no session yet (or never will, for the update check), and the sala listener is the authority. What the
 board does is carry the call over (web/sala_relay.py: the key header is the relay's own, no door header, no cookie, no Origin, the body streamed) and hold the line at the edge of it:
   * the route table below is the whole list. A request is passed on only when its path is, byte for byte, a key of TABLE (the decoded path and, where the server gives it, the raw one: an encoded
     slash or dot, a trailing slash, another case, a `;` part are each a different path) and its method is one the key lists. The relay is handed the table's own path, never the request's, so no
-    prefix or lookalike can reach a listener path nobody listed. Every other address under /app-signin/ and /app-update/ (`/app-signin/verify` included) and the bare two are a 404 here;
+    prefix or lookalike can reach a listener path nobody listed. Every other address under /app-signin/ and /app-update/ (`/app-signin/verify` included; `/app-signin/start` has its own route in web/routes/app_signin_start.py) and the bare two are a 404 here;
   * `Set-Cookie` of the answer passes for the one name `__Host-sala_app`, byte for byte; any other name is dropped (the relay's rule, set on each route);
   * a write with no Origin is accepted (the app sends none); an Origin that is present must be this server's own host (the relay's carve-out). A POST body is capped at 64 KiB: a sign-in call is a
     token, not a file;
@@ -48,11 +48,12 @@ FAMILIES = frozenset({"app-signin", "app-update"})      # the first path segment
 TABLE: dict[str, Door] = {
     "/app-signin/nonce": Door(frozenset({"POST"}), "/app-signin/nonce", "nonce"),
     "/app-signin/google": Door(frozenset({"POST"}), "/app-signin/google", "google"),
+    "/app-signin/pickup": Door(frozenset({"POST"}), "/app-signin/pickup", "pickup"),
     "/app-signin/signout": Door(frozenset({"GET", "HEAD"}), "/app-signin/signout", "", ends_board_session=True),
     "/app-update/latest": Door(frozenset({"GET", "HEAD"}), "/app-update/latest", "update"),
     "/app-update/apk": Door(frozenset({"GET", "HEAD"}), "/app-update/apk", "update"),
 }
-_LIMITS = {"nonce": (10, 60), "google": (10, 60), "update": (30, 60)}
+_LIMITS = {"nonce": (10, 60), "google": (10, 60), "pickup": (10, 60), "update": (30, 60)}
 LIMITS: dict[str, RateLimit] = {name: RateLimit(*spec) for name, spec in _LIMITS.items()}
 
 
