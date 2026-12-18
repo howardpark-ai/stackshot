@@ -61,7 +61,7 @@ Rules:
 - Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
 - Keep product names, commands and people's names in English.
 
-Words used here: "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "PR" stays PR."""
+Words used here: "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "canvas" and "mockup" are both \uCE94\uBC84\uC2A4 (a page a session drew for a decision), never left in English and never written as a loan word of any other spelling. "PR" stays PR."""
 
 _ASK_SEP = " " + chr(0xB7) + " "                                  # what parts the ask line (the web's ASK_RE), and the label each part opens with
 _ASK_LABEL = re.compile(r"^\s*(?:Decide|Recommend|Stakes|By):\s*")
@@ -178,14 +178,28 @@ def key(source: str) -> str:
     return hashlib.sha256(source.strip().encode("utf-8")).hexdigest()
 
 
+# lowercase words that stay as they are in Korean text: product and tool names, formats
+_KEPT_WORDS = frozenset("stackshot sala gbrain git github claude slack notion aws bedrock python tmux ssh cli json toml yaml html css url http https oauth sql docker linux npm api sdk uuid pdf csv png".split())
+_ENGLISH_WORD = re.compile(r"(?<![A-Za-z0-9_-])[a-z]{3,}(?![A-Za-z0-9_-])")
+
+
+def _stray_english(source: str) -> bool:
+    """Does Korean text hold an English word of its own, one that is no code, link, id, file name or name (`mockup` in a Korean sentence)? Such a string is not done: its word is rewritten in Korean."""
+    if len(source) > MAX_CHARS or not _HANGUL.search(source):
+        return False
+    prose = re.sub(r"```.*?(?:```|\Z)|`[^`\n]*`|\]\([^)\n]{0,2000}\)|[A-Za-z][A-Za-z0-9+.-]{0,40}://\S+", " ", source, flags=re.S)
+    prose = _MARK.sub(" ", _PROTECT.sub(" ", prose))
+    return any(w not in _KEPT_WORDS for w in _ENGLISH_WORD.findall(prose))
+
+
 def wants(source: str) -> bool:
-    """Is there English here to translate? Not when it is longer than a field that is sent, or when, code and links aside, it has fewer than 12 Latin letters or Hangul at least a sixth as many."""
+    """Is there English here to translate? Not when it is longer than a field that is sent, or when, code and links aside, it has fewer than 12 Latin letters or Hangul at least a sixth as many; except Korean text that holds an English word of its own (`_stray_english`), which is sent."""
     if len(source) > MAX_CHARS:
         return False
     # a link target and a URL scheme have a length limit, so that text full of openings that never close is still read in linear time
     prose = re.sub(r"```.*?(?:```|\Z)|`[^`\n]*`|\]\([^)\n]{0,2000}\)|[A-Za-z][A-Za-z0-9+.-]{0,40}://\S+", " ", source, flags=re.S)
     latin = len(_LATIN.findall(prose))
-    return latin >= 12 and len(_HANGUL.findall(prose)) * 6 < latin
+    return (latin >= 12 and len(_HANGUL.findall(prose)) * 6 < latin) or _stray_english(source)
 
 
 def item_strings(item: dict[str, Any]) -> list[str]:
@@ -235,7 +249,7 @@ def canvas_wants(text: str) -> bool:
     if not s or len(s) > MAX_CHARS or s.startswith(("```", "~~~")) or "\n" in s:
         return False
     latin = len(_LATIN.findall(s))
-    return latin >= 4 and len(_HANGUL.findall(s)) * 6 < latin and bool(prepare(s).sent)
+    return ((latin >= 4 and len(_HANGUL.findall(s)) * 6 < latin) or _stray_english(s)) and bool(prepare(s).sent)
 
 
 def canvas_page(number: int, sha256: str, html: str) -> str | None:
@@ -544,12 +558,30 @@ class Translator:
                     raise Rejected("a line is missing, or one was made up")
                 for n, line in zip(batch, lines):
                     c["strings"][key(n)] = line
-            done = self._source(gid, "\n".join(batch), [], put) and done
+            ok = self._source(gid, "\n".join(batch), [], put)
+            if len(batch) > 1 and not all(key(n) in cached(gid) for n in batch):
+                ok = self._nodes_alone(gid, batch)          # the batch was not kept: its answer is not what settles the page
+            done = ok and done
         have = cached(gid)
         mark = canvas_mark(entry["sha256"])
         if all(key(n) in have for n in found) and mark not in have:
             with _cache(gid) as c:
                 c["strings"][mark] = "1"
+        return done
+
+    def _nodes_alone(self, gid: str, batch: list[str]) -> bool:
+        """The nodes of a batch whose answer was not kept (a line missing, one empty, a mark lost: a long batch fails in one of them almost every time), asked one to a call, so that a page is whole after the
+        first round and one bad line costs one line. True when every one of them is stored or out of tries."""
+        done = True
+        for n in batch:
+            if key(n) in cached(gid):
+                continue
+
+            def one(c: dict[str, Any], answer: str, n: str = n) -> None:
+                if "\n" in answer.strip() or not answer.strip():
+                    raise Rejected("a line came back empty or in pieces")
+                c["strings"][key(n)] = answer.strip()
+            done = self._source(gid, n, [], one) and done
         return done
 
     def _call(self, request: str) -> Reply:
@@ -710,6 +742,11 @@ class Watcher:
                 due += [0.0 for k, n in have["tries"].items() if k not in have["strings"] and k not in have["parked"] and isinstance(n, int) and n >= MAX_TRIES]
                 if due:
                     self.parked[path.stem] = min(due)
+        for gid, _, _ in _canvas_files():          # every canvas whose current page has no Korean yet, however old: the file scan below meets only the ones changed since the first run
+            with contextlib.suppress(OSError, _canvas.Unreadable, UnicodeDecodeError, KeyError, TypeError):
+                rec = _canvas.read(int(gid.removeprefix("canvas-")))
+                if rec is not None and rec["current"] is not None and canvas_mark(rec["current"]["sha256"]) not in cached(gid):
+                    self.parked.setdefault(gid, 0.0)
 
     def _note(self, translator: Translator, gid: str) -> None:
         due = translator.waits.pop(gid, None)
