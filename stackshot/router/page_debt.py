@@ -324,7 +324,16 @@ class PlainIO:
     """The page store of an instance with `[pages] flavor = "plain"`: the markdown files of the pages checkout (paths.brain), same shape as
     GbrainIO (get / put / create). The revision is the SHA-256 of the file's bytes; a put whose revision is no longer the file's is refused,
     and a write goes through a temporary file and a rename, so a reader sees the old page or the new one, never half. Nothing here runs git:
-    committing and pushing the pages is the instance's own job (its checkout's sync), as it is for the files a session edits by hand."""
+    committing and pushing the pages is the instance's own job (its checkout's sync), as it is for the files a session edits by hand.
+    A checkout that holds gbrain's ownership marker (`.gbrain-owner.json`) is managed by gbrain, which syncs its files into its database: a
+    file edit there makes the page drift from the database and gbrain then refuses its own writes to it. Every write here is refused for such a
+    checkout (a read still works); the instance sets `[pages] flavor = "gbrain"` and `[gbrain] home` so the page is written through gbrain."""
+
+    OWNED_MSG = "the pages folder is managed by gbrain; write through gbrain"
+
+    @classmethod
+    def _owned(cls) -> bool:
+        return (Path(_cfg.path("paths", "brain")) / ".gbrain-owner.json").exists()
 
     @staticmethod
     def _file(slug: str) -> Path:
@@ -368,6 +377,8 @@ class PlainIO:
 
     def put(self, slug: str, content: str, rev: str) -> tuple[str, str]:
         """→ (state, note) as GbrainIO.put: ok, or refused (the page is gone, changed since `rev`, or cannot be written)."""
+        if self._owned():
+            return "refused", self.OWNED_MSG
         try:
             f = self._file(slug)
             now = self._rev(f.read_bytes())
@@ -383,6 +394,8 @@ class PlainIO:
 
     def create(self, slug: str, content: str) -> tuple[str, str]:
         """→ (state, note): ok, exists (a file is already there), or refused (the path is outside the checkout or cannot be written)."""
+        if self._owned():
+            return "refused", self.OWNED_MSG
         try:
             f = self._file(slug)
         except ValueError as e:
@@ -398,6 +411,8 @@ class PlainIO:
     def add_timeline(self, slug: str, date: str, summary: str, detail: str, source: str, request_id: str = "") -> str:
         """One dated bullet at the end of the page's timeline (`- **<date>** | <source> — <summary>`; a page with no timeline heading gets
         `## Timeline`). → "" when written, or already there (the same line again is a no-op), else why not. `request_id` is gbrain's (unused here)."""
+        if self._owned():
+            return self.OWNED_MSG
         line = f"- **{date}** | {source} — {summary}" + (f" ({detail})" if detail else "")
         content, rev = self.get(slug)
         if content is None or not rev:
