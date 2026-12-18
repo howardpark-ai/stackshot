@@ -383,7 +383,7 @@ runs on every box.
   client.py message <to> <text> --sender <label> [--fyi | --question] [--reply-to <m-id>] [--board <name>]
                                 for a script: send a message the way a session's `message` tool does. <to> = a session's
                                 name or id, or a page key (projects/<slug>), which reaches that project (its router rules
-                                it) and is recorded in its routing log; <text> = the message, or - to read it from stdin; <label> =
+                                it) and is recorded in its routing log (with no --board, a page key held by another board of this machine goes to that board); <text> = the message, or - to read it from stdin; <label> =
                                 the script's own name (nightly-job, size-watch). Exit 0 delivered or queued · 1 refused or failed.
                                 --question: a front agent asks the session it writes to something; only a reply to it is an
                                 answer. Not with --fyi, and not in the owner's own name.
