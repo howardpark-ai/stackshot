@@ -48,6 +48,8 @@ from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import sessions_proxy as _routes_sessions_proxy
 from stackshot.web.routes import app_passthrough as _routes_app_passthrough
 from stackshot.web.routes import app_root_calls as _routes_app_root_calls
+from stackshot.web import app_root_session as _app_root
+from stackshot.web.routes import push_redirects as _routes_push_redirects
 from stackshot.web.routes import ui_api as _routes_ui_api
 from stackshot.web.routes import board_pages as _routes_board_pages
 from stackshot.web.routes import answer_frame as _routes_answer_frame
@@ -189,13 +191,15 @@ def _custom_route_ro(path, methods, **kw):
         async def guarded(request):
             path = request.url.path
             if not _ro.is_read_only():
+                grant = await _app_root.grant_for(request)      # None for nearly every request: the sala app's cookie at the root, for the owner (web/app_root_session.py)
+                cookie = _app_root.begin(request, grant)
                 tok = _i18n.set_current(_request_lang(request))      # the page handler draws in the person's language (i18n.current)
                 try:
                     with _use_viewer(_request_viewer(request)):      # …and the home as the signed-in member's (board_home.viewer)
                         resp = await fn(request)
                 finally:
                     _i18n.reset_current(tok)
-                resp = _ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, resp))))
+                resp = _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, resp)))), request, grant, cookie)
                 if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp
@@ -523,6 +527,7 @@ def build(
     _routes_sessions_proxy.register(mcp)      # `/sessions/...`: the sessions manager's pages for the board's owner, passed through to its private listener when [sessions_proxy] names one (web/routes/sessions_proxy.py); before the catch-all
     _routes_app_passthrough.register(mcp)      # `/app-signin/{nonce,google,signout}` and `/app-update/{latest,apk}`: the sala app's sign-in and update calls, passed through to the sala listener when [sala_app] is a table; every other address under them is a 404 (web/routes/app_passthrough.py); before the catch-all
     _routes_app_root_calls.register(mcp)      # `POST /api/call-record` and `POST /api/push/unsubscribe`: the sala app's two signed calls, for the owner the sala cookie proves, passed through the relay; every other address under /api is a 404 (web/routes/app_root_calls.py); before the catch-all
+    _routes_push_redirects.register(mcp)      # `GET /chat` and `GET /s/<name>`: a push url's two addresses, redirected into /sessions/ (web/routes/push_redirects.py); before the catch-all
     _routes_answer_frame.register(mcp)      # before the catch-all of board_pages, which answers the address for a person with no origin set
     _routes_canvas.register(mcp)      # before the catch-all too
     _routes_brief.register(mcp, contact_label=contact_label)      # /items/<key>/brief, before the catch-all too

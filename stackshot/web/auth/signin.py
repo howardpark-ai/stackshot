@@ -139,10 +139,11 @@ def _ui_email(request: Request) -> str:
     return str(_ui_session(request).get("email") or "")
 
 
-def _ui_set_session(resp, email: str, sub: str = "") -> None:
-    """Put the board's session cookie on a response: signed, for [auth] ui_session_days from now. `sub`: the Google account's id, kept for an invited address."""
-    secs = 86400 * _ui_days()
-    resp.set_cookie(_UI_COOKIE, _ui_sign(json.dumps({"email": email, "exp": _ui_now() + secs, **({"sub": sub} if sub else {})})), max_age=secs,
+def _ui_set_session(resp, email: str, sub: str = "", secs: int | None = None, fixed: bool = False) -> None:
+    """Put the board's session cookie on a response: signed, for [auth] ui_session_days from now (`secs` instead when given). `sub`: the Google account's id, kept for an invited address.
+    `fixed`: the session is marked `fix`, and `_ui_renewed` never extends it (web/app_root_session.py, a session that lasts no longer than the sala app's own sign-in)."""
+    secs = 86400 * _ui_days() if secs is None else int(secs)
+    resp.set_cookie(_UI_COOKIE, _ui_sign(json.dumps({"email": email, "exp": _ui_now() + secs, **({"sub": sub} if sub else {}), **({"fix": 1} if fixed else {})})), max_age=secs,
                     httponly=True, secure=str(_cfg.CFG["auth"]["base_url"]).startswith("https"), samesite="lax", path="/")
 
 
@@ -177,7 +178,7 @@ def _ui_renewed(request: Request, resp):
                 or "public" in str(resp.headers.get("cache-control") or "")):
             return resp
         d = _ui_session(request)
-        if d and not d.get("ro") and float(d["exp"]) - _ui_now() <= 86400 * _ui_days() - _UI_RENEW_AFTER:      # a read-only render cookie (web/auth/render_cookie.py) is never renewed: it keeps its own 30 days and is never replaced by a full session
+        if d and not d.get("ro") and not d.get("fix") and float(d["exp"]) - _ui_now() <= 86400 * _ui_days() - _UI_RENEW_AFTER:      # a read-only render cookie (web/auth/render_cookie.py) is never renewed: it keeps its own 30 days and is never replaced by a full session; a `fix` session (web/app_root_session.py) keeps its own end
             _ui_set_session(resp, str(d["email"]), str(d.get("sub") or ""))
             if _access.once("renew:" + str(d["email"])):      # a person's visits renew the session often: one line an hour
                 _access.event("session_renew", "ok", actor=str(d["email"]), account=str(d["email"]), board=_board())

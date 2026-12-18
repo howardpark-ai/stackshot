@@ -45,7 +45,7 @@ RESERVED = frozenset({
     # the edge's and the sign-in's own paths
     ".well-known", "well-known", "authorize", "token", "register", "consent", "auth", "join", "mcp", "healthz", "ui", "login", "verify",
     # kept: the my-boards list, the API prefix and the words a later page will want
-    "api", "boards", "admin", "new", "sessions", "app-signin", "app-update",
+    "api", "boards", "admin", "new", "sessions", "app-signin", "app-update", "chat", "s",
     # `--board all` of the command-line client means every board of the machine, so no board may be called that
     "all",
 })

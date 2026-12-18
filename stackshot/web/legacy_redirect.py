@@ -27,6 +27,7 @@ EXEMPT = {
     "healthz": "the health check", "render-stamp": "the render stamp of the root board", "answer-tokens": "a script's data route", "colors": "a script's data route",
     "app-signin": "the sala app's pass-through address (docs/front-door/296-the-sala-app-sign-in-and-update.md)", "app-update": "the sala app's pass-through address (docs/front-door/296-the-sala-app-sign-in-and-update.md)",
     "api": "the sala app's root calls, 404 but for two POSTs (docs/front-door/297-the-sala-app-root-calls-and-uploads.md)",
+    "chat": "a push url's address, redirected into /sessions/ (docs/front-door/298-the-sala-app-session-at-the-root.md)", "s": "a push url's address, redirected into /sessions/ (docs/front-door/298-the-sala-app-session-at-the-root.md)",
     "audit": "the audit's status route", "runners.json": "a data file", "prefs": "a script's route",
     "files": "static file", "static": "static file", "fonts": "static file", "favicon.svg": "static file", "manifest.webmanifest": "static file", "apple-touch-icon.png": "static file",
 }
