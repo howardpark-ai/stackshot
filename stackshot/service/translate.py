@@ -58,7 +58,7 @@ Rules:
 - A mark like {chr(0x27E6)}1{chr(0x27E7)} stands for code, a link, an id or a name. Copy every mark into the same line exactly once. Move it where the Korean sentence needs it. A mark right after `]` is a link's target: keep it right after the `]` of its link text.
 - Keep every digit. Write numbers with digits, never as words: an ordinal such as 1st or 2nd keeps its digit too.
 - Keep markdown marks such as ** and [ ] around the words they belong to.
-- Write plainly and concisely, as Korean work notes are written, in one register throughout.
+- Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
 - Keep product names, commands and people's names in English.
 
 Words used here: "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "PR" stays PR."""
@@ -70,6 +70,13 @@ _MARK = re.compile(f"{_OPEN}(\\d+){_CLOSE}")
 _LABEL = re.compile(f"{_OPEN}(\\d+){_CLOSE}(:\\s+)")
 _HANGUL = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}{chr(0x3131)}-{chr(0x318E)}]")
 _LATIN = re.compile(r"[A-Za-z]")
+# the register check: a sentence of an answer must not end on a plain (not polite) verb form. These are Korean endings and words, written as escapes
+_PLAIN_ENDINGS = ("\uC918", "\uD574", "\uC57C", "\uB77C", "\uC5B4", "\uC9C0", "\uAE4C", "\uB2E4", "\uB3FC", "\uBCF4\uC790", "\uC5B4\uB54C", "\uC544")             # -jwo, -hae, -ya, -ra, -eo, -ji, -kka, -da, -dwae, -boja (the plain "let's"; a bare -ja ends too many nouns, such as a user or an owner)
+_POLITE_ENDINGS = ("\uB2C8\uB2E4", "\uB2C8\uAE4C", "\uC2DC\uB2E4")                                                  # -nida, -nikka, -sida (-hapsida): they end in -da and -kka too
+_PARTICLES = ("\uAE4C\uC9C0", "\uBD80\uD130", "\uBCF4\uB2E4")                                                      # until, from, than: a deadline label ends in one, and they end like -ji and -da
+_NOUNS = tuple("\uD398\uC774\uC9C0 \uBA54\uC2DC\uC9C0 \uC774\uBBF8\uC9C0 \uD574\uC9C0 \uC815\uC9C0 \uC911\uC9C0 \uD3D0\uC9C0 \uBC29\uC9C0 \uAE08\uC9C0 \uBD84\uC57C \uC2DC\uC57C \uCE74\uBA54\uB77C \uC778\uD504\uB77C \uC774\uD574 \uC62C\uD574 \uC190\uD574 \uD53C\uD574 \uC5B8\uC5B4 \uC601\uC5B4 \uAD6D\uC5B4 \uC6A9\uC5B4 \uB2E8\uC5B4 \uBCF8\uC5B4 \uC544\uC774\uB514\uC5B4 \uB9AC\uBDF0\uC5B4 \uC2A4\uD1A0\uB9AC\uC9C0 \uD328\uD0A4\uC9C0 \uC624\uD574 \uC7AC\uD574 \uC18C\uC7AC\uC9C0 \uBC14\uB2E4 \uB7EC\uC2DC\uC544 \uC544\uC2DC\uC544 \uB808\uC774\uC5B4 \uD50C\uB808\uC774\uC5B4 \uBBF8\uB514\uC5B4".split())   # nouns that end like a plain verb
+_HANGUL_WORD = re.compile(f"[{chr(0xAC00)}-{chr(0xD7A3)}]+")
+_SENTENCE_END = re.compile(r"(?<=[.!?\u3002])\s+|\n")
 _FENCE = re.compile(r"^\s*(```+|~~~+)")
 _PREFIX = re.compile(r"^(\s*(?:(?:#{1,6}|[-*+>]|" + chr(0x2022) + r"|\d{1,3}[.)])\s+)*(?:\[[ xX]\]\s+)?)(.*)$")
 _EXT = "py|pyi|toml|json|jsonl|md|sh|js|ts|tsx|css|html|yml|yaml|txt|log|lock|sql|env|ini|conf|cfg|csv|png|jpg|svg|pdf|service|timer|go|rs"
@@ -99,6 +106,28 @@ _PROTECT = re.compile("|".join((
     # a session name: three or more hyphenated words, none of them a joining word (end-to-end, up-to-date stay words)
     r"(?<![A-Za-z0-9_-])(?![a-z0-9-]*(?<![a-z0-9])(?:to|of|by|and|the|in|on|for|a)(?![a-z0-9]))[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}" + _END,
 )))
+
+
+def _plain(out: str) -> bool:
+    """Does a sentence of `out` end in a plain (\uBC18\uB9D0) verb form: -\uB2E4 but not -\uB2C8\uB2E4, -\uC918, -\uD574, -\uC57C, -\uB77C, -\uC5B4, -\uC9C0, -\uAE4C? Code, links, marks and markdown are set aside first. A sentence that ends in a polite form, in a noun or in no Korean word passes."""
+    text = _MARK.sub(" ", out)
+    text = re.sub(r"```.*?(?:```|\Z)|`[^`\n]*`|\]\([^)\n]*\)|[A-Za-z][A-Za-z0-9+.-]{0,40}://\S+", " ", text, flags=re.S)
+    for sentence in _SENTENCE_END.split(text):
+        words = _HANGUL_WORD.findall(sentence)
+        if not words:
+            continue
+        w = words[-1]
+        final_l = len(w) > 1 and (ord(w[-2]) - 0xAC00) % 28 == 8          # the syllable before the last one ends in -l
+        if w.endswith("\uAC8C") and final_l:                                # -lge: "I will" ("\uC904\uAC8C"); the polite form adds -yo
+            return True
+        if not w.endswith(_PLAIN_ENDINGS) or w.endswith(_POLITE_ENDINGS + _PARTICLES + _NOUNS):
+            continue
+        if w.endswith("\uC9C0") and final_l:                                # -lji, -eulji: "whether it will be" is polite
+            continue
+        if w == "\uC544":                                                   # the interjection alone
+            continue
+        return True
+    return False
 
 
 class Reply(NamedTuple):
@@ -237,6 +266,7 @@ def item_names(item: dict[str, Any]) -> list[str]:
 class Prepared:
     """One field cut for the model: `parts` are the field's lines, each either a string kept as it is or (prefix, sent text, what its marks stand for)."""
     parts: list[Any]
+    polite: bool = True         # the answer must be in the polite register (a canvas page's text nodes are not held to it)
 
     @property
     def sent(self) -> list[tuple[str, str, dict[str, str]]]:
@@ -278,6 +308,8 @@ class Prepared:
                 raise Rejected("a code fence was added")
             if Counter(re.findall(r"\d", _MARK.sub("", text))) - Counter(re.findall(r"\d", _MARK.sub("", out))):
                 raise Rejected("a digit is lost")
+            if self.polite and _plain(out):
+                raise Rejected("plain register")
             for number, kept in marks.items():
                 if kept.startswith("(") and f"]{_OPEN}{number}{_CLOSE}" in text and f"]{_OPEN}{number}{_CLOSE}" not in out:
                     raise Rejected("a link came apart")
@@ -455,6 +487,7 @@ class Translator:
         if self.unsaved[gid, k] >= MAX_TRIES:
             return False                    # not sent again by this process; after a restart the item is still due
         prepared = prepare(source, names)
+        prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
         return not prepared.sent or self._string(gid, k, prepared, put)
 
     def _round_due(self, gid: str, k: str, have: dict[str, Any]) -> bool:
@@ -561,7 +594,7 @@ class Translator:
         """The field asked for again, one call for each line that was sent, so that no answer can have the wrong number of lines. Rejected when any of them fails."""
         done = []
         for part in prepared.sent:
-            one = Prepared([part])
+            one = Prepared([part], prepared.polite)
             try:
                 reply = self._call(one.request())
             except Stop:
