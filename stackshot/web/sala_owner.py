@@ -7,7 +7,7 @@ Only web/routes/sessions_proxy.py asks, and only when the board's own sign-in (`
 does that, on every request: it is cheap and a member's removal shows at once). No other route reads the cookie.
 
 How sala is asked: one `GET /app-signin/verify` to the listener `[sala_app]` names (the one of `[sessions_proxy]`, the certificate checked as the sessions page checks it), carrying the
-cookie and nothing else (no key, no board cookie, no forwarded-for). Sala answers 200 with the address in `X-Auth-Request-Email`, or 401. The wait is 3 seconds in all.
+cookie and nothing else (no key, no board cookie, no forwarded-for). Sala answers 200 with the address in `X-Auth-Request-Email` and the cookie's end in `X-Auth-Request-Expires` (epoch seconds; `Verdict.expires`, None when missing or not a whole number), or 401. The wait is 3 seconds in all.
   * An answer of 200 or 401 is kept for 60 seconds under the sha256 of the cookie (never the cookie), in memory, at most `MAX_ENTRIES` of them; sala's allow-list therefore takes effect
     on the board within a minute. Calls for one cookie that arrive together make one request to sala.
   * Anything else (no connection, a timeout, a certificate that does not match, a status other than 200 or 401, a 200 with no usable address) is "down": it is never kept and never
@@ -29,6 +29,7 @@ from stackshot.core import sala_app_config as _conf
 COOKIE = "__Host-sala_app"
 VERIFY_PATH = "/app-signin/verify"
 EMAIL_HEADER = "x-auth-request-email"
+EXPIRES_HEADER = "x-auth-request-expires"
 TTL_SECONDS = 60.0
 TIMEOUT_SECONDS = 3.0
 MAX_ENTRIES = 512
@@ -41,6 +42,7 @@ UNREACHABLE_HEADER = ("X-Stackshot-Upstream", "sala-unreachable")
 class Verdict:
     kind: str           # "ok", "no" or "down"
     email: str = ""
+    expires: int | None = None      # on "ok": when sala's cookie ends (epoch seconds, `X-Auth-Request-Expires`), None when sala sent none or none that is a whole number
 
 
 NO = Verdict("no")
@@ -91,7 +93,8 @@ async def _ask(value: str, s: _conf.Settings) -> Verdict:
             return NO
         email = (resp.headers.get(EMAIL_HEADER) or "").strip()
         if resp.status_code == 200 and email and email.isprintable() and email.isascii():
-            return Verdict("ok", email)
+            raw = (resp.headers.get(EXPIRES_HEADER) or "").strip()
+            return Verdict("ok", email, int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 12 else None)
         print(f"sala_owner: sala's verify answered with an unusable answer (status {resp.status_code})", file=sys.stderr, flush=True)
         return DOWN
     except Exception as e:  # noqa: BLE001  (a connection, certificate or timeout failure: the class only)

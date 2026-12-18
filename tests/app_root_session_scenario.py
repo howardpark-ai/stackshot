@@ -1,0 +1,395 @@
+"""Scenario test for the board's own session given at the root to the owner whom the sala app's cookie proves (web/app_root_session.py, the `fix` mark of web/auth/signin.py, web/sala_owner.py's
+`X-Auth-Request-Expires`): the real route table, a fake sala listener with its own certificate authority on 127.0.0.1 (it answers verify), made-up members and one item, no real network.
+
+Covers:
+  * `GET /` and `GET /items/<key>` with the sala cookie and no `stackshot_ui`, for an address that passes `is_admin_email`: the page is served (200) and one `stackshot_ui` is set on that answer, the
+    session of a sign-in (HttpOnly, Secure, SameSite=lax, Path=/, signed by the board's key, marked `fix`), lasting min(24 hours, end of sala's cookie - now): 1 hour for an end an hour away, 24 hours for one 30 days away;
+  * none of that when: the header is missing, not a whole number (several shapes), or in the past; the address is no admin; verify answers 401, 500 or too slowly; the sala cookie is a value no cookie can be; the
+    request has no sala cookie; `[sala_app]` is no table; the board's sign-in is the edge's (`ui_open`): the normal answer (the sign-in) is served and nothing is set;
+  * a valid `stackshot_ui` of the request always wins: nothing is set and sala is not asked; an invalid one is replaced;
+  * only GET and HEAD of exactly `/` and `/items/<key>`: a POST to them, and a GET of /api/..., /client/..., /ui/login, /items/<key>/brief, the answer and write routes, sets nothing and asks sala nothing; an item
+    the board lacks is a 404 with nothing set;
+  * never renewed: an hour later a plain session is renewed (the control) and the new one is not; after its end it is the sign-in again;
+  * the sala cookie's value is in no header and no body of any answer, and not in the log capture; one `signin` line per session names the address;
+  * `GET /chat` and `GET /s/<name>`: a 302 to `/sessions/chat` and `/sessions/s/<name>`, the name quoted whole, whatever it holds; no host, no query, never an address off the board.
+
+    tests/run-suite app_root_session       -> exit 0 / 1"""
+import asyncio, datetime, http.server, io, json, logging, os, pathlib, re, secrets, ssl, subprocess, sys, threading, time
+from urllib.parse import quote, unquote
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR)
+import _scratch, _instance
+sys.path.insert(0, STACK)
+tmp = _scratch.mkdtemp(prefix="app-root-session-"); T = pathlib.Path(tmp)
+NAME = "sala.example.test"
+BOARD = "https://board.example.invalid"
+BOARD_HOST = "board.example.invalid"
+ADA, BEA = "ada@example.invalid", "bea@example.invalid"
+fails, ran = [], []
+
+
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond:
+        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""), flush=True)
+
+
+# ---------------------------------------------------------------- the fake sala listener: its own authority, one certificate for NAME, on 127.0.0.1
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+
+
+def _make(cn, issuer=None, ca=False, san=None):
+    k = ec.generate_private_key(ec.SECP256R1())
+    nm = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    b = x509.CertificateBuilder().subject_name(nm).issuer_name(issuer[1].subject if issuer else nm).public_key(k.public_key()).serial_number(x509.random_serial_number())
+    b = b.not_valid_before(now - datetime.timedelta(hours=1)).not_valid_after(now + datetime.timedelta(hours=2)).add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+    b = b.add_extension(x509.SubjectKeyIdentifier.from_public_key(k.public_key()), critical=False)
+    if issuer:
+        b = b.add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer[1].public_key()), critical=False)
+    if ca:
+        b = b.add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
+    if san:
+        b = b.add_extension(x509.SubjectAlternativeName([x509.DNSName(san)]), critical=False)
+    return k, b.sign(issuer[0] if issuer else k, hashes.SHA256())
+
+
+ca_key, ca_cert = _make("test authority", ca=True)
+(T / "ca.pem").write_bytes(ca_cert.public_bytes(serialization.Encoding.PEM))
+k, c = _make(NAME, issuer=(ca_key, ca_cert), san=NAME)
+(T / "srv.pem").write_bytes(c.public_bytes(serialization.Encoding.PEM) + k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+os.environ["SSL_CERT_FILE"] = str(T / "ca.pem")
+
+NOW = time.time()
+HOUR, DAY = 3600, 86400
+verifies = []
+SALA = {}       # cookie value -> (status, address, X-Auth-Request-Expires or None, seconds to wait)
+
+
+def sala(label, status=200, email=ADA, expires=None, delay=0.0):
+    value = f"SALA-SENTINEL-{label}-" + secrets.token_hex(6)
+    SALA[value] = (status, email, None if expires is None else str(expires), delay)
+    return value
+
+
+class Up(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        raw = self.headers.get("cookie") or ""
+        verifies.append(raw)
+        value = raw.split("=", 1)[1] if raw.startswith("__Host-sala_app=") else ""
+        status, email, expires, delay = SALA.get(value, (401, "", None, 0.0))
+        if delay:
+            time.sleep(delay)
+        self.send_response(status); self.send_header("Content-Length", "0")
+        if status == 200:
+            self.send_header("X-Auth-Request-Email", email)
+            if expires is not None:
+                self.send_header("X-Auth-Request-Expires", expires)
+        self.end_headers()
+
+
+class Quiet(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass
+
+
+httpd = Quiet(("127.0.0.1", 0), Up)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain(str(T / "srv.pem"))
+httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+PORT = httpd.server_address[1]
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+KEYF = T / "sala.key"
+KEYF.write_text(secrets.token_hex(24) + "\n", encoding="utf-8"); os.chmod(KEYF, 0o600)
+
+# ---------------------------------------------------------------- the board's config: two members (ada runs the board), the sign-in on (ui_open false), one item
+toml = _instance.apply(_instance.base_toml())
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
+toml = _instance.set_emails(_instance.set_person(toml, "ada"), [ADA])
+for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
+    toml, n = re.subn(pat, rep, toml); assert n == 1, pat
+toml += f'\n[[members]]\nname = "bea"\nemails = ["{BEA}"]\n'
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/a", "fleet/a", "state/anchors", "state/audit", "state/site", "brain/projects", "secrets", "touch"): (T / d).mkdir(parents=True)
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "boxmark-a", "claude": "1.0.0"})); (T / "fleet/a/sessions.json").write_text("{}")
+(T / "store/projects.json").write_text(json.dumps({"pages": {}})); (T / "store/anchors.json").write_text("{}"); (T / "store/next-id").write_text("40")
+(T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "item a1", "description": "- A fixture item.", "status": "open", "updated": NOW - HOUR, "state_updated": NOW - HOUR,
+                                              "confirmed": NOW - HOUR, "metadata": {}}))
+(T / "state/site/versions.json").write_text(json.dumps({"packages": []}))
+git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
+git("init", "-q"); git("add", "-A"); git("commit", "-q", "-m", "fixture")
+
+logbuf = io.StringIO()
+
+
+class _Grab(logging.Handler):
+    def emit(self, record):
+        logbuf.write(record.getMessage() + "\n")
+
+
+logging.getLogger().addHandler(_Grab()); logging.getLogger().setLevel(logging.INFO)
+
+
+class _Tee:
+    def __init__(self, other): self.other = other
+    def write(self, text): logbuf.write(text); return self.other.write(text)
+    def flush(self): self.other.flush()
+
+
+sys.stderr = _Tee(sys.stderr)
+
+from starlette.responses import Response
+from stackshot.core import config as _cfg
+from stackshot.web import server
+from stackshot.web.auth import signin as _signin
+
+_signin._ui_client_id = lambda: "test-client"
+_signin._auth_mode = lambda: "google"
+_cfg.CFG["sessions_proxy"] = {"url": f"https://127.0.0.1:{PORT}", "host": NAME, "key_file": str(KEYF)}
+_cfg.CFG["sala_app"] = {}
+app = server.mcp.http_app()
+CLOCK = [0.0]
+_real_now = _signin._ui_now
+_signin._ui_now = lambda: _real_now() + CLOCK[0]
+PAGE = (("accept", "text/html"), ("sec-fetch-mode", "navigate"))
+
+
+def asgi(method, raw_path, headers=()):
+    """One request as a server hands it to the app. -> (status, [(name, value)], body)"""
+    target, _, query = raw_path.partition("?")
+    hdrs = [(b"host", BOARD_HOST.encode())] + [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers]
+    out = {"start": None, "body": b""}
+
+    async def go():
+        sent = False
+
+        async def receive():
+            nonlocal sent
+            if sent:
+                await asyncio.sleep(0.05)
+                return {"type": "http.disconnect"}
+            sent = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(m):
+            if m["type"] == "http.response.start":
+                out["start"] = m
+            elif m["type"] == "http.response.body":
+                out["body"] += m.get("body", b"")
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method, "scheme": "https", "path": unquote(target), "raw_path": target.encode(),
+                 "query_string": query.encode(), "root_path": "", "headers": hdrs, "client": ("203.0.113.9", 40000), "server": (BOARD_HOST, 443), "state": {}}
+        await app(scope, receive, send)
+    asyncio.run(go())
+    start = out["start"]
+    return start["status"], [(k.decode("latin-1"), v.decode("latin-1")) for k, v in start["headers"]], out["body"]
+
+
+EVERY = []      # every answer: (headers, body), for the leak check
+
+
+def call(method, path, sala_cookie=None, board_cookie=None, extra=()):
+    n = len(verifies)
+    cookies = ([f"__Host-sala_app={sala_cookie}"] if sala_cookie is not None else []) + ([f"stackshot_ui={board_cookie}"] if board_cookie else [])
+    hs = list(PAGE) + list(extra) + ([("cookie", "; ".join(cookies))] if cookies else [])
+    st, rh, bd = asgi(method, path, headers=hs)
+    EVERY.append((rh, bd))
+    return st, rh, bd, verifies[n:]
+
+
+def location(rh):
+    return next((v for k, v in rh if k.lower() == "location"), None)
+
+
+def ui_cookies(rh):
+    return [v for k, v in rh if k.lower() == "set-cookie" and v.startswith("stackshot_ui=") and not v.startswith('stackshot_ui=""')]      # a deletion (sign-out) is no session
+
+
+def all_cookies(rh):
+    return [v for k, v in rh if k.lower() == "set-cookie"]
+
+
+def parts(setcookie):
+    """(value, {attribute: value or True}) of a Set-Cookie header."""
+    first, *rest = [p.strip() for p in setcookie.split(";")]
+    attrs = {}
+    for p in rest:
+        a, _, v = p.partition("=")
+        attrs[a.lower()] = v or True
+    return first.split("=", 1)[1], attrs
+
+
+def payload(setcookie):
+    return json.loads(_signin._ui_unsign(parts(setcookie)[0]))
+
+
+# the control: what a normal sign-in's cookie looks like
+ref = Response(); _signin._ui_set_session(ref, ADA)
+REF_VALUE, REF_ATTRS = parts(ref.headers["set-cookie"])
+NORMAL_ATTRS = {k: v for k, v in REF_ATTRS.items() if k != "max-age"}
+check("the control: a normal sign-in's cookie is HttpOnly, Secure, SameSite=lax, Path=/", NORMAL_ATTRS.get("httponly") and NORMAL_ATTRS.get("secure") and NORMAL_ATTRS.get("samesite") == "lax" and NORMAL_ATTRS.get("path") == "/", REF_ATTRS)
+
+# ---------------------------------------------------------------- the owner
+CK_1H, CK_30D, CK_ITEM, CK_HEAD = (sala(n, expires=int(NOW + x)) for n, x in (("1h", HOUR), ("30d", 30 * DAY), ("item", 2 * HOUR), ("head", HOUR)))
+issued = {}
+for label, ck, want in (("an end an hour away", CK_1H, HOUR), ("an end 30 days away", CK_30D, DAY)):
+    st, rh, bd, ver = call("GET", "/", ck)
+    sc = ui_cookies(rh)
+    check(f"GET / with the sala cookie, {label}: 200, one stackshot_ui, one verify call", st == 200 and len(sc) == 1 and len(ver) == 1, (st, rh, ver))
+    if not sc:
+        continue
+    value, attrs = parts(sc[0]); p = payload(sc[0])
+    issued[label] = sc[0]
+    check(f"{label}: the cookie is signed by the board, for {ADA}, marked fix, and ends in {want} s at most {want} s from now", p.get("email") == ADA and p.get("fix") == 1
+          and abs(float(attrs["max-age"]) - want) <= 10 and float(attrs["max-age"]) <= want and abs(p["exp"] - (NOW + want)) <= 10 and p["exp"] <= NOW + want + 10, (p, attrs))
+    check(f"{label}: the same flags as a normal sign-in's cookie (HttpOnly, Secure, SameSite=lax, Path=/)", {k: v for k, v in attrs.items() if k != "max-age"} == NORMAL_ATTRS, attrs)
+    check(f"{label}: the page is the signed-in board's (not the sign-in), and the only Set-Cookie is stackshot_ui", b"/ui/login" not in bd[:300] and len(all_cookies(rh)) == 1, (bd[:200], all_cookies(rh)))
+check("an end 30 days away is capped at 24 hours", "an end 30 days away" in issued and abs(int(parts(issued["an end 30 days away"])[1]["max-age"]) - DAY) <= 10, issued.get("an end 30 days away"))
+
+st, rh, bd, ver = call("GET", "/items/a1", CK_ITEM)
+sc = ui_cookies(rh)
+check("GET /items/<key> with the sala cookie: the item page (200), one stackshot_ui of about 2 hours", st == 200 and b"item a1" in bd and len(sc) == 1 and abs(int(parts(sc[0])[1]["max-age"]) - 2 * HOUR) <= 10, (st, sc, bd[:200]))
+st, rh, bd, ver = call("HEAD", "/", CK_HEAD)
+check("HEAD / with the sala cookie: 200 and a stackshot_ui too", st == 200 and len(ui_cookies(rh)) == 1, (st, rh))
+
+# the issued session works alone, and a session of the board is how the owner goes on
+if "an end an hour away" in issued:
+    mine = parts(issued["an end an hour away"])[0]
+    st, rh, bd, ver = call("GET", "/", None, mine)
+    check("the issued session alone opens the board, with no verify call and no new cookie", st == 200 and not ver and not all_cookies(rh), (st, ver, all_cookies(rh)))
+    st, rh, bd, ver = call("GET", "/items/a1", CK_1H, mine)
+    check("a valid stackshot_ui of the request wins: nothing is set and sala is not asked", st == 200 and not ver and not all_cookies(rh), (st, ver, all_cookies(rh)))
+
+    # never renewed
+    plain = REF_VALUE      # a normal sign-in's cookie, made at the start
+    CLOCK[0] = 2 * HOUR
+    try:
+        st, rh, bd, ver = call("GET", "/items/a1", None, plain)
+        check("the control: two hours on, a normal session is renewed", st == 200 and len(ui_cookies(rh)) == 1, (st, all_cookies(rh)))
+        CLOCK[0] = 30 * 60
+        st, rh, bd, ver = call("GET", "/", None, mine)
+        check("half an hour on, the session is served and not renewed (no Set-Cookie)", st == 200 and not all_cookies(rh), (st, all_cookies(rh)))
+        CLOCK[0] = 61 * 60
+        st, rh, bd, ver = call("GET", "/", None, mine)
+        check("after its end (the hour is up) the answer is the sign-in and nothing is set", st == 302 and (location(rh) or "").startswith("/ui/login") and not all_cookies(rh), (st, location(rh), all_cookies(rh)))
+        st, rh, bd, ver = call("GET", "/", CK_1H, mine)
+        check("after its end, the sala cookie (its end is the same hour) gives no new session", st == 302 and not ui_cookies(rh), (st, all_cookies(rh)))
+    finally:
+        CLOCK[0] = 0.0
+    CK_NEW = sala("renew", expires=int(NOW + 30 * 60 + 20))
+    st, rh, bd, ver = call("GET", "/", CK_NEW)
+    check("the sala cookie's own end bounds the life of a session issued later (minutes left, not 24 h)", len(ui_cookies(rh)) == 1 and int(parts(ui_cookies(rh)[0])[1]["max-age"]) <= 30 * 60 + 20, all_cookies(rh))
+    # an invalid stackshot_ui is replaced
+    st, rh, bd, ver = call("GET", "/", sala("replace", expires=int(NOW + HOUR)), "not-a-session")
+    check("an invalid stackshot_ui is replaced by the issued one", st == 200 and len(ui_cookies(rh)) == 1, (st, all_cookies(rh)))
+
+# ---------------------------------------------------------------- no session: the normal answer, nothing set
+BAD = {
+    "no header": sala("nohdr"),
+    "header not a number": sala("word", expires="soon"),
+    "header a fraction": sala("frac", expires="12.5"),
+    "header negative": sala("neg", expires="-5"),
+    "header an exponent": sala("exp", expires="1e12"),
+    "header empty": sala("empty", expires=""),
+    "header in the past": sala("past", expires=int(NOW - 10)),
+    "header an hour in the past": sala("past1h", expires=int(NOW - HOUR)),
+    "no admin": sala("member", email=BEA, expires=int(NOW + HOUR)),
+    "an address that is nobody's": sala("nobody", email="eve@example.invalid", expires=int(NOW + HOUR)),
+    "verify 401": sala("401", status=401, expires=int(NOW + HOUR)),
+    "verify 500": sala("500", status=500, expires=int(NOW + HOUR)),
+    "verify too slow": sala("slow", expires=int(NOW + HOUR), delay=4.0),
+    "cookie sala does not know": "SALA-SENTINEL-unknown-" + secrets.token_hex(4),
+}
+for label, ck in BAD.items():
+    for path in ("/", "/items/a1"):
+        st, rh, bd, ver = call("GET", path, ck)
+        check(f"{label}, GET {path}: the sign-in (302 to /ui/login), nothing set", st == 302 and (location(rh) or "").startswith("/ui/login") and not all_cookies(rh), (st, location(rh), all_cookies(rh)))
+st, rh, bd, ver = call("GET", "/", "bad value;x")
+check("a value no cookie can be: the sign-in, sala not asked", st == 302 and not all_cookies(rh) and not ver, (st, ver))
+st, rh, bd, ver = call("GET", "/")
+check("no cookie at all (the main host's case): the sign-in as before, sala not asked", st == 302 and (location(rh) or "").startswith("/ui/login") and not all_cookies(rh) and not ver, (st, ver))
+st, rh, bd, ver = call("GET", "/", None, "forged.value")
+check("a forged stackshot_ui and no sala cookie: the sign-in, sala not asked", st == 302 and not all_cookies(rh) and not ver, (st, ver))
+st, rh, bd, ver = call("GET", "/items/zzz-no-such", sala("noitem", expires=int(NOW + HOUR)))
+check("an item the board lacks: 404 and nothing set", st == 404 and not ui_cookies(rh), (st, all_cookies(rh)))
+
+# ---------------------------------------------------------------- only these two paths and methods
+CK_ELSE = sala("else", expires=int(NOW + HOUR))
+for method, path in (("POST", "/"), ("POST", "/items/a1"), ("POST", "/api/call-record"), ("POST", "/api/push/unsubscribe"), ("GET", "/api/call-record"), ("GET", "/api/anything"), ("POST", "/api/x"),
+                     ("GET", "/client/items/a1"), ("GET", "/ui/login"), ("GET", "/ui/logout"), ("GET", "/ui/callback"), ("GET", "/items/a1/brief"), ("GET", "/items/a1/answer-frame"),
+                     ("POST", "/items/a1/answer"), ("POST", "/items/a1/files"), ("GET", "/items/a1/"), ("GET", "/items/a1/x/y"), ("GET", "/index.html"), ("GET", "/render-stamp"),
+                     ("GET", "/boards"), ("GET", "/healthz"), ("GET", "/app-signin/verify"), ("GET", "/some/page"), ("DELETE", "/"), ("PUT", "/items/a1")):
+    st, rh, bd, ver = call(method, path, CK_ELSE)
+    asks = path.startswith("/api/")      # the two root calls of the sala app ask sala themselves (their own proof, web/routes/app_root_calls.py): they still set no session
+    check(f"{method} {path} with a good sala cookie: no stackshot_ui" + ("" if asks else ", sala not asked"), not ui_cookies(rh) and (asks or not ver), (st, all_cookies(rh), ver))
+
+# ---------------------------------------------------------------- where the cookie is not looked at
+CK_OFF = sala("off", expires=int(NOW + HOUR))
+real_open = _signin._ui_open
+_signin._ui_open = lambda: True
+try:
+    st, rh, bd, ver = call("GET", "/", CK_OFF)
+    check("ui_open (the edge's sign-in, the main host's case): the page as ever, no cookie set, sala not asked", st == 200 and not all_cookies(rh) and not ver, (st, all_cookies(rh), ver))
+finally:
+    _signin._ui_open = real_open
+saved = _cfg.CFG.pop("sala_app")
+try:
+    st, rh, bd, ver = call("GET", "/", CK_OFF)
+    check("with no [sala_app] table the cookie is ignored: the sign-in, sala not asked", st == 302 and not all_cookies(rh) and not ver, (st, ver))
+finally:
+    _cfg.CFG["sala_app"] = saved
+
+# ---------------------------------------------------------------- /chat and /s/<name>
+st, rh, bd, ver = call("GET", "/chat")
+check("GET /chat: 302 to /sessions/chat", st == 302 and location(rh) == "/sessions/chat" and not all_cookies(rh) and not ver, (st, location(rh)))
+st, rh, bd, ver = call("HEAD", "/chat")
+check("HEAD /chat: 302 to /sessions/chat", st == 302 and location(rh) == "/sessions/chat", (st, location(rh)))
+st, rh, bd, ver = call("GET", "/s/alpha-build")
+check("GET /s/<name>: 302 to /sessions/s/<name>", st == 302 and location(rh) == "/sessions/s/alpha-build", (st, location(rh)))
+for raw, want in (("/s/a%20b", "/sessions/s/a%20b"), ("/s/caf%C3%A9", "/sessions/s/caf%C3%A9"), ("/s/x%0d%0aSet-Cookie:%20a=b", "/sessions/s/x%0D%0ASet-Cookie%3A%20a%3Db"),
+                  ("/s/%5C%5Cevil.example", "/sessions/s/%5C%5Cevil.example"), ("/s/a%3Fb%3D1%23c", "/sessions/s/a%3Fb%3D1%23c"), ("/s/%3A%2F%2Fevil.example", None),
+                  ("/s/a;b,c", "/sessions/s/a%3Bb%2Cc"), ("/s/a?next=//evil.example", "/sessions/s/a"), ("/s/%E2%80%AEx", "/sessions/s/%E2%80%AEx")):
+    st, rh, bd, ver = call("GET", raw)
+    loc = location(rh) or ""
+    if want is None:
+        check(f"GET {raw}: no redirect off the board", not (300 <= st < 400) or loc.startswith(("/sessions/s/", "/ui/login?")), (st, loc))
+        continue
+    check(f"GET {raw}: 302 to {want}", st == 302 and loc == want, (st, loc))
+    check(f"GET {raw}: the Location is a path under /sessions/s/ with no host, scheme, backslash or control character", loc.startswith("/sessions/s/") and "//" not in loc and "\\" not in loc and "://" not in loc
+          and not re.search(r"[\x00-\x20\x7f]", loc), loc)
+for raw in ("/s/..", "/s/.", "/s", "/s/", "/chat/x", "/s/a/b", "/s/a%2Fb", "/s//evil.example"):
+    st, rh, bd, ver = call("GET", raw)
+    check(f"GET {raw}: no redirect to anywhere but a /sessions/ path or the board's own sign-in", not (300 <= st < 400) or (location(rh) or "").startswith(("/sessions/", "/ui/login?")), (st, location(rh)))
+    check(f"GET {raw}: not the /s/<name> redirect (no one-segment name)", location(rh) != "/sessions/s/" and not (location(rh) or "").startswith(("/sessions/s/..", "/sessions/s/.")), (st, location(rh)))
+for method in ("POST", "PUT", "DELETE"):
+    st, rh, bd, ver = call(method, "/chat")
+    check(f"{method} /chat is no redirect", not (300 <= st < 400), (st, location(rh)))
+st, rh, bd, ver = call("GET", "/chat", CK_ELSE)
+check("GET /chat with a sala cookie: a plain redirect, no session, sala not asked", st == 302 and not all_cookies(rh) and not ver, (st, all_cookies(rh), ver))
+
+# ---------------------------------------------------------------- the log, and no cookie value anywhere
+time.sleep(0.2)
+log = logbuf.getvalue()
+lines = [l for l in log.splitlines() if l.startswith("access ") and '"event":"signin"' in l.replace(" ", "") and "sala_app" in l]
+check("one signin line per session issued, each names the address and the way", len(lines) >= 5 and all(ADA in l for l in lines), (len(lines), lines[:2]))
+leaked = [v for v in SALA if v in log or any(v in " ".join(f"{k}: {x}" for k, x in rh) or v.encode() in bd for rh, bd in EVERY)]
+check("no sala cookie value in any header or body of any answer, nor in the log capture", not leaked, [v[:20] for v in leaked])
+check("no stackshot_ui value in the log capture", not any(parts(v)[0] in log for v in issued.values()), None)
+
+httpd.shutdown(); httpd.server_close()
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
+sys.exit(1 if fails else 0)
