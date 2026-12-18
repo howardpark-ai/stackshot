@@ -11,7 +11,8 @@ store, a fake clock, the panes and the notices replaced by recordings, no networ
   7  the raise: 59 minutes none, 60 one, later ticks none, a restart none, health.json deleted but metadata.health blocks it, progress then a new stall raises once more
   8  the caps: calls, minutes, the day's calls, raises a day, a failure streak, the lane passed to the call
   9  a model answer that names an unknown session, says raise or is garbage takes the code's order; judge = code makes no call
-  10 the first run records `_pass.since` only"""
+  10 the first run records `_pass.since` only
+  11 --dry-run: the same decision, printed per item, with no wake, message, hand-over, raise, state write or board write; a quiet item has nothing to act on; a real pass still acts"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -387,5 +388,38 @@ many(1); got = tick(0, judge="code")
 check("9 judge = code makes no call", not CALLS and mt(1).get("mover") == "ops", (CALLS, mt(1)))
 check("9 parse_answer: one object, a known action, a listed session", RT.parse_answer('x {"action": "wake", "to": "KEEPER"} y', ["keeper"]) == {"action": "wake", "to": "keeper", "text": ""} and RT.parse_answer('{"action":"wait"}', []) is not None
       and RT.parse_answer('{"action":"wake","to":"a"} {"action":"wake","to":"a"}', ["a"]) is None and RT.parse_answer('{"action":"close"}', ["a"]) is None, None)
+
+# ================================================================ 11. --dry-run
+def snap(*ids):
+    return ({i: (T / f"store/g/{i}.json").read_bytes() for i in ids}, (T / "state/health.json").read_bytes() if (T / "state/health.json").exists() else None, sorted(str(p_.relative_to(T)) for p_ in (T / "state").rglob("*") if not p_.name.endswith(".lock")))      # a lock file is no write of the run
+wipe(); put(3, prog=61); seed(3); PANE.update({"builder-a": "idle", "ops": "idle"}); before = snap(3)
+got = tick(0, dry_run=True)
+check("11 dry run: a stale mover item is found by trigger A and the plan names the wake", got.get("A") == 1 and any("g3 trigger A: would wake builder-a" in l for l in got.get("plan", [])), got)
+check("11 dry run: no notice, no model call, no hand-over, no History line", not SENT and not CALLS and mt(3).get("mover") == "builder-a" and not health_lines(3) and not got.get("woke") and not got.get("rerouted"), (SENT, got))
+check("11 dry run: the item file, health.json and the state folder are byte for byte as they were (no run record)", snap(3) == before, (snap(3)[2], before[2]))
+wipe(); put(3, prog=61); seed(3); PANE.update({"builder-a": "asleep", "ops": "idle"}); before = snap(3)
+got = tick(0, dry_run=True)
+check("11 dry run: a sleeping mover is planned for a reroute to the first rung that is awake", any("g3 trigger A: would reroute ops (rung operator)" in l for l in got.get("plan", [])) and not SENT and mt(3).get("mover") == "builder-a" and snap(3) == before, (got, SENT))
+real = tick(0)
+check("11 a real pass on the same item still acts as before (handed to ops, one notice, one History line, an episode)", real.get("rerouted") == ["g3"] and [(g, to) for g, to, _t in SENT] == [("g3", "ops")] and mt(3).get("mover") == "ops" and len(health_lines(3)) == 1 and "g3" in hstate(), (real, SENT))
+wipe(); put(3, prog=5); seed(3); PANE.update({"builder-a": "idle", "ops": "idle"}); before = snap(3)
+got = tick(0, dry_run=True)
+check("11 dry run: a quiet item has nothing to act on", got.get("A") == 0 and got.get("B") == 0 and got.get("plan") == [] and not SENT and snap(3) == before, got)
+wipe(); put(3, prog=61); seed(3); PANE.update({"builder-a": "idle", "ops": "idle"}); before = snap(3)
+got = tick(0, dry_run=True, minutes_a=200)
+check("11 dry run with a threshold of its own: 61 minutes is under 200, nothing planned", got.get("A") == 0 and got.get("plan") == [], got)
+got = tick(0, dry_run=True, minutes_a=10, item="g3")
+check("11 dry run with a low threshold and --item shows the decision for that item", got.get("A") == 1 and len(got.get("plan", [])) == 1 and snap(3) == before, got)
+wipe(); put(7, prog=61); seed(7); OPERATOR, TAKER, FRONT = "", "", "home-main"; PANE.update({"builder-a": "asleep", "home-main": "asleep"}); tick(0); before = snap(7); n = len(SENT)
+got = tick(60, dry_run=True)
+check("11 dry run: an episode due for a raise is reported and not raised", got.get("raised") == [] and any("g7 would raise as a decision" in l for l in got.get("plan", [])) and "decision" not in (mt(7).get("needs") or []) and len(SENT) == n and snap(7) == before, (got, mt(7)))
+wipe(); put(1, prog=300); PANE.update({"builder-a": "asleep", "ops": "idle"})
+got = tick(0, dry_run=True)
+check("11 dry run: a first run writes nothing, not even the start mark", got.get("first") is True and not (T / "state/health.json").exists(), got)
+_out = io.StringIO(); _old = sys.stdout; sys.stdout = _out
+try: RUN.main(["--help"])
+except SystemExit: pass
+finally: sys.stdout = _old
+check("11 the option is in the help text", "--dry-run" in _out.getvalue() and "read only" in _out.getvalue(), _out.getvalue()[:300])
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

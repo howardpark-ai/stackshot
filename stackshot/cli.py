@@ -1390,7 +1390,7 @@ PROGRAMS = {
     "anchor-hub-google-auth": ("stackshot.anchors.anchor_hub_google_auth", "one-time Google authorization for anchor-hub"),
     "audit": ("stackshot.audit.audit", "the server side of the daily board audit"),
     "audit-run": ("stackshot.audit.audit_run", "the daily board audit as a script"),
-    "health": ("stackshot.health.health", "the board health check: `health boards` over every board, `health run` on one, `health forget GID` (docs/stall-and-ladder/24-the-board-health-session.md)"),
+    "health": ("stackshot.health.health", "the board health check: `health boards` over every board, `health run` on one (`--dry-run` shows what it would do and does nothing), `health forget GID` (docs/stall-and-ladder/24-the-board-health-session.md)"),
     "held": ("stackshot.waits.held", "notices held for a background agent until its next turn"),
     "router-live": ("stackshot.router.router_live", "the router that rules the notices"),
     "ghmigrate": ("stackshot.github.ghmigrate", "move a board store's open items onto GitHub Issues"),

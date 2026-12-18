@@ -39,7 +39,7 @@ def _say(line: str) -> None:
 class Opts:
     """What a run is told, over the config: the minutes of the two triggers and the raise, the one item, test items, a stand-in for the model."""
     def __init__(self, minutes_a: float | None = None, minutes_b: float | None = None, raise_after: float | None = None, item: str = "", include_test: bool = False,
-                 runner: Callable[[str], dict[str, Any]] | None = None, mode: str = "", judge: str = "") -> None:
+                 runner: Callable[[str], dict[str, Any]] | None = None, mode: str = "", judge: str = "", dry_run: bool = False) -> None:
         self.minutes_a = float(minutes_a if minutes_a is not None else _cfg.health_progress_minutes())
         self.minutes_b = float(minutes_b if minutes_b is not None else _cfg.health_unanswered_minutes())
         self.raise_after = float(raise_after if raise_after is not None else _cfg.health_raise_after_minutes())
@@ -48,6 +48,8 @@ class Opts:
         self.runner = runner
         self.mode = mode or _cfg.health_mode()
         self.judge = judge or _cfg.health_judge()
+        self.dry_run = dry_run      # decide as a real pass does, stop where it would act: nothing is woken, sent, moved, raised or written
+        self.plan: list[str] = []   # what a dry run would have done, one line per item
 
 
 class Calls:
@@ -213,6 +215,11 @@ def _act(gid: str, why: str, trig: str, now: float, items: dict[str, dict[str, A
     tried = [str(a.get("to") or "") for a in (ep0 or {}).get("acts", []) if isinstance(a, dict)] if ep0 and not _tr.episode_over(ep0, mover, progress) else []
     shadow = opts.mode == "shadow"
     dec = _decide(gid, it, trig, why, now, calls, st, mover, mp, cands, tried)
+    if opts.dry_run:      # the one place a decision turns into an act: a dry run stops here
+        line = f"{gid} trigger {trig}: would {dec['action']}" + (f" {dec['to']} (rung {dec['rung'] or 'mover'})" if dec["action"] != "wait" else "") + f": {dec['why']}"
+        opts.plan.append(line)
+        _say(f"health: {line} (dry run)")
+        return "skipped"
     if shadow:
         _say(f"health: {gid} (shadow) would {dec['action']} {dec['to']}: {dec['why']}")
         return "skipped"
@@ -357,6 +364,9 @@ def raise_due(items: dict[str, dict[str, Any]], now: float, st: dict[str, Any], 
         if _state.day(st, now)["raises"] >= _cfg.health_max_raises_per_day():
             _say(f"health: {gid} not raised: {_cfg.health_max_raises_per_day()} raises made today")
             continue
+        if opts.dry_run:
+            opts.plan.append(f"{gid} would raise as a decision: {int((now - last) // 60)} min with no move")
+            continue
         if _raise(gid, ep, st, now, int((now - last) // 60)):
             _state.day(st, now)["raises"] += 1
             raised.append(gid)
@@ -373,7 +383,7 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
     from stackshot.service.stall_hooks import hooks as _hooks
     now = time.time() if now is None else now
     opts = opts or Opts()
-    out: dict[str, Any] = {"items": 0, "A": 0, "B": 0, "calls": 0, "woke": [], "rerouted": [], "raised": [], "skipped": "", "first": False}
+    out: dict[str, Any] = {"items": 0, "A": 0, "B": 0, "calls": 0, "woke": [], "rerouted": [], "raised": [], "skipped": "", "first": False, "plan": []}
     if opts.mode == "off":
         out["skipped"] = "[health] mode is off"
     elif _ro.is_read_only():
@@ -391,7 +401,8 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
         st = _state.load()
         if not isinstance(st.get(_tr.PASS), dict):
             st[_tr.PASS] = {"since": now}
-            _save(st)
+            if not opts.dry_run:
+                _save(st)
             out.update(first=True, skipped="first run: the check's clock starts now")
             return out
         items = items if items is not None else (_hooks().next_report_all(None) if opts.skip_test else _load_with_tests())
@@ -423,7 +434,8 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
             elif res == "rerouted":
                 out["rerouted"].append(gid)
         out["calls"] = calls.made
-        if opts.mode == "on":
+        out["plan"] = list(opts.plan)
+        if opts.mode == "on" and not opts.dry_run:
             _save(st)
             _record(now, out, calls)
         return out
@@ -460,6 +472,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--minutes-b", type=float, default=None)
     ap.add_argument("--raise-after", type=float, default=None)
     ap.add_argument("--include-test", action="store_true")
+    ap.add_argument("--dry-run", action="store_true", help="read only: run both triggers as a real pass does and print, per item, the trigger and the act it would take (wake, reroute to a rung, raise); nothing is woken, sent, moved or written, the health state file included")
     ap.add_argument("--forget", default="", help="forget the episode of this item and exit")
     a = ap.parse_args(argv)
     from stackshot.web import server as _server      # noqa: F401, PLC0415  — the hook tables, as the minute runner installs them: nothing starts
@@ -470,8 +483,10 @@ def main(argv: list[str]) -> int:
             _state.save(st)
         print(f"health: {a.forget} " + ("forgotten" if had else "had no episode"))
         return 0
-    out = tick(opts=Opts(a.minutes_a, a.minutes_b, a.raise_after, a.item, a.include_test))
+    out = tick(opts=Opts(a.minutes_a, a.minutes_b, a.raise_after, a.item, a.include_test, dry_run=a.dry_run))
     print(summary(out))
+    for line in out.get("plan", []):
+        print(f"dry run: {line}")
     return 0
 
 
