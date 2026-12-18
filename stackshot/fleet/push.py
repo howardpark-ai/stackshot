@@ -400,7 +400,7 @@ def deliver(name: str, text: str, sender: str = "") -> int:
         print(f"delivered → {name}"); return 0
     said = retired(name, text, sender)
     if said:
-        print(said); return 1
+        print(said); return 4 if said.startswith("undelivered") else 1      # no taker had a script's line: a failure the caller records
     why = unflushable(name)
     if why:                         # a line the queue could never hand to anyone is a failure the caller records (exit 4), not a "queued" nobody will ever see delivered
         print(f"not delivered: {name}: {why}; nothing was queued"); return 4

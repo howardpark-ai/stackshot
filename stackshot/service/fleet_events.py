@@ -34,6 +34,7 @@ from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.service import telling as _telling
 from stackshot.service.passes_hooks import hooks as _hooks
+from stackshot.service.save_hooks import hooks as _save_hooks
 
 
 def clients_tick() -> None:
@@ -167,13 +168,14 @@ def operator_session() -> tuple[str, bool]:
     return op, False
 
 
-def fallback_taker(project: str = "") -> str:
+def fallback_taker(project: str = "", awake_only: bool = False) -> str:
     """The session a call that must not end at nobody is made to, first that can be read now: the board's operator ([fleet] operator_session: a name, alias or id; a renamed session is followed to its present name;
     one that is retired or whose pane is gone is skipped), the keeper of `project` (page_keeper), the lead of `project` (anchors.chore_main), then the operator whatever its state, so the call names someone and the
-    journal says who. "" only when the board names no operator and no session of the project can be found. With no `project` the operator's own project stands in for it, as the keeper of a retired operator always did."""
+    journal says who. "" only when the board names no operator and no session of the project can be found. With `awake_only` a session counts only when `awake` (its pane takes a wake), and the last rung, the operator whatever its state, is not
+    taken: "" when none of the three is awake (the recovery request asks for it first and falls back to the plain answer). With no `project` the operator's own project stands in for it, as the keeper of a retired operator always did."""
     op, known = operator_session()
     registry = _sr.available()
-    if op and (known or not registry) and _usable(op):
+    if op and (known or not registry) and _usable(op) and (not awake_only or awake(op)[0]):
         return op
     proj = str(project or "").strip()
     if not proj and op:
@@ -187,9 +189,88 @@ def fallback_taker(project: str = "") -> str:
                 who = str(pick() or "").strip()
             except Exception:  # noqa: BLE001
                 who = ""
-            if who and _usable(who):
+            if who and _usable(who) and (not awake_only or awake(who)[0]):
                 return who
-    return op
+    return "" if awake_only else op
+
+
+def _agent_state(who: str, now: float) -> Any:
+    """The agent-state snapshot's reading of `who` (audit/agent_state.py `state_of`; the name as written, then as the sessions index labels it). Never raises: an unreadable snapshot is "unknown"."""
+    _as = _save_hooks().audit_mod("agent_state")
+    try:
+        label = _sr._session_label(str(who or ""))
+    except Exception:  # noqa: BLE001
+        label = ""
+    return _as.state_of(who, now, _as.snapshot(), (label,) if label else ())
+
+
+def awake(name: str, now: float | None = None) -> tuple[bool, str]:
+    """(True, "") when a wake sent to `name` starts a turn: its pane is in a turn or idle at the prompt. (False, why) when the pane is asleep (the sessions index marks it sleeping, or the agent-state snapshot's pane word
+    is `sleeping`), runs only a shell (the snapshot's `shell` word, or `NO_PANE`: claude is gone) or the session is retired or gone: a line sent there is queued or lost, not read. The same pane words `audit_ticks._pane_idle`
+    reads. A session the snapshot cannot place (stale, torn, not named) is not called asleep: "as before", (True, "")."""
+    now = time.time() if now is None else now
+    if not str(name or "").strip():
+        return False, "no session is named"
+    if not _usable(name):
+        return False, "the session is retired or its pane is gone"
+    try:
+        idx = _sessions_index()
+        byid = idx.get(_sr.resolve(name) or name)
+        rows = [r for r in idx.values() if isinstance(r, dict) and r.get("name") == name] + ([byid] if isinstance(byid, dict) else [])
+        if rows and not any(_lv.running(r) for r in rows):
+            return False, "its pane is gone"
+        slept = next((_lv.sleeping(r) for r in rows if _lv.sleeping(r)), "")
+        if slept and not any(_lv.running(r) and not _lv.sleeping(r) for r in rows):
+            return False, f"its pane is asleep (since {slept})"
+        _as = _save_hooks().audit_mod("agent_state")
+        st = _agent_state(name, now)
+        if st.state == _as.UNKNOWN:
+            return (False, "its pane runs a shell, claude is gone") if _as.NO_PANE in st.why else (True, "")
+        if st.pane == "sleeping":
+            return False, "its pane is asleep"
+        if st.pane == "shell":
+            return False, "its pane shows a shell, no turn runs there"
+    except Exception as e:  # noqa: BLE001  — a read that fails calls nothing asleep
+        print(f"wake: the pane state of {name} could not be read ({e.__class__.__name__}: {e}); treated as awake", file=sys.stderr, flush=True)
+        return True, ""
+    return True, ""
+
+
+def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> tuple[str, list[str]]:
+    """Who takes a wake or hand-over meant for `mover` (the item's mover, or the session handed the item): the first of its own session, the keeper of `project` (page_keeper), the lead of `project` (anchors.chore_main),
+    the board's operator ([fleet] operator_session, fleet_builder) and the board's front agent (anchors.sole_front) that is `awake`. → (the session, the rungs passed over as "<rung> <name>: <why>"); ("", tried) when none is,
+    and the caller records the wake undelivered. The mover itself comes back when it is awake: nothing is rerouted. Each session counts once."""
+    now = time.time() if now is None else now
+    proj = str(project or "").strip()
+    rungs: list[tuple[str, str]] = [("session", str(mover or "").strip())]
+    for rung, pick in (("keeper", lambda: _telling.page_keeper(proj) if proj else ""), ("lead", lambda: _anc.chore_main(proj) if proj else ""),
+                       ("operator", lambda: operator_session()[0]), ("front agent", lambda: _anc.sole_front() or _anc.front_value())):
+        try:
+            rungs.append((rung, str(pick() or "").strip()))
+        except Exception:  # noqa: BLE001
+            rungs.append((rung, ""))
+    tried: list[str] = []
+    seen: set[str] = set()
+    for rung, who in rungs:
+        if not who:
+            continue
+        key = _sr.resolve(who) or who.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        ok, why = awake(who, now)
+        if ok:
+            return who, tried
+        tried.append(f"{rung} {who}: {why}")
+    return "", tried
+
+
+def front_agent() -> str:
+    """The board's front agent, the last rung of `wake_taker` and where a wake nobody could take is surfaced. "" when the board names none."""
+    try:
+        return str(_anc.sole_front() or _anc.front_value() or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def fleet_builder() -> str:

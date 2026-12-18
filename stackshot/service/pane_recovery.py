@@ -115,7 +115,7 @@ def _recovery_target(project: str, quiet: str) -> tuple[str, str, bool]:
     except Exception as e:  # noqa: BLE001  — the choice is an extra: a failed read keeps the fleet's builder
         print(f"recovery: front-only test of {project} failed ({e.__class__.__name__}: {e}); the fleet's builder is asked", file=sys.stderr, flush=True)
         builderless = False
-    return _fleetev.fallback_taker(str(project or "")), "fleet", builderless
+    return _fleetev.fallback_taker(str(project or ""), awake_only=True) or _fleetev.fallback_taker(str(project or "")), "fleet", builderless      # one that takes a wake first; none awake: the call still names someone
 
 
 def _recovery_note(item: dict[str, Any], now: float, quiet: str, why: str, tried: str, outcome: str, to: str = "") -> str:

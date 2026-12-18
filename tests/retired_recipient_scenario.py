@@ -5,7 +5,7 @@ Such a line is not left in the per-session queue (<hub state dir>/queue-msg/<nam
 no project (or the project's only agent is that name), back to its sender, or, when the sender is a script, only into a log; and the sender is told in one line that the receiver is retired and who got it.
 Covers: which names are no live session (`gone_why`: a pane gone for two hours on an online machine, a retired registry row, an old name of a live session, a name no heartbeat has seen, against a pane
 running, a pane only away, a name too young to be missed); the line push.py prints, per case; readdressed (a notice recorded for the project's router, the line stashed, the journal), returned to a live
-session sender, a script sender only logged, the router's own deliveries and a hub-source line unchanged, a live or young name unchanged, an unreadable or partial view of the fleet unchanged; the message
+session sender, a script sender's line sent to the next awake session of the fallback order, else undelivered, the router's own deliveries and a hub-source line unchanged, a live or young name unchanged, an unreadable or partial view of the fleet unchanged; the message
 tool (a script's refusal for a retired name no project takes is in the message log); and the one-shot sweep of the queue: the dry run (counts per name and action, nothing written), the real run (stale notices
 dropped, the rest readdressed or returned, one journal line each, the queue file moved to the archive, a line of a live name kept, a second run does nothing twice), and the command line.
 
@@ -122,7 +122,7 @@ j = journal()
 check("…and the journal has it: id, name, reason, what was done", len(j) == 1 and j[0]["name"] == "work-osprey-old" and j[0]["action"] == "rerouted" and j[0]["project"] == "projects/alpha" and j[0]["notice"] == nid and "gone for" in j[0]["reason"] and j[0]["id"] and j[0]["via"] == "push", j)
 rc, out = deliver("work-osprey-builder", "[stackshot message] from a script: hello", "some-script (a script on hp-x)")
 check("an old name of a live session is readdressed the same way", rc == 1 and "sent to projects/alpha" in out and "an old name of work-osprey-x" in out, (rc, out))
-check("a retired name reached by its transcript id is readdressed the same way", deliver(uid(10), "[stackshot] x", "stackshot")[1].startswith("queued (retired: ") and queued(uid(10)) == [], deliver(uid(10), "[stackshot] x", "stackshot"))
+check("a retired name reached by its transcript id (no project takes it, the sender is a script, no one awake) is undelivered, not queued", deliver(uid(10), "[stackshot] x", "stackshot")[1].startswith("undelivered (retired: ") and queued(uid(10)) == [], deliver(uid(10), "[stackshot] x", "stackshot"))
 
 # ---- 3. no project: returned to a live session sender, only logged for a script
 sock_sent.clear()
@@ -132,13 +132,13 @@ check("…the sender's pane was told: the receiver is retired, and the start of 
 check("…and it is not left in the queue", queued("zz-lone-old") == [] and journal()[-1]["action"] == "returned" and journal()[-1]["name"] == "zz-lone-old" and journal()[-1]["from"] == "home-beta")
 sock_sent.clear()
 rc, out = deliver("zz-lone-old", "a nightly report", "stackshot")
-check("logged: when the sender is a script (the server's own name, a label that is no session) nothing is sent: the journal has it", rc == 1 and "its sender is a script: logged" in out and sock_sent == [] and queued("zz-lone-old") == [] and journal()[-1]["action"] == "logged", (rc, out, sock_sent))
+check("undelivered: when the sender is a script (the server's own name, a label that is no session) and no one on the fallback order is awake, the line says so (exit 4), nothing is sent or queued, the journal has it", rc == 4 and out.startswith("undelivered (retired: zz-lone-old, ") and sock_sent == [] and queued("zz-lone-old") == [] and journal()[-1]["action"] == "undelivered", (rc, out, sock_sent))
 rc, out = deliver("zz-lone-old", "a report", "librarian (a script on testbox)")
-check("…a script's label (\"… (a script on <machine>)\") too", "its sender is a script: logged" in out and sock_sent == [] and journal()[-1]["action"] == "logged" and journal()[-1]["from"] == "librarian (a script on testbox)", (out, sock_sent))
+check("…a script's label (\"… (a script on <machine>)\") too", out.startswith("undelivered (retired: ") and sock_sent == [] and journal()[-1]["action"] == "undelivered" and journal()[-1]["from"] == "librarian (a script on testbox)", (out, sock_sent))
 rc, out = deliver("work-solo-main", "to the sole agent of a page", "home-beta")
 check("the only agent of a project is no receiver for itself: a retired sole agent's line is returned, not ruled back onto it", "returned to home-beta" in out and routed("projects/solo") == [], (out, routed("projects/solo")))
 rc, out = deliver("zz-lone-old", "from a retired sender", "work-osprey-old")
-check("a sender that is itself no running session gets nothing back: logged", "its sender is a script: logged" in out and sock_sent[-1:] != [("/sock/work-osprey-old", "x")] and journal()[-1]["action"] == "logged", (out, sock_sent))
+check("a sender that is itself no running session gets nothing back: undelivered", out.startswith("undelivered (retired: ") and sock_sent[-1:] != [("/sock/work-osprey-old", "x")] and journal()[-1]["action"] == "undelivered", (out, sock_sent))
 
 # ---- 4. what stays as it was
 n_alpha = len(routed("projects/alpha")); n_j = len(journal())
@@ -273,8 +273,8 @@ before = {p.name: p.read_text() for p in SQ.iterdir()}
 n_alpha = len(routed("projects/alpha")); n_j = len(journal()); sock_sent.clear()
 dry = rr.sweep(SQ, apply=False, now=NOW, deliver=push.deliver, view=rr._view(), load=load)
 check("sweep dry run: counts per name and per action", dry["names"]["work-osprey-old"] == {"dropped": 3, "rerouted": 2}
-      and dry["names"]["zz-lone-old"] == {"returned": 1, "logged": 1} and dry["names"]["work-osprey-main"] == {"kept": 1} and dry["names"]["work-never-seen"] == {"kept": 1, "logged": 1}
-      and dry["actions"] == {"dropped": 3, "rerouted": 2, "returned": 1, "logged": 2, "kept": 2}, dry)
+      and dry["names"]["zz-lone-old"] == {"returned": 1, "undelivered": 1} and dry["names"]["work-osprey-main"] == {"kept": 1} and dry["names"]["work-never-seen"] == {"kept": 1, "undelivered": 1}
+      and dry["actions"] == {"dropped": 3, "rerouted": 2, "returned": 1, "undelivered": 2, "kept": 2}, dry)
 check("…and writes nothing: the queue files as they were, no archive, no journal line, no notice, nobody told", {p.name: p.read_text() for p in SQ.iterdir()} == before and not (SQ.parent / "archive").exists()
       and len(routed("projects/alpha")) == n_alpha and len(journal()) == n_j and sock_sent == [] and not (SQ.parent / rr.LOG_NAME).exists())
 txt = rr.report(dry, False)
@@ -291,7 +291,7 @@ check("…the journal has one line per dropped, readdressed or returned line: id
 reasons = sorted(x["reason"] for x in by("work-osprey-old", "dropped"))
 check("…the stale notices were dropped with the screen's reasons: closed, another mover, over age", reasons == ["its item has another mover now", "its item is closed", "older than 6 hours"], reasons)
 check("…the open question and the still-true wake were readdressed to the project (notices recorded, journalled with the notice id)", len(by("work-osprey-old", "rerouted")) == 2 and len(routed("projects/alpha")) == n_alpha + 2 and all(x["notice"] and x["project"] == "projects/alpha" for x in by("work-osprey-old", "rerouted")), by("work-osprey-old", "rerouted"))
-check("…a name no project takes: the session's line returned to it, the script's logged", len(by("zz-lone-old", "returned")) == 1 and len(by("zz-lone-old", "logged")) == 1 and len(sock_sent) == 1 and sock_sent[0][0] == "/sock/home-beta", (by("zz-lone-old", "returned"), sock_sent))
+check("…a name no project takes: the session's line returned to it, the script's undelivered", len(by("zz-lone-old", "returned")) == 1 and len(by("zz-lone-old", "undelivered")) == 1 and len(sock_sent) == 1 and sock_sent[0][0] == "/sock/home-beta", (by("zz-lone-old", "returned"), sock_sent))
 arch = sorted((SQ.parent / "archive").glob("queue-msg-*.jsonl"))
 check("…each queue file of a gone name was moved to the archive, whole, never deleted", sorted(p.name.rsplit("-", 2)[0] for p in arch) == ["queue-msg-work-never-seen", "queue-msg-work-osprey-old", "queue-msg-zz-lone-old"], [p.name for p in arch])
 check("…the archived file holds the original lines", len((SQ.parent / "archive" / next(p.name for p in arch if "work-osprey-old" in p.name)).read_text().splitlines()) == 5)

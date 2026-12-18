@@ -53,7 +53,7 @@ from stackshot.model.needs import _needs_kinds, _NEEDS_KINDS, _needs_list, _need
 from stackshot.model.said import _owner_words
 from stackshot.projects import keeper as _kp
 from stackshot.router import router_live as _router_live, routing as _routing
-from stackshot.service import foryou as _fy, foryou_events as _fyev, front_turn as _front_turn, writes as _writes
+from stackshot.service import foryou as _fy, foryou_events as _fyev, front_turn as _front_turn, wake_route as _wake_route, writes as _writes
 from stackshot.service.store import _load, _path
 from stackshot.waits import builderless as _bl, handoff as _ho, held as _held, quiet as _frontq
 
@@ -1963,7 +1963,9 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     pass has already saved the item. `gid` may name several items (a batched notice, comma-separated). `tag` names the sender in
     those lines (the recycle pass sends through here too). `result`, when given, is filled in by the thread: {"ok": bool, "why": str} (the migration's send_wake waits for it).
     a notice for a front agent first passes front_gate (its kind: progress | close | stuck | exempt, from tell_kind's hint, else from the tag); a held one returns None like "no owner".
-    A notice that asks nothing of a background agent goes through tell_or_hold instead. → the sending thread (a test joins it), None with no owner."""
+    A notice that asks nothing of a background agent goes through tell_or_hold instead. A stall or hand-over notice (`wake_route.WAKE_TAGS`) is taken only by a pane that is awake and working (`wake_route.route`): for one that is asleep
+    or runs only a shell it goes to the next awake session of the fallback order, as a line that says whom it was meant for, and the item records the wake undelivered to its mover (the hand-off counts as not delivered, so it falls through);
+    with none awake the item records it undelivered and the board's front agent is told. A notice for a session that is retired reaches a taker the same way (fleet/retired_recipient.py). → the sending thread (a test joins it), None with no owner."""
     h = _hooks()
     if not owner:
         print(f"{tag}: {gid} has no owner to tell", file=sys.stderr, flush=True)
@@ -1979,19 +1981,50 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
             told.update((g, h.session_id(owner)) for g in re.split(r"[,\s]+", str(gid)) if g)
     except Exception:  # noqa: BLE001
         pass
+    def push(to: str, text: str) -> tuple[str, str]:
+        r = subprocess.run([*_interp.resilient(PUSH), "--from", NAME, to, text], capture_output=True, text=True, timeout=110,
+                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind})      # push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
+        return (r.stdout.strip().splitlines() or [""])[-1], (r.stderr.strip().splitlines() or [""])[-1]
     def run() -> None:
         try:
-            r = subprocess.run([*_interp.resilient(PUSH), "--from", NAME, owner, note], capture_output=True, text=True, timeout=110,
-                               env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind})      # push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
-            out = (r.stdout.strip().splitlines() or [""])[-1]
-            err = (r.stderr.strip().splitlines() or [""])[-1]
+            to, text = owner, note
+            rt = _wake_route.route(gid, owner, tag, _hold_project(owner, gid))
+            taker, tried = rt.to, rt.tried
+            if taker != owner:
+                why = "; ".join(tried) or "no session is awake"
+                label = _session_label(owner) or owner
+                if not taker:
+                    why = f"{label} is not awake and no one on the fallback order is ({why})"
+                    print(f"{tag}: {gid} wake for {owner} not taken: {why}", file=sys.stderr, flush=True)
+                    record_undelivered(gid, owner, tag, why)
+                    front = rt.front
+                    if front and not _anc.same_session(front, owner):
+                        out, err = push(front, f"[stackshot] A {tag} notice for {label} on {_gh.shown(gid.split(',')[0])} could not be delivered: {why}. Nobody on the fallback order (the session, its project's keeper and lead, the board's operator) is awake to take it, and it is recorded undelivered on the item. → {notice_link(gid.split(',')[0])}")
+                        print(f"{tag}: {gid} undelivered, front agent {front} told: {out or 'no result'}", file=sys.stderr, flush=True)
+                    else:
+                        print(f"{tag}: {gid} undelivered; the board names no front agent to tell", file=sys.stderr, flush=True)
+                    if result is not None:
+                        result.update(ok=False, why=why)
+                    h.handoff_pushed(gid, owner, "failed", why)
+                    return
+                record_undelivered(gid, owner, tag, f"{label} is not awake; sent to {_session_label(taker) or taker} instead ({why})")
+                to, text = taker, f"[stackshot] This was meant for {label}, whose pane is not awake ({why}); you are the next on the fallback order.\n{note}"
+                if not rt.fresh:      # the hand-off's one retry meets the same asleep pane: the taker has the line already
+                    if result is not None:
+                        result.update(ok=True, why="")
+                    h.handoff_pushed(gid, owner, "failed", f"{label} is not awake")
+                    return
+            out, err = push(to, text)
             if result is not None:
                 result.update(ok=out.startswith(("delivered", "queued", "inbox")), why="" if out.startswith(("delivered", "queued", "inbox")) else f"{out or 'no result'}{(' — ' + err) if err else ''}")
             if not out.startswith(("delivered", "queued", "inbox")):
                 why = f"{out or 'no result'}{(' — ' + err) if err else ''}"
-                print(f"{tag}: {gid} notice to {owner} not delivered: {why}", file=sys.stderr, flush=True)
-                record_undelivered(gid, owner, tag, why)
-            h.handoff_pushed(gid, owner, out or "failed", err)     # step 2: a hand-off to this session is delivered, waiting or failed by this push
+                print(f"{tag}: {gid} notice to {to} not delivered: {why}", file=sys.stderr, flush=True)
+                record_undelivered(gid, to, tag, why)
+            if to != owner:
+                h.handoff_pushed(gid, owner, "failed", f"{_session_label(owner) or owner} is not awake")      # the notice reached a taker, not the session handed the item: the hand-off is not taken
+            else:
+                h.handoff_pushed(gid, owner, out or "failed", err)     # step 2: a hand-off to this session is delivered, waiting or failed by this push
         except Exception as e:  # noqa: BLE001
             if result is not None:
                 result.update(ok=False, why=f"failed: {e}")
