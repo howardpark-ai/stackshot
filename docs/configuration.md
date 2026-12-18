@@ -93,6 +93,18 @@ A running process reads the file again without a restart: the server on `systemc
 | `audit.agent` | `"my-audit"` | Mode `"agent"`: the session that runs the audit and writes its run records; every cue is pushed to it. Left empty, the board's stored audit agent answers (`project.py board-set audit_agent NAME`; published as `fields.audit_agent` in the roster); a value here still wins until deleted. | if used |
 | `audit.max_calls` | `40` | Script mode: the most `claude -p` calls one run makes; the suspects past it wait for the next run. `0`: no call. | |
 | `audit.max_minutes` | `100` | Script mode: no new `claude -p` call is begun once this many minutes have passed since the run started (the record says `timed_out`), also for the page-debt calls of the pages stage; kept under the unit's 2 h, so a larger value reads as 110. | |
+| `health.mode` | `"on"` | The board health check on this board: `"on"` acts, `"shadow"` writes what it would do to the journal and sends and writes nothing, `"off"` does nothing. Independent of `[audit] enabled`. Live. | |
+| `health.progress_minutes` | `60` | Trigger A: an item a session moves with no real progress for this long is looked at. Live. | |
+| `health.unanswered_minutes` | `30` | Trigger B: a wake, hand-off or message the recipient has not answered (no write or activity since) for this long is looked at. Live. | |
+| `health.raise_after_minutes` | `60` | Minutes after the check's last act with no move before it raises the item to the owner as a decision, once per stall episode. Live. | |
+| `health.max_calls` | `10` | The most model calls one run makes on a board; the items past it take the code's order. Live. | |
+| `health.max_minutes` | `20` | No new model call after this many minutes of one run. Live. | |
+| `health.max_calls_per_day` | `60` | The most model calls a board makes in a day. Live. | |
+| `health.max_raises_per_day` | `5` | The most items the check raises to the owner in a day. Live. | |
+| `health.lane` | `""` | The model lane of the calls; empty is the router's default. Live. | |
+| `health.model` | `""` | The model of the calls; empty is the `[router]` model. Live. | |
+| `health.judge` | `"model"` | `"model"`: one tool-less call per item chooses whom to wake or hand to, checked in code; `"code"`: the fixed order, no call. Live. | |
+| `health.skip_test_items` | `true` | A test item is never looked at. Live. | |
 | `audit.threshold` | `5` | Script mode: findings of one check in one run that trip the tightening message to the builder (also: more than a fifth of the open items flagged). | |
 | `audit.front_step_move_hours` | `3` | The ten-minute filing pass: hours a step held by a front agent (or a retired session) may stay the first open step of an item another session moves, with the stuck-elsewhere finding up, before the pass rewords it to open with the item's mover (see *[The front-step rule](server-passes.md)*). A step that opens with a live front agent of the item's own project in a front-only project is held like any front agent's when it is the first open step (the hand-over runs only after a done step); one waiting behind an open step is not the first open step, so no clock runs for it. A decimal reads (`1.5`). `0`: the rule is off (no clock kept, nothing moved, clocks left over are dropped). A negative or non-numeric value reads as `3`. | |
 | `audit.remind_hours` | `6` | The ten-minute passes: hours a finding its item has not answered (no write since) waits after its last send before it is sent again, worded as a later try (second, third), up to three sends in all and then one line to the project's builder as unmoved. A decimal reads. `0`: sent once, as before. | |

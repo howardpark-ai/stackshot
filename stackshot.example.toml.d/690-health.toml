@@ -1,0 +1,16 @@
+[health]                                            # the board health check (stackshot/health/): a no-token read of every board every 30 minutes (units/stackshot-health.timer, one unit for the machine). A model session starts only for an item a trigger finds:
+                                                    # A = its mover has made no progress for `progress_minutes`; B = a wake, hand-off or message nobody answered for `unanswered_minutes`. The session checks the mover's pane is awake and working, then wakes
+                                                    # or reroutes the item (operator, keeper, lead, board operator, the board owner's front agent, in that order) and raises it to the owner once if `raise_after_minutes` more pass with no move
+mode = "on"                                         # "on" (the default): the check acts. "shadow": it logs what it would do and sends and writes nothing. "off": it does nothing. Independent of [audit] enabled
+progress_minutes = 60                               # trigger A: an item a session moves with no real progress (`metadata.last_progress`) for this many minutes
+unanswered_minutes = 30                             # trigger B: a wake, hand-off or message the recipient has not answered (no write or activity of its own since) for this many minutes
+raise_after_minutes = 60                            # raise the item to the owner (a decision item) once, when this many minutes after the check's last action pass with no move
+max_calls = 10                                      # the most model calls a run makes (one per triggered item, one after the other); the rest wait for the next run
+max_minutes = 20                                    # the wall-clock a run may spend on model calls; after it no new call begins
+max_calls_per_day = 60                              # the most model calls a board makes in one day
+max_raises_per_day = 5                              # the most items a board raises to the owner in one day
+lane = ""                                           # the sala lane the check's `claude -p` calls run on (for example "bedrock"); "" = the [router] command's own lane
+model = ""                                          # the model of the calls; "" = the [router] model
+judge = "model"                                     # "model": a tool-less call names who takes the item, and the answer is checked in code. "code": the deterministic order decides, with no call and no tokens
+skip_test_items = true                              # a test item (made with the create tool's test flag) is never checked
+

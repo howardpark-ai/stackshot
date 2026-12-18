@@ -22,7 +22,7 @@ mover and one to {{OWNER}}'s front agent (the item's contact, when that is a fro
 items alarm together. Real progress is a step marked done, a pull request opened or merged on one of the item's anchors,
 a commit on an anchored pull request or a passed verification; a confirm, a next edit, a work-line edit, a note and a
 description edit are not. The ETA is read only in the form `ETA HH:MM` (24-hour, {{OWNER}}'s time zone, any case, an
-optional colon after ETA) on the newest work line.
+optional colon after ETA) on the newest work line. A `health:` line is a step of the board health check (every 30 minutes, over every board): it woke or handed on an item whose session mover had made no progress for an hour or had not answered a wake for half an hour, or raised it as a decision after another hour with no move; it is the server's record and no write by the mover.
 
 ## param item_id
 An item id (<board name>#N, and board#N still reads; a bare number N or #N is read as <board name>#N; <letter><n> for an older item), or a notice id: the six hex
