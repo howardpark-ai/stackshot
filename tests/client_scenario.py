@@ -244,6 +244,13 @@ def part_client():
     rc, out_, err_ = _agent_name_cli(["projects/alpha", "a-one", "a-two"], 200, all_bad)
     check("client.py get agent-name: asks the read with the project as key and the names comma separated, prints the JSON, exits 0 (even with every name invalid)",
           rc == 0 and json.loads(out_)["first_free"] is None and (_asked[-1][0], {k: v for k, v in _asked[-1][1].items() if k != "timeout"}) == ("agent-name", {"key": "projects/alpha", "names": "a-one,a-two"}) and err_ == "", (rc, out_, err_, _asked))
+    rc, out_, err_ = _agent_name_cli(["projects/alpha", "a-one"], 200, json.dumps({"project": "prj_e1", "key": "projects/alpha", "board": "board-b", "results": [], "first_free": None, "prefixes": []}))
+    check("client.py get agent-name: says which board answered on stderr (`board: <name>`), the JSON on stdout as the server sent it", rc == 0 and err_ == "board: board-b\n" and json.loads(out_)["board"] == "board-b", (rc, out_, err_))
+    client._CALL.update(cli=True, board="board-a")
+    real_get = client.get; client.get = _fake_get(200, all_bad); _o = sys.stdout; sys.stdout = __import__("io").StringIO()
+    try: client.agent_name(["projects/alpha", "a-one"])
+    finally: sys.stdout = _o; client.get = real_get; client._CALL.clear()
+    check("client.py get agent-name: --board's name goes to the server as `board`", _asked[-1][1].get("board") == "board-a", _asked[-1])
     rc, out_, err_ = _agent_name_cli(["projects/nope", "a-one"], 404, "no project 'projects/nope'")
     check("client.py get agent-name: an unknown project (404) exits 1 with the reason on stderr and nothing on stdout", rc == 1 and out_ == "" and "[404]" in err_ and "no project" in err_, (rc, out_, err_))
     rc, out_, err_ = _agent_name_cli(["projects/alpha", "a-one"], 0, "URLError")
@@ -324,7 +331,7 @@ def part_client():
         r = c.get("/client/agent-name", params={"key": "projects/alpha", "names": "a-b, c-d"}, headers=H); an = r.json() if r.status_code == 200 else {}
         check("http: agent-name with a valid token → 200 JSON: the project, its key, one result per name stripped and in order, first_free and the prefixes, nothing cached",
               r.status_code == 200 and r.headers["cache-control"] == "no-store" and an.get("key") == "projects/alpha" and an["project"].startswith("prj_") and [x["name"] for x in an["results"]] == ["a-b", "c-d"]
-              and all(set(x) == {"name", "valid", "code", "reason"} for x in an["results"]) and isinstance(an["prefixes"], list) and an["prefixes"] and set(an) == {"project", "key", "results", "first_free", "prefixes"}, r.text[:400])
+              and all(set(x) == {"name", "valid", "code", "reason"} for x in an["results"]) and isinstance(an["prefixes"], list) and an["prefixes"] and set(an) == {"project", "key", "board", "results", "first_free", "prefixes"}, r.text[:400])
         good_ = an["prefixes"][0] + "-helper"
         r = c.get("/client/agent-name", params={"key": "projects/alpha", "name": good_}, headers=H); an = r.json() if r.status_code == 200 else {}
         check("http: agent-name takes a single name= too; this project has no agent and no recent item, so it is hidden and every name says so (the register's own text), with no first_free",

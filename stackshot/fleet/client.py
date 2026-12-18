@@ -134,12 +134,14 @@ runs on every box.
                                 1 a bad scope (400), no token or not reached.
   client.py get agent-name <project> <name> [<name> ...]
                                 would `post project-agent` take each name as a new agent of the project? The same checks, as a read: nothing is
-                                written, no --sender, no lock. Prints the server's JSON {"project", "key", "results": [{name, valid, code, reason}],
+                                written, no --sender, no lock. Prints the server's JSON {"project", "key", "board", "results": [{name, valid, code, reason}],
                                 "first_free", "prefixes"}: one result per name in the order asked, `code` one of ok | format | prefix | clash | listed |
                                 pending | hub | hidden | retired, `reason` the text the register gives for it (empty for ok), `first_free` the first name
                                 that is valid (null when none is), `prefixes` what the project's names must start with (a name that starts with its board's name, <board>-<role>, is valid too; the board's name alone is not). A name already listed on the project
                                 is not valid (the register changes nothing for it only when side and mandate match); a name a pending entry holds is told held. At most
-                                20 names, none with a comma. A hub page, a hidden project and a retired one answer with that code for every name.
+                                20 names, none with a comma. A hub page, a hidden project and a retired one answer with that code for every name; except that with no --board, a key this board holds only as an archived
+                                record while exactly one other board of the machine holds a live record of it is answered from that live record. "board" is the board whose record answered, said on stderr as `board: <name>`
+                                too; --board <name> always answers from that board's own record.
                                 Exit 0 when the call answers, even when every name is invalid · 1 an unknown or ambiguous project (404, 400),
                                 a bad call, no token or not reached.
   client.py post project --scope <scope> (--key <projects/slug> | --name <name> [--page <page key or link>] [--make-page true|false]) [--title <title>] [--sender <label>]
@@ -1421,14 +1423,18 @@ AGENT_NAME_USAGE = "usage: client.py get agent-name <project> <name> [<name> ...
 
 
 def agent_name(argv: list[str], timeout: float = 20.0) -> int:
-    """`get agent-name <project> <name>...`: ask whether each name is acceptable for a new agent of the project (the register's checks, nothing written) → the server's JSON on stdout, exit 0 whenever the
-    call answers; 1 and the reason on stderr when refused (an unknown project), misused, or not reached."""
+    """`get agent-name <project> <name>...`: ask whether each name is acceptable for a new agent of the project (the register's checks, nothing written) → the server's JSON on stdout and a `board: <name>` line
+    on stderr (the board whose record answered), exit 0 whenever the call answers; 1 and the reason on stderr when refused (an unknown project), misused, or not reached."""
     a = [x.strip() for x in argv]
     if len(a) < 2 or not all(a) or any(x.startswith("--") for x in a) or any("," in x for x in a):
         print(AGENT_NAME_USAGE, file=sys.stderr); return 1
-    status, body = get("agent-name", timeout=timeout, key=a[0], names=",".join(a[1:]))
+    status, body = get("agent-name", timeout=timeout, key=a[0], names=",".join(a[1:]), **({"board": str(_CALL["board"])} if _CALL.get("board") else {}))      # a board named with --board is the one the server answers from
     if status != 200: print(f"stackshot: agent name not checked [{status}] {body}"[:700], file=sys.stderr); return 1
-    print(body.rstrip()); return 0
+    print(body.rstrip())
+    try: said = json.loads(body).get("board")
+    except Exception: said = None
+    if isinstance(said, str) and said: print(f"board: {said}", file=sys.stderr)      # which board's record answered (stdout stays the server's JSON)
+    return 0
 
 
 def _post_json(what: str, body: dict, verb: str, timeout: float = 90.0, ok: tuple[int, ...] = (200,)) -> int:

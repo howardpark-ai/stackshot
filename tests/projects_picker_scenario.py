@@ -28,7 +28,7 @@ And the timer call (6a2): the fleet tool's timer lists a background agent throug
 and that its key opens no rename, retire, mandate, For you or color call for a machine token.
 
     tests/run-suite projects_picker        → exit 0 / 1"""
-import contextlib, io, json, os, re, socket, sys, pathlib, tempfile, logging, time, datetime
+import contextlib, io, json, os, re, shutil, socket, sys, pathlib, tempfile, logging, time, datetime
 BID_A = 9157
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance, _form_pass
@@ -1696,8 +1696,8 @@ check("agent-name: each case gets its code (ok, format, prefix, clash with anoth
       all(NV_CODES[(proj, name)][0] == want for proj, name, want in NV_CASES), [(proj, name, want, NV_CODES[(proj, name)]) for proj, name, want in NV_CASES if NV_CODES[(proj, name)][0] != want])
 check("agent-name: every code is one of the nine, ok has an empty reason and every other code has a reason", all(c in pverbs.NAME_CODES for c, _ in NV_CODES.values()) and all((r == "") == (c == "ok") for c, r in NV_CODES.values()), NV_CODES)
 st, d = an("projects/nv-main", "home-nv-helper", "home-nv-engineer", LONG65)
-check("agent-name: the answer is {project, key, results, first_free, prefixes}: the id, the page key, one {name, valid, code, reason} per name in the order asked, the project's name prefixes",
-      st == 200 and set(d) == {"project", "key", "results", "first_free", "prefixes"} and d["project"] == NV and d["key"] == "projects/nv-main" and [r["name"] for r in d["results"]] == ["home-nv-helper", "home-nv-engineer", LONG65]
+check("agent-name: the answer is {project, key, board, results, first_free, prefixes}: the id, the page key, one {name, valid, code, reason} per name in the order asked, the project's name prefixes",
+      st == 200 and set(d) == {"project", "key", "board", "results", "first_free", "prefixes"} and d["project"] == NV and d["key"] == "projects/nv-main" and [r["name"] for r in d["results"]] == ["home-nv-helper", "home-nv-engineer", LONG65]
       and [r["valid"] for r in d["results"]] == [True, False, False] and all(set(r) == {"name", "valid", "code", "reason"} for r in d["results"]) and d["prefixes"] == ["home-nv"], (st, d))
 # the project: an id, a page key, a bare slug; the refusals keep what the register says
 check("agent-name: the project by its id, its page key or its bare slug gives the same answer", an(NV, "home-nv-helper")[1] == an("nv-main", "home-nv-helper")[1] == an("projects/nv-main", "home-nv-helper")[1] and an(NV, "home-nv-helper")[1]["results"][0]["valid"] is True)
@@ -1759,6 +1759,56 @@ check("agent-name: a project with no page answers too, by its id: its prefix is 
 rg_ = register(NVL, "nvless-helper")
 check("agent-name: …and the register lists the name the read took, which then reads as listed", rg_[0] == 200 and verdict(NVL, "nvless-helper")[0] == "listed", (rg_, verdict(NVL, "nvless-helper")))
 check("agent-name: no reason names a machine or the session manager", not any(w in r.casefold() for _, r in NV_CODES.values() for w in ("sala", "session manager")), NV_CODES)
+# a key this board holds only as an ARCHIVED record while exactly one other board holds the live one: no board named → answered from the live record, which the answer says; a board named → this board's record
+from stackshot.core import boards as _bds
+BX = T / "boards-6h"
+def make_board(name, page_status, entry_retired=False, own=True):
+    """A second board of this machine: its own config and brain page of projects/xb-moved (status page_status), and the projects-own.json its server would write (live unless entry_retired)."""
+    root = BX / name
+    for d in ("store/a", "state", "brain/projects", "secrets", "touch"): (root / d).mkdir(parents=True, exist_ok=True)
+    (root / "store/next-id").write_text("10"); (root / "store/anchors.json").write_text("{}")
+    t = _instance.apply(_instance.base_toml(), owner=True)
+    t = t.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1)
+    for key, val in (("repo", root), ("store", f"{root}/store"), ("markdown", f"{root}/board.md"), ("brain", f"{root}/brain"), ("state", f"{root}/state"), ("secrets", f"{root}/secrets"),
+                     ("project_touch", f"{root}/touch"), ("rules", f"{root}/RULES.md"), ("timezone", "Asia/Dubai")):
+        t, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', t); assert n == 1, key
+    (root / "stackshot.toml").write_text(t, encoding="utf-8")
+    (root / "brain/projects/xb-moved.md").write_text(f"---\ntype: project\ntitle: Xb moved\norg: home\ndisplay-name: home-xb\nagents:\n  home-xb-main: talks\nstatus: {page_status}\n---\n\n# x\n", encoding="utf-8")
+    (root / "store/projects.json").write_text(json.dumps({"pages": {"projects/xb-moved": {"title": "Xb moved", "name": "home-xb", "org": "home", "tags": [], "type": "project", "session": "home-xb-main", "agents": {"home-xb-main": "talks"},
+                                                                  "back_agents": {}, "status": page_status, "board": [], "board_open": 0}}}), encoding="utf-8")      # the registry its server would have written
+    (root / "state/projects-own.json").write_text(json.dumps({"projects": {f"prj_{name[-1]}0000001": {"key": "projects/xb-moved", **({"retired": "x"} if entry_retired else {})}}}), encoding="utf-8")
+    return root
+def xb(*, board=None, page=None):
+    """`get agent-name` for the key on this board, with the board param when given."""
+    return an("projects/xb-moved", "home-xb-helper", **({"board": board} if board else {}))
+BDS_WAS = _cfg.CFG.get("board_create"); _cfg.CFG["board_create"] = {**(BDS_WAS or {}), "boards_dir": str(BX)}
+try:
+    own_name = pverbs.board_name() or "main"
+    ren_page("projects/xb-moved", "type: project\ntitle: Xb moved\norg: home\ndisplay-name: home-xb\nagents:\n  home-xb-main: talks\nstatus: archived"); p.cmd_registry(quiet=True); fresh()
+    bb = make_board("board-b", "active"); bnm = _bds.board_name_of(next(b for b in _bds.listing()[0] if b.name == "board-b"))
+    st, d = xb()
+    check("agent-name: a key archived on this board and live on exactly one other board, no board named → answered from the live record, and the answer names that board", st == 200 and d.get("board") == bnm != own_name
+          and d["results"][0]["code"] == "ok" and d["results"][0]["valid"] is True and d["first_free"] == "home-xb-helper", (st, d, bnm))
+    st, d = xb(board=own_name)
+    check("agent-name: …a board named in the query is answered from this board's own record, archived as ever", st == 200 and d.get("board") == own_name and d["results"][0]["code"] == "retired" and d["first_free"] is None, (st, d))
+    make_board("board-c", "active")
+    st, d = xb()
+    check("agent-name: …live on two other boards, this board's archived answer stands", st == 200 and d.get("board") == own_name and d["results"][0]["code"] == "retired", (st, d))
+    shutil.rmtree(BX / "board-c")
+    make_board("board-b", "archived", entry_retired=True)
+    st, d = xb()
+    check("agent-name: …archived on both boards → retired as ever, from this board", st == 200 and d.get("board") == own_name and d["results"][0]["code"] == "retired", (st, d))
+    make_board("board-b", "active")
+    ren_page("projects/xb-moved", "type: project\ntitle: Xb moved\norg: home\ndisplay-name: home-xb\nagents:\n  home-xb-main: talks\nstatus: active"); p.cmd_registry(quiet=True); fresh()
+    st, d = xb()
+    check("agent-name: …live on both boards → this board's own answer, as ever", st == 200 and d.get("board") == own_name and d["results"][0]["code"] == "ok", (st, d))
+    ren_page("projects/xb-moved", "type: project\ntitle: Xb moved\norg: home\ndisplay-name: home-xb\nagents:\n  home-xb-main: talks\nstatus: archived"); p.cmd_registry(quiet=True); fresh()
+    (bb / "store/projects.json").unlink()
+    st, d = xb()
+    check("agent-name: …the other board's child cannot answer (its registry has no such project) → this board's archived answer, nothing refused", st == 200 and d.get("board") == own_name and d["results"][0]["code"] == "retired", (st, d))
+finally:
+    if BDS_WAS is None: _cfg.CFG.pop("board_create", None)
+    else: _cfg.CFG["board_create"] = BDS_WAS
 with prj._Locked():
     d_ = prj._read(); d_["pending_agents"].pop(NV, None); d_["pending_agents"].pop(NVO, None); prj._write(d_)
 if CFG_PA_6G is None: _cfg.CFG.pop("project_agent", None)
