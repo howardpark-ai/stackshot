@@ -141,11 +141,13 @@ def inbox_flag_tick(now: float | None = None) -> list[str]:
 
 
 def _usable(name: str) -> bool:
-    """Can a call to this session name be read now: the registry does not list it as retired, it is not marked retired on its page, and its pane is not marked gone."""
+    """Can a call to this session be read now: the registry does not list it as retired, it is not marked retired on its page, and its pane is not marked gone. `name` may be the session's permanent id or an old
+    name as well: the page is read under the name it lists the session by now."""
     if not name:
         return False
     try:
-        if _sr.retired(name) or (_anc.session_roles().get(name) or {}).get("retired"):
+        roles = _anc.session_roles()
+        if _sr.retired(name) or (roles.get(_sr._role_name(roles, name)) or {}).get("retired"):
             return False
         row = _sessions_index().get(_sr.resolve(name) or name)
         return row is None or _lv.running(row)      # no heartbeat row at all is no sign of an ended pane (a machine that has not reported): only a row marked gone says so
@@ -261,7 +263,7 @@ def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> 
         ok, why = awake(who, now)
         if ok:
             return who, tried
-        tried.append(f"{rung} {who}: {why}")
+        tried.append(f"{rung} {_sr.display_name(who) or who}: {why}")
     return "", tried
 
 
