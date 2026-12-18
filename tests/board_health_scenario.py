@@ -86,6 +86,7 @@ MSGS = []                  # message-log rows
 WROTE = []                 # (gid, who, since) the writers
 def _pane(who): return PANE.get(who, "none")
 REAL_PANE = SEAMS.pane if SEAMS else None
+REAL_AWAKE = SEAMS.awake if SEAMS else None
 if SEAMS:
     SEAMS.pane = _pane
     SEAMS.awake = lambda who: _pane(who) in ("busy", "idle", "remote")
@@ -257,8 +258,52 @@ if SEAMS:
     handoff_svc.handoff_pane = lambda who, idx=None: "" if who != "gone-one" else "a retired session, its pane gone"
     handoff_svc.handoff_status = lambda who, idx=None: {"w-busy": ("busy", 1.0), "w-idle": ("idle", 1.0), "w-shell": ("shell", 1.0)}.get(who, ("", 0.0))
     handoff_svc._sessions_index = lambda *a, **k: {"u1": {"name": "w-sleep", "sleeping": "2026-01-01T00:00:00Z"}, "u2": {"name": "w-remote"}}
+    from stackshot.service import fleet_events as _fe0
+    _fe0_awake = _fe0.awake; _fe0.awake = lambda name, now=None: (False, "its pane runs a shell, claude is gone")      # w-shell: claude is gone
     got = {w: REAL_PANE(w) for w in ("w-busy", "w-idle", "w-shell", "gone-one", "w-sleep", "w-remote", "w-nobody")}
     check("5 the real reading: busy, idle, shell, gone, asleep, remote, none", got == {"w-busy": "busy", "w-idle": "idle", "w-shell": "shell", "gone-one": "gone", "w-sleep": "asleep", "w-remote": "remote", "w-nobody": "none"}, got)
+    _fe0.awake = _fe0_awake
+
+# a pane whose turn is over with a background task running (the CLI's `shell`) is awake: the real pane reading, the wake path's reader (fleet_events.awake) under it
+if SEAMS:
+    from stackshot.service import fleet_events as _fe
+    _real_fe_awake, _real_status, _real_index = _fe.awake, handoff_svc.handoff_status, handoff_svc._sessions_index
+    CLAUDE_GONE = set()          # names whose pane runs only a bare shell (NO_PANE)
+    def _bg_panes(on):
+        if on:
+            handoff_svc.handoff_status = lambda who, idx=None: ("shell", 1.0) if who.startswith("w-") or who in ("builder-a", "keeper", "ops", "home-main") else ("", 0.0)
+            _fe.awake = lambda name, now=None: (False, "its pane runs a shell, claude is gone") if name in CLAUDE_GONE else (True, "")
+            SEAMS.pane, SEAMS.awake = REAL_PANE, REAL_AWAKE
+        else:
+            handoff_svc.handoff_status, _fe.awake = _real_status, _real_fe_awake
+            SEAMS.pane, SEAMS.awake = _pane, (lambda who: _pane(who) in ("busy", "idle", "remote"))
+    _bg_panes(True)
+    try:
+        CLAUDE_GONE.clear(); CLAUDE_GONE.add("w-bare")
+        got = {w: REAL_PANE(w) for w in ("w-bg", "w-bare")}
+        check("5 the real reading: a pane waiting on a background task is idle, a bare shell stays shell", got == {"w-bg": "idle", "w-bare": "shell"}, got)
+        check("5 awake() counts the background-task pane, not the bare shell", REAL_AWAKE("w-bg") is True and REAL_AWAKE("w-bare") is False, (REAL_AWAKE("w-bg"), REAL_AWAKE("w-bare")))
+        # (1) a mover waiting on a background task, claude awake: trigger A wakes it, never reroutes
+        CLAUDE_GONE.clear(); wipe(); put(1, prog=61); seed(1); OPERATOR = "ops"
+        got = tick(0)
+        check("5 a mover waiting on a background task is woken (rung mover), not rerouted", got.get("woke") == ["g1"] and got.get("rerouted") == [] and mt(1).get("mover") == "builder-a" and [(g, to) for g, to, _t in SENT] == [("g1", "builder-a")] and "woke builder-a (rung mover)" in " ".join(health_lines(1)), (got, SENT, history(1)))
+        # (2) the second look, the wake already tried: only now the next rung
+        # (the run looks once per episode, so the second look is the decision itself: mover already tried)
+        dec = RT.choose("builder-a", "A", REAL_PANE("builder-a"), RT.candidates("ops", "keeper", "", "", "home-main"), REAL_PANE, ["builder-a"], SEAMS.usable)
+        check("5 on a second look after the wake it is rerouted to the next rung", dec["action"] == "reroute" and dec["to"] == "ops" and dec["rung"] == "operator", dec)
+        # (3) claude gone (a bare shell): rerouted as before, no wake first
+        CLAUDE_GONE.update(("builder-a",)); wipe(); put(1, prog=61); seed(1); OPERATOR = "ops"
+        got = tick(0)
+        check("5 a bare shell with claude gone is rerouted at once", got.get("rerouted") == ["g1"] and got.get("woke") == [] and mt(1).get("mover") == "ops", (got, SENT, history(1)))
+        # (4) a rung waiting on a background task counts as awake as a reroute target
+        CLAUDE_GONE.update(("builder-a", "ops")); wipe(); put(1, prog=61); seed(1); OPERATOR = "ops"
+        got = tick(0)
+        check("5 a bare-shell rung is skipped", mt(1).get("mover") != "ops", (got, mt(1), SENT))
+        CLAUDE_GONE.clear(); CLAUDE_GONE.add("builder-a"); wipe(); put(1, prog=61); seed(1); OPERATOR = "ops"
+        got = tick(0)
+        check("5 a rung waiting on a background task is awake as a reroute target", got.get("rerouted") == ["g1"] and mt(1).get("mover") == "ops" and SENT[-1][1] == "ops", (got, mt(1), SENT))
+    finally:
+        _bg_panes(False); CLAUDE_GONE.clear()
 
 # ================================================================ 6. the rungs
 def rungs(retired=(), operator="ops", **panes):
