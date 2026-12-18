@@ -202,11 +202,22 @@ def new_report() -> dict:
     return {"changed": [], "kept": [], "same": 0, "closed": 0, "written": 0, "skipped": [], "errors": [], "undo": ""}
 
 
+def no_registry_why() -> str:
+    """Why no session registry reads, in words: [client] session_links set empty (the store is never looked for) or a store with no session-registry.json in it."""
+    try:
+        from stackshot.fleet import clients as _clients
+        if _clients._links_path() is None:
+            return "[client] session_links is empty, so no store is looked for (set it to the fleet tool's store, the directory that holds <letter>/session-registry.json)"
+    except Exception:  # noqa: BLE001
+        pass
+    return "no <letter>/session-registry.json is readable under [client] session_links"
+
+
 def scan(store: Path | None = None, rep: dict | None = None) -> dict:
     """Read-only pass over the store: the report with `changed` = [(gid, field, old, new)] and `kept` = [(gid, field, value, why)]."""
     rep = rep if rep is not None else new_report()
     if not _sr.available():
-        rep["errors"].append(("-", "no session registry is readable under [client] session_links: nothing to resolve against"))
+        rep["errors"].append(("-", f"no session registry is readable: {no_registry_why()}; nothing to resolve against"))
         return rep
     for gid, p in _items(store or _cfg.path("paths", "store")):
         try:

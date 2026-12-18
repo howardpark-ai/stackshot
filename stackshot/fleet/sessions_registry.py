@@ -270,13 +270,16 @@ def explain(x: Any) -> tuple[str | None, str]:
 
 
 def retired(x: Any) -> bool:
-    """Is the session NAME `x` a retired one: the registry holds rows that carry it (as a name or an alias) and none of them is live? False for a name the registry does not know, for a live session and when there is no
-    registry (a doubt is never "gone"). What is sent to a retired session is read by nobody."""
+    """Is the session `x` a retired one: `x` is a name the registry holds only on retired rows (as a name or an alias), or a permanent id, short id or transcript id that resolves to a retired row? False for a
+    reference the registry does not know, for a live session and when there is no registry (a doubt is never "gone"). What is sent to a retired session is read by nobody."""
     s = _text(x)
     if not s:
         return False
     reg = load()
     ids = reg.by_name.get(s) or ()
+    if not ids:
+        sid = resolve(s)                       # an id (permanent, short or transcript) names its row, whatever the row is called now
+        ids = (sid,) if sid else ()
     return bool(ids) and not any(reg.rows[i].get("state") == "live" for i in ids)
 
 

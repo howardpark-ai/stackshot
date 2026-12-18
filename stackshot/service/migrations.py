@@ -385,7 +385,7 @@ def _session_ids_pass() -> str:
         with _writes.ITEM_LOCK:
             if kind == "apply":
                 if not _sr.available():
-                    line = "session ids: apply requested but no session registry is readable: nothing done"
+                    line = f"session ids: apply requested but no session registry is readable ({_sid.no_registry_why()}): nothing done"
                     print(line, file=sys.stderr, flush=True)
                     return line
                 plan: list[tuple[str, str, Any, Any]] = []
