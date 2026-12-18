@@ -6,6 +6,33 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.14 - 2026-12-18
+
+### Features
+
+- feat(autospawn): count started items per builder, cap 6, up to 3 engineers a project, show the counts (#1335)
+- feat(web): the sala app's cookie proves the owner on /sessions/ (#1350)
+- feat(app): pass the sala app's sign-in and update calls through to the listener (#1351)
+- feat(app): pass the app's root calls and the page's uploads through the relay (#1353)
+- feat(release): a release of another repository writes the live line on the items its PR is tied to (#1354)
+- feat(client): item-record carries the pr ref of an open item (#1357)
+- feat(translate): Korean canvas pages and titles, fuller client item in Korean (#1358)
+- feat(client): For you, holds, answer and search reads give a Korean reader the stored Korean (#1359)
+
+### Fixes
+
+- fix(release): the live line is asked of every board (#1348)
+- fix(waits): a time park that ends returns the item to his open steps, with no generic question (#1352)
+- fix(page_nodes): scan the tags of a canvas page in linear time (#1360)
+- fix(client): swap a short Korean title only where a line shows it (#1361)
+
+### Other
+
+- refactor(web): drop the global controls from the board top bar (#1347)
+- docs(changelog): v0.1.13 (#1349)
+- test(clean-text): the server's pr ref line passes (#1355)
+- test(relay): judge the relay's upload cost in CPU and stall, not wall throughput (#1356)
+
 ## v0.1.13 - 2026-12-17
 
 ### Features
