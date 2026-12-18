@@ -5,7 +5,8 @@ The rule (stage 1 of the scoped engineer auto-spawn; the plan is kept on the own
 [autospawn] busy_over (6) STARTED items across every board (an open item the lead moves and has started: `audit/hand_idle.started_reason`), and with no scoped engineer on it, gets ONE request to sala for a scoped
 engineer. The server counts the caps before it asks: [autospawn] per_project (3) and total (9) engineers at once, an engineer asked for and still pending counting like a running one; one pass raises at most [autospawn] per_pass (2) requests. The feature is off unless [autospawn] enabled = true.
 
-sala's answer is its exit code (OUTCOMES): 0 spawned, 10 the door is off (fails closed), 11 a cap reached, 12 logged no-op, 13 refused, 14 an engineer is already on the item, 15 stuck (asked, no engineer)."""
+sala's answer is its exit code (OUTCOMES, sala's interface 42): 0 spawned, 2 a wrong shape (a defect of the request), 10 the door is closed (fails closed), 11 over sala's own cap, 12 the item already has an auto engineer,
+13 the lead is not on the project's agents map, 14 the lead has no lane row, 15 no free engineer name; anything else (1, 3, no answer, 127) is `failed`. A call that did not end in time is STUCK, not a code of sala's."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -17,10 +18,10 @@ PER_PROJECT = 3         # [autospawn] per_project: scoped engineers at once on o
 TOTAL = 9               # [autospawn] total: scoped engineers at once; three projects can each reach per_project
 PER_PASS = 2            # [autospawn] per_pass: requests to sala one pass (one minute) may raise; the rest wait for the next pass
 GAP = 3600.0            # a refused or closed-door item is asked again at most once in this long
-PENDING_RETRY = 300.0   # a stuck spawn (15) is asked once more after this long
+PENDING_RETRY = 300.0   # a stuck spawn (a call that did not end in time) is asked once more after this long
 PRIORITIES = ("p1", "p2")
-SALA_TIMEOUT = 30.0     # [autospawn] sala_timeout: seconds one `sala op spawn` may take (a stuck call is a 15)
-STUCK = 15
+SALA_TIMEOUT = 30.0     # [autospawn] sala_timeout: seconds one `sala op spawn` may take (a longer call is a stuck one)
+STUCK = -1              # the private code of a call that did not end in sala_timeout: none of sala's (its exit codes are 0 to 255)
 
 
 @dataclass(frozen=True)
@@ -33,18 +34,20 @@ class Outcome:
 
 OUTCOMES: dict[int, Outcome] = {
     0: Outcome("spawned", True, None, False),
-    10: Outcome("door_off", False, GAP, False),         # sala's door is off: fail closed, ask again in an hour
-    11: Outcome("cap_reached", False, GAP, True),       # sala's own cap
-    12: Outcome("noop", False, GAP, False),             # sala logged it and did nothing
-    13: Outcome("refused", False, None, True),          # the gate refused the request: not asked again
-    14: Outcome("exists", True, None, False),           # an engineer is already on the item
-    15: Outcome("pending", False, PENDING_RETRY, False),  # asked, no engineer: once more, then 13's way
+    2: Outcome("refused", False, None, True),           # sala read the request as the wrong shape: a defect of ours, never asked again
+    10: Outcome("door_off", False, GAP, False),         # sala's door is closed: fail closed, ask again in an hour
+    11: Outcome("cap_reached", False, GAP, True),       # over sala's own cap (its default is lower than ours)
+    12: Outcome("exists", True, None, False),           # sala holds an auto engineer for this item already: recorded as active
+    13: Outcome("refused", False, GAP, True),           # the lead is not on the project's agents map: sala cannot place the engineer
+    14: Outcome("refused", False, GAP, True),           # the lead has no lane row
+    15: Outcome("refused", False, GAP, True),           # no free engineer name
+    STUCK: Outcome("pending", False, PENDING_RETRY, False),  # asked, no answer: once more, then escalated
 }
-OTHER = Outcome("failed", False, GAP, False)            # sala missing or any other exit: logged, asked again in an hour
+OTHER = Outcome("failed", False, GAP, False)            # sala missing or any other exit (1, 3, ...): logged, asked again in an hour
 
 
 def outcome(code: int | None) -> Outcome:
-    return OTHER if code is None else OUTCOMES.get(code, OTHER)
+    return OUTCOMES.get(STUCK if code is None else code, OTHER)
 
 
 def minutes(raw: Any, default: float = MINUTES) -> float:
@@ -68,7 +71,7 @@ def count(raw: Any, default: int) -> int:
 
 
 def live(rec: dict[str, Any] | None) -> bool:
-    """Does this record's engineer count toward the caps: one running (active) or one asked for and still pending (a stuck 15; it may yet appear)."""
+    """Does this record's engineer count toward the caps: one running (active) or one asked for and still pending (a stuck call; it may yet appear)."""
     return bool(rec) and bool(rec.get("active") or rec.get("code") == STUCK)
 
 
@@ -97,7 +100,7 @@ def cap_hit(in_project: int, in_total: int, per_project: int, total: int) -> str
 
 
 def due(rec: dict[str, Any] | None, now: float) -> bool:
-    """May the item be asked about now: never asked, or its last answer allows a retry that has come (a 15 once more, not twice)."""
+    """May the item be asked about now: never asked, or its last answer allows a retry that has come (a stuck call once more, not twice)."""
     if not rec:
         return True
     if rec.get("active"):
@@ -111,7 +114,7 @@ def due(rec: dict[str, Any] | None, now: float) -> bool:
 
 
 def asked(rec: dict[str, Any] | None) -> bool:
-    """An engineer asked for and still pending (a stuck 15; it may yet appear): live but not yet running."""
+    """An engineer asked for and still pending (a stuck call; it may yet appear): live but not yet running."""
     return live(rec) and not (rec or {}).get("active")
 
 
