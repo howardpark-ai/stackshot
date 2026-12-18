@@ -47,6 +47,7 @@ from stackshot.web.routes import join as _routes_join
 from stackshot.web.routes import my_boards as _routes_my_boards
 from stackshot.web.routes import sessions_proxy as _routes_sessions_proxy
 from stackshot.web.routes import app_passthrough as _routes_app_passthrough
+from stackshot.web.routes import app_signin_start as _routes_app_signin_start
 from stackshot.web.routes import app_root_calls as _routes_app_root_calls
 from stackshot.web import app_root_session as _app_root
 from stackshot.web.routes import push_redirects as _routes_push_redirects
@@ -525,6 +526,7 @@ def build(
     _routes_join.register(mcp)      # `GET /join`, the setup page an invite's link names, only on a board that can invite (web/routes/join.py); before the catch-all
     _routes_my_boards.register(mcp)      # `GET /boards`, the signed-in person's boards; a 404 on a board that reads no front door's members file (web/routes/my_boards.py); before the catch-all
     _routes_sessions_proxy.register(mcp)      # `/sessions/...`: the sessions manager's pages for the board's owner, passed through to its private listener when [sessions_proxy] names one (web/routes/sessions_proxy.py); before the catch-all
+    _routes_app_signin_start.register(mcp)      # `GET /app-signin/start`: the app's browser sign-in, behind the board's own login for its owner (web/routes/app_signin_start.py); before the family's pass-through
     _routes_app_passthrough.register(mcp)      # `/app-signin/{nonce,google,signout}` and `/app-update/{latest,apk}`: the sala app's sign-in and update calls, passed through to the sala listener when [sala_app] is a table; every other address under them is a 404 (web/routes/app_passthrough.py); before the catch-all
     _routes_app_root_calls.register(mcp)      # `POST /api/call-record` and `POST /api/push/unsubscribe`: the sala app's two signed calls, for the owner the sala cookie proves, passed through the relay; every other address under /api is a 404 (web/routes/app_root_calls.py); before the catch-all
     _routes_push_redirects.register(mcp)      # `GET /chat` and `GET /s/<name>`: a push url's two addresses, redirected into /sessions/ (web/routes/push_redirects.py); before the catch-all

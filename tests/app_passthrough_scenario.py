@@ -2,7 +2,7 @@
 sala listener with its own certificate authority on 127.0.0.1, made-up members, no real network.
 
 Covers:
-  * the five addresses (POST nonce and google, GET signout, GET latest and apk) reach the listener with the table's path, the relay's key, the caller's address as X-Forwarded-For, and nothing else of
+  * the six addresses (POST nonce, google and pickup, GET signout, GET latest and apk) reach the listener with the table's path, the relay's key, the caller's address as X-Forwarded-For, and nothing else of
     the caller's (no door header, cookie, authorization, Origin); a caller's door header never arrives;
   * the board mints nothing: a signed-out call is never sent to the sign-in; `/app-signin/verify` and every other address under the two families, and the bare two, are a 404 with nothing sent;
   * lookalikes of every address (trailing slash, an extra segment, an encoded slash or dot, another case, a `;` part, a query trick, a dot segment) are a 404 and the listener is never called;
@@ -219,8 +219,8 @@ def call(method, path, **kw):
 ORIGIN = ("origin", BOARD)
 SIGNED_OUT_PAGE = (("accept", "text/html"),)      # a browser opening a page: the sign-in would redirect it, were the address behind it
 
-# ---------------------------------------------------------------- the five exact addresses
-EXACT = [("POST", "/app-signin/nonce"), ("POST", "/app-signin/google"), ("GET", "/app-signin/signout"), ("GET", "/app-update/latest"), ("GET", "/app-update/apk")]
+# ---------------------------------------------------------------- the six exact addresses
+EXACT = [("POST", "/app-signin/nonce"), ("POST", "/app-signin/google"), ("POST", "/app-signin/pickup"), ("GET", "/app-signin/signout"), ("GET", "/app-update/latest"), ("GET", "/app-update/apk")]
 check("the test config reads as on", AP._conf.settings().enabled, AP._conf.settings())
 for method, path in EXACT:
     reset_limits()
@@ -254,7 +254,7 @@ st, hs, bd, got = call("GET", "/app-update/latest?channel=beta")
 check("a query on an exact address goes on with the table's path", st == 200 and got and got[0]["path"] == "/app-update/latest?channel=beta", got)
 
 # ---------------------------------------------------------------- the rest of the families and every lookalike: 404, nothing sent, signed out or not
-OTHERS = ["/app-signin/verify", "/app-signin/start", "/app-signin/pickup", "/app-signin/", "/app-signin", "/app-update", "/app-update/", "/app-update/other", "/app-update/latest/x", "/app-signin/nonce/x/y"]
+OTHERS = ["/app-signin/verify", "/app-signin/", "/app-signin/pickup/x", "/app-signin", "/app-update", "/app-update/", "/app-update/other", "/app-update/latest/x", "/app-signin/nonce/x/y"]
 LOOK = []
 for _, p in EXACT:
     fam, leaf = p[1:].split("/")
@@ -361,7 +361,7 @@ check("a signed-in caller's update check carries no board session cookie either 
 saved = _cfg.CFG.pop("sala_app")
 n = len(seen)
 bad = [(m, p, asgi(m, p, headers=(ORIGIN,), body=b"{}" if m == "POST" else b"")[0]) for m, p in EXACT]
-check("with no [sala_app] table all five are a 404 and nothing is sent", all(b[2] == 404 for b in bad) and len(seen) == n, bad)
+check("with no [sala_app] table all six are a 404 and nothing is sent", all(b[2] == 404 for b in bad) and len(seen) == n, bad)
 _cfg.CFG["sala_app"] = saved
 reset_limits()
 _orig_ro = _ro.is_read_only; _ro.is_read_only = lambda: True
