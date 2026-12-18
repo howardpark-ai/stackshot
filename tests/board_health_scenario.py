@@ -82,6 +82,7 @@ SENT = []                  # (gid, to, text)
 OPERATOR, TAKER, FRONT = "ops", "keeper", "home-main"
 LEAD, BOARD_OP = "", ""
 RETIRED = set()
+FRONTS = {"fa"}            # names the wake path's front_sender calls a front agent
 MSGS = []                  # message-log rows
 WROTE = []                 # (gid, who, since) the writers
 def _pane(who): return PANE.get(who, "none")
@@ -90,6 +91,7 @@ REAL_AWAKE = SEAMS.awake if SEAMS else None
 if SEAMS:
     SEAMS.pane = _pane
     SEAMS.awake = lambda who: _pane(who) in ("busy", "idle", "shell", "remote")
+    SEAMS.front = lambda who: who in FRONTS
     SEAMS.usable = lambda who: bool(who) and who not in RETIRED and _pane(who) != "gone"
     SEAMS.tell = lambda gid, to, text: (SENT.append((gid, to, text)), (True, ""))[1]
     SEAMS.main_operator = lambda: OPERATOR
@@ -292,6 +294,17 @@ got = rungs(ops="asleep", keeper="asleep", **{"home-main": "asleep"})
 check("6 nobody awake (the front agent asleep too): no message, the item stays, one History line", mt(1).get("mover") == "builder-a" and not SENT and len(health_lines(1)) == 1 and "nobody was awake" in health_lines(1)[0], (mt(1), SENT, history(1)))
 got = rungs(ops="asleep", keeper="asleep", **{"home-main": "busy"})
 check("6 the front agent busy, everything else asleep: still not told", mt(1).get("mover") == "builder-a" and not SENT, (mt(1), SENT))
+# a front agent that holds a rung (operator, keeper, lead or board operator) is never chosen, awake or not; the item ends in the nobody-awake path
+for rung_name in ("operator", "keeper", "lead", "board operator"):
+    wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": "asleep", "fa": "idle", "ops": "asleep", "keeper": "asleep"})
+    if rung_name == "operator": OPERATOR = "fa"
+    elif rung_name == "keeper": TAKER = "fa"
+    elif rung_name == "lead": LEAD = "fa"
+    else: BOARD_OP = "fa"
+    got = tick(0)
+    check(f"6 a front agent as the {rung_name}, awake and idle, is never chosen: nothing sent, the item stays, one nobody-awake line", mt(1).get("mover") == "builder-a" and not SENT and not any("fa" in h for h in health_lines(1)) and len(health_lines(1)) == 1 and "nobody was awake" in health_lines(1)[0] and any(a.get("kind") == "nobody" for a in hstate().get("g1", {}).get("acts", [])), (got, mt(1), SENT, history(1)))
+wipe(); put(1, prog=61); seed(1); TAKER = "fa"; LEAD = "lead-x"; PANE.update({"builder-a": "asleep", "fa": "idle", "ops": "asleep", "lead-x": "idle"}); tick(0)
+check("6 a front agent as the keeper is passed over to the awake lead", mt(1).get("mover") == "lead-x" and [t for _g, t, _x in SENT] == ["lead-x"], (mt(1), SENT))
 check("6 route.choose never names a front rung: one given as a rung of that name is the caller's own, and the rungs are four", RT.RUNGS == ("operator", "keeper", "lead", "board operator") and RT.choose("m", "A", "asleep", RT.candidates("", "", "", ""), lambda n: "idle")["action"] == "wait"
       and RT.choose("m", "B", "asleep", [], lambda n: "idle")["why"] == RT.NOBODY, RT.RUNGS)
 got = rungs(**{"builder-a": "idle"})

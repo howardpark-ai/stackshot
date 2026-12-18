@@ -7,6 +7,7 @@ passes changes how it tells a pane is awake, how it sends a notice or whom it fa
   tell(gid, to, text)        one notice to `to` through the notice path that wakes a sleeping pane → (sent, why)
   keeper(project)            the project's keeper session (the page's keeper)
   lead(project)              the project's lead session
+  front(who)                 the wake path's front-agent test (telling.front_sender): a front agent is never a rung
   board_operator()           this board's own [fleet] operator_session, as it is named now
   main_operator()            the main board's operator session, as it is named now
   move(item, gid, frm, to, why, now)   the item-side write of a hand-over to `to` (the audit's orphan hand-over), in place
@@ -109,6 +110,12 @@ def board_operator() -> str:
         return str(_fe.operator_session()[0] or "")
     except Exception:  # noqa: BLE001
         return ""
+
+
+def front(who: str) -> bool:
+    """Is `who` a front agent: the same test the wake path skips by (telling.front_sender), so the two never differ."""
+    from stackshot.service import telling as _t
+    return bool(_t.front_sender(who))
 
 
 def usable(name: str) -> bool:
