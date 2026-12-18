@@ -81,6 +81,29 @@ finally:
 check("4: a cache that cannot be written exits 1 and says which", rc == 1 and "a5" in out and "cannot be written" in out or os.geteuid() == 0, (rc, out))
 check("4: ... and the string is still there", k("p0") in load("a5")["strings"])
 
+# ---- 5. a missing cache folder and a missing config are said plainly, with a nonzero exit and no traceback
+away = DIR.with_name("ko-away"); DIR.rename(away)
+try:
+    rc, out = run()
+finally:
+    away.rename(DIR)
+check("5: a missing cache folder says so and exits 1", rc == 1 and "cache folder was not found" in out and "Traceback" not in out, (rc, out))
+import subprocess
+env = dict(os.environ, STACKSHOT_CONFIG=f"{tmp}/no-such-config.toml")
+r = subprocess.run([sys.executable, os.path.join(STACK, "stackshot/tools/translate_retranslate_plain.py")], env=env, capture_output=True, text=True, timeout=120)
+check("5: a missing config file says so and exits nonzero, with no traceback", r.returncode == 1 and "config cannot be read" in r.stdout and "no-such-config" in r.stdout and "Traceback" not in r.stdout + r.stderr, (r.returncode, r.stdout, r.stderr))
+
+# ---- 6. the tool and the translator agree: what the tool drops is what restore rejects, and what the tool keeps restore takes (this goes red when restore stops calling the check)
+SRC = "Do the test-email check on your two Google Cloud contacts and write back what you see"
+def verdict(ko):
+    try:
+        tr.prepare(SRC).restore("1| " + ko)
+    except tr.Rejected as e:
+        return str(e)
+    return ""
+check("6: every string the tool drops is rejected by restore as plain register", all(verdict(x) == "plain register" for x in PLAIN), [verdict(x) for x in PLAIN])
+check("6: every string the tool keeps is taken by restore", all(verdict(x) == "" for x in POLITE), [verdict(x) for x in POLITE])
+
 if fails:
     print(f"\n{len(fails)} of {len(ran)} failed"); sys.exit(1)
 print(f"all passed ({len(ran)})")

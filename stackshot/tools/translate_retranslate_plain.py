@@ -6,7 +6,7 @@
 The instance is the one of the config (STACKSHOT_CONFIG, else the usual search), so one run is one board: the caches are `<state>/translations/ko/<id>.json`, `strings` mapping the sha256 of the stripped English text to its Korean. The check is the one the translator
 applies to a new answer (translate._plain). A canvas's cache (`canvas-<n>.json`) is left alone: a canvas page's text is not held to the register. Nothing here calls a model or spends anything; the dropped strings are translated again by the server's thread
 (or `stackshot translate --backfill`) when it next looks at their items, under the daily cap, and an item the server does not touch again is picked up by the backfill. Running it again changes nothing.
-Exit codes: 0 done, a dry run, or nothing to do · 1 a cache file cannot be written or the read-back found a plain string left."""
+Exit codes: 0 done, a dry run, or nothing to do · 1 the config cannot be read, the cache folder is not there, a cache file cannot be written, or the read-back found a plain string left."""
 from __future__ import annotations
 import os as _os, sys as _sys
 if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
@@ -16,7 +16,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 import argparse
 from pathlib import Path
 
-from stackshot.service import translate as tr
+tr = None       # stackshot.service.translate, imported by main() once the config is known to load: importing it reads the config
 
 SHOW = 60       # how much of a Korean string is shown
 
@@ -36,7 +36,16 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="Drop the cached Korean strings in the plain register so that the translator makes them again: a dry run by default.")
     ap.add_argument("--apply", action="store_true", help="drop them from the caches (one item at a time, under the cache's lock)")
     a = ap.parse_args(argv)
+    global tr
+    try:
+        from stackshot.service import translate as tr
+    except (OSError, ValueError) as e:      # the config file is missing or not TOML (importing the translator reads it)
+        print(f"the config cannot be read: {e}")
+        return 1
     print(f"caches: {tr.cache_dir()}")
+    if not tr.cache_dir().is_dir():
+        print(f"the translation cache folder was not found: {tr.cache_dir()}")
+        return 1
     found = dropped = 0
     left = []
     for path in files():

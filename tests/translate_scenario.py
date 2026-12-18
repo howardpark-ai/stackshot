@@ -227,6 +227,9 @@ PLAIN_ANSWERS = {
     "-\uAE4C": HEAD + " \uBB58 \uC801\uC744\uAE4C",
     "-\uB77C": HEAD + " \uC801\uC73C\uB77C",
     "-\uC57C": HEAD + " \uADF8\uAC8C \uB9DE\uB294\uC9C0 \uBCF4\uB294 \uAC70\uC57C",
+    "-boja": HEAD + " \uAC19\uC774 \uD655\uC778\uD574 \uBCF4\uC790",
+    "-dwae": HEAD + " \uC774\uB300\uB85C \uD574\uB3C4 \uB3FC",
+    "-dwae alone": "\uC548 \uB3FC",
 }
 POLITE_ANSWERS = {
     "-\uC138\uC694": HEAD + " \uBCF8 \uB0B4\uC6A9\uC744 \uC801\uC73C\uC138\uC694. \uC774\uC5B4\uC11C \uD074\uB9AD\uD558\uC138\uC694",
@@ -241,6 +244,23 @@ POLITE_ANSWERS = {
     "an English-only line": "Done",
     "a polite sentence that ends in code": "\uB2E4\uC74C\uC744 \uC2E4\uD589\uD558\uC138\uC694: `make check`",
     "a file name at the end": "\uB2E4\uC74C \uD30C\uC77C\uC744 \uC5F4\uC5B4 \uC8FC\uC138\uC694 translate.py",
+    "until (deadline label)": "\uB9C8\uAC10: \uAE08\uC694\uC77C\uAE4C\uC9C0",
+    "from ... until": "\uC6D4\uC694\uC77C\uBD80\uD130 \uAE08\uC694\uC77C\uAE4C\uC9C0",
+    "than": "\uC608\uC0C1\uBCF4\uB2E4",
+    "-lji": "\uBB34\uC5C7\uC744 \uBCD1\uD569\uD560\uC9C0",
+    "-eulji": "\uC5B4\uB5BB\uAC8C \uACB0\uC815\uD560\uC9C0",
+    "-hapsida": "\uAC19\uC774 \uD655\uC778\uD569\uC2DC\uB2E4",
+    "-psida": "\uC774\uC81C \uAC11\uC2DC\uB2E4",
+    "noun idea": "\uC88B\uC740 \uC544\uC774\uB514\uC5B4",
+    "noun reviewer": "\uB2F4\uB2F9 \uB9AC\uBDF0\uC5B4",
+    "noun storage": "\uC2A4\uD1A0\uB9AC\uC9C0",
+    "noun package": "\uD328\uD0A4\uC9C0",
+    "noun misunderstanding": "\uC624\uD574",
+    "noun disaster": "\uC7AC\uD574",
+    "noun location": "\uC18C\uC7AC\uC9C0",
+    "noun sea": "\uBC14\uB2E4",
+    "noun user": "\uC0AC\uC6A9\uC790",
+    "noun person in charge": "\uB2F4\uB2F9\uC790",
 }
 for name, ans in PLAIN_ANSWERS.items():
     check(f"register: {name} is rejected", tr._plain(ans), ans)
