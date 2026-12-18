@@ -226,12 +226,15 @@ def _act(gid: str, why: str, trig: str, now: float, items: dict[str, dict[str, A
     ep = _episode(st, gid, trig, mover, why, now, progress)
     if dec["action"] == "wait":
         ep["checked_at"] = now
-        _save(st)
-        if dec["why"] == _route.NOBODY:
+        acts = [x for x in ep.get("acts", []) if isinstance(x, dict)]
+        if dec["why"] == _route.NOBODY and not (acts and acts[-1].get("kind") == "nobody"):
+            _state.add_act(ep, now, "nobody", "")      # nothing is sent and the item does not move; the act starts the raise clock, once per episode
             try:
                 _note_item(gid, now, f"nobody was awake to take it: left with {mover}")
             except Exception as e:  # noqa: BLE001
+                ep["acts"].pop()
                 _say(f"health: {gid} the note was not written: {e.__class__.__name__}: {e}")
+        _save(st)
         _say(f"health: {gid} left alone: {dec['why']}")
         return "wait"
     to, rung, kind = dec["to"], dec["rung"], dec["action"]

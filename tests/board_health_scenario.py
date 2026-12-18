@@ -2,7 +2,7 @@
 hand-off or message (trigger B), checks the mover's pane, wakes or hands the item over in a fixed order of sessions, and raises it to the owner once if nothing moves for another hour. Fixture items in a temporary
 store, a fake clock, the panes and the notices replaced by recordings, no network, no message really sent.
 
-  1  the case that began it: no operator, no keeper, no lead, the owner's front agent asleep for hours, an item stalled 61 minutes: nobody is told (a front agent is never a rung), the item stays, one History line says nobody was awake
+  1  the case that began it: no operator, no keeper, no lead, the owner's front agent asleep for hours, an item stalled 61 minutes: nobody is told (a front agent is never a rung), the item stays, one History line says nobody was awake; 60 minutes later with no move: one raise to the owner (a decision item, never a session)
   2  trigger A at 59, 60 and 61 minutes; every skip: parked, the owner's move, an outside wait, queued, a test item, a front agent's item, a stale wake told in the last hour
   3  trigger B at 29, 30 and 31 minutes; answered by a write, by moved activity, by a later row of the message log
   4  a tick with nothing stale makes no model call; mode off does nothing; shadow journals and writes nothing
@@ -182,9 +182,17 @@ check("1 the stalled item is found by trigger A", got.get("A") == 1, got)
 check("1 nobody is awake: nobody is told, the owner's front agent least of all", not SENT, (SENT, got))
 check("1 the item stays with its mover (no hand-over)", mt(7).get("mover") == "builder-a" and mt(7).get("needs") == ["builder-a"], mt(7))
 check("1 one History line says nobody was awake", len(health_lines(7)) == 1 and "nobody was awake" in health_lines(7)[0] and "home-main" not in health_lines(7)[0], history(7))
-check("1 no act is recorded (nothing was sent)", not hstate().get("g7", {}).get("acts"), hstate())
+check("1 one act is recorded, of kind nobody, to no one", [(x["kind"], x["to"]) for x in hstate().get("g7", {}).get("acts", [])] == [("nobody", "")], hstate())
 n = len(health_lines(7)); got = tick(5)
-check("1 the next run, 5 minutes later, writes no second line and sends nothing", len(health_lines(7)) == n and not SENT, (history(7), SENT))
+check("1 the next run, 5 minutes later, writes no second line, sends nothing, keeps the act", len(health_lines(7)) == n and not SENT and len(hstate().get("g7", {}).get("acts", [])) == 1 and hstate()["g7"]["acts"][0]["at"] == now0, (history(7), SENT, hstate()))
+got = tick(59)
+check("1 59 minutes later nothing is raised", mt(7).get("needs") == ["builder-a"] and "g7" not in got.get("raised", []), (mt(7), got))
+got = tick(60)
+check("1 60 minutes later with no move: one raise, as a decision", got.get("raised") == ["g7"] and "decision" in (mt(7).get("needs") or []) and "stackshot health" in json.dumps(rd(7)), (got, mt(7), got.get("log")))
+check("1 the raise goes to the owner, as a decision, with no message to any session", not SENT and "decision" in (mt(7).get("needs") or []) and not mt(7).get("mover"), (SENT, mt(7)))
+n = len(SENT); got = tick(120)
+check("1 later ticks raise nothing more", got.get("raised") == [] and len(SENT) == n, got)
+check("1 the History line was written once through all the runs", len(health_lines(7)) == 2 and sum("nobody was awake" in h for h in health_lines(7)) == 1, history(7))
 
 # ================================================================ 2. trigger A and every skip
 def a_only(minutes_ago, **meta):
@@ -312,7 +320,7 @@ check("6 an item is looked at once per episode", len(SENT) == n, SENT)
 
 # ================================================================ 7. the raise, once
 def stalled():
-    wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": "asleep", "ops": "asleep", "keeper": "idle", "home-main": "idle"}); return tick(0)
+    wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": "asleep", "ops": "asleep", "keeper": "asleep", "home-main": "idle"}); return tick(0)
 stalled()
 got = tick(59); check("7 59 minutes after the act: nothing raised", got.get("raised") == [] and "decision" not in (mt(1).get("needs") or []), got)
 got = tick(60); check("7 60 minutes after the act: one raise", got.get("raised") == ["g1"] and "decision" in (mt(1).get("needs") or []), (got, got.get("log"), mt(1)))
@@ -383,7 +391,7 @@ check("8 the call goes through the router's tool-less call on [health] lane and 
 H(max_raises_per_day=1)
 wipe()
 for i in (1, 2): put(i, prog=61)
-seed(1, 2); PANE.update({"builder-a": "asleep", "ops": "asleep", "keeper": "idle", "home-main": "idle"}); tick(0); got = tick(60)
+seed(1, 2); PANE.update({"builder-a": "asleep", "ops": "asleep", "keeper": "asleep", "home-main": "idle"}); tick(0); got = tick(60)
 check("8 raises a day are capped: one of two items raised", len(got.get("raised", [])) == 1, got)
 H(max_raises_per_day=5)
 
