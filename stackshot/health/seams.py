@@ -9,7 +9,6 @@ passes changes how it tells a pane is awake, how it sends a notice or whom it fa
   lead(project)              the project's lead session
   board_operator()           this board's own [fleet] operator_session, as it is named now
   main_operator()            the main board's operator session, as it is named now
-  front_of(meta)             the item's owner front agent
   move(item, gid, frm, to, why, now)   the item-side write of a hand-over to `to` (the audit's orphan hand-over), in place
   msg_rows(floor)            the logged messages since `floor`
   wrote(gid, who, since)     did the session write the item since
@@ -144,15 +143,6 @@ def main_operator() -> str:
     except Exception:  # noqa: BLE001
         pass
     return op
-
-
-def front_of(meta: dict[str, Any]) -> str:
-    """The item's owner front agent: its contact, else [stall] alarm_contact."""
-    from stackshot.service import stall_alarm as _sa
-    try:
-        return str(_sa.contact_of(meta) or "")
-    except Exception:  # noqa: BLE001
-        return ""
 
 
 def move(item: dict[str, Any], gid: str, frm: str, to: str, why: str, now: float) -> None:

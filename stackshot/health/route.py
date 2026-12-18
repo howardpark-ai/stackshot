@@ -1,21 +1,22 @@
 """route.py: whom the board health check turns to, and the one decision it makes for an item. Pure but for the callables it is given (`pane` and `usable` come from health/seams.py).
 
-The rungs, in order: the main board's operator, the project's keeper, the project's lead, this board's own operator, then the board owner's front agent (each a separate name, so a sleeping operator never hides the keeper or the lead). A rung that is
+The rungs, in order: the main board's operator, the project's keeper, the project's lead, then this board's own operator (each a separate name, so a sleeping operator never hides the keeper or the lead). A front agent is only the owner's contact: no rung is a front agent, so work never reaches one by this check. A rung that is
 the mover itself, retired or gone, or already tried for the item, is skipped.
 
-  candidates(main_operator, keeper, lead, board_operator, front)   [(rung, name)] in order, each name once
+  candidates(main_operator, keeper, lead, board_operator)           [(rung, name)] in order, each name once
   choose(mover, trigger, pane, cands, pane_of, tried)       the deterministic decision: {"action": wait|wake|reroute, "to", "rung", "why"}
   parse_answer(text, listed)                                the model's answer, checked: None unless it is one JSON object naming wake, reroute or wait and, for the first two, a listed session
   ask_text(...)                                            the message the model is asked with
 
-The decision. A mover whose pane is working (busy, or running on another machine) has taken the item: wait. An awake mover that is idle (or shell: its turn over with a background task running, claude alive at the prompt), with the stall found by trigger A, is woken once. Anything else (a sleeping
-or gone pane, or a wake that was not answered) sends the item to the first rung whose pane is awake and not tried before. When no rung is awake the owner's front agent is told (a wake, the item stays where it is)."""
+The decision. A retired mover (`usable` false) reads as a gone pane. A mover whose pane is working (busy, or running on another machine) has taken the item: wait. An awake mover that is idle (or shell: its turn over with a background task running, claude alive at the prompt), with the stall found by trigger A, is woken once. Anything else (a sleeping
+or gone pane, or a wake that was not answered) sends the item to the first rung whose pane is awake and not tried before. When no rung is awake nobody is told: the item stays where it is with its mover (`NOBODY` is the reason the caller records on the item)."""
 from __future__ import annotations
 
 import json
 from typing import Any, Callable
 
-RUNGS = ("operator", "keeper", "lead", "board operator", "front")
+RUNGS = ("operator", "keeper", "lead", "board operator")
+NOBODY = "nobody is awake"
 WORKING = ("busy", "remote")
 AWAKE = ("busy", "idle", "shell", "remote")    # `shell`: the turn is over and a background task runs, claude waits at its prompt
 IDLE = ("idle", "shell")
@@ -25,10 +26,10 @@ def _same(a: Any, b: Any) -> bool:
     return str(a or "").strip().casefold() == str(b or "").strip().casefold()
 
 
-def candidates(main_operator: str, keeper: str, lead: str, board_operator: str, front: str, same: Callable[[Any, Any], bool] = _same) -> list[tuple[str, str]]:
-    """[(rung, name)]: the main board's operator, the keeper, the lead, the board's operator, the owner's front agent; empty names and repeats are dropped."""
+def candidates(main_operator: str, keeper: str, lead: str, board_operator: str, same: Callable[[Any, Any], bool] = _same) -> list[tuple[str, str]]:
+    """[(rung, name)]: the main board's operator, the keeper, the lead, the board's operator; empty names and repeats are dropped."""
     out: list[tuple[str, str]] = []
-    for rung, name in zip(RUNGS, (main_operator, keeper, lead, board_operator, front)):
+    for rung, name in zip(RUNGS, (main_operator, keeper, lead, board_operator)):
         n = str(name or "").strip()
         if n and not any(same(n, x) for _r, x in out):
             out.append((rung, n))
@@ -39,6 +40,8 @@ def choose(mover: str, trigger: str, pane: str, cands: list[tuple[str, str]], pa
            usable: Callable[[str], bool] = lambda n: True, same: Callable[[Any, Any], bool] = _same) -> dict[str, str]:
     """The deterministic decision for one item (see the module text). `pane` is the mover's pane now; `pane_of(name)` that of a rung; `tried` the sessions the check already acted on for this episode."""
     tried = tried or []
+    if mover and not usable(mover):
+        pane = "gone"      # a retired mover is a gone pane, whatever its last heartbeat still reads
     if pane in WORKING:
         return {"action": "wait", "to": mover, "rung": "", "why": f"{mover} is working on it"}
     if pane in IDLE and trigger == "A" and not any(same(mover, t) for t in tried):
@@ -48,10 +51,7 @@ def choose(mover: str, trigger: str, pane: str, cands: list[tuple[str, str]], pa
             continue
         if pane_of(name) in AWAKE:
             return {"action": "reroute", "to": name, "rung": rung, "why": f"{mover}'s pane is {pane or 'not running'}"}
-    front = next((n for r, n in cands if r == "front"), "")
-    if front and not same(front, mover) and not any(same(front, t) for t in tried) and usable(front):
-        return {"action": "wake", "to": front, "rung": "front", "why": "no session is awake: the owner's front agent is told"}
-    return {"action": "wait", "to": mover, "rung": "", "why": "nobody to tell"}
+    return {"action": "wait", "to": mover, "rung": "", "why": NOBODY}
 
 
 SYSTEM = (
