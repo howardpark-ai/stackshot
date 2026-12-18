@@ -254,7 +254,7 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         out.append("recycle: waits for a pane recycle" + (f" (since {_rmod.when_words(dt.datetime.fromtimestamp(float(at), _wttext.ZONE))})" if isinstance(at, (int, float)) else ""))
     gid = str(item.get("gid") or "")
     if item.get("status") == "open" and m.get("check"):   # the done check: what closes it, and what the last pass found
-        out.append("check: " + _checks.check_label(str(m["check"])) + _checks.check_words(gid, item))
+        out.append("check: " + _checks.check_shown(str(m["check"])) + _checks.check_words(gid, item))
     if item.get("status") == "open" and isinstance(m.get("step_proof"), dict) and m["step_proof"]:   # a step that names the event which ticks it (step_proof)
         told_ = {str(x) for x in (m.get(_proofs.RELEASED_TOLD) or [])}
         sp_, dead_ = [], False

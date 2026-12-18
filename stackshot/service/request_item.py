@@ -61,7 +61,7 @@ def listed_as(spellings: list[str]) -> str:
 
 _LEAD_ID = re.compile(r"^(?:\[[^\]\n]*(?:#\d+|\b[sgl]\d+)\]\([^)\n]*\)|[(\[]*(?:(?i:" + _bn.NAME + r")#\d+|\b[sgl]\d+)(?![\w#])[)\]]*)[\s:：,;.\-–—]*")      # an item id the line opens with (as a link, bracketed or bare), and the separator after it
 _SEPS = " .…,;:：-–—("
-_INTERNAL_ID = re.compile(r"\bm-[0-9a-f]{8}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")      # a message id, a session id
+_INTERNAL_ID = re.compile(r"\bm-[0-9a-f]{8}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE)      # a message id, a session id
 _BOILER = (      # what a relayed message opens with that is no part of the request: a quoted `Name 14:39 KST original:`, `Add to item N.`, a relay tag such as [answer] or [for Name]
     re.compile(r"^[\"'\u201c\u2018>\s]*[^\s:]+ +\d{1,2}:\d{2}(?::\d{2})? *[A-Za-z]{0,4} +(?i:original|said|wrote)\b *:?\s*"),
     re.compile(r"^(?i:add to (?:item )?)\S+?(?:[.:]\s+|[.:]?$)\s*"),
@@ -79,7 +79,7 @@ def _line_title(raw: str, lim: int) -> str:
         was = line
         for rx in _BOILER:
             line = rx.sub("", line, count=1).strip()
-        line = _LEAD_ID.sub("", _INTERNAL_ID.sub("", line)).strip().lstrip(_SEPS[:-1] + " ").strip()
+        line = _LEAD_ID.sub("", " ".join(_INTERNAL_ID.sub("", line).split())).strip().lstrip(_SEPS[:-1] + " ").strip()
         if line == was:
             break
     line = _SENTENCE_END.split(line, 1)[0]      # the first sentence

@@ -1130,6 +1130,9 @@ Covers:
     got = _ri._title("proj#7 " + KO)
     check("6b Korean text is cut at a word within the limit", 0 < len(got) <= LIM and KO.startswith(got + " ") and "proj" not in got, (len(got), got))
     check("6b a line with no id is as it was", _ri._title("Build the weekly export page") == "Build the weekly export page")
+    check("6b an id taken out of a sentence leaves single spaces", _ri._title("Please reply to m-0123abcd about the deploy.") == "Please reply to about the deploy", _ri._title("Please reply to m-0123abcd about the deploy."))
+    check("6b an upper-case id is taken out too", _ri._title("Please reply to M-0123ABCD about the deploy") == "Please reply to about the deploy", _ri._title("Please reply to M-0123ABCD about the deploy"))
+    check("6b a word that only starts like an id stays", _ri._title("Rename m-0123abcdx and m-12 now") == "Rename m-0123abcdx and m-12 now", _ri._title("Rename m-0123abcdx and m-12 now"))
 
     # ---- 6c. a relayed message: the quoted time prefix, `Add to item N.` and a relay tag are no part of the title, and no message id is on any line a person reads
     ID_RX = re.compile(r"\bm-[0-9a-f]{8}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
