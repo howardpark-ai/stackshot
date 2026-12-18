@@ -3,7 +3,7 @@
 The translator never takes part in a save. A thread of the server (`start`) reads the item files that changed and sends each field it has not translated yet to a Claude model on Amazon Bedrock;
 `stackshot translate --backfill` does the same for the items that were there before. Nothing here writes an item file. The result is one file per item, `<state>/translations/ko/<id>.json`:
 
-    {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}}
+    {"strings": {<sha256 of the source string>: <its Korean>}, "tries": {<sha256>: <failed tries, 3 at most>}, "parked": {<sha256>: {"rounds": <n>, "retry_at": <time, or null once given up>}}}
 
 so an edited string has a new key and is translated again, and deleting the folder undoes everything. What a model must not touch (code, links, ids, names) is swapped for placeholders before the call
 (`prepare`), and an answer that lost any of it is thrown away (`Prepared.restore`). Item text goes to the model as data in the user turn, as numbered lines.
@@ -39,7 +39,9 @@ from stackshot.service import translate_spend as _spend
 
 LANG = "ko"
 DEFAULT_MODEL = "global.anthropic.claude-haiku-5-5"
-MAX_TRIES = 3               # failed answers of one string; after them its original stands
+MAX_TRIES = 3               # failed answers of one string in one round; after them the string is parked
+RETRY_AFTER_S = (3600.0, 6 * 3600.0, 24 * 3600.0)       # the wait after the first, second and third round; after the round that follows the last, the string is given up
+MAX_SPLIT = 12              # a multi-line string with more lines than this is not asked again one line a call
 MAX_CHARS = 20_000          # a longer field is not sent
 POLL_S = 3.0                # how often the thread looks for changed item files
 WAIT_S = 60.0               # the pause after a failed string, and while no call can be made (no cap, cap reached, service or library missing)
@@ -111,6 +113,10 @@ Model = Callable[[str, str, int], Reply]       # (system, user, max tokens)
 
 class Rejected(Exception):
     """An answer that is not a faithful translation of what was sent."""
+
+
+class LineCount(Rejected):
+    """The answer's line numbers are not the ones sent."""
 
 
 class Unavailable(Exception):
@@ -242,19 +248,23 @@ class Prepared:
     def restore(self, answer: str) -> str:
         """The field in the answer's words with everything protected put back, or Rejected."""
         got: dict[int, str] = {}
+        last: int | None = None
         for line in answer.split("\n"):
             if not line.strip():
                 continue
             m = re.match(r"\s*(\d{1,9})\|(.*)$", line)      # int() raises on thousands of digits
             if not m:
-                raise Rejected("a line break or other text was added")
-            n = int(m.group(1))
+                if last is None:
+                    raise Rejected("a line break or other text was added")
+                got[last] = f"{got[last]} {line.strip()}".strip()       # a line the model broke in two: put back
+                continue
+            n = last = int(m.group(1))
             if n in got:
                 raise Rejected("a line is repeated")
             got[n] = m.group(2).strip()
         sent = self.sent
         if sorted(got) != list(range(1, len(sent) + 1)):
-            raise Rejected("a line is missing, or one was made up")
+            raise LineCount("a line is missing, or one was made up")
         done = []
         for n, (prefix, text, marks) in enumerate(sent, 1):
             out = got[n]
@@ -272,7 +282,11 @@ class Prepared:
                 if kept.startswith("(") and f"]{_OPEN}{number}{_CLOSE}" in text and f"]{_OPEN}{number}{_CLOSE}" not in out:
                     raise Rejected("a link came apart")
             done.append(prefix + _MARK.sub(lambda m: marks[m.group(1)], out))
-        rest = iter(done)
+        return self.join(done)
+
+    def join(self, lines: list[str]) -> str:
+        """The field with `lines`, one for each line that was sent and in its order, put among the lines that were kept."""
+        rest = iter(lines)
         return "\n".join(p if isinstance(p, str) else next(rest) for p in self.parts)
 
 
@@ -376,9 +390,10 @@ def cached(gid: str) -> dict[str, str]:
 def _read(path: Path) -> dict[str, Any]:
     try:
         d = json.loads(path.read_text(encoding="utf-8"))
-        return {"strings": dict(d["strings"]), "tries": dict(d["tries"])}
+        parked = d.get("parked")
+        return {"strings": dict(d["strings"]), "tries": dict(d["tries"]), "parked": dict(parked) if isinstance(parked, dict) else {}}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"strings": {}, "tries": {}}
+        return {"strings": {}, "tries": {}, "parked": {}}
 
 
 def _write(path: Path, value: Any) -> None:
@@ -396,6 +411,8 @@ def _cache(gid: str) -> Iterator[dict[str, Any]]:
         fcntl.flock(lock, fcntl.LOCK_EX)
         value = _read(d / f"{gid}.json")
         yield value
+        if not value["parked"]:
+            del value["parked"]             # a file with nothing parked is written as it always was
         _write(d / f"{gid}.json", value)
         (d / "changed").touch()
 
@@ -411,9 +428,11 @@ class Translator:
         self.skipped: set[str] = set()      # the items a backfill passed over because they raised
         self.unsaved: Counter[tuple[str, str]] = Counter()      # (item, string): the paid answers the disk did not take. Counted here, as the cache cannot count them
         self.usd = Decimal(0)
+        self.waits: dict[str, float] = {}       # item -> when its earliest parked string is due, as of its last pass (the watcher reads it)
 
     def item(self, gid: str, item: dict[str, Any]) -> bool:
         """Translate what is missing of one item. True when nothing is left to try; False when a string failed and has tries left. Stop when no call may be made."""
+        self.waits.pop(gid, None)
         if _cstore.is_test(item):
             return True
         done = True
@@ -429,18 +448,37 @@ class Translator:
         """Send one source string unless it is cached or out of tries. False when it failed and has tries left, or could not be saved. `put` stores the answer (default: under the source's own key)."""
         k = key(source)
         have = _read(cache_dir() / f"{gid}.json")
-        if k in have["strings"] or have["tries"].get(k, 0) >= MAX_TRIES:
+        if k in have["strings"]:
+            return True
+        if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):
             return True
         if self.unsaved[gid, k] >= MAX_TRIES:
             return False                    # not sent again by this process; after a restart the item is still due
         prepared = prepare(source, names)
         return not prepared.sent or self._string(gid, k, prepared, put)
 
+    def _round_due(self, gid: str, k: str, have: dict[str, Any]) -> bool:
+        """A string out of tries: is a new round of tries due? It is when its parked time has come (a string parked before there was a schedule counts as one round done and due now), and then its tries start again.
+        Not due, or given up: False, and the time it is due goes in `waits`."""
+        p = have["parked"].get(k)
+        at = p.get("retry_at", 0.0) if isinstance(p, dict) else 0.0
+        if at is None:
+            return False
+        at = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0
+        if at > time.time():
+            self.waits[gid] = min(self.waits.get(gid, at), at)
+            return False
+        with _cache(gid) as c:
+            c["tries"].pop(k, None)
+            c["parked"].setdefault(k, {"rounds": 1, "retry_at": at})
+        return True
+
     def canvas(self, number: int) -> bool:
         """Translate what is missing of canvas `number`: its title, and the text nodes of its current page (service/page_nodes.py), a few lines of them to a call. They are kept by the text of each node, so a revision
         sends only the words it changed. When every node has its Korean, the page's own sha256 is marked as done under the key `page:<sha256>`, which is what a reader's page asks before it serves the Korean copy.
         True when nothing is left to try, as `item`."""
         gid = canvas_gid(number)
+        self.waits.pop(gid, None)
         try:
             rec = _canvas.read(number)
             entry = None if rec is None else rec["current"]
@@ -481,10 +519,9 @@ class Translator:
                 c["strings"][mark] = "1"
         return done
 
-    def _string(self, gid: str, k: str, prepared: Prepared, put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
-        """One call for one field. True when it is settled (stored, or out of tries)."""
+    def _call(self, request: str) -> Reply:
+        """One call under the cap, counted and logged as spend. Stop when none may be made; any other error is the model's."""
         log = _cfg.state(_spend.LOG_NAME)
-        request = prepared.request()
         with contextlib.ExitStack() as held:
             try:
                 held.enter_context(_spend.turn(log, self.kind))
@@ -497,8 +534,6 @@ class Translator:
                 reply = self.model(SYSTEM, request, min(16_000, 512 + 2 * len(request)))
             except Unavailable as e:
                 raise Stop(str(e)) from None
-            except Exception as e:  # noqa: BLE001
-                return self._failed(gid, k, e.__class__.__name__)
             self.calls += 1
             usd = _spend.price(self.model_id, reply.input_tokens, reply.output_tokens)
             self.usd += usd
@@ -506,27 +541,59 @@ class Translator:
                 _spend.record(log, self.kind, usd)
             except OSError as e:
                 raise Stop(f"the spend could not be recorded: {e}") from None
+        return reply
+
+    def _string(self, gid: str, k: str, prepared: Prepared, put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
+        """One call for one field. True when it is settled (stored, or out of tries)."""
+        try:
+            reply = self._call(prepared.request())
+        except Stop:
+            raise
+        except Exception as e:  # noqa: BLE001
+            return self._failed(gid, k, e.__class__.__name__)
         try:
             return self._keep(gid, k, prepared, reply, put)
         except OSError:
             self.unsaved[gid, k] += 1
             raise
 
+    def _per_line(self, prepared: Prepared) -> str:
+        """The field asked for again, one call for each line that was sent, so that no answer can have the wrong number of lines. Rejected when any of them fails."""
+        done = []
+        for part in prepared.sent:
+            one = Prepared([part])
+            try:
+                reply = self._call(one.request())
+            except Stop:
+                raise
+            except Exception as e:  # noqa: BLE001
+                raise Rejected(f"the call for one line failed ({e.__class__.__name__})") from None
+            if reply.stop_reason != "end_turn":
+                raise Rejected(f"the answer for one line stopped early ({reply.stop_reason})")
+            done.append(one.restore(reply.text))
+        return prepared.join(done)
+
     def _keep(self, gid: str, k: str, prepared: Prepared, reply: Reply, put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
         """Save a paid answer, or count it as a failed try."""
         try:
             if reply.stop_reason != "end_turn":
                 raise Rejected(f"the answer stopped early ({reply.stop_reason})")
-            text = prepared.restore(reply.text)
+            try:
+                text = prepared.restore(reply.text)
+            except LineCount:
+                if not 1 < len(prepared.sent) <= MAX_SPLIT:
+                    raise
+                text = self._per_line(prepared)          # once: its single-line answers are not asked again
             with _cache(gid) as c:
                 if put is None:
                     c["strings"][k] = text
                 else:
                     put(c, text)
                 c["tries"].pop(k, None)
+                c["parked"].pop(k, None)
         except Rejected as e:
             return self._failed(gid, k, f"answer rejected, {e}")
-        except OSError:
+        except (OSError, Stop):
             raise
         except Exception as e:  # noqa: BLE001  — the call is paid for, so whatever goes wrong now is a try, or it would be paid for without end
             return self._failed(gid, k, e.__class__.__name__)
@@ -534,10 +601,20 @@ class Translator:
         return True
 
     def _failed(self, gid: str, k: str, why: str) -> bool:
+        rounds = 0
         with _cache(gid) as c:
             tries = c["tries"][k] = c["tries"].get(k, 0) + 1
+            if tries >= MAX_TRIES:                  # out of tries: parked for the next round, or given up after the last
+                prior = c["parked"].get(k)
+                rounds = (prior["rounds"] if isinstance(prior, dict) and isinstance(prior.get("rounds"), int) else 0) + 1
+                at = time.time() + RETRY_AFTER_S[rounds - 1] if rounds <= len(RETRY_AFTER_S) else None
+                c["parked"][k] = {"rounds": rounds, "retry_at": at}
+                if at is not None:
+                    self.waits[gid] = min(self.waits.get(gid, at), at)
         self.failed += 1
         print(f"translate: {gid}: {why} (try {tries} of {MAX_TRIES})", file=sys.stderr, flush=True)      # never the text itself
+        if rounds > len(RETRY_AFTER_S):
+            print(f"translate: {gid}: gave up after {rounds} rounds", file=sys.stderr, flush=True)
         return tries >= MAX_TRIES
 
 
@@ -583,7 +660,61 @@ class Watcher:
         self.built: tuple[Settings, Translator] | None = None
         self.seen: dict[Path, float] = {}
         self.retry_at: dict[Path, float] = {}
+        self.parked: dict[str, float] = {}      # item -> when its earliest parked string is due: the items the file scan will not meet again because their files are old
+        self.scanned = False
         self.said = ""
+
+    def _scan(self) -> None:
+        """Once after a start: which items hold a string that is waiting for a new round, from the cache files (a string out of tries before parking existed counts as due now)."""
+        with contextlib.suppress(OSError):
+            for path in cache_dir().glob("*.json"):
+                have = _read(path)
+                due = []
+                for k, p in have["parked"].items():
+                    at = p.get("retry_at", 0.0) if isinstance(p, dict) else 0.0
+                    if k not in have["strings"] and at is not None:
+                        due.append(float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0)
+                due += [0.0 for k, n in have["tries"].items() if k not in have["strings"] and k not in have["parked"] and isinstance(n, int) and n >= MAX_TRIES]
+                if due:
+                    self.parked[path.stem] = min(due)
+
+    def _note(self, translator: Translator, gid: str) -> None:
+        due = translator.waits.pop(gid, None)
+        if due is None:
+            self.parked.pop(gid, None)
+        else:
+            self.parked[gid] = due
+
+    def _parked_pass(self, translator: Translator, start: float, handled: set[str]) -> bool:
+        """The items with a string whose time has come, each as `item` or `canvas` does it. False when a call may no longer be made."""
+        for gid, due in sorted(self.parked.items(), key=lambda t: t[1]):
+            if due > start:
+                break
+            if gid in handled:
+                continue
+            try:
+                if gid.startswith("canvas-"):
+                    done = translator.canvas(int(gid.removeprefix("canvas-")))
+                else:
+                    item = _load(_cstore.STORE / gid[0] / f"{gid[1:]}.json")
+                    if item is None:
+                        self.parked.pop(gid, None)
+                        continue
+                    done = translator.item(gid, item)
+            except Stop as e:
+                self._say(str(e))
+                return False
+            except OSError:
+                raise
+            except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not hold up the others
+                print(f"translate: {gid}: {e.__class__.__name__}, tried again later", file=sys.stderr, flush=True)      # never the text itself
+                self.parked[gid] = time.time() + WAIT_S
+                continue
+            if done:
+                self._note(translator, gid)
+            else:
+                self.parked[gid] = time.time() + WAIT_S
+        return True
 
     def _say(self, why: str) -> float:
         if why != self.said:               # once per reason, not once a minute
@@ -614,6 +745,10 @@ class Watcher:
             mark.parent.mkdir(parents=True, exist_ok=True)
             _write(mark, since)
         upto = start
+        if not self.scanned:
+            self._scan()
+            self.scanned = True
+        handled: set[str] = set()
         for mtime, gid, path in sorted((m, g, p) for g, p, m in [*_files(), *_canvas_files()] if m >= since - SLACK_S):
             if self.seen.get(path) == mtime:
                 continue
@@ -631,11 +766,18 @@ class Watcher:
             except Exception as e:  # noqa: BLE001  — one item that cannot be handled does not hold up the others
                 print(f"translate: {gid}: {e.__class__.__name__}, tried again later", file=sys.stderr, flush=True)      # never the text itself
                 done = False
+            handled.add(gid)
             if done:
                 self.seen[path] = mtime
+                self._note(translator, gid)
             else:
                 self.retry_at[path] = time.time() + WAIT_S
                 upto = min(upto, mtime)
+                if gid in self.parked:
+                    self.parked[gid] = time.time() + WAIT_S
+        if self.parked and not self._parked_pass(translator, start, handled):
+            _write(mark, upto)
+            return WAIT_S
         _write(mark, upto)
         self.said = ""
         return POLL_S

@@ -22,7 +22,8 @@ With no `[translate]` section, or `enabled` anything but `true`, no thread start
 - Translated: the title, the description, the goal, the next steps and their status lines, the step asked of a person, the question with its options and brief, answers, the timeline's sentences, the reason, outcome, check, `then`, wait reason and draft.
 - Not sent: test items, a string over 20,000 characters, and a string that, code and links aside, has fewer than 12 Latin letters or has Hangul at least a sixth as many as its Latin letters. An option's label is the exception: a button is sent however short it is, unless it has Hangul.
 - Code, link targets, URLs, item and PR ids, page and session names, file names and identifiers are replaced with placeholders before the call and put back afterwards. Fenced blocks are not sent at all. Item text is sent as data, apart from the instructions.
-- One call per string, as numbered lines. The answer is thrown away if a line or placeholder is missing or repeated, a digit is lost, or a line break or code fence was added. A string gets three tries; after that its original stands.
+- One call per string, as numbered lines. The answer is thrown away if a line or placeholder is missing or repeated, a digit is lost, text came before the first line, or a code fence was added. A line the model broke in two (text with no number after a numbered line) is joined back onto it with a space. When a string of several lines comes back with the wrong line numbers, it is asked for again once, one call a line, and the answers are joined; a placeholder failure is not retried that way. Those calls count in the same cap and spend log. A string gets three tries.
+- A string that used all three tries is parked, not dropped: the server retries it by itself, with three fresh tries, after 1 hour, then after 6 hours, then after 24 hours. After the last of those four rounds it gives up and the original stands for good, with one line on stderr, `translate: <id>: gave up after 4 rounds` (never the text). A string stored later clears its parking. The retries use the daily cap like any call and nothing is sent to a person. To tell the state, read the item's cache file: a string in `parked` with a `retry_at` (seconds since the epoch) is waiting for round `rounds` + 1, and one with `"retry_at": null` has been given up. An edit to the string gives it a new hash and a clean start.
 - When the service cannot be reached or refuses the call, or boto3 or the credentials are missing, the translator says so once on stderr and tries again a minute later. No string loses a try.
 
 ## On the page
@@ -42,8 +43,10 @@ The same thread translates a canvas's title and the text of its current page, an
 One file per item, `<state>/translations/ko/<id>.json`:
 
 ```json
-{"strings": {"<sha256 of the source string>": "<Korean>"}, "tries": {"<sha256>": 1}}
+{"strings": {"<sha256 of the source string>": "<Korean>"}, "tries": {"<sha256>": 1}, "parked": {"<sha256>": {"rounds": 1, "retry_at": 1766000000.0}}}
 ```
+
+`parked` is there only while a string is parked or given up.
 
 The item file is never written: no new revision, nothing in History, nothing sent to GitHub. An edited string has a new hash and is translated again. Deleting `<state>/translations/` undoes everything. The folder is part of the state folder, so a [standby copy](standby-copy.md) carries it.
 
