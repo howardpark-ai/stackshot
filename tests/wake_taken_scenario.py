@@ -3,7 +3,7 @@ Fixture registry, heartbeats and agent-state snapshot; the push is a recorder, t
 
   1  the case that started it: the mover's pane has slept for 15 hours, the board has no operator, a stall wake fires. Before: the wake was "delivered" to the sleeper and the item recorded nothing.
      Now: the next awake session of the fallback order has it, and the item records the wake undelivered to its mover, with the reason
-  2  a pane that runs only a shell (claude gone: the snapshot lists it with no pane; or the snapshot's `shell` word) is not awake either
+  2  a pane whose claude is gone (the snapshot lists it with no pane) is not awake; a pane the snapshot shows as `shell` (turn over, a background task runs, claude at the prompt) is awake and takes the line
   3  a working pane (in a turn, or idle at the prompt) is woken as before: pushed to, hand-off counted delivered, nothing recorded; a notice of any other tag is sent as before to a sleeper
   4  every rung of the order: the mover, the project's keeper, its lead, the board's operator, the board's front agent; with none awake the wake is recorded undelivered and the front agent is told
   5  fleet_events.fallback_taker(awake_only=True) skips a sleeping operator, keeper and lead; the recovery request still names someone when none is awake
@@ -110,7 +110,8 @@ p, u, h = wake()
 check("2 a pane whose claude is gone (the shell prompt) is not woken: the next awake one is", sent_to(p) == ["front"] and u and "shell" in u[0][3], (p, u))
 snapshot(mover=("idle", "shell"), front=("idle", "idle"))
 p, u, h = wake()
-check("2 a pane the snapshot shows at a shell is not awake", sent_to(p) == ["front"] and u and "shell" in u[0][3], (p, u))
+check("2 a pane the snapshot shows as `shell` (turn over, a background task runs, claude at the prompt) is awake: the wake goes to it, nothing is rerouted or recorded", sent_to(p) == ["mover"] and not u and h == [("g-1", "mover", "delivered \u2192 mover", "")], (p, u, h))
+check("2 awake() says so for a `shell` pane", FE.awake("mover") == (True, ""), FE.awake("mover"))
 snapshot(mover=("idle", "sleeping"), front=("idle", "idle"))
 p, u, h = wake()
 check("2 a pane the snapshot shows sleeping is not awake (the index has no mark)", sent_to(p) == ["front"] and u and "asleep" in u[0][3], (p, u))
