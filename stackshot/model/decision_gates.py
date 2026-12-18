@@ -597,7 +597,7 @@ def _options_note(meta: dict[str, Any]) -> str:
 
 # Option labels, option lines and the ask line name who acts (the owner, a session's name, a role), never a bare "you" or "I" (an option
 # such as "A: flag, you approve" can be read as the session approving). An option's label and line also say neither "we" nor "us".
-# A note in the reply, never a refusal. English only; text inside double quotes or backticks is skipped (a person's quoted words).
+# A note in the reply, never a refusal. English, plus the Korean first-person words (see _KO_PRONOUN_RX); text inside double quotes or backticks is skipped (a person's quoted words).
 _QUOTED_RX = re.compile(r"`[^`]*`|\"[^\"]*\"|\u201c[^\u201d]*\u201d")
 _PRONOUN_TAIL = r"(?:['\u2019](?:ll|re|ve|d|m))?(?![\w/'\u2019-])(?!\.\w)"
 _PRONOUN_HEAD = r"(?<![\w'\u2018\u2019/.-])"      # a straight or a curly single quote before the word reads the same: the word sits inside a quote
@@ -605,6 +605,14 @@ _BARE_PRONOUN_RX = re.compile(_PRONOUN_HEAD + r"(you|your|yours|yourself|i|me|my
 # For an option's label and line: the same words plus we/our/ours/us (and ourselves). A whole word only: "usage", "mine-sweeper", "US-EAST" and
 # "I/O" are not hits, and an all-caps "US" (the abbreviation) is not the pronoun.
 _OPT_PRONOUN_RX = re.compile(_PRONOUN_HEAD + r"(you|your|yours|yourself|i|me|my|mine|myself|we|our|ours|ourselves|us)" + _PRONOUN_TAIL, re.I)
+# Korean first person: the words for I, my, me, we and our with their particles (see _KO_BASE). Hangul has no \b, so a word is the pronoun and one of its particles, with no letter, Hangul or digit
+# before it and none after it: words that merely contain the syllable (afterwards, the rest, dividing, meeting, going out, our country) are no hits. The bare "I" stands only between spaces or ends; "will carry" and "a flying bird" forms are no hits.
+_KO_BASE = r"(?:\ub098(?:\ub294(?!\s*(?:\uc0c8|\uac83))|\ub3c4|\ub97c(?!\s*\uc218)|\uc758|\uc5d0\uac8c|\ud55c\ud14c|\ub791|\uc640|\ub9cc|\ucc98\ub7fc|\ubd80\ud130|\uae4c\uc9c0)|\ub098(?=\s|$)|\ub0b4(?:\uac00|\uac8c)|\uc81c(?:\uac00|\uac8c)|\uc800(?:\ub294|\ub3c4|\ub97c|\uc758|\uc5d0\uac8c|\ud55c\ud14c|\ub791|\uc640|\ub9cc|\ucc98\ub7fc|\ubd80\ud130|\uae4c\uc9c0))"
+_KO_WE = r"(?:\uc6b0\ub9ac|\uc800\ud76c)(?:\uac00|\ub294|\ub3c4|\ub97c|\uc758|\uc5d0\uac8c|\ud55c\ud14c|\ub791|\uc640|\ub9cc|\ucc98\ub7fc|\ubd80\ud130|\uae4c\uc9c0|\uaed8\uc11c|\ub07c\ub9ac)?"
+_KO_HEAD = r"(?<![\uac00-\ud7a3A-Za-z0-9])"
+_KO_TAIL = r"(?![\uac00-\ud7a3A-Za-z0-9])"
+_KO_PRONOUN_RX = re.compile(_KO_HEAD + "(" + _KO_BASE + ")" + _KO_TAIL)
+_KO_OPT_PRONOUN_RX = re.compile(_KO_HEAD + "(" + _KO_BASE + "|" + _KO_WE + ")" + _KO_TAIL)
 # A capital I that is the Roman numeral one ("Phase I", "Type I", "Part I and II", "II, I") is not the pronoun.
 _ROMAN_NOUNS = r"(?:phase|part|stage|tier|level|section|chapter|volume|vol|appendix|annex|wave|round|batch|milestone|grade|category|schedule|exhibit|option|type|class|group|war)"
 _ROMAN_NOUN_RX = re.compile(r"\b" + _ROMAN_NOUNS + r"\s+$", re.I)
@@ -615,6 +623,7 @@ _ROMAN_SEP = r"\s*(?:[,/&-]|and|or|to)\s*"
 _ROMAN_AFTER_RX = re.compile(r"\s*(?:[,/&-]|and\b|or\b|to\b)\s*(?:II|III|IV|V)\b")
 _ROMAN_BEFORE_RX = re.compile(r"\b(?:II|III|IV)" + _ROMAN_SEP + r"$")
 _ACTOR_EXAMPLE = "\u201c{who} unpublishes\u201d instead of \u201cI unpublish\u201d"
+_ACTOR_EXAMPLE_KO = "\u201c{who} \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d"      # Korean wording: "{who} makes it" instead of "I make it"
 
 
 def _roman_one(text: str, start: int, end: int) -> bool:
@@ -630,7 +639,13 @@ def _bare_pronoun(text: str, rx: re.Pattern[str] = _BARE_PRONOUN_RX) -> str:
         if m.group(0) == "I" and _roman_one(m.string, m.start(), m.end()):
             continue
         return m.group(0)
-    return ""
+    m = (_KO_OPT_PRONOUN_RX if rx is _OPT_PRONOUN_RX else _KO_PRONOUN_RX).search(_QUOTED_RX.sub(" ", text))
+    return m.group(0) if m else ""
+
+
+def _example(word: str, who: str, eg: str) -> str:
+    """The note's example: the Korean one for a Hangul hit, else the English `eg`."""
+    return _ACTOR_EXAMPLE_KO.format(who=who) if re.search(r"[\uac00-\ud7a3]", word) else eg
 
 
 def _actor_note(meta: dict[str, Any], options: bool = True, ask: bool = True) -> str:
@@ -638,7 +653,8 @@ def _actor_note(meta: dict[str, Any], options: bool = True, ask: bool = True) ->
     one note per option (its label first, else its line), at most three of them, and the ask line's note always besides."""
     out: list[str] = []
     ask_out: list[str] = []
-    eg = _ACTOR_EXAMPLE.format(who=_mgates.asked_word(meta))
+    who = _mgates.asked_word(meta)
+    eg = _ACTOR_EXAMPLE.format(who=who)
     if options:
         for n, o in enumerate(meta.get("options") or [], 1):
             if not isinstance(o, dict):
@@ -649,9 +665,9 @@ def _actor_note(meta: dict[str, Any], options: bool = True, ask: bool = True) ->
                 w, part = _bare_pronoun(line, _OPT_PRONOUN_RX), "the line of option"
             if w:
                 name = f"\u201c{label}\u201d" if label else str(n)      # an empty label: the option's place
-                out.append(f'\n(note: {part} {name} says \u201c{w}\u201d: name who acts, e.g. {eg}.)')
+                out.append(f'\n(note: {part} {name} says \u201c{w}\u201d: name who acts, e.g. {_example(w, who, eg)}.)')
     if ask:
         w = _bare_pronoun(str(meta.get("ask") or ""))
         if w:
-            ask_out.append(f'\n(note: the ask line says \u201c{w}\u201d: name who acts, e.g. {eg}.)')
+            ask_out.append(f'\n(note: the ask line says \u201c{w}\u201d: name who acts, e.g. {_example(w, who, eg)}.)')
     return "".join(out[:3] + ask_out)
