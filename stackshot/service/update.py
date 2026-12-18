@@ -605,7 +605,7 @@ def update_unlocked(
     marks_bad = False
     try:
         done_ix, drop_ix = _steps.resolve(steps_old, done, "done"), _steps.resolve(steps_old, dropped, "dropped")
-        reword_ix = _steps.resolve_reword(steps_old, reword) if rewording else {}
+        reword_ix = {i: _steps.store_openers(t) for i, t in _steps.resolve_reword(steps_old, reword).items()} if rewording else {}      # the new words open with the session's permanent id too, as a next the sender writes does (the duplicate check and the proof key read the stored form)
         if work_tick >= 0 and work_tick not in done_ix and work_tick not in drop_ix:
             done_ix.append(work_tick)
         if both := sorted(set(reword_ix) & {*done_ix, *drop_ix}):
@@ -726,6 +726,8 @@ def update_unlocked(
     built = server_next and bool(next.strip())      # the server's next: the sender's marked steps are not in it
     marked_ix = {*done_ix, *drop_ix}
     line_anchors = led.anchors(steps_old, next, own_step, marked_ix, his_at if his_in_place else {}) if built else None      # each line of the server's next by the step it is: the sender's steps stay where their lines stand
+    if built:
+        next = _steps.store_openers(next)      # the anchors above read the lines as the steps hold them; the lines are stored with the permanent id for a name that opens one (one line stays one line, so the anchors still fit)
     next_judged = "\n".join(x for x in (next, *reword_ix.values()) if x)       # the text this call sets, for the item model's guards: the lines of next and the new words of the steps reworded
     merged_note = ""
     next_after = meta.get("next")                # next as this write leaves it
