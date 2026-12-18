@@ -211,9 +211,9 @@ def _payload(raw: str) -> tuple[bool, dict[str, Any]]:
 
 def judge(scope: dict[str, Any]) -> tuple[str, str, str]:
     """(refusal text, reason key, cookie id) for a request: ("", "", "") when it carries no read-only cookie or the cookie may do this."""
-    from starlette.requests import Request
+    from starlette.requests import HTTPConnection      # not Request: a WebSocket's scope is judged here too, and Request refuses it
     s = _ui()
-    raw = Request(scope).cookies.get(s._UI_COOKIE, "")
+    raw = HTTPConnection(scope).cookies.get(s._UI_COOKIE, "")
     if "." not in raw:
         return "", "", ""
     claimed, d = _payload(raw)
