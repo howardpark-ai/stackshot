@@ -600,6 +600,16 @@ def part_project_verbs():
     rc, out, err = tool("stackshot/tools/project.py", "reopen", D)
     check("cli: reopen prints the note on the anchors its archiving ended (how many and where the restore calls are), not only the one-line result", rc == 0 and "changed" in out and "2 anchors" in out and "projects/delta" in out and "https://example.invalid/d1" in out, (rc, out[:500], err[:300]))
 
+    pv.archive(D, by="home-sparrow", io=IO); rb = recsha()
+    for verb in (("agent-add", D, "home-delta-cli", "--back", "--mandate", "x"), ("rename", D, "home-delta-new"), ("agent-role", D, "home-delta-cli", "lead")):
+        rc, out, err = tool("stackshot/tools/project.py", *verb)
+        check(f"cli: {verb[0]} on an ARCHIVED record is refused, names the board and the config it read, and writes nothing", rc == 1 and "ARCHIVED" in err and "board " in err and "stackshot.toml" in err.replace("config ", "stackshot.toml ") and "STACKSHOT_CONFIG" in err and recsha() == rb, (rc, err[:400]))
+    rc, out, err = tool("stackshot/tools/project.py", "agent-add", "projects/no-such-page", "home-x-cli", "--back", "--mandate", "x")
+    check("cli: a key no record holds is a 404 that also names the board it read", rc == 1 and "[404]" in err and "(read board " in err and recsha() == rb, (rc, err[:400]))
+    rc, out, err = tool("stackshot/tools/project.py", "--board", "no-such-board-folder", "show", D)
+    check("cli: --board with no such board is a usage error (2), nothing read", rc == 2 and "no board" in err, (rc, err[:300]))
+    pv.reopen(D, io=IO)
+
     # ---- 12. off the server box: the record is read and written only where it lives
     def tool_cfg(extra, script, *args):
         """Run a tool with the config changed by `extra` (a function of the toml text); STACKSHOT_CONFIG points at the changed copy for this one run."""
