@@ -1,6 +1,6 @@
 """request_item.py: the item a handoff message files by itself, and the list a client reads of those items.
 
-A listed sender (`[front] request_item_senders`, none by default) hands a request to another agent by message. `for_handoff` files one item for it before the message goes: the first line is the title, the recipient moves it, and its project is the one the board
+A listed sender (`[front] request_item_senders`, none by default) hands a request to another agent by message. `for_handoff` files one item for it before the message goes: the title is the first sentence of the message with relay boilerplate and ids left off, the recipient moves it, and its project is the one the board
 roster gives the recipient. The item keeps `metadata.request` = {by, asked_at, message, to, hash}. The caller (service/messaging.py) decides that the message is a request (no fyi, question, answer, report or no-action note, and no open item named) and puts the
 item's id in the envelope and in the sender's reply. No notice is sent for the new item: the message itself is the one push.
 
@@ -45,7 +45,8 @@ KEY = "request"                    # the metadata key of an item filed from a me
 REUSE_CLOSED_S = 24 * 3600         # a repeat of a request answers with its item this long after the item closed
 DONE_HOURS, DONE_HOURS_MAX = 24, 168
 _LOCK = threading.Lock()           # the look for the item and the write that follows are one step
-_TITLE_FALLBACK = "Do what {by} asked in message {mid}"
+_TITLE_FALLBACK = "A request from {by}"      # no message id or session id ever reaches a line a person reads: the link to the message is metadata.request.message
+_REWRITE = "on your first write, rewrite the title and this line in one short sentence"      # the title and the next line are a first guess from the message's opening; update takes a new subject and next
 
 
 def _log(line: str) -> None:
@@ -60,13 +61,28 @@ def listed_as(spellings: list[str]) -> str:
 
 _LEAD_ID = re.compile(r"^(?:\[[^\]\n]*(?:#\d+|\b[sgl]\d+)\]\([^)\n]*\)|[(\[]*(?:(?i:" + _bn.NAME + r")#\d+|\b[sgl]\d+)(?![\w#])[)\]]*)[\s:：,;.\-–—]*")      # an item id the line opens with (as a link, bracketed or bare), and the separator after it
 _SEPS = " .…,;:：-–—("
+_INTERNAL_ID = re.compile(r"\bm-[0-9a-f]{8}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE)      # a message id, a session id
+_BOILER = (      # what a relayed message opens with that is no part of the request: a quoted `Name 14:39 KST original:`, `Add to item N.`, a relay tag such as [answer] or [for Name]
+    re.compile(r"^[\"'\u201c\u2018>\s]*[^\s:]+ +\d{1,2}:\d{2}(?::\d{2})? *[A-Za-z]{0,4} +(?i:original|said|wrote)\b *:?\s*"),
+    re.compile(r"^(?i:add to (?:item )?)\S+?(?:[.:]\s+|[.:]?$)\s*"),
+    re.compile(r"^\[[^\]\n]{1,40}\](?!\()[\s:：,;.\-–—]*"),
+)
+_SENTENCE_END = re.compile(r"(?<=[.!?\u3002])\s+(?=[^a-z\s])")      # a full stop, then a capital, digit or other non-lowercase: not `e.g. x`
 
 
 def _line_title(raw: str, lim: int) -> str:
-    """One line as a title: markdown marks and a leading item id (and its separator) off, cut at a word to `lim`, no dangling separator or ellipsis. "" when nothing but an id or marks was there."""
+    """One line as a title: markdown marks, a leading item id (and its separator), relay boilerplate and any message or session id off, the first sentence, cut at a word to `lim`, no dangling separator or ellipsis. "" when nothing but an id or marks was there."""
     line = raw.strip().lstrip("#>*-• ").strip().strip("*_ ").strip()
     line = " ".join(line.split())
     line = _LEAD_ID.sub("", _tl.bare(_LEAD_ID.sub("", line, count=1), or_blank=True).strip(), count=1).strip()      # an id before a tag, or behind it
+    for _ in range(4):      # boilerplate in any order, each at most once or twice
+        was = line
+        for rx in _BOILER:
+            line = rx.sub("", line, count=1).strip()
+        line = _LEAD_ID.sub("", " ".join(_INTERNAL_ID.sub("", line).split())).strip().lstrip(_SEPS[:-1] + " ").strip()
+        if line == was:
+            break
+    line = _SENTENCE_END.split(line, 1)[0]      # the first sentence
     if lim and len(line) > lim:
         cut = line[:lim + 1].rsplit(" ", 1)[0] if " " in line[:lim + 1] else line[:lim]
         line = cut[:lim]
@@ -153,14 +169,19 @@ def _reusable(digest: str, now: float) -> str:
     return ""
 
 
-def _create(subject: str, by: str, mover: str, project: str, mid: str, record: dict[str, Any]) -> str:
-    desc = "\n".join((f"- {by} handed this to {mover} in message {mid}",
-                      "- The request is in that message; its first line is the title",
+def _next_line(mover: str, said: str) -> str:
+    """The one next line: what was asked in a short sentence, then the rewrite request. No message id."""
+    return f"{mover}: {said}; {_REWRITE}"
+
+
+def _create(subject: str, by: str, mover: str, project: str, said: str, record: dict[str, Any]) -> str:
+    desc = "\n".join((f"- {by} handed this to {mover} by message",
+                      "- The request is in the message; the title is the first sentence of it",
                       "- Finished when what was asked is done and the close says what came of it"))
     had = _writes.terminal_row()
     _writes.TERMINAL_ROW.on = True      # filed by the server: it owes no page, and nobody is charged for it
     try:
-        gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=project, owner=by, next=f"{mover}: do what message {mid} asks, then close this with the result",
+        gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=project, owner=by, next=_next_line(mover, said),
                                               mover=mover, by=f"{by} (by message)", extra={KEY: record}, told_by_caller=True)
     finally:
         _writes.TERMINAL_ROW.on = had
@@ -186,10 +207,10 @@ def for_handoff(to: str, text: str, by: str, message_id: str, idx: dict[str, dic
                 _log(f"message {message_id} from {by} to {name} repeats {_gh.shown(gid)}: none filed")
                 return gid, True
             try:
-                gid = _create(title or _TITLE_FALLBACK.format(by=by, mid=message_id), by, name, project, message_id, record)
+                gid = _create(title or _TITLE_FALLBACK.format(by=by), by, name, project, title or f"do what {by} asked", record)
             except ToolError as e:      # a first line the item gates refuse as a title: filed under a plain one
                 _log(f"message {message_id}: the first line was refused as a title ({e.__class__.__name__}: {str(e)[:200]}); filing under a plain one")
-                gid = _create(_TITLE_FALLBACK.format(by=by, mid=message_id), by, name, project, message_id, record)
+                gid = _create(_TITLE_FALLBACK.format(by=by), by, name, project, f"do what {by} asked", record)
         _log(f"{_gh.shown(gid)} filed from message {message_id}: {by} to {name} ({project})")
         return gid, False
     except Exception as e:  # noqa: BLE001  — the message goes either way

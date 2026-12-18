@@ -64,6 +64,7 @@ from stackshot.web import page_debts as _web_page_debts
 from stackshot.web.tools import anchors as _wt_anchors
 from stackshot.web.tools import route as _wt_route
 from stackshot.web.tools import complete as _wt_complete
+from stackshot.web.tools import get as _wt_get
 from stackshot.web.tools import create as _wt_create
 from stackshot.web.tools import get as _wt_get
 from fastmcp.exceptions import ToolError
@@ -121,6 +122,8 @@ check("2 the mover's close of a request item leaves it open", rd(5)["status"] ==
 check("2 it carries the delivered check", m5.get("check") == f"delivered home-front {MID[5]}", m5)
 check("2 it keeps the mover's words for the close", (m5.get("delivered") or {}).get("reason") == "Export shipped" and "- shipped" in (m5.get("delivered") or {}).get("outcome_text", ""), m5.get("delivered"))
 check("2 the reply says it stays open until the reply is drawn", "open" in out and "drawn" in out, out)
+g5 = _wt_get.stackshot_get("a5")
+check("2 get shows what the item waits for with no message id", "check: the reply that carried the result is shown on the screen" in g5 and MID[5] not in g5, g5)
 check("2 the item waits on no session turn: nobody nags the mover", "external" in (m5.get("needs") or []) or m5.get("needs") == "external", m5)
 check("2 nothing was told as a close", not told, told)
 out = close(20)
@@ -153,7 +156,7 @@ state(MID[5], "drawn", "2026-12-10T21:50:03+09:00")
 closed = tick()
 m5 = rd(5)["metadata"]
 check("3 drawn closes it on the next pass", closed == ["a5"] and rd(5)["status"] == "completed", (closed, rd(5)["status"]))
-check("3 outcome done with the mover's words and the check named in the reason", m5.get("outcome") == "done" and "Export shipped" in m5.get("reason", "") and "delivered" in m5.get("reason", ""), m5)
+check("3 outcome done with the mover's words and the check named in the reason, with no message id in it", m5.get("outcome") == "done" and "Export shipped" in m5.get("reason", "") and "shown on the screen" in m5.get("reason", "") and MID[5] not in m5.get("reason", ""), m5)
 check("3 the mover's outcome text is the item's", "- shipped" in m5.get("outcome_text", ""), m5)
 check("3 the live fields are gone", not ({"check", "delivered", "needs", "next"} & set(m5)), m5)
 check("3 the mover is told of the close, once", len([t for t in told if t[0] == "check"]) == 1, told)
@@ -260,7 +263,7 @@ ctext = (pathlib.Path(STACK) / "stackshot/web/tools/text/complete.md").read_text
 check("6 complete.md says a request item stays open until the reply is drawn", "delivered" in ctext and "drawn" in ctext, ctext[:200])
 close(16)
 g = _wt_get.stackshot_get("a16")
-check("6 get shows the check and what the pass last read", "delivered home-front" in g and "closes the item" in g, g)
+check("6 get shows the check and what the pass last read", "check: the reply that carried the result is shown on the screen" in g and "home-front" not in g.split("check:",1)[1].split("\n",1)[0] and "closes the item" in g, g)
 state(MID[16], "answered"); tick()
 g = _wt_get.stackshot_get("a16")
 check("6 …with the last state", "answered" in g, g)
