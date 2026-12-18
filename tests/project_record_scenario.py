@@ -326,6 +326,16 @@ with TestClient(app) as c:
     try: st_e, rec_e = _read("projects/vanished"); st_l, rec_l = _read("projects/alpha")
     finally: _boards.other_records_by_board = _was
     check("archived project read: names the boards whose live record holds the page now", st_e == 200 and rec_e.get("live_on") == ["other-board"], (st_e, rec_e))
+    _own = "this-board"; _unread_was, _name_was = _boards.other_records_by_board, _boards.main_name; _boards.main_name = lambda: _own
+    def _fake_recs(unreadable=None):
+        if unreadable is not None: unreadable.append(("broken-board", "project-record.json: unreadable"))
+        return {"other-board": {"prj_other001": {"page": "projects/vanished", "status": "active"}}, _own: {"prj_own00001": {"page": "projects/vanished", "status": "active"}}}
+    _boards.other_records_by_board = _fake_recs
+    try: st_u, rec_u = _read("projects/vanished")
+    finally: _boards.other_records_by_board, _boards.main_name = _unread_was, _name_was
+    check("archived project read: an unreadable board is named in live_on_unread, so an empty live_on is never proof", st_u == 200 and rec_u.get("live_on_unread") == ["broken-board"], (st_u, rec_u))
+    check("archived project read: this board's own record never shows in live_on", st_u == 200 and rec_u.get("live_on") == ["other-board"] and _own not in rec_u.get("live_on", []), (_own, rec_u))
+    check("archived project read: with every board readable there is no live_on_unread key", "live_on_unread" not in rec_e, rec_e)
     check("archived project read: an active project's read is unchanged (no archive keys)", st_l == 200 and rec_l.get("retired") is False and not ({"archived", "archive", "live_on"} & set(rec_l)), (st_l, rec_l))
     rc_a, o_a = run("get", "project", "projects/vanished"); check("client.py get project of an archived project: the JSON says archived, exit 0", rc_a == 0 and json.loads(o_a).get("archived") is True, (rc_a, o_a[:300]))
     st, body = client.get("page-ts", A_ID); check("client.get page-ts passes a project id", st == 200 and json.loads(body)["key"] == "projects/alpha", (st, body))

@@ -80,30 +80,33 @@ def _in_locale(got: tuple[int, str, str], locale: str, fields: tuple[str, ...]) 
     return (status, ctype, _words.localize_rows(body, _words.Words(locale), fields)) if status == 200 and locale == "ko" else got
 
 
-def _live_on(page: str) -> list[str]:
-    """The other boards of this machine whose project record holds a live (not archived) record of the page `page`, sorted. [] when none, or when a board's record cannot be read."""
-    try:
-        return sorted(b for b, recs in _boards.other_records_by_board().items() if any(r.get("page") == page and r.get("status") != "archived" for r in recs.values()))
-    except Exception:
-        return []
+def _live_on(page: str) -> dict:
+    """What an archived project's answer says of where its page lives now: `live_on` = the other boards (never this one) whose project record holds a live (not archived) record of `page`, sorted;
+    `live_on_unread` = the boards whose record could not be read, only when there are any (an empty `live_on` is no proof then)."""
+    unread: list[tuple[str, str]] = []
+    recs = _boards.other_records_by_board(unread)
+    mine = _boards.main_name()
+    live = sorted(b for b, rs in recs.items() if b != mine and any(r.get("page") == page and r.get("status") != "archived" for r in rs.values()))
+    return {"live_on": live, **({"live_on_unread": sorted({b for b, _why in unread if b != mine})} if any(b != mine for b, _why in unread) else {})}
 
 
 def _say_archived(rec: dict) -> dict:
     """The record `get project` answers for a project: an active one as it is; an archived one (`retired` true) with `archived` true, `archive` = who, when, how and why the record says it
-    was archived (`at`, `by`, `how`, `why`; absent when only the page's status line says archived) and `live_on` = the other boards that hold a live record of its page now."""
+    was archived (`at`, `by`, `how`, `why`; absent when only the page's status line says archived), `live_on` = the other boards that hold a live record of its page now and `live_on_unread` = the boards that could not be read."""
     if not rec.get("retired"):
         return rec
     v = _pr.resolve(rec["id"]) or {}
-    return {**rec, "archived": True, **({"archive": v["retired"]} if v.get("retired") else {}), "live_on": _live_on(rec["key"])}
+    return {**rec, "archived": True, **({"archive": v["retired"]} if v.get("retired") else {}), **_live_on(rec["key"])}
 
 
 def _archived_without_page(key: str) -> dict | None:
-    """The answer of `get project` for an archived project the page registry does not hold (one with no page: the record keeps it and the registry is built from pages), else None."""
+    """The answer of `get project` for an archived project the page registry does not hold (one with no page: the record keeps it and the registry is built from pages), else None.
+    The shape is the archived-answer subset (id, key, title, name, type, hub, scope, agents {}, status, retired, listed, archived, archive, live_on), not a full registry record."""
     v = _pr.resolve(key)
     if not v or not v["archived"] or v["via"] == "sub_page":
         return None
     return {"id": v["id"], "key": v["page"], "title": v["title"], "name": v["name"], "type": v["type"], "hub": v["hub"], "scope": v["scope"], "agents": {}, "status": "archived", "retired": True,
-            "listed": False, "archived": True, **({"archive": v["retired"]} if v.get("retired") else {}), "live_on": _live_on(v["page"]) if v["page"] else []}
+            "listed": False, "archived": True, **({"archive": v["retired"]} if v.get("retired") else {}), **(_live_on(v["page"]) if v["page"] else {"live_on": []})}
 
 
 def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
@@ -130,7 +133,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
         return 200, "text/markdown; charset=utf-8", _hooks().rules_text("full")
     if what == "brief":
         return 200, "text/plain; charset=utf-8", _hooks().rmod_render(str(_store.STORE), "brief")
-    if what == "project":               # phase A: one project's record by id, full key or bare slug: {id, key, keeper, agents}; an archived project's also says archived: true, archive {at, by, how, why}, live_on [boards]
+    if what == "project":               # phase A: one project's record by id, full key or bare slug: {id, key, keeper, agents}; an archived project's also says archived: true, archive {at, by, how, why}, live_on [boards], live_on_unread [boards]
         key = str(params.get("key") or "").strip()
         if not key or len(key) > 200:
             return 400, "text/plain", "key = a project: its id (prj_<8 hex>), its page key or its bare slug"
@@ -218,7 +221,7 @@ def _client_get(what: str, params: dict[str, str]) -> tuple[int, str, str]:
             return 200, "application/json", json.dumps(_request_item.listing(int(hours), _words.Words(locale)), ensure_ascii=False)
     if what == "for-you":               # the For you list: {"generated", "rows": newest first}
         return 200, "application/json", json.dumps(_words.localize_for_you(_fy.payload(), _words.Words(locale)), ensure_ascii=False)
-    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on) | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
+    return 404, "text/plain", NO_SUCH_READ + ": registry | rules | brief | requests[?done_hours=<n>][&locale=<en|ko>] | project?key=<id | page key | slug> (an archived project's answer says archived: true, archive, live_on, live_on_unread) | projects?scope=<" + "|".join([*_prj.scopes(), "all"]) + r">[&q=<text>] | agent-name?key=<project>&names=<a,b,c> | page-ts?key=<page key or project id> | items?key=<session>[&locale=<en|ko>] | involved?key=<session>[&locale=<en|ko>] | item-facts?key=<session>&ids=<id,…> | asks-named?key=<session>&since=<epoch> | item-record?key=<item id> | search?q=<words>[&limit=<n>][&locale=<en|ko>] | open-records?key=<session> | anchors-record | projects-record | roster | answer?key=<item id>[&locale=<en|ko>] | notice?key=<notice id> | holds[?locale=<en|ko>] | inbox-holds[?key=<key>] | inbox-waiting?key=<name[,id]> | for-you[?locale=<en|ko>] | your-move[?locale=<en|ko>] | test-items | whoami | config | roles | state-files"
 
 
 def _json_file(path: Any) -> Any:
