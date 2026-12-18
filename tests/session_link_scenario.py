@@ -71,6 +71,17 @@ nxt = tp._terminal_next("zeta-old", "which one?")
 check("the terminal prompt's next line carries the id link", f"https://sala.example.org/s/{LIVE}" in nxt and "zeta-old" not in nxt.split(" open ", 1)[-1].split(" and answer")[0], nxt)
 check("... a retired session's too", f"https://sala.example.org/s/{GONE}" in tp._terminal_next("gone-one", "q?"), tp._terminal_next("gone-one", "q?"))
 check("... an unknown name's by the name", "https://sala.example.org/s/cloud-only" in tp._terminal_next("cloud-only", "q?"), tp._terminal_next("cloud-only", "q?"))
+# ---- [fleet] operator_session as the new name, the old name or the id: one project
+from stackshot.service import stall as _stall
+_cfg_get, _roles = _stall._cfg.get, _stall._anc.session_roles
+_stall._anc.session_roles = lambda *a, **k: {"zeta-new": {"role": "back", "project": "projects/example"}}
+try:
+    for who in ("zeta-new", "zeta-old", LIVE):
+        _stall._cfg.get = lambda sect, key, *a, _w=who, **k: _w if (sect, key) == ("fleet", "operator_session") else _cfg_get(sect, key, *a, **k)
+        got = _stall.stall_pause_log_project()
+        check(f"operator_session {who}: its project", got == "projects/example", got)
+finally:
+    _stall._cfg.get, _stall._anc.session_roles = _cfg_get, _roles
 # ---- Android
 p = f'<a href="https://sala.example.org/s/{LIVE}" target="_blank" rel="noopener">x</a>'
 check("the Android form reads the prefix up to {id}", AL.plain_session_links(p, VIEW) == f'<a href="https://sala.example.org/s/{LIVE}">x</a>', AL.plain_session_links(p, VIEW))
