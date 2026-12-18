@@ -35,6 +35,14 @@ A splitter left enabled after the config gave the port back does not start at th
 
 Before the server is rolled back to a commit from before the splitter's unit existed, undo the move with the two steps above. Such a rollback takes the module of the splitter's check out of the checkout and leaves the unit installed: a splitter that is running goes on, but from its next start, a reboot's included, the check cannot run, so the splitter does not start and nothing answers at the old address.
 
+### An app-only listener
+
+`[frontdoor_splitter] app_listen_port` is optional. Unset or 0, the Caddyfile is what it always was. Set to a port, `./install.sh units` adds a second site block, `http://:<port>`, on the loopback address only (the global `trusted_proxies` option covers it). It is for a second hostname that only the sala app uses, the app-only hostname.
+
+The block carries no connector route. It strips the same identity headers as the main block, then answers 404 on `/mcp`, `/client`, `/frontdoor` (each with everything under it), `/.well-known/*`, `/authorize`, `/token`, `/register`, `/consent`, `/auth/callback` and `/join`. Each other board's prefix goes to that board and everything else to the board with the same retry as the main block, so the app's own routes (`/app-signin/*`, `/app-update/*`, `/sessions/*` and its root calls) reach the board relay. The hostname is gated by the sala sign-in, not by the browser login, so it must not offer the connector's paths, whose sign-in it does not run.
+
+The port must be a whole number from 1024 to 65535 and differ from `listen_port`, `[server] port`, the front door's and the sign-in service's ports and every `[[frontdoor.backends]]` url port. Any other value is refused: `install.sh` renders nothing and the splitter's start check fails with a message that names the key. A change needs `./install.sh units` and a restart of the splitter. Pointing the app-only hostname at the port, with a tunnel ingress line, is the operator's step; nothing here touches DNS or the tunnel.
+
 ### Releases
 
 `deploy.sh` restarts the front door and the sign-in service with the board, where their units are turned on: enabled, or running. A unit that failed and is not enabled is off (`disable --now` leaves the failed state behind), so no release restarts or checks it. It restarts a running splitter only when the splitter's unit or Caddyfile template changed. After the board's health check, with at least one front door unit turned on, the deploy runs

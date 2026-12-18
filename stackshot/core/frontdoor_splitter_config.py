@@ -31,6 +31,7 @@ from stackshot.core import frontdoor_config as _door, frontdoor_signin_config as
 TABLE = "frontdoor_splitter"
 DEFAULT_CADDY = "/usr/bin/caddy"
 MCP_PATH = "/mcp"                               # the front door serves this path and no other, so the splitter sends this one to it
+APP_PORTS = range(1024, 65536)                  # the ports `app_listen_port` may take
 _HOST = re.compile(r"[A-Za-z0-9.:-]+")          # a listen host that can be written into a unit and a Caddyfile as it is
 _PROGRAM = re.compile(r"/[A-Za-z0-9._+/-]+")    # a program's path that a unit can name as it is: absolute, no space, quote or %
 _LOCAL = frozenset({"127.0.0.1", "::1", "localhost"})   # the hosts a board's url may name: the splitter proxies to this machine only
@@ -41,6 +42,8 @@ class Settings:
     present: bool                    # the config has a [frontdoor_splitter] table
     port: int = 0                    # 0: no usable listen_port
     caddy: str = DEFAULT_CADDY       # the Caddy the unit runs
+    app_port: int = 0                # 0: no app-only listener (key unset or 0)
+    app_bad: str = ""                # why `app_listen_port` is not usable ("" when it is, or unset)
 
 
 def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
@@ -66,7 +69,14 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     if not isinstance(caddy, str) or not _PROGRAM.fullmatch(caddy):
         out.append(f"[{TABLE}] caddy = {str(t.get('caddy'))[:60]!r} is not the absolute path of a program (no spaces or quotes in it), so {DEFAULT_CADDY} is used")
         caddy = DEFAULT_CADDY
-    return Settings(True, port, caddy), out
+    app, app_bad = 0, ""
+    raw_app = t.get("app_listen_port")
+    if raw_app is not None and raw_app != 0:
+        if isinstance(raw_app, bool) or not isinstance(raw_app, int) or not APP_PORTS.start <= raw_app < APP_PORTS.stop:
+            app_bad = f"[{TABLE}] app_listen_port = {str(raw_app)[:60]!r} is not a whole number from {APP_PORTS.start} to {APP_PORTS.stop - 1} (leave it out for no app-only listener)"
+        else:
+            app = raw_app
+    return Settings(True, port, caddy, app, app_bad), out
 
 
 def _board(cfg: dict[str, Any] | None) -> tuple[str, int, str]:
@@ -134,6 +144,20 @@ def board_routes(cfg: dict[str, Any] | None = None) -> tuple[list[tuple[str, str
     return routes, out
 
 
+def _backend_ports(cfg: dict[str, Any] | None) -> list[tuple[str, int]]:
+    """(name, port) of every `[[frontdoor.backends]]` whose url names a port (any kind): the ports `app_listen_port` must not take."""
+    raw = _cfg.get("frontdoor", "backends", cfg=cfg)
+    found: list[tuple[str, int]] = []
+    for r in raw if isinstance(raw, list) else []:
+        try:
+            p = urlsplit(r["url"].strip()).port if isinstance(r, dict) and isinstance(r.get("url"), str) else None
+        except ValueError:
+            p = None
+        if p:
+            found.append((str(r.get("name", "?"))[:40], p))
+    return found
+
+
 def blocking(settings: Settings, cfg: dict[str, Any] | None = None) -> list[str]:
     """Why the splitter is neither rendered nor started with this config ([] when it is)."""
     if not settings.present:
@@ -159,6 +183,15 @@ def blocking(settings: Settings, cfg: dict[str, Any] | None = None) -> list[str]
             out.append(f"{label} = {h[:60]!r} is not a host name or address the splitter can connect to")
     if door.present:
         out += board_routes(cfg)[1]
+    if settings.app_bad:
+        out.append(settings.app_bad)
+    elif settings.app_port:
+        door_, signin_ = _door.parse(cfg)[0], _signin.parse(cfg)[0]
+        used = {"listen_port": settings.port, "[server] port": port, "the front door's port": door_.port if door_.present else 0,
+                "the sign-in service's port": signin_.port if signin_.present else 0, **{f"the port of board {n!r}": p for n, p in _backend_ports(cfg)}}
+        clash = [what for what, p in used.items() if p == settings.app_port]
+        if clash:
+            out.append(f"[{TABLE}] app_listen_port {settings.app_port} is already used by {', '.join(clash)}: give the app-only listener a port of its own")
     if settings.port and settings.port == port:
         out.append(f"listen_port {settings.port} is the port [server] port gives the board: the splitter takes a port only after the board's settings moved the board to another one")
     elif settings.port and door.present and signin.present:
@@ -183,6 +216,25 @@ def board_routes_text(cfg: dict[str, Any] | None = None) -> str:
     found = board_routes(cfg)[0]
     return ("\t\t# the other boards of [[frontdoor.backends]], each at /<its name> and under /<its name>/ (written by install.sh from the front door's config)\n" if found else "") \
         + "".join(f"\t\t@b_{a} path /{a} /{a}/*\n\t\treverse_proxy @b_{a} {hp}\n" for a, hp in found)
+
+
+_STRIP = re.compile(r"(?m)^\t\trequest_header -\S+\n")
+_DEFAULT = re.compile(r"(?ms)^\t\treverse_proxy @BOARD_ADDR@ \{\n.*?^\t\t\}\n")
+CLOSED_PATHS = ("/mcp /mcp/*", "/client /client/*", "/frontdoor /frontdoor/*", "/.well-known/*", "/authorize", "/token", "/register", "/consent", "/auth/callback", "/join")
+
+
+def app_site_text(template: str, settings: Settings, cfg: dict[str, Any] | None = None) -> str:
+    """The Caddyfile text (ending in a newline) of the app-only site block, to append to the rendered template: "" when `app_listen_port` is not set. The header strip and the default
+    backend are taken from `template` (the main block's own lines, so the two cannot drift), the board routes from `board_routes_text`. No connector route: every path in CLOSED_PATHS answers 404."""
+    if not settings.app_port:
+        return ""
+    strip, default = _STRIP.findall(template), _DEFAULT.search(template)
+    if not strip or default is None:
+        raise ValueError("the splitter template has no identity header strip or no default backend to copy")
+    closed = "".join(f"\t\t@app_closed_{i} path {p}\n\t\trespond @app_closed_{i} 404\n" for i, p in enumerate(CLOSED_PATHS))
+    return (f"\n# the app-only listener ([{TABLE}] app_listen_port): the same board, none of the connector's routes (the hostname that reaches it is gated by the sala sign-in)\n"
+            f"http://:{settings.app_port} {{\n\tbind 127.0.0.1\n\troute {{\n\t\t# a client's own copy of any identity header goes first\n" + "".join(strip) + closed
+            + board_routes_text(cfg) + default.group(0) + "\t}\n}\n")
 
 
 def notes(cfg: dict[str, Any] | None = None) -> list[str]:
