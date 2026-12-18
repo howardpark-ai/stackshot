@@ -9,7 +9,7 @@ the mover itself, retired or gone, or already tried for the item, is skipped.
   ask_text(...)                                            the message the model is asked with
 
 The decision. A mover whose pane is working (busy, or running on another machine) has taken the item: wait. An awake mover that is idle, with the stall found by trigger A, is woken once. Anything else (a sleeping,
-shell-only or gone pane, or a wake that was not answered) sends the item to the first rung whose pane is awake and not tried before. When no rung is awake the owner's front agent is told (a wake, the item stays where it is)."""
+bare-shell (claude gone) or gone pane, or a wake that was not answered) sends the item to the first rung whose pane is awake and not tried before. When no rung is awake the owner's front agent is told (a wake, the item stays where it is)."""
 from __future__ import annotations
 
 import json
@@ -60,7 +60,7 @@ SYSTEM = (
     '{"action": "wake", "to": "<session>", "text": "<one or two plain sentences for that session>"}  - tell the session about the item, leave the item where it is\n'
     '{"action": "reroute", "to": "<session>", "text": "<one or two plain sentences>"}  - give the item to that session\n'
     '{"action": "wait"}  - nothing is wrong that a message would fix\n\n'
-    "`to` must be copied exactly from the list of sessions, and only a session marked awake can be given an item. A session that is asleep, a shell, or gone has not taken the item. Prefer waking the mover when its pane is awake "
+    "`to` must be copied exactly from the list of sessions, and only a session marked awake can be given an item. A session that is asleep, a bare shell (claude is gone), or gone has not taken the item; a pane that waits on a background task shows as idle and is awake. Prefer waking the mover when its pane is awake "
     "and idle; prefer the first awake session of the list when the mover's pane is not awake. Never name a person and never ask anyone a question."
 )
 

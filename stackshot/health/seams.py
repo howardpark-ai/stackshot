@@ -41,7 +41,7 @@ def _rows(who: str) -> list[dict[str, Any]]:
 
 
 def pane(who: str) -> str:
-    """What the session's pane is doing: busy (a turn is running), idle (awake, waiting at its prompt), shell (the process is a shell, no session), asleep (every running row of it sleeps), gone (a retired session
+    """What the session's pane is doing: busy (a turn is running), idle (awake, waiting at its prompt; this includes a pane whose turn is over with a background task running, which the CLI calls `shell` and which takes a line), shell (the process is a bare shell, claude is gone), asleep (every running row of it sleeps), gone (a retired session
     or a pane that ended), none (no heartbeat row at all), remote (running on another machine: the server cannot see its turn, so it counts as working), or "" for a name that is no session (a person)."""
     from stackshot.service import handoff as _h
     from stackshot.fleet import liveness as _lv
@@ -55,7 +55,11 @@ def pane(who: str) -> str:
     if why:
         return "none" if "no pane of it is in the heartbeat" in why else "gone"
     st = _status(who)
-    if st in ("busy", "idle", "shell"):
+    if st == "shell":
+        # The CLI's word for "turn over, a background task still running": claude waits at the prompt and takes a line. Only a pane whose claude is gone (the wake path's NO_PANE) is a bare shell.
+        from stackshot.service import fleet_events as _fe
+        return "idle" if _fe.awake(who)[0] else "shell"
+    if st in ("busy", "idle"):
         return st
     try:
         run = [r for r in _rows(who) if _lv.running(r)]
