@@ -202,6 +202,11 @@ def check_label(check: str) -> str:
     return f"item_closed {_gh.shown(arg)}" if kind == "item_closed" and arg else check_lane_shown(check)
 
 
+def check_shown(check: str) -> str:
+    """The check in the words of a line a person reads (a close reason, the History): a delivered check carries the sender's message id, which is for the server's records, so it reads as what it waits for."""
+    return "the reply that carried the result is shown on the screen" if str(check or "").startswith("delivered ") else check_label(check)
+
+
 def unit_run(argv: list[str]) -> str:
     """Run `argv` (systemctl's), its stdout: no shell. Replaced by a test with a stub that records the argv."""
     r = subprocess.run(argv, capture_output=True, text=True, timeout=20)
@@ -469,7 +474,7 @@ def _live_read_held(gid: str, it: dict[str, Any], check: str, now: float) -> str
     it["metadata"] = meta
     it["updated"] = it["state_updated"] = now
     with _writes.ITEM_LOCK:
-        _writes.save(gid, it, note=f"done check passed: {label}; the item stays open because it is marked `{_live_read.MARK}`: it closes with a complete that carries a `{_live_read.PROOF}` line", activity=_activity.EVENT)
+        _writes.save(gid, it, note=f"done check passed: {check_shown(check)}; the item stays open because it is marked `{_live_read.MARK}`: it closes with a complete that carries a `{_live_read.PROOF}` line", activity=_activity.EVENT)
     print(f"check: {gid} not closed, {label} passed but the item is marked {_live_read.MARK} — {it.get('subject')}", file=sys.stderr, flush=True)
     return label
 
@@ -498,7 +503,7 @@ def _close_write(gid: str, it: dict[str, Any], check: str, now: float) -> tuple[
         meta.pop(k, None)
     label = check_label(check)
     said = str(held.get("reason") or "").strip().rstrip(".;")
-    meta["outcome"], meta["reason"] = "done", _fg._fit((f"{said}; " if said else "") + f"done check passed: {label}", _fg._close_reason_max())     # kept to the reason limit a session's close is held to
+    meta["outcome"], meta["reason"] = "done", _fg._fit((f"{said}; " if said else "") + f"done check passed: {check_shown(check)}", _fg._close_reason_max())     # kept to the reason limit a session's close is held to
     if str(held.get("outcome_text") or "").strip():
         meta["outcome_text"] = str(held["outcome_text"]).strip()      # the mover's own end state, as its close gave it
     it["status"] = "completed"; it["metadata"] = meta
@@ -536,11 +541,11 @@ def _fail_write(gid: str, it: dict[str, Any], check: str, why: str, now: float) 
     meta = dict(it.get("metadata") or {})
     meta.pop("check", None); meta.pop("idle", None); meta.pop("waiting", None); meta.pop("watch_reason", None)
     label = check_label(check)
-    meta["wait_failed"] = {"what": f"check {label}", "why": why, "at": now}
+    meta["wait_failed"] = {"what": f"check {check_shown(check)}", "why": why, "at": now}
     it["metadata"] = meta
     it["updated"] = it["state_updated"] = now
     with _writes.ITEM_LOCK:
-        _writes.save(gid, it, note=f"check failed: {label}: {why}; the item stays open")
+        _writes.save(gid, it, note=f"check failed: {check_shown(check)}: {why}; the item stays open")
     print(f"check: {gid} failed, {label}: {why} — {it.get('subject')}", file=sys.stderr, flush=True)
     return label
 
@@ -552,7 +557,7 @@ def check_wait(gid: str, it: dict[str, Any], check: str) -> None:
     items[gid]["met"], keeps the check text); the first pass after the decision is cleared closes the item as any passed check does."""
     label = check_label(check)
     with _writes.ITEM_LOCK:
-        _writes.save(gid, it, note=f"done check met: {label}; the item needs {_mgates.asked_word(it.get('metadata') or {})}'s decision, so it stays open and the server closes it once the decision is cleared", activity=_activity.EVENT)
+        _writes.save(gid, it, note=f"done check met: {check_shown(check)}; the item needs {_mgates.asked_word(it.get('metadata') or {})}'s decision, so it stays open and the server closes it once the decision is cleared", activity=_activity.EVENT)
     print(f"check: {gid} met, {label}: waits for the decision before it closes — {it.get('subject')}", file=sys.stderr, flush=True)
 
 

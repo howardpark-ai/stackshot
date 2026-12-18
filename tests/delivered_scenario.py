@@ -153,7 +153,7 @@ state(MID[5], "drawn", "2026-12-10T21:50:03+09:00")
 closed = tick()
 m5 = rd(5)["metadata"]
 check("3 drawn closes it on the next pass", closed == ["a5"] and rd(5)["status"] == "completed", (closed, rd(5)["status"]))
-check("3 outcome done with the mover's words and the check named in the reason", m5.get("outcome") == "done" and "Export shipped" in m5.get("reason", "") and "delivered" in m5.get("reason", ""), m5)
+check("3 outcome done with the mover's words and the check named in the reason, with no message id in it", m5.get("outcome") == "done" and "Export shipped" in m5.get("reason", "") and "shown on the screen" in m5.get("reason", "") and MID[5] not in m5.get("reason", ""), m5)
 check("3 the mover's outcome text is the item's", "- shipped" in m5.get("outcome_text", ""), m5)
 check("3 the live fields are gone", not ({"check", "delivered", "needs", "next"} & set(m5)), m5)
 check("3 the mover is told of the close, once", len([t for t in told if t[0] == "check"]) == 1, told)

@@ -1131,6 +1131,31 @@ Covers:
     check("6b Korean text is cut at a word within the limit", 0 < len(got) <= LIM and KO.startswith(got + " ") and "proj" not in got, (len(got), got))
     check("6b a line with no id is as it was", _ri._title("Build the weekly export page") == "Build the weekly export page")
 
+    # ---- 6c. a relayed message: the quoted time prefix, `Add to item N.` and a relay tag are no part of the title, and no message id is on any line a person reads
+    ID_RX = re.compile(r"\bm-[0-9a-f]{8}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b")
+    RELAYED = "[answer] Pat 14:39 KST original: Add to item 12. Build the monthly totals page for every team. Then tell me when it is up."
+    seen_keys = set(items())
+    out, push, err = send("my-builder", RELAYED)
+    got = [v for k, v in items().items() if k not in seen_keys]
+    check("6c the relayed message files one item", len(got) == 1, (out, err))
+    if got:
+        it = got[0]; m = it["metadata"]
+        words = {"title": it["subject"], "next": m.get("next", ""), "description": it.get("description", "")}
+        check("6c no message id or session id on the title, the next line or the description", not any(ID_RX.search(v) for v in words.values()), words)
+        check("6c the title is the short request sentence", it["subject"] == "Build the monthly totals page for every team" and len(it["subject"]) <= LIM, it["subject"])
+        check("6c the next line says what is asked and asks for a rewrite on the first write", "Build the monthly totals page for every team" in m["next"] and "rewrite the title and this line in one short sentence" in m["next"], m.get("next"))
+        check("6c the link to the message stays in metadata.request.message", bool(ID_RX.fullmatch(str(m["request"].get("message") or ""))), m.get("request"))
+
+    # ---- 6d. the report of open items that still show an id (read only)
+    from stackshot.tools import internal_id_report as _iir
+    fx = {"x#1": {"status": "open", "subject": "Quote of m-0123abcd", "description": "- fine\n- from message m-89abcdef", "metadata": {"next": "a: do what message m-0123abcd asks", "request": {"message": "m-0123abcd"}}},
+          "x#2": {"status": "open", "subject": "Plain title", "description": "- fine", "metadata": {"next": "a: go", "ask": "Decide: session 0123abcd-0123-4abc-89ab-0123456789ab"}},
+          "x#3": {"status": "completed", "subject": "Old m-0123abcd", "metadata": {}},
+          "x#4": {"status": "open", "subject": "No id here", "description": "- the form m-1 is short", "metadata": {"request": {"message": "m-0123abcd"}}}}
+    rows = _iir.findings(fx)
+    check("6d the report lists the open items with an id on a line a person reads, by field", [(r[1]) for r in rows] == ["title", "next", "description", "ask"] and len({r[0] for r in rows}) == 2, rows)
+    check("6d a closed item, a short m- word and metadata.request are left out", all(not r[0].endswith(("3", "4")) for r in rows), rows)
+
     # ---- 7. the list
     FIELDS = ["board", "number", "shown", "url", "title", "requested_by", "asked_at", "mover", "state", "done_at", "outcome", "progress", "progress_at", "message_id", "from_request"]
     def read(**params):
