@@ -1,0 +1,79 @@
+"""tools/translate_retranslate_plain.py — find the cached Korean strings that are in the plain register (they end in a plain verb form where the translator now asks for polite Korean) and drop them from the cache, so the next round of the translator translates them again.
+
+  tools/translate_retranslate_plain.py            DRY RUN (the default): reads the item caches, writes nothing; lists each string that fails the register check (the item, the start of its Korean) and the totals.
+  tools/translate_retranslate_plain.py --apply    drops each such string, and its tries and parked mark, from its item's cache file, one item at a time under the cache's own lock (the one the server's thread takes), then reads the item back.
+
+The instance is the one of the config (STACKSHOT_CONFIG, else the usual search), so one run is one board: the caches are `<state>/translations/ko/<id>.json`, `strings` mapping the sha256 of the stripped English text to its Korean. The check is the one the translator
+applies to a new answer (translate._plain). A canvas's cache (`canvas-<n>.json`) is left alone: a canvas page's text is not held to the register. Nothing here calls a model or spends anything; the dropped strings are translated again by the server's thread
+(or `stackshot translate --backfill`) when it next looks at their items, under the daily cap, and an item the server does not touch again is picked up by the backfill. Running it again changes nothing.
+Exit codes: 0 done, a dry run, or nothing to do · 1 a cache file cannot be written or the read-back found a plain string left."""
+from __future__ import annotations
+import os as _os, sys as _sys
+if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py): the checkout must be importable
+    _here = _os.path.dirname(_os.path.abspath(__file__))
+    _sys.path[:] = [_os.path.dirname(_os.path.dirname(_here))] + [p for p in _sys.path if _os.path.abspath(p or ".") != _here]
+
+import argparse
+from pathlib import Path
+
+from stackshot.service import translate as tr
+
+SHOW = 60       # how much of a Korean string is shown
+
+
+def files() -> list[Path]:
+    """The item caches, in name order: not a canvas's, not the lock or the change stamp."""
+    d = tr.cache_dir()
+    return sorted(p for p in d.glob("*.json") if not p.name.startswith("canvas-")) if d.is_dir() else []
+
+
+def plain_in(strings: dict[str, str]) -> list[str]:
+    """The keys whose Korean is in the plain register."""
+    return [k for k, v in strings.items() if isinstance(v, str) and tr._plain(v)]
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description="Drop the cached Korean strings in the plain register so that the translator makes them again: a dry run by default.")
+    ap.add_argument("--apply", action="store_true", help="drop them from the caches (one item at a time, under the cache's lock)")
+    a = ap.parse_args(argv)
+    print(f"caches: {tr.cache_dir()}")
+    found = dropped = 0
+    left = []
+    for path in files():
+        gid = path.stem
+        hit = plain_in(tr._read(path)["strings"])
+        if not hit:
+            continue
+        found += len(hit)
+        strings = tr._read(path)["strings"]
+        for k in hit:
+            print(f"{gid}  {k[:12]}  {strings[k][:SHOW]!r}")
+        if not a.apply:
+            continue
+        try:
+            with tr._cache(gid) as c:
+                for k in plain_in(c["strings"]):
+                    c["strings"].pop(k)
+                    c["tries"].pop(k, None)
+                    c["parked"].pop(k, None)
+                    dropped += 1
+        except OSError as e:
+            print(f"{gid}: cannot be written: {e}")
+            return 1
+        left += plain_in(tr._read(path)["strings"])
+    print(f"\nplain strings: {found}   dropped: {dropped}")
+    if not found:
+        print("nothing to do: no cached string is in the plain register")
+        return 0
+    if not a.apply:
+        print("dry run: nothing written; --apply drops them")
+        return 0
+    if left:
+        print(f"read-back: {len(left)} plain strings are still cached")
+        return 1
+    print("read-back: no plain string is cached")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(_sys.argv[1:]))

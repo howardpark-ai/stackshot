@@ -21,6 +21,7 @@
   19  an option label that repeats its letter ("A: ...") is translated as a screen shows it, without the letter
   20  an answer with an unnumbered line after a numbered one is joined, not thrown away; a multi-line string whose answer has the wrong line numbers is asked again one line a call
   21  a string out of tries is parked, retried by the watcher after 1 hour, 6 hours and 24 hours, then given up with one line on stderr
+  22  the register: a sentence that ends in a plain verb form (-da, -jwo, -hae and the like) is rejected and a polite one, a noun fragment or a label is taken; a plain answer then a polite one is stored after one failed try; a canvas page's text nodes are not held to it
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
@@ -208,6 +209,79 @@ def run(t, gid, path):
     except tr.Stop as e:
         return str(e)
     return ""
+
+
+# ---------------------------------------------------------------- 2b  the register: a sentence for a reader is polite Korean, never plain (the Korean below is written as escapes)
+STEP = "Do the test-email check on your two Google Cloud contacts and write back what you see"
+HEAD = "\uB450 Google Cloud \uC5F0\uB77D\uCC98\uC5D0\uC11C test-email \uD655\uC778\uC744 \uD558\uACE0"
+PLAIN_ANSWERS = {
+    "write it back (-\uC918)": HEAD + " \uBCF8 \uB0B4\uC6A9\uC744 \uC801\uC5B4 \uC918",
+    "tell me (-\uC918)": HEAD + " \uC5B4\uB5BB\uAC8C \uBCF4\uC774\uB294\uC9C0 \uC54C\uB824 \uC918",
+    "do it (-\uD55C\uB2E4)": HEAD + " \uBCF8 \uB0B4\uC6A9\uC744 \uC801\uB294\uB2E4. \uC774\uC5B4\uC11C \uD655\uC778\uD55C\uB2E4",
+    "a feeling (-\uB4E0\uB2E4)": HEAD + " \uBCF8 \uB0B4\uC6A9\uC744 \uC801\uC744 \uD544\uC694\uAC00 \uC788\uB2E4\uB294 \uC0DD\uAC01\uC774 \uB4E0\uB2E4",
+    "a plain sentence among polite ones": "\uD655\uC778\uD574 \uBCF4\uC138\uC694. \uACB0\uACFC\uB97C \uC801\uC5B4 \uC918.\n\uADF8\uB2E4\uC74C \uC54C\uB824 \uC8FC\uC138\uC694",
+    "plain after a link and a code span": "[\uBCF4\uACE0\uC11C](https://example.com/r)\uB97C `check()` \uB85C \uD655\uC778\uD55C\uB2E4",
+    "-\uD574": HEAD + " \uBC14\uB85C \uD655\uC778\uD574",
+    "-\uC5B4": HEAD + " \uB0B4\uC6A9\uC744 \uC77D\uC5B4",
+    "-\uC9C0": HEAD + " \uBB50\uAC00 \uBCF4\uC774\uB294\uC9C0",
+    "-\uAE4C": HEAD + " \uBB58 \uC801\uC744\uAE4C",
+    "-\uB77C": HEAD + " \uC801\uC73C\uB77C",
+    "-\uC57C": HEAD + " \uADF8\uAC8C \uB9DE\uB294\uC9C0 \uBCF4\uB294 \uAC70\uC57C",
+}
+POLITE_ANSWERS = {
+    "-\uC138\uC694": HEAD + " \uBCF8 \uB0B4\uC6A9\uC744 \uC801\uC73C\uC138\uC694. \uC774\uC5B4\uC11C \uD074\uB9AD\uD558\uC138\uC694",
+    "-\uC8FC\uC138\uC694": HEAD + " \uBCF8 \uB0B4\uC6A9\uC744 \uC801\uC5B4 \uC8FC\uC138\uC694",
+    "-\uD569\uB2C8\uB2E4": HEAD + " \uBCF8 \uB0B4\uC6A9\uC744 \uC801\uC2B5\uB2C8\uB2E4. \uB2E4\uC74C \uB2E8\uACC4\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4",
+    "-\uD574\uC694": HEAD + " \uBCF8 \uB0B4\uC6A9\uC744 \uC801\uC5B4\uC694. \uD655\uC778\uD574\uC694",
+    "-\uB2C8\uAE4C / -\uB098\uC694": "\uBB34\uC5C7\uC774 \uBCF4\uC785\uB2C8\uAE4C? \uC5B4\uB5BB\uAC8C \uBCF4\uC774\uB098\uC694?",
+    "-\uC2ED\uC2DC\uC624": "\uACB0\uACFC\uB97C \uC54C\uB824 \uC8FC\uC2ED\uC2DC\uC624",
+    "a noun fragment": "Gmail \uB85C\uADF8\uC778 \uD398\uC774\uC9C0",
+    "a noun fragment of two lines": "\uD14C\uC2A4\uD2B8 \uC774\uBA54\uC77C \uD655\uC778 \uACB0\uACFC\n\uD55C\uAD6D\uC5B4 \uBA54\uC2DC\uC9C0",
+    "a label line": "\uACB0\uACFC:",
+    "an English-only line": "Done",
+    "a polite sentence that ends in code": "\uB2E4\uC74C\uC744 \uC2E4\uD589\uD558\uC138\uC694: `make check`",
+    "a file name at the end": "\uB2E4\uC74C \uD30C\uC77C\uC744 \uC5F4\uC5B4 \uC8FC\uC138\uC694 translate.py",
+}
+for name, ans in PLAIN_ANSWERS.items():
+    check(f"register: {name} is rejected", tr._plain(ans), ans)
+for name, ans in POLITE_ANSWERS.items():
+    check(f"register: {name} is taken", not tr._plain(ans), ans)
+for name, ans in PLAIN_ANSWERS.items():
+    check(f"register: restore rejects {name} as plain register", rejected(STEP, lambda r, a=ans: joined([(r[0][0], a)])) == "plain register", rejected(STEP, lambda r, a=ans: joined([(r[0][0], a)])))
+for name, ans in POLITE_ANSWERS.items():
+    check(f"register: restore takes {name}", rejected(STEP, lambda r, a=ans: joined([(r[0][0], a)])) == "", rejected(STEP, lambda r, a=ans: joined([(r[0][0], a)])))
+MARKED = "Open `translate.py` and look at the column"
+check("register: a mark (code) is set aside before the check", rejected(MARKED, lambda r: joined([(1, MARK.search(r[0][1]).group() + " \uB97C \uC5F4\uC5B4 \uCE7C\uB7FC\uC744 \uBCF8\uB2E4")])) == "plain register")
+check("register: ... and a polite line with a mark passes", rejected(MARKED, lambda r: joined([(1, MARK.search(r[0][1]).group() + " \uB97C \uC5F4\uC5B4 \uCE7C\uB7FC\uC744 \uBCF4\uC138\uC694")])) == "")
+
+# a model that answers plain and then polite: the first answer is a failed try, the second is stored
+reset()
+one = put(1, STEP)
+answers = [PLAIN_ANSWERS["write it back (-\uC918)"], POLITE_ANSWERS["-\uC138\uC694"]]
+fake = Fake(answer=lambda u: joined([(n, answers.pop(0)) for n, _ in sent_lines(u)]))
+t = translator(fake)
+run(t, "a1", one)
+check("register: the first answer, plain, is not stored and counts as a try", cache_of("a1")["strings"] == {} and cache_of("a1")["tries"] == {tr.key(STEP): 1} and t.failed == 1, cache_of("a1"))
+run(t, "a1", one)
+check("register: the second answer, polite, is stored, with one failed try counted", cache_of("a1")["strings"] == {tr.key(STEP): POLITE_ANSWERS["-\uC138\uC694"]} and t.failed == 1 and t.stored == 1 and len(fake.calls) == 2, (cache_of("a1"), t.failed, t.stored, len(fake.calls)))
+# plain every time: three tries, then parked, nothing stored
+reset()
+one = put(1, STEP)
+fake = Fake(answer=lambda u: joined([(n, PLAIN_ANSWERS["tell me (-\uC918)"]) for n, _ in sent_lines(u)]))
+t = translator(fake)
+for _ in range(5):
+    run(t, "a1", one)
+c = cache_of("a1")
+check("register: plain every time: three tries, then parked, nothing stored", len(fake.calls) == 3 and c["strings"] == {} and tr.key(STEP) in c.get("parked", {}), (len(fake.calls), c))
+# the prompt asks for it
+check("register: the prompt asks for the polite register and forbids the plain one", "\uC874\uB313\uB9D0" in tr.SYSTEM and "\uBC18\uB9D0" in tr.SYSTEM and "one register throughout" not in tr.SYSTEM)
+# a canvas page's text nodes are not held to the register: the same plain answer is stored when it goes by `put`
+reset()
+batch = "Setup guide for the board\nOpen the report page"
+fake = Fake(answer=lambda u: joined([(1, "\uBCF4\uB4DC \uC124\uC815 \uC548\uB0B4"), (2, "\uBCF4\uACE0\uC11C \uD398\uC774\uC9C0\uB97C \uC5F0\uB2E4")]))
+t = translator(fake)
+put_to = lambda c, a: c["strings"].update({"batch": a})
+check("register: the text nodes of a canvas page are not held to it", t._source("canvas-1", batch, [], put_to) is True and cache_of("canvas-1")["strings"].get("batch", "").endswith("\uB2E4") and t.failed == 0, cache_of("canvas-1"))
 
 
 # ---------------------------------------------------------------- 5  spend
