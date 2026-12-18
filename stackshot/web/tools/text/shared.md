@@ -306,7 +306,7 @@ The alternatives of a decision, one per line: options=[{"label": "Approve", "lin
 "recommended": true}, {"label": "Decline", "line": "Wait a week", "recommended": false}]
 ({{OPTIONS_MIN}}-{{OPTIONS_MAX}} entries, exactly one recommended, each line at most {{OPTION_LINE_MAX}} characters).
 A yes/no decision lists Approve and Decline. Name who acts in every option, label and line ({{OWNER}}, a session's name,
-a role), never I, you, we, us or me. A label never opens with a lone letter ("B: strip", "Option C"): the board letters
+a role), never I, you, we, us or me (nor their Korean words, such as the ones for I, we and me). A label never opens with a lone letter ("B: strip", "Option C"): the board letters
 options itself, except with a mockup linked, where it draws them by name in the order given: name them as the mockup
 does, in its order.
 

@@ -1716,6 +1716,20 @@ res = _update_svc._update(gl, options=opt_pair("Flag", "we approve it"), ask="De
 check("actor: the Recommend-part note still works beside the actor note",
       "(note: the ask's Recommend part does not name the recommended option" in res and "(note: the line of option" in res and "Refused" not in res, res)
 check("actor: the options parameter, which both tools carry, carries the option rule", "Name who acts in every option, label and line" in _wt_text._T.param("OPTIONS") and "a role" in _wt_text._T.param("OPTIONS"), "")
+# Korean first person in an option label or line (and the ask line): the same reply note, never a refusal; whole words only
+for word in ["\ub0b4\uac00", "\uc81c\uac00", "\uc800\ub294", "\uc6b0\ub9ac\uac00", "\uc800\ud76c\uac00", "\ub098\ub294", "\ub098\ub3c4", "\ub098\ub97c", "\ub098\uc758", "\ub098\uc5d0\uac8c", "\uc800\uc5d0\uac8c", "\ub0b4\uac8c", "\uc6b0\ub9ac", "\ub098"]:
+    lab = actor_hits("Pat \ub9cc\ub4e4\uae30", f"{word} \ub9cc\ub4e0\ub2e4")
+    lab2 = actor_hits(f"{word} \ub9cc\ub4e0\ub2e4", "Pat builds it")
+    check(f"actor ko: \"{word}\" is noted in a line and in a label", "name who acts" in lab and "name who acts" in lab2 and f"says \u201c{word}\u201d" in lab2, (lab, lab2))
+res = actor_hits("\ub0b4\uac00 \ub9cc\ub4e4\uae30", "Pat \ud655\uc778")
+check("actor ko: the real case (label \"\ub0b4\uac00 \ub9cc\ub4e4\uae30\") is noted once, with a Korean example naming the member",
+      res.count("name who acts") == 1 and "option \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d says \u201c\ub0b4\uac00\u201d" in res and f"\u201c{_own_members.first_name()} \ub9cc\ub4e4\uae30\u201d instead of \u201c\ub0b4\uac00 \ub9cc\ub4e4\uae30\u201d" in res and "Refused" not in res, res)
+check("actor ko: the ask line is read too, the we-words only in an option",
+      "the ask line says \u201c\uc81c\uac00\u201d" in _dg._actor_note({"ask": "Decide: \uc81c\uac00 \ud560\uae4c\uc694 · Recommend: \uc608", "options": []})
+      and _dg._actor_note({"ask": "Decide: \uc6b0\ub9ac\uac00 \ud560\uae4c\uc694 · Recommend: \uc608", "options": []}) == "" and "says \u201c\uc6b0\ub9ac\uac00\u201d" in actor_hits("Pat \ub9cc\ub4e4\uae30", "\uc6b0\ub9ac\uac00 \ub9cc\ub4e0\ub2e4"), "")
+for line in ["\ub098\uc911\uc5d0 \ud655\uc778", "\ub098\uba38\uc9c0\ub294 Pat\uc774 \ud55c\ub2e4", "Pat\uc774 \ub9cc\ub098\uc11c \ud655\uc778", "Pat\uc774 \ub098\ub220\uc11c \ucc98\ub9ac", "Pat\uc774 \uc624\ub098 \ubcf8\ub2e4", "\ub098\ub204\uae30 \uc804\uc5d0 Pat\uc774 \ud655\uc778", "Pat\uc774 \ub098\uac00\uc11c \ubcf8\ub2e4", "\uc6b0\ub9ac\ub098\ub77c \uaddc\uc815 \ud655\uc778", "\uc800\ub141\uc5d0 Pat\uc774 \ud655\uc778",
+             "Pat\uc774 3\uc77c \ub0b4 \ud655\uc778", "Pat\uc774 \ub098\ub97c \uc218 \uc788\ub294 \uc9d0", "Pat\uc774 \ub098\ub294 \uc0c8\ub97c \ubcf8\ub2e4", "Aaron\uc774 \ub9cc\ub4e4\uae30", "Pat\uc774 \"\ub0b4\uac00 \ud55c\ub2e4\"\ub77c\uace0 \ub2f5\ud55c\ub2e4", "Pat\uc774 `\ub098\ub294` \ubcc0\uc218\ub97c \ubc14\uafbc\ub2e4", "\ub0b4\uc77c Pat\uc774 \ud655\uc778", "\uc81c\uc8fc\uc5d0\uc11c Pat\uc774 \ud655\uc778", "Pat\uc774 \uc81c\ub54c \ud655\uc778"]:
+    check(f"actor ko: \"{line}\" is no hit", actor_hits("Pat \ud655\uc778", line) == "" and actor_hits(line, "Pat acts") == "", (line, actor_hits("Pat \ud655\uc778", line)))
 bo = ui_render.Board(str(T / "store")); ip = bo.item_html(go)
 check("options: the item page lists them under the ask, the recommended one marked",
       '<b class="osub">Options</b><ol class="iopts"><li class=rec><b>Vendor A</b> <span class="badge rec">recommended</span><span class="oline">Cheaper, and ships next week.</span></li><li><b>Vendor B</b>' in ip, ip[ip.find('class="iask"'):ip.find('class="iask"') + 900])
