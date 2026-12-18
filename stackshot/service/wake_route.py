@@ -1,9 +1,9 @@
 """wake_route.py: where a stall wake or a hand-over notice goes when the pane it is meant for does not take it.
 
 A wake counts as taken only by a pane that is awake and working. `telling.tell_woken` asks `route` before it pushes a notice of a wake tag (`WAKE_TAGS`: the stall pass and the audit's stale wake send as
-`stall`; a cold call's and a hand-over's notice as `handoff`). The answer is the session that has the line, by the fallback order of `fleet_events.wake_taker`: the session the wake is meant for, the keeper of
-its project, the project's lead, the board's operator, the board's front agent, the first that is awake (`fleet_events.awake`: the agent-state snapshot's pane word and the sessions index's sleeping mark). With none
-awake the answer is "" and the caller records the wake undelivered on the item and tells the board's front agent. A notice of any other tag, and a read that fails, is sent as ever.
+`stall`; a cold call's and a hand-over's notice as `handoff`). The answer is the session that has the line, by the fallback order of `fleet_events.wake_taker`: the session the wake is meant for, the board's operator,
+the keeper of its project, the project's lead (never a front agent), the first that is awake (`fleet_events.awake`: the agent-state snapshot's pane word and the sessions index's sleeping mark). With none
+awake the answer is "" and the caller records the wake undelivered on the item and tells nobody else. A notice of any other tag, and a read that fails, is sent as ever.
 
 Imports the fleet events (and through them the domain) only; the telling reaches it through its hooks."""
 from __future__ import annotations
@@ -21,23 +21,22 @@ class Route(NamedTuple):
     to: str                 # the session that has the line: `owner` itself when it takes a wake, "" when none does
     tried: list[str]        # the rungs passed over, "<rung> <name>: <why>"
     fresh: bool             # False when the same line went to `to` within ROUTED_GAP: send nothing again
-    front: str              # the board's front agent, where a wake nobody took is told
 
 
 def route(gid: str, owner: str, tag: str, project: str) -> Route:
     """Who has the notice of `tag` about `gid` meant for `owner` (an item of `project`). Never raises: a read that fails leaves the line with `owner`."""
     if tag not in WAKE_TAGS:
-        return Route(owner, [], True, "")
+        return Route(owner, [], True)
     try:
         from stackshot.service import fleet_events as _fe  # noqa: PLC0415 — fleet_events imports the telling, which reaches this module through its hooks
         who, tried = _fe.wake_taker(project, owner)
         if who == owner:
-            return Route(owner, [], True, "")
+            return Route(owner, [], True)
         now, key = time.time(), (gid, str(owner), who)
         fresh = bool(who) and now - _ROUTED.get(key, 0.0) >= ROUTED_GAP
         if fresh:
             _ROUTED[key] = now
-        return Route(who, tried, fresh if who else True, _fe.front_agent())
+        return Route(who, tried, fresh if who else True)
     except Exception as e:  # noqa: BLE001
         print(f"{tag}: {gid} wake route not read ({e.__class__.__name__}: {e}); sent to {owner}", file=sys.stderr, flush=True)
-        return Route(owner, [], True, "")
+        return Route(owner, [], True)
