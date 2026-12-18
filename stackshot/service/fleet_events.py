@@ -30,6 +30,7 @@ from stackshot.fleet import fleet as _fleet
 from stackshot.fleet import inbox as _inbox
 from stackshot.fleet import inbox_holds as _inbox_holds
 from stackshot.fleet import liveness as _lv
+from stackshot.fleet import sessions_registry as _sr
 from stackshot.fleet.sessions_registry import _sessions_index
 from stackshot.service import telling as _telling
 from stackshot.service.passes_hooks import hooks as _hooks
@@ -138,19 +139,63 @@ def inbox_flag_tick(now: float | None = None) -> list[str]:
     return told
 
 
-def fleet_builder() -> str:
-    """The session a fleet recovery is asked of: the fleet operator ([fleet] operator_session, the session that runs the fleet: the builder of the fleet's tool), or, when that session
-    is retired, the keeper of its project. "" when none resolves (then the History line and the journal say nobody was asked). A retired operator with no project is never sent to."""
+def _usable(name: str) -> bool:
+    """Can a call to this session name be read now: the registry does not list it as retired, it is not marked retired on its page, and its pane is not marked gone."""
+    if not name:
+        return False
+    try:
+        if _sr.retired(name) or (_anc.session_roles().get(name) or {}).get("retired"):
+            return False
+        row = _sessions_index().get(_sr.resolve(name) or name)
+        return row is None or _lv.running(row)      # no heartbeat row at all is no sign of an ended pane (a machine that has not reported): only a row marked gone says so
+    except Exception:  # noqa: BLE001
+        return True
+
+
+def operator_session() -> tuple[str, bool]:
+    """([fleet] operator_session as the session it names now, whether that is a session the registry knows). The setting is a name, an alias or a session id; a renamed session is followed to its present
+    name. ("", False) when unset. A value the registry cannot place (or no registry to ask) comes back as written, with False."""
     op = str(_cfg.get("fleet", "operator_session") or "").strip()
     if not op:
-        return ""
+        return "", False
     try:
-        r = _anc.session_roles().get(op) or {}
+        sid = _sr.resolve(op)
+        if sid:
+            return (_sr.display_name(sid) or op), True
     except Exception:  # noqa: BLE001
-        r = {}
-    if r.get("retired"):
-        return _telling.page_keeper(str(r.get("project") or "")) if r.get("project") else ""
+        pass
+    return op, False
+
+
+def fallback_taker(project: str = "") -> str:
+    """The session a call that must not end at nobody is made to, first that can be read now: the board's operator ([fleet] operator_session: a name, alias or id; a renamed session is followed to its present name;
+    one that is retired or whose pane is gone is skipped), the keeper of `project` (page_keeper), the lead of `project` (anchors.chore_main), then the operator whatever its state, so the call names someone and the
+    journal says who. "" only when the board names no operator and no session of the project can be found. With no `project` the operator's own project stands in for it, as the keeper of a retired operator always did."""
+    op, known = operator_session()
+    registry = _sr.available()
+    if op and (known or not registry) and _usable(op):
+        return op
+    proj = str(project or "").strip()
+    if not proj and op:
+        try:
+            proj = str((_anc.session_roles().get(op) or {}).get("project") or "")
+        except Exception:  # noqa: BLE001
+            proj = ""
+    if proj:
+        for pick in (lambda: _telling.page_keeper(proj), lambda: _anc.chore_main(proj)):
+            try:
+                who = str(pick() or "").strip()
+            except Exception:  # noqa: BLE001
+                who = ""
+            if who and _usable(who):
+                return who
     return op
+
+
+def fleet_builder() -> str:
+    """The session a fleet recovery is asked of: the fleet operator ([fleet] operator_session, the session that runs the fleet), or, when that session is retired, renamed away or gone, the keeper of its project, that
+    project's lead, and last the operator itself (`fallback_taker`). "" only when no operator is set and no project names one."""
+    return fallback_taker("")
 
 
 def fleet_names() -> dict[str, str]:

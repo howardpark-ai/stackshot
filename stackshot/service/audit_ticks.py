@@ -84,7 +84,7 @@ def _dates_expected_tick() -> "dict[str, Any] | None":
     if not _cfg.audit_enabled() or _cfg.audit_mode() != "script":
         return None
     _ar = _hooks().audit_mod("audit_run")
-    return _ar.dates_pass(env=_ar.Env(deliver=_wait_gates._filing_deliver), entered=_laddersvc.ladder_enter_quiet if _laddersvc.ladder_on() else None)
+    return _ar.dates_pass(env=_ar.Env(deliver=_wait_gates._filing_deliver), entered=_laddersvc.ladder_enter_quiet if _laddersvc.ladder_on() else None, board_checks=True)
 
 
 def _dates_tick() -> "list[str]":

@@ -115,7 +115,7 @@ def _recovery_target(project: str, quiet: str) -> tuple[str, str, bool]:
     except Exception as e:  # noqa: BLE001  — the choice is an extra: a failed read keeps the fleet's builder
         print(f"recovery: front-only test of {project} failed ({e.__class__.__name__}: {e}); the fleet's builder is asked", file=sys.stderr, flush=True)
         builderless = False
-    return _fleetev.fleet_builder(), "fleet", builderless
+    return _fleetev.fallback_taker(str(project or "")), "fleet", builderless
 
 
 def _recovery_note(item: dict[str, Any], now: float, quiet: str, why: str, tried: str, outcome: str, to: str = "") -> str:
@@ -128,7 +128,7 @@ def _recovery_note(item: dict[str, Any], now: float, quiet: str, why: str, tried
             "held": f"the message to {label} starts no turn of its own; the news stays on the item",
             "self": f"not sent: {label} is the fleet's builder itself, so nobody else could be asked",      # only a fleet request can be its own quiet session: the -main agent is never chosen for itself (_recovery_target)
             "failed": f"not sent: the send to {label} failed",
-            "nobody": "not sent: no fleet builder resolves (operator_session unset, retired or without a keeper)"}.get(outcome, outcome)
+            "nobody": "not sent: no fleet builder resolves (no operator_session is set and the project has no keeper or lead)"}.get(outcome, outcome)
     text = f"{quiet} is quiet and nobody could take the item: {said} (why: {_clip_line(why, 90)}; tried: {tried})"
     _stall.note(item.setdefault("metadata", {}), now, text)
     return text
@@ -162,7 +162,7 @@ def _recovery_tell(gid: str, item: dict[str, Any], quiet: str, why: str, tried: 
         to_id = (_session_id(to) or to) if to else ""
         if not to:
             outcome = "nobody"
-            print(f"recovery: {gid} {quiet} is quiet and nobody could take it; no fleet builder resolves (operator_session unset, retired or without a keeper)", file=sys.stderr, flush=True)
+            print(f"recovery: {gid} {quiet} is quiet and nobody could take it; no fleet builder resolves (no operator_session is set and the project has no keeper or lead)", file=sys.stderr, flush=True)
         elif to_id == (_session_id(quiet) or quiet):
             outcome = "self"
             print(f"recovery: {gid} {quiet} is quiet and is the fleet's builder itself; nobody else to ask", file=sys.stderr, flush=True)

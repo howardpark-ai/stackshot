@@ -111,7 +111,7 @@ from stackshot.audit.audit_checks import (CHECKS_CODE, FIX, _clip, _f, _hours, _
 RUBRIC = HERE / "audit_rubric.txt"
 SENDER = _cfg.AUDIT_SENDER
 UNMOVED_MIN_HOURS = 6.0       # the previous run counts as "before this one" when it started this long ago; with scheduled runs some hours apart the run before is always the previous one
-ONCE = ("event-missing", "check-unread", "mover-load")    # a finding of these categories is sent once and never repeated or escalated (the builder's message about an event no type reports; the mover's about a done check the server cannot read, once per stretch of it; a session's load, sent again only once it has written and gone quiet again)
+ONCE = ("event-missing", "check-unread", "mover-load", "no-operator")    # a finding of these categories is sent once and never repeated or escalated (the builder's message about an event no type reports; the mover's about a done check the server cannot read, once per stretch of it; a session's load, sent again only once it has written and gone quiet again)
 REMIND_TRIES = 3             # a ten-minute pass sends an unanswered finding this many times (first send and reminders), then once to the builder as unmoved, then (a finding that went to a builder) once to the project's -main agent (split_sent)
 TIGHTEN_SHARE = 0.20          # a run that flags more than this share of the open items trips a tightening review
 TIGHTEN_MIN = 2               # the fewest findings of a day that make a session or a category the one with the most
@@ -796,7 +796,7 @@ def once_only(f: dict[str, Any]) -> bool:
     return f.get("category") in ONCE or quiet_bound(f)
 
 
-LONG_DETAIL = {"mover-load": 700}      # a message line's evidence is clipped to 260 characters; a load finding lists the items idle longest and the engineer to hand them to, and keeps them whole
+LONG_DETAIL = {"mover-load": 700, "no-operator": 500}      # a message line's evidence is clipped to 260 characters; a load finding lists the items idle longest and the engineer to hand them to, and keeps them whole
 _TRY = ("", "", "second try", "third try", "fourth try", "fifth try")
 
 
@@ -2180,11 +2180,12 @@ def read_dates() -> dict[str, Any]:
 
 
 def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | None = None, anchors: dict[str, Any] | None = None, store: Path | None = None,
-               env: Env | None = None, dry: bool = False, entered: Any = None) -> dict[str, Any]:
+               env: Env | None = None, dry: bool = False, entered: Any = None, board_checks: bool = False) -> dict[str, Any]:
     """The dates rule (audit_checks.dates_findings: an item's own wake has passed with no write since) over the open items, and what a finding owes. Delivered as the filing pass delivers:
     to the recipient the daily run's `stale` finding goes to (`deliver_findings`), once, not again while its item has not been written since (the newest daily record counts too, so a send an earlier run made still holds), and again once the item has been written since. The record is `<paths.state>/audit/dates.json`, rewritten each pass. Nothing is sent or written while a
     daily run is in progress (the pass stands still then, and what falls due is sent by the first pass after the run) or with `dry`. `entered(gid, mover, now, detail)`, when given (the server gives it
     with `[ladder] enabled` on), is called for each fresh finding that reached someone: the message is the ask of the one ladder.
+    `board_checks` (the server's tick gives it) adds the checks about the board itself, not an item (`audit_checks.operator_findings`).
     → {"skipped": why} or {"open", "findings", "fresh", "repeats", "idle_pass", "sent"}."""
     from stackshot.tools import board_report as _br  # noqa: PLC0415
     from stackshot.tools import next_report as _nr  # noqa: PLC0415
@@ -2196,6 +2197,8 @@ def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | N
     anchors = anchors if anchors is not None else _br.load_anchors(store)
     findings, passes = _ac.dates_findings(items, anchors, now, env)
     findings += _ac.mover_load_findings(items, now, env)      # a session's load: one finding for the session, read beside the dates and sent by the same rules
+    if board_checks:
+        findings += _ac.operator_findings(items, env)      # the board's fallback taker: one finding for the board when no operator is set, it is unknown, or no session registry reads
     n_open = sum(1 for it in items.values() if it.get("status") == "open")
     by_shown = _gh.index_by_forms(items, _nr.shown)
     recs = _audit.runs(limit=5)
@@ -2212,7 +2215,7 @@ def dates_pass(*, now: float | None = None, items: dict[str, dict[str, Any]] | N
     sending_from = max(sending_from, now)
     for f in reached_fs:
         f["sent"], f["sending_from"], f["run_started"] = end, sending_from, now
-        if entered is not None and by_shown.get(f["id"]) and f.get("category") != "mover-load":      # a session's load is no item's ask: the ladder holds items
+        if entered is not None and by_shown.get(f["id"]) and f.get("category") not in ("mover-load", "no-operator"):      # a session's load is no item's ask: the ladder holds items
             try:
                 entered(by_shown[f["id"]], f.get("mover") or "", now, f.get("detail") or "")
             except Exception as e:  # noqa: BLE001  — the message went; the item is simply not on the ladder
