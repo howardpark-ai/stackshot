@@ -3,9 +3,10 @@ Fixture registry, heartbeats and agent-state snapshot; the push is a recorder, t
 
   1  the case that started it: the mover's pane has slept for 15 hours, the board has no operator, a stall wake fires. Before: the wake was "delivered" to the sleeper and the item recorded nothing.
      Now: the next awake session of the fallback order has it, and the item records the wake undelivered to its mover, with the reason
-  2  a pane whose claude is gone (the snapshot lists it with no pane) is not awake; a pane the snapshot shows as `shell` (turn over, a background task runs, claude at the prompt) is awake and takes the line
+  2  a pane whose claude is gone (the snapshot lists it with no pane) is not awake; a pane the snapshot shows as `shell` (the turn is over, a background task runs, claude waits at the prompt) is awake and takes the line
   3  a working pane (in a turn, or idle at the prompt) is woken as before: pushed to, hand-off counted delivered, nothing recorded; a notice of any other tag is sent as before to a sleeper
-  4  every rung of the order: the mover, the project's keeper, its lead, the board's operator, the board's front agent; with none awake the wake is recorded undelivered and the front agent is told
+  4  every rung of the order: the mover, the board's operator, the project's keeper, its lead; with none awake the wake is recorded undelivered and no front agent is told
+  7  a front agent is never on the order: a front keeper, lead or operator is skipped, and the board's front agent is no rung
   5  fleet_events.fallback_taker(awake_only=True) skips a sleeping operator, keeper and lead; the recovery request still names someone when none is awake
   6  a script's notice for a gone session no project takes (retired_recipient.handle): a taker has it; with none awake the line says `undelivered` (never `queued`), and a person's message is returned as before
 
@@ -71,6 +72,8 @@ _anc.sole_front = lambda reg=None: FRONT[0]
 _anc.front_value = lambda: FRONT[0]
 _telling._hold_project = lambda target, gid="": "projects/x"
 _telling.front_gate = lambda *a, **k: False
+FRONTS: set = set()
+_telling.front_sender = lambda who: str(who) in FRONTS
 _telling.door_target = lambda *a, **k: ""
 def chain(keeper="", lead="", ops="", front=""):
     KEEPER.clear(); LEAD.clear()
@@ -96,25 +99,25 @@ def wake(owner="mover", tag="stall", gid="g-1", note="[stackshot] it has been qu
 def sent_to(pushes): return [t for t, _x in pushes]
 
 # ---- 1. the idle-for-a-day case: the mover's pane slept 15 hours, no operator, a stall wake fires
-fleet(asleep=("mover",)); snapshot(front=("idle", "idle")); chain(front="front")
+fleet(asleep=("mover",)); snapshot(ops=("idle", "idle")); chain(ops="ops")
 p, u, h = wake()
 check("1 a stall wake to a pane that has slept 15 h is not pushed to it", "mover" not in sent_to(p), p)
-check("1 the next awake session on the order (the front agent: no operator, no keeper, no lead) has it, and the line says whom it was meant for", sent_to(p) == ["front"] and "meant for mover" in p[0][1] and "quiet" in p[0][1], p)
-check("1 the item records the wake undelivered to its mover, with the reason", len(u) == 1 and u[0][1] == "mover" and "asleep" in u[0][3] and "front" in u[0][3], u)
+check("1 the next awake session on the order (the operator: no keeper, no lead) has it, and the line says whom it was meant for", sent_to(p) == ["ops"] and "meant for mover" in p[0][1] and "quiet" in p[0][1], p)
+check("1 the item records the wake undelivered to its mover, with the reason", len(u) == 1 and u[0][1] == "mover" and "asleep" in u[0][3] and "ops" in u[0][3], u)
 check("1 the hand-off is counted as not taken (so it falls through)", h and h[0][1] == "mover" and h[0][2] == "failed", h)
-check("1 the hand-off's one retry does not send the taker the line twice", (lambda: (_telling.tell_woken("g-1", "mover", "n", tag="stall").join(30), sent_to(PUSHES).count("front") == 1)[1])(), PUSHES)
+check("1 the hand-off's one retry does not send the taker the line twice", (lambda: (_telling.tell_woken("g-1", "mover", "n", tag="stall").join(30), sent_to(PUSHES).count("ops") == 1)[1])(), PUSHES)
 
 # ---- 2. a pane that runs only a shell
-fleet(); snapshot(mover="no pane", front=("idle", "idle")); chain(front="front")
+fleet(); snapshot(mover="no pane", ops=("idle", "idle")); chain(ops="ops")
 p, u, h = wake()
-check("2 a pane whose claude is gone (the shell prompt) is not woken: the next awake one is", sent_to(p) == ["front"] and u and "shell" in u[0][3], (p, u))
-snapshot(mover=("idle", "shell"), front=("idle", "idle"))
+check("2 a pane whose claude is gone (the shell prompt) is not woken: the next awake one is", sent_to(p) == ["ops"] and u and "shell" in u[0][3], (p, u))
+snapshot(mover=("idle", "shell"), ops=("idle", "idle"))
 p, u, h = wake()
 check("2 a pane the snapshot shows as `shell` (turn over, a background task runs, claude at the prompt) is awake: the wake goes to it, nothing is rerouted or recorded", sent_to(p) == ["mover"] and not u and h == [("g-1", "mover", "delivered \u2192 mover", "")], (p, u, h))
 check("2 awake() says so for a `shell` pane", FE.awake("mover") == (True, ""), FE.awake("mover"))
-snapshot(mover=("idle", "sleeping"), front=("idle", "idle"))
+snapshot(mover=("idle", "sleeping"), ops=("idle", "idle"))
 p, u, h = wake()
-check("2 a pane the snapshot shows sleeping is not awake (the index has no mark)", sent_to(p) == ["front"] and u and "asleep" in u[0][3], (p, u))
+check("2 a pane the snapshot shows sleeping is not awake (the index has no mark)", sent_to(p) == ["ops"] and u and "asleep" in u[0][3], (p, u))
 
 # ---- 3. a working pane is woken as before
 for label, snap in (("in a turn", ("busy", "turn")), ("idle at the prompt", ("idle", "idle"))):
@@ -129,26 +132,26 @@ p, u, h = wake(tag="check")
 check("3 a notice of another tag (a check, a comment) is sent as ever, even to a sleeper: its wake is the point", sent_to(p) == ["mover"] and not u, (p, u))
 
 # ---- 4. every rung of the order
-ORDER = ("keeper", "lead", "ops", "front")
+ORDER = ("ops", "keeper", "lead")
 for i, want in enumerate(ORDER):
     asleep = ("mover", *ORDER[:i])
     fleet(asleep=asleep); snapshot(**{n: ("idle", "idle") for n in ORDER[i:]}); chain(keeper="keeper", lead="lead", ops="ops", front="front")
     p, u, h = wake()
     check(f"4 the mover and {i} rung(s) above it asleep: {want} has the wake", sent_to(p) == [want] and u and "mover" in u[0][3] and all(a in u[0][3] for a in asleep), (p, u))
-fleet(asleep=("mover", "keeper")); snapshot(lead=("idle", "idle"), ops=("idle", "idle")); chain(keeper="keeper", lead="lead", ops="ops", front="front")
+fleet(asleep=("mover", "keeper")); snapshot(lead=("idle", "idle")); chain(keeper="keeper", lead="lead", ops="keeper", front="front")
 p, u, h = wake()
 check("4 one session on two rungs (the keeper is the operator) counts once", sent_to(PUSHES) == ["lead"], p)
 fleet(asleep=NAMES); snapshot(); chain(keeper="keeper", lead="lead", ops="ops", front="front")
 p, u, h = wake()
-check("4 none awake: the wake is recorded undelivered with every rung's reason", len(u) == 1 and all(f"{r}" in u[0][3] for r in ("keeper", "lead", "ops", "front")) and u[0][1] == "mover", u)
-check("4 none awake: the board's front agent is told, whatever its state, in a line that names the item and the reason", sent_to(p) == ["front"] and "could not be delivered" in p[0][1] and "g-1" in p[0][1], p)
+check("4 none awake: the wake is recorded undelivered with every rung's reason", len(u) == 1 and all(f"{r}" in u[0][3] for r in ("keeper", "lead", "operator")) and u[0][1] == "mover", u)
+check("4 none awake: the board's front agent is not told, whatever its state: the record on the item is the notice", p == [], p)
 check("4 none awake: the hand-off is counted as failed", h and h[0][2] == "failed", h)
 fleet(asleep=NAMES); chain(keeper="keeper", lead="lead", ops="ops", front="")
 p, u, h = wake()
 check("4 none awake and the board names no front agent: still recorded undelivered, nothing is pushed", p == [] and len(u) == 1, (p, u))
-fleet(asleep=("mover",)); snapshot(front=("idle", "idle")); chain(front="front")
+fleet(asleep=("mover",)); snapshot(ops=("idle", "idle")); chain(ops="ops")
 p, u, h = wake(tag="handoff", note="[stackshot] this item is handed to you")
-check("4 a hand-over notice is held to the same rule", sent_to(p) == ["front"] and "handed to you" in p[0][1] and u, (p, u))
+check("4 a hand-over notice is held to the same rule", sent_to(p) == ["ops"] and "handed to you" in p[0][1] and u, (p, u))
 
 def taker(**kw):
     try: return FE.fallback_taker("projects/x", **kw)
@@ -182,4 +185,20 @@ sent.clear()
 sent.clear(); snapshot(ops=("idle", "idle")); chain(ops="ops")
 res = rr.handle("zz-gone", "[stackshot message] a person's words", "front", deliver=deliver, view=view, log_to=T / "retired.jsonl")
 check("6 a message from a running session is returned to it as before, not sent on to the operator", res is not None and res.action == "returned" and sent and sent[0][0] == "front", (res and res.line, sent))
+# ---- 7. a front agent is never on the order
+FRONTS.update({"keeper", "front"})
+fleet(asleep=("mover",)); snapshot(keeper=("idle", "idle"), lead=("idle", "idle"), ops=("idle", "idle"), front=("idle", "idle")); chain(keeper="keeper", lead="lead", ops="ops", front="front")
+p, u, h = wake()
+check("7 the operator takes a failed push before the project's keeper (a front agent here) and lead", sent_to(p) == ["ops"], p)
+fleet(asleep=("mover", "ops")); snapshot(keeper=("idle", "idle"), lead=("idle", "idle"), front=("idle", "idle"))
+p, u, h = wake()
+check("7 the operator asleep: the front keeper is skipped, the project's back session has it", sent_to(p) == ["lead"] and "a front agent" in u[0][3], (p, u))
+fleet(asleep=("mover", "ops", "lead")); snapshot(keeper=("idle", "idle"), front=("idle", "idle"))
+p, u, h = wake()
+check("7 only front agents awake: nothing is pushed to any of them, the wake is recorded undelivered", p == [] and len(u) == 1 and "front" not in u[0][3].replace("front agent", ""), (p, u))
+FRONTS.add("ops")
+fleet(asleep=("mover",)); snapshot(ops=("idle", "idle"), lead=("idle", "idle")); chain(keeper="keeper", lead="lead", ops="ops", front="front")
+p, u, h = wake()
+check("7 a front agent named as the board's operator is skipped as well", sent_to(p) == ["lead"], p)
+FRONTS.clear()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)

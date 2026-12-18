@@ -1965,7 +1965,7 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     a notice for a front agent first passes front_gate (its kind: progress | close | stuck | exempt, from tell_kind's hint, else from the tag); a held one returns None like "no owner".
     A notice that asks nothing of a background agent goes through tell_or_hold instead. A stall or hand-over notice (`wake_route.WAKE_TAGS`) is taken only by a pane that is awake and working (`wake_route.route`): for one that is asleep
     or runs only a shell it goes to the next awake session of the fallback order, as a line that says whom it was meant for, and the item records the wake undelivered to its mover (the hand-off counts as not delivered, so it falls through);
-    with none awake the item records it undelivered and the board's front agent is told. A notice for a session that is retired reaches a taker the same way (fleet/retired_recipient.py). → the sending thread (a test joins it), None with no owner."""
+    with none awake the item records it undelivered and nobody is pushed (a front agent is never on the order). A notice for a session that is retired reaches a taker the same way (fleet/retired_recipient.py). → the sending thread (a test joins it), None with no owner."""
     h = _hooks()
     if not owner:
         print(f"{tag}: {gid} has no owner to tell", file=sys.stderr, flush=True)
@@ -1997,12 +1997,6 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
                     why = f"{label} is not awake and no one on the fallback order is ({why})"
                     print(f"{tag}: {gid} wake for {owner} not taken: {why}", file=sys.stderr, flush=True)
                     record_undelivered(gid, owner, tag, why)
-                    front = rt.front
-                    if front and not _anc.same_session(front, owner):
-                        out, err = push(front, f"[stackshot] A {tag} notice for {label} on {_gh.shown(gid.split(',')[0])} could not be delivered: {why}. Nobody on the fallback order (the session, its project's keeper and lead, the board's operator) is awake to take it, and it is recorded undelivered on the item. → {notice_link(gid.split(',')[0])}")
-                        print(f"{tag}: {gid} undelivered, front agent {front} told: {out or 'no result'}", file=sys.stderr, flush=True)
-                    else:
-                        print(f"{tag}: {gid} undelivered; the board names no front agent to tell", file=sys.stderr, flush=True)
                     if result is not None:
                         result.update(ok=False, why=why)
                     h.handoff_pushed(gid, owner, "failed", why)

@@ -208,8 +208,9 @@ def _agent_state(who: str, now: float) -> Any:
 
 def awake(name: str, now: float | None = None) -> tuple[bool, str]:
     """(True, "") when a wake sent to `name` starts a turn: its pane is in a turn or idle at the prompt. (False, why) when the pane is asleep (the sessions index marks it sleeping, or the agent-state snapshot's pane word
-    is `sleeping`), runs only a shell (`NO_PANE`: claude is gone) or the session is retired or gone: a line sent there is queued or lost, not read. The snapshot's `shell` word is not that: it is a pane whose turn is over with a
-    background task running (salamander lib/agentstate.py), claude waits at the prompt and takes the line, so it is awake, as `audit_ticks._pane_idle` reads it. A session the snapshot cannot place (stale, torn, not named) is not called asleep: "as before", (True, "")."""
+    is `sleeping`), runs only a shell (`NO_PANE`: claude is gone) or the session is retired or gone: a line sent there is queued or lost, not read. The snapshot's `shell` word is not that: it is a pane whose turn is over with a background task
+    running (salamander lib/agentstate.py: `no turn (background shell)`), claude is alive there, so it is not `NO_PANE`, and a wake is sent to it and not rerouted. Salamander's contract does not say that a typed line starts a turn there:
+    `audit_ticks._pane_idle` counts only the `idle` word as a started turn, and stays stricter than this. A session the snapshot cannot place (stale, torn, not named) is not called asleep: "as before", (True, "")."""
     now = time.time() if now is None else now
     if not str(name or "").strip():
         return False, "no session is named"
@@ -237,14 +238,14 @@ def awake(name: str, now: float | None = None) -> tuple[bool, str]:
 
 
 def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> tuple[str, list[str]]:
-    """Who takes a wake or hand-over meant for `mover` (the item's mover, or the session handed the item): the first of its own session, the keeper of `project` (page_keeper), the lead of `project` (anchors.chore_main),
-    the board's operator ([fleet] operator_session, fleet_builder) and the board's front agent (anchors.sole_front) that is `awake`. → (the session, the rungs passed over as "<rung> <name>: <why>"); ("", tried) when none is,
-    and the caller records the wake undelivered. The mover itself comes back when it is awake: nothing is rerouted. Each session counts once."""
+    """Who takes a wake or hand-over meant for `mover` (the item's mover, or the session handed the item): the first of its own session, the board's operator ([fleet] operator_session, fleet_builder), the keeper of `project`
+    (page_keeper) and the lead of `project` (anchors.chore_main) that is `awake`. A front agent is never on the order, whatever rung names it: it is only the person's contact, and work for it does not arrive by fallback
+    (the mover itself is asked first, as ever). → (the session, the rungs passed over as "<rung> <name>: <why>"); ("", tried) when none is, and the caller records the wake undelivered. The mover itself comes back when it is awake:
+    nothing is rerouted. Each session counts once."""
     now = time.time() if now is None else now
     proj = str(project or "").strip()
     rungs: list[tuple[str, str]] = [("session", str(mover or "").strip())]
-    for rung, pick in (("keeper", lambda: _telling.page_keeper(proj) if proj else ""), ("lead", lambda: _anc.chore_main(proj) if proj else ""),
-                       ("operator", lambda: operator_session()[0]), ("front agent", lambda: _anc.sole_front() or _anc.front_value())):
+    for rung, pick in (("operator", lambda: operator_session()[0]), ("keeper", lambda: _telling.page_keeper(proj) if proj else ""), ("lead", lambda: _anc.chore_main(proj) if proj else "")):
         try:
             rungs.append((rung, str(pick() or "").strip()))
         except Exception:  # noqa: BLE001
@@ -258,19 +259,14 @@ def wake_taker(project: str = "", mover: str = "", now: float | None = None) -> 
         if key in seen:
             continue
         seen.add(key)
+        if rung != "session" and _telling.front_sender(who):
+            tried.append(f"{rung} {_sr.display_name(who) or who}: a front agent takes no work by fallback")
+            continue
         ok, why = awake(who, now)
         if ok:
             return who, tried
         tried.append(f"{rung} {_sr.display_name(who) or who}: {why}")
     return "", tried
-
-
-def front_agent() -> str:
-    """The board's front agent, the last rung of `wake_taker` and where a wake nobody could take is surfaced. "" when the board names none."""
-    try:
-        return str(_anc.sole_front() or _anc.front_value() or "").strip()
-    except Exception:  # noqa: BLE001
-        return ""
 
 
 def fleet_builder() -> str:

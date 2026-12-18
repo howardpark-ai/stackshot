@@ -2,12 +2,12 @@
 hand-off or message (trigger B), checks the mover's pane, wakes or hands the item over in a fixed order of sessions, and raises it to the owner once if nothing moves for another hour. Fixture items in a temporary
 store, a fake clock, the panes and the notices replaced by recordings, no network, no message really sent.
 
-  1  the case that began it: no operator, no keeper, no lead, the owner's front agent asleep for hours, an item stalled 61 minutes: the front agent is told, one History line; 60 minutes later with no move: one raise
+  1  the case that began it: no operator, no keeper, no lead, the owner's front agent asleep for hours, an item stalled 61 minutes: nobody is told (a front agent is never a rung), the item stays, one History line says nobody was awake; 60 minutes later with no move: one raise to the owner (a decision item, never a session)
   2  trigger A at 59, 60 and 61 minutes; every skip: parked, the owner's move, an outside wait, queued, a test item, a front agent's item, a stale wake told in the last hour
   3  trigger B at 29, 30 and 31 minutes; answered by a write, by moved activity, by a later row of the message log
   4  a tick with nothing stale makes no model call; mode off does nothing; shadow journals and writes nothing
   5  the panes: asleep, shell-only, gone are not taken; only a working pane is
-  6  the order of the rungs, each skipped when retired or gone, a renamed operator followed
+  6  the order of the rungs, each skipped when retired or gone, a renamed operator followed; a front agent is never picked or told, awake or not; a retired mover goes to the first awake rung, or stays with one History line
   7  the raise: 59 minutes none, 60 one, later ticks none, a restart none, health.json deleted but metadata.health blocks it, progress then a new stall raises once more
   8  the caps: calls, minutes, the day's calls, raises a day, a failure streak, the lane passed to the call
   9  a model answer that names an unknown session, says raise or is garbage takes the code's order; judge = code makes no call
@@ -86,16 +86,16 @@ MSGS = []                  # message-log rows
 WROTE = []                 # (gid, who, since) the writers
 def _pane(who): return PANE.get(who, "none")
 REAL_PANE = SEAMS.pane if SEAMS else None
+REAL_AWAKE = SEAMS.awake if SEAMS else None
 if SEAMS:
     SEAMS.pane = _pane
-    SEAMS.awake = lambda who: _pane(who) in ("busy", "idle", "remote")
+    SEAMS.awake = lambda who: _pane(who) in ("busy", "idle", "shell", "remote")
     SEAMS.usable = lambda who: bool(who) and who not in RETIRED and _pane(who) != "gone"
     SEAMS.tell = lambda gid, to, text: (SENT.append((gid, to, text)), (True, ""))[1]
     SEAMS.main_operator = lambda: OPERATOR
     SEAMS.keeper = lambda project: TAKER
     SEAMS.lead = lambda project: LEAD
     SEAMS.board_operator = lambda: BOARD_OP
-    SEAMS.front_of = lambda meta: FRONT
     SEAMS.msg_rows = lambda floor: list(MSGS)
     SEAMS.wrote = lambda gid, who, since: any(g == gid and w == who and s <= since + 1 for g, w, s in WROTE) or any(g == gid and w == who for g, w, s in WROTE if s >= since)
 QUEUE = {}
@@ -179,16 +179,20 @@ OPERATOR, TAKER, FRONT = "", "", "home-main"
 PANE.update({"builder-a": "asleep", "home-main": "asleep"})
 got = tick(0)
 check("1 the stalled item is found by trigger A", got.get("A") == 1, got)
-check("1 nobody is awake, so the owner's front agent is told", [(g, to) for g, to, _t in SENT] == [("g7", "home-main")], (SENT, got))
-check("1 the item stays with its mover (a wake, no hand-over)", mt(7).get("mover") == "builder-a", mt(7))
-check("1 one History line says so, with the health prefix", len(health_lines(7)) == 1 and "woke home-main" in health_lines(7)[0], history(7))
-check("1 the episode is recorded", len(hstate().get("g7", {}).get("acts", [])) == 1 and hstate()["g7"]["acts"][0]["to"] == "home-main", hstate())
+check("1 nobody is awake: nobody is told, the owner's front agent least of all", not SENT, (SENT, got))
+check("1 the item stays with its mover (no hand-over)", mt(7).get("mover") == "builder-a" and mt(7).get("needs") == ["builder-a"], mt(7))
+check("1 one History line says nobody was awake", len(health_lines(7)) == 1 and "nobody was awake" in health_lines(7)[0] and "home-main" not in health_lines(7)[0], history(7))
+check("1 one act is recorded, of kind nobody, to no one", [(x["kind"], x["to"]) for x in hstate().get("g7", {}).get("acts", [])] == [("nobody", "")], hstate())
+n = len(health_lines(7)); got = tick(5)
+check("1 the next run, 5 minutes later, writes no second line, sends nothing, keeps the act", len(health_lines(7)) == n and not SENT and len(hstate().get("g7", {}).get("acts", [])) == 1 and hstate()["g7"]["acts"][0]["at"] == now0, (history(7), SENT, hstate()))
 got = tick(59)
 check("1 59 minutes later nothing is raised", mt(7).get("needs") == ["builder-a"] and "g7" not in got.get("raised", []), (mt(7), got))
 got = tick(60)
 check("1 60 minutes later with no move: one raise, as a decision", got.get("raised") == ["g7"] and "decision" in (mt(7).get("needs") or []) and "stackshot health" in json.dumps(rd(7)), (got, mt(7), got.get("log")))
+check("1 the raise goes to the owner, as a decision, with no message to any session", not SENT and "decision" in (mt(7).get("needs") or []) and not mt(7).get("mover"), (SENT, mt(7)))
 n = len(SENT); got = tick(120)
 check("1 later ticks raise nothing more", got.get("raised") == [] and len(SENT) == n, got)
+check("1 the History line was written once through all the runs", len(health_lines(7)) == 2 and sum("nobody was awake" in h for h in health_lines(7)) == 1, history(7))
 
 # ================================================================ 2. trigger A and every skip
 def a_only(minutes_ago, **meta):
@@ -252,6 +256,14 @@ for state_, taken in (("asleep", False), ("shell", False), ("gone", False), ("no
     wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": state_, "ops": "idle"}); SENT.clear()
     got = tick(0)
     check(f"5 a {state_} pane is {'taken: left alone' if taken else 'not taken: acted on'}", (not SENT and got.get("woke") == [] and got.get("rerouted") == []) == taken, (got, SENT))
+# a mover whose pane reads shell has claude alive at the prompt (its turn is over, a background task runs): woken once like an idle one, never rerouted away
+wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": "shell", "ops": "idle"}); SENT.clear()
+got = tick(0)
+check("5 a shell pane mover is woken, its item stays with it", got.get("woke") and not got.get("rerouted") and mt(1).get("mover") == "builder-a" and any(to == "builder-a" for _g, to, _t in SENT), (got, SENT, mt(1)))
+PANE["w-shell"] = "shell"; PANE["w-asleep"] = "asleep"
+check("5 the real seams.awake reads a shell pane as awake, an asleep one not", REAL_AWAKE("w-shell") is True and REAL_AWAKE("w-asleep") is False, (REAL_AWAKE("w-shell"), PANE))
+check("5 route.choose: a shell mover is woken (trigger A), and a shell rung is awake", RT.choose("m", "A", "shell", [("operator", "o")], lambda n: "idle")["action"] == "wake"
+      and RT.choose("m", "A", "asleep", [("operator", "o")], lambda n: "shell")["to"] == "o", None)
 # the real pane reading, with the heartbeat and the registry replaced
 if SEAMS:
     handoff_svc.handoff_pane = lambda who, idx=None: "" if who != "gone-one" else "a retired session, its pane gone"
@@ -272,11 +284,16 @@ check("6 an operator that is asleep is skipped: the keeper", mt(1).get("mover") 
 got = rungs(retired=("ops",), ops="idle", keeper="idle", **{"home-main": "idle"})
 check("6 a retired operator is skipped: the keeper", mt(1).get("mover") == "keeper", (got, mt(1)))
 got = rungs(ops="gone", keeper="gone", **{"home-main": "idle"})
-check("6 an operator and a keeper whose panes are gone: the owner's front agent", mt(1).get("mover") == "home-main", (got, mt(1)))
+check("6 an operator and a keeper whose panes are gone, the front agent awake and idle: the front agent is not picked, nothing is sent, the item stays", mt(1).get("mover") == "builder-a" and not SENT and not any("home-main" in h for h in health_lines(1)), (got, mt(1), SENT))
+check("6 …and one History line says nobody was awake", len(health_lines(1)) == 1 and "nobody was awake" in health_lines(1)[0], history(1))
 got = rungs(operator="builder-b", **{"builder-b": "idle", "home-main": "idle"})
 check("6 a renamed operator (the name the seam gives now) is the one handed to", mt(1).get("mover") == "builder-b", (got, mt(1)))
 got = rungs(ops="asleep", keeper="asleep", **{"home-main": "asleep"})
-check("6 nobody awake: the front agent is told and the item stays", mt(1).get("mover") == "builder-a" and SENT and SENT[-1][1] == "home-main", (mt(1), SENT))
+check("6 nobody awake (the front agent asleep too): no message, the item stays, one History line", mt(1).get("mover") == "builder-a" and not SENT and len(health_lines(1)) == 1 and "nobody was awake" in health_lines(1)[0], (mt(1), SENT, history(1)))
+got = rungs(ops="asleep", keeper="asleep", **{"home-main": "busy"})
+check("6 the front agent busy, everything else asleep: still not told", mt(1).get("mover") == "builder-a" and not SENT, (mt(1), SENT))
+check("6 route.choose never names a front rung: one given as a rung of that name is the caller's own, and the rungs are four", RT.RUNGS == ("operator", "keeper", "lead", "board operator") and RT.choose("m", "A", "asleep", RT.candidates("", "", "", ""), lambda n: "idle")["action"] == "wait"
+      and RT.choose("m", "B", "asleep", [], lambda n: "idle")["why"] == RT.NOBODY, RT.RUNGS)
 got = rungs(**{"builder-a": "idle"})
 check("6 an awake but idle mover is woken first, not replaced", got.get("woke") == ["g1"] and mt(1).get("mover") == "builder-a" and SENT[-1][1] == "builder-a", (got, SENT))
 # the board's operator is the main operator and asleep: the keeper, then the lead, come before the front agent
@@ -286,6 +303,18 @@ wipe(); put(1, prog=61); seed(1); LEAD = "lead-x"; BOARD_OP = "ops"; PANE.update
 check("6 the operator and the keeper asleep, the lead awake: the lead", mt(1).get("mover") == "lead-x" and SENT[-1][1] == "lead-x", (mt(1), SENT))
 wipe(); put(1, prog=61); seed(1); BOARD_OP = "board-op"; PANE.update({"builder-a": "asleep", "ops": "asleep", "keeper": "asleep", "board-op": "idle", "home-main": "idle"}); tick(0)
 check("6 no lead: the board's own operator comes after the keeper and the lead", mt(1).get("mover") == "board-op", (mt(1), SENT))
+# a retired mover (its session retired or gone from the registry: usable is false) is handled like a gone pane, whatever a stale heartbeat still reads
+for label, mpane in (("its pane gone", "gone"), ("a stale heartbeat that still reads idle", "idle"), ("a stale heartbeat that reads shell", "shell")):
+    for trig in ("A", "B"):
+        def retired_mover(**panes):
+            wipe(); put(1, prog=61 if trig == "A" else 10, **({} if trig == "A" else dict(last_activity={"at": now0 - 300 * MIN, "kind": "update", "what": "x"})))
+            seed(1); PANE.update({"builder-a": mpane, **panes}); RETIRED.add("builder-a")
+            if trig == "B": MSGS.append({"t": iso(40), "from": "home-main", "to": "builder-a", "outcome": "delivered", "text": f"please look at {_gh.shown('g1')} today"})
+            return tick(0)
+        got = retired_mover(keeper="idle", ops="asleep", **{"home-main": "idle"})
+        check(f"6 a retired mover ({label}), trigger {trig} found, an awake keeper: the item goes to the keeper", got.get(trig) == 1 and mt(1).get("mover") == "keeper" and SENT and [t for _g, t, _x in SENT] == ["keeper"], (got, mt(1), SENT))
+        got = retired_mover(keeper="asleep", ops="asleep", **{"home-main": "idle"})
+        check(f"6 a retired mover ({label}), trigger {trig}, nobody awake: it stays, nothing is sent, one History line", got.get(trig) == 1 and mt(1).get("mover") == "builder-a" and not SENT and len(health_lines(1)) == 1 and "nobody was awake" in health_lines(1)[0], (got, mt(1), SENT, history(1)))
 PANE.clear(); wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": "idle", "ops": "idle"}); tick(0); n = len(SENT); tick(5)
 check("6 an item is looked at once per episode", len(SENT) == n, SENT)
 
@@ -376,14 +405,20 @@ for label, ans in (("an unknown session", {"action": "reroute", "to": "nobody-he
 many(1); ANSWER[0] = json.dumps({"action": "reroute", "to": "keeper", "text": "Please take over this one."})
 got = tick(0, judge="model")
 check("9 a good answer is followed (the keeper) with the model's words", mt(1).get("mover") == "keeper" and SENT and "Please take over this one." in SENT[-1][2] or mt(1).get("mover") == "keeper", (mt(1), SENT))
-# a model `wake` is held to the same awake test as a reroute: a sleeping or shell-only target is the code's order instead
-for label, pane_state in (("a sleeping mover", "asleep"), ("a shell-only mover", "shell")):
+# a model `wake` is held to the same awake test as a reroute: a sleeping target is the code's order instead
+for label, pane_state in (("a sleeping mover", "asleep"),):
     many(1); PANE["builder-a"] = pane_state; ANSWER[0] = json.dumps({"action": "wake", "to": "builder-a", "text": "Please look at this."})
     got = tick(0, judge="model")
     check(f"9 a model wake to {label}: the code's order is taken (handed to ops, no notice to the mover)", len(CALLS) == 1 and mt(1).get("mover") == "ops" and not any(to == "builder-a" for _g, to, _t in SENT), (mt(1), SENT, got))
 many(1); PANE["builder-a"] = "idle"; ANSWER[0] = json.dumps({"action": "wake", "to": "builder-a", "text": "Please look at this."})
 got = tick(0, judge="model")
 check("9 a model wake to an awake mover is followed with the model's words", mt(1).get("mover") == "builder-a" and SENT and SENT[-1][1] == "builder-a" and "Please look at this." in SENT[-1][2], (mt(1), SENT, got))
+many(1); PANE["builder-a"] = "shell"; ANSWER[0] = json.dumps({"action": "wake", "to": "builder-a", "text": "Please look at this."})
+got = tick(0, judge="model")
+check("9 a model wake to a mover whose pane reads shell (its turn over, a background task running) is followed", mt(1).get("mover") == "builder-a" and SENT and SENT[-1][1] == "builder-a", (mt(1), SENT, got))
+many(1); PANE.update({"ops": "asleep", "keeper": "asleep", "home-main": "idle"}); ANSWER[0] = json.dumps({"action": "wake", "to": "home-main", "text": "Please look."})
+got = tick(0, judge="model")
+check("9 a model answer naming the front agent is no answer (it is not listed): nobody is told", not any(t == "home-main" for _g, t, _x in SENT) and mt(1).get("mover") == "builder-a", (SENT, mt(1)))
 many(1); got = tick(0, judge="code")
 check("9 judge = code makes no call", not CALLS and mt(1).get("mover") == "ops", (CALLS, mt(1)))
 check("9 parse_answer: one object, a known action, a listed session", RT.parse_answer('x {"action": "wake", "to": "KEEPER"} y', ["keeper"]) == {"action": "wake", "to": "keeper", "text": ""} and RT.parse_answer('{"action":"wait"}', []) is not None

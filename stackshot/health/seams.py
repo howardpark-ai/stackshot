@@ -2,14 +2,13 @@
 passes changes how it tells a pane is awake, how it sends a notice or whom it falls back to, this file is where the check follows it.
 
   pane(who)                  busy | idle | shell | asleep | gone | none | remote: what the session's pane is doing now
-  awake(who)                 the pane is awake and a turn is running or ready for one (busy, idle, or a pane of another machine the heartbeat shows running): a sleeping, shell-only or gone pane is not
+  awake(who)                 the pane is awake and a turn is running or ready for one (busy, idle, shell, or a pane of another machine the heartbeat shows running): a sleeping or gone pane is not
   taken(who)                 the pane is working now (busy): a session that is awake but idle has not taken the item
   tell(gid, to, text)        one notice to `to` through the notice path that wakes a sleeping pane → (sent, why)
   keeper(project)            the project's keeper session (the page's keeper)
   lead(project)              the project's lead session
   board_operator()           this board's own [fleet] operator_session, as it is named now
   main_operator()            the main board's operator session, as it is named now
-  front_of(meta)             the item's owner front agent
   move(item, gid, frm, to, why, now)   the item-side write of a hand-over to `to` (the audit's orphan hand-over), in place
   msg_rows(floor)            the logged messages since `floor`
   wrote(gid, who, since)     did the session write the item since
@@ -41,7 +40,7 @@ def _rows(who: str) -> list[dict[str, Any]]:
 
 
 def pane(who: str) -> str:
-    """What the session's pane is doing: busy (a turn is running), idle (awake, waiting at its prompt), shell (the process is a shell, no session), asleep (every running row of it sleeps), gone (a retired session
+    """What the session's pane is doing: busy (a turn is running), idle (awake, waiting at its prompt), shell (the turn is over and a background task runs: claude is alive at its prompt and takes a line; a pane with no claude reads gone or none), asleep (every running row of it sleeps), gone (a retired session
     or a pane that ended), none (no heartbeat row at all), remote (running on another machine: the server cannot see its turn, so it counts as working), or "" for a name that is no session (a person)."""
     from stackshot.service import handoff as _h
     from stackshot.fleet import liveness as _lv
@@ -68,7 +67,7 @@ def pane(who: str) -> str:
 
 def awake(who: str) -> bool:
     # Not fleet_events.awake: a pane that cannot be read counts as not awake here, which is stricter than there.
-    return pane(who) in ("busy", "idle", "remote")
+    return pane(who) in ("busy", "idle", "shell", "remote")
 
 
 def taken(who: str) -> bool:
@@ -144,15 +143,6 @@ def main_operator() -> str:
     except Exception:  # noqa: BLE001
         pass
     return op
-
-
-def front_of(meta: dict[str, Any]) -> str:
-    """The item's owner front agent: its contact, else [stall] alarm_contact."""
-    from stackshot.service import stall_alarm as _sa
-    try:
-        return str(_sa.contact_of(meta) or "")
-    except Exception:  # noqa: BLE001
-        return ""
 
 
 def move(item: dict[str, Any], gid: str, frm: str, to: str, why: str, now: float) -> None:
