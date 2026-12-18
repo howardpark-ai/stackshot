@@ -383,7 +383,7 @@ runs on every box.
   client.py message <to> <text> --sender <label> [--fyi | --question] [--reply-to <m-id>] [--board <name>]
                                 for a script: send a message the way a session's `message` tool does. <to> = a session's
                                 name or id, or a page key (projects/<slug>), which reaches that project (its router rules
-                                it) and is recorded in its routing log; <text> = the message, or - to read it from stdin; <label> =
+                                it) and is recorded in its routing log (with no --board, a page key held by another board of this machine goes to that board); <text> = the message, or - to read it from stdin; <label> =
                                 the script's own name (nightly-job, size-watch). Exit 0 delivered or queued · 1 refused or failed.
                                 --question: a front agent asks the session it writes to something; only a reply to it is an
                                 answer. Not with --fyi, and not in the owner's own name.
@@ -860,8 +860,9 @@ PROJECT_FIRST = ("project-agent", "project-agent-mandate", "project-agent-rename
 
 
 def _project_of(a: list[str]) -> str:
-    """The project a command names, "" when it names none: `job-failed`'s fourth word (`-` is none), the first word of a `post project-agent*`, else the value of `--project` in a `post` (the value of another option is never read as the option)."""
+    """The project a command names, "" when it names none: `message`'s receiver when it is a page key (projects/<slug>), `job-failed`'s fourth word (`-` is none), the first word of a `post project-agent*`, else the value of `--project` in a `post` (the value of another option is never read as the option)."""
     cmd = a[1] if len(a) > 1 else ""
+    if cmd == "message": return a[2].strip() if len(a) > 2 and "/" in a[2] and not a[2].startswith("--") else ""      # a page key (projects/<slug>) as the receiver; a session's name or id holds no `/`, so it asks no roster
     if cmd == "job-failed": return a[5].strip() if len(a) > 5 and a[5].strip() != "-" else ""
     if cmd != "post" or len(a) < 3: return ""
     if a[2] in PROJECT_FIRST: return a[3].strip() if len(a) > 3 and not a[3].startswith("--") else ""
@@ -2446,7 +2447,7 @@ def main(argv: list[str]) -> int:
         if len(a) != 2 or not sender or opt["--release"] not in ("", "green", "red") or (fyi and asks):
             print("usage: client.py message <to> <text | -> --sender <label> [--fyi | --question] [--reply-to <m-id>] [--release green|red --pr <PR url>] [--board <name>]\n"
                   "  --reply-to: the id of the message this one answers (m- and 8 lowercase hex characters, as m-a1b2c3d4): every message has one, in its header (` · id m-…`) and in a line `message id m-…` of the answer to its send (a note about a sender missing from the project's agent list can follow it); the receiver's header then names it. Any other shape is refused.\n"
-                  "  --board: the board the message is sent on (the receiver is of that board); this machine's own board without it.\n"
+                  "  --board: the board the message is sent on (the receiver is of that board); without it a page key (projects/<slug>) held by another board of this machine goes to that board, anything else to this machine's own board.\n"
                   "  --fyi: the message asks nothing of its receiver (news, a result). A background agent or a front agent gets it with its next turn, not a turn of its own, "
                   "and a front agent needs no mark on the first line for it; a front agent whose hook cannot fetch held lines does not get it, and the call fails (exit 1); without --fyi a message to a front agent that is marked for the person and names an open item of his is delivered as a turn only while he talks with that agent, else written onto the item (held for its next turn when no item can take it) and starts no turn; any other goes to the project's background agent.\n"
                   "  --question: a front agent asks the session it writes to something; only a reply to a message sent with it is an answer. Not with --fyi, and not in the owner's own name."); return 1
