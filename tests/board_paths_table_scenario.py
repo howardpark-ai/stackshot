@@ -107,6 +107,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "board-check": p_readable_in,
     "memo-files-clean": lambda: {n for n, _c, _t in memo_files_clean.run(False, plan=True)} - {"main"},
     "strip-page-agents": p_listing,
+    "project-verbs": p_listing,
     "slack-channel-dryrun": p_listing,
     "board-personal": lambda: {n for n, _k in personal_boards.kinds_in(str(BD))},
     "audit-red-minutes": lambda: set(red_minutes.view(0.0)["boards"]) - {_boards.main_name() or _boards.MAIN},

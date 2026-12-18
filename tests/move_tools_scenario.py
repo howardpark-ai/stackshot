@@ -3,7 +3,7 @@
 Each part below was a suite of its own; tests/_parts.py runs each in a child process of its own (a fresh interpreter, scratch folder and config), so no part sees another's state.
 
     tests/run-suite move_tools  -> exit 0 / 1"""
-import os, sys
+import os, pathlib, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _parts
 
@@ -1033,6 +1033,12 @@ a pointer page nobody stubbed is skipped by copy, verify and stub.
     seed(); run(*KEEP, "--phase", "copy", "--apply"); run(*KEEP, "--phase", "verify", "--apply")
     rc, out = run(*KEEP, "--phase", "stub", "--apply")
     check("stub: the fake brain refuses a rowless pointer (so the checks above fail without the fix)", rc == 1 and "timeline_rows_would_be_removed" in out and SRC.pages["projects/demo"][0].startswith("---\ntype: project"), out)
+
+    doc = (pathlib.Path(__file__).resolve().parent.parent / "docs/front-door/280-moving-items-to-another-board.md").read_text(encoding="utf-8")
+    order = [l for l in doc.split("### Known gaps")[0].split("\n") if re.match(r"\d+\. \*\*", l)]
+    rehome = next((n for n, l in enumerate(order) if "Re-home" in l), None); arch = next((n for n, l in enumerate(order) if "Archive" in l and "last" in l), None)
+    check("doc: a project move re-homes its sessions before the old project is archived, each with a read-back", rehome is not None and arch is not None and rehome < arch
+          and "sessions" in doc.split("Re-home")[1].split("Archive the old project")[0] and "Read back" in doc.split("Re-home")[1].split("Archive the old project")[0], order)
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)

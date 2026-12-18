@@ -1,5 +1,7 @@
 """tools/project.py — the verbs that write a project's identity (project_verbs.py): the record first, then the page's mirror lines.
 
+    tools/project.py --board NAME|CONFIG ...                                              any verb on another board's record: NAME is a folder of ~/.config/stackshot/boards, CONFIG the path of its stackshot.toml (the same as STACKSHOT_CONFIG; move_item.py's --from-board names a board the same way). A write verb on an ARCHIVED record, or on a key no record holds, is refused with the board it read and the other board whose record holds the key
+
     tools/project.py create NAME --scope S [--page KEY|LINK] [--make-page] [--title T]    a new project; with no --page it has no page and none is made
     tools/project.py adopt PAGE [--name N] [--scope S]                                    a project from a page that never had one: reads the page once, writes the entry (how: adopted); the page is a pointer after
     tools/project.py rename PROJECT NEW_NAME                                              the name changes, the id stays, the old name goes to former_names
@@ -8,7 +10,8 @@
     tools/project.py language PROJECT LANG                                                the language the project's items are written in (en | ko; "" takes it off); its sub-pages follow it unless one sets its own
     tools/project.py archive PROJECT [--why W]                                            status archived (by, at, how); the page's status: line follows
     tools/project.py reopen PROJECT                                                       status active again
-    tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] [--role lead|builder] --mandate "one line"        the agent on the project's agents map, then the page's agents: block; refused (409) when another board lists the name: retire it there first
+    tools/project.py agent-add PROJECT NAME (--front | --back) [--surface sala|slack] [--role lead|builder] --mandate "one line"        the agent on the project's agents map, then the page's agents: block; refused (409) when another board lists the name: retire it there first;
+                                                                                          an extra engineer is added with no --role (its role is the part of its name after the project's); --role builder is set only after the current builder is given another role (agent-role), a project has one
     tools/project.py agent-mandate PROJECT NAME --mandate "one line"                      the mandate line of an agent already on the map changed (record first, then the page's agents: block)
     tools/project.py agent-role PROJECT NAME (front|lead|builder)                         the stored role of an agent already on the map (a front agent holds front, a background agent lead or builder; one lead and one builder a project); the record only
     tools/project.py board-set (front|audit_agent|builder) NAME                           the agent the board itself names (its front, the session that runs its audit, the builder the audit's findings go to), stored in the project record and published in the roster; an empty NAME takes it off
@@ -69,6 +72,7 @@ if not __package__:   # started as a script (python3 stackshot/<area>/<name>.py)
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -78,6 +82,7 @@ HERE = Path(__file__).resolve().parents[2]
 def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="project.py", description=__doc__.split("\n")[0])
     ap.add_argument("--store", metavar="DIR"); ap.add_argument("--brain", metavar="DIR"); ap.add_argument("--state", metavar="DIR")
+    ap.add_argument("--board", metavar="NAME|CONFIG", default="", help="the board whose record is read and written: a folder name of ~/.config/stackshot/boards or the path of its stackshot.toml (default: $STACKSHOT_CONFIG, else the first board)")
     ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--json", action="store_true"); ap.add_argument("--by", default="cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("create"); c.add_argument("name"); c.add_argument("--scope", required=True); c.add_argument("--page", default=""); c.add_argument("--make-page", action="store_true"); c.add_argument("--title", default="")
@@ -91,7 +96,7 @@ def _parser() -> argparse.ArgumentParser:
     a = sub.add_parser("archive"); a.add_argument("project"); a.add_argument("--why", default="")
     o = sub.add_parser("reopen"); o.add_argument("project")
     aa = sub.add_parser("agent-add"); aa.add_argument("project"); aa.add_argument("name"); g = aa.add_mutually_exclusive_group(required=True)
-    g.add_argument("--front", action="store_true"); g.add_argument("--back", action="store_true"); aa.add_argument("--mandate", required=True); aa.add_argument("--surface", default="", help="where a front agent talks with him: sala (default) or slack"); aa.add_argument("--role", default="", choices=["", "lead", "builder"], help="the stored role of a background agent (a front agent is always front)")
+    g.add_argument("--front", action="store_true"); g.add_argument("--back", action="store_true"); aa.add_argument("--mandate", required=True); aa.add_argument("--surface", default="", help="where a front agent talks with him: sala (default) or slack"); aa.add_argument("--role", default="", choices=["", "lead", "builder"], help="the stored role of a background agent; leave it out for an extra engineer (its role is the part of its name after the project's), and set builder only after the current builder has another role (a project has one) (a front agent is always front)")
     am = sub.add_parser("agent-mandate"); am.add_argument("project"); am.add_argument("name"); am.add_argument("--mandate", required=True)
     ar = sub.add_parser("agent-retire"); ar.add_argument("project"); ar.add_argument("name")
     ao = sub.add_parser("agent-role"); ao.add_argument("project"); ao.add_argument("name"); ao.add_argument("role", choices=["front", "lead", "builder"])
@@ -147,6 +152,52 @@ def _copy_runner(args: list[str]) -> tuple[int, str]:
     if args and args[0] == "plan":
         return 0, "plan not run: --store/--brain/--state point at a copy, and rename_page.py reads the instance's own config"
     return 1, "rename_page.py is not run under --store/--brain/--state: it reads the instance's own config, not the copy"
+
+
+WRITE_VERBS = ("agent-add", "agent-retire", "agent-role", "keeper", "page-keeper", "rename", "adopt", "move-page")
+
+
+def _board_word() -> str:
+    """Which board this call reads, in words: its name and the config it came from, and whether STACKSHOT_CONFIG chose it."""
+    from stackshot.core import boards as _b, config as _cfg
+    own = os.environ.get("STACKSHOT_CONFIG") or os.environ.get("BOARD_MCP_CONFIG")
+    name = _b.main_name() or Path(str(_cfg.PATH)).parent.name
+    return f"board {name!r} (config {_cfg.PATH}, " + ("chosen by STACKSHOT_CONFIG" if own else "STACKSHOT_CONFIG is not set: this is the default board, which may not be the board you mean") + ")"
+
+
+def _elsewhere(key: str) -> str:
+    """" The key is on board X's live record ..." when another configured board holds it; "" else. Read-only, never raises."""
+    from stackshot.core import boards as _b
+    try:
+        mine = _b.main_name()
+        held = sorted(b for b, recs in _b.other_records_by_board().items() if b != mine and any(r.get("page") == key and r.get("status") != "archived" for r in recs.values()))
+    except Exception:
+        return ""
+    if not held:
+        return ""
+    return f" The key is on the live record of board {held[0]!r}: run it there with --board {held[0]} (or STACKSHOT_CONFIG set to that board's stackshot.toml)."
+
+
+def _keys_of(a: argparse.Namespace) -> list[str]:
+    if a.cmd == "page-keeper":
+        return list(a.pages)
+    return [str(getattr(a, "page" if a.cmd == "adopt" else "project", "") or "")]
+
+
+def archived_refusal(a: argparse.Namespace) -> str:
+    """The refusal text when a write verb names a project whose record here is ARCHIVED, else "". Reads only."""
+    if a.cmd not in WRITE_VERBS:
+        return ""
+    from stackshot.projects import project_verbs as pv
+    for k in _keys_of(a):
+        try:
+            rec = pv.one(k) if k else None
+        except Exception:
+            rec = None
+        if rec and rec.get("retired"):
+            return (f"{k} is an ARCHIVED project on {_board_word()}, record {rec.get('id') or '?'}; nothing was written. "
+                    f"An archived project takes no change: reopen it, or name the board whose record is live.{_elsewhere(k)}")
+    return ""
 
 
 def run(a: argparse.Namespace) -> dict:
@@ -244,6 +295,16 @@ def main(argv: list[str]) -> int:
             _RESTORE.print_usage(sys.stderr)
             print(f"project restore: {bad}", file=sys.stderr)
             return 2
+    if a.board and "stackshot.core.config" in sys.modules:
+        print("project: --board is read before the config; set STACKSHOT_CONFIG instead when this runs inside another program", file=sys.stderr)
+        return 2
+    if a.board:                              # a board named as move_item.py names one: the path of its config, or a folder of the boards folder
+        cand = Path(a.board).expanduser()
+        cand = cand if cand.is_file() else Path("~/.config/stackshot/boards").expanduser() / a.board / "stackshot.toml"
+        if not cand.is_file():
+            print(f"project {a.cmd}: no board {a.board!r}: it is no config file and there is no {cand}", file=sys.stderr)
+            return 2
+        os.environ["STACKSHOT_CONFIG"] = str(cand)
     from stackshot.core import config as _cfg
     if not a.store:                          # a copy named with --store is a rehearsal on purpose; the instance's own record is read and written only where it lives
         why = _cfg.record_host_refusal("python3 ~/stackshot/stackshot/tools/project.py", argv)
@@ -255,9 +316,16 @@ def main(argv: list[str]) -> int:
             _cfg.CFG.setdefault("paths", {})[key] = str(Path(val).expanduser())
     from stackshot.projects import project_verbs as pv
     try:
+        why = archived_refusal(a)
+        if why:
+            print(f"project {a.cmd}: [409] {why}", file=sys.stderr)
+            return 1
         res = run(a)
     except pv.VerbError as e:
-        print(f"project {a.cmd}: [{e.status}] {e.message}", file=sys.stderr)
+        more = ""
+        if e.status == 404 and str(e.message).startswith("no project"):
+            more = f" (read {_board_word()}.{_elsewhere(next((k for k in _keys_of(a) if k), ''))})"
+        print(f"project {a.cmd}: [{e.status}] {e.message}{more}", file=sys.stderr)
         return 1
     except ValueError as e:
         print(f"project {a.cmd}: the record cannot be read or written: {e}", file=sys.stderr)
