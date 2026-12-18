@@ -16,7 +16,6 @@ from stackshot.router import routing as _routing
 from stackshot.web.i18n import t as _t
 from stackshot.waits import waiting as _wt
 from stackshot.web.ui.render_state import after_open, clean_anchor_entries, due_of, hold_at, hold_by, hold_set_of, hold_whys, is_held, item_href, num, proj_key, rid, shown, wake_of
-from urllib.parse import quote
 from stackshot.web.ui.render_parts import NO_AGENT, _AFLAG, _BOARD_MENTION, _KIND_ORDER, _MSKIP
 
 
@@ -55,7 +54,7 @@ class LookupMixin:
     # A session name on the web pages links to that session's view in the fleet tool's web UI (link
     # the board and the fleet tool both ways, so on a phone one tap takes the owner from an item to its session; Remote
     # Control is not relied on, so the name no longer opens the url the fleet tool's store gives, which board.md and the brief keep). The link is
-    # by name, [client] session_view with {name} url-quoted, read at use (a reload is live), and only while the session holding that name
+    # by permanent id, [client] session_view with {id} (the name, url-quoted, in {name}; a session the registry does not resolve is linked by its name), read at use (a reload is live), and only while the session holding that name
     # has a live pane by fleet's one rule (present: running, or relaunching within the grace; the name's row is the running
     # one first, else the latest gone, __init__). A name with no live pane, a cloud session's included, stays plain text.
     # Every place that shows a session name draws it here, inline mentions too; the view is another site, so it opens in a new
@@ -65,7 +64,7 @@ class LookupMixin:
         tpl, n = str(_cfg.get("client", "session_view") or ""), str(name or "")
         x = self.sess.get("name:" + n) if n else None
         if not tpl or not x or x.get("kind") != "pane" or not _fleet.present(x): return ""
-        return tpl.replace("{name}", quote(n, safe=""))
+        return _sr.session_link(n, tpl)[0]
     def sess_html(self, name, label=None, cls="", title=None, arrow=False, inner=None) -> str:
         """A session name as HTML: a link to its view (sess_href) when it has a live pane, else the text. label = the words shown
         (default the name; "a/name" or a "-main" suffix on the index), escaped here; inner = HTML already escaped, in its place.

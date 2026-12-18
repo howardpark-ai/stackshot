@@ -273,8 +273,8 @@ runs on every box.
                                 for sala: a pane waits in its terminal for an answer (a question to @MEMBER@, a guarded file, plan mode) that no hook can give.
                                 open files one open item per session, in the Your move list of the member whose `agents` list holds the session (else the first member@FIRST@), and prints its id (exit 0): the subject "Answer
                                 <session> in its terminal", p1, mover that member, with the step "Answer <session>'s question in its
-                                terminal", next "<that member>: open <the pane's address> and answer: `<question>`" (the address is [client] session_view with the
-                                name, else the words "the pane of <name>"; the question stands as a code span, a backtick in it an apostrophe, and a line
+                                terminal", next "<that member>: open <the pane's address> and answer: `<question>`" (the address is [client] session_view with the session's permanent id in {id} (its
+                                name when the registry does not resolve it), else the words "the pane of <name>"; the question stands as a code span, a backtick in it an apostrophe, and a line
                                 over [metadata.next] line_max has the question cut at a word with an ellipsis), filed under the session's project from the sala
                                 registry (else the [terminal] fallback_project page), the owner's answer, then its -main agent (the item's `then`), marked metadata.terminal_prompt = the session's name.
                                 The question is one line of at most 200 characters (refused otherwise). A second open for a session that has an open item

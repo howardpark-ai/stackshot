@@ -105,13 +105,13 @@ def _asked(name: str) -> str:
 
 
 def _terminal_next(name: str, question: str) -> str:
-    """The item's one next line, "<member>: open <the pane's address> and answer: `<question>`". The address is [client] session_view with the name url-quoted (with none set, the line says "the pane of <name>"). The
+    """The item's one next line, "<member>: open <the pane's address> and answer: `<question>`". The address is [client] session_view with the session's permanent id in {id} (the name url-quoted in {name}; with none set, the line says "the pane of <name>"). The
     question is the pane's own free text, so it stands as a code span (a backtick in it becomes an apostrophe): the next guards read prose, and a question that says "wait for
     the nightly window" is no wait of the item's. A line over [metadata.next] line_max (the address does not count) has its question cut at a word with an ellipsis, where the next gate
     would refuse it."""
-    from urllib.parse import quote
-    view = str(_cfg.get("client", "session_view") or "")
-    link = view.replace("{name}", quote(name, safe="")) if view else f"the pane of {name}"
+    from stackshot.fleet import sessions_registry as _sr
+    href, label = _sr.session_link(name)
+    link = href or f"the pane of {label}"
     head, q = f"{_asked(name)}: open {link} and answer: ", question.replace("`", "'")
     limit = _next_line_max()
     if limit and _bt.visible_len(f"{head}`{q}`") > limit:
