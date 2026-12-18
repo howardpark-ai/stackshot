@@ -309,19 +309,30 @@ def _names_session(item: dict[str, Any], who: str) -> bool:
 def _ask_moved(pre: "dict[str, Any]", item: dict[str, Any], now_ask: str, who: str, ask: str, work: Any) -> "tuple[str, bool]":
     """(why the question under the standing ask is no longer the one asked, whether the call wrote a fresh ask beside it) for a write on an item that was on the owner's move. The reasons: the write changed the
     ask, the options or the draft, or a session the item names took it over and marked its step in progress. "" when none holds, or when the item was not on his move before this write. A fresh ask is an `ask` the
-    call passed whose text differs from the one that stood: it puts the question back on his move, so the caller keeps the item there (`_ask_after_write`)."""
+    call passed: with a text that differs from the one that stood, or beside a changed draft, options or links (the same words asked again for the new ones). It puts the question back on his move, so the caller keeps the item there (`_ask_after_write`)."""
     if not pre.get("ask"):
         return "", False
     meta = item.get("metadata") or {}
     norm = lambda t: " ".join(str(t or "").split())      # noqa: E731
     asked = norm(now_ask) != norm(pre.get("ask"))
     parts = (["ask"] if asked else []) + _askl.moves_ask(meta, pre.get("meta") or {})
-    fresh = bool(ask.strip()) and asked
+    fresh = bool(ask.strip()) and (asked or bool(parts))      # an ask passed beside a changed draft, options or links is the question asked again for them, its words the same or not
     if parts:
         return "this write changed its " + ", ".join(parts), fresh
     if who and not _members.is_member(who) and _in_progress(work) and _names_session(item, who):
         return f"{_sr._session_label(who) or who} took the item over and marked it in progress", fresh
     return "", False
+
+
+def _ask_redate(gid: str) -> None:
+    """The same ask written again beside a changed draft, options or links is a new asking: the record's time moves to the change, so the stale-page audit (`ask_leaves.stale_fields`) finds the question as the page shows it."""
+    with _writes.ITEM_LOCK:
+        item = _svcstore._load(gid)
+        meta = item.get("metadata")
+        late = _askl.stale_fields(meta) if isinstance(meta, dict) else None
+        if late:
+            meta[_askl.REC]["at"] = late[1]
+            _writes.save(gid, item, note="ask asked again")
 
 
 def _ask_after_write(pre: "dict[str, Any]", sender: str, ask: str, clear_ask: bool, texts: "list[str]", work: Any = None) -> str:
@@ -353,6 +364,8 @@ def _ask_after_write(pre: "dict[str, Any]", sender: str, ask: str, clear_ask: bo
             if out:
                 return out
         if ask.strip():
+            if moved and fresh:
+                _ask_redate(gid)
             kept = f"\n(the ask stays on {asked}'s move: {moved}, and this call wrote a fresh ask with it)" if moved and fresh and moved != "this write changed its ask" else ""
             notes = _askl.notes_since(meta, float(pre.get("look") or 0), asked)
             return kept + (_askl.check_line(asked, _askl.notes_line(notes, _clip_line, _ask_when)) if notes else "")

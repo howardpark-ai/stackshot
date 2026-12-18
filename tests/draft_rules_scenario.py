@@ -314,6 +314,7 @@ get says it is retired, and the update that retired it says so in its reply.
   8  the write guard, the ask's reference and the sent-mail watch
   9  after his answer get keeps printing the text until a new draft, a clear or the close: a later comment, a stale pick, another line of his, a Done, a shared step, a late pick, older items
   10 the guards read the draft as the save will leave it: a tick with a paste step in one write; a decision that offers Send over a retired draft
+  11 a decision card carries the item's current draft: a draft replaced beside the ask keeps the ask, a new question after an answer names its draft, a retired draft shows beside a new ask
 
     tests/run-suite draft_rules        → exit 0 / 1"""
     import json, logging, os, pathlib, re, subprocess, sys, time
@@ -367,7 +368,7 @@ get says it is retired, and the update that retired it says so in its reply.
     raw = lambda i: (T / f"store/a/{i}.json").read_text()
 
     from stackshot.web import server; from stackshot.web.tools import anchors as _wt_anchors; from stackshot.web.tools import route as _wt_route; from stackshot.model import draft as D; from stackshot.model import steps as S
-    from stackshot.web import home; from stackshot.web.ui import render as ui_render; from stackshot.web.ui import answer_frame
+    from stackshot.web import home; from stackshot.web.ui import render as ui_render; from stackshot.web.ui import answer_frame; from stackshot.model import ask_leaves as AL
     from stackshot.service import answer as answer_svc, gates, sent_match, telling, writes
     from stackshot.service import asks as asks_svc
     from stackshot.service import update as _update_svc
@@ -375,6 +376,7 @@ get says it is retired, and the update that retired it says so in its reply.
     from stackshot.web import page_debts as _web_page_debts
     from stackshot.web.tools import create as _wt_create
     from stackshot.web.tools import get as _wt_get
+    from stackshot.web.tools import update as _wt_update
     _web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
     _web_page_debts._owing_note = lambda debtor: ""
     told = []
@@ -755,9 +757,8 @@ get says it is retired, and the update that retired it says so in its reply.
     upd(91, needs="decision", ask=ASK2, options=[{"label": "Keep it", "line": "Keep the note", "recommended": True}, {"label": "Drop it", "line": "Drop the note", "recommended": False}])
     asks_svc._ask_leave("a91", "the ask is wrong", "", ASK2)
     r = answer_svc._answer("a91", "Keep it", "", "")
-    check("9 a late pick on an unrelated ask over a retired draft is a comment", mt(91)["answers"][-1]["kind"] == "comment", (r, mt(91)))
-    gone("9 …and does not mark the draft answered: it stays retired", 91)
-    check("9 …no answered mark", "draft_answered" not in mt(91), mt(91))
+    check("9 a late pick on an ask asked beside a retired draft is a comment", mt(91)["answers"][-1]["kind"] == "comment", (r, mt(91)))
+    check("9 …the card of that ask showed the draft, so the late pick marks it answered: kept for sending", mt(91).get("draft_answered") is True and "draft: kept for sending" in get(91) and TEXT in get(91), (mt(91), get(91)))
     item(92, next=nx(AG, A), draft=TEXT)
     upd(92, next=AG, dropped=[A])
     with writes.cold_write():
@@ -821,14 +822,49 @@ get says it is retired, and the update that retired it says so in its reply.
     ask(81, ASK2, clear_draft=True)
     check("10 …clear_draft passes for a question about no text", "draft" not in mt(81) and mt(81).get("ask") == ASK2, mt(81))
     sent(82)
-    upd(82, needs="decision", ask=ASK2, options=KEEP)
-    check("10 options that offer no text pass, and the answered text stays readable", mt(82).get("ask") == ASK2 and TEXT in get(82), (mt(82), get(82)))
-    refused("10 options reworded to offer Send on that question: refused", 82, lambda: upd(82, options=OPTS), "draft=")
+    refused("10 a new question after his answer on a text is refused whatever its options say, and the answered text stays readable", 82, lambda: upd(82, needs="decision", ask=ASK2, options=KEEP), "draft=", "clear_draft")
+    check("10 …nothing of it was stored, the text is still printed for sending", mt(82).get("ask") != ASK2 and TEXT in get(82), (mt(82), get(82)))
+    upd(82, needs="decision", ask=ASK2, options=KEEP, clear_draft=True)
+    check("10 …clear_draft passes it", mt(82).get("ask") == ASK2 and "draft" not in mt(82), mt(82))
     item(83, next=nx(AG, A), draft=TEXT)
     refused("10 a tick and a Send decision in one write, no draft=: refused", 83, lambda: ask(83, done=[A]), "draft=")
     item(84, next=nx(AG, A), draft=TEXT)
     upd(84, next=AG, dropped=[A])
     refused("10 a Send decision after the line was dropped: refused", 84, lambda: ask(84), "draft=")
+
+    # ================================================================ 11. a decision card always carries the item's current draft
+    PLAIN = [{"label": "Go ahead", "line": "Use the text above", "recommended": True}, {"label": "Hold off", "line": "Wait for another round", "recommended": False}]
+    NEWER = "the newer text to copy"
+    tupd = lambda i, **kw: _wt_update.stackshot_update(f"a{i}", **{"sender": "home-agent", **kw})      # the tool itself: the ask's tail (taking a changed question off his move) is the tool's, not the service's
+    plain = lambda i, a=ASK, **kw: tupd(i, needs="decision", ask=a, options=PLAIN, **kw)
+    standing = lambda i, a=ASK: mt(i).get("ask") == a and "decision" in (mt(i).get("needs") or []) and "ask_left" not in mt(i)
+    item(190)
+    plain(190, draft=TEXT)
+    out = plain(190, draft=NEWER)
+    check("11 the draft replaced with the ask passed again in the same call keeps the ask on his move", standing(190) and "took the ask off" not in out, (out, mt(190)))
+    offered("11 …and the card shows the new text", 190, NEWER)
+    check("11 …the ask's own record is re-dated, so the ask-edited audit finds nothing", AL.stale_fields(mt(190)) is None, mt(190).get("ask_rec"))
+    item(191)
+    plain(191, draft=TEXT)
+    out = tupd(191, draft=NEWER)
+    check("11 a draft written alone under a standing ask still takes it off (the question he read changed)", not standing(191) and "took the ask off" in out, (out, mt(191)))
+    item(192)
+    plain(192, draft=TEXT)
+    answer_svc._answer("a192", "Go ahead", "", "")
+    refused("11 a new question after his answer on a text, options that do not name Send, no draft=: refused", 192, lambda: plain(192, ASK2), "draft=", "clear_draft")
+    plain(192, ASK2, draft=NEWER)
+    offered("11 …with draft= the card shows the new text, not the one he answered on", 192, NEWER)
+    check("11 …the old text is nowhere in the item", TEXT.split("\n")[0] not in raw(192), raw(192)[:300])
+    item(193, next=nx(AG, A), draft=TEXT)
+    upd(193, next=AG, dropped=[A])
+    check("11 a draft whose step was dropped is retired", D.retired(rd(193)), mt(193))
+    plain(193, ASK2)
+    check("11 a decision asked beside it: the card shows the text and get prints it as offered", 'class="draft' in row(193) and 'class="draft' in page(193) and "\ndraft:\n" + TEXT in "\n" + get(193), (row(193)[-300:], get(193)))
+    item(194)
+    plain(194, draft=TEXT)
+    answer_svc._answer("a194", "Hold off", "", "")
+    plain(194, ASK2, clear_draft=True)
+    check("11 clear_draft with the new question leaves no draft", "draft" not in mt(194) and standing(194, ASK2), mt(194))
 
     print(("ok" if not fails else "FAILED") + f": draft retire scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
 

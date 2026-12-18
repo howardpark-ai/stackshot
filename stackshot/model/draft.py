@@ -14,7 +14,8 @@ a new draft does. Another step does not.
 
 AN ANSWERED TEXT. Once he has answered a decision the draft was offered under (to_send), the session may still have to send it: get keeps printing it when it is retired, and neither a Done nor a note of
 his drops it, whatever is added, said or closed afterwards, until a new draft, a clear or the close. No page shows a retired one. A write that asks or rewords a decision whose option offers such a text
-while the draft stays retired is refused unless it passes draft= (offer_problem).
+while the draft stays retired is refused unless it passes draft= (offer_problem), and so is a new question after his answer on a text whatever its options say. A decision that stands open shows the item's current draft on its card
+whatever the record says (retired is not true beside one unless he already answered on that text; _closed is the record's own reading, which the guards and the record's upkeep use).
 
 THE RECORD: metadata.draft_closed (CLOSED) is the keys of the steps of his closed under the draft (True: set by the write being made), metadata.draft_retired (RETIRED) is True while it is retired,
 metadata.draft_answered (ANSWERED) is True once he has answered a decision on it.
@@ -118,8 +119,20 @@ def _keys(v: Any) -> set[str]:
     return {k for k in v if isinstance(k, str)} if isinstance(v, list) else set()
 
 
+def standing(item: dict[str, Any]) -> bool:
+    """Does a decision stand open on the item (an ask with a decision in needs): the card that asks it shows the draft it rests on."""
+    return item.get("status") != "completed" and _asks_decision(item.get("metadata") or {}) and bool(clean((item.get("metadata") or {}).get("ask")))
+
+
 def retired(item: dict[str, Any]) -> bool:
-    """Is the draft the item holds retired: the steps of his it served are closed, so nothing offers it for copying (THE STEP IT SERVES)."""
+    """Is the draft the item holds retired: the steps of his it served are closed, so nothing offers it for copying (THE STEP IT SERVES). Not while a decision stands open: its card shows the item's
+    current draft whatever state the earlier step was in (a question asked beside a retired text would otherwise show the options and not the text they refer to). The exception is a text he has already answered
+    on and that was not replaced: it is the old one, so no card offers it again (offer_problem makes a new question pass draft= or clear_draft=true)."""
+    return _closed(item) and not (standing(item) and not to_send(item))
+
+
+def _closed(item: dict[str, Any]) -> bool:
+    """The record's own reading of `retired`, before a standing decision overrides it: the guards that make a session pass the new text still ask this."""
     if not kept(item):
         return False
     m = item.get("metadata") or {}
@@ -165,7 +178,7 @@ def pin(meta: dict[str, Any], before: dict[str, Any]) -> None:
         return
     old = before.get("metadata") or {}
     keys: set[str] = set()
-    if CLOSED not in old and retired(before):
+    if CLOSED not in old and _closed(before):
         keys = {_steps.owner_key(s["text"]) for s in _checklist(old) if s["status"] != _steps.OPEN}
         keys |= {k.rsplit(_os.ARROW.rstrip(), 1)[0] for k in keys}      # an answered step opens again under its words alone
         meta[RETIRED] = True
@@ -199,7 +212,7 @@ def settle(item: dict[str, Any], before: dict[str, Any] | None) -> None:
     if of(before) and len(_picks(m)) > len(_picks(old)) and (_offer(old) or not owner_steps(before)):
         m[ANSWERED] = True                           # his answer to a decision it was offered under (beside a your-step the text is that step's, unless an option of the question offered it)
     if m.get(RETIRED) is True:
-        if not retired(item):
+        if not _closed(item):
             m.pop(RETIRED)                   # a step recorded under it is open again: this write retires nothing (whatever else closed in it was not what the draft served)
         return
     was, now = his_open(before), his_open(item)
@@ -287,10 +300,12 @@ def offer_problem(item: dict[str, Any], saved: dict[str, Any]) -> str:
     """Why a write that asks or rewords a decision is refused ("" = fine): an option's label offers to post, send or paste a text while the draft the item holds is retired as the save will leave it
     (`saved`), so his page would make the offer with no text, and the ask and description link no document."""
     m = item.get("metadata") or {}
-    if item.get("status") == "completed" or not _asks_decision(m) or not retired(saved):
+    if item.get("status") == "completed" or not _asks_decision(m) or not _closed(saved):
         return ""
     hit = _offer(m)
-    if not hit or has_link(m.get("ask"), item.get("description")):
+    answered = to_send(saved)      # he answered a decision on this text: a new question beside it is about another text, or none, whatever its options say
+    if not (hit or answered) or has_link(m.get("ask"), item.get("description")):
         return ""
-    return (f"the options offer {_model.item_name(item.get('metadata'))} a text to post, send or paste (\"{hit}\") and the draft the item holds is retired, its step closed, so his page would show none: pass draft=<the text> with this question "
+    why = f"the options offer {_model.item_name(item.get('metadata'))} a text to post, send or paste (\"{hit}\")" if hit else f"{_model.item_name(item.get('metadata'))} answered the earlier question on the draft the item holds"
+    return (f"{why} and that draft is retired, its step closed, so a new question would not be about it: pass draft=<the text> with this question "
             "(get prints one kept for sending), link the document that holds it in the ask or description, or pass clear_draft=true when the question is about no text")

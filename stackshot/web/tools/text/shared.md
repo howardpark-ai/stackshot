@@ -287,8 +287,8 @@ count toward the {{DESC_MAX_LINES}}.
 ## param LINKS
 The reference links of a decision (the Gmail draft, canvas, page or mockup to open before deciding): links=[{"label": "Gmail draft", "url": "https://mail.google.com/..."}],
 1 to {{LINKS_MAX}} pairs, a label of at most {{LINK_LABEL_MAX}} characters on one line, an https url of at most {{LINK_URL_MAX}} characters with no space in it; a second pair with the same url is dropped. Never put a link in the
-draft text: the card shows these as clickable chips beside the ask, and the paste box holds only text to paste. links=[] (or "none") removes them; a write that does not pass links keeps the stored ones. Adding links to a standing ask that had none, with no other change to the ask, the options or the draft, keeps the ask on his move. A write that replaces or removes a link
-while the item stands on his move counts as changing its question, as a change to the draft or the options does: the server takes the whole question off his move in that call (the ask, its options and the links, the ones just written too, go; `decision` leaves needs; the item goes back to its author), so write replaced links together with the ask and its options in one call.
+draft text: the card shows these as clickable chips beside the ask. links=[] (or "none") removes them; a write that does not pass links keeps the stored ones. Adding links to a standing ask that had none, with no other change to the ask, the options or the draft, keeps the ask on his move. A write that replaces or removes a link
+while the item stands on his move counts as changing its question: the server takes the whole question off his move in that call (the ask, its options and the links, the ones just written too, go; `decision` leaves needs; the item goes back to its author), so write replaced links together with the ask and its options in one call.
 A Gmail link is refused when it is one Gmail answers with a 404: an address that holds `compose=r-` (that is the API draft id) or the email address in the path (`https://mail.google.com/mail/u/<email address>/#...`). The forms that open: `https://mail.google.com/mail/?authuser=<email address>#drafts/<message id>` for a draft and `https://mail.google.com/mail/?authuser=<email address>#all/<thread id>` for a thread (a numeric account index, `/mail/u/0/#all/<thread id>`, opens too).
 
 ## param DRAFT
@@ -349,7 +349,7 @@ stored, and a step of his that closed under it open again, or a new draft=, show
 with several steps of his open it stays until the last closes, and a draft stored before any step of his is shown. Once
 he has answered a decision on it, get keeps printing it after its step closes (no page shows it), whatever is added or
 said later, so send it from there, then pass clear_draft=true or close the item. A write that asks or rewords a decision
-with an option such as Send while the draft stays retired is refused unless it passes draft=. A text a
+after an answer, or with an option such as Send, while the draft stays retired is refused unless it passes draft= or clear_draft=true. An open decision shows its current draft. A text a
 session can send itself (a Slack message, an email in his name, new or a reply) is not his step: it goes to him as a decision (needs=decision, an ask, the options Send / Change it /
 Don't send, the text in draft), and the session sends it when he picks Send; a step with a draft is for what only he
 can post or paste himself (an app or account a session cannot reach). An item whose step is such a post, send or paste

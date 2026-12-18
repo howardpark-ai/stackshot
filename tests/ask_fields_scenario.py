@@ -785,7 +785,11 @@ unless the same call writes a fresh ask. The take-down is the author's-word path
 
     ask_item(6)
     r = upd("a6", ask=ASK, draft=DRAFT2)
-    check("2 the same ask text sent again is no fresh ask: the changed draft takes it down", not stood(6) and "changed its draft" in r, (r, meta(6)))
+    check("2 the same ask text sent again beside a changed draft is the question asked again: it stays, its record is re-dated", stood(6) and meta(6)["draft"] == DRAFT2 and "took the ask off" not in r and "stays on" in r
+          and AL.stale_fields(meta(6)) is None, (r, meta(6)))
+    ask_item(39)
+    r = upd("a39", draft=DRAFT2)
+    check("2 a changed draft written with no ask takes it down", not stood(39) and "changed its draft" in r, (r, meta(39)))
 
     ask_item(7)
     r = upd("a7", ask=ASK2)
