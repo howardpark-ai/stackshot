@@ -471,6 +471,7 @@ def board_check_mode() -> str:
 ROUTER_CWD_PREFIX = "stackshot-router-"
 
 from stackshot.core.config_audit import AUDIT_BUILDER, agent_state_shared_path, AUDIT_SENDER, audit_agent, audit_at, audit_hourly, audit_registry_on, audit_times, audit_balance, audit_balance_minutes, audit_builder, audit_busy_tell, audit_busy_tell_hours, audit_enabled, audit_front_step_move_hours, audit_hand_idle, audit_hourly_line, audit_lane, audit_main, audit_max_calls, audit_max_minutes, audit_mode, audit_model, audit_mover_tell, audit_orphan_handover, audit_pattern_review, audit_project, audit_remind_hours, audit_stale_feed_project, audit_summary_to, audit_threshold, audit_wait_end, audit_wait_end_settle_minutes, is_audit_sender  # noqa: E402,F401
+from stackshot.core.config_health import HEALTH_SENDER, health_judge, health_lane, health_max_calls, health_max_calls_per_day, health_max_minutes, health_max_raises_per_day, health_mode, health_model, health_progress_minutes, health_raise_after_minutes, health_skip_test_items, health_unanswered_minutes  # noqa: E402,F401
 
 
 def background_agent_enabled() -> bool:

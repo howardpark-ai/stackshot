@@ -1,0 +1,87 @@
+"""state.py: what the board health check remembers, on one board: `<paths.state>/health.json` (under the XLock "health", as the stall record is) and `metadata.health` on the item.
+
+  {"_pass": {"since": when the check first ran on this board},                   no clock starts before it: a deploy never raises an old item
+   "_day":  {"day": "YYYY-MM-DD", "calls": n, "raises": n},                    the day's model calls and raises, for the daily caps
+   "_seen": {gid: {"mover": who, "since": when the check first saw that mover on it}},
+   gid:     {"trigger": "A"|"B", "mover": who, "since": ..., "progress_at": ..., "acts": [{"at", "kind", "to"}], "raised_at": 0.0}}      one episode of one item
+
+An episode ends on progress (a later `progress_at`) or when someone else changes the mover; the check's own reroute keeps it. `metadata.health = {"raised_at", "for"}` is written with the raise, so a lost state file
+cannot raise the same stall twice: `for` is the progress time the raise was for."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from stackshot.core import config as _cfg
+from stackshot.core import xlock as _xlock
+
+LOCK = _xlock.XLock("health")
+META = "health"
+ACTS_KEEP = 12
+
+
+def path() -> Path:
+    return _cfg.state("health.json")
+
+
+def load() -> dict[str, Any]:
+    """The record; {} for none or a torn file."""
+    try:
+        d = json.loads(path().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(st: dict[str, Any]) -> None:
+    p = path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(st, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def num(v: Any) -> float:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+
+def episode(st: dict[str, Any], gid: str) -> dict[str, Any] | None:
+    r = st.get(gid)
+    return r if isinstance(r, dict) and not gid.startswith("_") and isinstance(r.get("acts"), list) else None
+
+
+def meta_record(meta: dict[str, Any] | None) -> dict[str, float]:
+    r = (meta or {}).get(META)
+    return {"raised_at": num(r.get("raised_at")), "for": num(r.get("for"))} if isinstance(r, dict) else {"raised_at": 0.0, "for": 0.0}
+
+
+def raised_for(meta: dict[str, Any] | None, progress_at: float) -> bool:
+    """Was this stall (the progress time it began after) already raised on the item itself: a state file lost or deleted cannot raise it twice."""
+    r = meta_record(meta)
+    return r["raised_at"] > 0 and r["for"] >= progress_at
+
+
+def day_of(now: float) -> str:
+    return dt.datetime.fromtimestamp(now, _cfg.tz()).strftime("%Y-%m-%d")
+
+
+def day(st: dict[str, Any], now: float) -> dict[str, Any]:
+    d = st.get("_day")
+    if not isinstance(d, dict) or d.get("day") != day_of(now):
+        d = {"day": day_of(now), "calls": 0, "raises": 0}
+        st["_day"] = d
+    return d
+
+
+def add_act(ep: dict[str, Any], now: float, kind: str, to: str) -> None:
+    ep["acts"] = [*ep.get("acts", []), {"at": now, "kind": kind, "to": to}][-ACTS_KEEP:]
+
+
+def forget(st: dict[str, Any], gid: str) -> bool:
+    had = gid in st and not gid.startswith("_")
+    st.pop(gid, None)
+    (st.get("_seen") or {}).pop(gid, None)
+    return had

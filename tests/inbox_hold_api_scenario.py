@@ -216,10 +216,10 @@ seen_env = {}
 real_run = runpy.run_module
 runpy.run_module = lambda *a, **k: seen_env.update(mode=os.environ.get("ANCHOR_PUSH_MODE")) or {}
 try:
-    for prog in ("server", "minute", "anchor-hub", "audit", "audit-run", "router-live", "held"):
+    for prog in ("server", "minute", "anchor-hub", "audit", "audit-run", "health", "router-live", "held"):
         os.environ.pop("ANCHOR_PUSH_MODE", None); seen_env.clear(); cli.run_program(prog, [])
         check(f"cli: `stackshot {prog}` {'sets' if prog in cli.SERVER_PROGRAMS else 'does not set'} ANCHOR_PUSH_MODE=local", seen_env.get("mode") == ("local" if prog != "held" else None), seen_env)
-    check("cli: six programs are pinned, each of them tried below", len(cli.SERVER_PROGRAMS) == 6 and {"minute", "audit-run"} <= set(cli.SERVER_PROGRAMS), cli.SERVER_PROGRAMS)
+    check("cli: seven programs are pinned, each of them tried below", len(cli.SERVER_PROGRAMS) == 7 and {"minute", "audit-run", "health"} <= set(cli.SERVER_PROGRAMS), cli.SERVER_PROGRAMS)
     for inherited in ("server", "auto", "local"):       # a mode the server's own program inherited (a shell that exports it) never beats the pin; a program that is not the server's keeps what it inherited
         for prog in (*cli.SERVER_PROGRAMS, "held"):
             os.environ["ANCHOR_PUSH_MODE"] = inherited; seen_env.clear(); cli.run_program(prog, [])

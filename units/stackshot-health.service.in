@@ -1,0 +1,23 @@
+# stackshot-health.service — one run of the board health check over every board of the registry (`stackshot health boards`: `health run` once per board, each with its own config; there is no unit per board).
+# The check reads the board files and makes no model call. A session starts only for an item whose mover has made no progress for [health] progress_minutes (60), or whose wake, hand-off or message nobody answered
+# for [health] unanswered_minutes (30): it is a tool-less judgment that names who takes the item, at most [health] max_calls (10) a run. The item is raised to the owner once, after [health] raise_after_minutes (60) more with no move.
+# `[health] mode = "off"` makes it a no-op, "shadow" logs what it would do and sends nothing. Started by stackshot-health.timer.
+# Install: ./install.sh units (an install run with STACKSHOT_READ_ONLY=1 leaves it out: a standby's copy of the data is the server's to change)
+[Unit]
+Description=stackshot — run the board health check now
+# model lane: bedrock — the judgment calls run on sala's bedrock lane when the instance sets [health] lane = "bedrock" (the router wraps the call in `salamander lane exec bedrock --`); a run with no trigger makes no call
+X-Model-Lane=bedrock
+X-Model-Note=up to [health] max_calls (10) claude -p calls a run, one at a time, only for an item a trigger found; none when nothing is stale
+# the job's project, as the Agents tab shows it (<scope>/<project>); a timer without it is reported as no-project
+X-Project=@AUDIT_PROJECT@
+X-Runs-With=servers
+# X-Runs-With=servers: the job runs with the stackshot server and moves when the server moves
+
+[Service]
+Type=oneshot
+TimeoutStartSec=30min
+WorkingDirectory=@CHECKOUT@
+Environment=STACKSHOT_CONFIG=@CONFIG@
+# ~/.local/bin first, as in the other units (a user manager started after a reboot has no ~/.local/bin on its PATH)
+Environment=PATH=@HOME@/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@UV@ run --project @CHECKOUT@ --locked --extra server stackshot health boards

@@ -49,6 +49,7 @@ OTHERS = {"beta", "gamma", "fresh"}
 
 from stackshot.core import boards as _boards, personal_boards
 from stackshot.audit import all_boards, red_minutes
+from stackshot.health import all_boards as health_boards
 from stackshot.tools import unit_freshness, memo_files_clean
 from stackshot.fleet import client
 from stackshot.projects import projects as _projects
@@ -90,6 +91,7 @@ def p_projects():
 
 PROBES = {      # row id -> function returning the names of the other boards the path covers
     "audit-tick": lambda: {n for n, _c, _t in all_boards.run(dry=True)} - {"main"},
+    "health-tick": lambda: {n for n, _c, _t in health_boards.run(dry=True)} - {"main"},
     "audit-scans": lambda: {n for n, _s, _c, _t in all_boards.after_scans(dry=True)} - {"main"},
     "minute-runner": lambda: {b for b, k, _u, _c in _boards.board_units()[0] if k == "minute"},
     "puller-unit": lambda: {b for b, k, _u, _c in _boards.board_units()[0] if k == "puller"},

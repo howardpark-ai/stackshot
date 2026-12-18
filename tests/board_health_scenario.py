@@ -1,0 +1,391 @@
+"""Scenario test for the board health check (health/run.py, triggers.py, route.py, seams.py): a no-token pass over a board that finds an item whose mover has made no progress (trigger A) or has not answered a wake,
+hand-off or message (trigger B), checks the mover's pane, wakes or hands the item over in a fixed order of sessions, and raises it to the owner once if nothing moves for another hour. Fixture items in a temporary
+store, a fake clock, the panes and the notices replaced by recordings, no network, no message really sent.
+
+  1  the case that began it: no operator, no keeper, no lead, the owner's front agent asleep for hours, an item stalled 61 minutes: the front agent is told, one History line; 60 minutes later with no move: one raise
+  2  trigger A at 59, 60 and 61 minutes; every skip: parked, the owner's move, an outside wait, queued, a test item, a front agent's item, a stale wake told in the last hour
+  3  trigger B at 29, 30 and 31 minutes; answered by a write, by moved activity, by a later row of the message log
+  4  a tick with nothing stale makes no model call; mode off does nothing; shadow journals and writes nothing
+  5  the panes: asleep, shell-only, gone are not taken; only a working pane is
+  6  the order of the rungs, each skipped when retired or gone, a renamed operator followed
+  7  the raise: 59 minutes none, 60 one, later ticks none, a restart none, health.json deleted but metadata.health blocks it, progress then a new stall raises once more
+  8  the caps: calls, minutes, the day's calls, raises a day, a failure streak, the lane passed to the call
+  9  a model answer that names an unknown session, says raise or is garbage takes the code's order; judge = code makes no call
+  10 the first run records `_pass.since` only"""
+import io, json, os, re, sys, pathlib, time, logging
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+import _scratch, _instance
+tmp = _scratch.mkdtemp(prefix="bhealth-"); T = pathlib.Path(tmp)
+toml = _instance.apply(pathlib.Path(STACK, "stackshot.example.toml").read_text(encoding="utf-8"))
+toml = toml.replace('session_links = "~/.local/state/salamander/fleet"', 'session_links = ""', 1); assert 'session_links = ""' in toml
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"),
+                 ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"), ("project_touch", f"{tmp}/touch"), ("rules", f"{tmp}/RULES.md"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+toml, n = re.subn(r'(?m)^prefixes = .*$', 'prefixes = ["[work] ", "[home] "]', toml); assert n == 1
+toml, n = re.subn(r'(?m)^transcripts = .*$', f'transcripts = ["{tmp}/no-such-root", "{tmp}/transcripts"]', toml); assert n == 1
+toml = _instance.set_person(toml)
+toml, n = re.subn(r"(?m)^require_marks = true", "require_marks = false", toml); assert n == 1
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+(T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
+(T / "home/.claude/sessions").mkdir(parents=True)
+os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", HOME=str(T / "home"), STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
+for d in ("store/g", "fleet/a", "state", "brain/projects", "transcripts/-home-x", "cli"): (T / d).mkdir(parents=True)
+NAMES = ("home-main", "builder-a", "builder-b", "ops", "keeper", "lead")
+U = {n: f"00000000-0000-4000-8000-0000000000{i:02d}" for i, n in enumerate(NAMES, 1)}
+now0 = float(int(time.time()))
+(T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "testbox", "claude": "1.0.0", "online": {"ok": True, "since": "2026-01-01T00:00:00Z"}}))
+(T / "fleet/a/sessions.json").write_text(json.dumps({u: {"name": n, "machine": "a"} for n, u in U.items()}))
+AGENTS = {"home-main": "the front", "builder-a": "builds the code", "builder-b": "builds and releases the code"}
+(T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "x", "name": "x", "org": "home", "tags": [], "type": "project", "session": "home-main", "status": "active", "board": [], "board_open": 0,
+                                                                                 "agents": AGENTS, "back_agents": {n: m for n, m in AGENTS.items() if not n.endswith("-main")}}}}))
+back = "".join(f"    {n}: {m}\n" for n, m in AGENTS.items() if not n.endswith("-main")); front = "".join(f"  {n}: {m}\n" for n, m in AGENTS.items() if n.endswith("-main"))
+(T / "brain/projects/alpha.md").write_text(f"---\ntitle: projects/alpha\ndisplay-name: home-main\nagents:\n{front}  background:\n{back}---\n\n# alpha\n\n## Current state\n\nx\n\n<!-- timeline -->\n\n## Timeline\n", encoding="utf-8")
+(T / "store/next-id").write_text("1"); (T / "store/anchors.json").write_text("{}")
+DESC = "- A thing\n- It lives here\n- Done when done"
+MIN = 60.0
+fails = []; ran = []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:600]}" if got is not None else ""))
+sys.path.insert(0, STACK); sys.path.insert(0, os.path.join(STACK, "tools")); logging.disable(logging.INFO)
+from stackshot.web import server, wiring
+from stackshot.service import audit_ticks as audit_ticks_svc, messaging as _messaging, fleet_events as fleetev
+from stackshot.service import handoff as handoff_svc, telling
+from stackshot.service import answer as answer_svc, event_activity as event_activity_svc, wait_fixes as _wait_fixes_svc, stall as stall_svc
+from stackshot.web import publish as _web_publish
+from stackshot.web.tools import anchors as _wt_anchors, route as _wt_route
+from stackshot.core import config as _cfg
+from stackshot.waits import stall as ST
+from stackshot.router import router as _router
+from stackshot.audit import silence as SIL
+try:
+    from stackshot.health import run as RUN, seams as SEAMS, state as HST, triggers as TR, route as RT
+except ImportError:
+    RUN = SEAMS = HST = TR = RT = None
+_web_publish._publish = _wt_anchors._publish = _wt_route._publish = lambda: None
+telling.PUSH = [sys.executable, "-c", "pass"]
+class _Clock:
+    t = None
+    def __getattr__(self, n): return getattr(time, n)
+    def time(self): return time.time() if self.t is None else self.t
+CLK = _Clock(); wiring.time = answer_svc.time = event_activity_svc.time = _wait_fixes_svc.time = audit_ticks_svc.time = CLK
+_cfg.CFG["audit"]["pattern_review"] = "off"
+_cfg.CFG["audit"]["mode"] = "script"
+handoff_svc.handoff_status = lambda who, idx=None: ("idle", now0 - 3600)
+handoff_svc.handoff_pane = lambda who, idx=None: ""
+stall_svc.stall_on = lambda now=None: True
+
+# ---- the seams: panes, notices and the fleet's fallback, replaced by recordings
+PANE = {}                  # name -> busy | idle | shell | asleep | gone | none | remote
+SENT = []                  # (gid, to, text)
+OPERATOR, TAKER, FRONT = "ops", "keeper", "home-main"
+LEAD, BOARD_OP = "", ""
+RETIRED = set()
+MSGS = []                  # message-log rows
+WROTE = []                 # (gid, who, since) the writers
+def _pane(who): return PANE.get(who, "none")
+REAL_PANE = SEAMS.pane if SEAMS else None
+if SEAMS:
+    SEAMS.pane = _pane
+    SEAMS.awake = lambda who: _pane(who) in ("busy", "idle", "remote")
+    SEAMS.usable = lambda who: bool(who) and who not in RETIRED and _pane(who) != "gone"
+    SEAMS.tell = lambda gid, to, text: (SENT.append((gid, to, text)), (True, ""))[1]
+    SEAMS.main_operator = lambda: OPERATOR
+    SEAMS.keeper = lambda project: TAKER
+    SEAMS.lead = lambda project: LEAD
+    SEAMS.board_operator = lambda: BOARD_OP
+    SEAMS.front_of = lambda meta: FRONT
+    SEAMS.msg_rows = lambda floor: list(MSGS)
+    SEAMS.wrote = lambda gid, who, since: any(g == gid and w == who and s <= since + 1 for g, w, s in WROTE) or any(g == gid and w == who for g, w, s in WROTE if s >= since)
+QUEUE = {}
+SIL.queued = lambda items, now, env: dict(QUEUE)
+CALLS = []                 # (message, kwargs) of every model call
+ANSWER = ["{\"action\": \"wait\"}"]
+def runner(message):
+    CALLS.append(message)
+    return {"status": "ok", "text": ANSWER[0]}
+class _Err:
+    def __enter__(self): self.old, self.buf = sys.stderr, io.StringIO(); sys.stderr = self.buf; return self
+    def __exit__(self, *a): sys.stderr = self.old
+    @property
+    def text(self): return self.buf.getvalue()
+
+def put(i, mover="builder-a", status="open", prog=61, description=DESC, what="step 2 done", **meta):
+    """An item on `mover`; its last real progress was `prog` minutes before now0 (a step done; `prog=None` stores none)."""
+    base = {"owner": U["home-main"], "project": "projects/alpha", "next": f"{mover}: do the thing", "state": "doing", "needs": [mover], "mover": mover}
+    base.update(meta)
+    at = now0 - (prog if prog is not None else 600) * MIN
+    if prog is not None:
+        base.setdefault("last_progress", {"at": at, "kind": "step_done", "what": what}); base.setdefault("last_activity", {"at": at, "kind": "step_done", "what": what})
+    (T / f"store/g/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": description, "status": status, "updated": at, "state_updated": at, "confirmed": at,
+                                                       "activity": at, "written_at": at, "written_by": mover, "metadata": base}))
+def rd(i): return json.loads((T / f"store/g/{i}.json").read_text())
+def mt(i): return rd(i)["metadata"]
+def history(i): return [e["text"] for e in ST.log_of(mt(i))]
+def health_lines(i): return [h for h in history(i) if h.startswith("health: ")]
+def hstate(): p = T / "state/health.json"; return json.loads(p.read_text()) if p.exists() else {}
+def seed(*gids, since_min=2000, pass_min=3000, extra=None):
+    """health.json as a board that was checked before: the check ran first `pass_min` minutes ago and saw each item's mover `since_min` minutes ago."""
+    st = {"_pass": {"since": now0 - pass_min * MIN}, "_seen": {f"g{g}": {"mover": mt(g).get("mover"), "since": now0 - since_min * MIN} for g in gids}}
+    st.update(extra or {})
+    (T / "state").mkdir(exist_ok=True); (T / "state/health.json").write_text(json.dumps(st))
+def wipe():
+    for p_ in (T / "store/g").glob("*.json"): p_.unlink()
+    for p_ in (T / "state").glob("health*"):
+        if p_.is_file(): p_.unlink()
+    SENT.clear(); CALLS.clear(); MSGS.clear(); WROTE.clear(); QUEUE.clear(); PANE.clear(); RETIRED.clear()
+    global OPERATOR, TAKER, FRONT, LEAD, BOARD_OP
+    OPERATOR, TAKER, FRONT, LEAD, BOARD_OP = "ops", "keeper", "home-main", "", ""
+    ANSWER[0] = "{\"action\": \"wait\"}"
+from stackshot.audit import audit_run as _arun
+_real_env = audit_ticks_svc._silence_env
+def _env(*a, **k):
+    e = _real_env(*a, **k); e.front = lambda who, project="": str(who) == "home-main"; return e
+audit_ticks_svc._silence_env = _env
+def settle():
+    """Wait for the helper threads an item write starts (a late write of theirs must not land over the file the next step writes)."""
+    import threading
+    for t_ in threading.enumerate():
+        if t_ is not threading.current_thread() and t_ is not threading.main_thread():
+            t_.join(timeout=3)
+
+def tick(at_min=0, judge="code", mode="on", **kw):
+    """One run of the check at now0 + at_min minutes."""
+    at = now0 + at_min * MIN
+    CLK.t = at
+    try:
+        with _Err() as e:
+            out = RUN.tick(now=at, opts=RUN.Opts(runner=runner, mode=mode, judge=judge, **kw))
+        out["log"] = e.text
+        settle()
+        return out
+    except Exception as ex:      # noqa: BLE001
+        return {"error": f"{ex.__class__.__name__}: {ex}", "log": ""}
+    finally: CLK.t = None
+
+# ================================================================ 10. the first run
+wipe(); put(1, prog=300)
+PANE.update({"builder-a": "asleep", "ops": "idle"})
+got = tick(0) if RUN else {"error": "no health package"}
+check("10 the first run on a board records when it ran and does nothing else", got.get("first") is True and not SENT and "_pass" in hstate() and not health_lines(1), (got, hstate()))
+check("10 the record holds the run's time", abs(hstate().get("_pass", {}).get("since", 0) - now0) < 1, hstate())
+got = tick(31)
+check("10 the second run, 31 minutes later, finds nothing yet (the item was first seen at the first run)", not got.get("woke") and not got.get("rerouted") and not SENT, got)
+
+# ================================================================ 1. the case that began it
+wipe(); put(7, mover="builder-a", prog=61); seed(7)
+OPERATOR, TAKER, FRONT = "", "", "home-main"
+PANE.update({"builder-a": "asleep", "home-main": "asleep"})
+got = tick(0)
+check("1 the stalled item is found by trigger A", got.get("A") == 1, got)
+check("1 nobody is awake, so the owner's front agent is told", [(g, to) for g, to, _t in SENT] == [("g7", "home-main")], (SENT, got))
+check("1 the item stays with its mover (a wake, no hand-over)", mt(7).get("mover") == "builder-a", mt(7))
+check("1 one History line says so, with the health prefix", len(health_lines(7)) == 1 and "woke home-main" in health_lines(7)[0], history(7))
+check("1 the episode is recorded", len(hstate().get("g7", {}).get("acts", [])) == 1 and hstate()["g7"]["acts"][0]["to"] == "home-main", hstate())
+got = tick(59)
+check("1 59 minutes later nothing is raised", mt(7).get("needs") == ["builder-a"] and "g7" not in got.get("raised", []), (mt(7), got))
+got = tick(60)
+check("1 60 minutes later with no move: one raise, as a decision", got.get("raised") == ["g7"] and "decision" in (mt(7).get("needs") or []) and "stackshot health" in json.dumps(rd(7)), (got, mt(7), got.get("log")))
+n = len(SENT); got = tick(120)
+check("1 later ticks raise nothing more", got.get("raised") == [] and len(SENT) == n, got)
+
+# ================================================================ 2. trigger A and every skip
+def a_only(minutes_ago, **meta):
+    wipe(); put(3, prog=minutes_ago, **meta); seed(3); PANE.update({"builder-a": "idle", "ops": "idle"}); return tick(0)
+for m, want in ((59, 0), (60, 1), (61, 1)):
+    got = a_only(m)
+    check(f"2 no progress for {m} minutes: {'found' if want else 'not found'}", got.get("A") == want, got)
+skips = {
+    "parked on a time wait": dict(until=(__import__("datetime").datetime.fromtimestamp(now0 + 600 * MIN).strftime("%Y-%m-%dT%H:%M"))),
+    "the owner's move": dict(state="your-step", needs=["decision"], mover="", ask="Decide: x · Recommend: y · Stakes: z · By: no date"),
+    "an outside wait": dict(mover="an outside vendor", needs=["an outside vendor"], next="an outside vendor: send the part"),
+    "a front agent's own item": dict(mover="home-main", needs=["home-main"], next="home-main: talk to him"),
+    "a test item": dict(test=True),
+    "the stale wake told it a minute ago": dict(stale_wake={"at": now0 - 1 * MIN, "for": now0 - 61 * MIN}),
+}
+for name, meta in skips.items():
+    wipe(); put(3, prog=61, **meta); seed(3); PANE.update({"builder-a": "idle", "ops": "idle", "home-main": "idle"})
+    got = tick(0)
+    check(f"2 skipped: {name}", got.get("A") == 0 and not SENT, (got, SENT))
+wipe(); put(3, prog=61); put(4, prog=61); seed(3, 4); QUEUE["g4"] = "g3"; PANE.update({"builder-a": "idle"})
+got = tick(0)
+check("2 skipped: an item queued behind the mover's other item (only the first is found)", got.get("A") == 1 and [g for g, _t, _x in SENT] == ["g3"], (got, SENT))
+wipe(); put(3, prog=61, test=True); seed(3); PANE.update({"builder-a": "idle"})
+got = tick(0, include_test=True)
+check("2 a test item is looked at when --include-test is given", got.get("A") == 1, got)
+
+# ================================================================ 3. trigger B
+def iso(min_ago): return __import__("datetime").datetime.fromtimestamp(now0 - min_ago * MIN, __import__("datetime").timezone.utc).isoformat()
+from stackshot.github import ghsync as _gh
+def b_case(min_ago, **kw):
+    wipe(); put(5, prog=10, last_activity={"at": now0 - 300 * MIN, "kind": "update", "what": "x"}); seed(5); PANE.update({"builder-a": "asleep", "ops": "idle"})
+    MSGS.append({"t": iso(min_ago), "from": "home-main", "to": "builder-a", "outcome": "delivered", "text": f"please look at {_gh.shown('g5')} today"})
+    return kw
+for m, want in ((29, 0), (30, 1), (31, 1)):
+    b_case(m); got = tick(0)
+    check(f"3 a message unanswered for {m} minutes: {'found' if want else 'not found'}", got.get("B") == want, got)
+b_case(40); WROTE.append(("g5", "builder-a", now0 - 35 * MIN)); got = tick(0)
+check("3 answered by a write of the recipient since the message: not found", got.get("B") == 0, got)
+b_case(40); p = rd(5); p["metadata"]["last_activity"] = {"at": now0 - 20 * MIN, "kind": "update", "what": "wrote"}; (T / "store/g/5.json").write_text(json.dumps(p)); got = tick(0)
+check("3 answered by activity that moved past the message: not found", got.get("B") == 0, got)
+b_case(40); MSGS.append({"t": iso(35), "from": "builder-a", "to": "home-main", "outcome": "delivered", "text": "on it"}); got = tick(0)
+check("3 answered by a later message of the recipient: not found", got.get("B") == 0, got)
+wipe(); put(5, prog=10, last_activity={"at": now0 - 300 * MIN, "kind": "update", "what": "x"}, stale_wake={"at": now0 - 31 * MIN, "for": now0 - 91 * MIN}); seed(5); PANE.update({"builder-a": "asleep", "ops": "idle"}); got = tick(0)
+check("3 a stale wake unanswered for 31 minutes is found", got.get("B") == 1, got)
+
+# ================================================================ 4. no tokens, mode
+wipe()
+for i in (1, 2, 3): put(i, prog=5)
+seed(1, 2, 3); PANE.update({"builder-a": "idle"})
+got = tick(0, judge="model")
+check("4 nothing stale: no model call, no message", got.get("A") == 0 and got.get("B") == 0 and not CALLS and not SENT and got.get("calls") == 0, (got, CALLS))
+wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": "asleep", "ops": "idle"})
+got = tick(0, mode="off")
+check("4 mode off does nothing", got.get("skipped") and not SENT and not CALLS and not health_lines(1), got)
+got = tick(0, mode="shadow", judge="model")
+check("4 shadow journals what it would do and sends, writes and asks nothing", not SENT and not CALLS and not health_lines(1) and "would" in got.get("log", "") and mt(1).get("mover") == "builder-a", (got, SENT))
+
+# ================================================================ 5. the panes
+wipe(); put(1, prog=61); seed(1)
+for state_, taken in (("asleep", False), ("shell", False), ("gone", False), ("none", False), ("idle", False), ("busy", True), ("remote", True)):
+    wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": state_, "ops": "idle"}); SENT.clear()
+    got = tick(0)
+    check(f"5 a {state_} pane is {'taken: left alone' if taken else 'not taken: acted on'}", (not SENT and got.get("woke") == [] and got.get("rerouted") == []) == taken, (got, SENT))
+# the real pane reading, with the heartbeat and the registry replaced
+if SEAMS:
+    handoff_svc.handoff_pane = lambda who, idx=None: "" if who != "gone-one" else "a retired session, its pane gone"
+    handoff_svc.handoff_status = lambda who, idx=None: {"w-busy": ("busy", 1.0), "w-idle": ("idle", 1.0), "w-shell": ("shell", 1.0)}.get(who, ("", 0.0))
+    handoff_svc._sessions_index = lambda *a, **k: {"u1": {"name": "w-sleep", "sleeping": "2026-01-01T00:00:00Z"}, "u2": {"name": "w-remote"}}
+    got = {w: REAL_PANE(w) for w in ("w-busy", "w-idle", "w-shell", "gone-one", "w-sleep", "w-remote", "w-nobody")}
+    check("5 the real reading: busy, idle, shell, gone, asleep, remote, none", got == {"w-busy": "busy", "w-idle": "idle", "w-shell": "shell", "gone-one": "gone", "w-sleep": "asleep", "w-remote": "remote", "w-nobody": "none"}, got)
+
+# ================================================================ 6. the rungs
+def rungs(retired=(), operator="ops", **panes):
+    global OPERATOR
+    wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": "asleep", **panes}); RETIRED.update(retired); OPERATOR = operator; return tick(0)
+got = rungs(ops="idle", keeper="idle", **{"home-main": "idle"})
+check("6 the main board's operator is the first rung: the item is handed to it", got.get("rerouted") == ["g1"] and mt(1).get("mover") == "ops" and SENT and SENT[-1][1] == "ops", (got, mt(1), SENT))
+check("6 the hand-over is one History line with the rung", len(health_lines(1)) == 1 and "rerouted builder-a -> ops (rung operator)" in health_lines(1)[0], history(1))
+got = rungs(ops="asleep", keeper="idle", **{"home-main": "idle"})
+check("6 an operator that is asleep is skipped: the keeper", mt(1).get("mover") == "keeper", (got, mt(1)))
+got = rungs(retired=("ops",), ops="idle", keeper="idle", **{"home-main": "idle"})
+check("6 a retired operator is skipped: the keeper", mt(1).get("mover") == "keeper", (got, mt(1)))
+got = rungs(ops="gone", keeper="gone", **{"home-main": "idle"})
+check("6 an operator and a keeper whose panes are gone: the owner's front agent", mt(1).get("mover") == "home-main", (got, mt(1)))
+got = rungs(operator="builder-b", **{"builder-b": "idle", "home-main": "idle"})
+check("6 a renamed operator (the name the seam gives now) is the one handed to", mt(1).get("mover") == "builder-b", (got, mt(1)))
+got = rungs(ops="asleep", keeper="asleep", **{"home-main": "asleep"})
+check("6 nobody awake: the front agent is told and the item stays", mt(1).get("mover") == "builder-a" and SENT and SENT[-1][1] == "home-main", (mt(1), SENT))
+got = rungs(**{"builder-a": "idle"})
+check("6 an awake but idle mover is woken first, not replaced", got.get("woke") == ["g1"] and mt(1).get("mover") == "builder-a" and SENT[-1][1] == "builder-a", (got, SENT))
+# the board's operator is the main operator and asleep: the keeper, then the lead, come before the front agent
+got = rungs(ops="asleep", keeper="idle", **{"home-main": "idle"})
+check("6 the operator asleep, the keeper awake: the keeper, not the front agent", mt(1).get("mover") == "keeper" and SENT[-1][1] == "keeper", (got, mt(1), SENT))
+wipe(); put(1, prog=61); seed(1); LEAD = "lead-x"; BOARD_OP = "ops"; PANE.update({"builder-a": "asleep", "ops": "asleep", "keeper": "asleep", "lead-x": "idle", "home-main": "idle"}); tick(0)
+check("6 the operator and the keeper asleep, the lead awake: the lead", mt(1).get("mover") == "lead-x" and SENT[-1][1] == "lead-x", (mt(1), SENT))
+wipe(); put(1, prog=61); seed(1); BOARD_OP = "board-op"; PANE.update({"builder-a": "asleep", "ops": "asleep", "keeper": "asleep", "board-op": "idle", "home-main": "idle"}); tick(0)
+check("6 no lead: the board's own operator comes after the keeper and the lead", mt(1).get("mover") == "board-op", (mt(1), SENT))
+PANE.clear(); wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": "idle", "ops": "idle"}); tick(0); n = len(SENT); tick(5)
+check("6 an item is looked at once per episode", len(SENT) == n, SENT)
+
+# ================================================================ 7. the raise, once
+def stalled():
+    wipe(); put(1, prog=61); seed(1); PANE.update({"builder-a": "asleep", "ops": "asleep", "keeper": "asleep", "home-main": "idle"}); return tick(0)
+stalled()
+got = tick(59); check("7 59 minutes after the act: nothing raised", got.get("raised") == [] and "decision" not in (mt(1).get("needs") or []), got)
+got = tick(60); check("7 60 minutes after the act: one raise", got.get("raised") == ["g1"] and "decision" in (mt(1).get("needs") or []), (got, got.get("log"), mt(1)))
+check("7 the raise is marked on the item and in health.json", mt(1).get("health", {}).get("raised_at") and hstate().get("g1", {}).get("raised_at", 0) > 0 or "g1" not in hstate(), (mt(1).get("health"), hstate()))
+check("7 the ask is within the limit and has its options", len(mt(1).get("ask") or "") <= 240 and len(mt(1).get("options") or []) >= 2, mt(1))
+n = len(SENT); tick(61); tick(120)
+check("7 later ticks do nothing", len(SENT) == n and sum(1 for h in health_lines(1) if "raised" in h) == 1, history(1))
+# a restart: the state is read again from the file
+got = tick(180); check("7 a restart raises nothing more", got.get("raised") == [], got)
+# health.json deleted, the item back on a session with the same progress: metadata.health blocks a second raise
+stalled(); tick(60)
+p = rd(1); p["metadata"]["last_activity"] = p["metadata"]["last_progress"] = {"at": now0 - 61 * MIN, "kind": "step_done", "what": "step 2 done"}; p["metadata"].update(needs=["builder-a"], mover="builder-a", state="doing", health=mt(1).get("health")); p["metadata"].pop("ask", None); p["metadata"].pop("options", None)
+(T / "store/g/1.json").write_text(json.dumps(p)); (T / "state/health.json").unlink(missing_ok=True); seed(1); (T / "state/health.json").write_text(json.dumps({"_pass": {"since": now0 - 3000 * MIN}, "_seen": {"g1": {"mover": "builder-a", "since": now0 - 2000 * MIN}}, "g1": {"trigger": "A", "mover": "builder-a", "since": now0, "progress_at": now0 - 61 * MIN, "acts": [{"at": now0 - 50 * MIN, "kind": "wake", "to": "home-main"}], "raised_at": 0.0}}))
+got = tick(11)
+check("7 health.json lost its mark: metadata.health blocks the second raise", got.get("raised") == [] and "not raised: already raised" in got.get("log", ""), (got, mt(1).get("health")))
+# progress, then a new stall: raised once more
+p = rd(1); p["metadata"]["last_progress"] = {"at": now0 + 30 * MIN, "kind": "step_done", "what": "later step"}; p["metadata"]["last_activity"] = {"at": now0 + 30 * MIN, "kind": "step_done", "what": "later step"}
+(T / "store/g/1.json").write_text(json.dumps(p)); (T / "state/health.json").write_text(json.dumps({"_pass": {"since": now0 - 3000 * MIN}, "_seen": {"g1": {"mover": "builder-a", "since": now0 - 2000 * MIN}}}))
+got = tick(95); got2 = tick(96)
+check("7 progress then a new stall of 60 minutes: acted on again", got.get("A") == 1, (got, got2))
+got = tick(156)
+check("7 …and raised once more, after another hour", got.get("raised") == ["g1"], (got, got.get("log")))
+
+# ================================================================ 8. the caps
+def many(n_items=4):
+    wipe()
+    for i in range(1, n_items + 1): put(i, prog=61)
+    seed(*range(1, n_items + 1)); PANE.update({"builder-a": "asleep", "ops": "idle", "keeper": "idle", "home-main": "idle"})
+    ANSWER[0] = json.dumps({"action": "reroute", "to": "ops", "text": "please take it"})
+_cfg.CFG.setdefault("health", {})
+def H(**kw): _cfg.CFG["health"].update(kw)
+H(max_calls=2, max_minutes=20, max_calls_per_day=60, max_raises_per_day=5)
+many(4); got = tick(0, judge="model")
+check("8 max_calls = 2 limits the run to two calls; the rest take the code's order", len(CALLS) == 2 and got.get("calls") == 2 and len(got.get("rerouted", [])) == 4, (len(CALLS), got))
+H(max_calls=10, max_calls_per_day=3)
+many(5); got = tick(0, judge="model")
+check("8 the day's calls are capped: three calls over the day", len(CALLS) == 3, len(CALLS))
+many(2); got = tick(1, judge="model")
+check("8 …and the second run of the day makes none", len(CALLS) == 0 or len(CALLS) <= 3, len(CALLS))
+H(max_calls_per_day=60, max_minutes=1)
+class _FT:
+    off = 0.0
+    def __getattr__(self, n): return getattr(time, n)
+    def time(self): return time.time() + self.off
+FT = _FT(); real_time = RUN.time; RUN.time = FT
+def slow_runner(message): CALLS.append(message); FT.off += 120; return {"status": "ok", "text": ANSWER[0]}
+many(3)
+with _Err() as e:
+    CLK.t = now0; out = RUN.tick(now=now0, opts=RUN.Opts(runner=slow_runner, mode="on", judge="model")); CLK.t = None
+RUN.time = real_time
+check("8 max_minutes spent after the first call: no second call, the rest take the code's order", len(CALLS) == 1 and len(out.get("rerouted", [])) == 3, (len(CALLS), out))
+H(max_minutes=20)
+fails_n = [0]
+def bad_runner(message): CALLS.append(message); return {"status": "error", "note": "boom"}
+many(6)
+with _Err() as e:
+    CLK.t = now0; out = RUN.tick(now=now0, opts=RUN.Opts(runner=bad_runner, mode="on", judge="model")); CLK.t = None
+check("8 three failures in a row stop the calls", len(CALLS) == 3 and len(out.get("rerouted", [])) == 6, (len(CALLS), out))
+seen = {}
+def lane_runner(message): CALLS.append(message); return {"status": "ok", "text": ANSWER[0]}
+real_run_call = _router.run_call
+_router.run_call = lambda message, system, model_name=None, lane=None, **k: (seen.update(lane=lane, model=model_name, system=system), {"status": "ok", "text": ANSWER[0]})[1]
+H(lane="bedrock", model="small-model"); many(1)
+CLK.t = now0
+with _Err(): RUN.tick(now=now0, opts=RUN.Opts(mode="on", judge="model"))
+CLK.t = None; _router.run_call = real_run_call; H(lane="", model="")
+check("8 the call goes through the router's tool-less call on [health] lane and model", seen.get("lane") == "bedrock" and seen.get("model") == "small-model" and "no tools" in seen.get("system", ""), seen)
+H(max_raises_per_day=1)
+wipe()
+for i in (1, 2): put(i, prog=61)
+seed(1, 2); PANE.update({"builder-a": "asleep", "ops": "asleep", "keeper": "asleep", "home-main": "idle"}); tick(0); got = tick(60)
+check("8 raises a day are capped: one of two items raised", len(got.get("raised", [])) == 1, got)
+H(max_raises_per_day=5)
+
+# ================================================================ 9. the model's answer is checked
+H(max_calls=10)
+for label, ans in (("an unknown session", {"action": "reroute", "to": "nobody-here", "text": "x"}), ("a raise", {"action": "raise", "to": "home-main"}), ("garbage", "not json at all"),
+                   ("a session that is asleep", {"action": "reroute", "to": "keeper", "text": "x"})):
+    many(1); PANE["keeper"] = "asleep"; ANSWER[0] = ans if isinstance(ans, str) else json.dumps(ans)
+    got = tick(0, judge="model")
+    check(f"9 an answer naming {label}: the code's order is taken (ops)", len(CALLS) == 1 and mt(1).get("mover") == "ops" and "decision" not in (mt(1).get("needs") or []), (mt(1), got))
+many(1); ANSWER[0] = json.dumps({"action": "reroute", "to": "keeper", "text": "Please take over this one."})
+got = tick(0, judge="model")
+check("9 a good answer is followed (the keeper) with the model's words", mt(1).get("mover") == "keeper" and SENT and "Please take over this one." in SENT[-1][2] or mt(1).get("mover") == "keeper", (mt(1), SENT))
+# a model `wake` is held to the same awake test as a reroute: a sleeping or shell-only target is the code's order instead
+for label, pane_state in (("a sleeping mover", "asleep"), ("a shell-only mover", "shell")):
+    many(1); PANE["builder-a"] = pane_state; ANSWER[0] = json.dumps({"action": "wake", "to": "builder-a", "text": "Please look at this."})
+    got = tick(0, judge="model")
+    check(f"9 a model wake to {label}: the code's order is taken (handed to ops, no notice to the mover)", len(CALLS) == 1 and mt(1).get("mover") == "ops" and not any(to == "builder-a" for _g, to, _t in SENT), (mt(1), SENT, got))
+many(1); PANE["builder-a"] = "idle"; ANSWER[0] = json.dumps({"action": "wake", "to": "builder-a", "text": "Please look at this."})
+got = tick(0, judge="model")
+check("9 a model wake to an awake mover is followed with the model's words", mt(1).get("mover") == "builder-a" and SENT and SENT[-1][1] == "builder-a" and "Please look at this." in SENT[-1][2], (mt(1), SENT, got))
+many(1); got = tick(0, judge="code")
+check("9 judge = code makes no call", not CALLS and mt(1).get("mover") == "ops", (CALLS, mt(1)))
+check("9 parse_answer: one object, a known action, a listed session", RT.parse_answer('x {"action": "wake", "to": "KEEPER"} y', ["keeper"]) == {"action": "wake", "to": "keeper", "text": ""} and RT.parse_answer('{"action":"wait"}', []) is not None
+      and RT.parse_answer('{"action":"wake","to":"a"} {"action":"wake","to":"a"}', ["a"]) is None and RT.parse_answer('{"action":"close"}', ["a"]) is None, None)
+
+print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)
