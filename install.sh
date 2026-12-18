@@ -170,6 +170,7 @@ if name.startswith("stackshot-splitter."):      # the splitter's values come fro
     if why:
         sys.exit("%s: not rendered: %s" % (name[:-3], "; ".join(why)))
     s = s.replace("\t\t@BOARD_ROUTES@\n", sp.board_routes_text())       # a line of its own: the other boards' blocks, or nothing
+    if name.endswith(".Caddyfile.in"): s += sp.app_site_text(s, settings)       # the app-only listener's block, after the main one: "" unless [frontdoor_splitter] app_listen_port is set
     pairs += [("@%s@" % k, v) for k, v in sp.values(settings).items()] + [("@CADDYFILE@", caddyfile)]
 tunnel = board + "-tunnel.service" if board and os.path.isfile(os.path.join(os.environ.get("UNIT_DIR", ""), board + "-tunnel.service")) else ""      # a board reached through this host's own ssh tunnel unit: kept as a dependency, as the hand-made unit had it
 s = s.replace("@TUNNEL_REQUIRES@\n", "Requires=%s\n" % tunnel if tunnel else "")

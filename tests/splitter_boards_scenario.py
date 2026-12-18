@@ -29,7 +29,7 @@ ENV["UV_PROJECT_ENVIRONMENT"] = str(T / "uv-env"); ENV.pop("VIRTUAL_ENV", None) 
 for n_ in ("sudo", "loginctl", "systemctl"):
     (T / "bin" / n_).write_text('#!/bin/sh\nexit 0\n'); (T / "bin" / n_).chmod(0o755)
 
-def conf(name, *extra):
+def conf(name, *extra, split=""):
     """A config with the front door's three tables, the first board (`main`) on 18010, and each of `extra` (a [[frontdoor.backends]] body) after it."""
     t, n = re.subn(r'(?ms)^(\[server\]\n.*?^port = )\d+', lambda m: m.group(1) + "18010", toml, count=1); assert n == 1
     t += (f'\n[frontdoor]\nlisten_port = 18030\nidentity_header = "X-Forwarded-User"\nidentity_secret_file = "{T}/identity.key"\nmembers_file = "{T}/members.json"\n'
@@ -37,7 +37,7 @@ def conf(name, *extra):
     for body in extra:
         t += f'\n[[frontdoor.backends]]\ntoken_file = "{T}/x.token"\n{body}\n'
     t += f'\n[frontdoor_signin]\nlisten_port = 18031\nboard_verify_url = "http://127.0.0.1:18010/frontdoor/verify"\nverify_secret_file = "{T}/verify.key"\n'
-    t += f'\n[frontdoor_splitter]\nlisten_port = 18020\ncaddy = "{T}/caddy"\n'
+    t += f'\n[frontdoor_splitter]\nlisten_port = 18020\ncaddy = "{T}/caddy"\n{split}'
     p = T / name; p.write_text(t, encoding="utf-8"); return str(p)
 
 def board(name, port, extra=""): return f'name = "{name}"\nkind = "board"\nurl = "http://127.0.0.1:{port}/mcp"\n{extra}'
@@ -108,6 +108,62 @@ before = cf.read_bytes() if cf.is_file() else b""
 rc, out = units(conf("bad2.toml", BAD["a url that is not loopback"]), H2)
 check("units with a refused board leaves the installed Caddyfile as it was, and says why", cf.read_bytes() == before and "second" in out, (rc, out[-500:]))
 
+# ---------------------------------------------------------------- the app-only listener ([frontdoor_splitter] app_listen_port)
+APP = 18021
+def app_block(text):
+    """The text of the site block `http://:<APP>` ('' when there is none)."""
+    m = re.search(r"(?ms)^http://:%d \{\n.*?^\}\n" % APP, text)
+    return m.group(0) if m else ""
+def main_block(text): return re.search(r"(?ms)^http://:18020 \{\n.*?^\}\n", text).group(0)
+CLOSED = ["/mcp", "/mcp/*", "/client", "/client/*", "/frontdoor", "/frontdoor/*", "/.well-known/*", "/authorize", "/token", "/register", "/consent", "/auth/callback", "/join"]
+tmpl = (pathlib.Path(STACK) / "units" / "stackshot-splitter.Caddyfile.in").read_text()
+want_zero = ("# Rendered by install.sh from units/stackshot-splitter.Caddyfile.in — edit the template, not this file.\n" + tmpl.replace("\t\t@BOARD_ROUTES@\n", "").replace("@LISTEN_PORT@", "18020").replace("@IDENTITY_HEADER@", "x-forwarded-user").replace("@SIGNIN_ADDR@", "127.0.0.1:18031")
+             .replace("@DOOR_ADDR@", "127.0.0.1:18030").replace("@BOARD_ADDR@", "127.0.0.1:18010"))
+check("app_listen_port unset: the Caddyfile is the template filled in, byte for byte, with no second site block", zero == want_zero and zero.count("http://:") == 1, zero[-300:])
+rc, off, err = render(conf("app0.toml", split="app_listen_port = 0\n"), H)
+check("app_listen_port = 0: the output is the same, byte for byte", rc == 0 and off == zero, (rc, err[-300:]))
+rc, app, err = render(conf("app1.toml", board("second", 18040), split=f"app_listen_port = {APP}\n"), H)
+blk = app_block(app)
+check("app_listen_port set: renders, with one more site block", rc == 0 and blk and app.count("http://:") == 2, (rc, err[-300:], app[-300:]))
+check("the main listener's block is untouched by the key", rc == 0 and main_block(app) == main_block(one), None)
+check("the app block listens on the loopback address only", "\tbind 127.0.0.1\n" in blk and "\troute {\n" in blk, blk[:200])
+hdr = lambda t: re.findall(r"(?m)^\t\trequest_header -\S+$", t)
+check("the app block strips the same identity headers as the main block, first in the route", hdr(blk) and hdr(blk) == hdr(main_block(app)) and code(blk)[3:3 + len(hdr(blk))] == [h.strip() for h in hdr(blk)], (hdr(blk), code(blk)[:8]))
+sec = {}
+for m in re.finditer(r"(?m)^\t\t(@\S+) path (.*)$", blk): sec[m.group(1)] = m.group(2).split()
+dead = {n for n in sec if f"\t\trespond {n} 404\n" in blk}
+closed = sorted(p for n in dead for p in sec[n])
+check("every closed path answers 404 in the app block", closed == sorted(CLOSED), closed)
+check("the app block has no connector route: no sign-in check, no front door, no client proxy",
+      all(w not in blk for w in ("forward_auth", "127.0.0.1:18030", "127.0.0.1:18031", "reverse_proxy @mcp", "reverse_proxy @client")), blk)
+c_ = code(blk)
+i404 = max(c_.index(f"respond {n} 404") for n in dead)
+check("the 404s come before the board routes and the default backend", i404 < c_.index("reverse_proxy @b_second 127.0.0.1:18040") < c_.index("reverse_proxy 127.0.0.1:18010 {"), c_)
+check("the app block keeps each other board's prefix route and the default backend with the same retry",
+      "\t\t@b_second path /second /second/*\n\t\treverse_proxy @b_second 127.0.0.1:18040\n" in blk
+      and "\t\treverse_proxy 127.0.0.1:18010 {\n\t\t\tlb_try_duration 15s\n\t\t\tlb_try_interval 250ms\n\t\t}\n" in blk, blk)
+check("the global trusted_proxies option still covers the app listener", "trusted_proxies static 127.0.0.1/32 ::1/128" in app and app.index("trusted_proxies") < app.index("http://:"), None)
+rc, a2, _ = render(conf("app2.toml", split=f"app_listen_port = {APP}\n"), H)
+check("with no other board: the app block has the 404s and the default backend only", rc == 0 and "@b_" not in app_block(a2) and "reverse_proxy 127.0.0.1:18010 {" in app_block(a2), app_block(a2))
+rc, outu, err = render(conf("app3.toml", split=f"app_listen_port = {APP}\n"), T / "home3")
+check("the rendered Caddyfile has no placeholder left", rc == 0 and not re.search(r"@[A-Z0-9_]+@", outu), (rc, err[-200:]))
+BADAPP = {
+    "below 1024": "app_listen_port = 80", "above 65535": "app_listen_port = 70000", "negative": "app_listen_port = -5", "a string": 'app_listen_port = "18021"',
+    "a boolean": "app_listen_port = true", "a float": "app_listen_port = 18021.5",
+    "the main listener's port": "app_listen_port = 18020", "the board's port": "app_listen_port = 18010", "the front door's port": "app_listen_port = 18030",
+    "the sign-in service's port": "app_listen_port = 18031", "another board's backend port": "app_listen_port = 18040",
+}
+for label, line in BADAPP.items():
+    rc, out, err = render(conf("badapp.toml", board("second", 18040), split=line + "\n"), H)
+    check(f"refused: app_listen_port {label}: nothing rendered, the message names the key", rc != 0 and not out.strip() and "app_listen_port" in err and "Traceback" not in err, (rc, out[:80], err[-300:]))
+rc, out = units(conf("badapp2.toml", split="app_listen_port = 18020\n"), H2)
+cf_before = cf.read_bytes()
+check("units with a refused app_listen_port leaves the installed Caddyfile as it was", cf.read_bytes() == cf_before and "app_listen_port" in out, (rc, out[-300:]))
+sys.path.insert(0, STACK)
+from stackshot.core import frontdoor_splitter_config as _sp
+_s, _ = _sp.parse({"frontdoor_splitter": {"listen_port": 18020, "app_listen_port": 80}, "server": {"port": 18010}})
+check("the splitter's start check (blocking) refuses a bad app port too", any("app_listen_port" in w for w in _sp.blocking(_s, {"frontdoor_splitter": {"listen_port": 18020, "app_listen_port": 80}, "server": {"port": 18010}})), None)
+
 # ---------------------------------------------------------------- the steps that read the registry run as the services do
 # The splitter's board routes read the board addresses, which can come from the registry database; the database's driver is in the server extra only, so a bare python3 would take the
 # last-good copy, then the files. A stand-in `uv` records its call and runs the real python for what follows `python`.
@@ -129,6 +185,9 @@ check("a unit that reads no registry renders with one uv call, the read of which
 # ---------------------------------------------------------------- a real Caddy, when there is one, validates the output
 if shutil.which("caddy"):
     f = T / "Caddyfile"; f.write_text(two, encoding="utf-8")
+    fa = T / "Caddyfile.app"; fa.write_text(app, encoding="utf-8")
+    va = subprocess.run(["caddy", "validate", "--config", str(fa), "--adapter", "caddyfile"], capture_output=True, text=True, timeout=120, env={**os.environ, "HOME": str(T / "chome"), "XDG_CONFIG_HOME": str(T / "cx"), "XDG_DATA_HOME": str(T / "cd")})
+    check("real Caddy: validates the Caddyfile with the app listener", va.returncode == 0, va.stderr[-600:])
     v = subprocess.run(["caddy", "validate", "--config", str(f), "--adapter", "caddyfile"], capture_output=True, text=True, timeout=120, env={**os.environ, "HOME": str(T / "chome"), "XDG_CONFIG_HOME": str(T / "cx"), "XDG_DATA_HOME": str(T / "cd")})
     check("real Caddy: validates the Caddyfile with two other boards", v.returncode == 0, v.stderr[-600:])
     a = subprocess.run(["caddy", "adapt", "--config", str(f), "--adapter", "caddyfile"], capture_output=True, text=True, timeout=120, env={**os.environ, "HOME": str(T / "chome"), "XDG_CONFIG_HOME": str(T / "cx"), "XDG_DATA_HOME": str(T / "cd")})
