@@ -310,5 +310,35 @@ set_record({FRC: FROW, BCK: BROW}, {"front": FRC})
 r = pv.agent_retire("projects/cosp", FRC, by="cli")
 check("10: no front_agent stored: the retire of the marked front moves the mark as before", r.get("keeper") == {"from": FRC, "to": BCK} and flagged() == [BCK], (r, flagged()))
 
+# ---- 11. tools/project.py agent-retire: the archive rule is said aloud, and it never empties the board's front agent's roster row
+import contextlib, io
+from stackshot.tools import project as PCLI
+BC2 = "home-cosp-back2"
+def cli(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = PCLI.main(list(argv))
+    return rc, out.getvalue(), err.getvalue()
+def front_row():
+    ros = pr.roster_build(others={})
+    return ros.front_of_project("projects/cosp"), [m.project for m in ros.entries[FRC].projects] if FRC in ros.entries else None
+set_record({BCK: BROW, BC2: BROW}, {"front": FRC, "front_agent": FA})
+row0 = front_row()
+check("11: before: the front agent's roster row names its project", row0[0] == (FRC,) and row0[1] == ["projects/cosp"], row0)
+rc, out, err = cli("agent-retire", "projects/cosp", BC2)
+check("11: retiring a non-last agent: no archive, no archive line, the record stays active and the roster row is as it was", rc == 0 and "archived" not in out and record()["projects"][COSID].get("status", "active") == "active" and front_row() == row0, (rc, out, err, front_row()))
+rc, out, err = cli("agent-retire", "projects/cosp", BCK)
+check("11: retiring the last agent of the project the board's front agent is laid on: not archived (it stays staffed by the front)", rc == 0 and "archived (its last agent retired)" not in out and record()["projects"][COSID].get("status", "active") == "active", (rc, out, err, record()["projects"][COSID].get("status")))
+check("11: …and the front agent's roster row still names the project, front true", front_row() == row0 and pr.roster_build(others={}).entries[FRC].front, front_row())
+SOLO = pv.adopt("projects/solo", name="home-solo", by="cli")["project"]
+check("11: a project with two back agents and no front agent laid on it: the retire of the first does not archive it", cli("agent-retire", "projects/solo", SB)[1].find("archived") < 0 and record()["projects"][SOLO].get("status", "active") == "active", record()["projects"][SOLO])
+rc, out, err = cli("agent-retire", "projects/solo", SX)
+rec_solo = record()["projects"][SOLO]
+check("11: the last agent of a project with no front laid on it: archived, said on its own line, the reason kept on the record", rc == 0 and "project projects/solo archived (its last agent retired)" in out.splitlines()[-1] + "\n".join(out.splitlines()) and rec_solo.get("status") == "archived" and rec_solo.get("retired", {}).get("why"), (rc, out, err, rec_solo))
+# the explicit archive of the project the front agent is laid on says what it does to the roster row
+set_record({BCK: BROW}, {"front": FRC, "front_agent": FA})
+r = pv.archive("projects/cosp", by="cli")
+check("11: archiving by hand the project the front agent is laid on warns that its roster row names no project", "front agent" in r.get("warning", "") and FRC in r.get("warning", "") and front_row()[1] == [], (r.get("warning"), front_row()))
+
 print(f"board_fields: {len(ran) - len(fails)} of {len(ran)} checks passed")
 sys.exit(1 if fails else 0)
