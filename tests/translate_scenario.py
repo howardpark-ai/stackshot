@@ -19,6 +19,8 @@
   17  two runs at once under one cap make no call past it
   18  a page link of any length is kept as written
   19  an option label that repeats its letter ("A: ...") is translated as a screen shows it, without the letter
+  20  an answer with an unnumbered line after a numbered one is joined, not thrown away; a multi-line string whose answer has the wrong line numbers is asked again one line a call
+  21  a string out of tries is parked, retried by the watcher after 1 hour, 6 hours and 24 hours, then given up with one line on stderr
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
@@ -132,7 +134,6 @@ for name, answer in (
     ("a placeholder is repeated", lambda r: joined([(r[0][0], r[0][1] + " " + MARK.search(r[0][1]).group()), r[1]])),
     ("a placeholder moved to another line", lambda r: joined([(r[0][0], MARK.sub(MARK.search(r[1][1]).group(), r[0][1])), (r[1][0], MARK.sub(MARK.search(r[0][1]).group(), r[1][1]))])),
     ("a digit is lost", lambda r: joined([(r[0][0], r[0][1].replace("28", "2")), r[1]])),
-    ("a line break is added", lambda r: f"{r[0][0]}| {r[0][1]}\nand more\n{r[1][0]}| {r[1][1]}"),
     ("a preamble is added", lambda r: "Here is the translation:\n" + joined(r)),
     ("a code fence is added", lambda r: "```\n" + joined(r) + "\n```"),
     ("a fence inside a line", lambda r: joined([(r[0][0], "``` " + r[0][1]), r[1]])),
@@ -606,6 +607,183 @@ run(translator(Fake()), "a1", lettered)
 shown = [o["label"] for o in render_state.options_of(item_of(lettered))]
 have = cache_of("a1")["strings"]
 check("options: a short lettered label is translated as a screen shows it", shown == ["Ship it", "Wait", "Drop it"] and [have.get(tr.key(s)) for s in shown] == [f"{KO} {s}" for s in shown], (shown, sorted(have.values())))
+
+# ---------------------------------------------------------------- 20  tolerant parsing, and one call a line
+r = sent_lines(tr.prepare(TWO).request())
+cont = f"{r[0][0]}| {KO} {r[0][1]}\nand some more words\n{r[1][0]}| {KO} {r[1][1]}"
+try:
+    out = tr.prepare(TWO).restore(cont).split("\n")
+except tr.Rejected as e:
+    out = [str(e)]
+check("tolerant: an unnumbered line after a numbered one is joined onto it with a space", len(out) == 2 and out[0].endswith("and some more words") and out[0].startswith("- " + KO), out)
+check("tolerant: a line before the first numbered one is still thrown away", rejected(TWO, lambda r: "Here is the translation:\n" + joined(r)) != "")
+check("tolerant: a joined line still has to keep its placeholders", rejected(TWO, lambda r: f"{r[0][0]}| {r[0][1]}\n{MARK.search(r[0][1]).group()} again\n{r[1][0]}| {r[1][1]}") != "")
+check("tolerant: a repeated number is still thrown away", rejected(TWO, lambda r: joined(r + r[:1]) + "\nmore") != "")
+check("tolerant: a missing line is still thrown away", rejected(TWO, lambda r: r[0][1] and f"{r[0][0]}| {r[0][1]}\nmore words") != "")
+
+THREE = "- the first line has 28 rows\n- the second line says hello there\n- the third line closes the list"
+
+
+def drops_last(u):
+    rows = sent_lines(u)
+    return good(u) if len(rows) == 1 else "\n".join(f"{n}| {KO} {t}" for n, t in rows[:-1])
+
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+three = put(1, THREE)
+fake = Fake(answer=drops_last)
+t = translator(fake)
+run(t, "a1", three)
+have = cache_of("a1")["strings"].get(tr.key(THREE))
+want = "\n".join(f"- {KO} {x[2:]}" for x in THREE.split("\n"))
+check("fallback: a multi-line answer with a line missing is asked again one line a call, and joined", have == want, have)
+check("fallback: one call for the string and one for each of its lines", len(fake.calls) == 1 + 3 and [len(sent_lines(u)) for _, u in fake.calls[1:]] == [1, 1, 1], [len(sent_lines(u)) for _, u in fake.calls])
+rows = [json.loads(x) for x in (T / "state/translate-spend.log").read_text(encoding="utf-8").splitlines()]
+price = (100 * Decimal("0.10") + 100 * Decimal("0.50")) / 1_000_000
+check("fallback: every extra call is in the translator's calls and usd, and in the spend log", t.calls == 4 and t.usd == 4 * price and len(rows) == 4, (t.calls, t.usd, len(rows)))
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+three = put(1, THREE)
+fake = Fake(answer=drops_last, tokens=(1_000_000, 1_000_000))
+why = run(translator(fake, cap=Decimal("1.5")), "a1", three)
+check("fallback: the cap holds between the calls of a fallback: it stops, stores nothing and costs no try", "reached" in why and cache_of("a1").get("strings", {}) == {} and not cache_of("a1").get("tries"), (why, cache_of("a1")))
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+three = put(1, THREE)
+fake = Fake(answer=lambda u: drops_last(u) if len(sent_lines(u)) > 1 else "1| no mark here at all 5")
+run(translator(fake), "a1", three)
+check("fallback: a line that fails there fails the string as one try, with no more calls", len(fake.calls) == 2 and cache_of("a1")["tries"].get(tr.key(THREE)) == 1, (len(fake.calls), cache_of("a1")))
+
+reset(); configure(enabled=True, daily_cap_usd=1)
+one_line = put(1, "Only the line with `code` in it here")
+fake = Fake(answer=lambda u: "1| the mark is gone")
+for _ in range(4):
+    run(translator(fake), "a1", one_line)
+check("fallback: a placeholder failure on a one-line string is as before: one call a try", len(fake.calls) == 3, len(fake.calls))
+reset(); configure(enabled=True, daily_cap_usd=1)
+three = put(1, THREE.replace("28 rows", "`a.py`"))
+fake = Fake(answer=lambda u: "\n".join(f"{n}| {KO} gone" for n, _ in sent_lines(u)))
+run(translator(fake), "a1", three)
+check("fallback: a placeholder failure on a multi-line string does not start it", len(fake.calls) == 1, len(fake.calls))
+
+# ---------------------------------------------------------------- 21  parked strings
+import types
+HOUR = 3600.0
+CLOCK = [time.time()]
+real_time = tr.time
+tr.time = types.SimpleNamespace(time=lambda: CLOCK[0], sleep=real_time.sleep, perf_counter=real_time.perf_counter)
+try:
+    def advance(seconds):
+        CLOCK[0] += seconds
+
+    def pass_of(w):
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            w.run_once()
+        return buf.getvalue()
+
+    def put_now(n, subject):
+        path = put(n, subject)
+        os.utime(path, (CLOCK[0], CLOCK[0]))
+        return path
+
+    reset(); configure(enabled=True, daily_cap_usd=1)
+    ASK = "Shall we publish the note today?"
+    bad = Fake(answer=lambda u: "no numbers at all")
+    w = tr.Watcher(make_model=lambda s: bad)
+    pass_of(w)
+    saved = put_now(1, ASK + " and then go home")
+    log = ""
+    for _ in range(3):
+        advance(61)
+        log += pass_of(w)
+    kk = tr.key(ASK + " and then go home")
+    park = cache_of("a1").get("parked", {}).get(kk)
+    check("park: after three failed tries the string is parked for an hour", len(bad.calls) == 3 and park is not None and park["rounds"] == 1 and abs(park["retry_at"] - (CLOCK[0] + HOUR)) < 130, (len(bad.calls), park))
+    calls = len(bad.calls)
+    advance(HOUR - 600)
+    pass_of(w); pass_of(w)
+    check("park: no call before its time", len(bad.calls) == calls, len(bad.calls))
+    advance(700)
+    for _ in range(3):
+        pass_of(w); advance(61)
+    check("park: after an hour, a fresh round of three calls", len(bad.calls) == calls + 3, len(bad.calls))
+    park = cache_of("a1")["parked"][kk]
+    check("park: the second round parks it for six hours", park["rounds"] == 2 and abs(park["retry_at"] - (CLOCK[0] + 6 * HOUR)) < 400, park)
+    # a restart in the middle of a wait keeps the wait
+    w = tr.Watcher(make_model=lambda s: bad)
+    advance(3 * HOUR); calls = len(bad.calls)
+    pass_of(w); pass_of(w)
+    check("park: a restarted watcher does not call before the time either", len(bad.calls) == calls, len(bad.calls))
+    advance(3 * HOUR + 100)
+    for _ in range(3):
+        pass_of(w); advance(61)
+    check("park: ... and calls when it comes, though the item file is old", len(bad.calls) == calls + 3, len(bad.calls))
+    park = cache_of("a1")["parked"][kk]
+    check("park: the third round parks it for 24 hours", park["rounds"] == 3 and abs(park["retry_at"] - (CLOCK[0] + 24 * HOUR)) < 400, park)
+    # the cap holds when the time comes
+    calls = len(bad.calls)
+    advance(24 * HOUR + 100)
+    spend.record(T / "state/translate-spend.log", spend.DAILY, Decimal("1"))
+    msg = pass_of(w)
+    check("park: a parked string due while the cap is reached makes no call, and waits", len(bad.calls) == calls and "reached" in msg, (len(bad.calls), msg))
+    (T / "state/translate-spend.log").unlink()
+    log = ""
+    for _ in range(3):
+        log += pass_of(w); advance(61)
+    check("park: ... and goes on when the cap lets it", len(bad.calls) == calls + 3, len(bad.calls))
+    check("park: after the fourth round it gives up, saying so once", log.count("translate: a1: gave up after 4 rounds") == 1 and ASK not in log, log)
+    park = cache_of("a1")["parked"][kk]
+    check("park: a given-up string has no time left", park["rounds"] == 4 and park["retry_at"] is None, park)
+    calls = len(bad.calls)
+    seen_log = ""
+    for _ in range(4):
+        advance(40 * HOUR); seen_log += pass_of(w)
+    w3 = tr.Watcher(make_model=lambda s: bad); seen_log += pass_of(w3)
+    check("park: after that nothing more is called, nor said", len(bad.calls) == calls and "gave up" not in seen_log, (len(bad.calls), seen_log))
+
+    # stored later: the parking goes
+    reset(); configure(enabled=True, daily_cap_usd=1)
+    flaky = Fake(answer=lambda u: "no numbers at all")
+    w = tr.Watcher(make_model=lambda s: flaky)
+    pass_of(w); put_now(1, ASK + " and then go home")
+    for _ in range(3):
+        advance(61); pass_of(w)
+    check("park: (setup) parked", "parked" in cache_of("a1"), cache_of("a1"))
+    flaky.answer = good
+    advance(HOUR + 100); pass_of(w)
+    c = cache_of("a1")
+    check("park: a string stored later clears its parking and its tries", c["strings"].get(kk) == f"{KO} {ASK} and then go home" and "parked" not in c and kk not in c["tries"], c)
+
+    # a string stuck before this change: no parking in its file, tries at the limit
+    reset(); configure(enabled=True, daily_cap_usd=1)
+    put_now(1, ASK + " and then go home")
+    (T / "state/translations/ko").mkdir(parents=True)
+    (T / "state/translations/ko/a1.json").write_text(json.dumps({"strings": {}, "tries": {kk: 3}}), encoding="utf-8")
+    good_model = Fake()
+    w = tr.Watcher(make_model=lambda s: good_model)
+    (T / "state/translations/ko/watch.since").write_text(str(CLOCK[0] + 5), encoding="utf-8")
+    advance(10); pass_of(w)
+    check("park: a string already out of tries before is retried by the watcher, though no one touched its item", len(good_model.calls) == 1 and kk in cache_of("a1")["strings"], (len(good_model.calls), cache_of("a1")))
+
+    # cheap when nothing is parked
+    reset(); configure(enabled=True, daily_cap_usd=1)
+    put_now(1, ASK + " and then go home")
+    scans = []
+    real_read = tr._read
+    tr._read = lambda path: scans.append(path) or real_read(path)
+    try:
+        w = tr.Watcher(make_model=lambda s: Fake())
+        for _ in range(3):
+            advance(5); pass_of(w)
+        before = len(scans)
+        for _ in range(5):
+            advance(3); pass_of(w)
+    finally:
+        tr._read = real_read
+    check("park: with nothing parked a pass reads no cache file", len(scans) == before and w.parked == {}, (len(scans), before, w.parked))
+finally:
+    tr.time = real_time
 
 # ---------------------------------------------------------------- the request to the service
 req =tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
