@@ -1007,6 +1007,7 @@ def part_client():
         "item-sync -> _item_sync._itemsync_post",
         "job-failed -> _job_alert._jobalert_failed_post",
         "job-ok -> _job_alert._jobalert_ok_post",
+        "stale-wait-close -> _stale_wait_close.close_post",
         "cap-words -> _owner_words._script_sender, _norm_id, _update_svc._update, _owner_words._record_cap_words, _gh.shown",
         "rebullet -> _owner_words._rebullet_write",
         "state -> _owner_words._state_write",
