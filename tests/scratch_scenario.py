@@ -126,7 +126,9 @@ check("run-suite: an unknown suite is refused before any folder is made", rc == 
 def sleepy(td, argv0=()):
     e = {k: v for k, v in os.environ.items() if k not in ("KEEP_SCRATCH", "TMPDIR")}; e["TMPDIR"] = str(td)
     p = subprocess.Popen([*argv0, str(RS / "tests" / "run-suite"), "sleepy"], env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=str(RS))
-    return p, p.stdout.readline()          # blocks until the suite says it is running
+    first = p.stdout.readline()            # blocks until the suite says it is running; run-suite's own line naming the registry mode comes before
+    while first.startswith("run-suite: ") and ": registry " in first: first = p.stdout.readline()
+    return p, first
 for sig, label in ((signal.SIGTERM, "TERM"), (signal.SIGHUP, "HUP")):
     td = fresh(f"r-sleepy-{label}"); p, first = sleepy(td)
     t0 = time.time(); p.send_signal(sig)       # to run-suite's pid alone

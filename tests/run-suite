@@ -42,6 +42,24 @@ export UV_PROJECT_ENVIRONMENT
 # The store locks (stackshot/core/xlock.py) run strict wherever the tests run: a lock out of order, or one whose lock file cannot be had, raises instead of being logged. Production leaves it off (the variable unset).
 STACKSHOT_XLOCK_STRICT=${STACKSHOT_XLOCK_STRICT:-1}
 export STACKSHOT_XLOCK_STRICT
+# Which registry the suite runs on. Most suites only read pages, so they run on the pages-only stub of anchors.registry (tests/_registry_stub.py), installed by the sitecustomize in
+# tests/_registry_stub_hook when STACKSHOT_REGISTRY_STUB=1 is in the environment with that folder first on PYTHONPATH. A suite listed in tests/registry_stub_optout.txt (name first, then the reason),
+# and every *_check suite (they start a real server), keeps the real registry. STACKSHOT_REGISTRY_STUB=0 in the caller's environment gives the real one to every suite (to compare the two).
+# The line it prints on stderr says which: "run-suite: <name>: registry stub" or "registry real (<why>)".
+why=
+case $name in *_check) why="a check starts a real server" ;; esac
+if [ -z "$why" ] && [ "${STACKSHOT_REGISTRY_STUB:-}" = 0 ]; then why="STACKSHOT_REGISTRY_STUB=0"; fi
+if [ -z "$why" ] && [ -f "$here/registry_stub_optout.txt" ]; then
+    why=$(awk -v n="$name" '$1 !~ /^#/ && $1 == n { $1 = ""; sub(/^ +/, ""); print "opt-out: " $0; exit }' "$here/registry_stub_optout.txt")
+fi
+if [ -z "$why" ]; then
+    echo "run-suite: $name: registry stub" >&2
+    PYTHONPATH="$here/_registry_stub_hook${PYTHONPATH:+:$PYTHONPATH}"; STACKSHOT_REGISTRY_STUB=1
+    export PYTHONPATH STACKSHOT_REGISTRY_STUB
+else
+    echo "run-suite: $name: registry real ($why)" >&2
+    STACKSHOT_REGISTRY_STUB=0; export STACKSHOT_REGISTRY_STUB
+fi
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/rs.XXXXXX")
 exec 9<"$scratch"                # a shared lock on the folder while the suite runs: systemd-tmpfiles skips a locked folder (tmpfiles.d(5));
 flock -s 9 || :                  # it drops when this script and the suite (which inherits the descriptor) have ended, or were killed
