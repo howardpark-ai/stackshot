@@ -759,6 +759,27 @@ def sala_sessions(timeout: float | None = None) -> tuple[set[str], set[str]] | N
     return None if rows is None else sessions_of(rows)
 
 
+def ids_of(rows: list[dict[str, Any]] | None) -> dict[str, str] | None:
+    """{name or alias: the conversation id} of the rows sala_rows gave, or None when `rows` is None (sala unreadable: no id is invented). A row with no id adds nothing; a name two rows hold keeps
+    the row that is not retired (the first such row when both are). Never raises."""
+    if rows is None:
+        return None
+    out: dict[str, str] = {}
+    kept: dict[str, bool] = {}          # name → whether the row it came from is retired
+    for x in rows:
+        try:
+            i = x.get("id")
+            if not isinstance(i, str) or not i or not x.get("name"):
+                continue
+            gone = bool(x.get("retired")) or str(x.get("state") or "").casefold() == "retired"
+            for n in [str(x["name"])] + [a for a in (x.get("aliases") if isinstance(x.get("aliases"), list) else []) if a and isinstance(a, str)]:
+                if n not in out or (kept[n] and not gone):
+                    out[n] = i; kept[n] = gone
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
 def sala_live(timeout: float | None = None) -> set[str] | None:
     """The names of the sessions sala lists now and every alias of them, as one set (a roles.json key is often an alias of a live session), or None when sala cannot be read (sala_sessions has the
     cases). The caller reads sala once per build and hands the set to session_roles / file_roles."""
@@ -772,7 +793,7 @@ def _roles_stamp() -> Any:
     return (_fc.stamp(REGISTRY), _fc.stamp(_pr.record_path()), _fc.stamp(_prj.record_path()), tuple(_cfg.page_dirs()), frozenset(_prj.retired_statuses()))
 
 
-def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None, ids: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
     """Every named session's role (a front agent is given a turn only by what needs the person, a message marked [for <owner>] on its first line, so the
     server and every box must know who is front) → {name: {"role": "front" | "back", "project": <hub key>}}, plus
     `"surface": "slack"` on a front agent the project's record lists as a Slack agent (it stays `front`; no field = a sala session), plus `"keeper": True` on an agent a page or the project record marks as its keeper (its best role may be on another project); no entry is retired by a name line now: a name line holds no role.
@@ -790,16 +811,17 @@ def session_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] |
     `renames` = {old name: the name the session has now} (renamed_agents.renames_of): an entry whose name is such an old name also carries `"renamed_to": <new name>`, so a
     reader that draws agents (the Projects page) can leave it out although `live` is true for it (an alias reads live). Additive: omitted when not given or empty.
     Called with no argument inside a pass (core/passmemo.py) the roles are worked out once for the pass and each caller gets its own copy; the memo is stamped with the files the roles read (the page registry and
-    the project record) and the settings that shape them, so a file written in the middle of the pass is read at the next call."""
-    if reg is None and live is None and renames is None and _pm.active():
+    the project record) and the settings that shape them, so a file written in the middle of the pass is read at the next call.
+    `ids` = {name or alias: conversation id} (ids_of, from the same sala rows as `live`): an entry whose name is in it also carries `"id"`, the renamed-by-hand copy too. Additive: None adds nothing."""
+    if reg is None and live is None and renames is None and ids is None and _pm.active():
         got = _pm.once("session_roles", lambda: _session_roles_body(_pending_registry(), None, None), _roles_stamp)
         return {n: dict(r) for n, r in got.items()}
     from stackshot.projects import projects as _prj
     reg = _pending_registry() if reg is None else _prj.with_pending(reg, made=True)
-    return _session_roles_body(reg, live, renames)
+    return _session_roles_body(reg, live, renames, None, ids)
 
 
-def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, renames: dict[str, str] | None, roster: Any = None) -> dict[str, dict[str, Any]]:
+def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, renames: dict[str, str] | None, roster: Any = None, ids: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
     """The body of session_roles once `reg` already carries with_pending(made=True); split out so the public function builds that once per pass (_pending_registry) and this never does it again.
     `roster` (core/roster.py Roster; file_roles hands it on): an agent it lists on its own board, by its name or an old one, takes front or back and the project from its memberships there, the same
     order choosing among several. An agent it does not list keeps the pages' answer, with a `roster fallback: roles <agent>` line."""
@@ -853,12 +875,13 @@ def _session_roles_body(reg: dict[str, dict[str, Any]], live: set[str] | None, r
                | ({"page_owed": True} if n in owed_won else {})
                | ({"live": n in live} if live is not None else {})
                | ({"renamed_to": ren[n.casefold()]} if n.casefold() in ren else {})
+               | ({"id": ids[n]} if ids and n in ids else {})
             for n, (_rank, r, k) in sorted(best.items())}
     have = {n.casefold() for n in out}
     for old, e in sorted(out.items()):          # a session renamed by hand: the page or record still lists the old name, so the new name gets the old entry's role (never over an entry of its own)
         new = renamed_final(old, ren)
         if new and new.casefold() not in have:
-            out[new] = {k: v for k, v in e.items() if k != "renamed_to"} | ({"live": new in live} if live is not None else {})
+            out[new] = {k: v for k, v in e.items() if k not in ("renamed_to", "id")} | ({"live": new in live} if live is not None else {}) | ({"id": ids[new]} if ids and new in ids else {})
             have.add(new.casefold())
     return out
 
@@ -884,12 +907,12 @@ def keeper_pages(name: str, reg: dict[str, dict[str, Any]] | None = None) -> lis
         return []
 
 
-def file_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None, roster: Any = None) -> dict[str, dict[str, Any]]:
-    """session_roles() on the registry with the project record's owed agents laid in (an owed agent is a user-facing agent of its page too). `live` and `renames`: as in session_roles (sala_live's set; the fields are additive).
+def file_roles(reg: dict[str, dict[str, Any]] | None = None, live: set[str] | None = None, renames: dict[str, str] | None = None, roster: Any = None, ids: dict[str, str] | None = None) -> dict[str, dict[str, Any]]:
+    """session_roles() on the registry with the project record's owed agents laid in (an owed agent is a user-facing agent of its page too). `live` and `renames`: as in session_roles (sala_live's set; the fields are additive); `ids`: as in session_roles (ids_of, from the same rows).
     `roster`: what the writer of roles.json hands in, so that the file's front, back and project are the board roster's (_session_roles_body). With none the answer is the pages'."""
     from stackshot.projects import projects as _prj
     reg = _prj.with_pending(registry() if reg is None else reg, made=True)
-    return session_roles(reg, live, renames) if roster is None else _session_roles_body(reg, live, renames, roster)
+    return session_roles(reg, live, renames, ids) if roster is None else _session_roles_body(reg, live, renames, roster, ids)
 
 
 # ---------- the pilot ----------
