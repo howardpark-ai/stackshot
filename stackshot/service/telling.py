@@ -1738,6 +1738,26 @@ def tell_close_mentions(gid: str, outcome: str, reason: str, writer: str, skip: 
 
 _NAMED_MAX = 5                  # the open items a close tells about because the closed item names them (the rest as one log line)
 _NAMED_KEEP = 2000              # the closed items whose told pairs the state file keeps (the oldest go first)
+# A line of the closed item's text that only points at an item says no fact about it: an id that stands in such lines alone tells nobody. The rule is strict on purpose (a missed real notice is worse than a
+# false one; the rest is the later model check's): a line is a pointer line only when nothing is left of it once URLs, link targets, ids, connector words, one pointer phrase or list heading and punctuation
+# are out. Any other word on the line tells.
+_NAMED_POINTER = re.compile(
+    r"(?<!\w)(?:(?:related )?(?:prs?|pull requests?|issues?|(?:open )?items?|links?)\s*:|parent:"
+    r"|same as|duplicates? of|dup of|superseded by|supersedes|rides? on|waits? at|(?:also )?reworded(?: my open items?)?|follow-?up of|part of|fixes|closes|depends on|blocked by"
+    r"|related to|related|relates to|continues|see|tracking|refs?"
+    r"|\uad00\ub828 \uc774\uc288|\uc911\ubcf5|\uad00\ub828|\ucc38\uace0|\ucc38\uc870|\ub3d9\uc77c|\ub300\uccb4)(?!\w)",          # the Korean ones as whole tokens
+    re.I)
+_NAMED_ID = re.compile(r"(?:\w[\w-]*)?#\d+")
+_NAMED_CONN = r"(?:(?<!\w)(?:and|\ubc0f|\uc640|\uacfc)(?!\w))"            # connector words between ids
+
+
+def _pointer_line(ln: str) -> bool:
+    """True when nothing is left of the line but ids, URLs, link targets, connector words, one pointer phrase and punctuation (rule above)."""
+    t = re.sub(r"https?://\S+|\]\([^)]*\)", " ", ln)
+    t = _NAMED_POINTER.sub(" ", _NAMED_ID.sub(" ", t), count=1)
+    return not re.sub(r"[\W_]", "", re.sub(_NAMED_CONN, " ", t))
+
+
 _NAMED_ASK = "Check whether a step or premise of this item changed; if one did, update its next steps; if not, no action. Nothing was changed on it."
 
 
@@ -1772,7 +1792,7 @@ def tell_close_names(gid: str, outcome: str, reason: str, writer: str, skip: "se
     """The other direction of tell_close_mentions (a closed item can make the step of an open item it names moot): a close finds the open items its description, outcome text and reason name (the same
     reference reader: <board name>#N, the whole number) and tells the mover of each, one batched notice per mover, to check whether a step or premise changed. It changes nothing on those items, wakes none and
     needs no model. Left out: the closed item, an item that is not open, the closer's own, the items in `skip` (an `after` link or a wait on it: its wake is the notice) and in `told_by_mentions` (it named the closed
-    item and was just told), and a pair told before. At most _NAMED_MAX items; the rest are one log line. The recipient is a session as in tell_close_mentions (a member's item goes to the sessions its notices
+    item and was just told), a pair told before, and an id that stands only in pointer lines (_pointer_line). At most _NAMED_MAX items; the rest are one log line. The recipient is a session as in tell_close_mentions (a member's item goes to the sessions its notices
     go to); an item with none is one log line. → the session ids told."""
     h = _hooks()
     try:
@@ -1782,13 +1802,16 @@ def tell_close_names(gid: str, outcome: str, reason: str, writer: str, skip: "se
     cm = closed.get("metadata") or {}
     texts = [("description", closed.get("description")), ("outcome text", cm.get("outcome_text")), ("reason", cm.get("reason") or reason)]
     left = set(skip or ()) | set(told_by_mentions or ()) | {gid}
-    named: list[tuple[str, str]] = []                  # (item id, the text that names it): every number of the text is a candidate id, and _mentions_ref (the forward reader) says which are named
+    named: list[tuple[str, str]] = []                  # (item id, the text that names it): every number of the text is a candidate id, and _mentions_ref (the forward reader) says which are named, in a line that is not only a pointer
     for where_, text in texts:
         for n in dict.fromkeys(re.findall(r"\d{1,9}", str(text or ""))[:500]):
             g = f"{_gh.letter()}{n}"
-            if g in left or g in [x for x, _w in named] or not _mentions_ref(g).search(str(text)):
+            if g in left or g in [x for x, _w in named]:
                 continue
-            named.append((g, where_))
+            rx = _mentions_ref(g)
+            lines = [ln for ln in str(text).splitlines() if rx.search(ln)]
+            if lines and not all(_pointer_line(ln) for ln in lines):      # a mention in a line of a changed fact still tells
+                named.append((g, where_))
     wid = h.session_id(writer) if writer else ""
     picked: list[tuple[str, dict[str, Any], str]] = []
     for g, where_ in named:
