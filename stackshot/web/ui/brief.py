@@ -47,7 +47,7 @@ def _decision_block(gid: str) -> tuple[str, bool]:
 
 _PART_LABEL = {      # the label of each part, in the page's language (a literal key each, so the catalog check finds it asked for)
     "question": lambda: _t("brief.part.question"), "recommendation": lambda: _t("brief.part.recommendation"), "next": lambda: _t("brief.part.next"),
-    "risk": lambda: _t("brief.part.risk"), "now": lambda: _t("brief.part.now"), "check": lambda: _t("brief.part.check"), "said": lambda: _t("brief.part.said"),
+    "risk": lambda: _t("brief.part.risk"), "searched": lambda: _t("brief.part.searched"), "now": lambda: _t("brief.part.now"), "check": lambda: _t("brief.part.check"), "said": lambda: _t("brief.part.said"),
     "answer": lambda: _t("brief.part.answer"),
 }
 

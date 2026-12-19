@@ -870,11 +870,12 @@ def part_item_brief():
     def sess(f):
         with _writes.session_write():
             return f()
+    BRIEF_S = BRIEF + "\nSearched: items and search for the export change, found one closed decision on the nightly run that does not settle this"      # the line a decision's brief carries
     WANT = ("needs a brief", "brief=<text>", "Question", "Next (", "happened=<", "2000 characters", "Nothing was written")
     refused("5 create: a decision with no brief is refused, naming what to add and how", lambda: sess(lambda: screate(subject="[home] refused with no brief", needs=["decision"], ask=ASK)), *WANT)
-    out = sess(lambda: screate(subject="[home] accepted with a brief", needs=["decision"], ask=ASK, brief=BRIEF, happened=H))
+    out = sess(lambda: screate(subject="[home] accepted with a brief", needs=["decision"], ask=ASK, brief=BRIEF_S, happened=H))
     g5 = made(out)
-    check("5 create: the same decision with a brief is created and stores it", out.startswith("created") and rd(key(g5))["metadata"].get("brief") == BRIEF, out[:300])
+    check("5 create: the same decision with a brief is created and stores it", out.startswith("created") and rd(key(g5))["metadata"].get("brief") == BRIEF_S, out[:300])
     out = sess(lambda: screate(subject="[home] plain work, no decision", mover="team-back", next="team-back: do it"))
     check("5 create: an item that puts no decision needs no brief", out.startswith("created"), out[:300])
     # an old decision (stored before the rule, no brief): reads and writes that leave its ask alone keep working; only a write that sets the decision asks for the brief
@@ -885,12 +886,12 @@ def part_item_brief():
     check("5 old decision: a session's write that leaves its ask alone is not refused (hint only)", r.startswith("updated") and HINT in r, r[-300:])
     ASK2 = "Decide: whether to ship it on Friday · Recommend: yes · Stakes: none · By: no date"
     refused_nw("5 old decision: a write that changes its ask is refused without a brief", key(old), lambda: sess(lambda: upd(old, ask=ASK2)), *WANT)
-    r = sess(lambda: upd(old, ask=ASK2, brief=BRIEF))
-    check("5 old decision: the write that changes the ask with a brief is accepted", r.startswith("updated") and rd(key(old))["metadata"].get("brief") == BRIEF, r[-300:])
+    r = sess(lambda: upd(old, ask=ASK2, brief=BRIEF_S))
+    check("5 old decision: the write that changes the ask with a brief is accepted", r.startswith("updated") and rd(key(old))["metadata"].get("brief") == BRIEF_S, r[-300:])
     plain = made(create(subject="[home] plain item to turn into a decision", mover="team-back", next="team-back: do it"))
     refused_nw("5 update: making an item a decision without a brief is refused", key(plain), lambda: sess(lambda: upd(plain, needs=["decision"], ask=ASK)), *WANT)
-    r = sess(lambda: upd(plain, needs=["decision"], ask=ASK, brief=BRIEF))
-    check("5 update: with a brief it is accepted", r.startswith("updated") and rd(key(plain))["metadata"].get("brief") == BRIEF, r[-300:])
+    r = sess(lambda: upd(plain, needs=["decision"], ask=ASK, brief=BRIEF_S))
+    check("5 update: with a brief it is accepted", r.startswith("updated") and rd(key(plain))["metadata"].get("brief") == BRIEF_S, r[-300:])
     # a write that is not a session's (a script, the server) is not judged
     out = create(subject="[home] script write with no brief", needs=["decision"], ask=ASK)
     check("5 not a session's write: a decision with no brief is created", out.startswith("created"), out[:200])
@@ -1032,7 +1033,7 @@ def part_item_brief():
     except Exception as e:
         msg8 = str(e)
     check("8 create: two faults in one create are refused together, the brief among them", msg8.startswith("Refused") and "needs a brief" in msg8 and msg8.count("Refused") >= 1 and msg8 != "not refused", msg8[:500])
-    out = sess(lambda: screate(subject="[home] mixed languages on a create", needs=["decision"], ask=ASK, next=f"{_cfg.owner()}: {STEP_EN}", brief=BRIEF_KO, happened=H))
+    out = sess(lambda: screate(subject="[home] mixed languages on a create", needs=["decision"], ask=ASK, next=f"{_cfg.owner()}: {STEP_EN}", brief=BRIEF_KO + "\nSearched: items and search for the page time, found nothing that settles it", happened=H))
     check("8 create: an English step of his over a Korean brief is filed, and the reply carries the language note", out.startswith("created") and "his next lines are English" in out and "the brief is Korean" in out and "nothing was refused" in out, out[-500:])
 
     # ================================================================ 9. two next lines of his: one marked done is no changed step; a reworded one is
@@ -1117,6 +1118,48 @@ def part_item_brief():
     _cfg.CFG["model"]["brief_required"] = False
     out = sess(lambda: screate(subject="[home] rule off, no sentence", needs=["decision"], ask=ASK))
     check("10 config: brief_required=false asks for no sentence either", out.startswith("created"), out[:200])
+    _cfg.CFG["model"]["brief_required"] = True
+
+    # ================================================================ 11. the Searched: line a decision's brief carries
+    SRCH = ("needs a Searched: line", "items", "none found", "Nothing was written")
+    NOSRCH = BRIEF + "\nRisk: none"      # a full brief with no Searched part
+    refused("11 create: a session's decision with a brief and a sentence but no Searched line is refused, naming the fix", lambda: sess(lambda: screate(subject="[home] no searched line", needs=["decision"], ask=ASK, brief=NOSRCH, happened=H)), "a decision put to him", *SRCH)
+    for bad in ("Searched: nothing", "Searched:", "Searched: items", "Searched: I looked around"):
+        refused(f"11 create: a shape-failing line ({bad!r}) is refused", lambda: sess(lambda: screate(subject="[home] bad searched line", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + bad, happened=H)), *SRCH)
+    for good in ("Searched: items for the export change, found nothing that settles it", "Searched: none found", "Searched: the board search for nightly run found two closed decisions, neither settles this"):
+        out = sess(lambda: screate(subject="[home] good searched line", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + good, happened=H))
+        check(f"11 create: a valid line ({good[:30]!r}) passes and is stored in the brief", out.startswith("created") and good in rd(key(made(out)))["metadata"].get("brief", ""), out[:300])
+    check("11 parts: Searched is a part of its own", BT.parts("Question: q\nSearched: items, none")[1] == ("searched", "items, none") and BT.searched_ok("Searched: none found") and not BT.searched_ok("Searched: nothing"), BT.parts("Searched: x"))
+    try:
+        sess(lambda: screate(subject="[home] nothing at all", needs=["decision"], ask=ASK)); msg11 = "not refused"
+    except Exception as e:
+        msg11 = str(e)
+    check("11 combined: a decision with no brief and no sentence is refused once, naming the brief, happened and Searched", msg11.count("Refused") == 1 and "needs a brief" in msg11 and "happened=<" in msg11 and "Searched:" in msg11 and "Nothing was written" in msg11, msg11)
+    try:
+        sess(lambda: screate(subject="[home] brief only", needs=["decision"], ask=ASK, brief=NOSRCH)); msg11b = "not refused"
+    except Exception as e:
+        msg11b = str(e)
+    check("11 combined: a brief with no Searched line and no sentence is refused once for both", msg11b.count("Refused") == 1 and "needs happened=" in msg11b and "Searched:" in msg11b, msg11b)
+    # an update: a session's write that changes a decision's ask needs the line; one that leaves the ask alone does not
+    s11 = made(sess(lambda: screate(subject="[home] decision to update", needs=["decision"], ask=ASK, brief=BRIEF_S, happened=H)))
+    r = sess(lambda: upd(s11, next="team-back: look again"))
+    check("11 update: a write that leaves the ask alone is not judged", r.startswith("updated"), r[-300:])
+    refused_nw("11 update: a changed ask over a brief with no Searched line is refused", key(s11), lambda: sess(lambda: upd(s11, ask=ASK2, brief=NOSRCH, happened=H)), *SRCH)
+    r = sess(lambda: upd(s11, ask=ASK2, brief=BRIEF_S, happened=H))
+    check("11 update: the changed ask with the line is accepted", r.startswith("updated"), r[-300:])
+    o11 = made(create(subject="[home] decision from before the rule", needs=["decision"], ask=ASK, brief=NOSRCH))
+    r = sess(lambda: upd(o11, next="team-back: look again"))
+    check("11 update: an open decision with no Searched line is not refused on an unrelated write", r.startswith("updated"), r[-300:])
+    refused_nw("11 update: a decision whose ask changes over a brief with no Searched line is refused", key(plain), lambda: sess(lambda: upd(plain, needs=["decision"], ask=ASK2, brief=NOSRCH, happened=H)), *SRCH)
+    # a script's decision (client.py post question and the other scripts) is never judged: no session write
+    out = create(subject="[home] script decision with no searched line", needs=["decision"], ask=ASK, brief=NOSRCH)
+    check("11 script: a decision from a script with no Searched line is created", out.startswith("created"), out[:200])
+    sp = made(create(subject="[home] a step with no decision", mover="team-back", next="team-back: do it"))
+    r = sess(lambda: upd(sp, step=STEP, brief=BRIEF, happened=H))
+    check("11 step: a step for him needs no Searched line", r.startswith("updated"), r[:300])
+    _cfg.CFG["model"]["brief_required"] = False
+    out = sess(lambda: screate(subject="[home] rule off, no searched line", needs=["decision"], ask=ASK))
+    check("11 config: brief_required=false skips the Searched check too", out.startswith("created"), out[:200])
     _cfg.CFG["model"]["brief_required"] = True
 
     return ran, fails
