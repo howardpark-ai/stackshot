@@ -366,9 +366,46 @@ def save(d: dict[str, list[dict[str, Any]]]) -> None:
     _fc.drop()
 
 
+OTHER_BOARDS_EVERY = 30      # seconds: how long the registry kept is trusted for what the other boards' own files add (their files are not among the stamps it is kept by)
+
+
 def _registry_built() -> dict[str, dict[str, Any]]:
     with open(REGISTRY, encoding="utf-8") as f:
-        return _pr.apply(json.load(f).get("pages", {}) or {})
+        return _lay_other_boards(_pr.apply(json.load(f).get("pages", {}) or {}))
+
+
+def _lay_other_boards(reg: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """`reg` with the agents of the projects another board holds laid over their stub pages here. A page of this board that lists no agent and that no entry of this board's record points at, while another
+    board's own file (`projects-own.json`, core/boards.other_projects) holds a live entry of that page key, reads that entry's agents (front or background as the entry says, surface agents marked, an agent
+    whose page line is still owed left out): the stub says "moved to the other board" and the agents are on the other board's record, so a lookup that reads the page alone (the router's) found a project with
+    no agent. Nothing else of the page changes. `reg` is returned as it is when no board adds one; never raises."""
+    try:
+        from stackshot.core import boards as _boards
+        others = [e for e in _boards.other_projects() if isinstance(e.get("agents"), dict) and e["agents"] and not e.get("retired")]
+        if not others:
+            return reg
+        mine = {_pr.page_key(e) for e in _pr.entries().values()}
+        out = reg
+        for e in others:
+            key = _pr.page_key({"page": e["key"]})
+            cur = out.get(key)                      # `out`, not `reg`: the earlier board's entry of a key rules, as merge_others has it (the page then lists agents)
+            if not isinstance(cur, dict) or cur.get("agents") or key in mine:
+                continue
+            got = {str(n): a for n, a in e["agents"].items() if isinstance(a, dict) and not a.get("page_owed")}
+            if not got:
+                continue
+            if out is reg:
+                out = dict(reg)
+            new = dict(cur)
+            new["agents"] = {n: str(a.get("mandate_line") or "") for n, a in got.items()}
+            new["back_agents"] = {n: new["agents"][n] for n, a in got.items() if not a.get("front")}
+            off = {n: str(a["surface"]) for n, a in got.items() if a.get("surface")}
+            if off:
+                new["surface_agents"] = off
+            out[key] = new
+        return out
+    except Exception:  # noqa: BLE001 — another board's file never stops this board's registry
+        return reg
 
 
 def _registry_token() -> Any:
@@ -377,7 +414,7 @@ def _registry_token() -> Any:
     from stackshot.projects import projects as _prj
     router = _cfg.get("router")
     general = {k: v for k, v in router.items() if str(k).startswith("general_")} if isinstance(router, dict) else router
-    return (str(REGISTRY), str(_pr.record_path()), repr((_cfg.get("project_scopes"), general, _cfg.get("pages"), sorted(GENERAL_DEFAULTS.items()), _prj._SCOPES, _prj._BY_PREFIX, _prj._BY_TAG, _prj._RETIRED)))
+    return (int(time.time() // OTHER_BOARDS_EVERY), str(REGISTRY), str(_pr.record_path()), repr((_cfg.get("project_scopes"), general, _cfg.get("pages"), sorted(GENERAL_DEFAULTS.items()), _prj._SCOPES, _prj._BY_PREFIX, _prj._BY_TAG, _prj._RETIRED)))
 
 
 class LiveRegistry(dict):
