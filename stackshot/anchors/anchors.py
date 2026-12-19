@@ -761,23 +761,26 @@ def sala_sessions(timeout: float | None = None) -> tuple[set[str], set[str]] | N
 
 def ids_of(rows: list[dict[str, Any]] | None) -> dict[str, str] | None:
     """{name or alias: the conversation id} of the rows sala_rows gave, or None when `rows` is None (sala unreadable: no id is invented). A row with no id adds nothing; a name two rows hold keeps
-    the row that is not retired (the first such row when both are). Never raises."""
+    the row that is not retired (the first such row when both are). A row's own name always beats an alias of another row; among aliases alone the same rule holds. Never raises."""
     if rows is None:
         return None
-    out: dict[str, str] = {}
-    kept: dict[str, bool] = {}          # name → whether the row it came from is retired
+    names: dict[str, str] = {}; aliases: dict[str, str] = {}
+    n_gone: dict[str, bool] = {}; a_gone: dict[str, bool] = {}          # key → whether the row it came from is retired
     for x in rows:
         try:
             i = x.get("id")
             if not isinstance(i, str) or not i or not x.get("name"):
                 continue
             gone = bool(x.get("retired")) or str(x.get("state") or "").casefold() == "retired"
-            for n in [str(x["name"])] + [a for a in (x.get("aliases") if isinstance(x.get("aliases"), list) else []) if a and isinstance(a, str)]:
-                if n not in out or (kept[n] and not gone):
-                    out[n] = i; kept[n] = gone
+            n = str(x["name"])
+            if n not in names or (n_gone[n] and not gone):
+                names[n] = i; n_gone[n] = gone
+            for a in [a for a in (x.get("aliases") if isinstance(x.get("aliases"), list) else []) if a and isinstance(a, str)]:
+                if a not in aliases or (a_gone[a] and not gone):
+                    aliases[a] = i; a_gone[a] = gone
         except Exception:  # noqa: BLE001
             continue
-    return out
+    return {**aliases, **names}
 
 
 def sala_live(timeout: float | None = None) -> set[str] | None:
