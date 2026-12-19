@@ -1,16 +1,16 @@
 # The scenario suites, on every pull request and on main. They run on fixture data in a temp dir: no store, no
 # network beyond what uv needs to fetch fastmcp. A PR is merged by the builder (example-engineer) only when this is green, and, unless it is a small change, after a fresh reviewer subagent has read it.
-# THE GATE. The merge queue's run is the full run, PLAIN; main's push only checks that it happened. Per event:
+# THE GATE. The merge queue's run is plain (no tracing) and runs the suites the entry's change reaches plus one slice of the rest; the scheduled refresh runs every suite; main's push only checks that it happened. Per event:
 #   * a pull request, a draft or a ready one, on any of its events (`opened`, `reopened`, `ready_for_review`, `synchronize`), runs only the suites its own change reaches by the newest map (tests/suitemap.py select --base HEAD^1; the reasons are in the job summary), and all of them when the map is missing, the selection fails or the pull request changes the harness itself.
 #     HEAD is refs/pull/N/merge, whose first parent is the tip of the base branch: the files counted are the pull request's alone, each diffed from the map's commit (not what main merged since the map). So a pull request's run can miss
-#     a suite whose reads changed on main after the map was made; the merge queue runs every suite before anything merges, and catches it there. The two jobs that select check out two commits deep (`fetch-depth: 2`) for that parent.
+#     a suite whose reads changed on main after the map was made; the merge queue's run picks suites by the entry's own change plus one slice of the rest, so it catches that within four days at most, and the scheduled refresh runs every suite. The two jobs that select check out two commits deep (`fetch-depth: 2`) for that parent.
 #     The selection is made once, by the `shards` job. A small one (fewer than SHARD_MIN = 40 suites, tests/suitemap.py) runs in the `suites` job as it always did; a large one (a harness change, a missing map and a wide change all give about 200 suites, 22 minutes serially)
 #     runs in the shards a merge-queue entry uses (as many of the six as it needs, ceil(selected / SHARD_BUDGET), see SHARD_BUDGET in tests/suitemap.py), PLAINLY (`suitemap.py run`), and the `suites` job only judges it (step "run the selection, sharded");
-#   * a GitHub merge-queue entry (`merge_group`) runs EVERY suite, plainly, on the entry's head: `shards` (the plan), six `measure` jobs (each runs its list with suitemap's `run --report`, nothing is traced, no map is made),
-#     then `suites` downloads the six reports, has `suitemap.py complete` check that every suite of the commit ran exactly once and none failed, and says so in its step "run every suite, measured". The map is not made here: the scheduled
+#   * a GitHub merge-queue entry (`merge_group`) runs the suites its diff reaches plus the day's rolling slice of the others (WHAT AN ENTRY RUNS, below), plainly, on the entry's head: `shards` (the selection and the plan), up to six `measure` jobs (each runs its list with suitemap's `run --report`, nothing is traced, no map is made),
+#     then `suites` downloads the reports, has `suitemap.py complete --only <the planned suites>` check that every planned suite ran exactly once and none failed, and says so in its step "run every suite, measured" (the name is kept; on a harness change, a missing map or a failed selection the plan is every suite, as before). The map is not made here: the scheduled
 #     workflow suitemap-refresh.yml measures every suite twice a day and keeps the map pull requests pick by (see below). A traced run costs about twice a plain one (a queue stage of 18 minutes against 9 to 11);
 #   * a push to main starts with the job `proof`. It finds the merge-queue run of that same commit (a completed, successful `tests` run of event merge_group with this head_sha) and reads from the jobs of that run that the step
-#     "run every suite, measured" of its `suites` job concluded success: that step is the completeness check above, so every suite of this commit ran and none failed. Accepted ("proven"): the shards and the six measure jobs are skipped and the `suites` job
+#     "run every suite, measured" of its `suites` job concluded success: that step is the completeness check above, so every suite the entry planned ran and none failed (the others ran in the scheduled refresh). Accepted ("proven"): the shards and the six measure jobs are skipped and the `suites` job
 #     runs no suite, saying so in its step "run every suite, measured". Not proven (no merge-queue run, a step that is not green, any error in `proof`): main runs the same plain sharded flow an entry runs;
 #   * a push to a release-queue branch (`queue/**`) and a manual run are as before (see below).
 #   * a plain `suitemap.py run` (the `suites` job's small selection, every shard, a manual run) runs a suite that fails ONCE MORE, so a suite that misses once does not fail the check: a pass on the rerun stays green and is reported (a warning, the
@@ -20,13 +20,20 @@
 # The map and the audit of the selection ("audit the selection") are made by suitemap-refresh.yml, not here: a run of this file makes no map, saves no cache and publishes no artifact.
 #
 # A READY PULL REQUEST SELECTS ITS SUITES, EVEN ON ITS FIRST RUN. A pull request that is not a draft is no longer run whole when it is opened, reopened or marked ready (`opened`, `reopened`, `ready_for_review`): the `shards` job selects with `tests/suitemap.py select --base HEAD^1`, as it does for a draft and for a push to a ready pull request, and a failed selection is every suite (step "the suites the change reaches").
-#   Why: every ready pull request ran every suite on its first run and again in the merge queue, so each merged pull request cost about 217 job-minutes (goal: 127), 96% of them in the six shards. Every suite still runs before anything merges, in the merge queue's run (`merge_group`, above), which is unchanged: the plan of every suite in six shards, the reports, the check that every suite ran once and none failed, and the step "run every suite, measured" in the `suites` job, which is the required check and is never skipped.
+#   Why: every ready pull request ran every suite on its first run and again in the merge queue, so each merged pull request cost about 217 job-minutes (goal: 127), 96% of them in the six shards. A queue entry (`merge_group`, above) runs the suites its change reaches plus one slice of the rest, so every suite runs at least once in four days, and the scheduled refresh runs every suite; a push to main, a pull request and the fast lane are unchanged. The queue's run keeps the plan in shards, the reports, the check that every planned suite ran once and none failed, and the step "run every suite, measured" in the `suites` job, which is the required check and is never skipped.
 #   The reports, the check and that step are therefore the entry's and main's alone: no pull request runs them (they were gated by the draft flag and the event's action, which no `if` reads now but the notice below). The checkout of a pull request is refs/pull/N/merge, GitHub's merge of the head into the tip of the base branch made when the event fired; the step "the merge is on the tip of main" fetches main on a ready pull request's first run and warns when it has moved since, because the suites picked are for the older merge.
 #   What this gives up: a pull request that passes its first run can fail in the merge queue (a suite its selection missed, or one that main changed since the map). That is what the queue is for; count those pull requests when the change is measured (merged pull requests whose first run passed and whose queue run failed). The way back is one line: step "the suites the change reaches" sets `sel=all` for the events of a ready pull request again (the shards then run every suite, which the step "run the selection, sharded" judges).
 #
+# WHAT AN ENTRY RUNS. Every entry used to run every suite: 98% of a queue run's 66.8 job-minutes were suite time in the six shards, and a read of 12 entries found 54% of the queue's suite seconds went to suites `suitemap.py select` would not pick for the entry's diff. The entry now runs
+#   the suites `select` picks (`--base` the queue's base, `github.event.merge_group.base_sha`, `--to` the entry's head; the base is the commit the entry sits on, main's tip or the entry ahead of it when one is still queued, so the diff is that entry's own change, which is safe because an entry ahead ran its own picks) PLUS the day's rolling slice (`--slice <days since 1970-01-01, UTC>`): a suite is in the slice when (its name's hash + the day number) mod 4 is 0
+#   (tests/suitemap.py, SLICE_EVERY, slice_names), so each suite is in it one day of every four on that rule alone, besides every time it is picked. `all` (a harness file such as .github/, tests/suitemap.py, tests/run-suite, pyproject.toml or uv.lock; no map; a selection or a base that fails; an empty selection) is every suite, as before.
+#   The plan balances the picked set alone (`plan --only`, ceil(n / SHARD_BUDGET) shards, at most six) and the check is `complete --only` the same list, so a suite the plan named and no shard ran still fails the entry. A fast-lane entry is as before.
+#   What this gives up: a suite that neither the diff nor the slice reaches does not run before the merge, so a change that breaks it merges and is found by the scheduled run of suitemap-refresh.yml, which runs every suite on main (twice a day, when main has moved) and fails, opening the issue "the suite map refresh failed", when one fails. Some entries have failed in the queue alone
+#   and passed on a re-queue; the slice and the day's picks make a repeat likely to be caught, not certain. The way back is one line: step "the suites the change reaches" gives `sel=all` for `merge_group` again (and the plan and the check then see every suite).
+#
 # DEVIATIONS from the usual way of doing this, each with its reason (CONTRIBUTING.md, "Suite selection", has the same list):
 #   D1  A pull request (a draft, a ready one on any event, a push to it) selects its suites by a measured map instead of running them all (usual: the same full CI on the pull request and in the queue). A full run is eight jobs and about 10 minutes, and a pull request is pushed many times and opened ready once;
-#       the queue's run still tests every suite, on the exact tree that lands.
+#       the queue's run tests the suites the entry's diff reaches and the day's slice, on the exact tree that lands, and every suite runs in the scheduled refresh (WHAT AN ENTRY RUNS).
 #   D2  A push to main does not run the suites again when the merge queue proved the same commit (usual: CI also runs on every push to main). It would test an identical tree twice. Any commit the queue did not test (a plain merge
 #       with the ruleset off, an admin merge, a `queue/**` landing, an expired run) still gets the whole run.
 #   D3  The suite map is made by a scheduled workflow, off the gate, and travels as an artifact and a cache entry (usual: the same CI run that gates a change also measures it). Tracing every suite is what made the queue stage 18 minutes instead of 10,
@@ -269,7 +276,7 @@ jobs:
       shard5: ${{ steps.plan.outputs.shard5 }}
       matrix: ${{ steps.plan.outputs.matrix }}      # the shards the plan fills, as the `measure` matrix (fromJSON): all six for a full run, fewer for a smaller pull request selection
       large: ${{ steps.plan.outputs.large }}        # a pull request only: `true` when its selection is large (SHARD_MIN suites or more) and runs in the shards
-      selected: ${{ steps.select.outputs.selected }}   # a pull request only: the suites its change reaches, which the `suites` job runs when the selection is not large
+      selected: ${{ steps.select.outputs.selected }}   # a pull request: the suites its change reaches, which the `suites` job runs when the selection is not large; a merge-queue entry: its picks and the day's slice, which the shards run and `complete` checks
     steps:
       - name: scratch goes to the runner's temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -319,13 +326,25 @@ jobs:
           parent=$(git rev-parse HEAD^1)
           if [ "$tip" = "$parent" ]; then echo "this run's merge is on the tip of main ($tip)"
           else echo "::warning::main has moved since this merge was made (merged on $parent, main is now $tip): the suites picked are for the older merge; a push or the merge queue's run (every suite, on the tree that lands) covers the newer one"; fi
+      # A merge-queue entry selects too (see WHAT AN ENTRY RUNS above): the base is the queue's base (the tip of main the entry was made on, so every entry ahead of it counts), and `--slice` adds the day's rolling slice of the suites the change does not reach.
+      # Anything that goes wrong (no map, no base, a harness file, a selection that fails or comes out empty) is every suite, as it always was on an entry.
       - name: the suites the change reaches
         id: select
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          EVENT: ${{ github.event_name }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
         run: |
-          sel=$(uv run --locked --only-group tests python tests/suitemap.py select --map .suitemap/map.json --to HEAD --base HEAD^1) \
-            || { echo "::warning::the suite selection failed: running every suite"; sel=all; }
-          if [ "$sel" = all ]; then sel=$(uv run --locked --only-group tests python tests/suitemap.py list); fi
+          base=HEAD^1; slice=
+          if [ "$EVENT" = merge_group ]; then
+            base=$QUEUE_BASE; slice="--slice $(( $(date -u +%s) / 86400 ))"   # the day number (UTC): a suite is in the slice one day of four
+            case $base in ''|*[!0-9a-f]*) echo "::warning::the queue's base is not a commit id: running every suite"; base= ;; esac
+          fi
+          if [ -n "$base" ]; then
+            sel=$(uv run --locked --only-group tests python tests/suitemap.py select --map .suitemap/map.json --to HEAD --base "$base" $slice) \
+              || { echo "::warning::the suite selection failed: running every suite"; sel=all; }
+          else sel=all; fi
+          if [ "$sel" = all ] || { [ "$EVENT" = merge_group ] && [ -z "$sel" ]; }; then sel=$(uv run --locked --only-group tests python tests/suitemap.py list); fi
           sel=$(echo $sel)   # one line, single spaces: a job output is one line
           [ -n "$sel" ] || echo "no suite is reached by this change"
           echo "selected=$sel" >> "$GITHUB_OUTPUT"
@@ -339,7 +358,8 @@ jobs:
           set -o pipefail   # the default shell has no pipefail: a failing plan must fail the step, not hide behind tee's exit status
           case $SELECTED in *[!a-z0-9_\ ]*) echo "the selection holds only names of suites, separated by spaces"; exit 2 ;; esac
           only=
-          [ "$EVENT" != pull_request ] || only="--only $SELECTED"   # a pull request plans its selection alone (an empty one plans nothing: `--only` with no name); the others plan every suite
+          # a pull request plans its selection alone (an empty one plans nothing: `--only` with no name); a merge-queue entry plans its picks and slice (the select step never hands on an empty one: that is every suite); main's push plans every suite
+          if [ "$EVENT" = pull_request ] || { [ "$EVENT" = merge_group ] && [ -n "$SELECTED" ]; }; then only="--only $SELECTED"; fi
           uv run --locked --only-group tests python tests/suitemap.py plan --of 6 --runs 10 --map .suitemap/map.json $only | tee -a "$GITHUB_OUTPUT"
   measure:
     needs: [proof, shards]
@@ -498,10 +518,13 @@ jobs:
         id: check
         if: needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group')
         continue-on-error: true   # judged by the next step, which names what is wrong
+        env:
+          ONLY: ${{ github.event_name == 'merge_group' && needs.shards.outputs.selected || '' }}   # an entry: the suites its plan named (picks and slice); main's push: empty, every suite. Data, never shell text; checked below
         run: |
+          case $ONLY in *[!a-z0-9_\ ]*) echo "the planned suites hold only names of suites, separated by spaces"; exit 2 ;; esac
           set -- .suitemap/ran/run-*.json
           [ -e "$1" ] || { echo "::error::no shard handed on a report"; exit 1; }
-          uv run --locked --only-group tests python tests/suitemap.py complete "$@"
+          uv run --locked --only-group tests python tests/suitemap.py complete ${ONLY:+--only "$ONLY"} "$@"
       # release.sh (main_green) reads this step's name: its deploy waits for it on main. It passes only when the plan and every shard passed and the check found every suite of this commit once, none failed; on a proven commit (the same name, nothing run here) at once, saying which run proved it.
       - name: run every suite, measured
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'merge_group'
@@ -524,7 +547,7 @@ jobs:
           [ "$PLAN" = success ] || { echo "::error::the plan of the full run was not made (plan: $PLAN): see the shard plan job"; exit 1; }
           [ "$SHARDS" = success ] || { echo "::error::a shard of the full run did not pass (shards: $SHARDS): see the shards' jobs"; exit 1; }
           [ "$CHECKED" = success ] || { echo "::error::the shards' reports do not show every suite run once and none failed (check: $CHECKED): see the step above"; exit 1; }
-          echo "every shard passed, and every suite of this commit ran once"
+          echo "every shard passed, and every suite the plan named ran once"
   # The tool's text changes in the same release as the tool: a pull request that changes the body of an MCP tool
   # function, of an output helper (tools/tool_text.py HELPERS) or of a tool's text file (stackshot/web/tools/text/*.md) while tests/tool_text.snapshot.json is unchanged fails here, unless its body has the line
   # `tool-text: unchanged: <reason>`. The other two gates run in the suites job as suites: tool_text (the live registry equals the snapshot) and retired_terms.
