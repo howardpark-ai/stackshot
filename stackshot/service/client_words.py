@@ -40,8 +40,7 @@ class Words:
         have = self._have.get(gid)
         if have is None:
             have = self._have[gid] = _translate.cached(gid)
-        ko = have.get(_translate.key(text))
-        return ko if isinstance(ko, str) and ko.strip() else text
+        return _translate.kept(have, text) or text
 
     def title(self, gid: str, subject: Any) -> str:
         """The subject without its filing prefix, in Korean when translated."""
