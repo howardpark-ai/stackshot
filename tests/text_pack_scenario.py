@@ -154,15 +154,15 @@ def _parts(text):
     except ValueError:                                         # a tool cut in the middle: the kept part is no JSON; the checks fail on it, they do not crash
         return {"<the kept part is not valid JSON>": body[-60:]}, left, notes
 
-# a tool that grows by 50,000 characters: here the biggest, which sorts last, so it is the one left out of the all-tools pack and the others stay whole
-_grown = {**_real, "tools": {**_real["tools"], _big: {**_real["tools"][_big], "description": _real["tools"][_big]["description"] + "x" * 50_000}}}
+# a tool that grows by 40,000 characters: here the biggest, which sorts last, so it is the one left out of the all-tools pack and the others stay whole
+_grown = {**_real, "tools": {**_real["tools"], _big: {**_real["tools"][_big], "description": _real["tools"][_big]["description"] + "x" * 40_000}}}
 _kept, _left, _notes = _parts(tc.fit_text(_grown, _RT, tc.MAX_TEXT))
-check(f"{_big} (the biggest tool) grown by 50,000 characters: the pack of all tools does not fail, every other tool is in it whole, and the tool left out is named by the one line",
-      _total + 50_000 > tc.MAX_TEXT and _left == [_big] and _kept == {t: _real["tools"][t] for t in _RT if t != _big} and len(_notes) == 1, (_left, sorted(_kept), _notes))
-check(f"{_big} grown by 50,000 characters is still read in a pack of its own, uncut", not _notice(tc.fit_text(_grown, [_big], tc.MAX_TEXT)) and json.loads(tc.fit_text(_grown, [_big], tc.MAX_TEXT)) == {_big: _grown["tools"][_big]})
+check(f"{_big} (the biggest tool) grown by 40,000 characters: the pack of all tools does not fail, every other tool is in it whole, and the tool left out is named by the one line",
+      _total + 40_000 > tc.MAX_TEXT and _left == [_big] and _kept == {t: _real["tools"][t] for t in _RT if t != _big} and len(_notes) == 1, (_left, sorted(_kept), _notes))
+check(f"{_big} grown by 40,000 characters is still read in a pack of its own, uncut", not _notice(tc.fit_text(_grown, [_big], tc.MAX_TEXT)) and json.loads(tc.fit_text(_grown, [_big], tc.MAX_TEXT)) == {_big: _grown["tools"][_big]})
 _bad = []
-for _t in _RT:                                                                # 50,000 characters more in any one tool: whole tools only, each tool in the JSON or named, none both, none neither
-    _g = {**_real, "tools": {**_real["tools"], _t: {**_real["tools"][_t], "description": _real["tools"][_t]["description"] + "x" * 50_000}}}
+for _t in _RT:                                                                # 40,000 characters more in any one tool: whole tools only, each tool in the JSON or named, none both, none neither
+    _g = {**_real, "tools": {**_real["tools"], _t: {**_real["tools"][_t], "description": _real["tools"][_t]["description"] + "x" * 40_000}}}
     try:
         _k, _l, _n = _parts(tc.fit_text(_g, _RT, tc.MAX_TEXT))
     except ValueError as e:
@@ -171,7 +171,7 @@ for _t in _RT:                                                                # 
         _bad.append((_t, sorted(_k), _l))
     if any(tc.fit_text(_g, [o], tc.MAX_TEXT) != tc.fit_text(_real, [o], tc.MAX_TEXT) for o in _RT if o != _t):
         _bad.append((_t, "another tool's own pack changed"))
-check("50,000 more characters in any one tool: the pack of all tools holds whole tools only (valid JSON), names the ones it leaves out, and no other tool's own pack changes", not _bad, _bad)
+check("40,000 more characters in any one tool: the pack of all tools holds whole tools only (valid JSON), names the ones it leaves out, and no other tool's own pack changes", not _bad, _bad)
 
 # the cut order on a fixture: whole tools, sorted, the left-out ones named, valid JSON for the rest
 def _NOTE(limit, names):

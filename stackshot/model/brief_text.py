@@ -30,6 +30,7 @@ LABELS: tuple[tuple[str, str], ...] = (
     ("recommendation", "Recommendation"),
     ("next", "Next"),
     ("risk", "Risk"),
+    ("searched", "Searched"),
     ("now", "Now"),
     ("check", "How to check"),
     ("said", "First said"),
@@ -145,6 +146,30 @@ def put_anew(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
         return False
     now, before = _put(item), _put(was)
     return any(n is not None and n != b for n, b in zip(now, before))
+
+
+# A decision a session puts to him names the searches it made of his earlier decisions first (a Searched: part). The server cannot see that a search ran: it checks the part is there and has a minimum shape.
+SEARCHED = "searched"
+_SEARCH_NAME = re.compile(r"\b(?:items?|search(?:es|ed)?)\b", re.I)
+_NONE_FOUND = re.compile(r"\bnone found\b", re.I)
+SEARCHED_MIN_WORDS = 4                         # a value that names a search and what it found takes at least this many words
+SEARCHED_WANT = ("a Searched: line in the brief that names the searches you made of his earlier decisions (the board's items or search) and what they found, e.g. "
+                 "Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found")
+SEARCHED_REFUSAL = ("Refused: {what} needs " + SEARCHED_WANT + ". Add it to the brief in this same call (a bare \"Searched: nothing\" or an empty line is refused). If an earlier decision of his already "
+                    "settles the question, raise no new ask. Nothing was written.")
+SEARCHED_ALSO = " This call also needs " + SEARCHED_WANT + "; add it to the brief."
+
+
+def searched_ok(text: str) -> bool:
+    """Does the brief carry a Searched part of the minimum shape: it says none found, or it names a search (items or search) and what it found (at least SEARCHED_MIN_WORDS words)?"""
+    v = " ".join(t for k, t in parts(text) if k == SEARCHED).strip()
+    return bool(_NONE_FOUND.search(v)) or (bool(_SEARCH_NAME.search(v)) and len(re.findall(r"\w+", v)) >= SEARCHED_MIN_WORDS)
+
+
+def decision_anew(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:
+    """Does this write newly put a decision to the owner (the item holds one as the write leaves it, and its ask or options are new or changed)? A step alone is not one."""
+    now = _put(item)[0]
+    return now is not None and now != _put(was)[0]
 
 
 def owed(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:

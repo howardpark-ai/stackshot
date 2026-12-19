@@ -671,14 +671,18 @@ def _brief_judged(writer: str) -> bool:
 
 
 def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, writer: str = "", happened: bool = False) -> None:
-    """A session's write (the create and update tools' own call) that newly puts a decision or a step to the owner carries its brief (brief_text.owed) and a timeline sentence (`happened`: the call
-    passes one): refused with what to add and how, both named in one refusal, nothing written. The router's and the server's own writes are not judged, nor those _brief_judged leaves out."""
+    """A session's write (the create and update tools' own call) that newly puts a decision or a step to the owner carries its brief (brief_text.owed), a timeline sentence (`happened`: the call
+    passes one) and, for a decision, a Searched: line (brief_text.searched_ok): refused with what to add and how, all named in one refusal, nothing written. The router's and the server's own writes are not judged, nor those _brief_judged leaves out."""
     if not _writes.session_next() or not _brief_judged(writer) or not _brief_text.put_anew(item, was):
         return
+    unsearched = _brief_text.decision_anew(item, was) and not _brief_text.searched_ok(_brief_text.kept(item))      # a decision's ask is new or changed and its brief names no search of his earlier ones
+    also = _timeline.ALSO if not happened else ""
     if _brief_text.owed(item, was):
-        why = _brief_text.REFUSAL.format(what=_brief_text.what(item), max=_brief_text.MAX) + ("" if happened else _timeline.ALSO)
+        why = _brief_text.REFUSAL.format(what=_brief_text.what(item), max=_brief_text.MAX) + also + (_brief_text.SEARCHED_ALSO if unsearched else "")
     elif not happened:
-        why = _timeline.REFUSAL.format(what=_brief_text.what(item))
+        why = _timeline.REFUSAL.format(what=_brief_text.what(item)) + (_brief_text.SEARCHED_ALSO if unsearched else "")
+    elif unsearched:
+        why = _brief_text.SEARCHED_REFUSAL.format(what=_brief_text.what(item))
     else:
         return
     raise ToolError(why + (_brief_text.CLEAR_NOTE if _brief_text.clears_ask(item, was) else ""))
