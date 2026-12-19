@@ -89,7 +89,7 @@ def render_out(cfg, *names, env=None):
     return r.returncode, r.stdout, r.stderr
 
 BASE = ["stackshot.service", "stackshot-reload.service", "stackshot-reload.path"]
-MEMOU = ["stackshot-memo-files-clean.service", "stackshot-memo-files-clean.timer", "stackshot-unit-freshness.service", "stackshot-unit-freshness.timer"] + ["stackshot-health.service", "stackshot-health.timer"]      # the memo-box files' daily clean-up and the unit freshness check (every 10 minutes): on every box unless the run has STACKSHOT_READ_ONLY=1
+MEMOU = ["stackshot-memo-files-clean.service", "stackshot-memo-files-clean.timer", "stackshot-unit-freshness.service", "stackshot-unit-freshness.timer"] + ["stackshot-health.service", "stackshot-health.timer", "stackshot-stale-waits.service", "stackshot-stale-waits.timer"]      # the memo-box files' daily clean-up and the unit freshness check (every 10 minutes): on every box unless the run has STACKSHOT_READ_ONLY=1
 rc, units, out = render(conf("off.toml"))
 check("off: render succeeds", rc == 0, out[-400:])
 check("off: the server units and the puller, no portal-sync, no anchor-hub", units == BASE + ["stackshot-puller.service"] + MEMOU, units)
@@ -380,6 +380,27 @@ rc, sout, _ = render_out(conf("health-s.toml"), "stackshot-health.service")
 check("the health service: a oneshot running `stackshot health boards`, with a model lane, a project and X-Runs-With=servers once, and no [Install]",
       rc == 0 and "\nType=oneshot\n" in sout and re.search(r"(?m)^ExecStart=\S+ run --project " + re.escape(STACK) + r" --locked --extra server stackshot health boards$", sout)
       and len(re.findall(r"(?m)^X-Project=", sout)) == 1 and len(re.findall(r"(?m)^X-Model-Lane=", sout)) == 1 and len(re.findall(r"(?m)^X-Runs-With=servers$", sout)) == 1 and "[Install]" not in sout, sout)
+# ---- the stale-waits check's timer pair: on every box but a standby, like the health check's
+STALEU = ["stackshot-stale-waits.service", "stackshot-stale-waits.timer"]
+rc, tout, _ = render_out(conf("stale-t.toml"), "stackshot-stale-waits.timer")
+check("the stale-waits timer: 09:10 and 21:10 in the instance timezone, persistent, firing the service",
+      rc == 0 and len(re.findall(r"(?m)^OnCalendar=\*-\*-\* (09|21):10:00 \S+$", tout)) == 2 and len(re.findall(r"(?m)^OnCalendar=", tout)) == 2 and "\nPersistent=true\n" in tout
+      and "\nUnit=stackshot-stale-waits.service\n" in tout and "\nWantedBy=timers.target\n" in tout and "@" not in re.sub(r"(?m)^#.*$", "", tout), tout)
+rc, sout, _ = render_out(conf("stale-s.toml"), "stackshot-stale-waits.service")
+check("the stale-waits service: a oneshot running the all-boards module with the main config, a model lane, a project and X-Runs-With=servers once, and no [Install]",
+      rc == 0 and "\nType=oneshot\n" in sout and re.search(r"(?m)^ExecStart=\S+ run --project " + re.escape(STACK) + r" --locked --extra server python -m stackshot\.audit\.stale_waits_boards$", sout)
+      and re.search(r"(?m)^Environment=STACKSHOT_CONFIG=\S+$", sout) and len(re.findall(r"(?m)^X-Project=", sout)) == 1 and len(re.findall(r"(?m)^X-Model-Lane=", sout)) == 1
+      and len(re.findall(r"(?m)^X-Runs-With=servers$", sout)) == 1 and "[Install]" not in sout, sout)
+SH = {**UENV, "HOME": str(T / "uhome-stale")}; sdir = T / "uhome-stale/.config/systemd/user"
+rc, out, calls = units(conf("stale-u.toml"), env=SH)
+check("units: both stale-waits files installed, the timer enabled and started, the service never started",
+      rc == 0 and all((sdir / n).is_file() for n in STALEU) and "--user enable --now --quiet stackshot-stale-waits.timer" in calls and not any("stackshot-stale-waits.service" in c for c in calls), (calls, out[-500:]))
+rc, out, calls = units(conf("stale-u.toml"), env=SH)
+check("units, twice: unchanged, the timer not restarted", rc == 0 and "stackshot-stale-waits.timer: unchanged" in out and "--user restart stackshot-stale-waits.timer" not in calls, (calls, out[-500:]))
+rc, out, calls = units(conf("stale-u.toml"), env={**SH, "STACKSHOT_READ_ONLY": "1"})
+check("units on a standby: the stale-waits pair is disabled and removed, said once", rc == 0 and "--user disable --now --quiet stackshot-stale-waits.timer" in calls and not any((sdir / n).exists() for n in STALEU)
+      and "stackshot-stale-waits.timer, stackshot-stale-waits.service: disabled and removed (STACKSHOT_READ_ONLY=1)" in out, (calls, out[-500:]))
+
 HH = {**UENV, "HOME": str(T / "uhome-health")}; hdir = T / "uhome-health/.config/systemd/user"
 rc, out, calls = units(conf("health-u.toml"), env=HH)
 check("units: both health files installed, the timer enabled and started, the service never started",

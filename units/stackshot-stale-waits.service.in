@@ -1,0 +1,24 @@
+# stackshot-stale-waits.service — one run of the stale-waits check over every board of the registry (`python -m stackshot.audit.stale_waits_boards`: `python -m stackshot.audit.stale_waits` once per board, each as a process of its own
+# with that board's config; there is no unit per board). It finds waiting or parked items whose wait no longer stands, with one model call per item whose evidence changed (at most [stale_waits] max_calls (10) a run).
+# Each board's own `[stale_waits] mode` decides what its run does: "report" (the default) logs the verdicts and sends the keeper one digest, "close" also closes an item judged defunct on two runs. Started by stackshot-stale-waits.timer.
+# Install: ./install.sh units (an install run with STACKSHOT_READ_ONLY=1 leaves it out: a standby's copy of the data is the server's to change)
+[Unit]
+Description=stackshot — run the stale-waits check now
+# model lane: bedrock — the judgment calls run on the [router] command's lane (sala's bedrock lane when the instance sets it); a run with no changed wait makes no call
+X-Model-Lane=bedrock
+X-Model-Note=up to [stale_waits] max_calls (10) claude -p calls a run per board, one at a time, only for a waiting item whose evidence changed; none when nothing changed
+# the job's project, as the Agents tab shows it (<scope>/<project>); a timer without it is reported as no-project
+X-Project=@AUDIT_PROJECT@
+X-Runs-With=servers
+# X-Runs-With=servers: the job runs with the stackshot server and moves when the server moves
+
+[Service]
+Type=oneshot
+# one board's run is limited to 30 minutes by stale_waits_boards.py, and the boards run one after the other
+TimeoutStartSec=3h
+WorkingDirectory=@CHECKOUT@
+# the main board's config: stale_waits_boards.py hands each board's own toml to its child and keeps this one as STACKSHOT_MAIN_CONFIG
+Environment=STACKSHOT_CONFIG=@CONFIG@
+# ~/.local/bin first, as in the other units (a user manager started after a reboot has no ~/.local/bin on its PATH)
+Environment=PATH=@HOME@/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@UV@ run --project @CHECKOUT@ --locked --extra server python -m stackshot.audit.stale_waits_boards
