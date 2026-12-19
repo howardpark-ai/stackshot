@@ -1,5 +1,5 @@
 # The suite map, made off the gate. tests.yml picks the suites a pull request runs by a map (tests/suitemap.py select: which suites reach which files, measured by tracing every suite under strace and coverage).
-# Tracing costs about twice a plain run, so it no longer happens in the merge queue's run (tests.yml, THE GATE, deviation D3); it happens here, every 3 hours, on main, and nothing waits for it.
+# Tracing costs about twice a plain run, so it no longer happens in the merge queue's run (tests.yml, THE GATE, deviation D3); it happens here, twice a day, on main, and nothing waits for it.
 # A run measures every suite on main's head, in the same six shards as the gate (plan, six `measure` jobs, then `refresh`), merges the shards' maps into one (tests/suitemap.py merge: every suite exactly once, or it fails),
 # audits the selection (tests/suitemap.py audit: would the earlier map have picked every suite whose measurement changed since), saves the map to the Actions cache under its own key and publishes it as the artifact `suitemap`.
 #   * the cache key is suitemap-<commit>-<run id>: unique per run, because a cache entry cannot be overwritten. Readers restore the newest entry by the prefix `suitemap-` (tests.yml: key suitemap-newest, restore-keys suitemap-).
@@ -16,7 +16,7 @@
 name: suitemap-refresh
 on:
   schedule:
-    - cron: '23 */3 * * *'   # every 3 hours, at minute 23 (GitHub's schedule runs late at the top of an hour)
+    - cron: '23 3,15 * * *'   # twice a day, at minute 23 of hours 3 and 15 UTC (GitHub's schedule runs late at the top of an hour)
   workflow_dispatch:
 concurrency:
   group: suitemap-refresh
@@ -191,7 +191,7 @@ jobs:
           name: suitemap
           path: .suitemap/map.json
           include-hidden-files: true   # the map is under a hidden folder (.suitemap): upload-artifact v4.4 and later skips hidden files without this, and the step would then upload nothing
-          retention-days: 14   # slack over the 3-hour schedule: a few failed runs in a row still leave a map to fetch
+          retention-days: 14   # slack over the 12-hour schedule: a few failed runs in a row still leave a map to fetch
           overwrite: true
       # The audit: would the earlier map have picked, for the change since, every suite whose measurement changed. A miss fails this run (and so raises the issue below) after the map was already kept and published.
       - name: audit the selection

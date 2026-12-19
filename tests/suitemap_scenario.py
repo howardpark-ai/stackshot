@@ -2415,8 +2415,8 @@ rf = yaml.safe_load(open(RF_PATH, encoding="utf-8")); rf_on = rf[True]
 rj = rf["jobs"]
 check("suitemap-refresh.yml: it exists and suitemap.py's CI_WORKFLOW names it (fetch and the test-trim report read the map from its runs)",
       os.path.isfile(RF_PATH) and sm.CI_WORKFLOW == ".github/workflows/suitemap-refresh.yml" and rf["name"] == "suitemap-refresh", sm.CI_WORKFLOW)
-check("suitemap-refresh.yml: it runs on a schedule every 3 hours and by hand, on no other event (never on a pull request, a push or the queue), and TRACE_MAX_AGE (hours) is longer than the schedule's interval so a run re-traces only the suites that are old",
-      sorted(rf_on) == ["schedule", "workflow_dispatch"] and len(rf_on["schedule"]) == 1 and re.fullmatch(r"\d+ \*/3 \* \* \*", rf_on["schedule"][0]["cron"]) and isinstance(sm.TRACE_MAX_AGE, int) and sm.TRACE_MAX_AGE > 3, (rf_on, sm.TRACE_MAX_AGE))
+check("suitemap-refresh.yml: it runs on a schedule twice a day and by hand, on no other event (never on a pull request, a push or the queue), and TRACE_MAX_AGE (hours) is longer than the schedule's interval so a run re-traces only the suites that are old",
+      sorted(rf_on) == ["schedule", "workflow_dispatch"] and len(rf_on["schedule"]) == 1 and re.fullmatch(r"\d+ 3,15 \* \* \*", rf_on["schedule"][0]["cron"]) and isinstance(sm.TRACE_MAX_AGE, int) and sm.TRACE_MAX_AGE > 12, (rf_on, sm.TRACE_MAX_AGE))
 check("suitemap-refresh.yml: its own concurrency group (not tests.yml's, so it never queues a gate run and a gate run never cancels it), and a run in progress is never cancelled by the next (the map is saved by the one that finishes)",
       rf["concurrency"] == {"group": "suitemap-refresh", "cancel-in-progress": False} and "suitemap-refresh" not in y["concurrency"]["group"], rf.get("concurrency"))
 check("suitemap-refresh.yml: the jobs are the plan, the shards, the merge and the report; the token reads the checkout alone, and only the report job may write (issues), nothing else does",
@@ -2440,7 +2440,7 @@ pub_rf = next(st for st in rj["refresh"]["steps"] if st.get("name") == "publish 
 aud_rf = next(st for st in rj["refresh"]["steps"] if st.get("name") == "audit the selection")
 check("suitemap-refresh.yml: the map is saved to the cache under its own key per run (suitemap-<commit>-<run id>: a cache entry cannot be overwritten, and the newest `suitemap-` entry is the one every reader restores)",
       save_rf["uses"].startswith("actions/cache/save@") and save_rf["with"]["key"] == "suitemap-${{ github.sha }}-${{ github.run_id }}" and save_rf["with"]["path"] == ".suitemap/map.json" and "if" not in save_rf, save_rf)
-check("suitemap-refresh.yml: the map is published as the artifact `suitemap` (never turns the run red, replaces the earlier, hidden folder, kept 14 days: longer than a few failed 3-hour runs), the file `suitemap.py fetch` and the test-trim report take",
+check("suitemap-refresh.yml: the map is published as the artifact `suitemap` (never turns the run red, replaces the earlier, hidden folder, kept 14 days: longer than a few failed 12-hour runs), the file `suitemap.py fetch` and the test-trim report take",
       pub_rf["continue-on-error"] is True and pub_rf["with"]["name"] == "suitemap" and pub_rf["with"]["overwrite"] is True and pub_rf["with"]["include-hidden-files"] is True and pub_rf["with"]["path"] == ".suitemap/map.json"
       and pub_rf["with"]["retention-days"] >= 7 and "if" not in pub_rf, pub_rf)
 check("suitemap-refresh.yml: the audit of the selection compares the earlier map with the new one at this commit (`audit --old … --new … --to ${{ github.sha }}`), and only when both exist",
