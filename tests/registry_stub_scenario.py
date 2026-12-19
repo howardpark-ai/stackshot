@@ -3,6 +3,8 @@
 Covers: on a bare fixture (no project record, no other board) the stub gives the same pages as the real `registry()`, as a LiveRegistry; a missing file gives {}; `uninstall()` puts the real function
 back and both calls are safe twice; an `install()` made before stackshot is imported waits for the import; the hook installs it in a
 process that has STACKSHOT_REGISTRY_STUB=1 and not otherwise, runs the sitecustomize it shadows, and leaves coverage's own start (COVERAGE_PROCESS_START, a .pth file) working.
+The run-suite wiring: a suite runs on the stub unless tests/registry_stub_optout.txt lists it, it is a *_check or STACKSHOT_REGISTRY_STUB=0 is set, and run-suite says which on stderr (a fake `uv` shows the
+environment it hands the suite). Every opt-out name is a suite; a suite that is not opted out never names the registry chain's own functions (it would run them on the stub and learn nothing).
 
     tests/run-suite registry_stub        → exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys
@@ -88,6 +90,38 @@ c = probe(False, True)
 check("without the hook folder on the path nothing installs", c.get("stub") == "registry", c)
 d = probe(True, True, cov=True)
 check("coverage still starts beside the hook", d.get("cov") is True and d.get("stub") == "_stub_registry", d)
+
+
+# the run-suite wiring
+OPT = {}
+for line in (pathlib.Path(SCR) / "registry_stub_optout.txt").read_text(encoding="utf-8").splitlines():
+    if line.strip() and not line.startswith("#"):
+        parts = line.split(None, 1); OPT[parts[0]] = parts[1] if len(parts) > 1 else ""
+check("every opt-out line has a reason", all(OPT.values()), [k for k, v in OPT.items() if not v])
+check("every opt-out name is a suite", all(os.path.isfile(os.path.join(SCR, n + "_scenario.py")) for n in OPT), [n for n in OPT if not os.path.isfile(os.path.join(SCR, n + "_scenario.py"))])
+CHAIN = re.compile(r"project_registry\.apply|_lay_other_boards|_registry_built|_registry_token|\b_overlay\b")
+named = sorted(f[:-12] for f in os.listdir(SCR) if f.endswith("_scenario.py") and f != "registry_stub_scenario.py" and f[:-12] not in OPT
+               and CHAIN.search(open(os.path.join(SCR, f), encoding="utf-8").read()))
+check("no stubbed suite names the registry chain's own functions", not named, named)
+fake = T / "fakebin"; fake.mkdir()
+(fake / "uv").write_text('#!/bin/sh\necho "ENV stub=${STACKSHOT_REGISTRY_STUB:-unset} path=${PYTHONPATH:-unset}"\n')
+(fake / "uv").chmod(0o755)
+def wire(name, **extra):
+    env = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_REGISTRY_STUB", "PYTHONPATH", "STACKSHOT_TEST_LAUNCHER")}
+    env.update(PATH=f"{fake}:{os.environ['PATH']}", STACKSHOT_TEST_LAUNCHER="", TMPDIR=str(T), PYTHONPATH="/keep", **extra)
+    r = subprocess.run(["sh", os.path.join(SCR, "run-suite"), name], capture_output=True, text=True, timeout=120, env=env)
+    return r.returncode, r.stdout, r.stderr
+stubbed = next(n for n in sorted(f[:-12] for f in os.listdir(SCR) if f.endswith("_scenario.py")) if n not in OPT and n != "registry_stub")
+rc, out, err = wire(stubbed)
+check("a suite not opted out runs on the stub, and says so", rc == 0 and "stub=1" in out and HOOK + os.pathsep + "/keep" in out and f"run-suite: {stubbed}: registry stub" in err, (rc, out, err))
+rc, out, err = wire("one_front")
+check("an opt-out suite keeps the real registry, and says why", rc == 0 and "stub=0" in out and HOOK not in out and "registry real (opt-out: " in err and "path=/keep" in out, (rc, out, err))
+rc, out, err = wire("agent_views")
+check("agent_views keeps the real registry", "stub=0" in out and "registry real" in err, (rc, out, err))
+rc, out, err = wire("all_boards_check")
+check("a *_check suite keeps the real registry", "stub=0" in out and "registry real (a check" in err, (rc, out, err))
+rc, out, err = wire(stubbed, STACKSHOT_REGISTRY_STUB="0")
+check("STACKSHOT_REGISTRY_STUB=0 gives every suite the real registry", "stub=0" in out and HOOK not in out and "registry real (STACKSHOT_REGISTRY_STUB=0)" in err, (rc, out, err))
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.stdout.flush()

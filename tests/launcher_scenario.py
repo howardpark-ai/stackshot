@@ -15,7 +15,7 @@ launcher records what it was called with and runs the command itself (or exits w
     subcommands that run or read the tree (run, measure, select, audit, list, plan) go through the launcher
 
     tests/run-suite launcher        → exit 0 / 1"""
-import json, os, pathlib, shlex, shutil, subprocess, sys
+import json, os, pathlib, re, shlex, shutil, subprocess, sys
 SCR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, SCR)
 import _scratch
@@ -75,7 +75,8 @@ def run(cmd, env=None, cfg=None, cwd=None, exit_code=None):
     e = {k: v for k, v in e.items() if v is not None}      # None in env: the variable is left out
     p = subprocess.run(cmd, env=e, cwd=str(cwd or R), capture_output=True, timeout=120)
     calls = [json.loads(l) for l in REC.read_text().splitlines()] if REC.exists() else []
-    return p.returncode, p.stdout, p.stderr.decode(errors="replace"), calls
+    err = "".join(l for l in p.stderr.decode(errors="replace").splitlines(keepends=True) if not re.match(r"run-suite: \S+: registry (stub|real)", l))   # the line that names the registry mode is not what this suite looks at
+    return p.returncode, p.stdout, err, calls
 
 RS = "tests/run-suite"; SM = ["python3", "tests/suitemap.py"]
 NOTE = f"running through the test launcher: {shlex.quote(str(STUB))}"

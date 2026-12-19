@@ -1,0 +1,24 @@
+# Suites that keep the real registry (tests/run-suite reads this file). One per line: the suite name, then the reason. A line starting with # is a comment.
+# A suite belongs here when its subject is the registry chain itself (the project record, the overlay, the other boards, the file-stamp cache, the roster seam) or it walks the whole of it end to end.
+# Every *_check suite also keeps the real registry (run-suite decides that by name).
+derived_cache            the file-stamp cache of the registry is its subject
+project_record           the project record laid over the pages
+project_records          the project records laid over the pages
+project_verbs            the verbs that write the project record
+router_other_board_agents  the other boards' agents laid into the registry
+all_boards               pages of every board through the registry
+board_fields             board fields laid by the registry chain
+keeper_mark              reads the registry as the record lays it
+keeper_marks             reads the registry as the record lays it
+keeper_split             reads the registry as the record lays it
+roles_rosters            the roster seam of the registry
+roster_lookups           the roster seam of the registry
+front_agents             front agents come from the laid registry
+router_live              the router's live registry builder
+one_front                one front agent through the whole registry chain, end to end
+agent_views              agents of every board through the registry chain, end to end
+registry_stub            its subject is the stub against the real registry
+front_role               calls the registry chain's own functions
+router_sub_page_agents   calls the registry chain's own functions
+agent_rename             renames an agent across two projects: the project record's names are the subject
+anchor_lookups           the roster fallback reads the record the real registry lays
