@@ -1094,6 +1094,25 @@ def builder_of(project: str, reg: dict[str, dict[str, Any]] | None = None) -> li
     return _role_holder(project, "builder", worded, "builder_of") if reg is None else worded()
 
 
+def own_background(project: str, reg: dict[str, dict[str, Any]]) -> list[str]:
+    """The background agents the page `project` itself answers with when it is a sub-page of its hub (hub_of) that lists background agents of its own, else []: the keeper its page marks itself when that is one of
+    background_ranked's agents of the hub, then the page's own agents in that ranking's order. A project's notice goes to these before the hub's builder: the agents of a sub-page that keeps its own are
+    its own, as own_listed has it, and the hub's builder is no one's stand-in for them. A page the hub is (or one that lists none) answers [] and keeps the hub-wide ranking."""
+    try:
+        key = str(project or "").strip().strip("/")
+        if not key or hub_of(key, reg) == key:
+            return []
+        own = {str(n).casefold() for n in ((reg.get(key) or {}).get("back_agents") or {})}
+        if not own:
+            return []
+        ranked = [n for _c, _o, n in background_ranked(key, reg)]
+        mark = _kp.marked(key, reg) if (reg.get(key) or {}).get("role") == _kp.MARK else ""      # the page's own mark, not one it inherits from the page above (that is the hub's)
+        first = [n for n in ranked if mark and n.casefold() == mark.casefold()]
+        return [*first, *(n for n in ranked if n.casefold() in own and n not in first)]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def stored_builder(project: str, worded: Callable[[], list[str]], reader: str, gone: Callable[[str], bool] | None = None) -> list[str]:
     """[the builder the roster stores for `project`], else `worded()`: builder_of's roster half, for a lookup whose own wording answer differs (router_live.builder reads one page, not the hub-wide ranking).
     A stored builder that is `gone` is passed over."""
