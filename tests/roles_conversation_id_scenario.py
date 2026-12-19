@@ -75,6 +75,18 @@ check("1: a name two rows hold keeps the row that is not retired, whichever come
 check("1: no rows (sala unreadable) give None, no rows at all give {}", A.ids_of(None) is None and A.ids_of([]) == {})
 check("1: junk rows never raise and add nothing", A.ids_of(["junk", None, {"name": ""}, {"name": "x", "id": 5}, {"name": "y", "id": "id-y", "aliases": "z"}]) == {"y": "id-y"})
 
+A_ROW = {"name": "home-a", "id": "id-a", "state": "live", "aliases": ["home-reused"]}
+B_ROW = {"name": "home-reused", "id": "id-b", "state": "live", "aliases": []}
+check("1: a name keeps its own row's id when another row lists it as an alias (alias row first)", A.ids_of([A_ROW, B_ROW]).get("home-reused") == "id-b", A.ids_of([A_ROW, B_ROW]))
+check("1: …and with the name's row first", A.ids_of([B_ROW, A_ROW]).get("home-reused") == "id-b", A.ids_of([B_ROW, A_ROW]))
+check("1: …the alias holder keeps its own name", A.ids_of([A_ROW, B_ROW]).get("home-a") == "id-a" and A.ids_of([B_ROW, A_ROW]).get("home-a") == "id-a")
+check("1: an alias no row holds as a name still maps to its row", A.ids_of([A_ROW]).get("home-reused") == "id-a", A.ids_of([A_ROW]))
+check("1: a retired name holder still beats a live alias holder", A.ids_of([A_ROW, {**B_ROW, "state": "retired"}]).get("home-reused") == "id-b")
+AL_GONE = {"name": "home-p", "id": "id-p-gone", "state": "retired", "aliases": ["home-old"]}
+AL_LIVE = {"name": "home-q", "id": "id-q-live", "state": "live", "aliases": ["home-old"]}
+check("1: two rows aliasing one old name: the row not retired wins, whichever comes first", A.ids_of([AL_GONE, AL_LIVE]).get("home-old") == "id-q-live" and A.ids_of([AL_LIVE, AL_GONE]).get("home-old") == "id-q-live")
+check("1: two live rows aliasing one old name: the first wins", A.ids_of([AL_LIVE, {**AL_LIVE, "name": "home-r", "id": "id-r"}]).get("home-old") == "id-q-live")
+
 # ---- 2. file_roles with ids
 reg = A.registry(); live = {n for r in ROWS for n in [r["name"], *r["aliases"]]}
 plain = A.file_roles(reg, live, {})
