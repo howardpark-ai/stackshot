@@ -87,6 +87,8 @@ class Up(http.server.BaseHTTPRequestHandler):
         verifies.append(raw)
         value = raw.split("=", 1)[1] if raw.startswith("__Host-sala_app=") else ""
         status, email, expires, delay = SALA.get(value, (401, "", None, 0.0))
+        if self.headers.get("x-stackshot-proxy-key") != KEYF.read_text(encoding="utf-8").strip():      # the real door in front of sala answers an empty 401 to a call without its key
+            status = 401
         if delay:
             time.sleep(delay)
         self.send_response(status); self.send_header("Content-Length", "0")
