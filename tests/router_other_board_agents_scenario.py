@@ -4,7 +4,7 @@ Two boards in one scratch folder: this one (`main-board`, the process's own conf
 here (a redirect: no agent lines), while the side board's own record lists its agents. A message from any session of this board to such a project went through the router with "the project has no background
 agent": the router read the stub page alone. Covers: a stub page whose project the side board lists with a background agent gets that agent as its builder and live background agent (the case of a
 message to a project that moved to the other board); a project the side board lists with a front agent and a background agent gets both, the front one as the contact; a project this board's own record
-holds, a page that lists agents of its own, a retired entry of the other board and a page the other board's entry names no row for are left as they were; with no other board configured nothing changes.
+holds, a page that lists agents of its own, a retired entry of the other board, an archived entry of this board's own record (the project is live on the other board only: its agents are read) and a page the other board's entry names no row for are left as they were; with no other board configured nothing changes.
 
     tests/run-suite router_other_board_agents        → exit 0 / 1"""
 from _create_env import T, check, finish, json
@@ -61,6 +61,28 @@ own = {PID: {"page": "projects/widget", "title": "Widget", "agents": {"home-fron
 _fc.forget(); PR._CACHE["sig"] = None
 back = _anc.registry()["projects/widget"].get("back_agents", {})
 check("4 a project this board's own record holds keeps its own agents, the other board's are not laid", "own-engineer" in back and "side-builder" not in back, back)
+(T / "store/project-record.json").unlink(); _fc.forget(); PR._CACHE["sig"] = None
+# 4b: the same key held here as an ARCHIVED entry (copies of the shape of real records: empty agents, a `retired` object, status archived) and live on the other board with two agents
+ARCH = {"agents": {}, "page": "projects/moved", "title": "Moved", "name": "moved", "type": "project", "scope": "", "hub": "", "status": "archived", "made": {"at": "2026-01-01T00:00:00Z", "by": "cli", "how": "made"},
+        "retired": {"at": "2026-12-06T22:39:18Z", "by": "cli", "how": "made", "why": "held by the other board"}, "former_agents": [], "former_keys": [], "former_names": []}
+def own_record(entry):
+    (T / "store/project-record.json").write_text(json.dumps({"schema": 1, "ids": {PID: "projects/moved"}, "projects": {PID: entry}})); _fc.forget(); PR._CACHE["sig"] = None
+own_record(ARCH)
+cx = router.Context()
+front, back = cx.agents("projects/moved")
+check("4b an archived entry here and a live one with two agents on the other board: both agents are read", "side-front" in front and "side-engineer" in back, (front, back))
+check("4b and the router finds the live background agent", cx.live_background("projects/moved") == "side-engineer", cx.live_background("projects/moved"))
+own_record({k: v for k, v in {**ARCH, "status": "active", "agents": {"own-engineer": {"role": "builder", "mandate_line": "builds"}}}.items() if k != "retired"})
+check("4c a LIVE entry of the key here: the other board's agents are not laid", "side-engineer" not in _anc.registry()["projects/moved"].get("back_agents", {}), _anc.registry()["projects/moved"])
+side(("projects/widget", SIDE_AGENTS, False), ("projects/moved", BOTH, True), ("projects/dead", SIDE_AGENTS, True), ("projects/ownlist", SIDE_AGENTS, False), ("projects/nopage", SIDE_AGENTS, False))
+own_record(ARCH)
+check("4d an archived entry here and the other board's entry retired too: no agent", router.Context().live_background("projects/moved") == "", router.Context().live_background("projects/moved"))
+side(("projects/widget", SIDE_AGENTS, False), ("projects/moved", BOTH, False), ("projects/dead", SIDE_AGENTS, True), ("projects/ownlist", SIDE_AGENTS, False), ("projects/nopage", SIDE_AGENTS, False))
+# 4f: a LIVE entry of the key here that lists no agent (status active, no `retired`): the guard alone keeps the other board's agents off the page
+own_record({k: v for k, v in {**ARCH, "status": "active"}.items() if k != "retired"})
+reg = _anc.registry()["projects/moved"]
+check("4f a live entry here with no agent, a live one with two agents on the other board: no agent is laid", not reg.get("agents") and not reg.get("back_agents"), reg)
+check("4f and the router finds no live background agent", router.Context().live_background("projects/moved") == "", router.Context().live_background("projects/moved"))
 (T / "store/project-record.json").unlink(); _fc.forget(); PR._CACHE["sig"] = None
 # 5: no other board
 boards_dir(False)

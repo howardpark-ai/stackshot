@@ -384,7 +384,7 @@ def _lay_other_boards(reg: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any
         others = [e for e in _boards.other_projects() if isinstance(e.get("agents"), dict) and e["agents"] and not e.get("retired")]
         if not others:
             return reg
-        mine = {_pr.page_key(e) for e in _pr.entries().values()}
+        mine = {v["page_key"] for v in (_pr.view(i, e) for i, e in _pr.entries().items()) if not (v["archived"] or v["retired"])}     # a retired or archived entry is no longer this board's project: its page is a stub
         out = reg
         for e in others:
             key = _pr.page_key({"page": e["key"]})
