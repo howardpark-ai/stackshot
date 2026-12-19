@@ -107,12 +107,18 @@ check("1 a completed named item is not told, though its id stands in a sentence 
 
 # ---- 2. pointer lines
 for k, line in enumerate(("Duplicate of {}", "same as {}", "Superseded by {}.", "the retired-mover case rides on {}", "the first fix waits at {}", "also reworded {}",
-                          "reworded my open items ({}, {})", "PRs: {}", "see https://example.invalid/x/{}", "{}, {}", "[link]({})"), 1):
+                          "reworded my open items ({}, {})", "PRs: {}", "see https://example.invalid/x/{}", "{}, {}", "[link]({})", "https://x.invalid/a ({})", "Fixes {}", "Follow-up of {}", "Part of {}", "Closes {}", "Depends on {}", "Blocked by {}", "Related to {}", "Parent: {}", "Continues {}",
+                          "{}", "PRs: {}, {}", "the E3 fix waits at {}"), 1):
     ids = [SH(5100 + 2 * k), SH(5101 + 2 * k)] if line.count("{}") == 2 else [SH(5100 + 2 * k)]
     got = one(5200 + k, 5100 + 2 * k, "- Shipped\n- " + line.format(*ids) + "\n- Finished when it ships")
     check(f"2 only in a pointer line, nobody told: {line}", got == [], got)
 
 # ---- 3. a changed fact
+for k, line in enumerate(("{} now behaves the same as before except the retry limit", "The retry in {} now stops after 3 tries, see https://x.invalid/a", "[{} now needs the new key](https://x.invalid/a)",
+                          "This supersedes the old plan, so {} must change", "We reworded the check; {} needs a new step", "Items: {} must now be redone", "PRs: the step of {} is now obsolete",
+                          "Fixes {} by removing the wait it rests on"), 1):
+    got = one(5400 + 2 * k, 5401 + 2 * k, "- " + line.format(SH(5401 + 2 * k)) + "\n- Finished when it ships")
+    check(f"3 a line that states a changed fact tells: {line}", len(got) == 1 and got[0][0] == f"g{5401 + 2 * k}", got)
 got = one(5300, 5301, f"- The key door and the relay now pass /tty and websocket live (groundwork for {SH(5301)})\n- Finished when it ships")
 check("3 an id in a sentence that states a changed fact tells its mover", len(got) == 1 and got[0][0] == "g5301" and got[0][1] == PEER, got)
 got = one(5310, 5311, f"- Duplicate of {SH(5311)}\n- The step of {SH(5311)} now runs first\n- Finished when it ships")
