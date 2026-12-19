@@ -186,6 +186,7 @@ class Env:
         self.sessions = kw.get("sessions")          # () -> (live names, aliases) as sala lists them, or None when unreadable; None here reads sala
         self.registry = kw.get("registry")          # () -> the project pages' registry; None here reads the store's
         self.pages = kw.get("pages")                # (run stamp, deadline epoch) -> the server's answer to its page-debt pass ({"enabled", "mode", "counts"}); None here asks the server (client.page_debt)
+        self.config_check = kw.get("config_check")      # () -> the config drift check's answer ({"checked", "note", "lines"}); None here runs audit/config_drift.py
         self.registry_check = kw.get("registry_check")   # (items, now) -> the project registry check's answer ({"checked", "note", "projects", "pages", "findings"}); None here runs tools/registry_report.py on the store
         self.orphans = kw.get("orphans")            # (apply) -> the server's answer to its orphan hand-over ({"checked", "applied", "found", "moved", "left", ...}); None here asks the server (client.orphan_handover)
         self.step_mark = kw.get("step_mark")        # (gid, step hash or None, now, mover) -> whether the item's stuck_since clock was written (None hash: dropped); the server's, None = the front-step rule does nothing (front_step.py)
@@ -351,6 +352,16 @@ class Env:
             return _par.read(self.registry() if self.registry else None, self.sessions, items, now)
         except Exception as e:  # noqa: BLE001
             return {"checked": False, "note": _clip(f"the check failed: {type(e).__name__}: {e}", 120), "sessions": 0, "pages": 0, "findings": []}
+
+    def config_drift(self) -> dict[str, Any]:
+        """The config drift check (audit/config_drift.py): read only, a report and never a gate. `config_check` replaces it (a fixture hands in the answer). A check that fails is a check not made."""
+        try:
+            if self.config_check:
+                return self.config_check()
+            from stackshot.audit import config_drift as _cd  # noqa: PLC0415
+            return _cd.read()
+        except Exception as e:  # noqa: BLE001
+            return {"checked": False, "note": _clip(f"the check failed: {type(e).__name__}", 120), "lines": []}
 
     def registry_problems(self, items: Any = None, now: float | None = None) -> dict[str, Any]:
         """The project registry check (tools/registry_report.py) on this environment's record, pages, sala sessions and the run's board items (None reads the store's). `registry_check` replaces it (a fixture hands in
@@ -1592,12 +1603,15 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
     picked = sus[:cap - reserve]
     pa = env.page_agents(items, now)                        # read only; its messages go after the item findings'
     rg = env.registry_problems(items, now)                  # read only; its messages go after the page agent lines'
+    cd = env.config_drift()                                 # read only, a report: its lines are on the record and in the output, never sent and never a gate
     if dry:
         say(f"audit dry run: {n_open} open items · {len(findings)} field findings ({len(passes)} idle-pass) · {len(sus)} suspects ({skipped} unchanged since a verdict) · would make {len(picked)} call(s), cap {cap}")
         for f in findings:
             say(f"  [code] {line_of(f)}  (mover {f['mover'] or '-'})")
         for s in sus:
             say(f"  [suspect{' · over the cap' if s not in picked else ''}] {s['id']} · {', '.join(s['checks'])} · " + " | ".join(f"{c}: {_clip(s['evidence'][c], 100)}" for c in s["checks"]))
+        for ln in cd["lines"]:
+            say(f"  [config-drift] {ln}")
         say("  [page-agents] " + (f"{len(pa['findings'])} line(s) on {len({f['page'] for f in pa['findings']})} page(s)" if pa["checked"] else f"not checked ({pa['note']})"))
         for f in pa["findings"]:
             say(f"  [page-agents] {par_line(f)}  (to {par_target(f, env, False)[0]})")
@@ -1761,6 +1775,7 @@ def _run(*, dry: bool, now: float, t0: float, items: dict[str, dict[str, Any]] |
            **({"rechecked": rechecked} if rechecked else {}),
            "messages": sent, "mode": "script",
            "page_agents": {"checked": pa["checked"], "note": pa["note"], "sessions": pa["sessions"], "pages": pa["pages"], "findings": [{k: f.get(k, "") for k in ("page", "line", "name", "to")} for f in pa["findings"]]},
+           "config_drift": {"checked": cd["checked"], "note": cd["note"], "lines": cd["lines"]},
            "registry": {"checked": rg["checked"], "note": rg["note"], "projects": rg["projects"], "pages": rg["pages"], "send": _cfg.registry_audit_send(), "told_earlier_today": registry_told, "findings": [{k: f.get(k, "") for k in ("page", "line", "name", "project", "to")} for f in rg["findings"]]}}
     write_record(rec, t0)
     return rec
@@ -2255,6 +2270,8 @@ def main(argv: list[str]) -> int:
     if not a.dry_run:
         summary = f"audit run: {rec['items_read']} open items · {len(rec['findings'])} findings · {rec['calls']['made']} model call(s) · record {_record_path(rec['started']).name}"
         print(summary)
+        for ln in rec.get("config_drift", {}).get("lines", []):
+            print(ln)
         if a.started is not None:                           # the detached run of the button: its end goes to the cue log, as an inline run's does through the cue
             _audit._log("script run", 200, summary, time.time())
     return 0
