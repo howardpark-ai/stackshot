@@ -113,6 +113,19 @@ st, out7 = q(sender=None); check("no sender: the script is called client.py", st
 filed = len(items()) - n0
 check("every successful filing wrote one item", filed == 7, filed)
 
+# ---- 1b. the door: with `[front] back` set the front agent takes no item, so the back session is the item's then
+_front_was = dict(_cfg.CFG.get("front") or {})
+_cfg.CFG["front"] = {**_front_was, "agent": "home-sparrow-main", "back": "home-sparrow-engineer"}
+try:
+    st, outd = q(project="alpha")
+    md = item(outd["item"])["metadata"] if st == 200 else {}
+    check("a door board: the question is filed (not refused), its then is the back session", st == 200 and _fleet_sessions_registry._session_label(md.get("then") or "") == "home-sparrow-engineer", (st, outd, md.get("then")))
+finally:
+    _cfg.CFG["front"] = _front_was
+st, outn = q(project="alpha")
+check("no door set: the then is still the project's front agent", st == 200 and _fleet_sessions_registry._session_label(item(outn["item"])["metadata"].get("then") or "") == "home-sparrow-main", (st, outn))
+n0 += 2
+
 
 # ---- 2. refused: nothing filed, the tool's own text
 def refused(name, status, needle, **kw):
