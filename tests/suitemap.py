@@ -2,7 +2,7 @@
 """tests/suitemap.py — which scenario suites a change needs (Tue Oct 27th 2026). A tool, not a suite.
 
 Until every pull request ran all the tests/*_scenario.py suites, about 8 min of the one CI turn on box-a, for
-a docs fix as for a change to server.py. Now a scheduled workflow (suitemap-refresh.yml, every 3 hours) runs every suite MEASURED
+a docs fix as for a change to server.py. Now a scheduled workflow (suitemap-refresh.yml, twice a day) runs every suite MEASURED
 and keeps what each one touched (a "map", in GitHub's Actions cache, and as an artifact); a pull request, draft or ready, on any event (a ready one is opened, reopened, marked ready, or pushed to) runs only the suites whose
 touched code or files its own change reaches (see *The change a pick counts*), and each refresh checks the previous map's choice against the merged code's own
 measurement (`audit`). The merge queue and main's push run every suite PLAINLY (`run`), which is what decides a merge. The map is measured, never written:
@@ -457,8 +457,8 @@ import argparse, ast, atexit, collections, contextlib, datetime, difflib, fcntl,
 FORMAT = 1
 CI_MAP_DIR = ".suitemap-ci"   # where `fetch` keeps main's map and `select` looks when no --map is named: NOT .suitemap/ (CI's, gitignored): a test runner's copy of the tree carries only the files git does not ignore
 CI_ARTIFACT, CI_WORKFLOW = "suitemap", ".github/workflows/suitemap-refresh.yml"   # what the scheduled refresh publishes, and the workflow that does (see *The gate, per event* in CONTRIBUTING.md)
-# A suite's files are traced again when the change since the earlier map reaches it, and at least this often. The refresh runs every 3 hours, so a suite is traced again by the first run after this age
-# (about once a day, 27 hours at the longest: ages go 3, 6, … 24 and only more than 24 counts); a run in between traces only what changed. No merge relies on a trace's age: a pick counts the change's files from the map's commit, and what it misses the merge queue's full run catches.
+# A suite's files are traced again when the change since the earlier map reaches it, and at least this often. The refresh runs twice a day, so a suite is traced again by the first run after this age
+# (about every day and a half, 36 hours at the longest: ages go 12, 24, 36 and only more than 24 counts); a run in between traces only what changed. No merge relies on a trace's age: a pick counts the change's files from the map's commit, and what it misses the merge queue's full run catches.
 TRACE_MAX_AGE = 24   # hours
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.realpath(os.environ.get("SUITEMAP_ROOT") or os.path.dirname(HERE))
