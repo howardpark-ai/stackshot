@@ -28,6 +28,7 @@ from stackshot.model.field_gates import _description_limits, _next_line_max, fit
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import create as _create_svc
+from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
@@ -213,11 +214,12 @@ def _terminal_open(found: list[str], session: str, name: str, question: str, sen
     rec, front = cands[0]
     key = rec["key"]
     owner = front[0]
+    then = _front_turn.door_back() if _front_turn.door_refusal("then", [owner]) else owner      # while `[front] back` is set the front agent is no item's then (gates.gate_door_item): its back session takes the item; the owner is not gated
     desc = _terminal_bullets(f"{name} is waiting in its terminal for {_asked(name)}'s answer", f"Opened by {sender} (a script on {machine}); it closes when the pane stops waiting")
     head_, tail_ = "Answer ", " in its terminal"      # a task, as every title is
     name_ = _svcstore._shown_ids(name)
     subject = fit_subject(f"{head_}{name_}{tail_}")      # a long pane name is said short (no cut mark) so the server's own subject is never refused
-    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, priority="p1", mover=_asked(name), then=owner, by=by, extra={"terminal_prompt": name})      # The member the session acts as answers (the first member for a session no `agents` lists), then the project's -main agent takes it
+    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, priority="p1", mover=_asked(name), then=then, by=by, extra={"terminal_prompt": name})      # The member the session acts as answers (the first member for a session no `agents` lists), then the project's -main agent takes it
     try:                     # a create sets no step: the state is a second write, and an item the state fails for (a refusal or any error) is closed again, never left half made
         _terminal_state(gid, name, by)
     except Exception:  # noqa: BLE001  — re-raised below; a crash between the two writes is repaired by the next open (the repeat path)
