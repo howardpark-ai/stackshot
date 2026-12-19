@@ -1,0 +1,13 @@
+# stackshot-stale-waits.timer — the stale-waits check twice a day, at 09:10 and 21:10 in the [instance] timezone; a run missed while the machine was off or asleep is made up once at the next start.
+# Install: ./install.sh units — an install run with STACKSHOT_READ_ONLY=1 leaves it out
+[Unit]
+Description=stackshot — stale-waits check
+
+[Timer]
+OnCalendar=*-*-* 09:10:00 @TZ@
+OnCalendar=*-*-* 21:10:00 @TZ@
+Persistent=true
+Unit=stackshot-stale-waits.service
+
+[Install]
+WantedBy=timers.target
