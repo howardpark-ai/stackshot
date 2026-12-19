@@ -38,6 +38,7 @@ from stackshot.model.needs import _after_of
 from stackshot.projects import pages as _pages
 from stackshot.router import router_live as _router_live
 from stackshot.router import routing as _routing
+from stackshot.service import premise_check as _premise_check
 from stackshot.service import telling as _telling
 from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
@@ -465,11 +466,12 @@ def release_after(gid: str, outcome: str, superseded_by: str, writer: str, reaso
                     _telling.tell_close_mentions(gid, outcome, reason, writer, waiting_on)
                 except Exception as e:  # noqa: BLE001  — the close is saved and published; a notice that fails is a stderr line, never a failed close
                     print(f"close: {gid} mentions not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+                got = getattr(_telling.MENTIONED, "got", None)
                 try:                     # the other direction: the open items the closed item names (not the ones just told above, nor a wait on it)
-                    got = getattr(_telling.MENTIONED, "got", None)
                     _telling.tell_close_names(gid, outcome, reason, writer, waiting_on, set(got[1]) if got and got[0] == gid else set())
                 except Exception as e:  # noqa: BLE001  — as above
                     print(f"close: {gid} named items not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+                _premise_check.start(gid, outcome, reason, set(waiting_on) | (set(got[1]) if got and got[0] == gid else set()))      # stage 2, log only: a thread, never waited for, never raises
             notices.append(mentions)
         if defer is not None:
             defer.extend(notices)
