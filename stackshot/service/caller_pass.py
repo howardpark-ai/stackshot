@@ -57,6 +57,7 @@ from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import answer_handover as _ah
 from stackshot.service import create as _create_svc
+from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
 from stackshot.service import update as _update_svc
@@ -275,9 +276,10 @@ def _raise_item(fp: str, entry: dict[str, Any]) -> str:
                 ask = _ask_line(short, str(entry.get("sender", "")))
                 options = [{"label": APPROVE, "line": "Trust this key for its sender label", "recommended": False},
                            {"label": REJECT, "line": "Drop the key; nothing changes", "recommended": True}]
+                then = _front_turn.door_back() if _front_turn.door_refusal("then", [front[0]]) else front[0]      # while `[front] back` is set the front agent is no item's then (gates.gate_door_item): its back session takes the item; the owner is not gated and stays the front agent
                 _writes.QUESTION.on = True
                 try:
-                    gid, _reply = _create_svc.create_item(subject=fit_subject(_svcstore._shown_ids(subject)), description=desc, project=rec["key"], owner=front[0], then=front[0],
+                    gid, _reply = _create_svc.create_item(subject=fit_subject(_svcstore._shown_ids(subject)), description=desc, project=rec["key"], owner=front[0], then=then,
                                                           needs=["decision"], ask=ask, options=options, by=BY, extra={"caller_key": fp})
                 finally:
                     _writes.QUESTION.on = False
