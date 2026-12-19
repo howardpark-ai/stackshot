@@ -26,7 +26,6 @@ import os
 import re
 import sys
 import threading
-import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -576,7 +575,7 @@ def _jobalert_boards(who: str) -> list[tuple[str, "_boards.Board"]]:
 
 def _jobalert_shown_there(b: "_boards.Board", name: str, gid: str) -> str:
     """Another board's item as a call names it: `<board>#N` for an issue-numbered one (by that board's own [github] issues_letter), else its store id."""
-    doc = _cfg.board_defaults(tomllib.loads(Path(b.config).read_text(encoding="utf-8"))) if b.config else {}
+    doc = _cfg.load(Path(b.config)) if b.config else {}
     letter = str((doc.get("github") or {}).get("issues_letter") or _gh.DEFAULT_LETTER).strip().lower()
     return f"{name}#{gid[1:]}" if gid[0] == letter else gid
 

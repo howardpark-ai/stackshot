@@ -3,8 +3,8 @@
 What this page covers: the config file, where it is read from, host words, and the keys for the instance, paths, pages, subjects, descriptions, the page rule, the audit, asks, publishing, the GitHub mirror and the scopes. Back to the [README](../README.md).
 
 An instance is one TOML file outside this repository: `$STACKSHOT_CONFIG`, else `~/.config/stackshot/stackshot.toml`,
-else a `stackshot.toml` next to the code, else the shipped `stackshot.example.toml` (see `stackshot/core/config.py`). Only one file is
-read; nothing is merged. The table lists every key of `stackshot.example.toml` with its example value (that file is generated from the fragments in `stackshot.example.toml.d/`: to add or change a key, edit its table's fragment and run `python3 tools/example_toml_parts.py`). "Yes" in the last
+else a `stackshot.toml` next to the code, else the shipped `stackshot.example.toml` (see `stackshot/core/config.py`). One file is
+read, unless it starts with `include = "<path>"`: then that base file is read first and this file is laid over it key by key (see [Sharing settings between boards](#sharing-settings-between-boards)). The table lists every key of `stackshot.example.toml` with its example value (that file is generated from the fragments in `stackshot.example.toml.d/`: to add or change a key, edit its table's fragment and run `python3 tools/example_toml_parts.py`). "Yes" in the last
 column marks what a second person must set; "if used" marks what matters only with that optional piece.
 
 A person's own address (for example the site of a chat or app that frames a card) never goes into this shared config: a board is shared and the address belongs to one person. Set it per person instead (`POST /prefs/frame-origins`, [The answer frame](answer-frame.md)).
@@ -190,6 +190,18 @@ A running process reads the file again without a restart: the server on `systemc
 | `project_scopes.orgs` | every scope in `order` | The scopes a page may name as its `org:`. | |
 | `project_scopes.by_prefix.<prefix>` | none | A page key prefix mapped to a scope, e.g. `"infra/" = "infra"`. | |
 | `project_scopes.by_tag.<tag>` | none | A page's tag mapped to a scope (used when its `org` names none), e.g. `infra = "infra"`. | |
+
+## Sharing settings between boards
+
+A setting that must be the same on every board (for example `[board] name_exempt`) can live in one base file. Each board's own file then starts with one line, before any table:
+
+```toml
+include = "/path/to/base.toml"
+```
+
+The base is read first and the board's own file is laid over it, table by table and key by key, so the board's value wins where both set a key. A list (`name_exempt = [...]`) or an array of tables (`[[members]]`) is replaced whole by the board's value, never joined with the base's. A relative path is taken from the folder of the file that holds the line. One level only: a base with an `include` line of its own is refused, which also rules out a cycle. A base that is missing, unreadable or not TOML is an error that names the path (the server does not start; a reload logs it and keeps the running config), never a silent skip. Keep secrets and per-board settings (ports, paths, identity) in the board's own file.
+
+An edit of the base alone reloads, as an edit of the board's file does: `config.signature()` covers both, and `./install.sh units` adds the base to `stackshot-reload.path` (run it again after adding or changing the `include` line). `stackshot config files` prints the board file and then the base; `stackshot config file` still prints the board file only.
 
 ## Board kind: personal or shared
 

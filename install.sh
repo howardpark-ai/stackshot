@@ -177,6 +177,13 @@ if name.startswith("stackshot-splitter."):      # the splitter's values come fro
 tunnel = board + "-tunnel.service" if board and os.path.isfile(os.path.join(os.environ.get("UNIT_DIR", ""), board + "-tunnel.service")) else ""      # a board reached through this host's own ssh tunnel unit: kept as a dependency, as the hand-made unit had it
 s = s.replace("@TUNNEL_REQUIRES@\n", "Requires=%s\n" % tunnel if tunnel else "")
 pairs.append(("@TUNNEL_AFTER@", " " + tunnel if tunnel else ""))
+if "@CONFIG_BASE_LINE@" in s:      # a config that includes a base (config.py `files`: its second line) is watched at the base too, so an edit of the base alone reloads; no include, no line
+    import subprocess
+    r = subprocess.run([sys.executable, os.path.join(checkout, "stackshot", "core", "config.py"), "files"], env=dict(os.environ, STACKSHOT_CONFIG=config), capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit("%s: cannot read the config %s: %s" % (t, config, (r.stderr.strip().splitlines() or ["?"])[-1]))
+    files = r.stdout.splitlines()
+    s = s.replace("@CONFIG_BASE_LINE@\n", "PathChanged=%s\n" % os.path.realpath(files[1]) if len(files) > 1 else "")
 for k, v in pairs:
     s = s.replace(k, v)
 if name.endswith(".Caddyfile.in"):      # a Caddyfile names its matchers with an @, so only a placeholder's own shape counts there

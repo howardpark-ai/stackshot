@@ -68,7 +68,7 @@ def _read(folder: Path) -> Board:
     """The board a folder holds. Raises ValueError (or OSError) saying why it cannot be read."""
     conf = folder / "stackshot.toml"
     try:
-        doc = tomllib.loads(conf.read_text(encoding="utf-8"))
+        doc = _cfg.read(conf)
     except tomllib.TOMLDecodeError as e:
         raise ValueError(f"stackshot.toml does not parse ({e})") from None
     store, state = _path(doc, "store"), _path(doc, "state")
@@ -120,7 +120,7 @@ def listing(client_only: bool = False) -> tuple[list[Board], list[tuple[str, str
 def runner_unit_wanted(config: str) -> bool:
     """Whether a board's config asks for its minute runner as a unit: [runner] process is "unit", or not set (the default). Any other value reads as "inline" (config.runner_process), where the server runs the runner itself."""
     try:
-        doc = tomllib.loads(Path(config).read_text(encoding="utf-8"))
+        doc = _cfg.read(Path(config))
     except (OSError, ValueError):
         return False
     r = doc.get("runner")
@@ -395,7 +395,7 @@ def other_projects(now: float | None = None) -> list[dict]:
 def board_name_of(b: Board) -> str:
     """The name a board goes by in a call's `board` argument: its `[behind_frontdoor] board_name`, else its folder's name (also what a board with no such key is called)."""
     try:
-        doc = tomllib.loads(Path(b.config).read_text(encoding="utf-8")) if b.config else {}
+        doc = _cfg.read(Path(b.config)) if b.config else {}
         v = (doc.get("behind_frontdoor") or {}).get("board_name")
         return v.strip() if isinstance(v, str) and v.strip() else b.name
     except (OSError, ValueError, AttributeError):

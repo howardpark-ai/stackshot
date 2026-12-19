@@ -5,6 +5,9 @@
 # gate on every machine, the puller and the reboot hooks. Paths may use ~. A client box (one that only runs the puller and the
 # pane gate) needs none of this: <secrets>/client.url and <secrets>/client.token are enough, and this file's defaults apply.
 # Overrides for tests: STACKSHOT_CONFIG=<file> picks another file; STACKSHOT_FLEET_DIR points the readers of the session and machine state elsewhere.
+# One file by default. A file may start with include = "<path>" (the first line, before any table): a base of the settings that must be the same on every board.
+# The base is read first and this file is laid over it key by key (this file wins; a list is replaced whole, never joined). One level only (a base with an include line is refused),
+# and a base that is missing is an error, not a skip. A relative path is taken from this file's folder. Secrets stay in this file, never in the base.
 
 [instance]
 name = "stackshot"                       # the product, written lowercase in prose; the claude.ai connector's display name is set on claude.ai, not read from here
