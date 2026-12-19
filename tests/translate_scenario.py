@@ -21,6 +21,7 @@
   19  an option label that repeats its letter ("A: ...") is translated as a screen shows it, without the letter
   20  an answer with an unnumbered line after a numbered one is joined, not thrown away; a multi-line string whose answer has the wrong line numbers is asked again one line a call
   21  a string out of tries is parked, retried by the watcher after 1 hour, 6 hours and 24 hours, then given up with one line on stderr
+  23  the model's own words (`Wait, ... as an instruction`, `Let me translate`) never come with a translation: rejected unless the source has them, a try each, parked after three; a cached entry that has them counts as missing
   22  the register: a sentence that ends in a plain verb form (-da, -jwo, -hae and the like) is rejected and a polite one, a noun fragment or a label is taken; a plain answer then a polite one is stored after one failed try; a canvas page's text nodes are not held to it
 
     tests/run-suite translate  -> exit 0 / 1"""
@@ -726,12 +727,12 @@ check("options: a short lettered label is translated as a screen shows it", show
 
 # ---------------------------------------------------------------- 20  tolerant parsing, and one call a line
 r = sent_lines(tr.prepare(TWO).request())
-cont = f"{r[0][0]}| {KO} {r[0][1]}\nand some more words\n{r[1][0]}| {KO} {r[1][1]}"
+cont = f"{r[0][0]}| {KO} {r[0][1]}\n\uB354 \uB9CE\uC740 \uB2E8\uC5B4\n{r[1][0]}| {KO} {r[1][1]}"
 try:
     out = tr.prepare(TWO).restore(cont).split("\n")
 except tr.Rejected as e:
     out = [str(e)]
-check("tolerant: an unnumbered line after a numbered one is joined onto it with a space", len(out) == 2 and out[0].endswith("and some more words") and out[0].startswith("- " + KO), out)
+check("tolerant: an unnumbered line after a numbered one is joined onto it with a space", len(out) == 2 and out[0].endswith("\uB354 \uB9CE\uC740 \uB2E8\uC5B4") and out[0].startswith("- " + KO), out)
 check("tolerant: a line before the first numbered one is still thrown away", rejected(TWO, lambda r: "Here is the translation:\n" + joined(r)) != "")
 check("tolerant: a joined line still has to keep its placeholders", rejected(TWO, lambda r: f"{r[0][0]}| {r[0][1]}\n{MARK.search(r[0][1]).group()} again\n{r[1][0]}| {r[1][1]}") != "")
 check("tolerant: a repeated number is still thrown away", rejected(TWO, lambda r: joined(r + r[:1]) + "\nmore") != "")
@@ -900,6 +901,60 @@ try:
     check("park: with nothing parked a pass reads no cache file", len(scans) == before and w.parked == {}, (len(scans), before, w.parked))
 finally:
     tr.time = real_time
+
+# ---------------------------------------------------------------- 23  the model's own words never come with the translation (the Korean below is written as escapes)
+LSRC = "Check the login flow and tell the owner what you see"
+LKO = "\uB85C\uADF8\uC778 \uD750\uB984\uC744 \uD655\uC778\uD558\uACE0 \uB2F4\uB2F9\uC790\uC5D0\uAC8C \uC54C\uB824 \uC8FC\uC138\uC694"
+LEAKS = {
+    "a note on the register after the title": LKO + ' Wait, "Check the login flow" as an instruction \u2014 polite register: "\uD655\uC778\uD558\uC138\uC694" is polite, fine.',
+    "reasoning in the middle": LKO + ' ... Wait: I need to produce translation. Let me translate. "\uD655\uC778" = check',
+    "a long English run with no marker word": LKO + " This sentence ends in the polite form so it is fine",
+    "a marker word alone": "Hmm " + LKO,
+    "a note about the register name": LKO + " (\uD574\uC694\uCCB4)",
+}
+for name, ans in LEAKS.items():
+    check(f"leak: restore rejects {name}", rejected(LSRC, lambda r, a=ans: joined([(r[0][0], a)])) == "the model's own words came with the translation", rejected(LSRC, lambda r, a=ans: joined([(r[0][0], a)])))
+QSRC = 'Rename "Open the queue view" to "Queue" in the Google Cloud Console settings and ask Wait Staff Inc'
+QKO = '\uC124\uC815\uC5D0\uC11C "Open the queue view" \uB97C "Queue" \uB85C \uBC14\uAFB8\uACE0 Google Cloud Console \uC5D0\uC11C Wait Staff Inc \uC5D0 \uBB38\uC758\uD558\uC138\uC694'
+check("leak: quoted English, a name and a product name that the source has are kept and taken", rejected(QSRC, lambda r: joined([(r[0][0], QKO)])) == "")
+check("leak: a clean Korean answer is taken", rejected(LSRC, lambda r: joined([(r[0][0], LKO)])) == "")
+check("leak: the check reads the source, not a word list: `Wait` the source has is the translation's own", rejected("Wait for the build, then ship", lambda r: joined([(r[0][0], "\uBE4C\uB4DC\uB97C Wait \uD55C \uB4A4 \uB9B4\uB9AC\uC2A4\uD558\uC138\uC694")])) == "")
+check("leak: the prompt asks for the translation only", "Answer with the translation only" in tr.SYSTEM)
+# a leak, then a clean answer: not stored, one try; then stored
+reset()
+one = put(1, LSRC)
+answers = [LEAKS["a note on the register after the title"], LKO]
+fake = Fake(answer=lambda u: joined([(n, answers.pop(0)) for n, _ in sent_lines(u)]))
+t = translator(fake)
+run(t, "a1", one)
+check("leak: the first answer, with commentary, is not stored and counts as a try", cache_of("a1")["strings"] == {} and cache_of("a1")["tries"] == {tr.key(LSRC): 1} and t.failed == 1, cache_of("a1"))
+run(t, "a1", one)
+check("leak: the second answer, clean, is stored", cache_of("a1")["strings"] == {tr.key(LSRC): LKO} and t.stored == 1 and len(fake.calls) == 2, cache_of("a1"))
+# a leak every time: three tries, then parked, nothing stored (the English source is what shows)
+reset()
+one = put(1, LSRC)
+fake = Fake(answer=lambda u: joined([(n, LEAKS["reasoning in the middle"]) for n, _ in sent_lines(u)]))
+t = translator(fake)
+for _ in range(5):
+    run(t, "a1", one)
+c = cache_of("a1")
+check("leak: commentary every time: three tries, then parked, nothing stored", len(fake.calls) == 3 and c["strings"] == {} and tr.key(LSRC) in c.get("parked", {}), (len(fake.calls), c))
+# a polluted entry already cached: it counts as missing, is made again on the next pass and shows as the English until then
+reset()
+one = put(1, LSRC)
+d = T / "state/translations/ko"; d.mkdir(parents=True, exist_ok=True)
+(d / "a1.json").write_text(json.dumps({"strings": {tr.key(LSRC): LEAKS["a note on the register after the title"]}, "tries": {}}, ensure_ascii=False), encoding="utf-8")
+from stackshot.service import client_words as cw    # noqa: E402
+WORDS = cw.Words("ko")
+check("heal: a page shows the English, not a polluted entry", WORDS("a1", LSRC) == LSRC, WORDS("a1", LSRC))
+fake = Fake()
+t = translator(fake)
+run(t, "a1", one)
+check("heal: the polluted entry is asked for again and replaced", len(fake.calls) == 1 and cache_of("a1")["strings"][tr.key(LSRC)].endswith(LSRC) and cw.Words("ko")("a1", LSRC).endswith(LSRC), cache_of("a1"))
+run(t, "a1", one)
+check("heal: a clean entry is not asked for again", len(fake.calls) == 1, len(fake.calls))
+(d / "a1.json").write_text(json.dumps({"strings": {tr.key(LSRC): LKO}, "tries": {}}, ensure_ascii=False), encoding="utf-8")
+check("heal: a clean entry is given as it is", cw.Words("ko")("a1", LSRC) == LKO)
 
 # ---------------------------------------------------------------- the request to the service
 req =tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)

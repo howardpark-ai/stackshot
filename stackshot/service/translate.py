@@ -60,6 +60,7 @@ Rules:
 - Keep markdown marks such as ** and [ ] around the words they belong to.
 - Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
 - Keep product names, commands and people's names in English.
+- Answer with the translation only: no notes, no reasoning, no commentary about register or wording.
 
 Words used here: "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "canvas" and "mockup" are both \uCE94\uBC84\uC2A4 (a page a session drew for a decision), never left in English and never written as a loan word of any other spelling. "PR" stays PR."""
 
@@ -192,6 +193,25 @@ def _stray_english(source: str) -> bool:
     return any(w not in _KEPT_WORDS for w in _ENGLISH_WORD.findall(prose))
 
 
+# the translation model's own commentary: an English run of 3 or more words, or one of these words, that the source does not have
+_ENGLISH_RUN = re.compile(r"[A-Za-z][A-Za-z'" + chr(0x2019) + r"-]*(?: +[A-Za-z][A-Za-z'" + chr(0x2019) + r"-]*){2,}")
+_META = re.compile(r"\b(?:wait|let me|hmm|actually|i need to|as an instruction)\b|\uC874\uB313\uB9D0 required|\uD574\uC694\uCCB4", re.I)
+
+
+def commentary(source: str, out: str) -> bool:
+    """Does the Korean `out` carry words of the model itself (`Wait, ... as an instruction`, `Let me translate`)? It does when it holds a meta word, or an English run of 3 words or more, that the English `source` does not hold: quoted English, names and
+    identifiers that the source has are the translation's own. Marks are cut out of both."""
+    src = " ".join(_MARK.sub(" ", source).lower().split())
+    got = " ".join(_MARK.sub(" ", out).split())
+    return any(m.group(0).lower() not in src for m in _META.finditer(got)) or any(m.group(0).lower() not in src for m in _ENGLISH_RUN.finditer(got))
+
+
+def kept(have: dict[str, str], source: str) -> str | None:
+    """The Korean `have` stores for `source`, or None when it has none or the one it has carries the model's commentary (it counts as missing, so it is made again)."""
+    ko = have.get(key(source))
+    return ko if isinstance(ko, str) and ko.strip() and not commentary(source, ko) else None
+
+
 def wants(source: str) -> bool:
     """Is there English here to translate? Not when it is longer than a field that is sent, or when, code and links aside, it has fewer than 12 Latin letters or Hangul at least a sixth as many; except Korean text that holds an English word of its own (`_stray_english`), which is sent."""
     if len(source) > MAX_CHARS:
@@ -257,13 +277,13 @@ def canvas_page(number: int, sha256: str, html: str) -> str | None:
     have = cached(canvas_gid(number))
     if canvas_mark(sha256) not in have:
         return None
-    return _cnodes.localize(html, lambda node: have.get(key(node)))
+    return _cnodes.localize(html, lambda node: kept(have, node))
 
 
 def canvas_title(number: int, title: str) -> str:
     """The Korean of a canvas's title, or the title itself when none is stored."""
-    ko = cached(canvas_gid(number)).get(key(title)) if title.strip() else None
-    return ko if isinstance(ko, str) and ko.strip() else title
+    ko = kept(cached(canvas_gid(number)), title) if title.strip() else None
+    return ko or title
 
 
 def item_names(item: dict[str, Any]) -> list[str]:
@@ -322,6 +342,8 @@ class Prepared:
                 raise Rejected("a code fence was added")
             if Counter(re.findall(r"\d", _MARK.sub("", text))) - Counter(re.findall(r"\d", _MARK.sub("", out))):
                 raise Rejected("a digit is lost")
+            if commentary(text, out):
+                raise Rejected("the model's own words came with the translation")
             if self.polite and _plain(out):
                 raise Rejected("plain register")
             for number, kept in marks.items():
@@ -494,7 +516,7 @@ class Translator:
         """Send one source string unless it is cached or out of tries. False when it failed and has tries left, or could not be saved. `put` stores the answer (default: under the source's own key)."""
         k = key(source)
         have = _read(cache_dir() / f"{gid}.json")
-        if k in have["strings"]:
+        if kept(have["strings"], source) is not None:
             return True
         if have["tries"].get(k, 0) >= MAX_TRIES and not self._round_due(gid, k, have):
             return True
@@ -542,7 +564,7 @@ class Translator:
         if sum(map(len, found)) > CANVAS_CHARS:
             return done
         have = cached(gid)
-        todo = [n for n in found if key(n) not in have]
+        todo = [n for n in found if kept(have, n) is None]
         batches: list[list[str]] = [[]]
         for n in todo:
             if batches[-1] and sum(map(len, batches[-1])) + len(n) > CANVAS_BATCH:
@@ -559,12 +581,12 @@ class Translator:
                 for n, line in zip(batch, lines):
                     c["strings"][key(n)] = line
             ok = self._source(gid, "\n".join(batch), [], put)
-            if len(batch) > 1 and not all(key(n) in cached(gid) for n in batch):
+            if len(batch) > 1 and not all(kept(cached(gid), n) for n in batch):
                 ok = self._nodes_alone(gid, batch)          # the batch was not kept: its answer is not what settles the page
             done = ok and done
         have = cached(gid)
         mark = canvas_mark(entry["sha256"])
-        if all(key(n) in have for n in found) and mark not in have:
+        if all(kept(have, n) for n in found) and mark not in have:
             with _cache(gid) as c:
                 c["strings"][mark] = "1"
         return done
@@ -574,7 +596,7 @@ class Translator:
         first round and one bad line costs one line. True when every one of them is stored or out of tries."""
         done = True
         for n in batch:
-            if key(n) in cached(gid):
+            if kept(cached(gid), n):
                 continue
 
             def one(c: dict[str, Any], answer: str, n: str = n) -> None:

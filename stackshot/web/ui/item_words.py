@@ -43,7 +43,7 @@ def reading(cookies: Mapping[str, str]) -> Iterator[None]:
 def _cached(item: dict[str, Any]) -> dict[str, str]:
     """{source string: its Korean} of the item's fields that are translated."""
     have = _translate.cached(str(item.get("gid") or ""))
-    return {s: have[k] for s in _translate.item_strings(item) if isinstance(have.get(k := _translate.key(s)), str)} if have else {}
+    return {s: ko for s in _translate.item_strings(item) if (ko := _translate.kept(have, s)) is not None} if have else {}
 
 
 def _index(item: dict[str, Any]) -> Mapping[str, str]:
