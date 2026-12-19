@@ -106,17 +106,25 @@ n0 = len(told); closes(5001, outcome_text=f"- Now {SH(5002)} behaves differently
 check("1 a completed named item is not told, though its id stands in a sentence that states a fact", named_told(n0) == [], named_told(n0))
 
 # ---- 2. pointer lines
-for k, line in enumerate(("Duplicate of {}", "same as {}", "Superseded by {}.", "the retired-mover case rides on {}", "the first fix waits at {}", "also reworded {}",
-                          "reworded my open items ({}, {})", "PRs: {}", "see https://example.invalid/x/{}", "{}, {}", "[link]({})", "https://x.invalid/a ({})", "Fixes {}", "Follow-up of {}", "Part of {}", "Closes {}", "Depends on {}", "Blocked by {}", "Related to {}", "Parent: {}", "Continues {}",
-                          "{}", "PRs: {}, {}", "the E3 fix waits at {}"), 1):
-    ids = [SH(5100 + 2 * k), SH(5101 + 2 * k)] if line.count("{}") == 2 else [SH(5100 + 2 * k)]
-    got = one(5200 + k, 5100 + 2 * k, "- Shipped\n- " + line.format(*ids) + "\n- Finished when it ships")
+SKIPS = ("Duplicate of {}", "same as {}", "Superseded by {}.", "the retired-mover case rides on {}", "the first fix waits at {}", "also reworded {}", "reworded my open items ({}, {})", "PRs: {}", "PRs: {}, {}",
+         "{}, {} and {}", "[{}](https://x.invalid/a)", "https://x.invalid/a ({})", "Fixes {}", "Follow-up of {}", "Part of {}", "Closes {}", "Depends on {}", "Blocked by {}", "Related to {}", "Parent: {}", "Continues {}",
+         "{}", "the E3 fix waits at {}", "Tracking: {}", "See {}", "Refs {}", "Relates to {}", "\uc911\ubcf5: {}", "\uad00\ub828 \uc774\uc288 {}", "\uad00\ub828: {}", "\ucc38\uace0 {}", "\ucc38\uc870: {}", "\ub3d9\uc77c: {}", "\ub300\uccb4: {}",
+         "{}\uc640 {}")
+for k, line in enumerate(SKIPS, 1):
+    ids = [SH(5100 + 4 * k)] + [SH(5101 + 4 * k + m) for m in range(line.count("{}") - 1)]
+    got = one(5200 + k, 5100 + 4 * k, "- Shipped\n- " + line.format(*ids) + "\n- Finished when it ships")
     check(f"2 only in a pointer line, nobody told: {line}", got == [], got)
+item(5190, subject="[home] closed names a fact line before a pointer line"); item(5191, needs=[PEER], mover="home-peer", subject="[home] open 5191", next="home-peer: do it")
+n0 = len(told); closes(5190, outcome_text=f"- The cap was removed.\n- See {SH(5191)}\n- Finished when it ships")
+check("2 a fact line, then a line that only points: the id stands only in the pointer line, nobody told", named_told(n0) == [], named_told(n0))
 
 # ---- 3. a changed fact
-for k, line in enumerate(("{} now behaves the same as before except the retry limit", "The retry in {} now stops after 3 tries, see https://x.invalid/a", "[{} now needs the new key](https://x.invalid/a)",
-                          "This supersedes the old plan, so {} must change", "We reworded the check; {} needs a new step", "Items: {} must now be redone", "PRs: the step of {} is now obsolete",
-                          "Fixes {} by removing the wait it rests on"), 1):
+TELLS = ("{} now behaves the same as before except the retry limit", "The retry in {} now stops after 3 tries, see https://x.invalid/a", "[{} now needs the new key](https://x.invalid/a)",
+         "This supersedes the old plan, so {} must change", "We reworded the check; {} needs a new step", "Items: {} must now be redone", "PRs: the step of {} is now obsolete",
+         "Fixes {} by removing the wait it rests on", "{} is obsolete, see https://x.invalid/a", "[{}](https://x.invalid/a) is obsolete", "Related: {} was dropped", "PRs: {} reverted", "blocked by {}, now cancelled",
+         "depends on {} which was cancelled", "rides on {}, which was reverted", "Closes {} (limit now 10)", "Fixes {}: removes the cache", "Related: {} \ud55c\ub3c4\uac00 10\uc73c\ub85c \ubcc0\uacbd\ub428",
+         "same as {}, but the limit is 10 now", "{} is obsolete", "made {} unnecessary", "The key door now passes /tty (groundwork for {})")
+for k, line in enumerate(TELLS, 1):
     got = one(5400 + 2 * k, 5401 + 2 * k, "- " + line.format(SH(5401 + 2 * k)) + "\n- Finished when it ships")
     check(f"3 a line that states a changed fact tells: {line}", len(got) == 1 and got[0][0] == f"g{5401 + 2 * k}", got)
 got = one(5300, 5301, f"- The key door and the relay now pass /tty and websocket live (groundwork for {SH(5301)})\n- Finished when it ships")

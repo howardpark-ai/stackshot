@@ -1738,25 +1738,28 @@ def tell_close_mentions(gid: str, outcome: str, reason: str, writer: str, skip: 
 
 _NAMED_MAX = 5                  # the open items a close tells about because the closed item names them (the rest as one log line)
 _NAMED_KEEP = 2000              # the closed items whose told pairs the state file keeps (the oldest go first)
-# A line of the closed item's text that only points at an item (a link, a list of pull requests or items, "same as", "rides on") says no fact about it: an id that stands in such lines alone tells nobody.
-# A line is a pointer line when, after the URLs, markdown-link targets, ids, pointer phrases and a leading list heading are taken out, at most _NAMED_POINTER_WORDS words are left; more is a sentence that states something.
-_NAMED_POINTER_WORDS = 3
+# A line of the closed item's text that only points at an item says no fact about it: an id that stands in such lines alone tells nobody. The rule is strict on purpose (a missed real notice is worse than a
+# false one; the middle is a later model check's). A line is a pointer line only when (A) nothing is left of it once URLs, link targets, ids, connector words, one pointer phrase and punctuation are
+# out, or (B) it ends with a pointer phrase followed only by ids, whatever text goes before the phrase. A word after the last id, or a fact before ids with no pointer phrase right before them, tells.
 _NAMED_POINTER = re.compile(
-    r"https?://\S+|\]\([^)]*\)"                                                                    # a URL, a markdown-link target
-    r"|\b(?:same as|duplicates? of|dup of|superseded by|supersedes|rides? on|waits? at|(?:also )?reworded"
-    r"|follow-?up of|part of|fixes|closes|depends on|blocked by|related to|continues)\b|\bparent:",   # a pointer phrase
+    r"(?<!\w)(?:(?:related )?(?:prs?|pull requests?|issues?|(?:open )?items?|links?)\s*:|parent:"
+    r"|same as|duplicates? of|dup of|superseded by|supersedes|rides? on|waits? at|(?:also )?reworded(?: my open items?)?|follow-?up of|part of|fixes|closes|depends on|blocked by"
+    r"|related to|related|relates to|continues|see|tracking|refs?)(?!\w)"
+    r"|\uad00\ub828 \uc774\uc288|\uc911\ubcf5|\uad00\ub828|\ucc38\uace0|\ucc38\uc870|\ub3d9\uc77c|\ub300\uccb4",           # Korean ones match as substrings of a token
     re.I)
-_NAMED_POINTER_HEAD = re.compile(r"^[\s>*+-]*(?:related|refs?|see(?: also)?|links?|prs?|pull requests?|issues?|(?:open )?items?)\b[^\n:]{0,40}:", re.I)
+_NAMED_ID = re.compile(r"(?:\w[\w-]*)?#\d+")
+_NAMED_CONN = r"(?:(?<!\w)and(?!\w)|\ubc0f|\uc640|\uacfc)"              # connector words between ids
+_NAMED_POINTER_END = re.compile(r"(?:" + _NAMED_POINTER.pattern + r")(?:[\s:,;()\[\]&/-]|" + _NAMED_CONN + r")*\x00(?:(?:[\s,;()\[\]&/-]|" + _NAMED_CONN + r")*\x00)*[\s)\].,;:!]*$", re.I)
 
 
 def _pointer_line(ln: str) -> bool:
-    """True when the line only points at an item: a pointer cue (a URL, a link target, a pointer phrase, a list heading) is in it or it holds ids alone, and at most _NAMED_POINTER_WORDS words are left
-    once those and the ids are out. A short line with no cue ("made #5 unnecessary") states something."""
-    a = _NAMED_POINTER_HEAD.sub(" ", ln, count=1)
-    b, n = _NAMED_POINTER.subn(" ", a)
-    rest = re.sub(r"(?:\w[\w-]*)?#\d+", " ", b)
-    words = sum(1 for w in rest.split() if re.search(r"\w", w))
-    return words <= _NAMED_POINTER_WORDS and (words == 0 or n > 0 or a != ln)
+    """True when the line only points at an item (rule above): (A) nothing is left but ids, URLs, link targets, connector words, one pointer phrase and punctuation; or (B) the line ends with a pointer
+    phrase followed only by ids."""
+    t = re.sub(r"https?://\S+|\]\([^)]*\)", " ", ln)
+    if _NAMED_POINTER_END.search(_NAMED_ID.sub("\x00", t)):
+        return True
+    t = _NAMED_POINTER.sub(" ", _NAMED_ID.sub(" ", t), count=1)
+    return not re.sub(r"[\W_]", "", re.sub(_NAMED_CONN, " ", t))
 
 
 _NAMED_ASK = "Check whether a step or premise of this item changed; if one did, update its next steps; if not, no action. Nothing was changed on it."
