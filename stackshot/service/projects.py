@@ -203,7 +203,8 @@ def _project_agent_rename_checks(machine: str, body: dict[str, Any]) -> Any:   #
     as a pending agent whose page line is owed · 400 a bad body or name, a sub-page (or a page with a `hub:` line) whose own record entry lists neither OLD nor NEW, OLD and NEW the same name · 403 not the form · 404 unknown
     project · 422 the page's agents block is in a shape that cannot be edited in place · 502 gbrain did not give the page, refused the write or
     the read back does not show it · 409 "a rename of <page> is in progress; try again" while another rename of the same page is inside gbrain. Every refusal
-    changes nothing. Pending agents and other agents are never touched; no session is renamed."""
+    changes nothing. Pending agents and other agents are never touched; no session is renamed.
+    `check_only: true` in the body (a JSON bool, else 400) runs all of the above and writes nothing: 200 {ok: true, checked: true, renamed: false}, or the same refusal."""
     fields, bad = _verbs.rename_fields(machine, body, _caller_pass.form_pass_ok)
     if bad: return bad
     return _rename_target(*fields)
@@ -228,19 +229,22 @@ def _rename_target(project: str, old: str, new: str, sender: str, session: bool 
     return rec, old, new, prefixes, reg, sender
 
 
-def _project_agent_rename_write(rec: dict[str, Any], old: str, new: str, prefixes: list[str], reg: dict[str, Any], sender: str = "") -> tuple[int, dict[str, Any]]:
+def _project_agent_rename_write(rec: dict[str, Any], old: str, new: str, prefixes: list[str], reg: dict[str, Any], sender: str = "", check_only: bool = False) -> tuple[int, dict[str, Any]]:
     """The second half of `post project-agent-rename`, outside _PROJECT_LOCK with the page key in _RENAMING: the verb renames the entry in the project's agents map
     (the record, atomically), then writes the page's mirror lines (project_verbs.agent_rename; see _project_agent_rename_checks's docstring for the answers). A mirror that
-    cannot be written is told in the answer (`mirror`, and the note): the record is right and the next change to the project writes the page again."""
+    cannot be written is told in the answer (`mirror`, and the note): the record is right and the next change to the project writes the page again.
+    `check_only` (the body's `check_only: true`) runs every refusal of this function and of the verb and stops before anything is written: 200 `_verbs.CHECKED_RENAME` when none refuses."""
     key = rec["key"]; where = key or rec["id"]
     bad = _verbs.rename_pending_refusal(_prj._pending_all().get(rec["id"], {}), rec, where, old, new)
     if bad: return bad
     try:
-        res = _verbs.agent_rename(rec["id"], old, new, by=sender, io=_page_io())
+        res = _verbs.agent_rename(rec["id"], old, new, by=sender, io=_page_io(), check=check_only)
     except _verbs.VerbError as e:
         return e.status, {"error": e.message}
     except ValueError as e:
         return 503, {"error": _verbs.unwritable(e)}
+    if check_only:
+        return 200, dict(res)
     _projects_sync_safe(force=True)
     return _verbs.rename_answer(rec, key, where, res, old, new, prefixes)
 
@@ -458,11 +462,14 @@ def _project_agent_rename(machine: str, body: dict[str, Any]) -> tuple[int, dict
     gbrain never stalls `post project-agent` or `post project-list` (whose clients give up at 30 s). A second rename of the same page while one is in
     flight is a 409 "in progress", which changes nothing. The key leaves _RENAMING in a finally. A writer outside stackshot is caught by the put's
     expected revision."""
-    return _rename_run(lambda: _project_agent_rename_checks(machine, body))
+    check_only, bad = _verbs.check_only_flag(body)
+    if bad: return bad
+    return _rename_run(lambda: _project_agent_rename_checks(machine, body), check_only)
 
 
-def _rename_run(checks: Any) -> tuple[int, dict[str, Any]]:
-    """The lock, the in-flight key, the write and the contacts of a rename; `checks()` is the answer or the tuple to go on with (see _project_agent_rename)."""
+def _rename_run(checks: Any, check_only: bool = False) -> tuple[int, dict[str, Any]]:
+    """The lock, the in-flight key, the write and the contacts of a rename; `checks()` is the answer or the tuple to go on with (see _project_agent_rename).
+    `check_only`: the same checks and the same refusals (the in-progress 409 too), then `_project_agent_rename_write` stops before it writes; the key is not taken and no contact is touched."""
     with _PROJECT_LOCK:
         pre = checks()
         if isinstance(pre[0], int):
@@ -470,7 +477,10 @@ def _rename_run(checks: Any) -> tuple[int, dict[str, Any]]:
         busy = pre[0]["key"] or pre[0]["id"]
         if busy in _RENAMING:
             return 409, {"error": f"a rename of {busy} is in progress; try again"}
-        _RENAMING.add(busy)
+        if not check_only:
+            _RENAMING.add(busy)
+    if check_only:
+        return _project_agent_rename_write(*pre, check_only=True)
     try:
         return _contacts._contact_after_agent(_project_agent_rename_write(*pre), "rename", pre[1], pre[2])
     finally:

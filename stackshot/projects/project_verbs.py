@@ -1539,10 +1539,22 @@ def _follow_board_fields(ctx: Ctx, old: str, new: str) -> list[str]:
     return done
 
 
-def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None) -> dict:
+CHECKED_RENAME = {"ok": True, "checked": True, "renamed": False}      # the answer of a check-only `post project-agent-rename` that passed every refusal
+
+
+def check_only_flag(body: dict[str, Any]) -> tuple[bool, _Refusal | None]:
+    """The optional `check_only` of `post project-agent-rename` → (flag, None), or (False, the 400) when it is present and no JSON bool."""
+    v = body.get("check_only", False)
+    if not isinstance(v, bool):
+        return False, (400, {"error": "check_only must be true or false (a JSON bool)"})
+    return v, None
+
+
+def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None, check: bool = False) -> dict:
     """Rename an agent's entry in place: the same place in the map, front or background, the same mandate. The page follows by its own lines only (the mirror's `rename`): the renamed agent's `agents:` key, its name as a whole word in the mandate text of an agent the page lists and the record does not, and the `agent:` line of a sub-page that names it; a page that lists such agents is not failed, the answer's mirror note says which. Refused (404) when `old` is not listed and `new` is not either; `old` gone and `new`
     listed is "already renamed"; both listed is a 409. The board's fields that name `old` (front, audit_agent, builder, the name of front_agent) are written with it, in the same write, once no project lists `old` any more; a retry of a rename takes the ones a
-    rename left behind. → {project, key, changed, entry, mirror, result, old, new, front, mandate, [keeper], [page_marks], [board: the fields that followed]}."""
+    rename left behind. → {project, key, changed, entry, mirror, result, old, new, front, mandate, [keeper], [page_marks], [board: the fields that followed]}.
+    `check`: runs the same transaction (every refusal of the verb, the same VerbError) on a dry run and stops there: nothing is written, the page is not read or mirrored → {"ok": True, "checked": True, "renamed": False}."""
     old, new = str(old or "").strip(), str(new or "").strip()
 
     def work(ctx: Ctx) -> dict:
@@ -1589,7 +1601,9 @@ def agent_rename(project: str, old: str, new: str, *, by: str = "", io: Any = No
                 **({"page_marks": {"renamed": marks}} if marks else {}), **({"board": board} if board else {})}
 
     pages = pages if pages is not None else preread(project, io)
-    out, ents, changed = txn(work, by=by, now=now, dry=dry, pages=pages)
+    out, ents, changed = txn(work, by=by, now=now, dry=dry or check, pages=pages)
+    if check:
+        return CHECKED_RENAME
     return _finish(out["pid"], ents, changed, dry, io, warn=out.get("warning", ""), extra={k: out[k] for k in ("result", "old", "new", "front", "mandate", "keeper", "page_marks", "board") if k in out}, by=by, drop=(out["old"],), rename=(out["old"], out["new"], out.get("subs") or []))
 
 
