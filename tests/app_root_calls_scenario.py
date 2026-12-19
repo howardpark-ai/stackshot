@@ -142,6 +142,8 @@ class Up(http.server.BaseHTTPRequestHandler):
             time.sleep(MODE["delay"])
         email = SALA.get(value)
         code = MODE["status"] or (200 if email else 401)
+        if self.headers.get("x-stackshot-proxy-key") != KEY:      # the real door in front of sala answers an empty 401 to a call without its key
+            code = 401
         self.send_response(code); self.send_header("Content-Length", "0")
         if code == 200:
             self.send_header("X-Auth-Request-Email", email or "")

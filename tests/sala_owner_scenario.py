@@ -9,7 +9,7 @@ Covers:
   * sala down (no connection, a bad status, a 200 with no address, slower than the wait) is 503 with the unreachable header and Retry-After, never 401 and never an owner, and is not kept;
   * the kept answer: a second call makes no verify call, one after 60 seconds makes one, sala's removal of an address shows within the minute, 100 calls at once make one verify call, the cache is bounded;
   * the board's own cookie wins when both are sent (a non-admin board cookie is 403 whatever the sala cookie says) and a forged board cookie falls back to sala;
-  * the verify call carries the sala cookie and nothing else (no key, no board cookie, no authorization);
+  * the verify call carries the sala cookie and the listener's key and nothing else (no board cookie, no authorization, no forwarded-for, no forwarded-user);
   * the cookie opens nothing else: every other route answers what it answers without the cookie and sala is not asked; the terminal is still 404; with no `[sala_app]` table the cookie is ignored;
   * no cookie value and no key in the log capture.
 
@@ -102,6 +102,8 @@ class Up(http.server.BaseHTTPRequestHandler):
             time.sleep(SALA_MODE["delay"])
         email = SALA.get(value)
         code = SALA_MODE["status"] or (200 if email else 401)
+        if self.headers.get("x-stackshot-proxy-key") != KEYF.read_text(encoding="utf-8").strip():      # the real door (the key listener in front of sala) answers an empty 401 to a call without its key
+            code, email = 401, None
         self.send_response(code); self.send_header("Content-Length", "0")
         if code == 200 and email != "-":
             self.send_header("X-Auth-Request-Email", email or "")
@@ -210,7 +212,7 @@ with contextlib.redirect_stderr(cap), TestClient(app, base_url=BOARD, raise_serv
     check("the cookie never reaches the manager", "cookie" not in h and not any(GOOD in v for v in h.values()), sorted(h))
     check("one verify call, GET /app-signin/verify with the cookie and the certificate name as Host", len(ver) == 1 and ver[0]["path"] == "/app-signin/verify" and ver[0]["headers"].get("host") == NAME, ver)
     vh = ver[0]["headers"] if ver else {}
-    check("the verify call carries the cookie and nothing of the board's: no key, no authorization, no board cookie", vh.get("cookie") == f"{SALA_COOKIE}={GOOD}" and not any(k in vh for k in ("authorization", "x-stackshot-proxy-key", "x-forwarded-for", "x-forwarded-user")), vh)
+    check("the verify call carries the cookie and the listener's key and nothing else of the board's: no authorization, no board cookie", vh.get("cookie") == f"{SALA_COOKIE}={GOOD}" and vh.get("x-stackshot-proxy-key") == KEY1 and not any(k in vh for k in ("authorization", "x-forwarded-for", "x-forwarded-user")), {k: v for k, v in vh.items() if k != "x-stackshot-proxy-key"})
     r, got, ver = req("GET", "/sessions/", GOOD)
     check("/sessions/ opens for a browser's navigation (200 and the manager's /)", r.status_code == 200 and got and got[0]["path"] == "/" and not ver, (r.status_code, got, ver))
     r, got, ver = req("POST", "/sessions/api/push/subscribe", GOOD, headers={"origin": BOARD, "content-type": "application/json"}, content=b'{"endpoint":"x"}')
@@ -272,6 +274,12 @@ with contextlib.redirect_stderr(cap), TestClient(app, base_url=BOARD, raise_serv
     check("a sala slower than the wait is 503 at the wait, not an owner", r.status_code == 503 and took < 1.4 and not got, (r.status_code, took))
     r, got, ver = req("GET", "/sessions/api/sessions", GOOD)
     check("the slow answer was not kept", r.status_code == 200 and len(ver) == 1, (r.status_code, ver))
+    clear()
+    setkey("", bump=5)      # a key file that holds nothing: sala is not asked at all (without the key its door would only say 401), and the answer is "down", never "no"
+    n = len(verifies)
+    v = asyncio.run(S.verify(GOOD)) if S else None
+    check("no usable key file: verify is down, nothing is sent to sala, and the cookie is not kept", v is None or (v.kind == "down" and len(verifies) == n), (v, len(verifies) - n))
+    setkey(KEY1 + "\n", bump=10)
 
     # ------------------------------------------------------------ the kept answer
     clear(); CLOCK[0] = 2000.0

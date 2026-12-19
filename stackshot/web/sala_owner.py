@@ -7,7 +7,7 @@ Only web/routes/sessions_proxy.py asks, and only when the board's own sign-in (`
 does that, on every request: it is cheap and a member's removal shows at once). No other route reads the cookie.
 
 How sala is asked: one `GET /app-signin/verify` to the listener `[sala_app]` names (the one of `[sessions_proxy]`, the certificate checked as the sessions page checks it), carrying the
-cookie and nothing else (no key, no board cookie, no forwarded-for). Sala answers 200 with the address in `X-Auth-Request-Email` and the cookie's end in `X-Auth-Request-Expires` (epoch seconds; `Verdict.expires`, None when missing or not a whole number), or 401. The wait is 3 seconds in all.
+cookie and the listener's shared key (`[sessions_proxy] key_file`, the one the relay sends: the listener answers an empty 401 to a call without it) and nothing else (no board cookie, no forwarded-for, no forwarded-user). A key file that cannot be read is "down" and nothing is sent. Sala answers 200 with the address in `X-Auth-Request-Email` and the cookie's end in `X-Auth-Request-Expires` (epoch seconds; `Verdict.expires`, None when missing or not a whole number), or 401. The wait is 3 seconds in all.
   * An answer of 200 or 401 is kept for 60 seconds under the sha256 of the cookie (never the cookie), in memory, at most `MAX_ENTRIES` of them; sala's allow-list therefore takes effect
     on the board within a minute. Calls for one cookie that arrive together make one request to sala.
   * Anything else (no connection, a timeout, a certificate that does not match, a status other than 200 or 401, a 200 with no usable address) is "down": it is never kept and never
@@ -85,9 +85,13 @@ def forget(value: str) -> None:
 async def _ask(value: str, s: _conf.Settings) -> Verdict:
     import httpx2 as httpx      # installed with the `server` extra, as the front door needs it
     from stackshot.web.routes import sessions_proxy as _sp      # here, not at the top: that module imports this one
+    key = _sp.KEY.get(s.key_file)      # the listener's door answers an empty 401 to a call without the shared key, so a call that left it out would never be told a cookie is good
+    if not key:
+        print("sala_owner: no usable key_file, so sala is not asked", file=sys.stderr, flush=True)
+        return DOWN
     client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=httpx.Timeout(TIMEOUT_SECONDS), verify=_sp._ssl_context(os.environ.get("SSL_CERT_FILE", "")))
     try:
-        req = client.build_request("GET", s.url + VERIFY_PATH, headers={"host": s.host, "cookie": f"{COOKIE}={value}"}, extensions={"sni_hostname": s.host})
+        req = client.build_request("GET", s.url + VERIFY_PATH, headers={"host": s.host, "cookie": f"{COOKIE}={value}", _sp.KEY_HEADER: key}, extensions={"sni_hostname": s.host})
         resp = await asyncio.wait_for(client.send(req), TIMEOUT_SECONDS)
         if resp.status_code == 401:
             return NO
