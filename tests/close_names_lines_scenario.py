@@ -1,9 +1,8 @@
-"""Scenario test for what the close notice to a named open item leaves out: a completed item, and an item the closed item's text only points at (a "duplicate of" line, a list of items, "rides on",
-"waits at"); an id in a sentence that states a changed fact still tells — fixture items made by the test, no live store, no network, no server socket, no model call.
+"""Scenario test for what the close notice to a named open item leaves out: a completed item, and an item the closed item's text only points at (a line that is nothing but a pointer: "duplicate of #N", a list of items, a link); an id in a sentence that states a changed fact still tells — fixture items made by the test, no live store, no network, no server socket, no model call.
 
   1  completed      a named item that is completed → nobody told
-  2  pointer lines  an id only in lines like "duplicate of", "rides on", "waits at", "reworded my open items", an item list or a link → nobody told
-  3  fact           an id in a sentence that states a changed fact → its mover hears one notice; an id in a pointer line and also in such a sentence tells too
+  2  pointer lines  an id only in lines that are nothing but a pointer ("duplicate of", "same as", "reworded my open items", an item list, a link) → nobody told
+  3  fact           an id in any line with a word besides the pointer (a fact, or a fact that ends in a pointer phrase) → its mover hears one notice; an id in a pointer line and also in such a sentence tells too
 
     tests/run-suite close_names_lines        → exit 0 / 1"""
 import json, logging, os, pathlib, re, subprocess, sys, time
@@ -106,9 +105,9 @@ n0 = len(told); closes(5001, outcome_text=f"- Now {SH(5002)} behaves differently
 check("1 a completed named item is not told, though its id stands in a sentence that states a fact", named_told(n0) == [], named_told(n0))
 
 # ---- 2. pointer lines
-SKIPS = ("Duplicate of {}", "same as {}", "Superseded by {}.", "the retired-mover case rides on {}", "the first fix waits at {}", "also reworded {}", "reworded my open items ({}, {})", "PRs: {}", "PRs: {}, {}",
+SKIPS = ("Duplicate of {}", "same as {}", "Superseded by {}.", "also reworded {}", "reworded my open items ({}, {})", "PRs: {}", "PRs: {}, {}",
          "{}, {} and {}", "[{}](https://x.invalid/a)", "https://x.invalid/a ({})", "Fixes {}", "Follow-up of {}", "Part of {}", "Closes {}", "Depends on {}", "Blocked by {}", "Related to {}", "Parent: {}", "Continues {}",
-         "{}", "the E3 fix waits at {}", "Tracking: {}", "See {}", "Refs {}", "Relates to {}", "\uc911\ubcf5: {}", "\uad00\ub828 \uc774\uc288 {}", "\uad00\ub828: {}", "\ucc38\uace0 {}", "\ucc38\uc870: {}", "\ub3d9\uc77c: {}", "\ub300\uccb4: {}",
+         "{}", "Tracking: {}", "See {}", "Refs {}", "Relates to {}", "\uc911\ubcf5: {}", "\uad00\ub828 \uc774\uc288 {}", "\uad00\ub828: {}", "\ucc38\uace0 {}", "\ucc38\uc870: {}", "\ub3d9\uc77c: {}", "\ub300\uccb4: {}",
          "{}\uc640 {}")
 for k, line in enumerate(SKIPS, 1):
     ids = [SH(5100 + 4 * k)] + [SH(5101 + 4 * k + m) for m in range(line.count("{}") - 1)]
@@ -123,7 +122,11 @@ TELLS = ("{} now behaves the same as before except the retry limit", "The retry 
          "This supersedes the old plan, so {} must change", "We reworded the check; {} needs a new step", "Items: {} must now be redone", "PRs: the step of {} is now obsolete",
          "Fixes {} by removing the wait it rests on", "{} is obsolete, see https://x.invalid/a", "[{}](https://x.invalid/a) is obsolete", "Related: {} was dropped", "PRs: {} reverted", "blocked by {}, now cancelled",
          "depends on {} which was cancelled", "rides on {}, which was reverted", "Closes {} (limit now 10)", "Fixes {}: removes the cache", "Related: {} \ud55c\ub3c4\uac00 10\uc73c\ub85c \ubcc0\uacbd\ub428",
-         "same as {}, but the limit is 10 now", "{} is obsolete", "made {} unnecessary", "The key door now passes /tty (groundwork for {})")
+         "same as {}, but the limit is 10 now", "{} is obsolete", "made {} unnecessary", "The key door now passes /tty (groundwork for {})",
+         # a pointer phrase at the end of a line that states a fact: stage 2 (the model check) judges these, the heuristic never skips them
+         "the retired-mover case rides on {}", "the E3 fix waits at {}", "The release is now blocked by {}", "Will not do the export. Blocked by {}", "Dropped step 3; depends on {}",
+         "Scope narrowed to mobile only, see {}", "Feature removed; closes {}", "Switched the default to 30s, fixes {}", "Limit raised to 10; related {}", "The step is now automatic, continues {}",
+         "Premise false: the table is gone (closes {})", "\uc7ac\uc2dc\ub3c4\ub97c \uc81c\uac70\ud588\ub2e4 \ucc38\uace0 {}", "Migration cancelled \uc911\ubcf5 {}")
 for k, line in enumerate(TELLS, 1):
     got = one(5400 + 2 * k, 5401 + 2 * k, "- " + line.format(SH(5401 + 2 * k)) + "\n- Finished when it ships")
     check(f"3 a line that states a changed fact tells: {line}", len(got) == 1 and got[0][0] == f"g{5401 + 2 * k}", got)
