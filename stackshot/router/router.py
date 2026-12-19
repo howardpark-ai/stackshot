@@ -118,7 +118,7 @@ How to judge:
 - A front agent (one {_cfg.owner()} talks to) gets a notice live ONLY when the notice asks that agent or {_cfg.owner()} for an action or a decision (then "for_owner" is true when the ask is {_cfg.owner()}'s). A notice that informs, reports, acknowledges, names {_cfg.owner()} or owns an item on the board asks nothing: it is archived or merged, not passed. Background agents still get the operational notices: in a project with background agents, the one whose mandate covers the work (when no open item's work is in question, below); when none does, the one that builds or maintains (the builder); when the notice needs nobody to act, merged or archived. Never pass an operational notice to a front agent just because it owns a board item.
 - A notice about the work of one of the project's open items (listed in the message, each with its mover) goes to the agent doing that work: the item's "work by" agent when one is shown, else its mover, copied exactly from the agent list; the rule about front agents above still applies to that agent. It is about the item's work when it names the item, or is about its draft, file, pull request or document, or comes from the party the item waits on and answers or comments on that work. A mandate decides a notice only when it is about the work of no listed open item; a topic word in a mandate never outweighs the item's mover. This applies only when the notice asks that agent for something (a decision, a reply, a job, feedback on the work); a notice that only reports activity on a listed item (a subpage or a row added, a release or deploy report, a CI result) is ruled by the rules above, archived or merged, and an item shown with no agent is no reason to pass a notice to anyone.
 - A request to an agent is not made moot by the page's Current state looking as if it were already done: the state may be newer than the notice (compare the notice's "when" with the state's date). Pass the request to the agent whose mandate covers it, unless another notice of this batch is the same request.
-- A page debt (a session left its page update undone and "the page update is yours") goes to the background agent that keeps the page, else to the front agent (the message's "front agent" line: the page's own front agent while it lists one, else its fallback agent).
+- A page debt (a session left its page update undone and "the page update is yours") goes to the page's keeper when the message names one, else to the background agent that keeps the page, else to the front agent (the message's "front agent" line: the page's own front agent while it lists one, else its fallback agent).
 - A notice marked "author": "person" is a person's message: it is never archived, dropped or merged. Pass it to the agent that fits it, the mover or the doer of the item it is about, else the background agent whose mandate covers it, else the project's background agent. Pass it to a front agent only when it needs {_cfg.owner()} himself. When you cannot tell who should have it, pass it to the project's background agent named in the message; the message holds it for that agent's next turn. A notice marked "author": "machine" asks nothing and is archived unless its text asks an agent for something. A notice with also_held_by is on an anchor other pages hold too: it is ruled once, for the page it is about, and its target may be an agent of any page listed.
 - Do not pass a notice to the front agent to be safe. Never drop, merge or archive a notice that carries [for {_cfg.owner()}] or says "needs: decision": pass it to the front agent with "for_owner" true. A notice that only names {_cfg.owner()}, one of his aliases or a decision is not by itself a request: read what it asks.
 - A notice that is only an image or a file you cannot open is archived, and its reason starts with "image not read". Never drop a notice you could not read.
@@ -387,8 +387,20 @@ class Context:
 
     def live_background(self, root: str) -> str:
         """The project's background agent a message that is no need of the person goes to (as anchors.background_agent: the stored builder, else the first by mandate), skipping an agent that is gone (gone); "" when none is left."""
+        own = self.own_back(root)
+        if own:
+            return own[0]
         got = _anc.stored_builder(root, lambda: _first_ranked(root, self.reg, self.gone), "router_background", gone=self.gone)
         return got[0] if got else ""
+
+    def keeper_back(self, root: str) -> str:
+        """The keeper the page marks (anchors.marked_for) when it is a live background agent, else "": who takes the page's debt."""
+        mark = _anc.marked_for(root, self.reg)
+        return mark if mark and self.background(mark) and not self.gone(mark) else ""
+
+    def own_back(self, root: str) -> list[str]:
+        """The live background agents a sub-page lists for itself (anchors.own_background: its keeper mark first), [] when it is no sub-page or none is left: a notice of such a page is its own agents', never its hub's builder's."""
+        return [n for n in _anc.own_background(root, self.reg) if not self.gone(n)]
 
     def lead(self, root: str) -> str:
         """The project's lead: its keeper mark when that is a live background agent, else the lead the roster stores, else live_background; "" when it has none. Where a raw anchor notice goes when no
@@ -1789,6 +1801,9 @@ def prompt_for(root: str, rows: list[tuple[str, dict[str, Any]]], cx: Context, o
         lines.append("- (the page lists no agents)")
     lines.append(f"The project's front agent (the page's own while it lists one, else its fallback agent): {cx.main_agent(root) or '(none)'}")
     page_back = cx.live_background(_import_live().agent_root(root, cx.reg))
+    keeper = cx.keeper_back(root)
+    if keeper:
+        lines.append(f"The page's keeper (its own mark), who keeps the page and takes a page debt: {keeper}")
     lines.append(f"The project's background agent, for a person's message nobody else fits: {page_back or '(none: the front agent holds it for its next turn)'}")
     other = sorted({r2 for rs in (offered or {}).values() for r2 in rs})
     if other:
