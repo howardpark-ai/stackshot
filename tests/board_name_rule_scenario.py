@@ -5,6 +5,7 @@
   5  the board's name alone  refused for each configured board (a board added later through the config alone), case-folded; a name that merely contains the board's name is unchanged; the legacy list lets exactly its names through
   2  name_clash            the board's name is no other project's prefix; a project's longer prefix still claims its names; the board's own name belongs to one project (page map, record list, pending list)
   3  name_verdict          `get agent-name`'s checks (the register's own, and the rename's) give ok for the board forms and `prefix` for a name that fits neither
+  6  name_exempt          a name on `[board] name_exempt` passes the prefix rule (case-folded; none for a missing or malformed list); the board's name alone keeps the legacy list rule
   4  board_name            the name is the roster's name of this board (project_registry.own_board_name), "" when it cannot be told: then only the project's names pass
 
     tests/run-suite board_name_rule          → exit 0 / 1"""
@@ -103,6 +104,30 @@ try:
         check(f"5: a legacy value {bad_val!r} is no exemption", v.legacy_board_named() == set() and v.prefix_refusal("atlas", PRE, HERE, "atlas") is not None)
     _cfg.CFG = real_cfg
     check("5: with no list in the config, the board's name alone is refused", v.legacy_board_named() == set() and v.prefix_refusal("atlas", PRE, HERE, "atlas") is not None)
+finally:
+    _cfg.CFG = real_cfg
+
+# 6 ---------------------------------------------------------------------------------------------
+def exempt_config(val, legacy=None):
+    return {"board": {"name_exempt": val}, **({"behind_frontdoor": {"legacy_board_named": legacy}} if legacy is not None else {})}
+try:
+    _cfg.CFG = exempt_config(["ops-chief", "Front-Main"])
+    check("6: an exempt name passes the prefix rule", v.prefix_refusal("ops-chief", PRE, HERE, BOARD) is None)
+    check("6: an exempt name passes case-insensitively, in the list and in the name", v.prefix_refusal("OPS-Chief", PRE, HERE, BOARD) is None and v.prefix_refusal("front-main", PRE, HERE, BOARD) is None)
+    check("6: an exempt name passes with no board known", v.prefix_refusal("ops-chief", PRE, HERE, "") is None)
+    check("6: a name not on the list that breaks the prefix rule is still refused", v.prefix_refusal("ops-chief2", PRE, HERE, BOARD) is not None and v.prefix_refusal("other-name", PRE, HERE, BOARD) is not None)
+    pr.own_board_name = lambda: BOARD
+    check("6: get agent-name says ok for an exempt name", verdict("ops-chief") == ("ok", ""), verdict("ops-chief"))
+    check("6: get agent-name says prefix for a name that is not exempt", verdict("ops-chief2")[0] == "prefix")
+    _cfg.CFG = exempt_config([BOARD])
+    check("6: the board's name alone on the exempt list is still refused (legacy list rule unchanged)", v.prefix_refusal(BOARD, PRE, HERE, BOARD) is not None and verdict(BOARD)[0] == "prefix")
+    _cfg.CFG = exempt_config([BOARD], legacy=[BOARD])
+    check("6: ... and passes through the legacy list as before", v.prefix_refusal(BOARD, PRE, HERE, BOARD) is None)
+    for bad_val in (None, "ops-chief", {"a": 1}, [1, None, ""], []):
+        _cfg.CFG = exempt_config(bad_val)
+        check(f"6: a name_exempt value {bad_val!r} is none", v.prefix_refusal("ops-chief", PRE, HERE, BOARD) is not None)
+    _cfg.CFG = {}
+    check("6: with no key, nothing is exempt", v.prefix_refusal("ops-chief", PRE, HERE, BOARD) is not None)
 finally:
     _cfg.CFG = real_cfg
 
