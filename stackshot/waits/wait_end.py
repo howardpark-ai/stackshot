@@ -547,7 +547,7 @@ def overdue_gap(meta: dict[str, Any], facts: Facts, now: float) -> Gap | None:
 
 
 def event_gap_stored(meta: dict[str, Any]) -> Gap | None:
-    """A stored event wait that no event type reports (event_waits.live False, today a job_run): it turns only on its backstop day."""
+    """A stored event wait that no event type reports (event_waits.live False, today a job_run): it turns only on its backstop day. `job_ok <name>` is the live wait for a scheduled job."""
     if _watch.stored_kind(meta) != "event":
         return None
     phrase = str(meta.get("wait_event") or "").strip()
@@ -561,7 +561,7 @@ def event_gap_stored(meta: dict[str, Any]) -> Gap | None:
         return None
     cls = {_ew.JOB_RUN: "a scheduled job's run"}.get(spec.kind, spec.kind)
     day = _wt.stored_until(meta) or meta.get("ask_by") or meta.get("wake") or ""
-    return Gap(EVENT, 0, _clip(phrase, 90), spec.kind, f"the item waits on {cls} ({_clip(phrase, 60)!r}) and no event type tells the server when it ends; it can only come back on its backstop {day}".rstrip(), {}, token(EVENT, spec.kind, phrase), cls)
+    return Gap(EVENT, 0, _clip(phrase, 90), spec.kind, f"the item waits on {cls} ({_clip(phrase, 60)!r}) and no event type tells the server when it ends (job_run is not reported; wait on `job_ok <name>` to come back when a failing job's next run succeeds); it can only come back on its backstop {day}".rstrip(), {}, token(EVENT, spec.kind, phrase), cls)
 
 
 def handled_hashes(meta: dict[str, Any]) -> frozenset:

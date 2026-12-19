@@ -181,7 +181,7 @@ def watch_fire(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
                     return False
             except _ew.EventWaitError:
                 return False
-            if ev.get("kind") in _ew.REPORTED and now <= watch_floor(it):
+            if ev.get("kind") in _ew.FLOORED and now <= watch_floor(it):
                 return False
         meta = dict(it.get("metadata") or {})
         kind = _watch.stored_kind(meta)
@@ -397,7 +397,7 @@ def watch_mark(gid: str, cause: str, now: float, out: dict[str, list[tuple[str, 
         it = _load(gid)
         if not _watch.watches(it) or _watch.stored_kind(it.get("metadata") or {}) != _wl.LIST:
             return False
-        if ev is not None and ev.get("kind") in _ew.REPORTED and now <= watch_floor(it):
+        if ev is not None and ev.get("kind") in _ew.FLOORED and now <= watch_floor(it):
             return False
         meta = dict(it.get("metadata") or {})
         if not _wl_mark_save(gid, it, meta, [(i, what) for i in pick(meta)], now):

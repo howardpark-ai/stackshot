@@ -102,7 +102,7 @@ def evwait_report(ev: dict[str, Any], now: float | None = None, told: dict[str, 
             m = it.get("metadata") or {}
             if _watch.stored_kind(m) == _wl.LIST and _watch.watches(it):          # a wait on a list: every open event line this event answers is marked
                 hits = lambda meta: _wl.lines_for_event(meta, lambda ph: _ew.matches(_watching.event_spec(ph), ev))
-                if hits(m) and not (ev.get("kind") in _ew.REPORTED and now <= _watching.watch_floor(it)) and _watching.watch_mark(gid, "event", now, out, hits, _ew.arrival(ev), ev=ev):
+                if hits(m) and not (ev.get("kind") in _ew.FLOORED and now <= _watching.watch_floor(it)) and _watching.watch_mark(gid, "event", now, out, hits, _ew.arrival(ev), ev=ev):
                     fired.append(gid)
                     print(f"event wait: {gid} turned ({_ew.arrival(ev)})", file=sys.stderr, flush=True)
                 continue
@@ -114,7 +114,7 @@ def evwait_report(ev: dict[str, Any], now: float | None = None, told: dict[str, 
                 continue
             if not _ew.matches(sp, ev):
                 continue
-            if ev.get("kind") in _ew.REPORTED and now <= _watching.watch_floor(it):
+            if ev.get("kind") in _ew.FLOORED and now <= _watching.watch_floor(it):
                 continue
             if _watching.watch_fire(gid, "event", now, out, {"what": _ew.arrival(ev)}, ev=ev):
                 fired.append(gid)

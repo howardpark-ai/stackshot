@@ -523,6 +523,13 @@ def _jobalert_ok_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str
                 _writes.QUESTION.on = _writes.TERMINAL_ROW.on = False
     except ToolError as e:
         return 400, {"error": str(e)}
+    if not held:      # the run is news to an item that waits on `job_ok <unit>` (event_waits.py), outside the alert lock
+        from stackshot.service import event_waits as _evwaits
+        from stackshot.waits import event_waits as _ew
+        try:
+            _evwaits.evwait_report(_ew.event(_ew.JOB_OK, name=unit, what=f"{unit} on {host} ran successfully at {_jobalert_when(when)}, so its failure alert is closed"))
+        except Exception as e:  # noqa: BLE001  — the alert is closed either way; a wait that was not woken still has its backstop day
+            print(f"job-ok: waits on {unit} not woken: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     return 200, {"unit": unit, "host": host, "closed": done, "note": "" if done else (held or f"no open item for {_jobalert_mark(unit, host)}; nothing was closed")}
 
 

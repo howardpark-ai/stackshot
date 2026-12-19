@@ -116,8 +116,20 @@ check("resolved: a bare PR number is this repository's, run through the moved ta
 refused("resolved: a bare number with no repository of its own is refused", lambda: EW.resolved(P("pr_released 7"), ""), "no GitHub repository")
 check("text and words: the canonical phrase and the person's reading", EW.text(P("fleet_op many box-1")) == "fleet_op many box-1" and EW.words("pr_released o/r#7") == "PR #7 live (o/r)" and EW.words("pr_merged #7") == "PR #7 merged"
       and EW.words("recycle box-1") == "the next recycle of box-1" and EW.words("fleet_op many") == "the next fleet op over more than one session" and EW.words("fleet_op lane") == "the next fleet lane"
-      and EW.words("job_run nightly") == "the next run of job nightly" and EW.words("garbage in") == "garbage in", [EW.words(x) for x in ("pr_released o/r#7", "fleet_op many")])
+      and EW.words("job_run nightly") == "the next run of job nightly (not reported: only its backstop day ends this wait)" and EW.words("garbage in") == "garbage in", [EW.words(x) for x in ("pr_released o/r#7", "fleet_op many")])
+check("parse: job_ok takes one job name, with or without .service; job_run still parses; a job_ok with no name or two is refused with the form",
+      P("job_ok nightly") == EW.Spec("job_ok", "nightly") and P("JOB_OK nightly.service") == EW.Spec("job_ok", "nightly.service") and P("job_run nightly") == EW.Spec("job_run", "nightly")
+      and "job_ok <name>" in EW.problem("job_ok") and "job_ok <name>" in EW.problem("job_ok a b") and "job_ok <name>" in EW.FORMS, EW.problem("job_ok"))
+check("live: job_ok is live, job_run is not, and the job_run refusal and the forms say what to wait on",
+      EW.live(P("job_ok nightly")) and not EW.live(P("job_run nightly")) and "job_ok <name>" in EW.problem("job_run") and "not reported" in EW.problem("job_run") and "job_run" not in EW.FORMS, EW.problem("job_run"))
 ev = EW.event
+check("matches: job_ok ends on that job's report only, the .service ending on either side is the same job, a longer name is another job, and a job_run report does not end it",
+      EW.matches(P("job_ok nightly"), ev("job_ok", name="nightly.service")) and EW.matches(P("job_ok nightly.service"), ev("job_ok", name="nightly")) and EW.matches(P("job_ok nightly"), ev("job_ok", name="nightly"))
+      and not EW.matches(P("job_ok nightly"), ev("job_ok", name="nightly-2.service")) and not EW.matches(P("job_ok nightly"), ev("job_ok", name="weekly.service"))
+      and not EW.matches(P("job_ok nightly"), ev("job_run", name="nightly")) and not EW.matches(P("job_run nightly"), ev("job_ok", name="nightly")), None)
+check("words and arrival: job_ok reads as the job's next successful run",
+      EW.words("job_ok nightly") == "the next successful run of job nightly, once it has failed" and EW.arrival(ev("job_ok", name="nightly.service")) == "job nightly.service ran successfully after a failure", None)
+check("report: job_ok is no kind a machine reports with client.py event (the job-ok report is its only source)", EW.JOB_OK not in EW.REPORTED and EW.JOB_OK in EW.FLOORED and EW.JOB_RUN in EW.REPORTED, None)
 check("matches: a PR by its key, a recycle by machine (any when the wait names none), a fleet op by verb / any / many (needs a count over one) and machine, a job by name",
       EW.matches(P("pr_released o/r#7"), ev("pr_released", "o/r#7")) and not EW.matches(P("pr_released o/r#7"), ev("pr_released", "o/r#8")) and not EW.matches(P("pr_released o/r#7"), ev("pr_merged", "o/r#7"))
       and EW.matches(P("recycle"), ev("recycle", machine="box-1")) and EW.matches(P("recycle box-1"), ev("recycle", machine="box-1")) and not EW.matches(P("recycle box-2"), ev("recycle", machine="box-1"))
@@ -264,6 +276,22 @@ with TestClient(server.mcp.http_app()) as c:
     check("route: another job's run does not end it", res.status_code == 200 and res.json()["woken"] == [] and mt(35).get("wait_kind") == "event", res.text)
     res = c.post("/client/event", json={"kind": "job_run", "name": "nightly"}, headers=h)
     check("route: …its own run does", res.status_code == 200 and res.json()["woken"] == [_gh.shown("a35")] and mt(35).get("mover") == BACK, res.text)
+    # a scheduled job's failure alert closing: client.py job-ok, as sala's job hook posts it
+    item(36, wait_kind="event", wait_event="job_ok nightly", ask_by=day(5), mover=BACK, needs=[], subject="[home] waits for the job to run green")
+    item(37, wait_kind="event", wait_event="job_ok weekly.service", ask_by=day(5), mover=BACK, needs=[], subject="[home] another job")
+    ok = {"unit": "nightly.service", "host": "testbox", "time": "2026-12-19T01:00:00Z"}
+    res = c.post("/client/job-ok", json={**ok, "unit": "other.service"}, headers=h)
+    check("route: a job-ok report of another job ends neither wait", res.status_code == 200 and mt(36).get("wait_kind") == "event" and mt(37).get("wait_kind") == "event", (res.status_code, res.text))
+    res = c.post("/client/job-ok", json=ok, headers=h)
+    check("route: a job-ok report of nightly.service turns the `job_ok nightly` wait to its mover and not the other job's", res.status_code == 200 and mt(36).get("mover") == BACK and "wait_kind" not in mt(36)
+          and "nightly.service on testbox ran successfully" in mt(36)["woke"]["what"] and mt(37).get("wait_kind") == "event", (res.status_code, res.text, mt(36)))
+    res = c.post("/client/job-ok", json={**ok, "unit": "weekly.service"}, headers=h)
+    check("route: …the `job_ok weekly.service` wait ends on the report that names the unit", res.status_code == 200 and "wait_kind" not in mt(37) and mt(37).get("mover") == BACK, (res.status_code, res.text, mt(37)))
+    item(38, wait_kind="event", wait_event="job_run nightly", ask_by=day(5), mover=BACK, needs=[], subject="[home] a job_run wait is not ended by a job-ok")
+    res = c.post("/client/job-ok", json={**ok, "time": "2026-12-19T02:00:00Z"}, headers=h)
+    check("route: a job_run wait is not turned by a job-ok report", res.status_code == 200 and mt(38).get("wait_kind") == "event", (res.status_code, res.text))
+    res = c.post("/client/event", json={"kind": "job_ok", "name": "nightly"}, headers=h)
+    check("route: client.py event does not take job_ok", res.status_code == 400 and "kind is one of" in res.json().get("error", ""), res.text)
     # a provision op over four sessions, as the fleet tool reports the end of every op
     item(80, wait_kind="event", wait_event="fleet_op provision", ask_by=day(5), mover=BACK, needs=[], subject="[home] a provision wait")
     item(81, wait_kind="event", wait_event="fleet_op many", ask_by=day(5), mover=BACK, needs=[], subject="[home] a many wait")
@@ -406,13 +434,15 @@ out = _update_svc._update("a64", sender=BACK, wait_kind="event", wait_event="rec
 check("backstop: tomorrow is accepted, and a recycle wait carries no 'nothing tells the server' line", mt(64).get("wait_kind") == "event" and "Nothing tells the server" not in out, out[-400:])
 refused("backstop: …moving the stored backstop into the past later is refused as well", lambda: _update_svc._update("a64", sender=BACK, ask_by=day(-1)), "is not after now")
 out = _update_svc._update("a64", sender=BACK, wait_kind="event", wait_event="job_run nightly", ask_by=day(3), mover=BACK)
-check("live: a wait on an event nothing reports yet (a job run) says so in the reply and names its backstop", "Nothing tells the server of this event yet" in out and day(3) in out, out[-500:])
+check("live: a wait on an event nothing reports (a job run) says so in the reply, points at job_ok and names its backstop", "Nothing tells the server of this event" in out and "wait on `job_ok <name>`" in out and day(3) in out, out[-500:])
+out = _update_svc._update("a64", sender=BACK, wait_kind="event", wait_event="job_ok nightly", ask_by=day(3), mover=BACK)
+check("live: …a job_ok wait is stored with no 'nothing tells the server' line and says how it ends", mt(64).get("wait_event") == "job_ok nightly" and "Nothing tells the server" not in out and "client.py job-ok" in out, out[-500:])
 for ph in ("fleet_op many", "fleet_op provision", "fleet_op lane box-1"):
     out = _update_svc._update("a64", sender=BACK, wait_kind="event", wait_event=ph, ask_by=day(3), mover=BACK)
     check(f"live: a `{ph}` wait is live, so the reply carries no 'nothing tells the server' line", "Nothing tells the server" not in out and "the fleet tool reports the end of each op" in out, out[-500:])
 check("live: …the pure test says which are live (PR kinds, recycle, every fleet_op form) and which are not (job_run)",
       all(EW.live(P(x)) for x in ("pr_released 7", "pr_merged o/r#7", "recycle", "recycle box-1", "fleet_op recycle", "fleet_op reboot", "fleet_op any", "fleet_op many", "fleet_op provision", "fleet_op update box-1", "fleet_op lane")) and not EW.live(P("job_run nightly")), None)
-check("live: …the tool text says the same (every fleet_op form live, job_run on its backstop) and that the day starts at 00:00 in the instance timezone", "every fleet_op form" in _wt_text._MODEL_FORM and "fleet_op recycle, reboot or any" not in _wt_text._MODEL_FORM and "job_run wait turns only on its backstop" in _wt_text._MODEL_FORM and "00:00 of that day in the instance timezone" in _wt_text._MODEL_FORM, None)
+check("live: …the tool text says the same (every fleet_op form live, job_run on its backstop) and that the day starts at 00:00 in the instance timezone", "every fleet_op form" in _wt_text._MODEL_FORM and "fleet_op recycle, reboot or any" not in _wt_text._MODEL_FORM and "job_run is not reported" in _wt_text._MODEL_FORM and "job_ok <job>" in _wt_text._MODEL_FORM and "00:00 of that day in the instance timezone" in _wt_text._MODEL_FORM, None)
 
 check("alias: the first name of the kind (sala_op) is still read, as a phrase and as a report, and stored as fleet_op", P("sala_op Lane box-1") == EW.Spec("fleet_op", "lane", "box-1") and EW.text(P("sala_op many")) == "fleet_op many"
       and rep({"kind": "sala_op", "verb": "update"})["kind"] == "fleet_op" and "sala" not in EW.FORMS.lower(), None)
@@ -454,7 +484,9 @@ check("client.py event: a refusal prints its reason and exits 1; no --kind print
 err = io.StringIO()
 with contextlib.redirect_stderr(err): rc = client.main(["client.py", "event"])
 check("client.py event with no kind: usage on stderr, exit 1", rc == 1 and "usage: client.py event --kind" in err.getvalue(), err.getvalue())
-check("client.py's help names the verb and says how to wait for it", "client.py event --kind recycle|fleet_op|job_run" in client.__doc__ and 'wait_kind="event"' in client.__doc__, None)
+check("client.py's help names the verb and says how to wait for it", "client.py event --kind recycle|fleet_op [" in client.__doc__ and 'wait_kind="event"' in client.__doc__, None)
+_help = pathlib.Path(SCR, "fleet_usage_pin.txt").read_text(encoding="utf-8")
+check("client.py's help says job_run is not reported and job_ok <name> is the wait, and that job-ok turns such a wait", 'job_run is not reported: wait on\n                                "job_ok <name>"' in _help and "waits on `job_ok <unit>`" in _help, None)
 # ================================================================ the real reader behind checks.pr_merged is shared with the done check (pr_state.py)
 from stackshot.github import pr_state as _prs
 class _Cl:

@@ -472,13 +472,14 @@ runs on every box.
                                 once, by hand: the same rule for every pull request whose merge is in the last-good commit and in the
                                 checkout's HEAD. --dry-run lists what it would close, tick and tell, and writes nothing.
                                 Exit 0 · 1 refused or not reached.
-  client.py event --kind recycle|fleet_op|job_run [--machine M] [--verb V] [--name N] [--sessions N] [--result R] [--text "<what happened>"]
+  client.py event --kind recycle|fleet_op [--machine M] [--verb V] [--sessions N] [--result R] [--text "<what happened>"]
                                 a fleet script reports an event an item may wait on (an event wait: update(wait_kind="event",
                                 wait_event="fleet_op many", until=<backstop day>)). The server turns every open item whose event wait this
                                 one ends to its post-wake mover with what happened, and prints the items it woke. fleet_op needs --verb (the
                                 op: lane, provision, update, recycle …) and reports --sessions (how many sessions the op covered; "fleet_op
-                                many" waits for an op over more than one); job_run needs --name; --machine is the token's when left off. The
-                                fleet tool posts one fleet_op report at the end of every op; nothing posts job_run yet. A
+                                many" waits for an op over more than one); --machine is the token's when left off. The
+                                fleet tool posts one fleet_op report at the end of every op. job_run is not reported: wait on
+                                "job_ok <name>" to come back when a failing job's next run succeeds (client.py job-ok ends it). A
                                 recycle (client.py recycled) and a PR's release (client.py released) are reported by their own hooks.
                                 Exit 0 reported · 1 refused or not reached.
   client.py job-failed <unit> <host> <ISO-Z time of the failing run> <project>
@@ -486,7 +487,7 @@ runs on every box.
                                 for a scheduled job's failure hook and its success hook (no --sender: the label is `job alert`). job-failed files ONE board item
                                 per (unit, host) for the project's builder (<project> = a project page key, a `scope/project` label, or a single `-` when the unit has none; a `-` or
                                 a project this server has no page for is filed under the builder of the general project [job_alert] fallback_project names, and the item says so; none set is refused), or, when that item is open, adds the
-                                run's time to it and counts it; prints the item's id, exit 0. job-ok closes the open item of (unit, host) with the run's time as the reason;
+                                run's time to it and counts it; prints the item's id, exit 0. job-ok closes the open item of (unit, host) with the run's time as the reason, and turns every item that waits on `job_ok <unit>` (the unit with or without .service);
                                 with none open (or the success older than the item's latest failed run) it prints nothing and exits 0, and sending it twice closes once.
                                 Exit 1 and the reason on stderr when refused, not reached or misused (usage): a caller that must not fail on it ignores the status,
                                 and re-sends a job-ok that did not arrive.
