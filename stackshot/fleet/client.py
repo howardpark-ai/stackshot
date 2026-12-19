@@ -181,7 +181,7 @@ runs on every box.
                                 post project-agent-retire), a line over 600 characters or with a control character or a backslash, an ambiguous slug, a page that is not
                                 a hub · 403 a name as --sender, or a session that is neither the keeper mark's agent nor a front agent · 404 unknown project, or <name>
                                 not listed (list it first with post project-agent) · 503 the record cannot be written.
-  client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>]
+  client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>] [--check-only]
                                 rename an agent's entry in the project's agents map in the project record (<project> = its id, page key or bare
                                 slug), in place: the entry keeps its mandate text, its place in the map and its front or background side. The page's
                                 `agents:` block follows (project_verbs.agent_rename): written from the record, or, when the page lists agents the record lacks, only the renamed agent's own lines (its key, its name in those agents' mandate text, the `agent:` line of a sub-page) with the page-only agents left as they are and named in the answer's note; the registry, projects.json and
@@ -197,6 +197,10 @@ runs on every box.
                                 (another rename of that page is inside gbrain) · 400 a missing field, a bad name, NEW with neither the project's
                                 prefix (<project name>-) nor its board's name (<board>-), OLD and NEW the same, an ambiguous slug, a page that is not a hub · 403 not the form · 404 unknown project · 503 the record cannot be written.
                                 A page that could not be written is told in the answer's "mirror" (state "failed") and the note: the record is right.
+                                --check-only (the body's `check_only: true`) runs every refusal of the real call (the name rule with `[board] name_exempt`,
+                                "<NEW> is already listed", "<OLD> is not listed", the gate, the project) and writes nothing: the registry, the page, the
+                                timeline and the contacts stay as they are. A refusal is the same status and text as the real call's; a pass is 200
+                                {"ok": true, "checked": true, "renamed": false}, and the rename is still to be asked for without the flag.
   client.py post project-agent-retire <project> <name> [--sender <label>]
                                 sala retired a session: stackshot takes the agent off its project (<project> = its id, page key or bare slug). The
                                 server takes the agent off the project's agents map in the project record (a pending entry of the name goes with it),
@@ -1490,13 +1494,15 @@ def project_agent_mandate(argv: list[str]) -> int:
     return _post_json("project-agent-mandate", {"project": a[0].strip(), "name": a[1].strip(), "mandate": opt["mandate"], "sender": sender}, "mandate not changed", 120.0)     # the page's gbrain read, write and read back
 
 
-PROJECT_AGENT_RENAME_USAGE = "usage: client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>]"
+PROJECT_AGENT_RENAME_USAGE = "usage: client.py post project-agent-rename <project> <OLD> <NEW> [--sender <label>] [--check-only]"
 
 
 def project_agent_rename(argv: list[str]) -> int:
-    """`post project-agent-rename <project> <OLD> <NEW> [--sender L]`: rename an agent's entry on the project's page in place → the server's
-    JSON on stdout, exit 0 (renamed, or already renamed); 1 and the reason on stderr when refused, not reached or misused."""
+    """`post project-agent-rename <project> <OLD> <NEW> [--sender L] [--check-only]`: rename an agent's entry on the project's page in place → the server's
+    JSON on stdout, exit 0 (renamed, or already renamed; with --check-only: nothing is written and the answer is {"ok": true, "checked": true, "renamed": false}); 1 and the reason on stderr when refused, not reached or misused."""
     a, opt = list(argv), {}
+    check_only = "--check-only" in a
+    a = [x for x in a if x != "--check-only"]
     if "--sender" in a:
         i = a.index("--sender")
         if i + 1 >= len(a): print(f"--sender needs a value\n{PROJECT_AGENT_RENAME_USAGE}", file=sys.stderr); return 1
@@ -1504,6 +1510,7 @@ def project_agent_rename(argv: list[str]) -> int:
     if len(a) != 3 or not all(x.strip() for x in a) or any(x.startswith("--") for x in a):
         print(PROJECT_AGENT_RENAME_USAGE, file=sys.stderr); return 1
     body = {"project": a[0].strip(), "old": a[1].strip(), "new": a[2].strip()}
+    if check_only: body["check_only"] = True
     if opt.get("sender", "").strip(): body["sender"] = opt["sender"].strip()
     return _post_json("project-agent-rename", body, "agent not renamed", 300.0)     # gbrain reads, writes and reads back the page (up to 120 s each), as post project waits
 
