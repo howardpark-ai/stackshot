@@ -1791,7 +1791,7 @@ check(f"tests.yml: the plan is made once, by the shards job: `suitemap.py plan -
 select_step = next(st for st in pj["steps"] if st.get("id") == "select")
 check("tests.yml: the shards job makes a pull request's selection once (the `select` step, for a pull request only, `suitemap.py select --map .suitemap/map.json --to HEAD --base HEAD^1`, a failure of it is every suite) and hands it on as `selected`, with `large` from the plan",
       [k for k in pj["outputs"] if not k.startswith("shard")] == ["matrix", "large", "selected"] and "steps.plan.outputs.large" in pj["outputs"]["large"] and "steps.select.outputs.selected" in pj["outputs"]["selected"]
-      and select_step["if"].strip() == "github.event_name == 'pull_request'" and "suitemap.py select --map .suitemap/map.json --to HEAD --base HEAD^1)" in select_step["run"] and "sel=all" in select_step["run"]
+      and select_step["if"].strip() == "github.event_name == 'pull_request' || github.event_name == 'merge_group'" and "suitemap.py select --map .suitemap/map.json --to HEAD --base \"$base\" $slice)" in select_step["run"] and "base=HEAD^1" in select_step["run"] and "sel=all" in select_step["run"]
       and plan_step["env"]["SELECTED"] == "${{ steps.select.outputs.selected }}" and "--only $SELECTED" in plan_step["run"] and "pull_request" in plan_step["run"], (select_step, plan_step))
 check("tests.yml: every shard runs the list the plan job gave it (its own output, by the matrix index) and plans nothing, PLAINLY on every event: `suitemap.py run -T \"$SUITE_T\" --report .suitemap/run-<shard>.json`: no measure, no --prev, no strace, no map or cache read in the shard",
       measure_step["env"]["SELECTED"] == "${{ needs.shards.outputs[format('shard{0}', matrix.shard)] }}" and "if" not in measure_step and "$SELECTED" in measure_step["run"]
@@ -1812,7 +1812,7 @@ check_step = next(st for st in uj["steps"] if st.get("name") == "check that ever
 check("tests.yml: the shards' reports are downloaded (every artifact suiterun-shard-*, merged into one folder) and checked by `suitemap.py complete` over every file in it; a missing folder or no report fails the check, which the verdict step reads (continue-on-error, so the verdict names what is wrong)",
       reports_step["uses"].startswith("actions/download-artifact@") and reports_step["with"]["pattern"] == "suiterun-shard-*" and reports_step["with"]["merge-multiple"] is True and reports_step["with"]["path"] == ".suitemap/ran"
       and check_step["id"] == "check" and check_step["continue-on-error"] is True and check_step["if"] == reports_step["if"]
-      and "suitemap.py complete \"$@\"" in check_step["run"] and ".suitemap/ran/run-*.json" in check_step["run"] and "no shard handed on a report" in check_step["run"], (reports_step, check_step))
+      and "suitemap.py complete ${ONLY:+--only \"$ONLY\"} \"$@\"" in check_step["run"] and ".suitemap/ran/run-*.json" in check_step["run"] and "no shard handed on a report" in check_step["run"], (reports_step, check_step))
 verdict = next(st for st in uj["steps"] if st.get("name") == "run every suite, measured")
 check("tests.yml: the verdict step reads the proof, the plan, the shards and the check that every suite ran, and nothing else",
       all(verdict["env"].get(v, "") == "${{ " + k + " }}" for k, v in (("needs.proof.outputs.proven", "PROVEN"), ("needs.proof.outputs.run_id", "RUN_ID"),
@@ -2162,6 +2162,62 @@ check("select step, a ready pull request whose selection fails: every suite runs
       fl_rc == 0 and asked_select(fl_log) and len(fl_lines) == 1 and sorted(fl_lines[0].split("=", 1)[1].split()) == sorted(every) and "::warning::the suite selection failed: running every suite" in fl_out, (fl_rc, fl_log, fl_out[-300:], fl_lines[:1]))
 check("tests.yml: the select step reads no READY (a ready pull request's first run has no shortcut to every suite), and the pull_request trigger is unchanged: opened, synchronize, reopened and ready_for_review",
       "READY" not in (select_step.get("env") or {}) and "READY" not in select_step["run"] and y[True]["pull_request"]["types"] == ["opened", "synchronize", "reopened", "ready_for_review"], (select_step.get("env"), y[True]["pull_request"]))
+# A merge-queue entry's select step: the same step, run for the event merge_group. The base is the queue's base (github.event.merge_group.base_sha), `--slice` carries the day number, and anything wrong is every suite.
+QBASE = "0123456789abcdef0123456789abcdef01234567"
+def select_mg(bindir=LOGBIN, **env):
+    LOGF.write_text("")
+    out = T / "gh_output"; out.write_text("")
+    e = {"PATH": f"{bindir}:{os.environ['PATH']}", "HOME": str(T), "GITHUB_OUTPUT": str(out), "SUITEMAP_STRACE": "0", "STUB_ROOT": str(CHECKOUT), "EVENT": "merge_group", **env}
+    r = subprocess.run(["bash", "-e", "-c", select_step["run"]], capture_output=True, text=True, env=e, cwd=str(NOMAP_DIR))
+    return r.returncode, out.read_text().splitlines(), LOGF.read_text().splitlines(), r.stdout + r.stderr
+mg_rc, mg_lines, mg_log, mg_out = select_mg(QUEUE_BASE=QBASE)
+mg_sel = [l for l in mg_log if " select " in " " + l + " "]
+today_n = int(time.time() // 86400)
+mg_day = re.search(r"--slice (\d+)", mg_sel[0]) if mg_sel else None
+check("select step, a merge-queue entry: the selection is made by `suitemap.py select ... --to HEAD --base <the queue's base> --slice <the day number, UTC>`, not against HEAD^1",
+      mg_rc == 0 and len(mg_sel) == 1 and f"--base {QBASE}" in mg_sel[0] and "HEAD^1" not in mg_sel[0] and mg_day and today_n - 1 <= int(mg_day.group(1)) <= today_n + 1 and len(mg_lines) == 1, (mg_rc, mg_log, mg_lines[:1]))
+check("select step, a merge-queue entry with no map (the stub's select finds none): every suite, as one `selected=` line", sorted(mg_lines[0].split("=", 1)[1].split()) == sorted(every), mg_lines[:1])
+fm = select_mg(FAILBIN, QUEUE_BASE=QBASE)
+nb = [select_mg(QUEUE_BASE=b) for b in ("", "main", "abc;rm")]
+check("select step, a merge-queue entry whose selection fails, or whose base is no commit id (empty, a name, shell text): every suite, one line, warned, and no selection is asked for when the base is not an id",
+      fm[0] == 0 and sorted(fm[1][0].split("=", 1)[1].split()) == sorted(every) and "::warning::the suite selection failed" in fm[3]
+      and all(rc == 0 and len(ls) == 1 and sorted(ls[0].split("=", 1)[1].split()) == sorted(every) and not [l for l in lg if " select " in " " + l + " "] and "::warning::the queue's base is not a commit id" in o for rc, ls, lg, o in nb), (fm[:2], nb))
+(T / "pickbin").mkdir(exist_ok=True)
+(T / "pickbin" / "uv").write_text(f"""#!/bin/sh
+echo "$@" >> "{LOGF}"
+case "$*" in *suitemap.py*select*) echo "" ; exit 0;; esac
+exec {STUB}/uv "$@"
+""")
+os.chmod(T / "pickbin" / "uv", 0o755)
+em = select_mg(T / "pickbin", QUEUE_BASE=QBASE)
+(T / "pickbin2").mkdir(exist_ok=True)
+(T / "pickbin2" / "uv").write_text(f"""#!/bin/sh
+echo "$@" >> "{LOGF}"
+case "$*" in *suitemap.py*select*) echo "aa bb"; exit 0;; esac
+exec {STUB}/uv "$@"
+""")
+os.chmod(T / "pickbin2" / "uv", 0o755)
+pk = select_mg(T / "pickbin2", QUEUE_BASE=QBASE)
+pr_empty = select_mg(T / "pickbin", EVENT="pull_request")
+check("select step: an entry whose selection comes out empty runs every suite (fail closed), one that names suites hands on exactly those, and a pull request with an empty selection still hands on none",
+      em[0] == 0 and sorted(em[1][0].split("=", 1)[1].split()) == sorted(every) and pk[0] == 0 and pk[1] == ["selected=aa bb"] and pr_empty[0] == 0 and pr_empty[1] == ["selected="], (em[1][:1], pk[1], pr_empty[1]))
+rc7, pg, _ = plan_sh(" ".join(every[:3]), event="merge_group")
+rc8, ph, _ = plan_sh(" ".join(every[:3]), event="push")
+check("plan step: a merge-queue entry plans its picks and slice alone (three suites here, none large), main's push plans every suite whatever SELECTED holds, and an entry with no selection plans every suite",
+      rc7 == 0 and exactly(pg, every[:3]) and pg["large"] == ["false"] and rc8 == 0 and exactly(ph, every) and "large" not in ph and exactly(pe, every), (rc7, rc8, pg.get("large")))
+ONLY_BAD = step_sh(check_step, ONLY="aa;bb")
+check("check step: the planned suites go to `complete --only` for an entry (the `selected` output, only on merge_group) and to nothing for main's push, and shell text in them fails the step before anything runs",
+      "needs.shards.outputs.selected" in check_step["env"]["ONLY"] and "github.event_name == 'merge_group'" in check_step["env"]["ONLY"] and ONLY_BAD[0] == 2 and "WOULD" not in ONLY_BAD[1], (check_step["env"], ONLY_BAD[:2]))
+# the plan of an entry is balanced on the picked set: a few picks plus the slice fill the shards the set needs (ceil(n / SHARD_BUDGET), at most six), and the lists differ by no more than the longest suite
+mg_set = sorted(set(every[:15]) | set(sm.slice_names(every, 3)))
+rc9, pm, _ = plan_only(mg_set, "--map", str(TIMES))
+loads = [sum(secs_t.get(n, med_t) for n in pm[f"shard{i}"]) for i in used(pm)]
+check("plan --only on an entry's picked set plus the slice: every name in exactly one list, the shards the set needs (ceil(n / SHARD_BUDGET)) run, and the lists' seconds differ by no more than the longest suite (balanced on the set, not on every suite)",
+      rc9 == 0 and exactly(pm, mg_set) and len(used(pm)) == sc(len(mg_set)) and max(loads) - min(loads) <= max(secs_t.get(n, med_t) for n in mg_set), (rc9, used(pm), loads))
+check("slice rule: a suite is in the slice one day of every four, the same names for the same day, about a quarter of the suites a day, and every real suite is in some slice within four days",
+      all(sorted(n for d in range(d0, d0 + 4) for n in sm.slice_names(every, d)) == sorted(every) for d0 in (0, 1, 19700, 20438, 20442))
+      and sm.slice_names(every, 20438) == sm.slice_names(list(reversed(every)), 20438) and sm.SLICE_EVERY == 4
+      and all(len(every) * 0.1 <= len(sm.slice_names(every, d)) <= len(every) * 0.4 for d in range(20430, 20450)), [len(sm.slice_names(every, d)) for d in range(20430, 20450)])
 # the draft/action condition decides nothing about which suites run any more: the only `if:` that still reads it is the notice of the tip of main (a notice, never a gate)
 FULL_EXPR = "github.event.pull_request.draft == false && github.event.action != 'synchronize'"
 check("tests.yml: no step or job `if:` that decides which suites run or what is judged reads the draft flag or the event's action: only the step that looks at main's tip does, in the one form",
@@ -2338,6 +2394,26 @@ check("complete: a report that is not there fails it", cx[0] == 1 and "cannot be
 ck = complete_of(report(here, kind="map"))
 check("complete: a file of another kind fails it", ck[0] == 1 and "is not a report of a plain run" in ck[1], ck)
 check("complete: a good report beside a bad one still fails (one unreadable file never makes the rest pass)", complete_of(report(here), report(here, raw="not json"))[0] == 1)
+# a merge-queue entry runs its picks and the day's slice (`select --slice`): `complete --only <them>` wants exactly those suites, once each, none failed
+plan3 = " ".join(here[:3])
+def complete_only(planned, *paths):
+    r = tool("complete", "--only", planned, *paths)
+    return r.returncode, r.stdout + r.stderr
+co_ok = complete_only(plan3, report(here[:2]), report(here[2:3]))
+co_miss = complete_only(plan3, report(here[:2]))
+co_extra = complete_only(plan3, report(here[:4]))
+co_fail = complete_only(plan3, report(here[:3], failed=(here[1],)))
+co_dup = complete_only(plan3, report(here[:2]), report(here[1:3]))
+co_ghost = complete_only(plan3 + " ghost", report(here[:3]))
+co_none = complete_only("", report(here[:3]))
+check("complete --only: the reports hold exactly the planned suites, once each, none failed: exit 0, and the count is the plan's, not the checkout's",
+      co_ok[0] == 0 and f"all {len(here[:3])} suites" in co_ok[1] and f"all {len(here)} suites" not in co_ok[1], co_ok)
+check("complete --only: a planned suite in no report fails it and is named; a suite that ran but was not planned fails it; a planned suite that failed or ran twice fails it",
+      co_miss[0] == 1 and f"in no report (not run): {here[2]}" in co_miss[1] and co_extra[0] == 1 and f"not a planned suite of this checkout: {here[3]}" in co_extra[1]
+      and co_fail[0] == 1 and f"failed: {here[1]}" in co_fail[1] and co_dup[0] == 1 and f"in more than one report: {here[1]}" in co_dup[1], (co_miss, co_extra, co_fail, co_dup))
+check("complete --only: a plan with a name that is no suite of this checkout, or with no name, fails it (a stale or empty plan never passes by wanting less), and with no --only every suite is wanted as before",
+      co_ghost[0] == 1 and "ghost" in co_ghost[1] and co_none[0] == 1 and complete_of(report(here[:3]))[0] == 1, (co_ghost, co_none))
+
 check("suitemap.py has no `stamp` command any more (the proof of a commit is the queue run's own check, read by the proof job), and `complete` is listed in the usage",
       tool("stamp", "--sha", "x").returncode == 2 and "complete" in tool("--help").stdout, tool("stamp").stderr[-200:])
 
@@ -2400,14 +2476,14 @@ for what, new in VERD_MUT.items():
     mutated = WF_TEXT.replace(VERD_OLD, new, 1)
     check(f"mutation: with {what} in tests.yml, the verdict wiring check fails (and the text did contain it)", WF_TEXT.count(VERD_OLD) == 1 and mutated != WF_TEXT and not verdict_wired(yaml.safe_load(mutated)), what)
 MUT_STRUCT = {
-    "the check step's `complete` call": (WF_TEXT.replace("suitemap.py complete \"$@\"", "suitemap.py list"), "check step"),
+    "the check step's `complete` call": (WF_TEXT.replace("suitemap.py complete ${ONLY:+--only \"$ONLY\"} \"$@\"", "suitemap.py list"), "check step"),
     "the check step's own condition": (WF_TEXT.replace("        id: check\n        if: needs.changes.outputs.fast != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.proof.outputs.proven != 'true') || github.event_name == 'merge_group')\n", "        id: check\n        if: github.event_name == 'pull_request'\n"), "check step"),
 }
 for what, (mutated, _) in MUT_STRUCT.items():
     yy = yaml.safe_load(mutated)
     cs = next(s for s in yy["jobs"]["suites"]["steps"] if s.get("name") == "check that every suite ran")
     check(f"mutation: with {what} spoiled in tests.yml, a queue entry would no longer run the check (the structure check sees it)",
-          mutated != WF_TEXT and not ("suitemap.py complete \"$@\"" in cs["run"] and holds(cs["if"], *EVENTS[MG][:2]) is True), what)
+          mutated != WF_TEXT and not ("suitemap.py complete ${ONLY:+--only \"$ONLY\"} \"$@\"" in cs["run"] and holds(cs["if"], *EVENTS[MG][:2]) is True), what)
 
 # ---- the scheduled refresh (suitemap-refresh.yml): the map is made here, no longer by the gate
 RF_PATH = os.path.join(SCR, "..", ".github", "workflows", "suitemap-refresh.yml")
@@ -3467,6 +3543,25 @@ check("BASE 18 with no origin/main and no --base the pick is the old one (main's
       rc == 0 and out == ["all"] and ".github/workflows/ci.yml: the harness" in err and "counts everything since the map" in err and "`--base <sha>` narrows it" in err, (rc, out, err))
 rc, out, err = bsel(fa_head, base="0" * 40)
 check("BASE 19 a --base that is no commit here and cannot be fetched is said, and the pick is the old one", rc == 0 and out == ["all"] and "is no commit of this checkout" in err and "counts everything since the map" in err, (rc, out, err))
+# a merge-queue entry's pick: `select --slice DAY` adds the day's rolling slice to what the diff reaches; `all` stays `all`
+def ssel(head, day, base=main_now):
+    r = brun("select", "--map", str(BM), "--to", head, "--base", base, "--slice", str(day))
+    return r.returncode, r.stdout.split(), r.stderr
+UNIVERSE = ["new", "s1", "s2", "s3", "s4", "s5", "s6"]
+fa_head = change(fa)
+picked = ["new", "s1", "s2"]
+per_day = {d: ssel(fa_head, d) for d in range(8)}
+check("SLICE 1 select --slice: the day's output is the picked suites plus the day's slice of the rest (never fewer than picked, each suite once, sorted), and says how many it added",
+      all(rc == 0 and out == sorted(set(picked) | set(smod.slice_names(UNIVERSE, d))) and set(picked) <= set(out) and f"slice of day {d}:" in err for d, (rc, out, err) in per_day.items()), per_day)
+check("SLICE 2 select --slice: over four consecutive days every suite of the map is run at least once though the change reaches three of them (a suite no diff reaches still runs), and the slice alone leaves some suite out on a day (it is a slice)",
+      all(set().union(*(set(per_day[d + i][1]) for i in range(4))) == set(UNIVERSE) for d in range(4)) and any(set(per_day[d][1]) != set(UNIVERSE) for d in range(8)), {d: per_day[d][1] for d in range(4)})
+rc, out, err = bsel(fa_head)
+check("SLICE 3 select without --slice is what it was (the pull request's pick): the picked suites alone", rc == 0 and out == picked, (rc, out, err))
+harness_head = change(lambda: sub(".github/workflows/ci.yml", "pull_request", "merge_group"))
+hs = [ssel(harness_head, d) for d in range(4)]
+check("SLICE 4 a harness file in the diff is every suite whatever the day (`all`, not a list), as without --slice", all(rc == 0 and out == ["all"] for rc, out, _ in hs), hs)
+rc, out, err = ssel(change(), 0)
+check("SLICE 5 a diff that reaches nothing but the suite that always runs still gets the day's slice", rc == 0 and out == sorted({"new"} | set(smod.slice_names(UNIVERSE, 0))), (rc, out, err))
 # a pull request's run on CI: HEAD is the merge of the change into the base tip, the checkout is two commits deep, and the map's commit is fetched
 git("checkout", "-q", "-B", "prmerge", main_now); git("merge", "-q", "--no-ff", "-m", "refs/pull/1/merge", fa_head)
 for depth, base_arg, how in ((2, "HEAD^1", "two commits deep, --base HEAD^1"), (1, main_now, "one commit deep, a --base it lacks is fetched like the map's commit")):

@@ -2879,6 +2879,14 @@ SHARD_MIN = 40
 # A selection that is sharded gets only the shards it needs: ceil(selected / SHARD_BUDGET), from 1 to SHARDS. A runner a pull request does not need is a runner another one can have (the Free plan runs 20 jobs at a time; a queued pull
 # request's six shards waited 50 to 90 minutes for runners while its tests took 10 to 14). 20 suites a shard keeps a shard at about 2 to 6 minutes of tests, as the serial rate above says. SHARD_MIN suites get 2 shards, 120 or more all SHARDS.
 SHARD_BUDGET = 20
+# A merge-queue entry runs the suites `select` picks for its diff plus a rolling slice of the others, so a suite no change reaches still runs often; the refresh (suitemap-refresh.yml) runs every suite in full on its schedule.
+# A suite is in the slice of a day when (its hash + the day number) mod SLICE_EVERY is 0: each suite is in the slice on exactly one day of every SLICE_EVERY, whatever the day numbers are, so no suite goes more than SLICE_EVERY - 1 days unpicked by this rule alone.
+SLICE_EVERY = 4
+
+
+def slice_names(names, day):
+    """the suites of `names` in the rolling slice of day number `day` (days since 1970-01-01, UTC): a stable function of the suite's name and the day, nothing else"""
+    return sorted(n for n in set(names) if (int(hashlib.sha256(n.encode()).hexdigest(), 16) + day) % SLICE_EVERY == 0)
 
 
 def shard_count(n):
@@ -3116,6 +3124,12 @@ def complete(args):
         reports.append(r)
     head = git("rev-parse", "HEAD").strip()
     want = set(suites())
+    if args.only is not None:   # a queue entry's plan holds the picked suites and the slice (`select --slice`): those are what had to run; a name that is no suite of this checkout is a fault, never a smaller plan
+        only = set(args.only.split())
+        if not only or only - want:
+            faults.append(f"the planned suites are empty or not suites of this checkout: {', '.join(sorted(only - want)) or 'none named'}")
+        else:
+            want = only
     seen, twice, failed, other, flaky, held = set(), set(), set(), set(), set(), set()
     for r in reports:
         if r["commit"] != head:
@@ -3140,7 +3154,7 @@ def complete(args):
     if want - seen:
         faults.append(f"in no report (not run): {', '.join(sorted(want - seen))}")
     if seen - want:
-        faults.append(f"not a suite of this checkout: {', '.join(sorted(seen - want))}")
+        faults.append(f"not {'a planned suite' if args.only is not None else 'a suite'} of this checkout: {', '.join(sorted(seen - want))}")
     if failed:
         faults.append(f"failed: {', '.join(sorted(failed))}")
     for why in faults:
@@ -4173,6 +4187,10 @@ def select(args):
     # the map's commit is main's, shared by every pull request: always kept; the head is this change's alone
     sel, why = selection(m, a, to, skip_b=True) if rows is None else pr_selection(m, a, base, to, rows)
     total = len(suites_at(to))
+    if args.slice is not None and sel != "all":   # a merge-queue entry: the picks plus the day's slice of the suites no change reaches
+        extra = sorted(set(slice_names(suites_at(to), args.slice)) - set(sel))
+        print(f"suitemap: slice of day {args.slice}: {len(extra)} more suite(s) besides the {len(sel)} picked", file=sys.stderr)
+        sel = set(sel) | set(extra)
     counted = f"; {since}" if since else ""
     for f, r in why:
         print(f"suitemap: {f}: {r}", file=sys.stderr)
@@ -4424,11 +4442,12 @@ def main():
     p = sub.add_parser("plan"); p.add_argument("--of", type=int, required=True); p.add_argument("--map"); p.add_argument("--runs", type=int, default=0, help="balance by the median of the times the newest N merge-queue runs measured (needs gh and a token; a failure plans by the map)"); p.add_argument("--runs-dir", help="the same, from a folder holding one folder of run reports a run"); p.add_argument("--only", nargs="*"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("shard"); p.add_argument("--of", type=int, required=True); p.add_argument("--index", type=int, required=True); p.add_argument("--map"); p.add_argument("--traced", action="store_true")
     p = sub.add_parser("merge"); p.add_argument("--map", required=True); p.add_argument("shards", nargs="+")
-    p = sub.add_parser("complete"); p.add_argument("reports", nargs="*")
+    p = sub.add_parser("complete"); p.add_argument("--only", help="the suites the plan named, space-separated (a merge-queue entry's picks and slice): the check wants exactly these, not every suite of the checkout"); p.add_argument("reports", nargs="*")
     sub.add_parser("quarantine-check", description="exit 1 when tests/quarantine.toml is malformed or an entry has expired; read-only (the nightly workflow runs it)")
     p = sub.add_parser("select", description="print `all`, or the suites the change reaches. With --base (or a merge base of origin/main and --to that is not --to) only the files the change itself changes are counted, each from the map's commit; with none, everything since the map's commit.")
     p.add_argument("--map", help="the map (default: .suitemap-ci/map.json, the one `fetch` wrote)"); p.add_argument("--to", default="HEAD", help="the head of the change (default HEAD)")
     p.add_argument("--base", metavar="REV", help="the commit the change starts from, fetched from origin when this checkout lacks it (default: the merge base of origin/main and --to)")
+    p.add_argument("--slice", type=int, metavar="DAY", help="also print the suites of the rolling slice of this day number (days since 1970-01-01): each suite is in it one day of every %d; `all` stays `all`" % SLICE_EVERY)
     p = sub.add_parser("pickstat", description="for each of the last N merged pull requests, the suites `select` picks for its own change (merge commit against first parent), of how many, and the median over those that do not edit the harness (tests/suitemap.py, tests.yml), which are listed and left out.")
     p.add_argument("--last", type=int, default=20, help="how many merged pull requests (default 20)"); p.add_argument("--rev", help="the history to read them from (default origin/main, else HEAD)")
     p.add_argument("--map", help="the map (default: .suitemap-ci/map.json, the one `fetch` wrote)")
