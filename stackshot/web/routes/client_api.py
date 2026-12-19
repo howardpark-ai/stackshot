@@ -36,6 +36,7 @@ from stackshot.service import agent_state as _agent_state_svc
 from stackshot.service import background_want as _background_want
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import said_vouch as _said_vouch
+from stackshot.service import stale_wait_close as _stale_wait_close
 from stackshot.service import canvas as _canvas_svc
 from stackshot.service import client_words as _client_words
 from stackshot.service import catches as _catches
@@ -361,6 +362,8 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _job_alert._jobalert_failed_post(machine, body)
     if what == "job-ok":        # the job's next run succeeded: the item of (unit, host) closes, none open is a no-op (client.py job-ok)
         return _job_alert._jobalert_ok_post(machine, body)
+    if what == "stale-wait-close":      # the stale-waits check (audit/stale_waits.py): a waiting item judged defunct on two runs 12 hours apart closes, on a board whose mode is close and that names no keeper (client.py post stale-wait-close)
+        return _stale_wait_close.close_post(machine, body)
     if what == "cap-words":     # tools/cap_words.py --apply: his park words already in the store, or a long wait's real-world date, recorded through the normal write path
         try:
             if "basis" in body:

@@ -1553,14 +1553,14 @@ def _update(*args: Any, **kwargs: Any) -> str:
 
 
 def complete_item(item_id: str, outcome: str = "", reason: str = "", description: str = "", superseded_by: str = "", sender: str = "", said: list[dict[str, Any]] | str | None = None,
-                  outcome_text: str = "", happened: str = "") -> str:
+                  outcome_text: str = "", happened: str = "", dropped: list[int] | None = None) -> str:
     """Close an item with how it ended: the complete tool without its identity and sender checks (the tool's own). It makes the update with status=completed, through `_update` in service/update.py (reached by its hook, so a suite
     that replaces it there still reaches the close). The close ends the anchors it left with no open item in their scope and says so in the reply (update_unlocked, through anchor_sweep.on_close). The fields default to empty so that a pane with an older cached schema gets the refusal
     that says what is missing and how to close through the portal, not a schema error."""
     h = _hooks()
     _load(_norm_id(item_id, bare=True))          # an item that does not exist is refused here, before anything is written
     with _writes.close_write():      # the complete tool's own call: the close ticks the sender's own steps only (update_unlocked reads it, as it reads session_next for the update tool's)
-        return h.update(item_id, description=description, status="completed", sender=sender, outcome=outcome, reason=reason, superseded_by=superseded_by, said=said, outcome_text=outcome_text, happened=happened)
+        return h.update(item_id, description=description, status="completed", sender=sender, outcome=outcome, reason=reason, superseded_by=superseded_by, said=said, outcome_text=outcome_text, happened=happened, dropped=dropped)
 
 
 def confirm_item(item_id: str, sender: str = "") -> str:
