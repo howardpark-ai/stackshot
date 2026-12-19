@@ -6,6 +6,47 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.15 - 2026-12-19
+
+### Features
+
+- feat(frontdoor): an app-only splitter listener without the connector routes (#1364)
+- feat(web): give the owner a board session at the root from the sala app's cookie (#1365)
+- feat(sessions): pass the terminal, its websocket and PUT/DELETE/PATCH through the relay (#1371)
+- feat(health): a server-level board health check that wakes or hands on stalled items (#1372)
+- feat(app): browser sign-in of the sala app through the board's login (#1377)
+- feat(decisions): note Korean first-person wording in an option or ask line (#1382)
+- feat(health): --dry-run shows what a health pass would do and does nothing (#1384)
+
+### Fixes
+
+- fix(translate): join broken lines, ask a short answer again per line, retry parked strings (#1363)
+- fix(fleet): a stalled item never ends at nobody while a session runs (#1366)
+- fix(web): link a session by its permanent id, falling back to its name (#1367)
+- fix(items): request items made from a message show no message id and a short title (#1368)
+- fix(translate): ask for polite Korean and reject plain-speech answers (#1369)
+- fix(anchors): a Drive change with no file id no longer stops the poll (#1370)
+- fix(fleet): a wake counts as taken only when an awake pane has it (#1373)
+- fix(decisions): a decision card always shows the item's current draft (#1374)
+- fix(fleet): follow a session by its permanent id when a wake finds its taker (#1375)
+- fix(session-ids): a reword and a server-built next store a session's permanent id (#1378)
+- fix(autospawn): ask sala with its own auto-spawn request and read its exit codes (#1379)
+- fix(project): refuse a write on an archived record naming the board read; re-home sessions before archiving (#1380)
+- fix(wake): a live pane in a shell state is awake, so the wake and hand-off reach it (#1381)
+- fix(panel): one question for card and panel, linked canvas shown, Korean for every canvas (#1383)
+- fix(project): agent-retire names the archive it does and keeps the front agent's roster row (#1385)
+- fix(projects): get agent-name answers an archived key from the live record on another board (#1386)
+- fix(wake): a live busy pane is awake, and the fallback never reaches a front agent (#1387)
+- fix(health): skip a front agent held rung, by the wake path's own front_sender (#1389)
+- fix(project): get project says an archived project is archived and where it lives (#1390)
+- fix(client): send a message to a page key held by another board to that board (#1391)
+- fix(router): the plain page store refuses to write into a pages folder gbrain manages (#1392)
+
+### Other
+
+- docs(changelog): v0.1.14 (#1362)
+- docs(front-door): procedure and known gaps for moving a project between boards (#1376)
+
 ## v0.1.14 - 2026-12-18
 
 ### Features
