@@ -26,6 +26,7 @@ from stackshot.model.field_gates import _bullets_on, _close_reason_max, _descrip
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import create as _create_svc
+from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
@@ -110,6 +111,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         return 409, {"error": f"no front agent is listed and no lead is known for {key} ({_item_read.FRONT_SRC}; a lead is a background agent on its page, or its hub's), so there is nobody to take the question after {_model.member_word()} answers; "
                               + _item_read.FRONT_FIX + ", and a lead also serves"}
     keeper = front[0] if front else lead
+    then = _front_turn.door_back() if _front_turn.door_refusal("then", [keeper]) else keeper      # while `[front] back` is set the front agent is no item's then (gates.gate_door_item): its back session takes the item, as that gate asks. The owner is not gated and stays the keeper
     desc, why = _question_text(text, machine, sender, f"{key} lists no front agent, so this is kept by {keeper}, its lead" if lead else "")
     if why:
         return 400, {"error": why}
@@ -119,7 +121,7 @@ def _question(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             try:
                 subject = fit_subject(_svcstore._shown_ids(subject))      # a script's subject is said short within the limit (ids expanded first, no cut mark), never refused: a script's item must not be lost on a 400
                 member = (_mg.named_in(_os.decide_of(ask)) or _members.first()).name if _mg.many() else ""      # on a board of one nothing is named. The decision is a member's: the one the ask's Decide part names, else the first (a board of several refuses a decision that names none)
-                gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=keeper, then=keeper, needs=["decision"], ask=ask, options=options, mover=member,      # the project's -main agent takes it after the member
+                gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=keeper, then=then, needs=["decision"], ask=ask, options=options, mover=member,      # the project's -main agent takes it after the member
                                            by=f"{sender} (a script on {machine})", request_id=f"question\x1f{machine}\x1f{sender}\x1f{rid}", test=body.get("test") is True)
             finally:
                 _writes.QUESTION.on = False
