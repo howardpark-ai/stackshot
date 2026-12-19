@@ -440,7 +440,7 @@ print(json.dumps({{"schema": 1, "sessions": [{{"id": "id-" + n, "name": n, "stat
     j = json.loads(RJ.read_text()); S = j["sessions"]
     check("roles.json: …each entry holds role, project and live; the live ones are the names sala lists", all({"role", "project", "live"} <= set(e) for e in S.values()) and {n for n, e in S.items() if e["live"]} == {"home-act", "home-served-main"},
           {n: e for n, e in S.items()})
-    check("roles.json: …entries minus live are what file_roles gives (nothing dropped)", {n: {k: v for k, v in e.items() if k != "live"} for n, e in S.items()} == A.file_roles(R) and "retired" not in S["home-fin"],
+    check("roles.json: …entries minus live are what file_roles gives (nothing dropped)", {n: {k: v for k, v in e.items() if k not in ("live", "id")} for n, e in S.items()} == A.file_roles(R) and "retired" not in S["home-fin"],
           S.get("home-fin"))
     check("roles.json: …unchanged and fresh → not rewritten", _projects_registry._roles_sync(now=t1 + 60) is False)
     sala("ok", ["home-act", "home-served-main", "home-served-bg"])
@@ -464,7 +464,7 @@ print(json.dumps({{"schema": 1, "sessions": [{{"id": "id-" + n, "name": n, "stat
     # the readers in the hub repo take an entry by .get("role"), .get("project"), .get("retired"); an extra key changes none of them
     S = json.loads((sala("ok", ["home-act"]), _projects_registry._roles_sync(now=t1 + 120), RJ.read_text())[2])["sessions"]
     check("readers: an entry with `live` still has role, project and (where it applies) retired as strings/booleans of the same shape",
-          all(isinstance(e["role"], str) and isinstance(e["project"], str) and set(e) <= {"role", "project", "retired", "page_owed", "live", "keeper"} for e in S.values()), S)
+          all(isinstance(e["role"], str) and isinstance(e["project"], str) and set(e) <= {"role", "project", "retired", "page_owed", "live", "keeper", "id"} for e in S.values()), S)
 
     # a marked keeper: the entry carries `"keeper": true`, and sala's parser (lib/sessions.py load_roles: only a front or back role that is not retired, with its project) reads every entry as it does without the key
     def sala_reads(sessions):      # the rule of sala's load_roles, written out: a front or back entry that is not retired → (role, project)
@@ -477,7 +477,7 @@ print(json.dumps({{"schema": 1, "sessions": [{{"id": "id-" + n, "name": n, "stat
           MS["home-marked-docs"]["project"] == "projects/aaa-other" and MS["home-marked-docs"].get("keeper") is True, MS["home-marked-docs"])
     check("keeper: sala's parser reads every entry the same with the key as without it (the key is ignored), and reads the marked agent as front on its project",
           sala_reads(MS) == sala_reads({n: {k: v for k, v in e.items() if k != "keeper"} for n, e in MS.items()}) and sala_reads(MS)["home-marked-docs"] == ("front", "projects/aaa-other") and sala_reads(MS)["home-marked-bg"][0] == "back", sala_reads(MS))
-    check("keeper: the keys an entry carries are the known ones (role, project, retired, page_owed, live, and keeper)", all(set(e) <= {"role", "project", "retired", "page_owed", "live", "keeper"} for e in MS.values()), MS)
+    check("keeper: the keys an entry carries are the known ones (role, project, retired, page_owed, live, id, and keeper)", all(set(e) <= {"role", "project", "retired", "page_owed", "live", "keeper", "id"} for e in MS.values()), MS)
 
     print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)
