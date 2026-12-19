@@ -171,6 +171,7 @@ check("the drop-in renders for the user manager, pulls in the portal sync and ca
 def reference(name, cfg, times=("05:00",)):
     t = pathlib.Path(STACK, "units", name + ".in").read_text(encoding="utf-8")
     t = "".join("".join(l.replace("@AUDIT_AT@", x) for x in times) if "@AUDIT_AT@" in l else l for l in t.splitlines(keepends=True))   # one line per time of [audit] at
+    t = t.replace("@CONFIG_BASE_LINE@\n", "")      # the second PathChanged line is written only for a config that includes a base (tests/config_include_scenario.py)
     uv = shutil.which("uv", path=ENV["PATH"]) or os.path.expanduser("~/.local/bin/uv")
     for k, v in (("@CHECKOUT@", STACK), ("@CONFIG@", cfg), ("@HOME@", os.environ["HOME"]), ("@UV@", uv), ("@PORT@", "8020"), ("@TZ@", "UTC"), ("@AUDIT_PROJECT@", "ops/example-service"), ("@BOARD_DESC@", ""), ("@SERVER_UNIT@", "stackshot.service"), ("@TUNNEL_AFTER@", ""), ("@TUNNEL_REQUIRES@\n", "")):      # the main board's own units: the per-board placeholders are empty or the main server
         t = t.replace(k, v)

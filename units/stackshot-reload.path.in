@@ -3,12 +3,14 @@
 # the running config kept; a setting only a start can apply (config.py RESTART_ONLY) is logged and waits for the next restart.
 # Code is not watched: deploy.sh restarts what a change touched, deliberately. (Until an earlier change this path restarted the server on
 # every module change as well: a server started with a broken renderer blanked the board until it was restarted.)
+# A config that starts with include = "<base>" (config.py) is also watched at the base: install.sh writes the second PathChanged line only then, and leaves it out otherwise.
 # Install: ./install.sh units
 [Unit]
 Description=stackshot — reload the server and anchor-hub when the config file changes
 
 [Path]
 PathChanged=@CONFIG@
+@CONFIG_BASE_LINE@
 Unit=stackshot-reload.service
 
 [Install]

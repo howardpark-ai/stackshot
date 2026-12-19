@@ -4,6 +4,11 @@ order, at $STACKSHOT_CONFIG, ~/.config/stackshot/stackshot.toml, a stackshot.tom
 stackshot.example.toml next to this file — the defaults, enough for a client box that only needs [client] and the secrets
 dir, and for the tests, which patch what they need. Stdlib only (tomllib), so the pane gate on every box reads it.
 
+A file may start with `include = "<path>"` (before any table): the base, a file of the settings that must be the same on every board. The base is read first and the file's
+own tables are laid over it key by key (the file wins; a list or an array of tables is replaced whole, never joined). One level only: a base with an include line of its own is
+refused, and so is a base that is missing or not TOML (IncludeError, never a silent skip). A relative path is taken from the folder of the including file. signature() and the
+reload unit cover the base too, so an edit of the base alone reloads. Secrets stay in the file's own tables.
+
     from stackshot.core.config import CFG, get, path, state, secrets
     get("instance", "title")            → "stackshot"
     path("paths", "store")              → Path, ~ expanded
@@ -12,7 +17,8 @@ dir, and for the tests, which patch what they need. Stdlib only (tomllib), so th
 
 CLI (for shell scripts; `bin/stackshot config ...`, or `python3 <checkout>/stackshot/core/config.py ...` where there is no uv):
                           stackshot config get instance.owner | path paths.store | state anchor-hub | secrets oauth.env
-                          stackshot config file   → the config file in use
+                          stackshot config file   → the config file in use (one line, a path)
+                          stackshot config files  → the config file in use, then the base it includes (a second line) when it has one
                           stackshot config check  → exit 0 when the file names no removed mode; otherwise the refusal line(s), exit 1
                                                      (importing this module does the same: see REMOVED)
 
@@ -62,16 +68,56 @@ def _find() -> Path:
 PATH = _find()
 
 
-def signature(p: Path | None = None) -> tuple | None:
-    """What identifies the config file's content on disk: the resolved path and the device, inode, size and mtime of the file the path leads to (os.stat follows a link,
-    so a stackshot.toml that links into another repository is watched at its target; a link pointed at another file changes the resolved path). None when it cannot be
-    stat'ed (the file vanished for a moment)."""
-    p = PATH if p is None else p
+class IncludeError(ValueError):
+    """The `include` line of a config file cannot be followed: a missing or unreadable base, a value that is no path, or an include inside the base."""
+
+
+_BASES: dict[tuple, Path | None] = {}      # (the file's signature, as _stat() gives it) -> the base it includes: a poll looks at the file's stat only and parses it when it changed
+
+
+def _stat(p: Path) -> tuple | None:
     try:
         st = os.stat(p)
         return (os.path.realpath(p), st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
     except OSError:
         return None
+
+
+def base_of(p: Path | None = None) -> Path | None:
+    """The base file `p` includes (its top-level `include = "<path>"`; a relative path is taken from the folder of `p`, ~ is expanded), else None. Never raises: a file
+    that cannot be read or parsed has no base here (load() says why). The answer is kept per signature of `p`, so asking at every poll costs one stat."""
+    p = PATH if p is None else p
+    sig = _stat(p)
+    if sig is None:
+        return None
+    if sig not in _BASES:
+        try:
+            with open(p, "rb") as f:
+                inc = tomllib.load(f).get("include")
+            _BASES[sig] = _include_path(p, inc) if isinstance(inc, str) and inc.strip() else None
+        except (OSError, ValueError):
+            _BASES[sig] = None
+        while len(_BASES) > 64:
+            _BASES.pop(next(iter(_BASES)))
+    return _BASES[sig]
+
+
+def _include_path(p: Path, inc: str) -> Path:
+    q = Path(os.path.expanduser(inc.strip()))
+    return q if q.is_absolute() else Path(os.path.dirname(os.path.abspath(p))) / q
+
+
+def signature(p: Path | None = None) -> tuple | None:
+    """What identifies the config's content on disk: the resolved path and the device, inode, size and mtime of the file the path leads to (os.stat follows a link,
+    so a stackshot.toml that links into another repository is watched at its target; a link pointed at another file changes the resolved path). A file that includes a
+    base (see load) carries the base's own such tuple as a sixth item (None while the base is missing), so an edit of the base alone changes the signature. None when
+    the file itself cannot be stat'ed (it vanished for a moment)."""
+    p = PATH if p is None else p
+    sig = _stat(p)
+    if sig is None:
+        return None
+    base = base_of(p)
+    return sig if base is None else sig + (_stat(base),)
 
 
 SIG: tuple | None = signature()      # the file's signature as of the last read of it (taken just BEFORE the read, so a change during it is seen at the next look); load() below at import, reload() after
@@ -129,9 +175,40 @@ def board_defaults(cfg: dict[str, Any]) -> dict[str, Any]:
     return cfg
 
 
-def load(p: Path = PATH) -> dict[str, Any]:
+def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """`over` laid on `base`, key by key: a table in both merges (at every depth), anything else (a scalar, a list, an array of tables) is `over`'s value whole."""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def read(p: Path = PATH) -> dict[str, Any]:
+    """The file `p` as the instance reads it before the defaults of board_defaults: its own tables laid over the base named by its top-level `include = "<path>"`
+    (the board file wins key by key; a list or an array of tables is replaced whole; a relative path is taken from the folder of `p`). One level only. Raises IncludeError
+    (a ValueError) for a base that is missing, unreadable or no TOML, a value that is no non-empty string, or an `include` inside the base; the key itself is not in the result."""
     with open(p, "rb") as f:
-        return board_defaults(tomllib.load(f))
+        own = tomllib.load(f)
+    if "include" not in own:
+        return own
+    inc = own.pop("include")
+    if not isinstance(inc, str) or not inc.strip():
+        raise IncludeError(f'{p}: include must be a path, e.g. include = "/path/to/base.toml" (got {inc!r})')
+    bp = _include_path(p, inc)
+    try:
+        with open(bp, "rb") as f:
+            base = tomllib.load(f)
+    except OSError as e:
+        raise IncludeError(f"{p}: include {bp} cannot be read ({e.strerror or e})") from None
+    except tomllib.TOMLDecodeError as e:
+        raise IncludeError(f"{p}: include {bp} is not valid TOML ({e})") from None
+    if "include" in base:
+        raise IncludeError(f"{p}: include {bp} itself has an include line; only one level is read, so move its keys into the base or the board file")
+    return _merge(base, own)
+
+
+def load(p: Path = PATH) -> dict[str, Any]:
+    return board_defaults(read(p))
 
 
 CFG: dict[str, Any] = load()
@@ -1593,12 +1670,16 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a == ["file"]:
         print(PATH); sys.exit(0)
+    if a == ["files"]:                # every file the instance reads: the board's own file, then its base when it includes one (`file` stays one line: install.sh takes it as a path)
+        print(PATH)
+        if base_of(PATH) is not None: print(base_of(PATH))
+        sys.exit(0)
     if a == ["check"]:                # a removed mode in the file already stopped the import above with its line; here: nothing to say
         sys.exit(0)
     if a == ["server-box"]:           # [server] box as server_box() reads it: true, false, or nothing when unset or not a boolean (the SessionStart hook asks)
         v = server_box(); print("" if v is None else "true" if v else "false"); sys.exit(0)
     if len(a) < 2 or a[0] not in ("get", "path", "state", "secrets"):
-        sys.exit("usage: config.py get a.b.c | path a.b | state <parts…> | secrets <parts…> | server-box | file | check")
+        sys.exit("usage: config.py get a.b.c | path a.b | state <parts…> | secrets <parts…> | server-box | file | files | check")
     if a[0] == "get":
         v = get(*a[1].split("."))
         print("" if v is None else v if isinstance(v, str) else __import__("json").dumps(v))
