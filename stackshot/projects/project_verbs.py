@@ -2160,11 +2160,11 @@ def board_form(name: str, board: str) -> bool:
 
 
 def prefix_refusal(name: str, prefixes: list[str], where: str, board: str = "") -> _Refusal | None:
-    """A name that starts with neither the project's name nor its board's name (`board`, "" for none): <project>-<role> or <board>-<role>. The board's name alone is refused, a name on `legacy_board_named` excepted."""
+    """A name that starts with neither the project's name nor its board's name (`board`, "" for none): <project>-<role> or <board>-<role>. The board's name alone is refused, a name on `legacy_board_named` excepted. A name on `[board] name_exempt` (the recorded deviations from the rule) passes the prefix rule, as it passes the audit's."""
     if board and name.casefold() == board.casefold() and not board_form(name, board):
         return 400, {"error": f"{name!r} is the name of the board {board}, and a session is not named by its board alone: an agent of {where} is called {board}-<project> or {board}-<role> "
                               f"(or {prefixes[0]}-<role>)"}
-    if not any(name.startswith(p + "-") and len(name) > len(p) + 1 for p in prefixes) and not board_form(name, board):
+    if not any(name.startswith(p + "-") and len(name) > len(p) + 1 for p in prefixes) and not board_form(name, board) and name.casefold() not in _boards.name_exempt():
         want = f"{prefixes[0]}-<role>" + (f" or {board}-<role> (the board's name, a dash and a project or role: {board} alone is no name)" if board else "")
         return 400, {"error": f"{name!r} does not start with the project's name or with its board's name: an agent of {where} is called {want}"}
     return None
