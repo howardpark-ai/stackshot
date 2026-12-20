@@ -2,6 +2,7 @@
 
   tick(now, ...)      the no-token part: read the board, find the items of trigger A and B, and the episodes whose raise is due. It makes no model call unless an item is found, and then one call per item at most.
   session(...)        the capped model part, one tool-less call per item, whose answer is checked in code before anything is done
+  parked(...)         the third look, no model: a parked item with an open step of a session and no basis left on its wait is listed (health/parked.py), nothing sent and nothing written to it
   raise_due(...)      the one raise to the owner, as a decision item, 60 minutes after the check's last act with no move
 
 What the run does for an item it found: it asks the seams for the mover's pane, makes the order of sessions to turn to (health/route.py) and decides (the model's answer when it is valid, else the code's order); it writes
@@ -11,7 +12,7 @@ The first run on a board only records when it ran (`_pass.since`): no clock star
 Gates, as the stall pass has them: `[health] mode` (off | shadow | on; shadow journals what it would do and sends and writes nothing), the stall pass switched on and not paused, the board not paused, the instance not a read-only copy.
 
 Journal lines (stderr): `health: <gid> trigger A: no progress <m> min, mover <x>, pane <p>` · `health: <gid> woke <to> (rung <r>)` · `health: <gid> rerouted <from> -> <to> (rung <r>)` ·
-`health: <gid> raised: <m> min with no move` · `health: <gid> not raised: already raised at <t>`; the last line of stdout is the board's summary `<n> items, A=<a> B=<b> calls=<c>`."""
+`health: <gid> raised: <m> min with no move` · `health: <gid> not raised: already raised at <t>` · `health: <gid> parked with nothing behind it: <why>`; the last line of stdout is the board's summary `<n> items, A=<a> B=<b> calls=<c>` (and `, parked <n>` when the third look listed some)."""
 from __future__ import annotations
 
 import argparse
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from stackshot.core import config as _cfg
+from stackshot.health import parked as _parked
 from stackshot.health import route as _route
 from stackshot.health import seams as _seams
 from stackshot.health import state as _state
@@ -391,7 +393,7 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
     from stackshot.service.stall_hooks import hooks as _hooks
     now = time.time() if now is None else now
     opts = opts or Opts()
-    out: dict[str, Any] = {"items": 0, "A": 0, "B": 0, "calls": 0, "woke": [], "rerouted": [], "raised": [], "skipped": "", "first": False, "plan": []}
+    out: dict[str, Any] = {"items": 0, "A": 0, "B": 0, "calls": 0, "woke": [], "rerouted": [], "raised": [], "parked": [], "skipped": "", "first": False, "plan": []}
     if opts.mode == "off":
         out["skipped"] = "[health] mode is off"
     elif _ro.is_read_only():
@@ -429,6 +431,14 @@ def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = Non
         if opts.item:
             picked = {g: v for g, v in picked.items() if g == opts.item}
         out["A"], out["B"] = sum(1 for t, _w in picked.values() if t == "A"), sum(1 for t, _w in picked.values() if t == "B")
+        for gid, why in _parked.flagged(items, now, front, opts.skip_test):
+            if opts.item and gid != opts.item:
+                continue
+            out["parked"].append([gid, why])
+            line = f"{gid} parked with nothing behind it: {why}"
+            _say(f"health: {line}")
+            if opts.dry_run:
+                opts.plan.append(line)
         calls = Calls(st, now, opts)
         for gid in sorted(picked, key=lambda g: (len(g), g)):
             trig, why = picked[gid]
@@ -465,7 +475,7 @@ def _record(now: float, out: dict[str, Any], calls: Calls) -> None:
 def summary(out: dict[str, Any]) -> str:
     if out.get("skipped"):
         return f"skipped: {out['skipped']}"
-    return f"{out['items']} items, A={out['A']} B={out['B']} calls={out['calls']}" + (f", raised {len(out['raised'])}" if out["raised"] else "")
+    return f"{out['items']} items, A={out['A']} B={out['B']} calls={out['calls']}" + (f", raised {len(out['raised'])}" if out["raised"] else "") + (f", parked {len(out['parked'])}" if out.get("parked") else "")
 
 
 from stackshot.core import xlock as _xlock      # noqa: E402

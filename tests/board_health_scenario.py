@@ -12,7 +12,8 @@ store, a fake clock, the panes and the notices replaced by recordings, no networ
   8  the caps: calls, minutes, the day's calls, raises a day, a failure streak, the lane passed to the call
   9  a model answer that names an unknown session, says raise or is garbage takes the code's order; judge = code makes no call
   10 the first run records `_pass.since` only
-  11 --dry-run: the same decision, printed per item, with no wake, message, hand-over, raise, state write or board write; a quiet item has nothing to act on; a real pass still acts"""
+  11 --dry-run: the same decision, printed per item, with no wake, message, hand-over, raise, state write or board write; a quiet item has nothing to act on; a real pass still acts
+  12 a parked item with an open step of a session: listed when its park has no basis (nothing stored says what it waits for) or its basis is already met (the items it waited after closed, the pull request it waited on merged); not listed with a live basis, an owner's step, or an owner's decision; nothing sent or written"""
 import io, json, os, re, sys, pathlib, time, logging
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -469,5 +470,45 @@ try: RUN.main(["--help"])
 except SystemExit: pass
 finally: sys.stdout = _old
 check("11 the option is in the help text", "--dry-run" in _out.getvalue() and "read only" in _out.getvalue(), _out.getvalue()[:300])
+
+# ================================================================ 12. a parked item with nothing behind its park
+import datetime as _dt
+DAY = (_dt.datetime.fromtimestamp(now0) + _dt.timedelta(days=3)).strftime("%Y-%m-%d")
+def park(i, **meta):
+    base = dict(state="parked", hold=True, until=DAY, needs=["builder-a"], mover="builder-a")
+    base.update(meta); put(i, prog=300, **base)
+def parked_run(*specs, **kw):
+    wipe()
+    for i, meta in specs: park(i, **meta)
+    seed(*[i for i, _m in specs]); PANE.update({"builder-a": "idle", "ops": "idle"})
+    return tick(0, **kw)
+def listed(got): return {g: w for g, w in got.get("parked", [])}
+BASIS = {"text": "the vendor's reply is due", "wake": DAY, "at": now0 - 300 * MIN}
+got = parked_run((1, {}), (2, dict(wait_basis=BASIS)), (3, dict(next=f"{__import__('stackshot.core.members', fromlist=['x']).first_name()}: pick one")))
+check("12 a held item with no basis and an open step of a session is listed", "g1" in listed(got), got)
+check("12 the reason is in everyday words and names the step", "nothing on it says what it waits for" in listed(got).get("g1", "") and "do the thing" in listed(got).get("g1", ""), got)
+check("12 a held item with a live basis is not listed", "g2" not in listed(got), got)
+check("12 a held item whose open step is the owner's is not listed", "g3" not in listed(got), got)
+check("12 the journal and the summary carry it; nothing is sent, woken or written to the item", "g1 parked with nothing behind it" in got.get("log", "") and RUN.summary(got).endswith("parked 1") and not SENT and not got.get("woke") and not health_lines(1), (got.get("log"), SENT))
+got = parked_run((4, dict(wait_kind="item", after=["g5"], until="")), (5, dict(status="open")), (6, dict(wait_kind="item", after=["g7"], until="")), (7, dict()))
+# the items a wait is after: g5 and g7 are open here, so g4 and g6 have a live basis
+check("12 a wait after items that are still open is not listed", "g4" not in listed(got) and "g6" not in listed(got), got)
+wipe(); park(4, wait_kind="item", after=["g5"], until=""); put(5, status="completed", prog=300, state="doing"); seed(4); PANE.update({"builder-a": "idle"})
+got = tick(0)
+check("12 a wait after items that have all closed is listed as met", "every one of them has closed" in listed(got).get("g4", ""), got)
+wipe(); park(8, wait_kind="event", wait_event="pr_merged #5", until=DAY); seed(8); PANE.update({"builder-a": "idle"})
+got = tick(0)
+check("12 an event wait whose event has not happened is not listed", "g8" not in listed(got), got)
+wipe(); park(8, wait_kind="event", wait_event="pr_merged #5", until=DAY, last_pr_event={"at": now0 - 5 * MIN, "kind": "pr_merged", "what": "pr merged"}); seed(8); PANE.update({"builder-a": "idle"})
+got = tick(0)
+check("12 an event wait whose pull request has merged since the park is listed as met", "already happened" in listed(got).get("g8", ""), got)
+wipe(); park(9, wait_kind="event", wait_event="", until=DAY); seed(9); PANE.update({"builder-a": "idle"})
+got = tick(0)
+check("12 an event wait that names no event is listed", "g9" in listed(got), got)
+wipe(); park(1); put(2, prog=300, state="your-call", needs=["decision"], mover="", ask="Decide: x · Recommend: y · Stakes: z · By: no date", hold=True, until=DAY); seed(1, 2); PANE.update({"builder-a": "idle"})
+got = tick(0, dry_run=True)
+check("12 --dry-run prints it and writes nothing", any("g1 parked with nothing behind it" in l for l in got.get("plan", [])) and "g2" not in listed(got) and not SENT and not health_lines(1), got)
+got = tick(0, item="g2")
+check("12 --item narrows the list to that item", got.get("parked") == [], got)
 
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed"); sys.exit(1 if fails else 0)
