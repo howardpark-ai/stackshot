@@ -1328,4 +1328,64 @@ finally:
     if _was is not None: os.environ["STACKSHOT_READ_ONLY"] = _was
 check("a read-only standby copy serves inside the guard too", isinstance(_probe.http_app(), _frame.FrameGuard) and _probe.http_app().app == "app")
 
+
+# ---- 14. the app's page address: a write from an origin listed in [sala_app] origins is the board's own page when the app cookie is the owner's (web/app_origin.py)
+from stackshot.web import sala_owner as _sala
+APP_ORIGIN = "https://app.example.test"; GOOD_APP = "good-app-cookie"; TUNNEL_HOST = "tunnel-inner.example.internal"
+for n in (401, 402, 403, 404, 405, 406, 407):
+    item("a", n, needs=["decision"], ask=ASK, options=OPTS)
+async def _fake_verify(value, settings=None): return _sala.Verdict("ok", EMAIL, 4102444800) if value == GOOD_APP else _sala.NO
+_was_verify = _sala.verify; _sala.verify = _fake_verify
+_was_cfg = {k: _cfg.CFG.get(k) for k in ("sessions_proxy", "sala_app")}
+_cfg.CFG["sessions_proxy"] = {"url": "https://127.0.0.1:9", "host": "sessions.example.test", "key_file": f"{tmp}/none.key"}
+_cfg.CFG["sala_app"] = {"origins": [APP_ORIGIN, "http://plain.example.test", "not an origin", "https://app.example.test/path"]}
+try:
+    from stackshot.core import sala_app_config as _sac
+    check("[sala_app] origins: only full https origins are read, the others are named", _sac.settings().origins == (APP_ORIGIN,) and len(_sac.notes()) >= 3, (_sac.settings().origins, _sac.notes()))
+    with TestClient(server.mcp.http_app(), base_url=BOARD) as c2:
+        def app_post(path, data, origin, host=TUNNEL_HOST, app_cookie=GOOD_APP, referer=None, raw=None):
+            c2.cookies.clear(); c2.cookies.set(_signin._UI_COOKIE, COOKIE)
+            if app_cookie is not None: c2.cookies.set("__Host-sala_app", app_cookie)
+            h = {"Host": host, **({"Origin": origin} if origin is not None else {}), **({"Referer": referer} if referer else {})}
+            if raw is not None: return c2.post(path, content=raw, headers=h, follow_redirects=False)
+            return c2.post(path, data=data, headers=h, follow_redirects=False)
+        answered = lambda n: "answers" in rd("a", n)["metadata"]
+        r1 = app_post("/items/a401/answer", {"token": tok("a401"), "choice": "Ship"}, APP_ORIGIN)
+        check("a listed app origin whose Host differs from it (a tunnel rewrote the Host), with a valid app cookie: the answer is recorded", r1.status_code == 303 and answered(401), (r1.status_code, r1.text[:100]))
+        r2 = app_post("/items/a402/answer", {"token": tok("a402"), "choice": "Ship"}, BOARD, host="board.example.org", app_cookie=None)
+        check("main address: an answer with its own Origin is recorded as before", r2.status_code == 303 and answered(402), r2.status_code)
+        r3 = app_post("/items/a403/answer", {"token": tok("a403"), "choice": "Ship"}, "https://evil.example.net")
+        r3b = app_post("/items/a403/answer", {"token": tok("a403"), "choice": "Ship"}, "https://" + TUNNEL_HOST, host=TUNNEL_HOST)
+        r3c = app_post("/items/a403/answer", {"token": tok("a403"), "choice": "Ship"}, "http://app.example.test")
+        r3d = app_post("/items/a403/answer", {"token": tok("a403"), "choice": "Ship"}, "https://sub.app.example.test")
+        check("an Origin not listed is refused with a valid cookie (another site, the request's own Host, an http:// one, a subdomain), nothing recorded", [r.status_code for r in (r3, r3b, r3c, r3d)] == [403] * 4 and not answered(403), [r.status_code for r in (r3, r3b, r3c, r3d)])
+        r4 = app_post("/items/a404/answer", {"token": tok("a404"), "choice": "Ship"}, APP_ORIGIN, app_cookie=None)
+        r4b = app_post("/items/a404/answer", {"token": tok("a404"), "choice": "Ship"}, APP_ORIGIN, app_cookie="a-cookie-sala-refuses")
+        check("a listed origin without a valid app cookie (none, or one sala refuses) is refused, nothing recorded", r4.status_code == 403 and r4b.status_code == 403 and not answered(404), (r4.status_code, r4b.status_code))
+        r5 = app_post("/items/a405/answer", {"token": tok("a405"), "choice": "Ship"}, None)
+        r5b = app_post("/items/a405/answer", {"token": tok("a405"), "choice": "Ship"}, "null")
+        r5c = app_post("/items/a405/answer", {"token": tok("a405"), "choice": "Ship"}, None, referer="http://app.example.test/items/a405")
+        check("no Origin and no Referer, Origin null, or an http:// Referer is refused", [r.status_code for r in (r5, r5b, r5c)] == [403] * 3 and not answered(405), [r.status_code for r in (r5, r5b, r5c)])
+        r5d = app_post("/items/a405/answer", {"token": tok("a405"), "choice": "Ship"}, None, referer=APP_ORIGIN + "/items/a405")
+        check("with no Origin, a listed origin's Referer counts like the Origin", r5d.status_code == 303 and answered(405), r5d.status_code)
+        # the same check guards every write of the board's own pages
+        rc = app_post("/items/a406/answer", {"token": tok("a406"), "act": "comment", "text": "a note from the app"}, APP_ORIGIN)
+        check("a comment from the listed origin is recorded", rc.status_code == 303 and [a["kind"] for a in rd("a", 406)["metadata"].get("answers", [])] == ["comment"], rc.status_code)
+        ru = app_post("/items/a407/files-up/" + tok("a407") + "?name=n.txt", None, APP_ORIGIN, raw=b"hello")
+        ru_bad = app_post("/items/a407/files-up/" + tok("a407") + "?name=n.txt", None, "https://evil.example.net", raw=b"hello")
+        ru_nock = app_post("/items/a407/files-up/" + tok("a407") + "?name=n.txt", None, APP_ORIGIN, raw=b"hello", app_cookie=None)
+        check("a file of a note from the listed origin is stored; a foreign Origin, or the listed one with no valid cookie, is refused", ru.status_code == 201 and ru_bad.status_code == 403 and ru_nock.status_code == 403, (ru.status_code, ru_bad.status_code, ru_nock.status_code))
+        rl = app_post("/landed/clear", {"keys": "x"}, APP_ORIGIN); rl_bad = app_post("/landed/clear", {"keys": "x"}, "https://evil.example.net"); rl_nock = app_post("/landed/clear", {"keys": "x"}, APP_ORIGIN, app_cookie=None)
+        check("a Landed clear (the shared check of routes/ui_api.py) passes from the listed origin with the app cookie, and is refused for a foreign Origin or no cookie", rl.status_code != 403 and rl_bad.status_code == 403 and rl_nock.status_code == 403, (rl.status_code, rl_bad.status_code, rl_nock.status_code))
+        rf = app_post("/for-you/seen", {"id": "all"}, APP_ORIGIN); rf_bad = app_post("/for-you/seen", {"id": "all"}, "https://evil.example.net")
+        check("the For you seen mark passes from the listed origin with the app cookie and is refused for a foreign Origin", rf.status_code != 403 and rf_bad.status_code == 403, (rf.status_code, rf_bad.status_code))
+        _cfg.CFG["sala_app"] = {}
+        r6 = app_post("/items/a403/answer", {"token": tok("a403"), "choice": "Ship"}, APP_ORIGIN)
+        check("with no origins listed (the default) the app's Origin is refused even with a valid cookie", r6.status_code == 403 and not answered(403), r6.status_code)
+finally:
+    _sala.verify = _was_verify
+    for k, v in _was_cfg.items():
+        if v is None: _cfg.CFG.pop(k, None)
+        else: _cfg.CFG[k] = v
+
 print(("ok" if not fails else "FAILED") + f": answer scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)
