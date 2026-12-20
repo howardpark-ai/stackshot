@@ -95,6 +95,7 @@ classify_files() {
             units/stackshot-frontdoor.service.in) door=1 ;;
             units/stackshot-signin.service.in) signin=1 ;;
             units/stackshot-splitter.*) splitter=1 ;;
+            stackshot/core/frontdoor_splitter_config.py) splitter=1; server=1; minute=1 ;;      # it renders the splitter's Caddyfile (the app-only block), and the splitter has no reload: only a restart takes the new file; the server and the minute runner import it too
             stackshot/anchors/anchor_hub.py|stackshot/anchors/anchorhub/*|stackshot/fleet/push.py) hub=1 ;;
             stackshot/anchors/merge_log.py) server=1; minute=1; hub=1 ;;      # the hub writes the merge log and the server reads it: both read the file at their start
             stackshot/anchors/event_log.py) server=1; minute=1; hub=1 ;;      # the same for the event log (events.jsonl): the hub writes it, the server's last-activity pass reads it

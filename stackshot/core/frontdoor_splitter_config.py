@@ -220,7 +220,7 @@ def board_routes_text(cfg: dict[str, Any] | None = None) -> str:
 
 _STRIP = re.compile(r"(?m)^\t\trequest_header -\S+\n")
 _DEFAULT = re.compile(r"(?ms)^\t\treverse_proxy @BOARD_ADDR@ \{\n.*?^\t\t\}\n")
-CLOSED_PATHS = ("/mcp /mcp/*", "/client /client/*", "/frontdoor /frontdoor/*", "/.well-known/*", "/authorize", "/token", "/register", "/consent", "/auth/callback", "/join")
+CLOSED_PATHS = ("/mcp /mcp/*", "/client /client/*", "/frontdoor /frontdoor/*", "/.well-known/*", "/authorize", "/token", "/register", "/consent", "/auth/callback", "/join", "/keys /keys/*")
 
 
 def app_site_text(template: str, settings: Settings, cfg: dict[str, Any] | None = None) -> str:
