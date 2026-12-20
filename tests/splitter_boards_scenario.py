@@ -115,7 +115,7 @@ def app_block(text):
     m = re.search(r"(?ms)^http://:%d \{\n.*?^\}\n" % APP, text)
     return m.group(0) if m else ""
 def main_block(text): return re.search(r"(?ms)^http://:18020 \{\n.*?^\}\n", text).group(0)
-CLOSED = ["/mcp", "/mcp/*", "/client", "/client/*", "/frontdoor", "/frontdoor/*", "/.well-known/*", "/authorize", "/token", "/register", "/consent", "/auth/callback", "/join"]
+CLOSED = ["/mcp", "/mcp/*", "/client", "/client/*", "/frontdoor", "/frontdoor/*", "/.well-known/*", "/authorize", "/token", "/register", "/consent", "/auth/callback", "/join", "/keys", "/keys/*"]
 tmpl = (pathlib.Path(STACK) / "units" / "stackshot-splitter.Caddyfile.in").read_text()
 want_zero = ("# Rendered by install.sh from units/stackshot-splitter.Caddyfile.in — edit the template, not this file.\n" + tmpl.replace("\t\t@BOARD_ROUTES@\n", "").replace("@LISTEN_PORT@", "18020").replace("@IDENTITY_HEADER@", "x-forwarded-user").replace("@SIGNIN_ADDR@", "127.0.0.1:18031")
              .replace("@DOOR_ADDR@", "127.0.0.1:18030").replace("@BOARD_ADDR@", "127.0.0.1:18010"))
@@ -134,6 +134,8 @@ for m in re.finditer(r"(?m)^\t\t(@\S+) path (.*)$", blk): sec[m.group(1)] = m.gr
 dead = {n for n in sec if f"\t\trespond {n} 404\n" in blk}
 closed = sorted(p for n in dead for p in sec[n])
 check("every closed path answers 404 in the app block", closed == sorted(CLOSED), closed)
+check("/keys and what is under it answer 404 in the app block only: machine callers enroll and fetch their pass on the main listener",
+      {"/keys", "/keys/*"} <= set(closed) and "/keys" not in main_block(app), (closed, main_block(app)))
 check("the app block has no connector route: no sign-in check, no front door, no client proxy",
       all(w not in blk for w in ("forward_auth", "127.0.0.1:18030", "127.0.0.1:18031", "reverse_proxy @mcp", "reverse_proxy @client")), blk)
 c_ = code(blk)
