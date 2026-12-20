@@ -42,7 +42,7 @@ def _since(item: dict[str, Any]) -> float:
     return _sw.wait_since(item)
 
 
-_TOKEN = re.compile(r"[\w-]+#\d+|\b[a-z]\d+\b", re.I)
+_TOKEN = _gh.NamedRx(r"(?:<B>|board-tmp-[a-z0-9-]+)#\d+|\b[a-z]\d+\b", re.I)    # an id as shown (this board's words, a temporary item) or the bare letter form
 
 
 def _names(items: dict[str, dict[str, Any]]) -> dict[str, str]:
