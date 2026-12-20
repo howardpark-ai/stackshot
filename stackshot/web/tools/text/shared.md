@@ -386,7 +386,7 @@ pr_merged|pr_released <owner>/<repo>#<n> (or none to clear that step's)}], or th
 step must be open and not {{OWNER}}'s own.
 
 ## param WAIT_KIND
-What a waiting item waits on: time | anchor | item | relay | event. A time wait is its until date (with none, and no wait_kind in the call, the server stores the default backstop day and
+What a waiting item waits on: time | anchor | item | relay | event. A time wait of {{CAP_DAYS}} days or less is a park: it needs your own reason (until with wait_reason, no wait_kind) or his words (unless the item is already parked, on a time wait or verifying); wait_kind="time" with a wait_basis that near is dropped and refused. A time wait is its until date (with none, and no wait_kind in the call, the server stores the default backstop day and
 says so, unless the item waits on {{OWNER}}); an item wait its after;
 an anchor wait its wait_anchor (on the project's anchors list first: add it with the anchors tool) and wait_event (an
 until date is the backstop); a relay wait its wait_event and until day; an event wait its wait_event (a fleet event) and a
