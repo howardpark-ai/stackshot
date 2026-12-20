@@ -205,7 +205,7 @@ An edit of the base alone reloads, as an edit of the board's file does: `config.
 
 ## Board kind: personal or shared
 
-Every board says what it is in its own `stackshot.toml`:
+The two kinds are defined in one short page, [Personal and shared boards](board-kinds.md), with what code enforces and what is only a written rule. Every board says what it is in its own `stackshot.toml`:
 
 ```toml
 [board]

@@ -1,0 +1,54 @@
+# Personal and shared boards
+
+A personal board is one person's own, and it may read that person's own accounts. A shared board has two or more members, and it never reads anyone's own accounts.
+
+## A personal board
+
+- It has one member.
+- It reads that member's own accounts (mailbox, Drive, Slack direct messages, GitHub notifications) through that member's own agents, and for no one else.
+- Its brain is that member's own.
+- Its user agent is the one agent that works across boards, and it does so by reading and messaging only.
+
+## A shared board
+
+- It has two or more members.
+- It has one brain that all its members share.
+- Its agents belong to it alone: an agent is listed on exactly one board, and the `sessions` tool on a shared board lists only that board's agents.
+- It never reads anyone's own accounts, for any member or any agent.
+- A member's verdict can cross to it through a twin item: the member's personal board watches the member's own source, and only the verdict goes to the shared item, never the source's text.
+
+## How the kind is set
+
+The kind is the setting `kind` in the `[board]` table of the board's own `stackshot.toml`. Its words are `personal` and `shared`. The default is `shared`: `stackshot board-create` writes `shared` unless it is given `--kind personal`.
+
+A board with no kind, or with a kind that is neither word, counts as shared. A personal board with more than one member counts as shared too, at every read, until it has one member again. These four cases are the whole rule:
+
+| `[board] kind` | Members | Counts as |
+|---|---|---|
+| none | 1 | shared |
+| personal | 1 | personal |
+| personal | 2 | shared |
+| shared | 2 | shared |
+
+The rule is `board_kind` in `stackshot/core/config.py`. The full list of what the kind decides is in [Board kind: personal or shared](configuration.md#board-kind-personal-or-shared).
+
+## What code enforces and what is only written
+
+Enforced by code today:
+
+- A shared board refuses an anchor on a person's own account, and its anchor hub drops routes of those accounts.
+- A personal board's anchors on those accounts are added only for its owner and the owner's agents.
+- A shared board never keeps a twin item; only a personal board does.
+- An agent is listed on one board only, except a personal board's user agent.
+
+Only a written rule, with no check in code:
+
+- That a personal board's agent works across boards by reading and messaging only. Nothing in code checks it: a personal board's agent writing to a shared board is a written rule only.
+
+## More
+
+- [Configuration](configuration.md#board-kind-personal-or-shared): the setting and what it decides.
+- [Configuration: anchor-hub and integrations](configuration-integrations.md): the account anchors.
+- [Client contract](client-contract.md): the verdict and the twin.
+- [Front door](front-door.md#creating-a-board): making a board and a personal board for each member.
+- [Principles](principles.md): the rule that an agent belongs to one board.
