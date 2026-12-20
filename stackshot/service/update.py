@@ -1055,6 +1055,8 @@ def update_unlocked(
     if item.get("status") == "open" and picker_waited and (clear_wait or clear_hold) and not (relay_clear_hold and not clear_wait) and not (needs_set or clear_needs or agent.strip()):
         if any(x.lower() == "decision" or _members.is_member(x) for x in _needs_of(meta)) and "mover" not in model_set and "mover" not in model_drop and not _members.is_member(_model.norm_who(meta.get("mover"))):
             meta.pop("mover", None)      # an item that waits on his answer is his move, whoever picked it up: the agent stored as the picker goes with the wait, so it is no second mover beside him
+    if clear_wait and "wait_kind" in model_drop and picker_waited and not (needs_set or clear_needs or agent.strip()) and any(x.lower() == "external" for x in _needs_of(meta)):
+        _needs_store(meta, [x for x in _needs_of(meta) if x.lower() != "external"])      # the outside need stood for the wait: with the wait gone it would read as a relay wait with no input, so clear_wait alone ends both
     if "wait_kind" in model_drop:
         h.wait_end_sent_back(meta, (_we.PR, _we.BOX, _we.URL, _we.STORED))      # clear_wait on a wait the server set from the line's words
         _sf.send_back(meta, _sf.OUTSIDE_PARK)      # clear_wait on the wait the server parked for an outsider's steps: the server leaves those steps' words alone
