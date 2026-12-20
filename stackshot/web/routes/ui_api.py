@@ -18,7 +18,7 @@ from stackshot.service import autospawn as _autospawn
 from stackshot.service import caller_pass as _caller_pass
 from stackshot.service import landed as _ld
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs, runners as _runners, colorcombos as _colorcombos, requestlog as _requestlog
-from stackshot.web.answers import _answer_same_origin
+from stackshot.web.app_origin import from_own_page as _from_own_page
 from stackshot.web.auth import admin as _admin, signin as _signin
 from stackshot.web.auth.signin import _ui_guard, _ui_key, _ui_open
 from stackshot.web.publish import _publish
@@ -40,7 +40,7 @@ async def _prefs_body(request: Request, what: str):
     email = _signin._ui_email(request)
     if not email:
         return None, None, PlainTextResponse(f"sign in to the board to keep the panel {what}", status_code=403)
-    if not _answer_same_origin(request):
+    if not await _from_own_page(request):
         return None, None, PlainTextResponse("refused: this did not come from the board's own page", status_code=403)
     if "json" not in str(request.headers.get("content-type") or "").lower():
         return None, None, PlainTextResponse(f"send the {what} as JSON", status_code=415)
@@ -217,7 +217,7 @@ async def _colors_browser(request: Request, op: str):
         return _colors_err(403, "sign in to the board to use the saved colors")
     body: dict[str, Any] = {}
     if op != "list":
-        if not _answer_same_origin(request):
+        if not await _from_own_page(request):
             return _colors_err(403, "refused: this did not come from the board's own page")
         got = await _colors_body(request)
         if isinstance(got, JSONResponse):
@@ -364,7 +364,7 @@ async def _landed_change(request: Request, change):
     email = _signin._ui_email(request)
     if not email and not (_ui_open() or _signin._auth_mode() == "off"):
         return PlainTextResponse("sign in to the board", status_code=403)
-    if not _answer_same_origin(request):
+    if not await _from_own_page(request):
         return PlainTextResponse("refused: this did not come from the board's own page", status_code=403)
     body = await request.body()
     if len(body) > 65536:
@@ -459,7 +459,7 @@ async def site_runners_switch(request: Request):
         return PlainTextResponse("sign in to the board to disable or enable a CI machine", status_code=403)
     if not _admin.is_admin(request):
         return PlainTextResponse(_admin.REFUSED, status_code=403, headers={"Cache-Control": "no-store"})
-    if not _answer_same_origin(request):
+    if not await _from_own_page(request):
         return PlainTextResponse("refused: this did not come from the board's own page", status_code=403)
     body = await request.body()
     if len(body) > 4096:

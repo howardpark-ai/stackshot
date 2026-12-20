@@ -18,7 +18,8 @@ from starlette.responses import FileResponse, JSONResponse, PlainTextResponse
 from stackshot.model.ids import _ITEM_KEY, _item_gid
 from stackshot.service import memo_files as _memo
 from stackshot.service.store import _load, _path
-from stackshot.web.answers import _answer_same_origin, _answer_token
+from stackshot.web.answers import _answer_token
+from stackshot.web.app_origin import from_own_page as _from_own_page
 from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_guard
 
@@ -66,7 +67,7 @@ async def _upload(request: Request, token: str, ref: bool):
     if found is None:
         return _no("no such item", 404, ref)
     gid = found[0]
-    if not _answer_same_origin(request):
+    if not await _from_own_page(request):
         return _no("refused: this did not come from the board's own page", 403, ref)
     import hmac
     if not hmac.compare_digest(token.encode("utf-8", "surrogatepass"), _answer_token(email, gid).encode("utf-8")):      # bytes: a non-ASCII token is a 403, not a TypeError

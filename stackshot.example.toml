@@ -862,6 +862,7 @@ request_item_senders = []                           # the agents whose hand-off 
 # max_body_bytes = 100000000                        # a request body above this is refused with 413 (a length above it before anything is sent; a body that runs past it is cut). Default 100000000
 # connect_timeout_seconds = 5                       # connect limit of a call (above 0, up to 600). Default 5
 # read_timeout_seconds = 60                         # read limit of a call; a body that keeps moving has no total limit (above 0, up to 600). Default 60
+# origins = ["https://app.example.test"]              # the full origins (https, host, optional port) the app's pages post from, as their Origin (else Referer) header says: a write of the board's own pages (answer, Done, comment, files of a note) from one of them is accepted when the request also carries a valid sala app cookie (web/app_origin.py). Exact match, never taken from Host. Default none
 
 # [frontdoor_signin]                                # the sign-in service the proxy's forward_auth asks (python -m stackshot.frontdoor.signin; docs/front-door.md, "The sign-in service"). A separate program on 127.0.0.1. Restart-only
 # listen_port = 8021                                # a whole number from 1 to 65535 (anything else reads as 8021)
