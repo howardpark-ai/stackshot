@@ -238,9 +238,11 @@ def _late_passes() -> None:
     start) and, on a store already repaired, writes nothing, so the usual start only paid for the scan. A request in the first seconds meets an old item as it was stored: a closed item with a step still
     open (steps.view_rows already reads a closed item as stored, "except an old one the backfill has not reached") or an open item whose list is still flat lines; nothing else reads their result (the
     wake pass, the phase tick, the runner and the router do not), each pass takes the item lock and re-reads the item before it writes, and a publish follows a change as before. The hand-off repair stays
-    before serving: the wake pass, the runner and the router act on hand-off records, which it ends. Times go on one line when both are done."""
+    before serving: the wake pass, the runner and the router act on hand-off records, which it ends. The stale-wait check (health/stale_wait_wake.py) runs here too, last: a parked item whose wait ended while the server was down has its mover told once. Times go on one line when all are done."""
     laps: list[str] = []
-    for name, run, fail in (("close marks", _migrations._close_marks_pass, "close marks pass failed"), ("nested steps", _migrations._nested_steps_pass, "nested steps pass failed")):
+    from stackshot.health import stale_wait_wake as _stale_wake  # noqa: PLC0415
+    for name, run, fail in (("close marks", _migrations._close_marks_pass, "close marks pass failed"), ("nested steps", _migrations._nested_steps_pass, "nested steps pass failed"),
+                            ("stale waits", lambda: _stale_wake.check("start"), "stale-wait check failed")):
         t = time.monotonic()
         try:
             if run():

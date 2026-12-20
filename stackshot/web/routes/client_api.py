@@ -203,6 +203,14 @@ def _client_anchor_add(machine: str, body: dict[str, Any]) -> tuple[int, dict[st
 _NO_SUCH_WRITE = "no such write"       # what the client API answers (404) to a verb no branch of _client_post took; client_write reads it to tell a verb it handled from a guess
 
 
+def _stale_wake_after_release(body: dict[str, Any]) -> None:
+    """A release was recorded (items it settled may be what another item waited for): the stale-wait check runs on this board and wakes the movers it finds (health/stale_wait_wake.py). A dry run settled nothing."""
+    if body.get("dry_run"):
+        return
+    from stackshot.health import stale_wait_wake as _stale_wake  # noqa: PLC0415  — health/ sits outside the layers
+    _stale_wake.check("release")
+
+
 def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     """One write of the client API → (status, JSON). `machine` is the token's, never the body's."""
     if what == "recycled":      # the fleet tool's end-of-recycle hook: the waits-for-recycle field comes off what the recycle covered
@@ -229,9 +237,11 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 400, {"error": str(e)}
     if what == "released":      # release.sh: main's tests passed on a released merge, so the items built for that PR are settled (client.py released; with `checked`, the live line of a release whose live check passed)
         try:
-            return 200, _relsvc.released(str(body.get("pr") or ""), str(body.get("sha") or ""), bool(body.get("dry_run")), str(body.get("checked") or ""))
+            res = _relsvc.released(str(body.get("pr") or ""), str(body.get("sha") or ""), bool(body.get("dry_run")), str(body.get("checked") or ""))
         except ToolError as e:
             return 400, {"error": str(e)}
+        _stale_wake_after_release(body)
+        return 200, res
     if what == "event":         # a machine reports a fleet event an event wait may wait on: a recycle, a fleet op's end, a job's run (client.py event)
         try:
             ev = _ew.event_from_report({**body, "machine": body.get("machine") or machine})
@@ -241,9 +251,11 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return 200, {"event": _ew.arrival(ev), "woken": [_gh.shown(g) for g in woken]}
     if what == "sweep-released":   # the same rule for the PRs the running server already holds (client.py sweep-released [--dry-run])
         try:
-            return 200, _relsvc.sweep_released(bool(body.get("dry_run")))
+            res = _relsvc.sweep_released(bool(body.get("dry_run")))
         except ToolError as e:
             return 400, {"error": str(e)}
+        _stale_wake_after_release(body)
+        return 200, res
     if what == "sweep-step-proof":   # every open step whose proof (a PR merged or released) already happened is settled (client.py sweep-step-proof [--dry-run])
         try:
             return 200, _proofs.sweep_proofs(bool(body.get("dry_run")))

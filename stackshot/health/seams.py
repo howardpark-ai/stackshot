@@ -75,16 +75,18 @@ def taken(who: str) -> bool:
     return pane(who) in ("busy", "remote")
 
 
-def tell(gid: str, to: str, text: str) -> tuple[bool, str]:
-    """One notice to `to` about `gid`: a wake the front gate lets through (kind exempt), sent in the background and waited for. → (it was delivered or queued, the failure in words)."""
+def tell(gid: str, to: str, text: str, wait: bool = True) -> tuple[bool, str]:
+    """One notice to `to` about `gid`: a wake the front gate lets through (kind exempt), sent in the background and waited for (`wait` False: not waited for, so a request is not held up; it reads (True, "") once sent off). → (it was delivered or queued, the failure in words)."""
     from stackshot.service import telling as _t
     res: dict[str, Any] = {}
     try:
         th = _t.tell_kind("exempt", gid, to, text, tag="health", result=res)
-        if th is not None:
+        if th is not None and wait:
             th.join(timeout=120)
     except Exception as e:  # noqa: BLE001
         return False, f"{e.__class__.__name__}: {e}"
+    if not wait:
+        return True, ""
     return bool(res.get("ok")), str(res.get("why") or ("" if res.get("ok") else "not sent"))
 
 
