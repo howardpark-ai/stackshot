@@ -39,6 +39,8 @@ from stackshot.model import nextlines as _nl
 from stackshot.model import option_labels as _ol
 from stackshot.model import states as _states
 from stackshot.model import steps as _steps
+from stackshot.model.ids import _norm_id
+from stackshot.model.needs import _needs_kinds
 from stackshot.core import members as _members
 from stackshot.model.bullet_text import _clip_line
 from stackshot.model.decision_gates import _MOCKUP_ASK, _OPT_FORM
@@ -57,6 +59,7 @@ from stackshot.service import watching as _watching
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
 from stackshot.waits import event_waits as _ew
+from stackshot.waits import named_wait as _nw
 from stackshot.waits import stall as _stall
 from stackshot.waits import watchers as _watch
 
@@ -235,10 +238,48 @@ def _evwait_preread(kind: Any, phrase: Any) -> None:
         return
 
 
-def _evwait_gate(old: dict[str, Any], meta: dict[str, Any], creating: bool = False) -> str:
+def _answered_spec(sp: "_ew.Spec", gid: str) -> "_ew.Spec":
+    """An item_answered wait: its item as the store keeps it, and refused when it does not exist, is the waiting item itself, is closed, or asks no decision now (no answer would come)."""
+    g = _norm_id(sp.key, bare=True)
+    if not _svcstore._path(g).exists():
+        raise ToolError(f"Refused: item_answered names {g}, which does not exist")
+    if g == gid:
+        raise ToolError(f"Refused: {gid} cannot wait on its own answer (item_answered names the decision item whose answer wakes this one)")
+    it = _svcstore._load(g)
+    meta = it.get("metadata") or {}
+    if it.get("status") != "open":
+        raise ToolError(f"Refused: {g} is already {it.get('status')}, so no answer will come; nothing to wait for")
+    if "decision" not in _needs_kinds(meta):
+        raise ToolError(f"Refused: item_answered names {g}, which asks no decision now (needs is {_needs_kinds(meta) or 'empty'}), so no answer would come. Wait on its close with after=[{_gh.shown(g)}], or name the item that asks it")
+    return _ew.Spec(sp.kind, g)
+
+
+def _relay_gate(old: dict[str, Any], meta: dict[str, Any], gid: str, creating: bool) -> None:
+    """A relay wait whose words read as a decision or an event (named_wait) and that no anchor scoped to the item can catch is refused: nothing would end it before its ask_by day. A relay wait stored
+    and re-saved unchanged is not judged, nor is one with a scoped anchor; the anchors file unreadable passes it (stderr line)."""
+    if _watch.stored_kind(meta) != "relay":
+        return
+    text = _model.clean(meta.get("wait_event"))
+    if not text or not _nw.reads_as_event(text):
+        return
+    if not creating and _watch.stored_kind(old) == "relay" and _model.clean(old.get("wait_event")) == text:
+        return
+    try:
+        if gid and _ascope.anchor_scope(_anc.load(), gid, str(meta.get("project") or "")):
+            return
+    except Exception as e:  # noqa: BLE001  — the guard is an extra: a failure in it writes as before
+        print(f"relay wait: {gid or 'a new item'} not judged: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return
+    raise ToolError(_nw.refusal(text))
+
+
+def _evwait_gate(old: dict[str, Any], meta: dict[str, Any], creating: bool = False, gid: str = "") -> str:
     """The write guard of an event wait, on the metadata as the write leaves it: when wait_kind or wait_event changed (or on a create) the phrase is parsed and stored in its canonical form, and a wait for
     something that has already happened is refused, since nothing would ever report it (a PR already live or merged). pr_released is release.sh's (this repository's pull requests) or a [released.repos] repository's (live in its checkout). Where GitHub or the
     checkout cannot say, the wait is stored. → the reply's lines."""
+    if _watch.stored_kind(meta) == "relay":
+        _relay_gate(old, meta, gid, creating)
+        return ""
     if _watch.stored_kind(meta) != "event":
         return ""
     same_wait = not creating and old.get("wait_kind") == meta.get("wait_kind") and old.get("wait_event") == meta.get("wait_event")
@@ -256,6 +297,8 @@ def _evwait_gate(old: dict[str, Any], meta: dict[str, Any], creating: bool = Fal
         raise ToolError(f"Refused: {e}")
     if sp.kind == _ew.BOX_ONLINE:
         sp = _evw_box_spec(sp)
+    elif sp.kind == _ew.ITEM_ANSWERED:
+        sp = _answered_spec(sp, gid)
     meta["wait_event"] = _ew.text(sp)
     n = _ew.pr_number(sp)
     if sp.kind == _ew.PR_RELEASED:
@@ -280,7 +323,7 @@ def _evwait_gate(old: dict[str, Any], meta: dict[str, Any], creating: bool = Fal
             raise ToolError(f"Refused: {sp.key} is already merged, so there is nothing to wait for. Hand the item to the step that follows it")
         if rec.get("dead"):
             raise ToolError(f"Refused: {sp.key} {rec['dead']}, so it will never merge")
-    who = "the server reads it" if sp.kind in _ew.PR_KINDS else "the server reads the machine's puller check-ins" if sp.kind == _ew.BOX_ONLINE else "the fleet tool reports it at the end of a recycle (client.py recycled)" if sp.kind == _ew.RECYCLE else "the fleet tool reports the end of each op with client.py event" if sp.kind == _ew.FLEET_OP else "the job's next successful run is reported with client.py job-ok, which closes its failure alert" if sp.kind == _ew.JOB_OK else "it is reported with client.py event"
+    who = "the server hears of it when the decision is answered (service/answer.py)" if sp.kind == _ew.ITEM_ANSWERED else "the server reads it" if sp.kind in _ew.PR_KINDS else "the server reads the machine's puller check-ins" if sp.kind == _ew.BOX_ONLINE else "the fleet tool reports it at the end of a recycle (client.py recycled)" if sp.kind == _ew.RECYCLE else "the fleet tool reports the end of each op with client.py event" if sp.kind == _ew.FLEET_OP else "the job's next successful run is reported with client.py job-ok, which closes its failure alert" if sp.kind == _ew.JOB_OK else "it is reported with client.py event"
     quiet = "" if _ew.live(sp) else (f" Nothing tells the server of this event: {_ew.JOB_RUN_NOTE}. This wait turns on its backstop {meta.get('ask_by') or meta.get('wake')}, not on the event.")
     return f"\n(event wait: the server watches for {_ew.words(_ew.text(sp))}; {who}. The stall pass does not run for it while it is open; the item comes back to the mover who takes it when the event arrives, or on its backstop date if it never does.{quiet})"
 
@@ -367,8 +410,8 @@ def _watch_on_write(gid: str, item_was: dict[str, Any], meta: dict[str, Any], mo
     if session_write:
         meta.pop("woke", None)
     kind = _watch.stored_kind(meta)
-    if kind == "event":
-        note += _evwait_gate(old, meta)
+    if kind in ("event", "relay"):
+        note += _evwait_gate(old, meta, gid=gid)
     if not kind:
         meta.pop("chases", None)
         if isinstance(meta.get("watch"), dict):

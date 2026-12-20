@@ -43,6 +43,7 @@ from stackshot.projects import pages as _pages
 from stackshot.service import answer_handover as _handover
 from stackshot.service import answer_timeline as _timeline
 from stackshot.service import contacts as _contacts
+from stackshot.service import event_waits as _evwaits
 from stackshot.service import item_read as _item_read
 from stackshot.service import memo_files as _memo
 from stackshot.service import owner_words as _owner_words
@@ -54,6 +55,7 @@ from stackshot.service import wait_gates as _wait_gates
 from stackshot.service import wakes as _wakes
 from stackshot.service import writes as _writes
 from stackshot.service.save_hooks import hooks as _hooks
+from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
 from stackshot.waits import watchers as _watch
 
@@ -281,19 +283,28 @@ def _mail_deliver(gid: str, item: dict[str, Any], rec: dict[str, Any], then: str
     return told
 
 
+ANSWERED = "answered"      # in `drop`: a decision's call was recorded (not a question, not a watcher's ask)
+
+
 @contextlib.contextmanager
-def _release_dropped(gid: str, drop: list[bool]) -> Iterator[None]:
+def _release_dropped(gid: str, drop: list[Any]) -> Iterator[None]:
     """The outermost of `_answer`'s locks: when the body that held them saved the drop of `gid` (`drop` is then not empty), the items that waited on it are released as the body is left, whatever way it is left: a delivery or a
     bookkeeping step that raised after the close was saved must not keep its dependents blocked, and the error goes on up. The release takes the item lock itself and tells the waiters once it is let go: here, no lock is held.
-    A release that fails is a stderr line (the close is saved; the error already on its way up is the one the caller sees)."""
+    A release that fails is a stderr line (the close is saved; the error already on its way up is the one the caller sees). The same way out tells the event waits that wait on the answer to a decision (`drop` holds
+    ANSWERED: the call was recorded): every item with an `item_answered <gid>` wait turns to its mover (service/event_waits.evwait_report)."""
     try:
         yield
     finally:
-        if drop:
+        if True in drop:
             try:
                 _wakes.release_after(gid, "dropped", "", "")
             except Exception as e:  # noqa: BLE001
                 print(f"answer: {gid} dropped but its after releases failed: {e}", file=sys.stderr, flush=True)
+        if ANSWERED in drop:
+            try:
+                _evwaits.evwait_report(_ew.event(_ew.ITEM_ANSWERED, key=gid, what=f"the decision on {_gh.shown(gid)} was answered"))
+            except Exception as e:  # noqa: BLE001
+                print(f"answer: {gid} answered but the waits on its answer were not told: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
 
 
 def _consent_answer(gid: str, item: dict[str, Any], meta: dict[str, Any], choice: str, text: str, who: str) -> str:
@@ -319,7 +330,7 @@ def _consent_answer(gid: str, item: dict[str, Any], meta: dict[str, Any], choice
     return "decision"
 
 
-def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None, drop: list[bool] | None = None) -> str:
+def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail: dict[str, Any] | None = None, by: str = "", ref: str = "", files: list[str] | None = None, drop: list[Any] | None = None) -> str:
     """Record one answer from the board → what happened, the code the page's notice reads: decision | comment | done (sent), closednote | stalenote (a note he wrote on a closed item, or on a question that changed, is kept as a comment), closed | stale (no note: nothing written), or empty | emptynote | toolong | nostep | nomover | notyours | askwaits (nothing written; `emptynote` is a Send note on a blank box, `notyours` a card another member was asked to pick, `askwaits` the Done of a member with a part in the step while a question on the item holds it back). A step form has two buttons and an optional note box.
     Done (act=done) with nothing in the box is his word that the step is finished (`done`: the item goes to its then-mover, recorded as his answer "Done"). A Done pressed with words or files in the box (a Ctrl+Enter in it presses the first button) is not
     that word: it is stored and handled as a note (act=note, below), because a note never closes the step by itself. `via` is where the answer came from: "board" for his click, "mail" when the server settles
@@ -539,6 +550,8 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
             _memo.commit(gid, recs)      # the note is saved: its files move from pending to the item
         if parked or until or (kind == "decision" and eff["do"] == "wait"):
             _runner.wake()                     # the minute loop takes the new wake in (the event, and the wake file for a runner in another process)
+        if kind == "decision" and not stepped and not asks and not eff["do"]:      # his call is recorded: the items that wait on it with item_answered are told once both locks are let go (_release_dropped)
+            drop.append(ANSWERED)
         if kind == "decision" and eff["do"] == "drop":      # the items that waited on this one are released after both locks are let go (_release_dropped): a release tells the waiters
             drop.append(True)
         item["gid"] = gid

@@ -468,6 +468,55 @@ fired = evwaits_svc.evwait_report(EW.event("pr_released", PR(80)), told={"a66": 
 check("one notice: an item the release's step notice already told this session about turns without a second message; another item for the same session is told", set(fired) == {"a66", "a67"}
       and [g for x in sent("watch") for g in x[0].split(",")] == ["a67"], (fired, sent()))
 
+# ================================================================ a wait on a decision or an event names it, and the server wakes the item when the decision is answered
+from stackshot.service import answer as answer_svc
+NASK = "Decide: whether to ship the one-app design · Recommend: yes · Stakes: none either way · By: no date"
+NOPTS = [{"label": "Ship", "line": "Ship it as it is", "recommended": True}, {"label": "Hold", "line": "Keep the old design", "recommended": False}]
+reset()
+item(300, needs=["decision"], ask=NASK, options=NOPTS, subject="[home] the design call")
+for i in (301, 302):
+    item(i, mover=BACK, subject=f"[home] waits on the design call, {i}")
+    _update_svc._update(f"a{i}", sender=BACK, wait_kind="event", wait_event="item_answered a300", ask_by=day(5), mover=BACK)
+check("named wait: two items wait on the answer to a decision item, the phrase stored in its canonical form, watched by the server",
+      all(mt(i).get("wait_kind") == "event" and mt(i).get("wait_event") == "item_answered a300" and wk.watches(rd(i)) for i in (301, 302)), [mt(i) for i in (301, 302)])
+item(303, mover=BACK, subject="[home] waits on another decision")
+item(304, needs=["decision"], ask=NASK, options=NOPTS, subject="[home] another call")
+_update_svc._update("a303", sender=BACK, wait_kind="event", wait_event="item_answered a304", ask_by=day(5), mover=BACK)
+code = answer_svc._answer("a300", "Ship", "", "answer")
+told300 = {x for g, _o, _n, _t in sent() for x in g.split(",")}      # a wake of several items is one message to the mover
+check("named wait: answering the decision item wakes every item whose wait names it (wait cleared, the mover told), and leaves a wait on another decision alone",
+      code == "decision" and all(not mt(i).get("wait_kind") and not mt(i).get("wait_event") and f"a{i}" in told300 for i in (301, 302))
+      and mt(303).get("wait_event") == "item_answered a304" and "a303" not in told300, (code, [mt(i) for i in (301, 302, 303)], sent()))
+check("named wait: the wake says what arrived", any("a300" in n and "answered" in n for g, _o, n, _t in sent() if "a301" in g.split(",") and _t == "watch"), sent())
+item(305, subject="[home] a plain item with no ask")
+for what, f, want in (
+        ("a free-text relay wait on a decision is refused, with the forms that name it", lambda: _update_svc._update("a303", sender=BACK, wait_kind="relay", wait_event="the owner approves the one-app design", ask_by=day(5), mover=BACK), ("item_answered", "after")),
+        ("a free-text relay wait on an event is refused too", lambda: _update_svc._update("a303", sender=BACK, wait_kind="relay", wait_event="the release goes live", ask_by=day(5), mover=BACK), ("item_answered",)),
+        ("a wait for the answer of an item that asks no decision is refused", lambda: _update_svc._update("a303", sender=BACK, wait_kind="event", wait_event="item_answered a305", ask_by=day(5), mover=BACK), ("asks no decision",)),
+        ("a wait for the answer of an item that does not exist is refused", lambda: _update_svc._update("a303", sender=BACK, wait_kind="event", wait_event="item_answered a999", ask_by=day(5), mover=BACK), ("does not exist",)),
+        ("an item cannot wait for its own answer", lambda: _update_svc._update("a304", sender=BACK, wait_kind="event", wait_event="item_answered a304", ask_by=day(5), mover=BACK), ("own answer",)),
+        ("a relay line of a list is judged the same way", lambda: _update_svc._update("a303", sender=BACK, wait_mode="any", waits=[{"kind": "relay", "event": "the owner approves the one-app design"}, {"kind": "time", "until": day(3)}], wake=day(5), mover=BACK), ("waits[1]", "item_answered")),
+        ("a create is judged the same way", lambda: create_svc.create_item(subject="[home] filed waiting on his go", description=DESC, project="projects/alpha", owner=U["home-front"], next="team-back: nothing",
+                                                                            goal="Done when he said go.", wait_kind="relay", wait_event="the owner approves the one-app design", ask_by=day(4), mover=BACK, request_id="named-wait-create"), ("item_answered",))):
+    refused("named wait: " + what, f, "Refused", *want)
+try:
+    _update_svc._update("a305", sender=BACK, wait_kind="relay", wait_event="the supplier sends the quote", ask_by=day(5), mover=BACK)
+    ok_relay = mt(305).get("wait_kind") == "relay"
+except Exception as e:
+    ok_relay = str(e)
+check("named wait: a relay wait for news that is no decision or event of the board (a party's reply) is stored as before", ok_relay is True, ok_relay)
+item(306, wait_kind="relay", wait_event="the owner approves the old design", ask_by=day(5), mover=BACK, needs=[], subject="[home] an older relay wait, stored before this rule")
+_update_svc._update("a306", sender=BACK, next="team-back: still waiting, said in one more line")
+check("named wait: a wait stored before the rule is not judged again by a write that leaves it as it is", mt(306).get("wait_event") == "the owner approves the old design", mt(306))
+
+from stackshot.waits import named_wait as _named_wait
+_passes = ["supplier ships the part", "courier shipped the box", "contractor answers by Friday", "he picks a date", "landlord closes the deal", "the store closed on Monday", "the plane lands Friday",
+           "released from hospital", "vendor quote reply", "supplier reply", "date 12/25", "vendor reply on pricing"]
+_refuses = ["the owner approves", "the owner's approval", "waiting for the owner's go-ahead", "the owner decides", "decision on the options", "green light", "sign off", "ok from the owner", "the owner's answer",
+            "the answer to the decision", "answer from the owner", "PR merges", "merge", "merged", "the release", "release of PR", "goes live"]
+check("named wait words: a delivery, a third party's act or a reply passes", not [x for x in _passes if _named_wait.reads_as_event(x)], [x for x in _passes if _named_wait.reads_as_event(x)])
+check("named wait words: an approval, a go, a decision, an answer, a merge or a release of ours is refused", all(_named_wait.reads_as_event(x) for x in _refuses), [x for x in _refuses if not _named_wait.reads_as_event(x)])
+
 # ================================================================ client.py event
 sentp = []
 def fake_post(what, body, timeout=60.0):

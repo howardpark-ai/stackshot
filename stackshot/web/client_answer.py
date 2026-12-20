@@ -101,7 +101,7 @@ def _answered(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any], 
         return 403, {"error": _SEVERAL}, shown, "refused"
     if not ref:
         return 400, {"error": "ref = the `ask_ref` of the item as the card drew it; an answer says which question it answers"}, shown, "noref"
-    drop: list[bool] = []
+    drop: list[Any] = []
     with _answer_svc._release_dropped(gid, drop), _writes.ITEM_LOCK, _answers._ANSWER_LOCK:      # the release of the items that waited on a dropped one is the outermost, run with both locks let go, as in `_answer` (which is told to leave it to this one); the checks and the write are one hold (both locks re-entrant, taken again by `_answer`): what was checked is what `_answer` finds, so a refusal here writes nothing, not even the note `_answer` would keep
         item = _svcstore._load(gid)
         meta = item.get("metadata") or {}

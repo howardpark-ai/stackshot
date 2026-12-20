@@ -18,6 +18,8 @@ is told of once, by code:
                                       without `.service`. Wait on this one to come back when a job's alert closes
     job_run <name>                    NOT REPORTED: nothing posts a run of a job, so this wait turns only on its backstop day. Still read, for the waits already stored; wait on `job_ok <name>` instead
     box_online <machine>              the machine is online: its puller checked in within [client] online_minutes (liveness.puller_online). A state the server reads for itself, like the PR kinds
+    item_answered <item>              the owner answered the decision item (a pick or his words on its ask): the server tells itself of it when the answer is saved (service/answer.py), so no machine reports it. The item must
+                                      ask a decision now. This is how a wait on a decision is stored: a relay wait in free words ("he approves the design") is refused, since nothing could end it
 
 A bare #n or n names a pull request of this repository. A box_online wait names a machine of the fleet (an unknown name is refused with the known ones) and, like a wait on a PR already merged, is refused while that machine is
 online now: there would be nothing to wait for. It turns on the first pass after the machine's puller checks in again. The wait needs a backstop date beside the event (ask_by or a wake) that is after now (a day falls due at 00:00 in the instance timezone): the day the item comes back anyway if the event never came.
@@ -29,17 +31,18 @@ from __future__ import annotations
 import re
 from typing import Any, NamedTuple
 
-PR_RELEASED, PR_MERGED, RECYCLE, FLEET_OP, JOB_RUN, BOX_ONLINE, JOB_OK = "pr_released", "pr_merged", "recycle", "fleet_op", "job_run", "box_online", "job_ok"
-KINDS = (PR_RELEASED, PR_MERGED, RECYCLE, FLEET_OP, JOB_RUN, BOX_ONLINE, JOB_OK)
+PR_RELEASED, PR_MERGED, RECYCLE, FLEET_OP, JOB_RUN, BOX_ONLINE, JOB_OK, ITEM_ANSWERED = "pr_released", "pr_merged", "recycle", "fleet_op", "job_run", "box_online", "job_ok", "item_answered"
+KINDS = (PR_RELEASED, PR_MERGED, RECYCLE, FLEET_OP, JOB_RUN, BOX_ONLINE, JOB_OK, ITEM_ANSWERED)
 PR_KINDS = (PR_RELEASED, PR_MERGED)
 REPORTED = (RECYCLE, FLEET_OP, JOB_RUN)             # the kinds a machine may report with client.py event (the PR kinds and box_online the server verifies for itself)
-FLOORED = REPORTED + (JOB_OK,)                      # the events that count only when newer than the wait (job_ok arrives with the job-ok report, not with client.py event)
-FORMS = "pr_released <owner/repo#n> | pr_merged <owner/repo#n> | recycle [<machine>] | fleet_op <verb | any | many> [<machine>] | job_ok <name> | box_online <machine>"
+FLOORED = REPORTED + (JOB_OK, ITEM_ANSWERED)         # the events that count only when newer than the wait (job_ok arrives with the job-ok report, not with client.py event; an answer older than the wait answered something else)
+FORMS = "pr_released <owner/repo#n> | pr_merged <owner/repo#n> | recycle [<machine>] | fleet_op <verb | any | many> [<machine>] | job_ok <name> | box_online <machine> | item_answered <item id> (the decision item whose answer ends the wait)"
 JOB_RUN_NOTE = "job_run is not reported by anything, so such a wait turns only on its backstop day; wait on `job_ok <name>` to come back when a failing job's next run succeeds"
 ANY, MANY = "any", "many"
 
 _NAME = re.compile(r"[A-Za-z0-9][\w.@:-]{0,79}")
 _VERB = re.compile(r"[a-z][a-z0-9_-]{0,39}")
+_ITEM = re.compile(r"[A-Za-z0-9][\w.@:#-]{0,79}")      # an item id as the store keeps it (g12) or as a session writes it
 _PR = re.compile(r"(?:(?:PR|pull request)\s*)?(?:(?P<repo>[\w.-]+/[\w.-]+)#|#)?(?P<n>\d+)", re.I)
 _URL = re.compile(r"https?://github\.com/(?P<repo>[\w.-]+/[\w.-]+)/pull/(?P<n>\d+)", re.I)
 
@@ -72,6 +75,10 @@ def parse(text: Any) -> Spec:
         repo = (m.group("repo") or "").lower()
         return Spec(kind, f"{repo}#{int(m.group('n'))}")
     parts = arg.split()
+    if kind == ITEM_ANSWERED:
+        if len(parts) != 1 or not _ITEM.fullmatch(parts[0]):
+            raise EventWaitError(f"item_answered names the decision item whose answer ends the wait: item_answered <item id>; got {arg[:60]!r}")
+        return Spec(kind, parts[0].lower())
     if kind == BOX_ONLINE:
         if len(parts) != 1 or not _NAME.fullmatch(parts[0]):
             raise EventWaitError(f"box_online names the machine to wait for: box_online <machine>; got {arg[:60]!r}")
@@ -117,7 +124,7 @@ def text(spec: Spec) -> str:
 def live(spec: Spec) -> bool:
     """Does something tell the server of this event today? The PR kinds and box_online (the server reads them), a recycle (the fleet tool's end-of-recycle hook), every fleet op (the fleet tool reports the end of each
     with `client.py event --kind fleet_op`: any verb, `any`, `many`) and job_ok (the job-ok report). `job_run` is reported by nothing: such a wait turns only on its backstop."""
-    return spec.kind in PR_KINDS or spec.kind in (RECYCLE, FLEET_OP, BOX_ONLINE, JOB_OK)
+    return spec.kind in PR_KINDS or spec.kind in (RECYCLE, FLEET_OP, BOX_ONLINE, JOB_OK, ITEM_ANSWERED)
 
 
 def pr_number(spec: Spec) -> int:
@@ -139,6 +146,8 @@ def words(phrase: Any) -> str:
         return what + (f" on {sp.machine}" if sp.machine else "")
     if sp.kind == BOX_ONLINE:
         return f"{sp.machine} coming online"
+    if sp.kind == ITEM_ANSWERED:
+        return f"the answer to the decision on {sp.key}"
     if sp.kind == JOB_OK:
         return f"the next successful run of job {sp.key}, once it has failed"
     return f"the next run of job {sp.key} (not reported: only its backstop day ends this wait)"
@@ -159,6 +168,8 @@ def matches(spec: Spec, ev: dict[str, Any]) -> bool:
         return ev.get("key") == spec.key
     if spec.kind == BOX_ONLINE:
         return str(ev.get("machine") or "").lower() == spec.machine.lower()
+    if spec.kind == ITEM_ANSWERED:
+        return ev.get("key") == spec.key
     if spec.machine and ev.get("machine") != spec.machine:
         return False
     if spec.kind == RECYCLE:
@@ -195,6 +206,8 @@ def arrival(ev: dict[str, Any]) -> str:
         return f"fleet op {ev.get('verb') or ''} finished" + (f" on {ev['machine']}" if ev.get("machine") else "") + (f", {n} sessions" if isinstance(n, int) else "") + (f" ({ev['result']})" if ev.get("result") else "")
     if k == BOX_ONLINE:
         return f"{ev.get('machine') or 'the machine'} is online"
+    if k == ITEM_ANSWERED:
+        return f"the decision on {ev.get('key') or 'the item'} was answered"
     if k == JOB_OK:
         return f"job {ev.get('name') or ''} ran successfully after a failure"
     return f"job {ev.get('name') or ''} ran" + (f" ({ev['result']})" if ev.get("result") else "")
