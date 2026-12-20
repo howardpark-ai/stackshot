@@ -11,6 +11,8 @@ send_log: POST /items/<n>/send-report):
   * an Origin that is not listed (another site, a subdomain, the board's own Host named as an Origin) is a 403;
   * an http:// Origin is a 403 even when its https twin is listed (and an http:// entry in the list is not read);
   * `null`, or neither Origin nor Referer, is a 403;
+  * the Host header is never read: whatever Host a request carries (the app's own, another, an unlisted origin's own), a listed Origin with an admin's app cookie passes, a listed Origin with no
+    cookie is a 403, and an unlisted Origin is a 403 even when the Host is that Origin's host or the board's;
   * the default config (no `origins` key, or no `[sala_app]` table, or `[sala_app]` with no relay address) behaves as before the table: the app's Origin is a 403 even with a valid cookie, the board's own passes.
 
     tests/run-suite app_origin     -> exit 0 / 1"""
@@ -104,8 +106,8 @@ def recorded(k): return "answers" in json.loads((T / f"store/a/{k[1:]}.json").re
 
 try:
     with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
-        def post(path, origin, who=ADMIN, app=None, referer=None, data=None, js=None, raw=None):
-            h = {"Host": "board.example.org", "Cookie": UI[who] + (f"; __Host-sala_app={app}" if app is not None else "")}
+        def post(path, origin, who=ADMIN, app=None, referer=None, data=None, js=None, raw=None, host="board.example.org"):
+            h = {"Host": host, "Cookie": UI[who] + (f"; __Host-sala_app={app}" if app is not None else "")}
             if origin is not None: h["Origin"] = origin
             if referer is not None: h["Referer"] = referer
             if js is not None: return c.post(path, json=js, headers=h, follow_redirects=False)
@@ -158,6 +160,15 @@ try:
             # (7) null or nothing
             r7 = refused(origin="null", app=GOOD_ADMIN); r7b = refused(origin=None, app=GOOD_ADMIN)
             check(f"{name}: (7) Origin null, or neither Origin nor Referer, is a 403 even with a valid cookie", r7[0] and r7b[0], (r7[1], r7b[1]))
+            # (7b) the Host header is never read: only the Origin (or Referer) is judged
+            for hostname in ("app.example.test", "other.example.net", "board.example.org"):
+                rh = passes(origin=APP_ORIGIN, app=GOOD_ADMIN, host=hostname)
+                check(f"{name}: (7b) a listed Origin with a valid admin cookie passes under Host {hostname}", rh[0], rh[1])
+                rh2 = refused(origin=APP_ORIGIN, host=hostname)
+                check(f"{name}: (7b) a listed Origin with no cookie is a 403 under Host {hostname}", rh2[0], rh2[1])
+            rh3 = [refused(origin="https://evil.example.net", app=GOOD_ADMIN, host=hostname) for hostname in ("evil.example.net", "board.example.org", "app.example.test")]
+            check(f"{name}: (7b) an unlisted Origin is a 403 with a valid admin cookie, whether the Host is its own host, the board's or the app's", all(x[0] for x in rh3), [x[1] for x in rh3])
+
 
         # (8) the default config
         check("(8) the config's origins are only the full https ones", _sac.settings().origins == (APP_ORIGIN,), _sac.settings().origins)
