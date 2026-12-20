@@ -468,7 +468,7 @@ def is_login(st, rh):
     return st == 302 and (location(rh) or "").startswith(("/ui/login", f"{PREFIX}/ui/login"))
 
 
-PAGES_NEW = ["/closed", "/projects", "/projects/some-page", "/search?q=item", "/runners", "/audits", "/canvas/7", "/canvas/7/versions/20260101T000000.000000Z"]
+PAGES_NEW = ["/closed", "/projects", "/projects/some-page", "/projects/some-page/sub", "/search?q=item", "/runners", "/audits", "/canvas/7", "/canvas/7/versions/20260101T000000.000000Z"]
 FORMS = [""] + ([PREFIX] if PREFIX else [])
 def fresh(**kw):      # sala's answers are kept 60 seconds per cookie: one cookie per request, so each call to sala is seen
     return sala("pages", **({"expires": int(NOW + HOUR)} | kw))
@@ -499,7 +499,7 @@ for form in FORMS:
         st, rh, bd, ver = nav_call("HEAD", path, fresh())
         check(f"HEAD {path} ({where}) with the sala cookie: sala asked once, not the sign-in", not is_login(st, rh) and len(ver) == 1, (st, location(rh), ver))
     for other in ("/runners.json", "/landed", "/routing/a1", "/audit/status", "/client/items/a1", "/client/canvases/7", "/api/x", "/keys/x", "/app-signin/start", "/canvas/7/raw", "/canvas/7/revision",
-                  "/projects/some-page.html", "/projects/", "/items/a1/brief", "/items/a1/answer-frame", "/closed/x", "/ui/logout", "/prefs/lang"):
+                  "/projects/some-page.html", "/projects/", "/projects/x.json", "/projects/x.md", "/projects//x", "/items/a1/brief", "/items/a1/answer-frame", "/closed/x", "/ui/logout", "/prefs/lang"):
         st, rh, bd, ver = nav_call("GET", form + other, fresh())
         check(f"GET {form + other} ({where}) with the sala cookie: no session, sala not asked", not ui_cookies(rh) and not ver, (st, ver, all_cookies(rh)))
     if form:      # the board's home under its name and an item, through the same check

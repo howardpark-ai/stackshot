@@ -51,7 +51,7 @@ def page_path(path: str) -> str:
     seg = path.split("/")
     if path == "/" or (len(seg) == 3 and seg[0] == "" and seg[1] == "items" and seg[2]):
         return "root"
-    return "page" if path in _PAGES or _CANVAS.fullmatch(path) or _legacy.is_project_page(path) else ""
+    return "page" if path in _PAGES or _CANVAS.fullmatch(path) or (_legacy.is_project_page(path) and all(seg[1:]) and not path.endswith((".json", ".md", ".txt", ".xml", ".js"))) else ""      # a project's page, not a file or data path
 
 
 def _asked(request, path: str | None = None) -> bool:
