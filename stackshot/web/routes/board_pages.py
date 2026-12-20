@@ -34,6 +34,7 @@ from stackshot.web.routes import my_boards as _my_boards
 from stackshot.web.auth import admin as _admin
 from stackshot.web.routes import app_passthrough as _app_passthrough
 from stackshot.web.routes import app_root_calls as _app_root_calls
+from stackshot.web import app_root_session as _app_root_session
 from stackshot.web.auth.signin import _APP_ICON_DIR, _APP_ICONS, _FONT_PATH, _UI_PUBLIC, _ui_guard
 from stackshot.web.ui import item_words as _item_words, under
 from stackshot.web.board_home import _BOARD_GEN_LOCK, _board_home_changed, _board_home_slot, _hold_enter, _hold_leave, use_viewer as _use_viewer, viewer as _viewer
@@ -458,11 +459,15 @@ async def site_file(request: Request):
     return PlainTextResponse("not found", status_code=404)
 
 
+async def _root(request: Request):
+    return _app_root_session.chat_start(request) or await _my_boards.root(request)      # the sala app's cold start goes to its chat page (web/app_root_session.py chat_start); every other request is the root as ever
+
+
 def register(mcp, *, contact_label) -> None:
     """Add the routes to the server's `mcp`, in the order they were declared in server.py. Called once."""
     global _contact_label
     _contact_label = contact_label
     mcp.custom_route("/index.html", methods=["GET"])(board_home)
-    mcp.custom_route("/", methods=["GET"])(_my_boards.root)      # the list of the person's boards, else this board's home (web/routes/my_boards.py)
+    mcp.custom_route("/", methods=["GET"])(_root)      # the list of the person's boards, else this board's home (web/routes/my_boards.py)
     mcp.custom_route("/render-stamp", methods=["GET"])(board_render_stamp)
     mcp.custom_route("/{name:path}", methods=["GET"])(site_file)

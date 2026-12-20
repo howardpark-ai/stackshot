@@ -9,6 +9,8 @@ Covers:
   * a valid `stackshot_ui` of the request always wins: nothing is set and sala is not asked; an invalid one is replaced;
   * only GET and HEAD of exactly `/` and `/items/<key>`: a POST to them, and a GET of /api/..., /client/..., /ui/login, /items/<key>/brief, the answer and write routes, sets nothing and asks sala nothing; an item
     the board lacks is a 404 with nothing set;
+  * the app's cold start (app token, no Referer, GET of exactly `/`, no query, a session or the grant): a 302 to /chat with no-store, the grant's stackshot_ui on that same answer; with a Referer, a browser,
+    a query, HEAD, another path, no session, the edge's sign-in or no [sala_app] it is the page or the sign-in as ever (web/app_root_session.py chat_start);
   * never renewed: an hour later a plain session is renewed (the control) and the new one is not; after its end it is the sign-in again;
   * the sala cookie's value is in no header and no body of any answer, and not in the log capture; one `signin` line per session names the address;
   * `GET /chat` and `GET /s/<name>`: a 302 to `/sessions/chat` and `/sessions/s/<name>`, the name quoted whole, whatever it holds; no host, no query, never an address off the board.
@@ -352,6 +354,60 @@ saved = _cfg.CFG.pop("sala_app")
 try:
     st, rh, bd, ver = call("GET", "/", CK_OFF)
     check("with no [sala_app] table the cookie is ignored: the sign-in, sala not asked", st == 302 and not all_cookies(rh) and not ver, (st, ver))
+finally:
+    _cfg.CFG["sala_app"] = saved
+
+# ---------------------------------------------------------------- the app's cold start: the root with the app token and no Referer goes to the chat page
+APP_UA = ("user-agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36 salaapp/0.5.9")
+WEB_UA = ("user-agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+REF = ("referer", f"{BOARD}/items/a1")
+MINE = parts(issued["an end an hour away"])[0] if "an end an hour away" in issued else "no-session"
+
+
+def header(rh, name):
+    return next((v for k, v in rh if k.lower() == name), None)
+
+
+st, rh, bd, ver = call("GET", "/", None, MINE, extra=[APP_UA])
+check("cold start (app token, no Referer, a session): 302 to /chat with Cache-Control no-store, no new cookie", st == 302 and location(rh) == "/chat" and header(rh, "cache-control") == "no-store"
+      and not all_cookies(rh) and not ver, (st, location(rh), rh))
+CK_COLD = sala("cold", expires=int(NOW + HOUR))
+st, rh, bd, ver = call("GET", "/", CK_COLD, None, extra=[APP_UA])
+check("cold start with only the sala cookie (no board session yet): 302 to /chat, no-store, and the same answer sets stackshot_ui", st == 302 and location(rh) == "/chat"
+      and header(rh, "cache-control") == "no-store" and len(ui_cookies(rh)) == 1 and len(ver) == 1, (st, location(rh), rh))
+if ui_cookies(rh):
+    check("that stackshot_ui is the session of a fix grant for the owner", payload(ui_cookies(rh)[0]).get("email") == ADA and payload(ui_cookies(rh)[0]).get("fix") == 1, ui_cookies(rh))
+    st, rh, bd, ver = call("GET", "/chat", None, parts(ui_cookies(rh)[0])[0], extra=[APP_UA])
+    check("the redirect's cookie opens the board: /chat is no sign-in redirect", st != 302 or not (location(rh) or "").startswith("/ui/login"), (st, location(rh)))
+st, rh, bd, ver = call("GET", "/chat", None, MINE, extra=[APP_UA])
+check("the existing GET /chat still answers: 302 to /sessions/chat, no-store (the target of the cold start resolves)", st == 302 and location(rh) == "/sessions/chat" and header(rh, "cache-control") == "no-store", (st, location(rh), rh))
+st, rh, bd, ver = call("GET", "/", None, MINE, extra=[APP_UA, REF])
+check("app token with a Referer (a click on the home's own logo): the board home, 200", st == 200 and location(rh) is None and b"item a1" in bd, (st, location(rh)))
+st, rh, bd, ver = call("GET", "/", None, MINE, extra=[WEB_UA])
+check("a browser with no Referer and a session: the board home, 200", st == 200 and location(rh) is None and b"item a1" in bd, (st, location(rh)))
+st, rh, bd, ver = call("GET", "/", None, MINE, extra=[])
+check("no User-Agent at all and a session: the board home, 200", st == 200 and location(rh) is None, (st, location(rh)))
+st, rh, bd, ver = call("GET", "/?item=a1", None, MINE, extra=[APP_UA])
+st2, rh2, bd2, ver2 = call("GET", "/?item=a1", None, MINE, extra=[WEB_UA])
+check("app token with a query string: answered as for a browser, no redirect to the chat page", location(rh) != "/chat" and (st, location(rh), bd) == (st2, location(rh2), bd2), (st, location(rh), st2, location(rh2)))
+st, rh, bd, ver = call("GET", "/", None, None, extra=[APP_UA])
+check("app token, no session, no sala cookie: the sign-in redirect as before", st == 302 and (location(rh) or "").startswith("/ui/login") and not all_cookies(rh), (st, location(rh)))
+st, rh, bd, ver = call("GET", "/", BAD["verify 401"], None, extra=[APP_UA])
+check("app token, a sala cookie sala refuses, no session: the sign-in redirect as before", st == 302 and (location(rh) or "").startswith("/ui/login") and not all_cookies(rh), (st, location(rh)))
+st, rh, bd, ver = call("HEAD", "/", None, MINE, extra=[APP_UA])
+check("HEAD / with the app token and a session: unchanged (200, no redirect)", st == 200 and location(rh) is None, (st, location(rh)))
+st, rh, bd, ver = call("GET", "/items/a1", None, MINE, extra=[APP_UA])
+check("any other path with the app token and no Referer: unchanged (the item page, 200)", st == 200 and b"item a1" in bd, (st, location(rh)))
+_signin._ui_open = lambda: True
+try:
+    st, rh, bd, ver = call("GET", "/", None, MINE, extra=[APP_UA])
+    check("the address whose sign-in is the edge's (ui_open): the board home as ever, 200", st == 200 and location(rh) is None, (st, location(rh)))
+finally:
+    _signin._ui_open = real_open
+saved = _cfg.CFG.pop("sala_app")
+try:
+    st, rh, bd, ver = call("GET", "/", None, MINE, extra=[APP_UA])
+    check("with no [sala_app] table: the board home as ever, 200", st == 200 and location(rh) is None, (st, location(rh)))
 finally:
     _cfg.CFG["sala_app"] = saved
 
