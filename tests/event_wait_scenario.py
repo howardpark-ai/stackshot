@@ -509,6 +509,14 @@ item(306, wait_kind="relay", wait_event="the owner approves the old design", ask
 _update_svc._update("a306", sender=BACK, next="team-back: still waiting, said in one more line")
 check("named wait: a wait stored before the rule is not judged again by a write that leaves it as it is", mt(306).get("wait_event") == "the owner approves the old design", mt(306))
 
+from stackshot.waits import named_wait as _named_wait
+_passes = ["supplier ships the part", "courier shipped the box", "contractor answers by Friday", "he picks a date", "landlord closes the deal", "the store closed on Monday", "the plane lands Friday",
+           "released from hospital", "vendor quote reply", "supplier reply", "date 12/25", "vendor reply on pricing"]
+_refuses = ["the owner approves", "the owner's approval", "waiting for the owner's go-ahead", "the owner decides", "decision on the options", "green light", "sign off", "ok from the owner", "the owner's answer",
+            "the answer to the decision", "answer from the owner", "PR merges", "merge", "merged", "the release", "release of PR", "goes live"]
+check("named wait words: a delivery, a third party's act or a reply passes", not [x for x in _passes if _named_wait.reads_as_event(x)], [x for x in _passes if _named_wait.reads_as_event(x)])
+check("named wait words: an approval, a go, a decision, an answer, a merge or a release of ours is refused", all(_named_wait.reads_as_event(x) for x in _refuses), [x for x in _refuses if not _named_wait.reads_as_event(x)])
+
 # ================================================================ client.py event
 sentp = []
 def fake_post(what, body, timeout=60.0):

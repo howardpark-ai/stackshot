@@ -11,8 +11,7 @@ import re
 
 _WORDS = re.compile(
     r"\b(approv\w*|decid\w*|decision|go[- ]?ahead|sign(?:s|ed)?[- ]?off|green[- ]?light\w*|"
-    r"(?:the )?(?:ok|okay)\b|answer\w*|picks?|chooses?|chosen|"
-    r"merg\w*|releas\w*|goes live|go(?:es)? live|lands?|landed|ships?|shipped|closes|closed)\b", re.I)
+    r"(?:the )?(?:ok|okay)\b|answer|merg\w*|releas\w*(?! from\b)|go(?:es)? live)\b", re.I)
 
 HOW = ('name it so the server wakes the item: wait_kind="event", wait_event="item_answered <decision item id>" for the answer to a decision item; after=[<item id>] for the close of an item; '
        'a fleet event (pr_merged, pr_released, ...); or a wait_anchor on the anchor where it will be posted. If only a person can say and no item or anchor exists, ask it as a decision item '
