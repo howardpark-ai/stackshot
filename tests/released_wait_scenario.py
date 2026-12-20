@@ -81,7 +81,7 @@ def refused(name, f, *want):
 
 
 A1 = "https://github.com/o/r/pull/101"
-_anc.save({"projects/alpha": [{"url": A1, "items": [f"a{n}" for n in range(1, 14)], "added": now0, "by": "x"}]})
+_anc.save({"projects/alpha": [{"url": A1, "items": [f"a{n}" for n in range(1, 20)], "added": now0, "by": "x"}]})
 REL = dict(needs=["external"], until=w(5), wait_kind="relay", wait_event="the vendor's reply", mover=BACK)      # needs external: with the stored state gone the item reads as an outside wait
 EVT = dict(needs=["external"], until=w(5), wait_kind="event", wait_event="box_online testbox", mover=BACK)
 conflicts = lambda g: list(MODEL.derive(_service_store._load(g)).conflicts)
@@ -143,15 +143,15 @@ PAST = w(-1) + "T09:00"
 GONE = ("wait_kind", "ask_by", "until", "wake", "hold", "hold_set")
 gone = lambda m: [k for k in GONE if k in m]
 # 8  a date wait stored as until, with an old ask_by beside it (no kind): the date comes
-item(8, needs=["external"], until=PAST, ask_by=w(-2), mover=BACK)      # (the watchers end this one, not the wake pass: it is in the check below only to show where the ask_by stands)
+item(8, needs=["external"], until=PAST, ask_by=w(-2), mover=BACK)      # (the watchers end this one, not the wake pass)
 # 9  an old-field hold with its wake and an ask_by: the wake comes
 item(9, hold="parked for the date", hold_set=now0 - DAY, wake=PAST, ask_by=w(-2), mover=BACK)
 # 10 an old-field relay wait no watcher can end (no event named) with its ask_by and a wake: the wake comes
 item(10, needs=["external"], wait_kind="relay", ask_by=w(-2), wake=PAST, mover=BACK)
 _wakes.wake_pass(LATER)
-for n in (9, 10):
-    check(f"{n} the wake pass: the date came, no date field and no kind is left", not gone(mt(n)), mt(n))
-    check(f"{n} …the item reads alive", alive(n), MODEL.derive(_service_store._load(f"a{n}")).state)
+for n in (8, 9, 10):
+    check(f"{n} the date came: no date field and no kind is left", not gone(mt(n)), mt(n))
+    check(f"{n} …the item reads alive", n == 8 or alive(n), MODEL.derive(_service_store._load(f"a{n}")).state)      # (8 goes back to others as it stored: needs external)
 
 # 11 an item that waited on another item (old fields: hold, after, ask_by, wake) when that item closes
 item(11, hold="waits on the item", hold_set=now0 - DAY, after=["a12"], ask_by=w(2), wake=D, mover=BACK)
@@ -165,6 +165,24 @@ item(13, hold="waits on the anchor", hold_set=now0 - DAY, ask_by=w(2), wake=D, m
 _wakes.anchor_release("projects/alpha", {"kind": "anchor", "anchor": A1, "to": ["home-stew"], "ruling": "passed", "ruled_at": now0, "ts": now0, "id": "n1"}, by="home-stew")
 check("13 an anchor's notice: no old date field and no kind is left", not gone(mt(13)), mt(13))
 check("13 …the item reads alive", alive(13), MODEL.derive(_service_store._load("a13")).state)
+
+# 14 an alive item with a backstop wake that comes and an ask_by that is still a live deadline: the backstop is no wait, the deadline stays
+item(14, needs=["team-back"], wake=PAST, ask_by=w(3), mover=BACK)
+# 15 an open owner ask (needs decision, with its question and an ask_by) beside a wake that comes: the ask stays as it was
+ASK = dict(needs=["decision"], ask="ship it?", options=[{"label": "Yes"}, {"label": "No"}], ask_by=w(3), mover="home-owner")
+item(15, wake=PAST, **ASK)
+_wakes.wake_pass(LATER)
+check("14 the wake pass: a backstop beside a live ask_by leaves the ask_by", mt(14).get("ask_by") == w(3) and "wake" not in mt(14), mt(14))
+check("15 the wake pass: an open owner ask keeps its ask_by, needs and question", mt(15).get("ask_by") == w(3) and mt(15).get("needs") == ["decision"] and mt(15).get("ask") == "ship it?", mt(15))
+
+# 16 and 17: an open owner ask beside an item it waited on (released, the question stays) and beside an anchor's notice (not its wait)
+item(16, hold="waits on the item", hold_set=now0 - DAY, after=["a18"], **ASK)
+item(18, status="closed")
+_wakes.release_after("a18", "done", "", "home-front")
+check("16 the close of the item an owner ask waited on: the ask and its question stay", mt(16).get("needs") == ["decision"] and mt(16).get("ask") == "ship it?", mt(16))
+item(17, hold="waits on the anchor", hold_set=now0 - DAY, **ASK)
+_wakes.anchor_release("projects/alpha", {"kind": "anchor", "anchor": A1, "to": ["home-stew"], "ruling": "passed", "ruled_at": now0, "ts": now0, "id": "n2"}, by="home-stew")
+check("17 an anchor's notice: an open owner ask is not its wait, so the ask, its question and its ask_by stay", mt(17).get("needs") == ["decision"] and mt(17).get("ask") == "ship it?" and mt(17).get("ask_by") == w(3), mt(17))
 
 print(f"released_wait: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
