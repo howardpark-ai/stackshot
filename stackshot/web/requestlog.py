@@ -115,6 +115,7 @@ _CTRL = re.compile(r"[\x00-\x20\x7f-\x9f]")
 _BOT = re.compile(r"bot|crawl|spider|slurp|preview|fetch|monitor|curl|wget|python|httpx|java/|go-http|okhttp|node|axios|mail|slack|discord|telegram|whatsapp|facebookexternal", re.I)
 _PHONE = re.compile(r"iphone|ipod|android|mobile|windows phone", re.I)
 ARRIVAL_SKIP = ("mcp:", "tool:", "/client/", "/mcp")                 # the machines' own calls are not page requests
+ARRIVAL_SKIP_PATHS = ("/client", "/keys")                            # the machines' and callers' own paths, bare or with a tail: a catch-all route labels an unmatched one `/{name}`, which the route prefixes above miss
 UA_MAX = 80
 
 
@@ -186,7 +187,7 @@ def _client(scope: Any) -> str:
 def arrival(scope: Any, route: str, status: int, location: str) -> dict[str, Any] | None:
     """The arrival line of a page request (GET or HEAD, not a machine's own call), None for any other. Empty fields are left out. Raises nothing the caller does not catch."""
     path = str(scope.get("path") or "")
-    if scope.get("method") not in ("GET", "HEAD") or route.startswith(ARRIVAL_SKIP) or path == "/mcp" or path.startswith("/mcp/"):
+    if scope.get("method") not in ("GET", "HEAD") or route.startswith(ARRIVAL_SKIP) or any(path == p or path.startswith(p + "/") for p in ARRIVAL_SKIP_PATHS) or path == "/mcp" or path.startswith("/mcp/"):
         return None
     ua = _CTRL.sub(" ", _header(scope, b"user-agent")).strip()
     dev = device(ua)
