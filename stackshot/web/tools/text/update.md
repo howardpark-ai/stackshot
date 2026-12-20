@@ -60,8 +60,8 @@ update(until="YYYY-MM-DD" or "YYYY-MM-DDTHH:MM", wait_kind="time", wait_basis="<
 update(after=["<board name>#N"]) for another item, or the relay wait above for someone outside (a write that leaves wait
 wording in next, such as overnight or once the vendor replies, gets a note saying to park it). No
 clock renewal without progress: a write that moves an until to a later time while the item's reason
-(description, wait_basis text) and its open steps are as they were is refused (a wait_reason does not count: it is not
-stored); in the same write mark a step done or dropped, write the next step or state a new reason (or send
+(description, wait_basis text) and its open steps are as they were is refused (a wait_reason does not count here: it is
+kept only for the wait it came with); in the same write mark a step done or dropped, write the next step or state a new reason (or send
 {{OWNER}}'s own words in said), or change what the wait stands on to a shape the item never held (wait_kind,
 wait_event, wait_anchor, after: a flip back to an earlier one does not count; such a shape change alone lets a clock
 push through twice and the third is refused, until a step, the reason, his new words or a hand-off resets the
@@ -353,7 +353,8 @@ Remove the item's brief (the field, not the `brief` tool); the same as brief="no
 What the step waits on that is not available now (a reply, a build or test still running, a window the work needs, a
 resource that is down), at least {{WAIT_GUARD_REASON_MIN}} characters: wait_reason="the nightly run finishes at
 03:00". Required when this write sets an until, or a line of your own next dated later than today, on an item you move,
-or it is refused (a model may refuse it too when the step could be done now). Not stored on the item. A park
+or it is refused (a model may refuse it too when the step could be done now). A wait on a date alone keeps it (`get` shows `wait reason:`, and the board health check reads it as what the
+wait is for) until that wait ends or its date changes; it is not kept beside a wait_basis for the same date, and it counts for no other check. A park
 (wait_kind="time" with wait_basis), a wait on another item (after) and needs decision or external need none.
 A new wait_kind="time" near today is a park (see wait_kind): to check back on your own work send until and wait_reason with no wait_kind; the refusal names the four forms that work. A date after by, due or before is a deadline, not a wait. A wait, park or hold whose reason or step names Chrome or a connected browser is refused, because a visual check runs headless on a server box: do the render now (`render-page <url|file>`), or state the try with `headless try: render-page <what you ran> failed at <its failing step text>` in the reason, which lifts the refusal.
 

@@ -204,6 +204,8 @@ def _fmt(item: dict[str, Any], brief: bool = False) -> str:
         wb = m["wait_basis"]
         out.append(f"wait basis: {_wt.basis_of(m)} (lifts the {_wt.cap_days():g}-day cap for the wake {_wt.wake_value(m)} only; set by {wb.get('by') or 'unknown'}"
                    + (f" {_rmod.when_words(dt.datetime.fromtimestamp(float(wb['at']), _wttext.ZONE))}" if isinstance(wb.get("at"), (int, float)) else "") + ")")
+    if item.get("status") == "open" and _wt.reason_of(m) and _wt.stored_until(m) and _wt.kind_of(m) in ("", "time"):   # the reason a wait on a date alone was accepted with
+        out.append(f"wait reason: {_clip_line(_wt.reason_of(m), 300)} (for the wait until {_wt.wake_value(m)})")
     if item.get("status") == "open" and _wt.words_of(m):   # his words behind the wake, quoted, and where they came from
         ww = _wt.words_of(m)
         head = "words behind the wake" if _mgates.many() else f"{_model.item_person(m).name}'s words behind the wake"      # several members: the source names whose they are

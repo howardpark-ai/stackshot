@@ -216,6 +216,7 @@ class Wait:
     due: bool = False
     basis: str = ""            # a time wait's reason: a real outside date (wait_basis text) …
     owner_words: bool = False  # … or the owner's recorded words (cap_ok)
+    reason: str = ""           # … or the wait_reason a bare until was accepted with (waiting.reason_of)
     queued: bool = False       # an item wait that is no stored wait: the mover is busy on the item in `after` and this one stands in line behind it (model/queued.py, derived and never stored)
     said: bool = False         # an event wait that is no stored wait: the item's own next line says it waits, and `event` is that line (model/said_wait.py, derived and never stored)
 
@@ -492,7 +493,8 @@ def derive(item: dict[str, Any], now: float | None = None, after_open: Callable[
                 anchor=_first(m, "wait_anchor") if kind == "anchor" else "",
                 event=(_first(m, "wait_event") or (clean(m.get("party")) if today == "outside" else "")) if kind in ("anchor", "relay") else (_first(m, "wait_event") if kind == "event" else ""),
                 after=tuple(_wt.after_of(m)) if kind == "item" else (), mover=picker, mover_explicit=bool(picker_s), by_until=bool(su), due=due,
-                basis=_wt.basis_of(m) if kind == "time" else "", owner_words=bool(kind == "time" and (su or wake) and isinstance(m.get("cap_ok"), dict) and m["cap_ok"].get("wake") == (su or wake)))
+                basis=_wt.basis_of(m) if kind == "time" else "", owner_words=bool(kind == "time" and (su or wake) and isinstance(m.get("cap_ok"), dict) and m["cap_ok"].get("wake") == (su or wake)),
+                reason=_wt.reason_of(m) if kind == "time" else "")
     return Model(WAITING, today, derived, "", False, then_s, bool(then_s), "", wait, tuple(conflicts), *_list_of(m, kind))
 
 

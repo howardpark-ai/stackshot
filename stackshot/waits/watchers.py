@@ -572,7 +572,7 @@ def restore_wait(meta: dict[str, Any], date: str, reset_chases: bool, now: float
 
 
 # ---------------------------------------------------------------------------------------------------------------- the arrival
-LIVE_DROP = ("hold", "hold_set", "wake", "until", "wait_basis", "watch_reason", "waiting", "wait_failed", "idle", "after", "recycle", "recycle_at", *_model.WAIT_GROUP)      # what the end of a wait clears (watch_reason: a front agent's reason for watching belonged to this wake, as the old wake pass dropped it)
+LIVE_DROP = ("hold", "hold_set", "wake", "until", "wait_basis", "wait_reason", "watch_reason", "waiting", "wait_failed", "idle", "after", "recycle", "recycle_at", *_model.WAIT_GROUP)      # what the end of a wait clears (watch_reason: a front agent's reason for watching belonged to this wake, as the old wake pass dropped it)
 
 
 def end_wait(meta: dict[str, Any]) -> None:
@@ -602,7 +602,7 @@ def turn_alive(meta: dict[str, Any], mover: str, what: str, now: float) -> None:
             meta.pop("watch")
 
 
-DATE_DROP = ("hold", "hold_set", "wake", "until", "ask_by", "wait_basis", "watch_reason", "waiting", "wait_failed", "idle", "waits", "wait_mode", _model.SERVER_END_KEY)      # what the end of a wait on the date alone clears (the two of a list that did not hold, with it)
+DATE_DROP = ("hold", "hold_set", "wake", "until", "ask_by", "wait_basis", "wait_reason", "watch_reason", "waiting", "wait_failed", "idle", "waits", "wait_mode", _model.SERVER_END_KEY)      # what the end of a wait on the date alone clears (the two of a list that did not hold, with it)
 
 
 def end_date(meta: dict[str, Any], what: str, to: str, now: float) -> None:

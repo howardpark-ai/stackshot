@@ -499,7 +499,7 @@ def _close_write(gid: str, it: dict[str, Any], check: str, now: float) -> tuple[
     meta = dict(it.get("metadata") or {})
     held = meta.get("delivered") if check.startswith("delivered ") and isinstance(meta.get("delivered"), dict) else {}      # the mover's close, kept while the reply was not drawn
     _steps.close_meta(meta, "done", NAME, now)       # a close marks the open steps, the server's own close included
-    for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "delivered", *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
+    for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "wait_reason", "delivered", *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
         meta.pop(k, None)
     label = check_label(check)
     said = str(held.get("reason") or "").strip().rstrip(".;")

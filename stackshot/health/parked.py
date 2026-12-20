@@ -7,7 +7,7 @@ then ready work that sits until the day, and nobody is told. The check lists suc
 
 The wait is read as the item model reads it (`model.derive`: the kind and what it names) and as the server's watchers read an end (`watchers.due`), never a second time:
 
-  time    a park on a date: its basis is the stored `wait_basis` of that date, or the owner's recorded words. None of the two: empty; an item its basis or `after` names answered or closed since the park began: met
+  time    a park on a date: its basis is the stored `wait_basis` of that date, the `wait_reason` its bare until was accepted with, or the owner's recorded words. None of the two: empty; an item its basis or `after` names answered or closed since the park began: met
   item    waits after other items: it names none: empty; every one of them has closed: met
   anchor  waits on an anchor event: it names no anchor: empty; a tied pull request merged since the park began: met
   event   waits on a fleet event: it names none: empty; a `pr_merged` wait whose pull request merged since the park began: met (an event nothing stores the arrival of is read as still ahead)
@@ -115,7 +115,7 @@ def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], A
     if items is not None and w.kind in ("time", "relay"):
         met = met_item(item, gid, f"{w.event} {w.basis}", items, _names(items), _since(item))
     if w.kind == "time":
-        return met or ("" if (w.basis or w.owner_words) else nothing)
+        return met or ("" if (w.basis or w.reason or w.owner_words) else nothing)
     if w.kind == "item":
         if not w.after:
             return "it is parked behind other items but names none"

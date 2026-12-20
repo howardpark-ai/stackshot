@@ -392,7 +392,7 @@ def proof_item(gid: str, n: int, key: str, live: str, anchored: set[str], dry: b
         _telling.CLOSE_WAS.item = json.loads(json.dumps(it))
         try:
             _steps.close_meta(meta, "done", NAME, now)       # the proof's step (and only it) is marked done by the server
-            for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "step_proof", *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
+            for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "wait_reason", "step_proof", *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
                 meta.pop(k, None)
             meta["outcome"], meta["reason"] = "done", reason
             it["status"] = "completed"; it["metadata"] = meta
