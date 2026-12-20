@@ -6,6 +6,41 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.16 - 2026-12-20
+
+### Features
+
+- feat(close): log-only premise check of a closed item against the owner's open steps (#1396)
+- feat(waits): wait on a failing job's next green run with job_ok <name> (#1399)
+- feat(audit): stale-waits check for defunct waiting and parked items (#1401)
+- feat(projects): check-only mode for the agent rename post (#1409)
+- feat(config): an optional include line reads a base file under the board's own file (#1411)
+- feat(brief): a decision a session raises carries a Searched line (#1412)
+- feat(audit): a timer and service for the stale-waits check over every board (#1413)
+- feat(audit): report-only config drift check (#1415)
+- feat(roles): carry each session's conversation id in its roles.json entry (#1416)
+
+### Fixes
+
+- fix(close): leave pointer-only mentions out of the named-item notice (#1394)
+- fix(anchors): the router finds the agents of a project another board holds (#1395)
+- fix(router): lay the other board's agents over a page archived here (#1397)
+- fix(router): a sub-page's notice and page debt go to its keeper or own agents (#1398)
+- fix(question): file a script's question to the back session while the door is set (#1402)
+- fix(projects): let a name on [board] name_exempt pass the agent-name prefix check (#1403)
+- fix(door): file a caller key's item and a terminal row to the back session while the door is set (#1406)
+- fix(translate): never store or show a translation that carries the model's own commentary (#1407)
+- fix(web): send the listener's key when asking sala to verify the app's cookie (#1410)
+- fix(anchors): a session's own name beats another session's alias in ids_of (#1417)
+
+### Other
+
+- docs(changelog): v0.1.15 (#1393)
+- perf(ci): refresh the suite map twice a day instead of every 3 hours (#1400)
+- perf(ci): a queue entry runs the suites its diff reaches plus a rolling slice (#1405)
+- test(registry): a pages-only stub of anchors.registry and its install hook (#1408)
+- test(registry): run the suites on the pages-only registry stub, with an opt-out list (#1414)
+
 ## v0.1.15 - 2026-12-19
 
 ### Features
