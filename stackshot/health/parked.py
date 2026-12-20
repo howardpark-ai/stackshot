@@ -7,21 +7,23 @@ then ready work that sits until the day, and nobody is told. The check lists suc
 
 The wait is read as the item model reads it (`model.derive`: the kind and what it names) and as the server's watchers read an end (`watchers.due`), never a second time:
 
-  time    a park on a date: its basis is the stored `wait_basis` of that date, or the owner's recorded words. None of the two: empty
+  time    a park on a date: its basis is the stored `wait_basis` of that date, or the owner's recorded words. None of the two: empty; an item its basis or `after` names answered or closed since the park began: met
   item    waits after other items: it names none: empty; every one of them has closed: met
   anchor  waits on an anchor event: it names no anchor: empty; a tied pull request merged since the park began: met
   event   waits on a fleet event: it names none: empty; a `pr_merged` wait whose pull request merged since the park began: met (an event nothing stores the arrival of is read as still ahead)
-  relay   waits on news only the owner relays: it names no event or party: empty
+  relay   waits on news only the owner relays: it names no event or party: empty; an item its words name (an id such as g12 or <board>#12) answered or closed since the park began: met
   list    waits on a list: met when every line has arrived
   the day it comes back anyway (`watchers.due`: a backstop, a list's day) having passed is met, for every kind but time and relay (their own day is the scheduler's own turn, not a flag)
 
 An item on the owner's move (a decision), a test item, a closed item and one whose open steps are all the owner's or a front agent's are left out."""
 from __future__ import annotations
 
+import re
 from typing import Any, Callable
 
 from stackshot.audit import audit_checks as _ac
 from stackshot.core import store as _store
+from stackshot.github import ghsync as _gh
 from stackshot.model import last_activity as _la
 from stackshot.model import model as _model
 from stackshot.model import steps as _steps
@@ -38,6 +40,39 @@ def _since(item: dict[str, Any]) -> float:
     """When the park began: the time its hold or basis was recorded, else the item's last state change (the stale-waits check's reading, audit/stale_waits.py `wait_since`)."""
     from stackshot.audit import stale_waits as _sw  # noqa: PLC0415
     return _sw.wait_since(item)
+
+
+_TOKEN = _gh.NamedRx(r"(?:<B>|board-tmp-[a-z0-9-]+)#\d+|\b[a-z]\d+\b", re.I)    # an id as shown (this board's words, a temporary item) or the bare letter form
+
+
+def _names(items: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """Every way an item id is written (the id, the board's shown form), lower case, to the id."""
+    return {k.lower(): g for g in items for k in (g, _gh.shown(g))}
+
+
+def _answered_at(it: dict[str, Any]) -> float:
+    """When the item was last answered (the newest decision record of `metadata.answers`), 0 for never."""
+    rows = (it.get("metadata") or {}).get("answers")
+    return max([float(r["ts"]) for r in rows if isinstance(r, dict) and isinstance(r.get("ts"), (int, float)) and not isinstance(r.get("ts"), bool)] + [0.0]) if isinstance(rows, list) else 0.0
+
+
+def met_item(item: dict[str, Any], gid: str, text: str, items: dict[str, dict[str, Any]], names: dict[str, str], since: float) -> str:
+    """"" or why an item the wait names (an id in `text`, or an item it waits after) has been answered, or has closed, since the park began (`since`)."""
+    named = [g for g in _wt.after_of(item.get("metadata") or {})] + [names[t.lower()] for t in _TOKEN.findall(text) if t.lower() in names]
+    for g in dict.fromkeys(named):
+        other = items.get(g)
+        if g == gid or not isinstance(other, dict):
+            continue
+        if other.get("status") != "open":
+            if _la_float(other.get("state_updated") or other.get("updated")) > since:
+                return f"it is parked, but {_gh.shown(g)}, which it waits for, has closed since"
+        elif _answered_at(other) > since:
+            return f"it is parked, but {_gh.shown(g)}, which it waits for, has been answered since"
+    return ""
+
+
+def _la_float(v: Any) -> float:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
 
 
 def session_steps(item: dict[str, Any], meta: dict[str, Any], project: str = "", front: Callable[[str, str], bool] | None = None) -> list[str]:
@@ -67,8 +102,8 @@ def happened(item: dict[str, Any], kind: str, event: str, since: float, now: flo
     return spec.kind == _ew.PR_MERGED
 
 
-def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any], now: float) -> str:
-    """"" when the item's wait has a live basis (or the item waits on nothing this reads), else why it has none, in everyday words."""
+def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], Any], now: float, items: dict[str, dict[str, Any]] | None = None, gid: str = "") -> str:
+    """"" when the item's wait has a live basis (or the item waits on nothing this reads), else why it has none, in everyday words. `items` (with the item's own `gid`) lets a time or relay wait be read against the items it names."""
     meta = item.get("metadata") or {}
     mod = _model.derive(item, now, after_open)
     w = mod.wait
@@ -76,8 +111,11 @@ def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], A
         return ""
     day = f" until {w.until}" if w.until else ""
     nothing = f"it is parked{day} and nothing on it says what it waits for"
+    met = ""
+    if items is not None and w.kind in ("time", "relay"):
+        met = met_item(item, gid, f"{w.event} {w.basis}", items, _names(items), _since(item))
     if w.kind == "time":
-        return "" if (w.basis or w.owner_words) else nothing
+        return met or ("" if (w.basis or w.owner_words) else nothing)
     if w.kind == "item":
         if not w.after:
             return "it is parked behind other items but names none"
@@ -89,7 +127,7 @@ def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], A
         if not w.event:
             return "it is parked on an event but names none"
     elif w.kind == "relay":
-        return "" if (w.event or w.until) else "it is parked on news only the owner relays but names none"
+        return met or ("" if (w.event or w.until) else "it is parked on news only the owner relays but names none")
     elif w.kind == _wl.LIST:
         return "it is parked on a list and everything on it has arrived" if _wl.done(meta) else ""
     if happened(item, w.kind, w.event, _since(item), now):
@@ -101,7 +139,11 @@ def basis_problem(item: dict[str, Any], after_open: Callable[[dict[str, Any]], A
 def flagged(items: dict[str, dict[str, Any]], now: float, front: Callable[[str, str], bool] | None = None, skip_test: bool = True) -> list[tuple[str, str]]:
     """[(gid, why)] in id order of the open parked or waiting items with an open step of a session whose wait has no basis left (see the module text)."""
     out: list[tuple[str, str]] = []
-    for gid in sorted(items, key=_ac._num):
+    try:
+        order = sorted(items, key=_ac._num)
+    except Exception:  # noqa: BLE001  — an id that has no number never stops the check
+        order = sorted(items)
+    for gid in order:
         try:
             if items[gid].get("status") != "open":
                 continue
@@ -115,7 +157,7 @@ def flagged(items: dict[str, dict[str, Any]], now: float, front: Callable[[str, 
             steps = session_steps(it, meta, str(meta.get("project") or ""), front)
             if not steps:
                 continue
-            why = basis_problem(it, after_open, now)
+            why = basis_problem(it, after_open, now, items, gid)
             if why:
                 out.append((gid, f"{why}, and its step is still open: {steps[0][:100]}"))
         except Exception:  # noqa: BLE001  — one item that cannot be read never stops the others
