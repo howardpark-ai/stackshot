@@ -133,7 +133,7 @@ Open steps that are no longer wanted, named like done: dropped=[2]. A different 
 reword.
 
 ## param WAKE
-Retired: a call that passes it is refused. The date a wait ends on is until.
+Retired: a call that passes it is refused. Use `until`: the date a wait ends on.
 
 ## param ASK_BY
 Retired: a call that passes it is refused. The day a wait on another item, a relay or an event comes back to someone
@@ -154,7 +154,7 @@ it (none: it waits on the date alone). until="none" drops it. Moving it later wi
 a clock renewal (see the wait text in the description). Beside waits it is the list's backstop day. A wait on your own item is also how a step for him that opens with a future time is parked: until=<that day> with wait_reason, mover = the session.
 
 ## param NEXT
-Your lines of the checklist, one step per line, each opening with who takes it, then a space (a label such as
+Never write when, after or once in a line: a line is an action; set the wait with after=[ids] or wait_kind="event". Your lines of the checklist, one step per line, each opening with who takes it, then a space (a label such as
 `Status:` names no one). It replaces only your own lines: write again every open step of yours that stays and mark the
 others in done or dropped (or reword) in the same call. Steps 1 and 2 open, step 1 finished: done=[1], next="my-x:
 test it\nmy-x: open the PR" (one string, one step per line separated by \n; a list of strings is joined with newlines and the reply says so). An item that stays open keeps one open step, a parked one the step its date leads to. Never
@@ -174,6 +174,7 @@ the limit (a subscription or payment plan, software package or compound such as 
 A link in the ask goes to a short decision page made for it (an artifact, a document or a mockup page), never a long project or notes page.
 A decision made from a parent item that has a canvas shares it: the canvas's opening part links the parent's result item and each decision item (the first link is the canvas's own item), no copy, never an empty panel (the reply carries a `notice:` line when a decision has no canvas and its ask holds no link).
 An item that links a canvas copies the canvas's own words: the reply carries a `notice:` line (never a refusal) when the ask's Decide clause or an option label is not found in the canvas's current text, so copy its words or edit the canvas. The canvas that designs a decision is the one source of its options, in its order, and the item's options follow it: a canvas marks an option with `data-option="A"` on the element that shows it (a shared canvas wraps each item's block in an element with `data-for="<item number>"`), and the reply carries a `notice:` line (never a refusal; nothing is changed) when the item's options, lettered A, B, C by place, differ in letters, order or count from the ones the canvas marks for it; a canvas that marks none says nothing. A canvas stays on its board: an address of another board's canvas (`/<other board>/canvas/<n>`) in the ask, brief, description, options, draft or links is drawn in no panel here, and the reply carries a `notice:` line (never a refusal) to add the canvas on this board and link that address.
+Name a canvas by its link, never by its number.
 One item is one outcome: at most 5 open steps of the mover's own (steps for a person do not count) and at most 2 PR anchors. A call that leaves the item over either gets a `(note: …)` reply line, never a refusal (and `get` never carries it): open a new item for the later stages, put the plan on the project page under a `Plan` heading with one list line per step naming its item as `board#N`, and keep this item to the current stage.
 With no options listed the Recommend is a yes or a no. The ask line never says I, you or me. An item already on his
 move comes off it, in the same call, when the call changes its draft, options or ask without an ask beside the change:
@@ -343,7 +344,7 @@ An argument this tool does not take is refused with its list; a near miss gets "
 Re-files the item under this page, as `(filed on X)` shows it, never the shown top-level key. A project that lives on another of your boards is refused, naming that board (pass `board`).
 
 ## param brief
-The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Next, Risk (only when there is a real one); at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required on a write that puts a decision or a step to him (needs=decision, a changed ask or options, or a new or changed step=) when the item has none: that write is refused without it, and without happened. A decision's brief also needs a Searched: line (see brief), naming each closed decision that asked the same question. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it. A write that changes the step text (or his next line) while the item holds a brief and this call passes none, nor a clear, is refused as stale: pass a brief for the new step, or clear_brief=true. The reply notes when the step, his next lines and the brief are not in one language (Korean or English); never a refusal.
+A write that sets `step=` or needs="decision" carries `brief` and `happened` in that same call, and a decision a `Searched:` line in its brief, or it is refused. The item's brief (the item's own field, not the `brief` tool): labeled lines Question, Recommendation, Next, Risk (only when there is a real one); at most {{BRIEF_MAX}} characters. Written by the mover of the decision or step; the home panel shows it. Required on a write that puts a decision or a step to him (needs=decision, a changed ask or options, or a new or changed step=) when the item has none: that write is refused without it, and without happened. A decision's brief also needs a Searched: line (see brief), naming each closed decision that asked the same question. A write that does not pass it keeps the stored one; "none" or clear_brief=true removes it. A write that changes the step text (or his next line) while the item holds a brief and this call passes none, nor a clear, is refused as stale: pass a brief for the new step, or clear_brief=true. The reply notes when the step, his next lines and the brief are not in one language (Korean or English); never a refusal.
 
 ## param clear_brief
 Remove the item's brief (the field, not the `brief` tool); the same as brief="none". Does not go with a new brief. One of the two fixes for a step change refused because the kept brief was written for the earlier step.
@@ -354,9 +355,7 @@ resource that is down), at least {{WAIT_GUARD_REASON_MIN}} characters: wait_reas
 03:00". Required when this write sets an until, or a line of your own next dated later than today, on an item you move,
 or it is refused (a model may refuse it too when the step could be done now). Not stored on the item. A park
 (wait_kind="time" with wait_basis), a wait on another item (after) and needs decision or external need none.
-A new wait_kind="time" within {{CAP_DAYS}} days is a park, which needs {{OWNER}}'s words (said) unless the item is
-already parked, on a time wait or verifying (a wait_basis does there): to check back on your own work send until=<YYYY-MM-DD> and
-wait_reason with no wait_kind (a wait_basis with a date that near is dropped and does not help; the refusal names the four forms that work). A date after by, due or before is a deadline, not a wait. A wait, park or hold whose reason or step names Chrome or a connected browser is refused, because a visual check runs headless on a server box: do the render now (`render-page <url|file>`), or state the try with `headless try: render-page <what you ran> failed at <its failing step text>` in the reason, which lifts the refusal.
+A new wait_kind="time" near today is a park (see wait_kind): to check back on your own work send until and wait_reason with no wait_kind; the refusal names the four forms that work. A date after by, due or before is a deadline, not a wait. A wait, park or hold whose reason or step names Chrome or a connected browser is refused, because a visual check runs headless on a server box: do the render now (`render-page <url|file>`), or state the try with `headless try: render-page <what you ran> failed at <its failing step text>` in the reason, which lifts the refusal.
 
 ## description update
 {{UPDATE_DESC}}{{CONTACT_FORM}}{{GLOSSARY_FORM}}{{MODEL_FORM}}{{CHECKLIST_FORM}}{{STEP_PROOF_FORM}}{{DRAFT_FORM}}{{BRIEF_FORM}}{{STEP_FORM}}{{STALL_SHORT}}{{SELF_WAIT_FORM}}{{WAIT_FORM}}
