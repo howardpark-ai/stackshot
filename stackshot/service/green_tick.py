@@ -11,7 +11,7 @@ it merges or drops it; a marker not touched for `MARKER_HOURS` hours is not read
 A pull request of the repository release.sh serves that is listed in release.sh's own queue (<state>/releases/queue) is queued too, and so is one that is an entry of its repository's GitHub merge queue (one GraphQL read per repository per pass, only for a
 repository with a green pull request that is not queued otherwise; an answer that fails, or a repository with no merge queue, is "unknown": the pull request is then not counted as queued).
 
-After `[green_pr] minutes` (30) green, unqueued and with no wait: (1) the item's mover is told once per hour ("PR <repo>#<n> has been green and mergeable for <m> min and is not queued or waiting"), a History line on
+After `[green_pr] minutes` (30) green, unqueued and with no wait (a pull request whose body holds the release, `Release: hold (<tag>: <why>)`, gets its own notice when the hold has stood that long: held on purpose, the tag and why, who owns the hold; tag `hold_pr`, a wake route, no ladder): (1) the item's mover is told once per hour ("PR <repo>#<n> has been green and mergeable for <m> min and is not queued or waiting"), a History line on
 the item says it, and a front agent gets the History line alone (as `ladder_quiet_look` does: no item notice wakes one); (2) `minutes` after the first notice, still green and unqueued, the item enters the
 one ladder at its look rung (`ladder_enter_quiet`, as the dates pass does), once per episode, when `[ladder] enabled` is on; the stall pass then walks the rungs. With the ladder off, the hourly notice is all.
 Neither happens while the newest verification verdict on the head commit is FAIL: nothing should be queued there. The comments are read only when one of the two is due (after a FAIL, at most every ten minutes); a list that cannot be read silences nothing.
@@ -19,7 +19,7 @@ Neither happens while the newest verification verdict on the head commit is FAIL
 Feeder-skipped check (same pass, same notice kind): the release feeder never queues a pull request that conflicts with main, has a failed check, or is a draft, and says nothing. A tied pull request that reads as one of
 these (from the detail already read: `mergeable_state` dirty or `mergeable` false; `unstable`; draft; a `blocked` one only when a check run on its head failed, one more read of the commit's check runs, made when it is due and at most every ten minutes)
 for `minutes` (30 from when the pass first read it as skipped, kept in <state>/green-pr.json `skipped` with the head, the first-seen time and the reason) tells its item's mover once. A new head restarts the clock; a changed reason keeps the first-seen
-time and takes the new reason; a pull request that stops being skipped, closes or merges drops its record. A body line `Release: hold` never alarms. A green pull request without a verdict is not covered.
+time and takes the new reason; a pull request that stops being skipped, closes or merges drops its record. A body line `Release: hold` never alarms as skipped. A green pull request without a verdict is not covered.
 
 Second check: an item whose `next` line says a step waits for a pull request ("waits for PR 482") while no wait is stored on it (no `after`, no event wait, no date) is flagged once per wording: a History line
 and a notice to its mover to store an event wait (pr_released or pr_merged) or remove the line.
@@ -282,6 +282,9 @@ def _verdict_failed(repo: str, n: int, sha: str) -> bool:
     return False
 
 
+HOLD_TAG = "hold_pr"      # the held pull request's notice: its own tag, so it is a wake (`wake_route.WAKE_TAGS`) while `green_pr` (the green, skipped and next-line notices) is not
+
+
 def _alarm(key: str, row: dict[str, Any], rec: dict[str, Any], gids: list[str], now: float, minutes: float, ladder_on: bool) -> list[str]:
     """One PR's step when it is past the minutes: the hourly notice, then the ladder, neither while its head's verdict is FAIL. → the items acted on."""
     gid = gids[0]
@@ -289,14 +292,26 @@ def _alarm(key: str, row: dict[str, Any], rec: dict[str, Any], gids: list[str], 
     if item is None:
         return []
     who = _stallsvc.stall_mover(gid, item)
-    age = int((now - float(rec["since"])) // 60)
+    held = hold_of(row.get("body"))
+    age = int((now - float(rec["hold_since"] if held and rec.get("hold_since") else rec["since"])) // 60)
     shown = _gh.shown(gid)
     notice = not rec.get("alarm_at") or now - float(rec["alarm_at"]) >= REALARM_S
-    ladder = bool(not notice and ladder_on and not rec.get("ladder_at") and who and _ho.is_session_name(who) and now - float(rec["alarm_at"]) >= minutes * 60.0)
+    ladder = bool(not notice and not held and ladder_on and not rec.get("ladder_at") and who and _ho.is_session_name(who) and now - float(rec["alarm_at"]) >= minutes * 60.0)
     if not (notice or ladder) or now - float(rec.get("failed_at") or 0.0) < SKIP_CHECK_S:
         return []
     if _verdict_failed(row["repo"], row["n"], rec["sha"]):      # nothing to queue
         rec["failed_at"] = now
+        return []
+    if notice and held:
+        tag, why = held
+        said = f"`Release: hold ({tag}: {why})`" if tag else "a `Release: hold` line"
+        owner = who or "the item's mover"
+        text = (f"PR {key} is held on purpose and nobody has lifted the hold for {age} min ({shown}). Its body says {said}, so it is not queued. {owner} owns the hold. "
+                f"If what it waits for has happened, remove the hold line and queue the pull request. If the hold stands, store the wait on the item (an event wait, kind pr_released or pr_merged) "
+                f"so the server watches it and stops asking. This is told again every hour.")
+        if _tell_mover(gid, who, text, f"PR {key} is held on purpose ({tag + ': ' + why if tag else 'no reason given'}) and not lifted for {age} min", now, HOLD_TAG):
+            rec["alarm_at"] = now
+            return [gid]
         return []
     if notice:
         text = (f"PR {key} has been green and mergeable for {age} min and is not queued or waiting ({shown}). Queue it for release or merge it. If something has to happen first, "
@@ -314,6 +329,16 @@ def _alarm(key: str, row: dict[str, Any], rec: dict[str, Any], gids: list[str], 
 
 
 HOLD_LINE = re.compile(r"(?m)^Release: hold")       # the feeder's own word: a pull request whose body holds the release is never pushed at
+HOLD_FORM = re.compile(r"(?m)^Release: hold \(([A-Za-z-]+): (.*\S.*)\)[ \t]*$")      # the feeder's full form, `Release: hold (<tag>: <why>)`; any tag reads (unverified is the builder's own until its verdict is posted)
+
+
+def hold_of(body: Any) -> tuple[str, str] | None:
+    """The hold a pull request body states: (tag, why) for `Release: hold (<tag>: <why>)`, ("", "") for a bare `Release: hold` line of another form, None when the body holds nothing. No form is refused."""
+    text = str(body or "")
+    m = HOLD_FORM.search(text)
+    if m:
+        return m.group(1), m.group(2).strip()
+    return ("", "") if HOLD_LINE.search(text) else None
 FAILED_CONCLUSIONS = {"failure", "cancelled", "timed_out", "startup_failure", "action_required", "stale"}      # the feeder's list, in GitHub REST's lower case
 SKIP_CHECK_S = 600.0        # a blocked pull request's check runs are read at most this often
 SKIP_WHY = {"conflict": "it conflicts with main", "check": "a required check failed", "draft": "it is a draft"}
@@ -460,8 +485,13 @@ def _green_pass(now: float, st: dict[str, Any]) -> list[str]:
             continue
         if rec.get("sha") != sha or not rec.get("since"):
             rec = {"sha": sha, "since": now}      # a new head restarts the clock
+        if hold_of(row.get("body")):      # the hold's own clock: a hold written after the pull request went green waits its 30 minutes too
+            if not rec.get("hold_since"):
+                rec["hold_since"] = now; rec.pop("alarm_at", None); rec.pop("ladder_at", None)
+        else:
+            rec.pop("hold_since", None)
         prs[key] = rec
-        if now - float(rec["since"]) >= minutes * 60.0:
+        if now - float(rec.get("hold_since") or rec["since"]) >= minutes * 60.0 and now - float(rec["since"]) >= minutes * 60.0:
             try:
                 acted += _alarm(key, row, rec, gids, now, minutes, ladder_on)
             except Exception as e:  # noqa: BLE001  — one pull request's failure never stops the rest
