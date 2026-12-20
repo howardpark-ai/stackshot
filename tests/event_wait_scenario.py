@@ -198,6 +198,16 @@ item(11, mover=BACK, subject="[home] doing, no backstop")
 out_ = _update_svc._update("a11", sender=BACK, wait_kind="event", wait_event="recycle", mover=BACK)
 check("write: an event wait with no backstop day is not refused: until is taken (the item's words, else tomorrow) and the reply says so", mt(11).get("until") and "wait_kind=event came with no date" in out_ and "ask_by" not in mt(11), (out_[-300:], mt(11)))
 refused("write: …and a phrase the guard cannot read as an event", lambda: _update_svc._update("a11", sender=BACK, wait_kind="event", wait_event="soonish", ask_by=day(4), mover=BACK), "event")
+# an event wait kept beside needs=external: clear_wait alone ends it, and the outside need that stood for it goes too (it read as a relay wait with no input and refused the call)
+for n, who, ev in ((12, ["external"], "recycle"), (13, ["external", BACK], "fleet_op reboot"), (14, [BACK], "recycle")):
+    item(n, mover=BACK, needs=who, wait_kind="event", wait_event=ev, until=day(3), subject=f"[home] event wait {n}, then clear_wait")
+    try:
+        out_ = _update_svc._update(f"a{n}", sender=BACK, clear_wait=True)
+    except Exception as e_:
+        out_ = f"REFUSED {e_}"
+    check(f"clear_wait: an event wait ({ev}, needs {who}) is dropped by clear_wait alone, and an outside need goes with it", not out_.startswith("REFUSED")
+          and not any(k in mt(n) for k in ("wait_kind", "wait_event", "until")) and "external" not in (mt(n).get("needs") or []), (out_[:400], mt(n)))
+check("clear_wait: a session in needs beside the outside need stays", mt(13).get("needs") == [BACK] and mt(14).get("needs") == [BACK], (mt(13), mt(14)))
 cfg(guards=False)
 n, g = None, None
 try:
