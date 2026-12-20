@@ -97,6 +97,8 @@ def _client_machine(authorization: str, request: Any = None) -> str:
         d = json.loads(Path(_CLIENTS).read_text(encoding="utf-8"))
     except Exception:
         return ""
+    if not isinstance(d, dict):     # valid JSON that is no object (`[]`, `"x"`, `null`, `1`) holds no client: the same refusal as a missing file
+        return ""
     hit = ""
     for name, v in d.items():       # no early exit: the same work whichever entry matches
         if isinstance(v, dict) and hmac.compare_digest(str(v.get("sha256") or ""), h):
