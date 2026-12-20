@@ -11,6 +11,9 @@ Covers:
     the board lacks is a 404 with nothing set;
   * the app's cold start (app token, no Referer, GET of exactly `/`, no query, a session or the grant): a 302 to /chat with no-store, the grant's stackshot_ui on that same answer; with a Referer, a browser,
     a query, HEAD, another path, no session, the edge's sign-in or no [sala_app] it is the page or the sign-in as ever (web/app_root_session.py chat_start);
+  * the sidebar's other pages (/closed, /projects, a project's page, /search, /runners, /audits, /canvas/<n> and its versions), at the root address and, in the child run of this file, under the board's name
+    (`/bd/...`, which asks for the grant before its own sign-in check): the same session; with no cookie, a non-admin's, a refused one, a script's fetch, a POST/PUT/DELETE, HEAD aside, or any API, data or
+    machine path, none;
   * never renewed: an hour later a plain session is renewed (the control) and the new one is not; after its end it is the sign-in again;
   * the sala cookie's value is in no header and no body of any answer, and not in the log capture; one `signin` line per session names the address;
   * `GET /chat` and `GET /s/<name>`: a 302 to `/sessions/chat` and `/sessions/s/<name>`, the name quoted whole, whatever it holds; no host, no query, never an address off the board.
@@ -31,7 +34,12 @@ ADA, BEA = "ada@example.invalid", "bea@example.invalid"
 fails, ran = [], []
 
 
+COUNT = [not os.environ.get("APP_ROOT_PREFIX")]      # the child run (the board under its name) counts only the pages section: a signed-in member's root `/items/<key>` is moved under the name there, as ever
+
+
 def check(name, cond, got=None):
+    if not COUNT[0]:
+        return
     ran.append(name)
     if not cond:
         fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""), flush=True)
@@ -126,6 +134,9 @@ toml = _instance.set_emails(_instance.set_person(toml, "ada"), [ADA])
 for pat, rep in ((r'(?m)^board_url = "[^"]*"', f'board_url = "{BOARD}"'), (r'(?m)^base_url = "[^"]*"', f'base_url = "{BOARD}"'), (r'(?m)^ui_open = true', 'ui_open = false')):
     toml, n = re.subn(pat, rep, toml); assert n == 1, pat
 toml += f'\n[[members]]\nname = "bea"\nemails = ["{BEA}"]\n'
+PREFIX = "/bd" if os.environ.get("APP_ROOT_PREFIX") else ""      # the child run of this file serves the board under its name too: an import-time setting needs a process of its own
+if PREFIX:
+    toml += '\n[web]\npath_prefix = "bd"\n'
 (T / "stackshot.toml").write_text(toml, encoding="utf-8")
 (T / "RULES.md").write_text("# rules\n\n" + "- a rule the connector serves, long enough to count as a rulebook.\n" * 20, encoding="utf-8")
 os.environ.update(STACKSHOT_CONFIG=f"{tmp}/stackshot.toml", STACKSHOT_AUTH="off", STACKSHOT_FLEET_DIR=f"{tmp}/fleet"); os.environ.pop("STACKSHOT_URL", None)
@@ -438,6 +449,77 @@ for method in ("POST", "PUT", "DELETE"):
     check(f"{method} /chat is no redirect", not (300 <= st < 400), (st, location(rh)))
 st, rh, bd, ver = call("GET", "/chat", CK_ELSE)
 check("GET /chat with a sala cookie: a plain redirect, no session, sala not asked", st == 302 and not all_cookies(rh) and not ver, (st, all_cookies(rh), ver))
+
+
+# ---------------------------------------------------------------- the sidebar's other pages: the same session, at the root address and (child run) under the board's name
+COUNT[0] = True
+
+
+def nav_call(method, path, sala_cookie=None, mode="navigate"):
+    """Like `call`, with the browser's Sec-Fetch-Mode of choice (a script's fetch says `cors`)."""
+    n = len(verifies)
+    hs = [("accept", "text/html"), ("sec-fetch-mode", mode)] + ([("cookie", f"__Host-sala_app={sala_cookie}")] if sala_cookie is not None else [])
+    st, rh, bd = asgi(method, path, headers=hs)
+    EVERY.append((rh, bd))
+    return st, rh, bd, verifies[n:]
+
+
+def is_login(st, rh):
+    return st == 302 and (location(rh) or "").startswith(("/ui/login", f"{PREFIX}/ui/login"))
+
+
+PAGES_NEW = ["/closed", "/projects", "/projects/some-page", "/search?q=item", "/runners", "/audits", "/canvas/7", "/canvas/7/versions/20260101T000000.000000Z"]
+FORMS = [""] + ([PREFIX] if PREFIX else [])
+def fresh(**kw):      # sala's answers are kept 60 seconds per cookie: one cookie per request, so each call to sala is seen
+    return sala("pages", **({"expires": int(NOW + HOUR)} | kw))
+
+
+
+for form in FORMS:
+    where = f"under {form}" if form else "at the root"
+    for page in PAGES_NEW:
+        path = form + page
+        st, rh, bd, ver = nav_call("GET", path, fresh())
+        sc = ui_cookies(rh)
+        check(f"GET {path} ({where}) with the sala cookie: not the sign-in, sala asked once", not is_login(st, rh) and len(ver) == 1, (st, location(rh), ver))
+        if page.startswith(("/closed", "/search", "/runners", "/audits", "/projects")) and not page.startswith("/projects/"):
+            check(f"GET {path} ({where}) with the sala cookie: the page (200; the old root address under a name is moved under it) and one stackshot_ui of a sign-in, marked fix", (st == 200 or (PREFIX and not form and st == 302 and (location(rh) or "").startswith(PREFIX + "/"))) and len(sc) == 1 and payload(sc[0]).get("email") == ADA and payload(sc[0]).get("fix") == 1, (st, all_cookies(rh)))
+        check(f"GET {path} ({where}): a cookie is set only on an answer that is no error", (not sc) or st < 400, (st, sc))
+        st, rh, bd, ver = nav_call("GET", path)
+        check(f"GET {path} ({where}) with no cookie: the sign-in as before, nothing set, sala not asked", is_login(st, rh) and not all_cookies(rh) and not ver, (st, location(rh), ver))
+        st, rh, bd, ver = nav_call("GET", path, fresh(email=BEA))
+        check(f"GET {path} ({where}) with the sala cookie of a non-admin: the sign-in, nothing set", is_login(st, rh) and not ui_cookies(rh), (st, location(rh), all_cookies(rh)))
+        st, rh, bd, ver = nav_call("GET", path, fresh(status=401))
+        check(f"GET {path} ({where}) with a sala cookie sala refuses: the sign-in, nothing set", is_login(st, rh) and not ui_cookies(rh), (st, location(rh)))
+        st, rh, bd, ver = nav_call("GET", path, fresh(), mode="cors")
+        check(f"GET {path} ({where}) as a script's fetch with the sala cookie: no session, sala not asked", not ui_cookies(rh) and not ver, (st, ver, all_cookies(rh)))
+        for method in ("POST", "PUT", "DELETE"):
+            st, rh, bd, ver = nav_call(method, path, fresh())
+            check(f"{method} {path} ({where}) with the sala cookie: no session, sala not asked", not ui_cookies(rh) and not ver, (st, ver, all_cookies(rh)))
+        st, rh, bd, ver = nav_call("HEAD", path, fresh())
+        check(f"HEAD {path} ({where}) with the sala cookie: sala asked once, not the sign-in", not is_login(st, rh) and len(ver) == 1, (st, location(rh), ver))
+    for other in ("/runners.json", "/landed", "/routing/a1", "/audit/status", "/client/items/a1", "/client/canvases/7", "/api/x", "/keys/x", "/app-signin/start", "/canvas/7/raw", "/canvas/7/revision",
+                  "/projects/some-page.html", "/projects/", "/items/a1/brief", "/items/a1/answer-frame", "/closed/x", "/ui/logout", "/prefs/lang"):
+        st, rh, bd, ver = nav_call("GET", form + other, fresh())
+        check(f"GET {form + other} ({where}) with the sala cookie: no session, sala not asked", not ui_cookies(rh) and not ver, (st, ver, all_cookies(rh)))
+    if form:      # the board's home under its name and an item, through the same check
+        for page in ("/", "/items/a1"):
+            st, rh, bd, ver = nav_call("GET", form + page, fresh())
+            check(f"GET {form + page} with the sala cookie: the page (200) and one stackshot_ui", st == 200 and len(ui_cookies(rh)) == 1 and len(ver) == 1, (st, location(rh), all_cookies(rh)))
+        st, rh, bd, ver = nav_call("GET", form + "/items/a1")
+        check(f"GET {form}/items/a1 with no cookie: the sign-in, nothing set", is_login(st, rh) and not all_cookies(rh), (st, location(rh)))
+
+if PREFIX:
+    mine = parts(ui_cookies(nav_call("GET", PREFIX + "/closed", fresh())[1])[0])[0]
+    n = len(verifies)
+    st, rh, bd = asgi("GET", PREFIX + "/closed", headers=[("accept", "text/html"), ("sec-fetch-mode", "navigate"), ("cookie", f"__Host-sala_app={fresh()}; stackshot_ui={mine}")])
+    check("under the board's name, a valid stackshot_ui wins: sala not asked, no new cookie", st == 200 and len(verifies) == n and not all_cookies(rh), (st, all_cookies(rh)))
+    st, rh, bd, ver = nav_call("GET", "/zz/closed", fresh())
+    check("another board's name with the sala cookie: no session, sala not asked", not ui_cookies(rh) and not ver, (st, ver))
+else:
+    child = subprocess.run([sys.executable, os.path.abspath(__file__)], env={**os.environ, "APP_ROOT_PREFIX": "1"}, capture_output=True, text=True, timeout=900)
+    out = (child.stdout + child.stderr).strip().splitlines()
+    check("the same file run again with the board served under its name passes", child.returncode == 0, "\n".join([l for l in out if l.startswith("FAIL") or "Error" in l][:12] + out[-2:]))
 
 # ---------------------------------------------------------------- the log, and no cookie value anywhere
 time.sleep(0.2)
