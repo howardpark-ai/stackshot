@@ -468,6 +468,86 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check("traffic in either direction keeps a socket open past the idle time", alive)
     _cfg.CFG["sessions_proxy"] = dict(TABLE)
 
+    # ------------------------------------------------------------ /chat and /s/<name> at the root: the switch `chat_at_root`
+    d, probs = _spc.parse({"sessions_proxy": {**TABLE, "chat_at_root": "yes"}})
+    check("chat_at_root is false by default, a value that is no boolean reads as false with a note", not _spc.settings().chat_at_root and not d.chat_at_root and any("chat_at_root" in n for n in probs), probs)
+    check("chat_at_root = true is read", _spc.parse({"sessions_proxy": {**TABLE, "chat_at_root": True}})[0].chat_at_root)
+    JSON = {"accept": "application/json", "sec-fetch-mode": "cors"}
+    # off (the default): today's behaviour
+    for p in ("/chat?x=1", "/s/one"):
+        r, got = req("GET", p, ADA)
+        check(f"off: {p} is a 302 to /sessions{p} and nothing is sent", r.status_code == 302 and r.headers["location"] == "/sessions" + p.split("?")[0] and not got, (r.status_code, r.headers.get("location"), got))
+    r, got = req("GET", "/sessions/chat?x=1", ADA)
+    check("off: /sessions/chat is still passed on", r.status_code == 200 and got and got[0]["path"] == "/chat?x=1", (r.status_code, got))
+    r, got = req("GET", "/sessions/s/one", ADA)
+    check("off: /sessions/s/one is still passed on", r.status_code == 200 and got and got[0]["path"] == "/s/one", (r.status_code, got))
+    # on
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
+    r, got = req("GET", "/chat?x=1&y=a%20b", ADA, headers={"cookie": f"{_signin._UI_COOKIE}={COOKIE[ADA]}", "accept": "text/html"})
+    h = got[0]["headers"] if got else {}
+    check("on: GET /chat is passed on as /chat with its query", r.status_code == 200 and len(got) == 1 and got[0]["path"] == "/chat?x=1&y=a%20b", (r.status_code, got))
+    check("on: /chat carries the owner, the key and X-Forwarded-Prefix: /sessions, and never the board's cookie", h.get("x-forwarded-user") == ADA and h.get("x-stackshot-proxy-key") == KEY1 and h.get("x-forwarded-prefix") == "/sessions" and "cookie" not in h and h.get("host") == NAME, {k: v for k, v in h.items() if k != "x-stackshot-proxy-key"})
+    r, got = req("GET", "/chat", ADA, headers={"x-forwarded-prefix": "/elsewhere", "x-forwarded-user": "someone@else.test"})
+    check("on: a prefix or user header the browser sends never reaches the manager", got and got[0]["headers"].get("x-forwarded-prefix") == "/sessions" and got[0]["headers"].get("x-forwarded-user") == ADA, got and got[0]["headers"])
+    r, got = req("GET", "/s/one?z=2", ADA)
+    check("on: GET /s/one is passed on as /s/one with its query and the same headers", r.status_code == 200 and len(got) == 1 and got[0]["path"] == "/s/one?z=2" and got[0]["headers"].get("x-forwarded-prefix") == "/sessions" and got[0]["headers"].get("x-stackshot-proxy-key") == KEY1, (r.status_code, got))
+    r, got = req("HEAD", "/chat", ADA)
+    check("on: HEAD /chat is passed on as HEAD", r.status_code == 200 and len(got) == 1 and got[0]["method"] == "HEAD" and got[0]["path"] == "/chat", (r.status_code, got))
+    r, got = req("GET", "/chat?x=1", None)
+    check("on: signed out, a browser: 302 to the sign-in that comes back to /chat", r.status_code == 302 and r.headers["location"] == "/ui/login?next=%2Fchat%3Fx%3D1" and not got, (r.status_code, r.headers.get("location")))
+    r, got = req("GET", "/s/one", None, headers=JSON)
+    check("on: signed out, a script: 401 and nothing sent", r.status_code == 401 and not got, (r.status_code, got))
+    r, got = req("GET", "/chat", BEA)
+    check("on: a member who is no owner: 403 and nothing sent", r.status_code == 403 and not got, (r.status_code, got))
+    r, got = req("POST", "/chat", ADA, content=b"{}", headers={"origin": BOARD})
+    check("on: a write to /chat is no page (405) and nothing is sent", r.status_code == 405 and not got, (r.status_code, got))
+    setkey("short\n", bump=300)
+    r, got = req("GET", "/chat", ADA)
+    check("on: a bad key file is 403 and nothing is sent", r.status_code == 403 and not got, (r.status_code, got))
+    setkey(KEY1 + "\n", bump=310)
+    for p in ("/s/%2e%2e", "/s/%2E%2E", "/s/a%2fb", "/s/a%5cb", "/s/a%00b"):
+        r, got = req("GET", p, ADA)
+        check(f"on: the tricked address {p} is 404 and nothing is sent", r.status_code == 404 and not got, (r.status_code, got))
+    for p in ("/s/a/../x", "/s/.."):
+        n = len(seen)
+        scope = {"type": "http", "method": "GET", "path": p, "raw_path": p.encode(), "query_string": b"", "scheme": "https", "server": ("board.example.invalid", 443),
+                 "headers": [(b"host", b"board.example.invalid"), (b"cookie", f"{_signin._UI_COOKIE}={COOKIE[ADA]}".encode())]}
+        resp = asyncio.run(_sp.root_page(Request(scope)))
+        check(f"on: the tricked address {p} is 404 and nothing is sent", resp.status_code == 404 and len(seen) == n, (resp.status_code, seen[n:]))
+    for p, want in (("/sessions/chat?x=1", "/chat?x=1"), ("/sessions/chat", "/chat"), ("/sessions/s/one", "/s/one"), ("/sessions/s/one?a=b%20c", "/s/one?a=b%20c")):
+        r, got = req("GET", p, ADA)
+        check(f"on: {p} is a 301 to {want} and nothing is sent", r.status_code == 301 and r.headers["location"] == want and not got, (r.status_code, r.headers.get("location"), got))
+    r, got = req("HEAD", "/sessions/chat", ADA)
+    check("on: HEAD /sessions/chat is a 301 too", r.status_code == 301 and r.headers["location"] == "/chat" and not got, (r.status_code, r.headers.get("location")))
+    r, got = req("GET", "/sessions/chat", None, headers=JSON)
+    check("on: /sessions/chat signed out is still the 401, not a redirect to the page", r.status_code == 401 and not got, r.status_code)
+    for p, want in (("/sessions/api/sessions", "/api/sessions"), ("/sessions/chat/", "/chat/"), ("/sessions/s/one/two", "/s/one/two"), ("/sessions/s/", "/s/"), ("/sessions/tty/", "/tty/"), ("/sessions/", "/")):
+        r, got = req("GET", p, ADA)
+        check(f"on: {p} is still passed on as {want}", r.status_code == 200 and len(got) == 1 and got[0]["path"] == want, (r.status_code, got))
+    r, got = req("POST", "/sessions/chat", ADA, content=b"{}", headers={"content-type": "application/json", "origin": BOARD})
+    check("on: a POST to /sessions/chat is still passed on (only a page read is moved)", r.status_code == 200 and got and got[0]["method"] == "POST", (r.status_code, got))
+    r, got = req("GET", "/sessions/bounce", ADA)
+    check("on: an upstream Location in its own name is still put under /sessions", r.status_code == 302 and r.headers.get("location") == "/sessions/s/one", (r.status_code, dict(r.headers)))
+    _cfg.CFG["sessions_proxy"] = {"chat_at_root": True, "host": NAME, "key_file": str(KEYF)}
+    r, got = req("GET", "/chat", ADA)
+    check("chat_at_root = true with a broken table (no url) keeps /chat on the 302 and sends nothing", r.status_code == 302 and r.headers["location"] == "/sessions/chat" and not got, (r.status_code, r.headers.get("location"), got))
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
+    _orig_ro2 = _sp._ro.is_read_only; _sp._ro.is_read_only = lambda: True
+    try:
+        r, got = req("GET", "/chat", ADA)
+        r2, got2 = req("GET", "/s/one", ADA)
+    finally:
+        _sp._ro.is_read_only = _orig_ro2
+    check("on: /chat and /s/one answer 503 on a read-only standby copy and nothing is sent", r.status_code == 503 and r2.status_code == 503 and not got and not got2, (r.status_code, r2.status_code, got, got2))
+    for p in ("/sessions/s//evil.example", "/sessions/s/", "/sessions//evil.example", "/sessions/s///evil.example"):
+        r, got = req("GET", p, ADA)
+        loc = r.headers.get("location", "")
+        check(f"on: {p} is no 301 and no Location to another host or a protocol-relative address", r.status_code != 301 and not loc.startswith("//") and "://" not in loc, (r.status_code, loc))
+    _cfg.CFG["sessions_proxy"] = {}
+    r, got = req("GET", "/chat", ADA)
+    check("on with no usable table: /chat is a 302 to /sessions/chat, as off", r.status_code == 302 and r.headers["location"] == "/sessions/chat" and not got, (r.status_code, got))
+    _cfg.CFG["sessions_proxy"] = dict(TABLE)
+
 httpd.shutdown()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed", flush=True)
 sys.exit(1 if fails else 0)

@@ -32,6 +32,7 @@ class Settings:
     host: str = ""                                  # the name on the listener's certificate: sent as the TLS server name and as Host; the certificate is always checked against it
     key_file: str = DEFAULT_KEY_FILE                # the file that holds the shared key (read again when its modification time changes)
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    chat_at_root: bool = False                      # serve the manager's chat and session pages at `/chat` and `/s/<name>` of this address too (and send `/sessions/chat`, `/sessions/s/<name>` there with a 301); off: `/chat` and `/s/<name>` are sent to `/sessions/...`
 
     @property
     def enabled(self) -> bool:
@@ -78,10 +79,14 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
     if isinstance(secs, bool) or not isinstance(secs, (int, float)) or not 0 < secs <= MAX_TIMEOUT_SECONDS:
         out.append(f"[{TABLE}] timeout_seconds = {str(secs)[:60]!r} is not a number above 0 and up to {MAX_TIMEOUT_SECONDS:g}, so {DEFAULT_TIMEOUT_SECONDS:g} is used")
         secs = DEFAULT_TIMEOUT_SECONDS
+    root = t.get("chat_at_root", False)
+    if not isinstance(root, bool):
+        out.append(f"[{TABLE}] chat_at_root = {str(root)[:60]!r} is not true or false, so false is used")
+        root = False
     for k in t:
-        if k not in ("url", "host", "key_file", "timeout_seconds"):
+        if k not in ("url", "host", "key_file", "timeout_seconds", "chat_at_root"):
             out.append(f"[{TABLE}] {str(k)[:40]} is not a key of this table and is not read")
-    return Settings(True, url, host if url else "", _text(kf), float(secs)), out
+    return Settings(True, url, host if url else "", _text(kf), float(secs), root), out
 
 
 def settings(cfg: dict[str, Any] | None = None) -> Settings:

@@ -23,6 +23,10 @@ The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any o
   * the subprotocol the manager chooses from the browser's offer (ttyd's `tty`) is the one accepted; text and binary frames go both ways without a size cap; a socket with no frame in either direction for WS_IDLE_SECONDS is closed;
     when either side closes, the other is closed with the same code.
 
+With `chat_at_root = true` in `[sessions_proxy]` (off by default) the manager's two page addresses live at the root of this address: `GET|HEAD /chat` and `GET|HEAD /s/<name>` are passed on exactly as `/sessions/chat` and `/sessions/s/<name>` are
+(same sign-in, owner check, key, `X-Forwarded-Prefix: /sessions`, query kept; `root_page`), and `/sessions/chat`, `/sessions/s/<name>` answer a 301 to them (query kept). Everything else under `/sessions/` is unchanged. Off, `/chat` and `/s/<name>` are
+the 302 to `/sessions/...` of routes/push_redirects.py, which hands them to `root_page` when the switch is on.
+
 Standard shapes: an address that is no browser's (a dot segment, an empty part, a backslash, an encoded slash, dot or NUL) is a 404, as for a board's address (web/app.py BoardAddress).
 """
 from __future__ import annotations
@@ -117,13 +121,24 @@ def _text(status: int, text: str) -> Response:
     return PlainTextResponse(text, status_code=status, headers=_NO_STORE)
 
 
-def _upstream_path(request: HTTPConnection) -> str | None:
-    """The path to ask the manager for (the request's own raw path without `/sessions`, always starting with `/`), or None for an address no browser sends."""
+def chat_at_root() -> bool:
+    """Whether `/chat` and `/s/<name>` of this address are the manager's own pages (`[sessions_proxy] chat_at_root`, with the table usable); else they are sent to `/sessions/...`."""
+    s = _conf.settings()
+    return s.enabled and s.chat_at_root
+
+
+def _root_page_path(path: str) -> bool:
+    """`/chat` or `/s/<one name>`: the two addresses of the manager's pages that live at the root of this address when chat_at_root is on."""
+    return path == "/chat" or (path.startswith("/s/") and len(path) > 3 and "/" not in path[3:])
+
+
+def _upstream_path(request: HTTPConnection, prefix: str = PREFIX) -> str | None:
+    """The path to ask the manager for (the request's own raw path without `prefix`, `/sessions` unless the page is at the root, always starting with `/`), or None for an address no browser sends."""
     raw = request.scope.get("raw_path")
     raw_path = (raw.decode("latin-1") if isinstance(raw, (bytes, bytearray)) else quote(request.url.path, safe="/%:@!$&'()*+,;=~-._")).split("?", 1)[0]
-    if not raw_path.startswith(PREFIX + "/"):
+    if not raw_path.startswith(prefix + "/"):
         return None
-    rest = raw_path[len(PREFIX):]
+    rest = raw_path[len(prefix):]
     low = rest.lower()
     if "%2f" in low or "%5c" in low or "%2e" in low or "%00" in low or "\\" in rest or any(ord(c) < 32 or ord(c) == 127 for c in unquote(rest)):
         return None
@@ -203,24 +218,49 @@ def _relay_settings(s: _conf.Settings) -> Any:
     return a if a.enabled else _ac.Settings(True, s.url, s.host, s.key_file)
 
 
-async def sessions(request: Request) -> Response:
+async def _gate(request: Request) -> tuple[_conf.Settings, str, Response | None]:
+    """The checks every call of the manager's pages passes first: a usable table, the signed-in owner, a primary (not a standby) and a known method. (the settings, the owner's address, None) or (.., .., the answer to give instead)."""
     s = _conf.settings()
     if not s.enabled:
-        return _text(404, "not found")
+        return s, "", _text(404, "not found")
     who, early = await proven_address(request)
     if early is not None:
-        return early
+        return s, "", early
     if not is_owner(who):
-        return _text(403, "forbidden")
+        return s, "", _text(403, "forbidden")
     if _ro.is_read_only():
-        return _text(503, _ro.REFUSAL)
+        return s, "", _text(503, _ro.REFUSAL)
     if request.method not in METHODS:
-        return PlainTextResponse("method not allowed", status_code=405, headers={**_NO_STORE, "Allow": ", ".join(METHODS)})
+        return s, "", PlainTextResponse("method not allowed", status_code=405, headers={**_NO_STORE, "Allow": ", ".join(METHODS)})
+    return s, who, None
+
+
+async def sessions(request: Request) -> Response:
+    s, who, early = await _gate(request)
+    if early is not None:
+        return early
     if request.url.path == PREFIX:
         return RedirectResponse(PREFIX + "/" + (("?" + request.url.query) if request.url.query else ""), status_code=302, headers=_NO_STORE)
     path = _upstream_path(request)
     if path is None:
         return _text(404, "not found")
+    if request.method in ("GET", "HEAD") and _root_page_path(path) and chat_at_root():      # the page now lives at the root of this address: one permanent address for it
+        return RedirectResponse(path + (("?" + request.url.query) if request.url.query else ""), status_code=301, headers=_NO_STORE)
+    return await _pass_on(request, s, who, path)
+
+
+async def root_page(request: Request) -> Response:
+    """`GET /chat` and `GET /s/<name>` of this address, with `chat_at_root` on: the manager's page, passed on exactly as the same address under `/sessions/` is (the manager is told `X-Forwarded-Prefix: /sessions`)."""
+    s, who, early = await _gate(request)
+    if early is not None:
+        return early
+    path = _upstream_path(request, "")
+    if path is None or not _root_page_path(path):
+        return _text(404, "not found")
+    return await _pass_on(request, s, who, path)
+
+
+async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> Response:
     key = KEY.get(s.key_file)
     if not key or not who.isprintable():
         return _text(403, "forbidden")
