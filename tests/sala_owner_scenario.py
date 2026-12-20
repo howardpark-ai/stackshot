@@ -344,8 +344,8 @@ with contextlib.redirect_stderr(cap), TestClient(app, base_url=BOARD, raise_serv
     for p in ("/sessions//api", "/sessions/a%2fb"):
         r, got, ver = req("GET", p, GOOD)
         check(f"{p} is still 404 and nothing reaches the manager", r.status_code == 404 and not got, (r.status_code, got))
-    # (GET / and GET /items/<key> are no longer here: they ask sala for a session at the root, tests/app_root_session_scenario.py)
-    outside = [("GET", "/closed"), ("GET", "/healthz"), ("GET", "/ui/login"), ("GET", "/api/call-record"),
+    # (the board pages the app opens, / and /items/<key> and the sidebar's others, are no longer here: they ask sala for a session at the root, tests/app_root_session_scenario.py)
+    outside = [("GET", "/runners.json"), ("GET", "/healthz"), ("GET", "/ui/login"), ("GET", "/api/call-record"),
                ("POST", "/api/upload"), ("GET", "/mcp"), ("POST", "/mcp"), ("GET", "/mcp/"), ("GET", "/app-signin/verify"), ("POST", "/app-signin/nonce"), ("GET", "/app-update/latest"),
                ("GET", "/sessionsx/"), ("GET", "/session/"), ("GET", "/api/sessions"), ("GET", "/i/1"), ("GET", "/ui/logout")]
     for method, p in outside:
