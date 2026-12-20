@@ -543,6 +543,27 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         r, got = req("GET", p, ADA)
         loc = r.headers.get("location", "")
         check(f"on: {p} is no 301 and no Location to another host or a protocol-relative address", r.status_code != 301 and not loc.startswith("//") and "://" not in loc, (r.status_code, loc))
+    # ------------------------------------------------------------ X-Forwarded-Chat-Root: 1 on every relayed request while chat_at_root is on, never from the browser
+    CR = "x-forwarded-chat-root"
+    UP = {"origin": BOARD, "content-type": "application/octet-stream"}
+    def chat_root_probe(label, flag, want):
+        _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": flag}
+        for method, p, kw in (("GET", "/chat", {}), ("GET", "/s/one", {}), ("GET", "/sessions/overview", {}), ("GET", "/sessions/api/sessions", {}), ("GET", "/sessions/static/app.js", {}),
+                              ("PUT", "/sessions/api/upload/chunked/folder1?n=1", {"content": b"abc", "headers": UP})):
+            if p in ("/chat", "/s/one") and not _sp.chat_at_root():
+                continue      # off: those two are the 302, nothing is relayed
+            r, got = req(method, p, ADA, **{**kw, "headers": {**kw.get("headers", {}), CR: "0"}})
+            check(f"{label}: {method} {p} reaches the manager with {CR} {want!r} (a browser's `0` never goes on)", len(got) == 1 and got[0]["headers"].get(CR) == want, got and got[0]["headers"].get(CR))
+        r, got = req("GET", "/sessions/overview", ADA, headers={CR: "1"})
+        check(f"{label}: a browser's {CR}: 1 gives {want!r} upstream", len(got) == 1 and got[0]["headers"].get(CR) == want, got and got[0]["headers"].get(CR))
+        _cfg.CFG["sessions_proxy"] = {**WSTABLE, "chat_at_root": flag}
+        n0 = len(ws_seen)
+        with c.websocket_connect("/sessions/tty/ws?arg=chatroot", **wsargs(extra={CR: "0"})) as w:
+            w.send_text("hello"); w.receive_text()
+        check(f"{label}: the terminal's socket carries {CR} {want!r}", len(ws_seen) == n0 + 1 and ws_seen[n0]["headers"].get(CR) == want, ws_seen[n0:])
+    chat_root_probe("on", True, "1")
+    chat_root_probe("off", False, None)
+    _cfg.CFG["sessions_proxy"] = {**TABLE, "chat_at_root": True}
     _cfg.CFG["sessions_proxy"] = {}
     r, got = req("GET", "/chat", ADA)
     check("on with no usable table: /chat is a 302 to /sessions/chat, as off", r.status_code == 302 and r.headers["location"] == "/sessions/chat" and not got, (r.status_code, got))
