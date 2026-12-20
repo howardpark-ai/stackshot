@@ -1663,11 +1663,38 @@ def sentview(br, errors):
         (T / f"store/a/{n}.json").unlink(); git("add", "-A"); git("commit", "-q", "-m", f"a{n} gone"); board_home._board_home_drop()
 
 
+def commentimage(br, errors):
+    """a comment with an uploaded image: the panel's timeline draws the image, an <img> of the item's own files route that the signed-in browser loads (no token in the page), at both phone widths without scrolling sideways"""
+    import struct, zlib
+    fid = "62f8ff605f124c03bf4267868f47d7e6"
+    def chunk(k, d): return struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 40, 30, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(b"\x00" + b"\x20\x80\xc0" * 40 for _ in range(30)))) + chunk(b"IEND", b"")
+    fdir = _cfg.state("memo-files") / "a950" / fid; fdir.mkdir(parents=True); (fdir / "shot.png").write_bytes(png)
+    item(950, ask=None, opts=None, subject="a comment with a screenshot", state="your-step", step="a step of his", needs=["home-here"],
+         answers=[{"ts": now - 300, "kind": "comment", "text": "screenshotword", "via": "board", "files": [{"id": fid, "name": "shot.png", "size": len(png), "type": "image"}]}])
+    git("add", "-A"); git("commit", "-q", "-m", "a950 and its comment with an image"); board_home._board_home_drop()
+    for w, h in ((390, 844), (1100, 800)):
+        ctx = br.new_context(ignore_https_errors=True, viewport={"width": w, "height": h}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+        pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+        pg.goto(BOARD + "/?item=a950"); loaded(pg, 950)
+        img = "#brief .tl img"
+        pg.wait_for_selector(img)
+        try: pg.wait_for_function("() => { const i = document.querySelector('#brief .tl img'); return i && i.complete && i.naturalWidth > 0 }", timeout=8000)
+        except Exception: pass  # noqa: BLE001  — the check below reports the image as it stands
+        got = pg.eval_on_selector(img, "i => ({src: i.getAttribute('src'), w: i.naturalWidth, shown: i.getBoundingClientRect().width, href: i.closest('a') && i.closest('a').getAttribute('href')})")
+        fit = pg.evaluate("() => { const b = document.querySelector('#brief .bbody'); return [document.documentElement.scrollWidth, b.scrollWidth, b.clientWidth] }")
+        check(f"comment image at {w}: an <img> of the item's files route, loaded, with the comment's words beside it",
+              got["src"] == f"/items/a950/files/{fid}/shot.png" and got["w"] == 40 and "screenshotword" in pg.inner_text("#brief .tl"), got)
+        check(f"comment image at {w}: a tap opens the full image, and the image fits the panel", got["href"] == got["src"] and 0 < got["shown"] <= w and fit[0] <= w and fit[1] <= fit[2], (got, fit))
+        shot(pg, f"comment-image-{w}"); ctx.close()
+    (T / "store/a/950.json").unlink(); git("add", "-A"); git("commit", "-q", "-m", "a950 gone"); board_home._board_home_drop()
+
+
 def run(br):
     errors = []
     floating(br, errors)
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
-    timeline(br, errors); sentview(br, errors); korean(br, errors)
+    timeline(br, errors); commentimage(br, errors); sentview(br, errors); korean(br, errors)
     scenarios(br, errors); mutants(br); noscript(br); canvasview(br, errors); canvascontrast(br, errors); canvasfit(br, errors); canvasitempage(br, errors); questionone(br, errors); briefmarkup(br, errors); canvaslinked(br, errors); canvastime(br, errors)
     check("no script error on any page", errors == [], errors)
 

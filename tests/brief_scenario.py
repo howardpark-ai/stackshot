@@ -103,6 +103,8 @@ def part_brief():
 
     PAST = [{"ts": now - 900 + n, "kind": "decision", "choice": f"pick{n}word", "text": f"words{n}", "via": "board", "by": "Pat", "ask": ASK} for n in range(1, 5)]
     PAST += [{"ts": now - 100, "kind": "comment", "text": "commentword", "via": "board"}]
+    PIC = "62f8ff605f124c03bf4267868f47d7e6"
+    item("a", 64, state="your-step", step="a step of his", needs=["home-here"], answers=[{"ts": now - 300, "kind": "comment", "text": "shotword here", "via": "board", "files": [{"id": PIC, "name": "shot.png", "size": 2048, "type": "image"}]}])      # a comment with a screenshot
     ask_(1, draft="draftword to send as it is", draft_label="Reply", answers=PAST)
     item("a", 2, needs=["decision"], ask=ASK)                                   # no stored options: Yes and No
     item("a", 3, description=f"{SUBJECT} a3")                                   # on an agent; its description only repeats the subject
@@ -574,6 +576,12 @@ def part_brief():
         check("rows: sentences and his answers in time order, a step done after the first sentence left out unless it is his Done", words == ["early", "said20", "Oliver: picked A", "said45", "Oliver: pressed it"], words)
         words = [w for w, _ in _ptl.rows(cl, {})]
         check("rows: an item with no sentence shows every finished step and answer, as before", words == ["early", "later", "Oliver: picked A", "Oliver: pressed it"], words)
+
+        # ---- 4f2. a comment with an image is a row of the timeline: the image is drawn in it, from the item's own files route
+        pic = article(brief("a64")[0].text)
+        check("a comment's image is in the panel's timeline: an <img> of the item's files route, under the comment's words",
+              re.search(rf'<li class="past">.*?shotword here.*?<img src="/items/a64/files/{PIC}/shot\.png"', pic, re.S) is not None and "commentword" not in pic, pic)
+        check("an answer with no files adds no row of files", 'class="mfiles"' not in article(brief("a1")[0].text))
 
         # ---- 4g. the head says the state and its age once: nothing under it says them again, and what the head does not say stays
         for k, what in (("a35", "an agent's"), ("a34", "a waiting"), ("a9", "a to-do"), ("a1", "a decision"), ("a4", "a completed")):
