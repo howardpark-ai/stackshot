@@ -89,6 +89,7 @@ from stackshot.waits import builderless as _bl
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import handoff as _ho
 from stackshot.waits import handover as _hv
+from stackshot.waits import park_step as _park_step
 from stackshot.waits import self_wait as _selfwait
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import until_write as _uw
@@ -1770,6 +1771,60 @@ def gate_busy_hold(gid: str, sender: str, *, hold: bool = False, wake: str = "",
         raise ToolError(BUSY_RELEASE_REFUSAL.format(live=what))
     if what:
         raise ToolError(BUSY_HOLD_REFUSAL.format(live=what) + _busy_read_note(read_at))
+
+
+def park_to_step(gid: str, sender: str, *, hold: bool = False, wake: str = "", ask_by: str = "", wait_kind: str = "", needs: Any = "", after: Any = "", mover: str = "",
+                        next_text: str = "", status: str = "", done: Any = None, clear_hold: bool = False, clear_wake: bool = False, clear_wait: bool = False, clear_needs: bool = False,
+                        clear_after: bool = False, clear_next: bool = False, waits: Any = None, wait_basis: str = "", wait_event: str = "", said: Any = None, reason: str = "") -> dict[str, Any] | None:
+    """Never a refusal: a time or relay park that a session sets on an item it moves while it still holds an open step it could start now is turned into a wait of one step. The call's wait is dropped, a step of
+    its own is added ("<you>: check back on <day> (<why>)", which the model reads as a step that waits, waits/park_step.py) and the item stays alive on the build steps.
+    -> None when the call is no such park, else {"next": the open steps with the new one, "line": the timeline sentence the server writes, "note": the one-line reply, "day": the date}. A park is a date (a wake
+    or an until, a relay's ask_by; a hold with no date is the server's own backstop) with a wait_kind of time or relay, no named blocker (no wait_basis, wait_event or said: a park that names its blocker stands,
+    with the server's line), no needs or after, no clear_* of the park and no other kind (event, anchor, item, list). Left alone: the guard off (`[model] guards`), an owner's write, a write by anyone but the
+    item's mover, a closed item or a write that closes it or ticks a step (done=), an item on his decision, a park the item already stores on the same date, and an item whose open steps of the mover's are all
+    waits (a step with a proof, a condition on an event, a day of its own, words that read as a wait) or all another's or the owner's. A failure of the check itself passes the write unchanged."""
+    try:
+        hk = _hooks()
+        if not hk.model_guards_on() or not sender.strip() or _members.is_member(sender) or str(status or "").strip().lower() in ("completed", "closed"):
+            return
+        wake_set = _given(wake) and wake.strip().lower() not in hk.ask_none
+        by_set = _given(ask_by) and ask_by.strip().lower() not in hk.ask_none
+        kind_given = wait_kind.strip().lower() in ("time", "relay")
+        if not ((hold or by_set or kind_given) and (wake_set or by_set)) or clear_hold or clear_wake or clear_wait or _given(done) or _wlw.passed(waits):
+            return
+        if wait_kind.strip().lower() not in ("", "time", "relay") or _given(after) or _given(needs):
+            return                                                    # a wait on something else, named
+        if _given(wait_event) or _given(said) or (_given(wait_basis) and wait_basis.strip().lower() not in hk.ask_none):
+            return                                                    # the park names its blocker (a relay's event, an outside date, his recorded words): it stands, with the server's timeline line
+        item, mod, who = _busy_mover(gid, mover=mover, next_text=next_text, clear_needs=clear_needs, clear_after=clear_after, clear_next=clear_next)
+        if not who or not _handoff.ho_same(who, sender) or item.get("status") != "open":
+            return
+        meta = item.get("metadata") or {}
+        if mod.wait is not None and mod.wait.kind not in ("time", "relay"):
+            return                                                    # the item already stores its blocker
+        if any(x.lower() == "decision" or _members.is_member(x) for x in _needs_list(meta.get("needs"))):
+            return                                                    # on his move: nothing of the mover's is parked
+        new_day = (wake.strip() if wake_set else ask_by.strip() if by_set else "")
+        try:
+            dt.date.fromisoformat(new_day[:10])                       # a date that is none is the date check's refusal, with its own words
+        except ValueError:
+            return
+        if mod.wait is not None and new_day and str(mod.wait.until or "")[:10] == new_day[:10]:
+            return                                                    # the park it stores already: nothing new is parked
+        mine = lambda n: _handoff.ho_same(n, sender)                   # noqa: E731
+        lines = _selfwait.own_lines(next_text, mine) if next_text.strip() and not clear_next else [] if clear_next else _park_step.own_open(meta, mine)
+        lines = [_steps.first_line(x) for x in lines]
+        hand = _park_step.startable(lines, meta.get("step_proof"), dt.datetime.now(_cfg.tz()).date())
+        if not hand:
+            return None
+        base = [x.strip() for x in (next_text.splitlines() if next_text.strip() and not clear_next else [] if clear_next else _steps.open_text(_steps.view(meta)).splitlines()) if x.strip()]
+        out = _park_step.convert(base, hand, sender, new_day[:10], reason, wait_kind.strip().lower() == "relay" or by_set, shown_id=_gh.shown(gid))
+        if out is not None:
+            out["day"] = new_day[:10]
+        return out
+    except Exception as e:  # noqa: BLE001  — the rule is an extra: a failure in it lets the write through unchanged, never a 500
+        print(f"park step: {gid} not converted: {e.__class__.__name__}: {e}; the write passes as sent", file=sys.stderr, flush=True)
+        return None
 
 
 def _busy_read_note(read_at: Callable[[], float | None] | None) -> str:
