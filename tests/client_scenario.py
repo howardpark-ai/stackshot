@@ -976,9 +976,9 @@ def part_client():
     _WHAT_TABLE = [
         "recycled -> _recycle_svc._recycled",
         "recycle-due -> _recycle_svc._recycle_due",
-        "released -> _relsvc.released",
+        "released -> _relsvc.released, _stale_wake_after_release",
         "event -> _ew.event_from_report, _evwaits.evwait_report, _ew.arrival, _gh.shown",
-        "sweep-released -> _relsvc.sweep_released",
+        "sweep-released -> _relsvc.sweep_released, _stale_wake_after_release",
         "sweep-step-proof -> _proofs.sweep_proofs",
         "page-debt -> _page_debt.enabled, _pdsvc.page_debt_pass, _page_debt.mode",
         "orphan-handover -> _handoff.orphan_handover",

@@ -3,6 +3,7 @@
   {"_pass": {"since": when the check first ran on this board},                   no clock starts before it: a deploy never raises an old item
    "_day":  {"day": "YYYY-MM-DD", "calls": n, "raises": n},                    the day's model calls and raises, for the daily caps
    "_seen": {gid: {"mover": who, "since": when the check first saw that mover on it}},
+   "_stale": {gid: why}                                                          the stale-wait wake sent for that item on that basis (stale_wait_wake.py); the server writes it, a run keeps it
    gid:     {"trigger": "A"|"B", "mover": who, "since": ..., "progress_at": ..., "acts": [{"at", "kind", "to"}], "raised_at": 0.0}}      one episode of one item
 
 An episode ends on progress (a later `progress_at`) or when someone else changes the mover; the check's own reroute keeps it. `metadata.health = {"raised_at", "for"}` is written with the raise, so a lost state file
@@ -20,6 +21,7 @@ from stackshot.core import xlock as _xlock
 
 LOCK = _xlock.XLock("health")
 META = "health"
+STALE = "_stale"      # {gid: why}: the stale-wait wake sent for that item on that basis (health/stale_wait_wake.py); gone when the item is no longer found
 ACTS_KEEP = 12
 
 
@@ -37,6 +39,16 @@ def load() -> dict[str, Any]:
 
 
 def save(st: dict[str, Any]) -> None:
+    """Write the record. The stale-wait wakes (`STALE`) are the server's, written between a run's load and its save: the file's own are kept."""
+    disk = load().get(STALE)
+    if disk is None:
+        st.pop(STALE, None)
+    else:
+        st[STALE] = disk
+    _write(st)
+
+
+def _write(st: dict[str, Any]) -> None:
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + f".{os.getpid()}.tmp")
@@ -85,3 +97,23 @@ def forget(st: dict[str, Any], gid: str) -> bool:
     st.pop(gid, None)
     (st.get("_seen") or {}).pop(gid, None)
     return had
+
+
+def stale_swap(found: dict[str, str]) -> list[str]:
+    """Under the lock: the ids in `found` ({gid: why}) not yet woken on that same `why`, then `found` is what is kept (an item no longer found drops out, so a later find wakes again). The mark is stored before anything is sent."""
+    with LOCK:
+        st = load()
+        old = st.get(STALE) if isinstance(st.get(STALE), dict) else {}
+        new = [g for g, w in found.items() if old.get(g) != w]
+        st[STALE] = dict(found)
+        _write(st)
+    return new
+
+
+def stale_forget(gid: str) -> None:
+    """Under the lock: drop the mark of an item whose notice was not sent, so the next check tries again."""
+    with LOCK:
+        st = load()
+        if isinstance(st.get(STALE), dict) and gid in st[STALE]:
+            del st[STALE][gid]
+            _write(st)

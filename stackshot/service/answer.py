@@ -581,6 +581,8 @@ def _answer(gid: str, choice: str, text: str, act: str, via: str = "board", mail
         kind = "partdone" if done else "comment"
     print(f"answer: {gid} {kind} from {'a sent mail' if via == 'mail' else 'the board'}" + (f", parked until {parked}" if parked else "") + f", told {', '.join(told) or 'nobody'}", file=sys.stderr, flush=True)
     _hooks().publish()
+    if stored is not None and not asks:
+        _hooks().stale_wake("answer")      # an item that waits on this one may now hold on a basis that happened: its mover is told once (health/stale_wait_wake.py)
     return kind
 
 

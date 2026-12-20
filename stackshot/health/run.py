@@ -383,25 +383,31 @@ def raise_due(items: dict[str, dict[str, Any]], now: float, st: dict[str, Any], 
     return raised
 
 
-def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = None, opts: Opts | None = None) -> dict[str, Any]:
-    """One run on this board (see the module text) → {"items", "A", "B", "calls", "woke", "rerouted", "raised", "skipped": why the run did nothing, "first": the first run}."""
+def skip_reason(now: float, mode: str) -> str:
+    """"" when the check may act on this board now, else why not: the gates of a run (`[health] mode` off, a read-only copy, a paused board, the stall pass off or paused). The stale-wait wake (health/stale_wait_wake.py) asks the same."""
     from stackshot.core import readonly as _ro
-    from stackshot.service import audit_ticks as _audit_ticks
     from stackshot.service import handoff as _handoff
     from stackshot.service import stall as _stallsvc
+    if mode == "off":
+        return "[health] mode is off"
+    if _ro.is_read_only():
+        return "a read-only copy"
+    if _handoff.handoff_paused():
+        return "the board is paused"
+    if not _stallsvc.stall_on(now):
+        return "the stall pass is off or paused"
+    return ""
+
+
+def tick(now: float | None = None, items: dict[str, dict[str, Any]] | None = None, opts: Opts | None = None) -> dict[str, Any]:
+    """One run on this board (see the module text) → {"items", "A", "B", "calls", "woke", "rerouted", "raised", "skipped": why the run did nothing, "first": the first run}."""
+    from stackshot.service import audit_ticks as _audit_ticks
     from stackshot.audit import silence as _silence
     from stackshot.service.stall_hooks import hooks as _hooks
     now = time.time() if now is None else now
     opts = opts or Opts()
     out: dict[str, Any] = {"items": 0, "A": 0, "B": 0, "calls": 0, "woke": [], "rerouted": [], "raised": [], "parked": [], "skipped": "", "first": False, "plan": []}
-    if opts.mode == "off":
-        out["skipped"] = "[health] mode is off"
-    elif _ro.is_read_only():
-        out["skipped"] = "a read-only copy"
-    elif _handoff.handoff_paused():
-        out["skipped"] = "the board is paused"
-    elif not _stallsvc.stall_on(now):
-        out["skipped"] = "the stall pass is off or paused"
+    out["skipped"] = skip_reason(now, opts.mode)
     if out["skipped"]:
         return out
     if not _run_lock.acquire(blocking=False):

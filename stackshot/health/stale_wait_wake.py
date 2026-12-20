@@ -1,0 +1,67 @@
+"""stale_wake.py: a parked item held on a basis that already happened is found when it happens, and its mover is woken.
+
+  check(moment, now)   [gid]: the items woken by this check
+
+The board health pass looks at the parked items every 30 minutes (`parked.flagged`, health/parked.py) and only lists what it finds. This check runs the same function, with no second copy of its rules, at three more moments, so
+an item whose awaited item has just closed or been answered does not sit until the next pass: the server's start (service start-up work, web/server.py `_late_passes`; a pane restart is the fleet's own event and is not seen
+here), right after an owner's answer is recorded (service/answer.py `_answer`), and right after a release is recorded (web/routes/client_api.py, the `released` and `sweep-released` calls). Each runs on this server's own board.
+
+An item it still finds held, with a session as mover, is told once through the health pass's own wake route (`seams.tell`, kind exempt, the notice shape of `run._message`). The mark of what was told is
+`_stale` in the health record (`{gid: why}`, state.py `stale_swap`): the same item on the same words is told once; an item no longer found drops out of the mark, so a later hold on a new basis is told again. The mark is
+written before the notice is sent. `[health] mode` off, a read-only copy, a paused board and a stall pass that is off or paused do nothing (the pass's own gates); mode shadow journals what it would do and writes nothing.
+A failure here never reaches the answer, the release or the start that ran it."""
+from __future__ import annotations
+
+import sys
+import time
+from typing import Any
+
+from stackshot.core import config as _cfg
+from stackshot.health import parked as _parked
+from stackshot.health import run as _run
+from stackshot.health import seams as _seams
+from stackshot.health import state as _state
+
+_PICK_UP = "Take its next step, or write where it stands."
+
+
+def check(moment: str, now: float | None = None) -> list[str]:
+    """Run the stale-wait check of `parked.flagged` on this board now (`moment` names the trigger in the journal) → the ids whose mover was woken. Never raises."""
+    try:
+        return _check(moment, time.time() if now is None else now)
+    except Exception as e:  # noqa: BLE001  — the answer, the release or the start that asked is never stopped
+        print(f"health: stale-wait check ({moment}) failed: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return []
+
+
+def _check(moment: str, now: float) -> list[str]:
+    from stackshot.audit import audit_checks as _ac
+    from stackshot.service import audit_ticks as _audit_ticks
+    from stackshot.service.stall_hooks import hooks as _hooks
+    mode = _cfg.health_mode()
+    if _run.skip_reason(now, mode):
+        return []
+    skip_test = _cfg.health_skip_test_items()
+    items = _hooks().next_report_all(None)
+    front = getattr(_audit_ticks._silence_env(), "is_front", None)
+    found = dict(_parked.flagged(items, now, front, skip_test))
+    movers = {gid: str(_ac._item_view(items, gid)[3] or "") for gid in found}
+    if mode == "shadow":
+        for gid, why in found.items():
+            print(f"health: {gid} (shadow) stale wait found at {moment}, would wake its mover: {why}", file=sys.stderr, flush=True)
+        return []
+    reach = {gid: why for gid, why in found.items() if movers[gid] and _seams.usable(movers[gid])}      # an item with no mover to tell is not marked: the next moment tries it again
+    for gid in found.keys() - reach.keys():
+        print(f"health: {gid} stale wait found at {moment}: no mover to wake: {found[gid]}", file=sys.stderr, flush=True)
+    woke: list[str] = []
+    for gid in _state.stale_swap(reach):
+        mover = movers[gid]
+        text = _run._message("wake", _run._lead(gid, items[gid]), gid, mover, found[gid], f"{found[gid]}. {_PICK_UP}")
+        ok, bad = _seams.tell(gid, mover, text, wait=False)
+        if not ok:
+            _state.stale_forget(gid)
+            print(f"health: {gid} stale wait: the notice to {mover} was not sent: {bad}", file=sys.stderr, flush=True)
+            continue
+        print(f"health: {gid} stale wait found at {moment}, woke {mover}: {found[gid]}", file=sys.stderr, flush=True)
+        woke.append(gid)
+    return woke

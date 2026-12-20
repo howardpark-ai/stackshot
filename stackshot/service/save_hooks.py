@@ -39,6 +39,7 @@ class Hooks:
     publish: Callable[..., Any]  # web.publish._publish
     row_text: Callable[..., Any]  # web.home_rows.text_check
     session_id: Callable[..., Any]  # server._session_id
+    stale_wake: Callable[..., Any]  # health.stale_wait_wake.check (health/ sits outside the layers: it is imported when the hook runs)
     unlink_ids: Callable[..., Any]  # web.middleware._unlink_ids
     wait_words: Callable[..., Any]  # audit.audit_checks.wait_words
     when_words: Callable[..., Any]  # web.render.when_words
