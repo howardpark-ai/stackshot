@@ -9,6 +9,7 @@ These pages hold the detail behind the [README](../README.md). Each page starts 
 - [Install](install.md): The three install commands in one place, with a pointer to the full walk-through.
 - [The Windows client](windows.md): How a Windows machine runs Claude Code as a client: the token, the puller and the hooks.
 - [Development](development.md): How a change is made, tested and released, what running sessions need after a release, how to run a local server, and how a machine sends its test runs to another one.
+- [Principles](principles.md): The goals stackshot is built to, each with its why where one is recorded and the test that checks it (or `no test yet`).
 - [Which paths run for every board](board-paths.md): The one table of the code paths that run once for every board of a machine and the paths that are the main board's only, each with its reason, and the test that keeps it true.
 - [The main-user check](main-user-check.md): The browser check that acts as the board owner on a seeded two-board Korean board and presses every your-move action of the home, what it asserts, its CI job, and how to run or extend it.
 
