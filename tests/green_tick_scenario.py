@@ -430,7 +430,7 @@ try:
           len(held_) == 1 and "design" in held_[0][1] and "the owner has not chosen the wording" in held_[0][1] and "home-peer owns the hold" in held_[0][1] and "not queued or waiting" not in held_[0][1], told(90, ""))
     check("7a …the item's History says it too", any("held on purpose" in h and "design: the owner has not chosen the wording" in h for h in history(490)), history(490))
     check("7b the held alarm goes out under a tag that is a wake (wake_route.WAKE_TAGS), so a busy pane is routed, not handed input text", tag_of(90) in _wr.WAKE_TAGS, (tag_of(90), _wr.WAKE_TAGS))
-    check("7b …and the green alarm's own tag stays a plain notice", tag_of(91) == "green_pr" and tag_of(91) not in _wr.WAKE_TAGS, (tag_of(91), _wr.WAKE_TAGS))
+    check("7b …and the green alarm's own tag is a wake too", tag_of(91) == "green_pr" and tag_of(91) in _wr.WAKE_TAGS, (tag_of(91), _wr.WAKE_TAGS))
     check("7c an unheld green unqueued pull request keeps today's alarm", len(told(91, "has been green and mergeable for 31 min and is not queued or waiting")) == 1 and not told(91, "held on purpose"), told(91, ""))
     check("7d an unverified hold is quiet before 30 minutes and then alarmed as a hold, with its tag and why", len(told(92, "held on purpose")) == 1 and "unverified" in told(92, "")[0][1] and "waits for the verifier" in told(92, "")[0][1], told(92, ""))
     tick(T4 + 60 * MIN)
