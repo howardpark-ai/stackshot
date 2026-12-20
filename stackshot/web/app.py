@@ -354,6 +354,17 @@ class BoardAddress:
             await self.app(scope, receive, send)
             return
         where, rest = self._address(scope)
+        if where != "none" and scope.get("method") in ("GET", "HEAD"):      # the sala app's session (web/app_root_session.py), asked ahead of every check below that sends a browser to the sign-in
+            from starlette.requests import Request
+            seen = Request(scope)
+            grant = await _app_root.grant_for(seen, rest if where != "root" else None)
+            cookie = _app_root.begin(seen, grant)
+            if cookie:
+                scope = _app_root.with_cookie(scope, seen, grant, cookie)
+                inner_send = send
+
+                async def send(message: dict[str, Any]) -> None:      # noqa: F811  (the answer carries the session cookie, as `finish` puts it on a route's)
+                    await inner_send(_app_root.finish_message(message, grant, cookie) if message.get("type") == "http.response.start" else message)
         if where == "root":
             if await self._legacy(scope, receive, send):
                 return
