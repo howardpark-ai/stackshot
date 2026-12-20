@@ -157,6 +157,8 @@ SEARCHED_WANT = ("a Searched: line in the brief that names the searches you made
                  "Searched: items for \"export queue\", found one closed decision on the nightly run that does not settle this; or Searched: none found")
 SEARCHED_REFUSAL = ("Refused: {what} needs " + SEARCHED_WANT + ". Add it to the brief in this same call (a bare \"Searched: nothing\" or an empty line is refused). If an earlier decision of his already "
                     "settles the question, raise no new ask. Nothing was written.")
+SEARCHED_CITE = ("Refused: {what} asks a question that closed decision(s) {ids} may already have settled, and its Searched: line does not name {each}. Open {each} and name {each} in the Searched: line with what "
+                 "it settled, e.g. Searched: {first} settles the order, so no new ask; or Searched: {first} does not settle this because ... . If one settles the question, raise no new ask. Nothing was written.")
 SEARCHED_ALSO = " This call also needs " + SEARCHED_WANT + "; add it to the brief."
 
 
@@ -164,6 +166,13 @@ def searched_ok(text: str) -> bool:
     """Does the brief carry a Searched part of the minimum shape: it says none found, or it names a search (items or search) and what it found (at least SEARCHED_MIN_WORDS words)?"""
     v = " ".join(t for k, t in parts(text) if k == SEARCHED).strip()
     return bool(_NONE_FOUND.search(v)) or (bool(_SEARCH_NAME.search(v)) and len(re.findall(r"\w+", v)) >= SEARCHED_MIN_WORDS)
+
+
+def cited(text: str, gid: str) -> bool:
+    """Does the Searched part name the item `gid` by its number (the digits of its id, as a whole number)?"""
+    v = " ".join(t for k, t in parts(text) if k == SEARCHED)
+    n = re.escape(str(gid)[1:] if str(gid)[:1].isalpha() else str(gid))
+    return bool(re.search(rf"(?<![0-9]){n}(?![0-9])", v))
 
 
 def decision_anew(item: dict[str, Any], was: dict[str, Any] | None = None) -> bool:

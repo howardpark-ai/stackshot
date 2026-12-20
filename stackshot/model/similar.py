@@ -105,6 +105,27 @@ def _similar_note(gid: str, subject: str, project: str, items: Iterable[tuple[st
     return f"\n(similar items, check before working this one: {shown}; if one already carries this, update it and close the new one as superseded)"
 
 
+def settled_by(ask: str, items: Iterable[tuple[str, dict[str, Any]]]) -> list[str]:
+    """The ids of the closed (completed) items whose own question is the one `ask` puts: the words of the new ask's Decide part against those of each closed item's Decide part (a close clears the ask, so also the brief's Question) and of its subject, at the
+    Goal bar (`_GOAL_SHARED` shared words and `_GOAL_MIN` overlap), closest first, at most `_SIMILAR_MAX`. A decision whose ask matches one was probably settled there; its Searched: line has to name it."""
+    from stackshot.model import owner_steps as _os
+    from stackshot.model.brief_text import parts as _bt_parts
+    mine = _words(_os.decide_of(ask))
+    if len(mine) < _GOAL_SHARED:
+        return []
+    rows = []
+    for g, it in items:
+        if str(it.get("status") or "") != "completed":
+            continue
+        meta = it.get("metadata") or {}
+        asked = [_os.decide_of(meta.get("ask")), *(t for k, t in _bt_parts(str(meta.get("brief") or "")) if k == "question"), _tl.bare(str(it.get("subject") or ""))]      # a close clears the ask: the brief's Question and the subject remain
+        score = max(_goal_score(mine, _words(a)) for a in asked)
+        if score >= _GOAL_MIN - 1e-9:
+            rows.append((score, int(g[1:]) if g[1:].isdigit() else 0, g))
+    rows.sort(key=lambda r: (-r[0], -r[1]))
+    return [g for _s, _n, g in rows[:_SIMILAR_MAX]]
+
+
 def twin_pairs(items: Iterable[tuple[str, dict[str, Any]]], is_parked: Callable[[dict[str, Any]], bool]) -> list[tuple[str, str, float]]:
     """The reworded twins among the open items, for the daily pass: [(older id, newer id, score)], the closest first, a pair once. A pair is two open items (a test item is none) whose Goal words match
     (`_goal_score` at `_GOAL_MIN`) and at least one of which is parked (`is_parked`); the older is the one with the lower number. Any two projects, the same one too. An item with fewer than `_GOAL_SHARED`
