@@ -12,6 +12,7 @@ from stackshot.model.ids import _norm_id
 from stackshot.service import ask_page_note as _ask_page_note, page_marks_note as _page_marks_note, canvas_words_note as _canvas_words_note, elsewhere_address_note as _elsewhere_address_note, gates as _gates, telling as _telling, wait_fixes as _wait_fixes, writes as _writes
 from stackshot.service.store import _load
 from stackshot.waits import browser_wait as _browser_wait
+from stackshot.waits import park_step as _park_step
 from stackshot.waits import until_write as _uw, wait_list_write as _wlw, waiting as _wt
 from stackshot.web import glossary_line as _glossary
 from stackshot.web.auth import oauth as _oauth
@@ -239,6 +240,13 @@ def stackshot_update(
         _gates.gate_busy_hold(gid_, sender, hold=hold, wake=wake, ask_by=ask_by, wait_kind="list" if list_in else wait_kind, needs=needs, after=after or "",
                               mover=mover, next_text=next, status=status, done=done, clear_hold=clear_hold, clear_wake=clear_wake, clear_wait=clear_wait, clear_needs=clear_needs, clear_after=clear_after,
                               clear_next=clear_next, live=live_, read_at=_busy_read)      # before the item lock: an item its mover is moving is not paused
+        park_ = _gates.park_to_step(gid_, sender, hold=hold, wake=wake, ask_by=ask_by, wait_kind="list" if list_in else wait_kind, needs=needs, after=after or "", mover=mover, next_text=next, status=status,
+                                   done=done, clear_hold=clear_hold, clear_wake=clear_wake, clear_wait=clear_wait, clear_needs=clear_needs, clear_after=clear_after, clear_next=clear_next, waits=waits, wait_basis=wait_basis, wait_event=wait_event, said=said, reason=wait_reason)      # before the item lock: a park never sits on a step its mover could start
+        park_note = ""
+        if park_ is not None:
+            next, park_note = park_["next"], park_["note"]      # the wait goes to a step of its own; the item stays alive on the build steps
+            hold, wait_kind, ask_by, wait_event, until_wait, wake, wait_basis = False, "", "", "", "", "", ""
+            _park_step.set_pending(park_["line"])
         busy_note = _gates.busy_note_answer(gid_, hold=hold, next_text=next, reword=reword, mover=mover, live=live_)      # …and the proof for the reply note of a doing item whose next reads as a wait, read here, never under the item lock
         ask_pre = _gates.ask_pre(item_id)      # the ask that stands before this write, for its tail (the reminder, the ask-time check, an ask the author calls wrong)
         with _writes.session_write():
@@ -250,11 +258,13 @@ def stackshot_update(
                            clear_goal=clear_goal, clear_mover=clear_mover, clear_then=clear_then, clear_wait=clear_wait, draft=draft, clear_draft=clear_draft, links=links, draft_head=draft_head, brief=brief, clear_brief=clear_brief, happened=happened, clear_next=clear_next, clear_check=clear_check,
                            done=done, dropped=dropped, step_proof=step_proof, watch_reason=watch_reason, wait_reason=wait_reason, outcome_text=outcome_text, contact=contact, reword=reword, fixes=fixes, waits=waits, wait_mode=wait_mode,
                            **({"busy_note": busy_note} if busy_note is not None else {})) + fix_note + gloss_note
+            out += park_note
             out += _wait_fixes._dated_step_after(gid_, bool(clear_wait or clear_hold or clear_wake or until.strip().lower() in _ASK_NONE))      # a step of his that names a time ahead is parked until shortly before it (the server's own park, service/wait_fixes)
             if alias_used:
                 out += _uw.alias_note(alias_used, _model.clean(alias_date), alias_ends, _backstop_field(item_id, status))
             return out + note + _off_map_note_item(sender, item_id, project) + _ask_after_write(ask_pre, sender, ask, clear_ask or ask.strip().lower() in _ASK_NONE, _ask_write_texts(locals()), work=work) + _ask_page_note.note(gid_) + (_canvas_words_note.note(gid_) if (ask or options) else "") + _elsewhere_address_note.note(gid_) + (_page_marks_note.for_item(gid_) if options else "")
     finally:
+        _park_step.take_pending()      # a line the write did not take is not left for the next write of this thread
         _telling.HO_STATE.handback = set()      # the flag is this write's: a later write on this thread starts without it
 
 

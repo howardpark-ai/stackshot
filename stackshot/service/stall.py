@@ -37,6 +37,7 @@ from stackshot.service.stall_hooks import hooks as _hooks
 from stackshot.service.store import _load
 from stackshot.waits import handoff as _ho
 from stackshot.waits import mover_state as _mover_state
+from stackshot.waits import park_step as _park_step
 from stackshot.waits import stall as _stall
 
 
@@ -267,7 +268,12 @@ def stall_resend(gid: str, who: str, now: float, minutes: float, lines: list[tup
         front = _telling.front_keeper(who, str(meta.get("project") or ""))[0]
         _stall.note(meta, now, f"{_session_label(who)} had no turn running for {minutes:g} min" + (": no notice is sent to a front agent, the next step follows" if front else ": the notice was sent to it again"))
         _writes.save(gid, item, note="stall: " + ("no notice to a front agent" if front else "the notice was sent again"))
-        nxt = _clip_line((str(meta.get("next") or "").strip().splitlines() or [""])[0], 160)
+        todo = ""
+        try:
+            todo = _park_step.first_startable(meta, lambda n: _handoff.ho_same(who, n), dt.datetime.now(_cfg.tz()).date())      # the step the mover could start now: a woken mover starts it, not parks the item
+        except Exception:  # noqa: BLE001  — the name is an extra: the notice keeps its first line
+            todo = ""
+        nxt = _clip_line(todo or (str(meta.get("next") or "").strip().splitlines() or [""])[0], 160)
         if not front:
             lines.append((who, gid, f"{_gh.shown(gid)}: {_anc.notice_title(item)} ({meta.get('project') or ''})" + (f"; next: {nxt}" if nxt else "")))
     print(f"stall: {gid} {who} had no turn for {minutes:g} min: " + ("front agent, history line only" if front else "notice sent again"), file=sys.stderr, flush=True)

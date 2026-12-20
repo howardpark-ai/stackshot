@@ -87,6 +87,7 @@ from stackshot.service.update_waits import (_STALE_WAIT_NOTE_MAX, _wait_is_bare,
                                             _fix_loose_reason, _reads_time_wait, _basis_frame, _basis_end_day)  # noqa: F401  (re-exported: the names of update)
 from stackshot.waits import browser_wait as _browser_wait
 from stackshot.waits import handoff as _ho
+from stackshot.waits import park_step as _park_step
 from stackshot.waits import server_fixes as _sf
 from stackshot.waits import stall as _stall
 from stackshot.waits import until_write as _uw
@@ -1361,6 +1362,18 @@ def update_unlocked(
     if line_ := _consent_ask.refusal({**item, "metadata": meta}, item_was, sender.strip() or own_for):      # a wait on a member's own account is given by that member or their agent (nothing while `[consent] enforce_from` is unset or the board has one member)
         fc.add(line_)
     fc.raise_now()                        # every gate has run: what was found is refused together, nothing is stored
+    pending_ = _park_step.take_pending()      # the line of a park the tool turned into a step of its own (no wait is stored then)
+    if not closing and item.get("status") == "open" and _writes.session_next():      # every park gets the server's own line, with the writer's `happened` or without it, so a park is never silent
+        try:
+            if pending_:
+                _timeline.add(meta, pending_, timeline_by, time.time())
+            after_ = lambda i_: h.after_open(i_.get("metadata") or {})      # noqa: E731
+            w_was = _model.derive(item_was, time.time(), after_).wait
+            w_now = _model.derive({**item, "metadata": meta}, time.time(), after_).wait
+            if w_now is not None and w_now.kind in ("time", "relay") and not pending_ and (w_was is None or (w_was.kind, w_was.until, w_was.event) != (w_now.kind, w_now.until, w_now.event)):
+                _timeline.add(meta, _park_step.line(timeline_by, w_now.kind, w_now.until, w_now.event, _model.clean(wait_reason) or _model.clean(wait_basis)), timeline_by, time.time())
+        except Exception as e:  # noqa: BLE001  — the line is an extra: a failure in it never stops the write
+            print(f"park line: {gid} not written: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
     item["metadata"] = meta
     item["updated"] = time.time()          # the item's own clock (the renderer used to trust the file's mtime, which a migration rewrites)
     if state_change:

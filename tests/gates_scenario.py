@@ -103,7 +103,7 @@ def part_gates():
     G = _Owner()
     from stackshot.model import live_read as _lr
     GATES = ("fix_front_mover", "gate_front_step", "gate_needs_session", "gate_needs", "gate_observers", "gate_work_writer", "gate_brief_args", "gate_draft_args", "gate_draft", "gate_step", "gate_state_args",
-             "gate_model_args", "gate_ask_on_wait", "gate_model", "gate_owner_step", "gate_decision_again", "gate_repark", "gate_clock_renewal", "gate_after", "gate_sender_watch", "gate_self_wait", "gate_busy_hold",
+             "gate_model_args", "gate_ask_on_wait", "gate_model", "gate_owner_step", "gate_decision_again", "gate_repark", "gate_clock_renewal", "gate_after", "gate_sender_watch", "gate_self_wait", "gate_busy_hold", "park_to_step",
              "ask_pre", "gate_contact", "gate_handoff", "until_in", "gate_close", "gate_said", "gate_cap", "gate_wait_basis", "gate_step_gap")      # every gate that moved (the helpers and constants beside them stay private)
 
     @contextlib.contextmanager
@@ -427,7 +427,7 @@ def part_gates():
         with patched(G, **{n: wrap(n, real[n]) for n in GATES}): out = outcome(thunk)
         return out, list(recorded)
     UPDATES = (("an update that asks the owner while the item waits", dict(sender=BACK, next=f"{BACK}: do it", needs=["decision"], ask="Decide: which one to ship · Recommend: the small one · Stakes: a day · By: tomorrow", wake=FUT, hold=True, wait_reason="the vendor visits on the date"), "1"),
-               ("an update that parks the item with a wake, a hold and the wait's reason", dict(sender=BACK, next=f"{BACK}: do it", wake=FUT, hold=True, wait_reason="the vendor visits on the date"), "4"),
+               ("an update that parks the item with a wake, a hold and the wait's reason", dict(sender=BACK, next=f"{BACK}: do it", wake=FUT, hold=True, wait_reason="the vendor visits on the date", wait_basis=f"the vendor visits {FUT}"), "4"),
                ("an update that moves the mover, sets an until and watches", dict(sender=OTHER, mover=BACK, next=f"{BACK}: do it", until=FUT), "5"),
                ("an update that closes the item", dict(sender=BACK, status="completed", outcome="done", reason="the end state", outcome_text="- the result"), "6"))
     def update_order(kw, n):
@@ -437,13 +437,13 @@ def part_gates():
     # the label -> the gates in the order they run (GATES_MAIN=1 prints each ORDER line); a gate that refuses does not stop the ones after it: the write's form and state gates all run, and the refusal holds every fault
     ORDER_WANT = {
         'an update that asks the owner while the item waits':
-            ["until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_needs", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_handoff", "gate_front_step"],
+            ["until_in", "gate_self_wait", "gate_busy_hold", "park_to_step", "ask_pre", "gate_needs", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_handoff", "gate_front_step"],
         "an update that parks the item with a wake, a hold and the wait's reason":
-            ["until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_handoff", "gate_front_step"],
+            ["until_in", "gate_self_wait", "gate_busy_hold", "park_to_step", "ask_pre", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_wait_basis", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_handoff", "gate_front_step"],
         'an update that moves the mover, sets an until and watches':
-            ["fix_front_mover", "fix_front_mover", "until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_draft", "gate_step", "gate_handoff", "gate_front_step"],
+            ["fix_front_mover", "fix_front_mover", "until_in", "gate_self_wait", "gate_busy_hold", "park_to_step", "ask_pre", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_cap", "gate_ask_on_wait", "gate_step_gap", "gate_sender_watch", "gate_decision_again", "gate_clock_renewal", "gate_repark", "gate_model", "gate_owner_step", "gate_draft", "gate_step", "gate_handoff", "gate_front_step"],
         'an update that closes the item':
-            ["until_in", "gate_self_wait", "gate_busy_hold", "ask_pre", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_close", "gate_ask_on_wait"],
+            ["until_in", "gate_self_wait", "gate_busy_hold", "park_to_step", "ask_pre", "gate_state_args", "gate_brief_args", "gate_draft_args", "gate_model_args", "gate_said", "gate_close", "gate_ask_on_wait"],
     }
 
     # ---------------------------------------------------------------- what a main run prints
