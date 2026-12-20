@@ -202,6 +202,18 @@ def entries() -> dict:
     p = record_path(); sig = _sig(p)
     if _CACHE["sig"] == sig:
         return _CACHE["entries"]
+    if sig[1] is None:
+        try:
+            os.stat(p)
+        except FileNotFoundError:
+            _CACHE.update(sig=sig, entries={})
+            return {}
+        except OSError:
+            pass
+    return _load(p, sig)
+
+
+def _load(p: Path, sig: Any) -> dict:
     ents: dict = {}
     try:
         ents = parse(json.loads(p.read_text(encoding="utf-8")))
@@ -532,6 +544,43 @@ def agent_gone(raw: dict, ents: dict, name: str) -> bool:
     return n not in {x.casefold() for x in _listed_agents(apply(raw, ents), ents)}
 
 
+def _lay_entries(reg: dict, ents: dict) -> dict:
+    retired = _retired_words()
+    out: dict | None = None; changed = []; tops = set()
+    for pid, e in sorted(ents.items()):
+        k = page_key(e); cur = reg.get(k) if k else None
+        if not isinstance(cur, dict):
+            continue
+        new = _overlay(cur, e, retired)
+        if not _differs(new, cur):
+            continue
+        if out is None:
+            out = dict(reg)
+        out[k] = new; changed.append(k)
+        if (_kp.MARK in (cur.get("role"), new.get("role"))
+                or cur.get("status") != new.get("status") or cur.get("hub") != new.get("hub")      # a retired or re-hubbed project: the pages under it read their keeper again
+                or list((cur.get("agents") or {}).items()) != list((new.get("agents") or {}).items())
+                or list((cur.get("back_agents") or {}).items()) != list((new.get("back_agents") or {}).items())
+                or (cur.get("surface_agents") or {}) != (new.get("surface_agents") or {})):
+            tops.add(_top(k))
+    if out is None:
+        return _lay_page_keepers(reg, ents)
+    from stackshot.projects import projects as _p
+    _inherit_marks(out, tops)
+    for k in changed:
+        if "agent_records" in out[k]:                  # the records name each agent's role from the project's name: after every entry is laid
+            out[k]["agent_records"] = _p.agent_records(k, out[k], out)
+    hubbed = [x for x in out if _top(x) not in tops and x not in changed and isinstance(out.get(_top(x)), dict)       # a page that names no agents and falls to its hub's: its derived keeper follows the hub's agents
+              and _top(str(out[_top(x)].get("hub") or "")) in tops]
+    splits = [x for x, r in out.items() if isinstance(r, dict) and x not in changed and _top(x) not in tops and (_kp.reads_split(x, out) or _kp.reads_split(x, reg))]      # a page that was split off another follows its keeper, which may sit in a project that changed, and so does a page under that one; asked of the rows before the change too, because a change can end the split page's reading (a mark laid on it, a hand-back) while the pages under it still hold the old keeper
+    for k in [*changed, *(x for x in out if _top(x) in tops and x not in changed), *hubbed, *splits]:
+        if "keeper_source" in out[k]:                  # a registry file written before the keeper fields has none to refresh: the published record reads them itself
+            if out[k] is reg.get(k):
+                out[k] = dict(out[k])
+            out[k].update(_kp.fields(k, out))
+    return _lay_page_keepers(out, ents)
+
+
 def apply(reg: dict, ents: dict | None = None) -> dict:
     """The page registry with the project entries laid over it: for each entry whose page pointer is a key of `reg`, the entry's fields replace the page's (see
     the module text), a field the entry does not hold stays the page's. `reg` itself is never changed; with no entries (or none that differs) it is returned as it is.
@@ -542,40 +591,7 @@ def apply(reg: dict, ents: dict | None = None) -> dict:
         ents = _bf.laid(entries() if ents is None else ents)      # the board's front_agent stands for the front's line where the project's map omits it
         if not ents or not isinstance(reg, dict) or not reg:
             return reg
-        retired = _retired_words()
-        out: dict | None = None; changed = []; tops = set()
-        for pid, e in sorted(ents.items()):
-            k = page_key(e); cur = reg.get(k) if k else None
-            if not isinstance(cur, dict):
-                continue
-            new = _overlay(cur, e, retired)
-            if not _differs(new, cur):
-                continue
-            if out is None:
-                out = dict(reg)
-            out[k] = new; changed.append(k)
-            if (_kp.MARK in (cur.get("role"), new.get("role"))
-                    or cur.get("status") != new.get("status") or cur.get("hub") != new.get("hub")      # a retired or re-hubbed project: the pages under it read their keeper again
-                    or list((cur.get("agents") or {}).items()) != list((new.get("agents") or {}).items())
-                    or list((cur.get("back_agents") or {}).items()) != list((new.get("back_agents") or {}).items())
-                    or (cur.get("surface_agents") or {}) != (new.get("surface_agents") or {})):
-                tops.add(_top(k))
-        if out is None:
-            return _lay_page_keepers(reg, ents)
-        from stackshot.projects import projects as _p
-        _inherit_marks(out, tops)
-        for k in changed:
-            if "agent_records" in out[k]:                  # the records name each agent's role from the project's name: after every entry is laid
-                out[k]["agent_records"] = _p.agent_records(k, out[k], out)
-        hubbed = [x for x in out if _top(x) not in tops and x not in changed and isinstance(out.get(_top(x)), dict)       # a page that names no agents and falls to its hub's: its derived keeper follows the hub's agents
-                  and _top(str(out[_top(x)].get("hub") or "")) in tops]
-        splits = [x for x, r in out.items() if isinstance(r, dict) and x not in changed and _top(x) not in tops and (_kp.reads_split(x, out) or _kp.reads_split(x, reg))]      # a page that was split off another follows its keeper, which may sit in a project that changed, and so does a page under that one; asked of the rows before the change too, because a change can end the split page's reading (a mark laid on it, a hand-back) while the pages under it still hold the old keeper
-        for k in [*changed, *(x for x in out if _top(x) in tops and x not in changed), *hubbed, *splits]:
-            if "keeper_source" in out[k]:                  # a registry file written before the keeper fields has none to refresh: the published record reads them itself
-                if out[k] is reg.get(k):
-                    out[k] = dict(out[k])
-                out[k].update(_kp.fields(k, out))
-        return _lay_page_keepers(out, ents)
+        return _lay_entries(reg, ents)
     except Exception as e:  # noqa: BLE001
         print(f"project record: the entries are not laid over the registry ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
         return reg

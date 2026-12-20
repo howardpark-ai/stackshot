@@ -372,24 +372,31 @@ def other_projects(now: float | None = None) -> list[dict]:
         return out
     now = time.time() if now is None else now
     extra = main_state_board()
-    for b in [x for x in boards if not x.main] + ([extra] if extra else []):
-        if b.state is None:
-            continue
-        f = b.state / PROJECTS_FILE
-        try:
-            if now - f.stat().st_mtime > ROLES_MAX_AGE:
-                continue
-        except OSError:
-            continue
-        try:
-            got = json.loads(f.read_text(encoding="utf-8"))["projects"]
-            if not isinstance(got, dict):
-                raise TypeError("projects is not an object")
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-            print(f"projects-own.json of board {b.name}: skipped ({e!r})", file=sys.stderr, flush=True)
-            continue
-        out.extend(e for e in got.values() if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("key"), str))
+    others = [x for x in boards if not x.main] + ([extra] if extra else [])
+    if not others:
+        return out
+    for b in others:
+        out.extend(_read_projects_own(b, now))
     return out
+
+
+def _read_projects_own(b: Board, now: float) -> list[dict]:
+    if b.state is None:
+        return []
+    f = b.state / PROJECTS_FILE
+    try:
+        if now - f.stat().st_mtime > ROLES_MAX_AGE:
+            return []
+    except OSError:
+        return []
+    try:
+        got = json.loads(f.read_text(encoding="utf-8"))["projects"]
+        if not isinstance(got, dict):
+            raise TypeError("projects is not an object")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"projects-own.json of board {b.name}: skipped ({e!r})", file=sys.stderr, flush=True)
+        return []
+    return [e for e in got.values() if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("key"), str)]
 
 
 def board_name_of(b: Board) -> str:
