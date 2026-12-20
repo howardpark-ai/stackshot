@@ -21,7 +21,7 @@ import sys
 from dataclasses import dataclass
 from http.cookies import SimpleCookie
 
-from starlette.responses import Response
+from starlette.responses import RedirectResponse, Response
 
 from stackshot.core import access_log as _access
 from stackshot.core import members as _members
@@ -29,6 +29,7 @@ from stackshot.web import sala_owner as _sala
 from stackshot.web.auth import signin as _signin
 
 MAX_SECONDS = 86400
+CHAT_PATH = "/chat"      # where the sala app's cold start is sent (the one place the target is written)
 
 
 @dataclass(frozen=True)
@@ -94,3 +95,18 @@ def finish(resp, request, grant: Grant | None, cookie: str):
     resp.headers.append("set-cookie", cookie)
     _access.event("signin", "ok", actor=grant.email, account=grant.email, board=_signin._board(), detail={"via": "sala_app", "seconds": grant.seconds})
     return resp
+
+
+def chat_start(request):
+    """The sala app's cold start: a 302 to `CHAT_PATH` (`/chat`), or None. The installed app opens the board's root address with no path and no Referer (a web view's `loadUrl` sends none; its own Board tab opens
+    the browser's address, not this one); the root is the board home, which has no app shell, so the board sends that one request to the app's own chat page. Only a GET of exactly `/` (no query) at the root
+    address, `[sala_app]` on and the board's own sign-in, an app token (`salaapp/<version>`, answer_frame.app_token) in the User-Agent, no Referer, and a signed-in request (a session, or the one `begin` has just made
+    from the grant: the answer's `finish` then puts that cookie on this redirect too). Anything else is None and the page is answered as it was."""
+    from stackshot.web.routes.answer_frame import app_token as _app_token      # at call time: answer_frame imports board_pages, which imports this module
+    if request.method != "GET" or request.url.path != "/" or request.url.query or request.headers.get("referer") is not None or request.scope.get("board_own_address"):
+        return None
+    if _signin._ui_open() or _signin._auth_mode() == "off" or not _sala.enabled():
+        return None
+    if not _app_token(request.headers.get("user-agent", "")).lower().startswith("salaapp/") or not _signin._ui_email(request):
+        return None
+    return RedirectResponse(CHAT_PATH, status_code=302, headers={"Cache-Control": "no-store"})
