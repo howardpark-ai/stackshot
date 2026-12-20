@@ -274,6 +274,7 @@ def update_unlocked(
     if was_until and clear_wake and _uw.kind_of(item["metadata"]) in ("", "time") and not had_hold:
         clear_hold = True                                # the date of a wait on the date alone is the whole wait: dropping it ends the wait, the hold it stands as goes with it
     item_was = json.loads(json.dumps(item))             # the item as it stood, for the state checks (a re-park, a decision asked again, a stale next)
+    waited_before = was_until or (_model.waits_stored(item_was.get("metadata") or {}) and not (item_was.get("metadata") or {}).get("hold"))      # the item waited before this write, on a stored until or on the old fields (a kind with an ask_by or a wake) with no hold beside them: a clear_wait drops the old date fields too, and never a hold that stands beside the wait
     # The server's default end day for a wait goes only where this write would be refused for a wait with no end, and never while the item waits on the owner (gates.owner_waiting: as it
     # stood, read here, and as the write leaves it, read again before the save), when the item held an end before it (gates.holds_end: any value in until, wake or ask_by, the old ask_by
     # with no kind included: the server never replaces or pushes out an end), or when the call gives an end of its own or "none" for one, or clears or drops a wait or its end: `end_ok`.
@@ -935,7 +936,7 @@ def update_unlocked(
     handed: list[str] = []
     if item.get("status") == "open" and not closing:
         handed = _handoff_to(item.get("metadata") or {}, meta, next, sender.strip() or own_for)
-        legacy_goes = was_until and not (wake or hold)      # the loop below drops the old date fields on a clear_wait in the same case
+        legacy_goes = waited_before and not (wake or hold)      # the loop below drops the old date fields on a clear_wait in the same case
         stored_wake = _wait_as_stored(meta, model_set, model_drop, legacy_goes).get("wake")      # the wake as the call leaves it: a clear_wait takes the one a stored until stood as
         parked_end = _parked_with_end(meta, model_set, model_drop, legacy_goes)      # a parked item keeps its wait: the wait's end brings the new mover back, so it is the hand-off's backstop
         if handed and not meta.get("check") and not stored_wake and not parked_end and not _telling.front_sender(sender) and (wake_bad or check_bad):
@@ -1060,8 +1061,8 @@ def update_unlocked(
     if "wait_kind" in model_drop:
         h.wait_end_sent_back(meta, (_we.PR, _we.BOX, _we.URL, _we.STORED))      # clear_wait on a wait the server set from the line's words
         _sf.send_back(meta, _sf.OUTSIDE_PARK)      # clear_wait on the wait the server parked for an outsider's steps: the server leaves those steps' words alone
-        if was_until and not (wake or hold):
-            for k_ in _uw.LEGACY_FIELDS:                # clear_wait drops the stored until (model.WAIT_GROUP); the old working fields it stood as go with it
+        if waited_before and not (wake or hold):
+            for k_ in _uw.LEGACY_FIELDS:                # clear_wait drops the stored until (model.WAIT_GROUP); the old working fields it stood as, or the wait stood on before until, go with it
                 meta.pop(k_, None)
     wait_note = ""
     if list_plan is not None:
