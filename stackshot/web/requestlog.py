@@ -6,7 +6,7 @@ It keeps a status, a byte count and a clock, and writes one line when the reques
 
 A second, shorter record, the arrival log (`<state>/arrivals/`, kept ARRIVAL_KEEP_DAYS = 14 days, same writer and pruning), is written for each page request (GET or HEAD, not an MCP or client-API call): the route and status, how it
 arrived (`ref`, the Referer, and `to`, the Location of a redirect, each through `clean_url`), the device class, the signed-in member's short name and the client address (see `_client`). Its line never holds a cookie, a
-header other than those two, a token or a query value other than `board` and `item`. A failure writing it never reaches the request. It is formed and written on a worker thread (the member lookup reads files), so it never holds a response up, and a day file stops at ARRIVAL_DAY_MAX_BYTES.
+header other than those two (the host is stored as a name, the user agent as its app token and version or a browser family), a token or a query value other than `board` and `item`. A failure writing it never reaches the request. It is formed and written on a worker thread (the member lookup reads files), so it never holds a response up, and a day file stops at ARRIVAL_DAY_MAX_BYTES.
 
 What a line of the request log never holds: the query string (the route is the path, with each path parameter's value replaced by its name), a header, a cookie, a token, a body, an address, a user agent, the text of an exception.
 No free text of a visitor's reaches the file: a path that matched no route is `(unmatched)`, a path parameter is its name, a file the board does not have is `/{name}`, a client verb is kept only when the
@@ -117,6 +117,12 @@ _PHONE = re.compile(r"iphone|ipod|android|mobile|windows phone", re.I)
 ARRIVAL_SKIP = ("mcp:", "tool:", "/client/", "/mcp")                 # the machines' own calls are not page requests
 ARRIVAL_SKIP_PATHS = ("/client", "/keys")                            # the machines' and callers' own paths, bare or with a tail: a catch-all route labels an unmatched one `/{name}`, which the route prefixes above miss
 UA_MAX = 80
+HOST_MAX = 100
+_HOST = re.compile(r"[a-z0-9][a-z0-9.\-]*")                                  # a host name as stored: the leading run of name characters (no port, no path, no query)
+_APP = re.compile(r"(?<![\w./-])([A-Za-z][A-Za-z0-9._-]{0,30})/([0-9][A-Za-z0-9.]{0,15})")     # an app's `name/version` token of a User-Agent
+_ENGINE = frozenset({"mozilla", "applewebkit", "khtml", "gecko", "chrome", "chromium", "safari", "version", "mobile", "firefox", "edg", "edge", "edga", "edgios", "opr", "crios", "fxios", "samsungbrowser", "build"})
+_FAMILIES = (("Edge", re.compile(r"\b(?:edg|edga|edgios|edge)/", re.I)), ("Opera", re.compile(r"\bopr/", re.I)), ("Firefox", re.compile(r"\b(?:firefox|fxios)/", re.I)),
+             ("Chrome", re.compile(r"\b(?:chrome|chromium|crios)/", re.I)), ("Safari", re.compile(r"\bsafari/", re.I)))
 
 
 def _tokenish(seg: str) -> bool:
@@ -158,6 +164,25 @@ def device(ua: str) -> str:
     return "phone" if _PHONE.search(ua) else "desktop"
 
 
+def host_of(raw: str) -> str:
+    """The request's host as it may be stored: lowercased, its leading run of `[a-z0-9.-]` (a port, a path or anything after it is cut), at most HOST_MAX characters; "" for none."""
+    m = _HOST.match(str(raw or "").strip().lower()[:300])
+    return m.group(0)[:HOST_MAX] if m else ""
+
+
+def app_of(ua: str) -> str:
+    """The app token of a User-Agent, never its text: `name/version` of the first token that is not a browser engine's own (`salaapp/0.5.10`; name [A-Za-z0-9._-] at most 31, version at most 16), else a browser's family
+    only (`Edge`, `Opera`, `Firefox`, `Chrome`, `Safari`), else "". Never raises."""
+    ua = _CTRL.sub(" ", str(ua or ""))[:512]
+    for m in _APP.finditer(ua):
+        if m.group(1).lower() not in _ENGINE:
+            return f"{m.group(1)}/{m.group(2)}"
+    for name, rx in _FAMILIES:
+        if rx.search(ua):
+            return name
+    return ""
+
+
 def _header(scope: Any, name: bytes) -> str:
     for k, v in scope.get("headers") or ():
         if k.lower() == name:
@@ -192,7 +217,8 @@ def arrival(scope: Any, route: str, status: int, location: str) -> dict[str, Any
     ua = _CTRL.sub(" ", _header(scope, b"user-agent")).strip()
     dev = device(ua)
     rec: dict[str, Any] = {"method": scope.get("method"), "route": route, "status": status, "dev": dev, "ref": clean_url(_header(scope, b"referer")),
-                           "to": clean_url(location) if 300 <= status < 400 else "", "who": "", "ip": _client(scope)}
+                           "to": clean_url(location) if 300 <= status < 400 else "", "who": "", "ip": _client(scope),
+                           "host": host_of(_header(scope, b"host")), "app": app_of(ua)}
     if dev == "bot" and ua:
         rec["ua"] = ua[:UA_MAX]                                  # a bot's name says which tool opened the link (a preview of a link in chat or mail); a person's browser string is not kept
     try:

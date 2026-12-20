@@ -253,5 +253,53 @@ check("the 90-day record is unchanged by it: 2026-11-01 and an 89 day old file s
 fd = pathlib.Path(a1 / "requests-2026-11-22.jsonl")
 check("the folder is 0700 and the file 0600", (a1.stat().st_mode & 0o777) == 0o700 and (fd.stat().st_mode & 0o777) == 0o600, (oct(a1.stat().st_mode), oct(fd.stat().st_mode)))
 
+# ------------------------------------------------------------------ the host and the app token of a page request
+# Raw ASGI scopes, so a header can carry any bytes. The line holds `host` (lowercased name, capped) and `app` (an app's name/version, or a browser's family); never the user agent's text, a cookie or a query.
+ROWS = [(b"Sala.Example.COM:8443", b"Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0"),
+        (b"sala.example.com", b"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"),
+        (b"sala.example.com", b"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"),
+        (b"sala.example.com", b"Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP1A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36 salaapp/0.5.10"),
+        (b"sala.example.com", b"StackshotSala/0.5.10"),
+        (None, None),
+        (b"evil.example/x?token=HOSTTOK55; cookie=HOSTCOOKIE55", b"Cookie: stackshot_ui=UACOOKIE55.sig; Authorization: Bearer UABEARER55"),
+        (b"h" * 500 + b".example.com", b"Foo/1.0?token=UAQTOK55 " + b"x" * 5000),
+        (b"sala.example.com", b"Name-" + b"n" * 200 + b"/1.0 Bar/" + b"9" * 60),
+        (b"sala.example.com", b"Evil\x00\x01\x1b[31m/2.0\r\nSet-Cookie: UACTRL55=1 App/3.1.4\x7f"),
+        (b"\xff\xfe.example.com", b"\xff\xfe\xfd")]
+HS = ("HOSTTOK55", "HOSTCOOKIE55", "UACOOKIE55", "UABEARER55", "UAQTOK55", "UACTRL55", "SECRETCOOKIE9", "Mozilla", "Gecko", "AppleWebKit", "Linux", "Android", "Macintosh")
+a21 = RL.RequestLog(T / "arr21", clock=Clock(epoch("2026-11-22T09:36:53")), keep_days=14, threaded=False)
+app21 = build(RL.RequestLog(T / "req21", clock=Clock(epoch("2026-11-22T09:36:53")), threaded=False), a21)
+async def raw_get(headers):
+    async def receive(): return {"type": "http.request", "body": b"", "more_body": False}
+    async def send(m): pass
+    await app21({"type": "http", "method": "GET", "path": "/page", "raw_path": b"/page", "query_string": b"", "headers": headers, "client": ("203.0.113.9", 1), "scheme": "http", "server": ("t", 80), "http_version": "1.1"}, receive, send)
+    for _ in range(500):
+        await asyncio.sleep(0.01)
+        if app21._pending == 0: break
+async def drive_ua():
+    for host, ua in ROWS:
+        await raw_get(([] if host is None else [(b"host", host)]) + ([] if ua is None else [(b"user-agent", ua)]) + [(b"cookie", b"stackshot_ui=SECRETCOOKIE9.sig")])
+WR._member = lambda scope: ""
+try: run(drive_ua())
+finally: WR._member = orig_member
+a21.close()
+r21 = lines(T / "arr21" / "requests-2026-11-22.jsonl")
+check("one arrival line per request, the file in the requests' order", len(r21) == len(ROWS), len(r21))
+g = lambda i: (r21[i].get("host", ""), r21[i].get("app", "")) if i < len(r21) else None
+check("a Firefox browser: its family only, the host lowercased with no port", g(0) == ("sala.example.com", "Firefox"), g(0))
+check("Chrome and Safari: the family only, no version", g(1) == ("sala.example.com", "Chrome") and g(2) == ("sala.example.com", "Safari"), (g(1), g(2)))
+check("the app's web view agent: the app's name and version, not the browser's", g(3) == ("sala.example.com", "salaapp/0.5.10"), g(3))
+check("an app agent alone: name and version", g(4) == ("sala.example.com", "StackshotSala/0.5.10"), g(4))
+check("no Host and no User-Agent: no host and no app field", g(5) == ("", "") and "host" not in r21[5] and "app" not in r21[5], r21[5:6])
+check("a cookie-like Host and User-Agent: the host's leading name only, no app", g(6) == ("evil.example", ""), g(6))
+check("a very long Host is capped, a query in the agent is cut at the version, a long tail is not read", len(g(7)[0]) == WR.HOST_MAX and g(7)[1] == "Foo/1.0", (len(g(7)[0]), g(7)[1]))
+check("a long name gives no token, a long version is cut to 16 characters", g(8)[1] == "Bar/" + "9" * 16, g(8))
+check("control characters in the agent split tokens; the token is still only name/version", g(9)[1] in ("App/3.1.4", ""), g(9))
+check("non-ASCII bytes do not raise and give no field of their own", g(10) == ("", "") or (re.fullmatch(r"[a-z0-9.\-]*", g(10)[0]) and g(10)[1] == ""), g(10))
+body21 = all_text(T / "arr21") + all_text(T / "req21")
+check("no user agent text, cookie, token or query reaches the files", not any(x in body21 for x in HS), [x for x in HS if x in body21])
+check("every host and app value is made of name characters only", all(re.fullmatch(r"[a-z0-9.\-]{0,100}", r.get("host", "")) and re.fullmatch(r"[A-Za-z0-9._\-/]{0,48}", r.get("app", "")) for r in r21), r21)
+check("the request log's own line keeps its keys (no host, no app)", not any(k in json.loads(x) for x in all_text(T / "req21").splitlines() if x.strip() for k in ("host", "app")))
+
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
