@@ -43,9 +43,7 @@ def _since(item: dict[str, Any]) -> float:
 def session_steps(item: dict[str, Any], meta: dict[str, Any], project: str = "", front: Callable[[str, str], bool] | None = None) -> list[str]:
     """The open steps of the item that a session is to do (the name before the colon is a session, not the owner and not a front agent), as their first lines."""
     out: list[str] = []
-    for s in _steps.view(meta):
-        if s.get("status") != _steps.OPEN:
-            continue
+    for s in _steps.open_in_line_order(_steps.view(meta)):
         name = _steps.opener(s.get("text"))
         if not name or _steps.is_his(s.get("text")) or not _ho.is_session_name(name) or name.lower() in _steps.KINDS:
             continue
