@@ -114,7 +114,7 @@ def _list_plan(waits: Any, wait_mode: str, *, gid: str, meta: dict[str, Any], pr
             raise ToolError("Refused: a list needs its backstop day, so until cannot be none beside waits: pass until=<date>, or clear_wait=true to end the wait")
     backstop = (str(h.parse_wake(wake)) if wake.strip() else "") or _uw.date_of(meta)
     return _gates.gate_waits(waits, wait_mode, gid=gid, project=proj_for, creating=False, stored=meta, backstop=backstop, others=others,
-                             anchor_gate=lambda tmp: h.anchor_wait_gate({}, tmp, gid), event_gate=lambda tmp: h.evwait_gate({}, tmp, creating=True))
+                             anchor_gate=lambda tmp: h.anchor_wait_gate({}, tmp, gid), event_gate=lambda tmp: h.evwait_gate({}, tmp, creating=True, gid=gid))
 
 
 def _list_note(plan: "_gates.WaitsPlan", meta: dict[str, Any], open_: bool) -> str:

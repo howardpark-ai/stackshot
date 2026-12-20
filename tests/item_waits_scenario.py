@@ -352,8 +352,8 @@ item(9152, needs=[BACK], mover="team-back", subject="[home] after named by id fo
 check("5 cleared: the reply names the stale line for after=none as well", len(notes(upd(9152, after="none"))) == 1, None)
 
 item(9153, needs=[BACK], mover="team-back", subject="[home] the wait moves stores", after=["g61"], next="team-back: ship once board#61 closes")
-o_f = upd(9153, clear_after=True, wait_kind="relay", wait_event="board#61 closes", ask_by=FUT)
-check("5 cleared: an id that moves from after to wait_event in one write is still waited on → no note", notes(o_f) == [] and "after" not in rd(9153)["metadata"] and rd(9153)["metadata"].get("wait_event") == "board#61 closes", (notes(o_f), rd(9153)["metadata"]))
+o_f = upd(9153, clear_after=True, wait_kind="relay", wait_event="news on board#61 from the supplier", ask_by=FUT)
+check("5 cleared: an id that moves from after to wait_event in one write is still waited on → no note", notes(o_f) == [] and "after" not in rd(9153)["metadata"] and rd(9153)["metadata"].get("wait_event") == "news on board#61 from the supplier", (notes(o_f), rd(9153)["metadata"]))
 
 # ================================================================ 6. the text agents learn it from
 desc_ = {t.name: t.description for t in __import__("asyncio").run(server.mcp.list_tools())}
@@ -373,7 +373,7 @@ item(9206, status="closed", needs=["external"], mover="team-back", subject="[hom
 before = {i: raw(i) for i in (9202, 9203, 9204, 9205, 9206)}
 o1 = upd(9201, clear_wait=True, clear_needs=True, next="team-back: ship it")
 n1 = cue_(o1)
-check("7 cue: clearing a relay wait names the mover's other relay items, one line", len(n1) == 1 and "team-back has 3 other open items" in n1[0] and BID(9153) + " (relay: " + BID(61) + " closes)" in n1[0], o1)
+check("7 cue: clearing a relay wait names the mover's other relay items, one line", len(n1) == 1 and "team-back has 3 other open items" in n1[0] and BID(9153) + " (relay: news on " + BID(61) + " from the supplier)" in n1[0], o1)
 check("7 cue: …each with its board#N and wait wording (a relay of other words too)", BID(9202) + " (relay: The vendor confirms the import.)" in n1[0] and BID(9203) + " (relay: the bank wires the money)" in n1[0], n1)
 check("7 cue: …not the item itself, another mover's, an item with no wait, or a closed one", all(f"{BID(i)} " not in n1[0] for i in (9201, 9204, 9205, 9206)), n1)
 check("7 cue: …it says to lift or rewrite each in this turn and lifts none (the others are as they were)", "lift or rewrite each now, in this turn" in n1[0] and all(raw(i) == before[i] for i in before), n1)

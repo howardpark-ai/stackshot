@@ -952,6 +952,8 @@ def gate_waits(waits: Any, wait_mode: Any, *, gid: str, project: str, creating: 
         try:
             if ln["kind"] == "anchor":
                 anchor_gate({"wait_kind": "anchor", "wait_anchor": ln["anchor"], "wait_event": ln["event"], "project": project})
+            elif ln["kind"] == "relay":
+                event_gate({"wait_kind": "relay", "wait_event": ln["event"], "project": project})
             elif ln["kind"] == "event":
                 tmp = {"wait_kind": "event", "wait_event": ln["event"], "wake": backstop}
                 note += event_gate(tmp)

@@ -213,8 +213,9 @@ fleet event an event wait watches: {{EVENT_FORMS}}>; until=YYYY-MM-DD (a relay w
 anchor wait's backstop day). An event wait is how an item whose mover waits in the background for something the fleet does
 says so: update(wait_kind="event", wait_event="pr_released <n>" (this repository's pull request number), until=<the
 day it comes back anyway; left out, the server takes tomorrow or the day the item's words give, and says so; it is not the 14-day backstop>, mover=<who takes it then>). Live for now: pr_released, pr_merged,
-box_online, recycle, job_ok <job> (a failing job's next green run, .service or not) and every fleet_op form (any verb, any,
+box_online, recycle, job_ok <job> (a failing job's next green run, .service or not), item_answered <item> (the decision item is answered) and every fleet_op form (any verb, any,
 many); job_run is not reported: wait on job_ok <job>.
+A wait on a decision or an event names it: wait_event="item_answered <decision item>" for an answer, after=[<item>] for a close, a fleet event, or a wait_anchor; a relay wait whose words read as an approval, answer, merge or release and that names no item or anchor is refused, since nothing would wake the item.
 box_online <machine> waits for a machine to be online (its puller checking in, within the minutes the server counts as
 online): the server reads it itself and the item turns within a minute or two of the machine's return, so an item
 waiting on a date for an offline machine says wait_event="box_online <machine>" with that date as until instead; the
@@ -406,8 +407,8 @@ With waits: all (the default, or the stored list's) = every line has arrived; an
 The event the wait expects. An anchor wait: what you expect at the anchor, which the mover who takes it checks, since any
 new notice there that reaches the server and passes the project's keeper wakes the item; a wait_event naming a merge,
 close, landing or completion is not woken by a routine push or CI line on the fleet's own PR (only by one that says
-merged or closed). A relay wait: the party or event {{OWNER}} relays. An event wait: the fleet event, one of
-{{EVENT_FORMS}} (live today: pr_released, pr_merged, box_online, recycle, job_ok <job> and every fleet_op form; job_run is not
+merged or closed). A relay wait: the party or news {{OWNER}} relays, never a decision or an event the server can watch (an approval, an answer, a merge, a release): those are named, as item_answered <decision item> or a fleet event in an event wait, after=[<item>], or a wait_anchor, and a relay wait in such words is refused. An event wait: the fleet event, one of
+{{EVENT_FORMS}} (live today: pr_released, pr_merged, box_online, recycle, job_ok <job>, item_answered <item> and every fleet_op form; job_run is not
 reported, wait on job_ok <job> instead; box_online <machine> ends when that machine is online and is refused while it already is, or for
 a machine the fleet does not know; an item waiting on a date for an offline machine says wait_event="box_online
 <machine>" with that date as until instead). "none" clears it.
