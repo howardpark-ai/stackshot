@@ -502,6 +502,9 @@ def update_unlocked(
         meta["check"] = delivered_check
         meta["delivered"] = {"by": sender.strip() or own_for, "outcome": o_ or "done", "reason": r_, "outcome_text": t_, "at": time.time()}
         meta["needs"] = ["external"]
+        held_wait = [k for k in ("wait_kind", "wait_anchor", "wait_event") if meta.get(k)]
+        for k in _model.WAIT_GROUP:      # the item waits on the reply alone: a wait stored before the close (anchor, event, relay, date) would be judged for an input the hold never needs, and no write could clear it
+            meta.pop(k, None)
         for k in _states.DROP_ON_CLOSE:      # the item now waits on the reply (needs external, outside): a state word stored before the close (blocked, parked...) and its carry fields would contradict that, and no write could clear them
             meta.pop(k, None)
         meta["next"] = f"{sender.strip() or own_for}: nothing is left; the server closes this item once the reply that carried the result is drawn on the person's screen"
@@ -1012,6 +1015,8 @@ def update_unlocked(
     if delivered_check:
         work_note += (f"\nNot closed yet: {_gh.shown(gid)} came from a request, so it stays open until the reply that carried the result is drawn on the person's screen ({delivered_check}). "
                       "Your close is kept as you gave it, and the server closes the item with it once the reply is drawn; nothing more is asked of you. If the reply is not drawn after a wait, the agent that sent the request is told again.")
+    if delivered_check and held_wait:
+        work_note += f"\nThe wait {_gh.shown(gid)} stored ({', '.join(held_wait)}) is dropped: the item now waits on the reply alone."
     if said_l:                   # appended, never replaced: every entry keeps its position (the anchor the issue's trailer links)
         meta["said"] = [*(meta.get("said") if isinstance(meta.get("said"), list) else []), *said_l]
         work_note += h.said_note(said_l)
