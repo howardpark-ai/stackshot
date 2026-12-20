@@ -5,7 +5,9 @@
     finish(resp, request, grant, cookie)    # puts that header on the answer
 
 The sala app's webview opens the board's root with `__Host-sala_app` and no `stackshot_ui`. When, and only when, all of this holds, the answer to that request carries a `stackshot_ui`:
-  * the method is GET or HEAD and the path is exactly `/` or `/items/<key>` at the root address (no other route, no board's own address);
+  * the method is GET or HEAD and the path is one of the board's pages the app's sidebar reaches (`page_path`: `/`, `/items/<key>`, `/closed`, `/projects`, a project's page, `/search`, `/runners`, `/audits`,
+    `/canvas/<n>` and `/canvas/<n>/versions/<id>`; the new ones only as a page navigation, never a script's fetch), at the root address or under the board's name (`/<name>/...`: web/app.py `BoardAddress` asks
+    for the grant first, before its own sign-in check, and hands the routes the session on the request). No other route and no write: a POST, an API, `/mcp`, `/client`, `/keys`, `/app-*` and a page's data subpaths never read the cookie here;
   * the board asks for its own sign-in (`[auth] ui_open = false`, auth mode not off) and `[sala_app]` is a table: behind the edge's sign-in the cookie is never looked at;
   * the request holds no valid `stackshot_ui` (a valid one always wins and is never replaced) and holds the sala cookie;
   * sala's verify (web/sala_owner.py, its client, its 3 seconds) says 200 with an address that passes `members.is_admin_email` and `X-Auth-Request-Expires`, a whole number of epoch seconds;
@@ -17,6 +19,7 @@ is asked again. The sala cookie's value is not logged, not echoed, and never set
 (`GET /chat` and `GET /s/<name>`, a push url's two addresses, are web/routes/push_redirects.py.)"""
 from __future__ import annotations
 
+import re
 import sys
 from dataclasses import dataclass
 from http.cookies import SimpleCookie
@@ -25,6 +28,7 @@ from starlette.responses import RedirectResponse, Response
 
 from stackshot.core import access_log as _access
 from stackshot.core import members as _members
+from stackshot.web import legacy_redirect as _legacy
 from stackshot.web import sala_owner as _sala
 from stackshot.web.auth import signin as _signin
 
@@ -38,21 +42,34 @@ class Grant:
     seconds: int
 
 
-def _asked(request) -> bool:
-    """The cheap part: is this request one that may be given a session at all (no call to sala)."""
-    path = request.url.path
+_PAGES = frozenset({"/closed", "/projects", "/search", "/runners", "/audits"})      # the sidebar's other pages, each at its one address
+_CANVAS = re.compile(r"/canvas/[1-9][0-9]{0,9}(?:/versions/[0-9]{8}T[0-9]{6}\.[0-9]{6}Z)?")
+
+
+def page_path(path: str) -> str:
+    """"root" for `/` and `/items/<key>` (the pages the swap always gave), "page" for another page the sidebar reaches, "" for any other path (no session is given)."""
     seg = path.split("/")
-    if request.method not in ("GET", "HEAD") or not (path == "/" or (len(seg) == 3 and seg[0] == "" and seg[1] == "items" and seg[2])) or request.scope.get("board_own_address"):
+    if path == "/" or (len(seg) == 3 and seg[0] == "" and seg[1] == "items" and seg[2]):
+        return "root"
+    return "page" if path in _PAGES or _CANVAS.fullmatch(path) or (_legacy.is_project_page(path) and all(seg[1:]) and not path.endswith((".json", ".md", ".txt", ".xml", ".js"))) else ""      # a project's page, not a file or data path
+
+
+def _asked(request, path: str | None = None) -> bool:
+    """The cheap part: is this request one that may be given a session at all (no call to sala). `path` is the path the routes see (BoardAddress hands the one with the board's name taken off)."""
+    kind = page_path(path if path is not None else request.url.path)
+    if request.method not in ("GET", "HEAD") or not kind or request.scope.get("board_own_address"):
+        return False
+    if kind == "page" and not _signin._ui_is_navigation(request):      # a page opened by the browser, not a script's fetch (the sign-in's own rule for sending a person to /ui/login)
         return False
     if _signin._ui_open() or _signin._auth_mode() == "off" or not _sala.enabled():
         return False
     return bool(_sala.cookie_of(request)) and not _signin._ui_email(request)      # no sala cookie (the main host's case), or a valid board session of any address: nothing to do
 
 
-async def grant_for(request) -> Grant | None:
+async def grant_for(request, path: str | None = None) -> Grant | None:
     """The session this request may be given, or None. Never raises."""
     try:
-        if not _asked(request):
+        if not _asked(request, path):
             return None
         verdict = await _sala.verify(_sala.cookie_of(request) or "")
         if verdict.kind != "ok" or not _members.is_admin_email(verdict.email) or verdict.expires is None:
@@ -86,6 +103,24 @@ def begin(request, grant: Grant | None) -> str:
             request.cookies[_signin._UI_COOKIE] = before
         return ""
     return text
+
+
+def with_cookie(scope: dict, request, grant: Grant | None, cookie: str) -> dict:
+    """`scope` (an ASGI scope) with the session `begin` made added to its Cookie header, so a request that goes on to the routes holds it; `scope` itself when `begin` made none."""
+    if grant is None or not cookie:
+        return scope
+    value = request.cookies.get(_signin._UI_COOKIE) or ""
+    old = [v for k, v in scope.get("headers") or () if k.lower() == b"cookie"]
+    joined = b"; ".join([*old, f"{_signin._UI_COOKIE}={value}".encode("latin-1")])      # the last of two cookies of a name is the one the parser keeps
+    return {**scope, "headers": [(k, v) for k, v in scope.get("headers") or () if k.lower() != b"cookie"] + [(b"cookie", joined)]}
+
+
+def finish_message(message: dict, grant: Grant | None, cookie: str) -> dict:
+    """The `http.response.start` message with the session cookie on it, on the same terms as `finish` (a page, not an error and not a public cacheable file)."""
+    if grant is None or not cookie or message.get("status", 200) >= 400 or any(k.lower() == b"cache-control" and b"public" in v for k, v in message.get("headers") or ()):
+        return message
+    _access.event("signin", "ok", actor=grant.email, account=grant.email, board=_signin._board(), detail={"via": "sala_app", "seconds": grant.seconds})
+    return {**message, "headers": [*(message.get("headers") or ()), (b"set-cookie", cookie.encode("latin-1"))]}
 
 
 def finish(resp, request, grant: Grant | None, cookie: str):
