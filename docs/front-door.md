@@ -381,7 +381,7 @@ The port must be a whole number from 1024 to 65535 and differ from `listen_port`
 
 ### Releases
 
-`deploy.sh` restarts the front door and the sign-in service with the board, where their units are turned on: enabled, or running. A unit that failed and is not enabled is off (`disable --now` leaves the failed state behind), so no release restarts or checks it. It restarts a running splitter only when the splitter's unit or Caddyfile template changed. After the board's health check, with at least one front door unit turned on, the deploy runs
+`deploy.sh` restarts the front door and the sign-in service with the board, where their units are turned on: enabled, or running. A unit that failed and is not enabled is off (`disable --now` leaves the failed state behind), so no release restarts or checks it. It restarts a running splitter only when the splitter's unit or Caddyfile template changed, or `stackshot/core/frontdoor_splitter_config.py` (what the Caddyfile is rendered from) did. After the board's health check, with at least one front door unit turned on, the deploy runs
 
 ```
 uv run --project <checkout> --locked --extra server python -m stackshot.frontdoor.check --installed --wait 90
