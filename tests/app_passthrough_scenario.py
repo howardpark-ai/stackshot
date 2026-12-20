@@ -164,10 +164,10 @@ SESSION = _signin._ui_sign(json.dumps({"email": ADA, "exp": time.time() + 3600})
 app = server.mcp.http_app()
 
 
-def asgi(method, raw_path, headers=(), body=b"", client="203.0.113.9"):
+def asgi(method, raw_path, headers=(), body=b"", client="203.0.113.9", host=BOARD_HOST):
     """One request as a server hands it to the app: the path decoded, the raw path as sent (so an encoded slash stays visible), the query apart. -> (status, [(name, value)], body)"""
     target, _, query = raw_path.partition("?")
-    hdrs = [(b"host", BOARD_HOST.encode())] + [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers]
+    hdrs = [(b"host", host.encode())] + [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in headers]
     if body and not any(k == b"content-length" for k, _ in hdrs):
         hdrs.append((b"content-length", str(len(body)).encode()))
     out = {"start": None, "body": b""}
@@ -309,6 +309,14 @@ for p in ("/app-signin/nonce", "/app-signin/google"):
         if st != 403 or len(seen) != n:
             bad.append((p, o, st))
 check("a cross-site or null Origin is a 403 and nothing is sent", bad == [], bad)
+bad = []
+for host in (BOARD_HOST, "app.example.test", "evil.example.test"):
+    for p in ("/app-signin/nonce", "/app-signin/google"):
+        n = len(seen)
+        st, hs, bd = asgi("POST", p, headers=(("origin", "https://bogus.example.test"),), body=b"{}", host=host)
+        if st != 403 or len(seen) != n:
+            bad.append((p, host, st))
+check("a bogus Origin is a 403 and nothing is sent, whatever Host the request carries", bad == [], bad)
 n = len(seen)
 st, hs, bd = asgi("GET", "/app-update/latest", headers=(("origin", "https://evil.example.test"),))
 check("a present cross-site Origin on a read is refused too", st == 403 and len(seen) == n, st)
