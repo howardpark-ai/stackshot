@@ -18,7 +18,8 @@ from stackshot.model import model as _model
 from stackshot.model.ids import _GID, _ITEM_KEY, _item_gid
 from stackshot.service import foryou as _fy
 from stackshot.service.store import _load, _path
-from stackshot.web.answers import _ANSWER_BODY_MAX, _answer_same_origin, _answer_token
+from stackshot.web.answers import _ANSWER_BODY_MAX, _answer_token
+from stackshot.web.app_origin import from_own_page as _from_own_page
 from stackshot.web.auth import signin as _signin
 from stackshot.web.auth.signin import _ui_guard, _ui_open
 from stackshot.web.publish import _publish
@@ -76,7 +77,7 @@ async def item_answer(request: Request):
     email = _signin._ui_email(request)
     if not email:
         return PlainTextResponse("sign in to the board to answer an item", status_code=403)
-    if not _answer_same_origin(request):
+    if not await _from_own_page(request):
         return PlainTextResponse("refused: this answer did not come from the board's own page", status_code=403)
     body = await request.body()
     if len(body) > _ANSWER_BODY_MAX:
@@ -169,7 +170,7 @@ async def for_you_seen(request: Request):
     email = _signin._ui_email(request)
     if not email and not (_ui_open() or _signin._auth_mode() == "off"):
         return PlainTextResponse("sign in to the board", status_code=403)
-    if not _answer_same_origin(request):
+    if not await _from_own_page(request):
         return PlainTextResponse("refused: this did not come from the board's own page", status_code=403)
     body = await request.body()
     if len(body) > 4096:

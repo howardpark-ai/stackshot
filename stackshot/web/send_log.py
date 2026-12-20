@@ -21,7 +21,7 @@ from stackshot.github import ghsync as _gh
 from stackshot.model.ids import _ITEM_KEY, _item_gid
 from stackshot.service.store import _path
 from stackshot.web import requestlog as _requestlog
-from stackshot.web.answers import _answer_same_origin
+from stackshot.web.app_origin import from_own_page as _from_own_page
 from stackshot.web.auth import signin as _signin
 
 SURFACE = re.compile(r"[a-z][a-z0-9-]{0,31}")
@@ -120,7 +120,7 @@ async def report(request: Request):
     """A page's word that a send of its failed before the answer route replied. The same sign-in and origin check as an answer; no token (a stale one may be why it failed). 204 once written."""
     if not _signin._ui_email(request):
         return PlainTextResponse("sign in to the board", status_code=403)
-    if not _answer_same_origin(request):
+    if not await _from_own_page(request):
         return PlainTextResponse("refused: this did not come from the board's own page", status_code=403)
     body = b""
     async for chunk in request.stream():
