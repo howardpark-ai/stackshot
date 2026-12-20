@@ -24,7 +24,7 @@ The terminal (`/sessions/tty/...`, `/sessions/terminal`) is passed on like any o
     when either side closes, the other is closed with the same code.
 
 With `chat_at_root = true` in `[sessions_proxy]` (off by default) the manager's two page addresses live at the root of this address: `GET|HEAD /chat` and `GET|HEAD /s/<name>` are passed on exactly as `/sessions/chat` and `/sessions/s/<name>` are
-(same sign-in, owner check, key, `X-Forwarded-Prefix: /sessions`, query kept; `root_page`), and `/sessions/chat`, `/sessions/s/<name>` answer a 301 to them (query kept). Everything else under `/sessions/` is unchanged. Off, `/chat` and `/s/<name>` are
+(same sign-in, owner check, key, `X-Forwarded-Prefix: /sessions`, query kept; `root_page`). While it is on, every request passed on (pages, static, `/api/`, the event stream, uploads and the socket) also carries `X-Forwarded-Chat-Root: 1`, which is how the manager knows to serve its chat page at the root; off, the header is never sent, and a value the browser sent is never passed on (it is not in FORWARD), and `/sessions/chat`, `/sessions/s/<name>` answer a 301 to them (query kept). Everything else under `/sessions/` is unchanged. Off, `/chat` and `/s/<name>` are
 the 302 to `/sessions/...` of routes/push_redirects.py, which hands them to `root_page` when the switch is on.
 
 Standard shapes: an address that is no browser's (a dot segment, an empty part, a backslash, an encoded slash, dot or NUL) is a 404, as for a board's address (web/app.py BoardAddress).
@@ -67,6 +67,7 @@ _DROP_ANSWER = frozenset({"connection", "keep-alive", "proxy-authenticate", "pro
 KEY_HEADER = "X-Stackshot-Proxy-Key"
 USER_HEADER = "X-Forwarded-User"
 PREFIX_HEADER = "X-Forwarded-Prefix"      # tells the manager where its pages are mounted, so it builds its links under /sessions
+CHAT_ROOT_HEADER = "X-Forwarded-Chat-Root"      # sent as `1` on every request only while chat_at_root is on: the manager then serves its /chat page at the root
 
 
 class _Key:
@@ -127,6 +128,11 @@ def chat_at_root() -> bool:
     return s.enabled and s.chat_at_root
 
 
+def _chat_root_headers(s: _conf.Settings) -> tuple[tuple[str, str], ...]:
+    """`X-Forwarded-Chat-Root: 1` for every request passed on while `chat_at_root` is on (the manager then serves `/chat` at the root), else nothing. Always ours: a value the browser sent is not in FORWARD."""
+    return ((CHAT_ROOT_HEADER, "1"),) if s.enabled and s.chat_at_root else ()
+
+
 def _root_page_path(path: str) -> bool:
     """`/chat` or `/s/<one name>`: the two addresses of the manager's pages that live at the root of this address when chat_at_root is on."""
     return path == "/chat" or (path.startswith("/s/") and len(path) > 3 and "/" not in path[3:])
@@ -163,6 +169,7 @@ def _forward_headers(request: Request, s: _conf.Settings, who: str, key: str) ->
     h[USER_HEADER] = who
     h[KEY_HEADER] = key
     h[PREFIX_HEADER] = PREFIX      # always ours: a value the browser sent is not in FORWARD and never goes on
+    h.update(_chat_root_headers(s))
     if request.headers.get("origin"):
         h["origin"] = f"https://{s.host}"
     return h
@@ -268,7 +275,7 @@ async def _pass_on(request: Request, s: _conf.Settings, who: str, path: str) -> 
         return _text(403, "cross-origin request refused")
     if path == UPLOAD_PATH or path == UPLOAD_CHUNKED or path.startswith(UPLOAD_CHUNKED + "/"):      # the page's attachment (one POST of a file and its GET) and its chunks (PUT, DELETE), streamed by the relay, never held, up to the relay's own cap
         from stackshot.web import sala_relay as _relay      # here, not at the top: that module imports this one
-        route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX)), own_origin=True, methods=METHODS)
+        route = _relay.Route(headers=((USER_HEADER, who), (PREFIX_HEADER, PREFIX), *_chat_root_headers(s)), own_origin=True, methods=METHODS)
         return await _relay.relay(request, path, route, _relay_settings(s))
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_BODY:
@@ -339,7 +346,7 @@ async def sessions_socket(ws: WebSocket) -> None:
     try:      # the name in the certificate is the URI's host (the Host header, the TLS server name and the certificate check); the address in `url` is where the connection goes
         up = await _wsc.connect(f"wss://{s.host}{path}{query}", host=target.hostname, port=target.port or 443, ssl=_ssl_context(os.environ.get("SSL_CERT_FILE", "")),
                                 origin=f"https://{s.host}", subprotocols=list(ws.scope.get("subprotocols") or []) or None,
-                                additional_headers={USER_HEADER: who, KEY_HEADER: key, PREFIX_HEADER: PREFIX}, proxy=None, compression=None, max_size=None,
+                                additional_headers={USER_HEADER: who, KEY_HEADER: key, PREFIX_HEADER: PREFIX, **dict(_chat_root_headers(s))}, proxy=None, compression=None, max_size=None,
                                 open_timeout=s.timeout_seconds)
     except Exception as e:  # noqa: BLE001  (a connection, certificate, handshake or timeout failure: one sentence, the class only)
         print(f"sessions_proxy: the sessions manager did not take the socket ({e.__class__.__name__})", file=sys.stderr, flush=True)
