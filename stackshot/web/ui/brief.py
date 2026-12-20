@@ -185,13 +185,16 @@ def _timeline(board: Any, r: dict[str, Any], p: dict[str, Any], box: str, after:
     def tt(ts: float | None) -> str:
         return f'<span class="tt">{_tl.when(ts, board.now)}</span>'
 
+    def line(words: str) -> str:
+        return words if isinstance(words, _tl.Raw) else board.md_line(words, gid)
+
     def row(x: tuple[str, float | None]) -> str:
-        return f'<li class="past">{tt(x[1])}<div class="tx">{board.md_line(x[0], gid)}</div></li>'
+        return f'<li class="past">{tt(x[1])}<div class="tx">{line(x[0])}</div></li>'
     first, middle, last = _tl.folded(p["rows"], p["closed"])
     fold = ""
     if middle:
         summary = _t("brief.between", n=len(middle)) if p["closed"] else _t("brief.earlier", n=len(middle))
-        inner = "".join(f'<p>{tt(at)} {board.md_line(words, gid)}</p>' for words, at in middle)
+        inner = "".join(f'<p>{tt(at)} {line(words)}</p>' for words, at in middle)
         fold = f'<li class="past more"><span class="tt"></span><div class="tx"><details><summary>{esc(summary)}</summary>{inner}</details></div></li>'
     items = "".join(map(row, first)) + fold + "".join(map(row, last))
     label = f'<b class="nl">{esc(_t("brief.history") if p["closed"] else _t("brief.timeline"))}</b>' if p["rows"] else ""

@@ -354,6 +354,18 @@ class ItemMixin:
                 + _abox('<textarea id="atext" name="text" rows="1" maxlength="4000"></textarea>',
                         f'<div class="abtns">{_send_btn("answer" if call else "comment")}</div>') +
                 '<p class="isent warn aerr" role="alert" hidden></p></form>')
+    def file_rows(self, r) -> list:
+        """A row of the brief's timeline for each answer of the item that carries files (a comment with an image): the writer and his words, and the files under them (files_html). A decision's words are its own row's already."""
+        out = []
+        for a in answers_of(r):
+            try: at = float(a.get("ts") or 0)
+            except (TypeError, ValueError): continue
+            drawn = self.files_html(r["gid"], a.get("files"))
+            if at and drawn:
+                words = "" if a.get("kind") == "decision" else " ".join(str(a.get("text") or "").split())
+                out.append((at, _ptl.Raw(f'{esc(_members.recorded_by(a))}: ' + (esc(words) + " " if words else "") + drawn)))
+        return out
+
     def files_html(self, gid, files) -> str:
         """The files of a note under its History line (service/memo_files.py): an image as a thumbnail that opens it, any other file as a link that downloads it. The address is the item's own files route, which a signed-in person (the page's own rule) may open;
         an image is sent inline and every other file as a download, never rendered. "" for a note with none."""
@@ -621,7 +633,7 @@ class ItemMixin:
                 with _words.as_written():      # the panel asks whether the step repeats the brief's question, both as written
                     parts.update(step_written=self.your_step_html(r, member=member))
             parts.update(goal=self.md_line(gline, r["gid"]) if gline and gline != title else "", said=M(said_shown) if said else "",
-                         rows=_ptl.rows(checklist, m, answers_of(r)), closed=done, ended=since if done else None, kind=kind_, own_since=since, not_taken=not_taken, waiting_on="" if dated else e(wtext), oc=oc,
+                         rows=_ptl.with_files(_ptl.rows(checklist, m, answers_of(r)), self.file_rows(r)), closed=done, ended=since if done else None, kind=kind_, own_since=since, not_taken=not_taken, waiting_on="" if dated else e(wtext), oc=oc,
                          reason=M(_words.tr(_ip.clean(why))) if done and _ip.clean(why) else "", by=f'<a href="{e(id_href(by))}">{e(shown(by))}</a>' if done and by else "",
                          outcome=outcome_text, nline=self.md_line(nline, r["gid"]) if nline else "", then=e(_actors.label(who_text(mod.then))) if mod.then else "",
                          stepdraft=self.draft_alone_html(r) if sb_html and not others_draft else "",

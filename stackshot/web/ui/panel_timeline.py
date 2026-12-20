@@ -46,6 +46,18 @@ def rows(checklist: list[dict[str, Any]], meta: dict[str, Any] | None = None, an
     return out
 
 
+class Raw(str):
+    """A row's words that are drawn markup already (the files of a comment): the brief draws them as they are, not as a markdown line."""
+
+
+def with_files(all_rows: list, extra: list[tuple[float, Raw]]) -> list:
+    """`all_rows` with each (when, markup) of `extra` put before the first row that is later than it: a comment with files is a row, so its image is in the timeline."""
+    out = list(all_rows)
+    for at, words in sorted(extra, key=lambda x: x[0]):
+        out.insert(next((i for i, (_, t) in enumerate(out) if t is not None and t > at), len(out)), (words, at))
+    return out
+
+
 def folded(all_rows: list, closed: bool) -> tuple[list, list, list]:
     """(rows shown above the fold, rows folded away, rows shown under it). An open item shows its newest row and folds the earlier ones; a closed one shows its first and its last three and folds the middle."""
     if not closed:
