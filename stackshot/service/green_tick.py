@@ -282,7 +282,7 @@ def _verdict_failed(repo: str, n: int, sha: str) -> bool:
     return False
 
 
-HOLD_TAG = "hold_pr"      # the held pull request's notice: its own tag, so it is a wake (`wake_route.WAKE_TAGS`) while `green_pr` (the green, skipped and next-line notices) is not
+HOLD_TAG = "hold_pr"      # the held pull request's notice: its own tag, as `green_pr` (the green, skipped and next-line notices) is: both are wake tags (`wake_route.WAKE_TAGS`), and `tests/alarm_tags_scenario.py` fails on a tag sent here that is not
 
 
 def _alarm(key: str, row: dict[str, Any], rec: dict[str, Any], gids: list[str], now: float, minutes: float, ladder_on: bool) -> list[str]:
