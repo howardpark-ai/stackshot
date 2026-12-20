@@ -795,6 +795,8 @@ def part_item_brief():
     BRIEF = ("Question: whether to ship the export change\nRecommendation: yes, it is small\nNow: today the nightly run takes 9 minutes;\nAfter: it ends in 40 seconds.\n"
              "Risk: a slow first night\nHow to check: open the run page\nFirst said: in his message of Monday")
     HINT = "this decision has no brief"
+    from stackshot.github import ghsync as _gh
+    _gh_shown = lambda g: _gh.shown(g if g[:1].isalpha() else "a" + g)
     def made(out): return (re.match(r"created (\S+)", out) or [0, ""])[1]
     def key(g): return g.rsplit("#", 1)[-1] if "#" in g else g
     def create(**kw):
@@ -1157,6 +1159,28 @@ def part_item_brief():
     sp = made(create(subject="[home] a step with no decision", mover="team-back", next="team-back: do it"))
     r = sess(lambda: upd(sp, step=STEP, brief=BRIEF, happened=H))
     check("11 step: a step for him needs no Searched line", r.startswith("updated"), r[:300])
+    # a decision whose question a closed decision already settled names that decision in its Searched line (the server reads the closed ones itself)
+    ASK_Q = "Decide: whether held parcels are ordered oldest first when two parcels arrive together · Recommend: yes · Stakes: none · By: no date"
+    ASK_Q2 = "Decide: whether two held parcels that arrive together are ordered newest first · Recommend: yes · Stakes: none · By: no date"
+    old11 = made(create(subject="[home] held parcel order", needs=["decision"], ask=ASK_Q, brief=NOSRCH.replace("Question: whether to ship the export change", "Question: whether held parcels are ordered oldest first when two parcels arrive together")))
+    r = upd(old11, status="completed", outcome="done", reason="he decided oldest first", outcome_text="- oldest first")
+    check("11 cite: the earlier decision is closed", rd(key(old11))["status"] == "completed", r[-300:])
+    CITE = ("closed decision", _gh_shown(old11), "Searched:", "Nothing was written")
+    SHAPE_OK = "Searched: items for held parcel order, found nothing that settles it"      # a line of the right shape that names no item
+    refused("11 cite: a decision on a settled question whose Searched line names no such item is refused, naming the item", lambda: sess(lambda: screate(subject="[home] parcels again", needs=["decision"], ask=ASK_Q2, brief=NOSRCH + "\n" + SHAPE_OK, happened=H)), *CITE)
+    refused("11 cite: 'none found' does not pass either", lambda: sess(lambda: screate(subject="[home] parcels again", needs=["decision"], ask=ASK_Q2, brief=NOSRCH + "\nSearched: none found", happened=H)), *CITE)
+    refused("11 cite: another item's number is no citation", lambda: sess(lambda: screate(subject="[home] parcels again", needs=["decision"], ask=ASK_Q2, brief=NOSRCH + "\nSearched: items for parcels, found " + _gh_shown(old11) + "9 only", happened=H)), *CITE)
+    for how in (f"Searched: items for held parcel order, found {_gh_shown(old11)}, which does not settle this", f"Searched: items for parcels, found #{key(old11)[1:]} that does not settle it"):
+        out = sess(lambda: screate(subject="[home] parcels cited", needs=["decision"], ask=ASK_Q2, brief=NOSRCH + "\n" + how, happened=H))
+        check(f"11 cite: naming the item passes ({how[-30:]!r})", out.startswith("created"), out[:300])
+    out = sess(lambda: screate(subject="[home] unrelated question", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + SHAPE_OK, happened=H))
+    check("11 cite: a question that matches no closed decision needs no citation", out.startswith("created"), out[:300])
+    s11b = made(sess(lambda: screate(subject="[home] parcels update", needs=["decision"], ask=ASK, brief=NOSRCH + "\n" + SHAPE_OK, happened=H)))
+    refused_nw("11 cite: an update that changes the ask to a settled question is refused", key(s11b), lambda: sess(lambda: upd(s11b, ask=ASK_Q2, brief=NOSRCH + "\n" + SHAPE_OK, happened=H)), *CITE)
+    out = create(subject="[home] script parcels", needs=["decision"], ask=ASK_Q2, brief=NOSRCH)
+    check("11 cite: a script's decision is not judged", out.startswith("created"), out[:200])
+    check("11 cite: cited() reads the number in each form", BT.cited("Searched: see a7 and more", "a7") and BT.cited("Searched: item-7 done", "a7") and not BT.cited("Searched: a77 only", "a7") and not BT.cited("Risk: a7", "a7"))
+
     _cfg.CFG["model"]["brief_required"] = False
     out = sess(lambda: screate(subject="[home] rule off, no searched line", needs=["decision"], ask=ASK))
     check("11 config: brief_required=false skips the Searched check too", out.startswith("created"), out[:200])

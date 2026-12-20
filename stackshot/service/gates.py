@@ -51,6 +51,7 @@ from stackshot.model import draft_links as _draft_links
 from stackshot.model import ref_links as _ref_links
 from stackshot.model import field_gates as _fg
 from stackshot.model import item_project as _iproj
+from stackshot.model import similar as _similar
 from stackshot.model.ids import _norm_id
 from stackshot.model import holders as _holders
 from stackshot.model import owner_steps as _hs
@@ -684,8 +685,34 @@ def gate_brief_owed(item: dict[str, Any], was: dict[str, Any] | None = None, wri
     elif unsearched:
         why = _brief_text.SEARCHED_REFUSAL.format(what=_brief_text.what(item))
     else:
-        return
+        why = _uncited_refusal(item, was)
+        if not why:
+            return
     raise ToolError(why + (_brief_text.CLEAR_NOTE if _brief_text.clears_ask(item, was) else ""))
+
+
+def _uncited_refusal(item: dict[str, Any], was: dict[str, Any] | None) -> str:
+    """The refusal of a decision whose ask matches closed decisions (similar.settled_by, read from the store) that its Searched: line does not name; "" when it names them all, when the write puts no new
+    decision, or when the store cannot be read (the check then lets the write through)."""
+    if not _brief_text.decision_anew(item, was):
+        return ""
+    try:
+        ids = []
+        for g, p in _store._item_files():
+            try:
+                it = json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(it, dict):
+                ids.append((g, it))
+        brief = _brief_text.kept(item)
+        miss = [g for g in _similar.settled_by(str((item.get("metadata") or {}).get("ask") or ""), ids) if not _brief_text.cited(brief, g)]
+    except Exception:
+        return ""
+    if not miss:
+        return ""
+    shown = [_gh.shown(g) for g in miss]
+    return _brief_text.SEARCHED_CITE.format(what=_brief_text.what(item), ids=", ".join(shown), each="each of them" if len(miss) > 1 else "it", first=shown[0])
 
 
 def happened_hint(writer: str, happened: str) -> str:
