@@ -81,7 +81,7 @@ def refused(name, f, *want):
 
 
 A1 = "https://github.com/o/r/pull/101"
-_anc.save({"projects/alpha": [{"url": A1, "items": [f"a{n}" for n in range(1, 12)], "added": now0, "by": "x"}]})
+_anc.save({"projects/alpha": [{"url": A1, "items": [f"a{n}" for n in range(1, 14)], "added": now0, "by": "x"}]})
 REL = dict(needs=["external"], until=w(5), wait_kind="relay", wait_event="the vendor's reply", mover=BACK)      # needs external: with the stored state gone the item reads as an outside wait
 EVT = dict(needs=["external"], until=w(5), wait_kind="event", wait_event="box_online testbox", mover=BACK)
 conflicts = lambda g: list(MODEL.derive(_service_store._load(g)).conflicts)
@@ -131,6 +131,40 @@ for n, kw in ((6, dict(wait_kind="relay", wait_event="the vendor's reply", ask_b
     item(n, **kw)
     refused(f"{n} clear_wait beside a hand-off line with no check: refused, the old date is no backstop once the wait is cleared", lambda n=n: bupd(n, next="home-other: build it", clear_wait=True), "nothing would close")
     check(f"{n} …the refused write left the wait as it was", mt(n).get("wait_kind") == "relay" and (mt(n).get("wake") == D or mt(n).get("until") == w(5)), mt(n))
+
+# ================================================================ 8. the wake pass, the close of an item and an anchor's notice end a wait: no old date field and no kind is left behind
+from stackshot.service import wakes as _wakes
+from stackshot.projects import pages as _pages_mod
+LATER = _pages_mod.zone_now() + dt.timedelta(days=4)
+told = []
+_wakes.wake_notify = lambda *a, **k: told.append(a[0])
+_wakes.wake_tell = lambda *a, **k: told.append(a[0])
+PAST = w(-1) + "T09:00"
+GONE = ("wait_kind", "ask_by", "until", "wake", "hold", "hold_set")
+gone = lambda m: [k for k in GONE if k in m]
+# 8  a date wait stored as until, with an old ask_by beside it (no kind): the date comes
+item(8, needs=["external"], until=PAST, ask_by=w(-2), mover=BACK)      # (the watchers end this one, not the wake pass: it is in the check below only to show where the ask_by stands)
+# 9  an old-field hold with its wake and an ask_by: the wake comes
+item(9, hold="parked for the date", hold_set=now0 - DAY, wake=PAST, ask_by=w(-2), mover=BACK)
+# 10 an old-field relay wait no watcher can end (no event named) with its ask_by and a wake: the wake comes
+item(10, needs=["external"], wait_kind="relay", ask_by=w(-2), wake=PAST, mover=BACK)
+_wakes.wake_pass(LATER)
+for n in (9, 10):
+    check(f"{n} the wake pass: the date came, no date field and no kind is left", not gone(mt(n)), mt(n))
+    check(f"{n} …the item reads alive", alive(n), MODEL.derive(_service_store._load(f"a{n}")).state)
+
+# 11 an item that waited on another item (old fields: hold, after, ask_by, wake) when that item closes
+item(11, hold="waits on the item", hold_set=now0 - DAY, after=["a12"], ask_by=w(2), wake=D, mover=BACK)
+item(12, status="closed")
+_wakes.release_after("a12", "done", "", "home-front")
+check("11 the close of the item it waited on: no old date field and no kind is left", not gone(mt(11)) and "after" not in mt(11), mt(11))
+check("11 …the item reads alive", alive(11), MODEL.derive(_service_store._load("a11")).state)
+
+# 13 an old-field hold on an anchor (hold, ask_by, wake) released by the anchor's notice
+item(13, hold="waits on the anchor", hold_set=now0 - DAY, ask_by=w(2), wake=D, mover=BACK)
+_wakes.anchor_release("projects/alpha", {"kind": "anchor", "anchor": A1, "to": ["home-stew"], "ruling": "passed", "ruled_at": now0, "ts": now0, "id": "n1"}, by="home-stew")
+check("13 an anchor's notice: no old date field and no kind is left", not gone(mt(13)), mt(13))
+check("13 …the item reads alive", alive(13), MODEL.derive(_service_store._load("a13")).state)
 
 print(f"released_wait: {len(ran) - len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
