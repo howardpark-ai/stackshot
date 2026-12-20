@@ -1,7 +1,7 @@
 """wake_route.py: where a stall wake or a hand-over notice goes when the pane it is meant for does not take it.
 
 A wake counts as taken only by a pane that is awake and working. `telling.tell_woken` asks `route` before it pushes a notice of a wake tag (`WAKE_TAGS`: the stall pass and the audit's stale wake send as
-`stall`; a cold call's and a hand-over's notice as `handoff`). The answer is the session that has the line, by the fallback order of `fleet_events.wake_taker`: the session the wake is meant for, the board's operator,
+`stall`; a cold call's and a hand-over's notice as `handoff`; the green pass's notice of a pull request held on purpose and not lifted as `hold_pr`, while its green, skipped and next-line notices stay `green_pr`). The answer is the session that has the line, by the fallback order of `fleet_events.wake_taker`: the session the wake is meant for, the board's operator,
 the keeper of its project, the project's lead (never a front agent), the first that is awake (`fleet_events.awake`: the agent-state snapshot's pane word and the sessions index's sleeping mark). With none
 awake the answer is "" and the caller records the wake undelivered on the item and tells nobody else. A notice of any other tag, and a read that fails, is sent as ever.
 
@@ -12,7 +12,7 @@ import sys
 import time
 from typing import NamedTuple
 
-WAKE_TAGS = ("stall", "handoff")
+WAKE_TAGS = ("stall", "handoff", "hold_pr")
 ROUTED_GAP = 600.0      # the hand-off's one retry meets the same sleeping pane within seconds: the taker is not sent the same line twice
 _ROUTED: dict[tuple[str, str, str], float] = {}
 

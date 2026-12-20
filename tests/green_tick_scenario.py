@@ -5,6 +5,7 @@ enough, merged meanwhile or given a new head restarts or drops its clock; and an
 
   1  the pull request pass: the alarm, the hourly repeat, the clocks, the quiet cases, the ladder
   2  the next-line check
+  7  a pull request held on purpose (`Release: hold (<tag>: <why>)`): its own alarm, a wake tag, an unheld one as before, an unverified hold quiet for the first 30 minutes
 
     tests/run-suite green_tick       -> exit 0 / 1"""
 import json, os, re, sys, pathlib, time, logging
@@ -51,7 +52,9 @@ PUSHLOG = T / "push.log"
 telling.PUSH = [sys.executable, str(T / "fakepush.py")]
 THREADS = []
 _real_tell = telling.tell_woken
+TAGS = {}      # the tag each notice went out under, by its text
 def _tell(gid, owner, note, tag="wake", **kw):
+    TAGS[note] = tag
     th = _real_tell(gid, owner, note, tag, **kw)
     if th: THREADS.append(th)
     return th
@@ -408,6 +411,42 @@ try:
     HUB.comments[80].append(said("FAIL")); tick(t_ + 75 * MIN)
     check("a FAIL posted after the first notice keeps the item off the ladder", stall_svc.stall_load().get("a480") is None, stall_svc.stall_load().get("a480"))
     _cfg.CFG["ladder"] = {}; HUB.prs.pop(80)
+    # ================================================================ 7  a pull request held on purpose
+    from stackshot.service import wake_route as _wr
+    T4 = now0 + 9000 * MIN
+    HUB.prs.clear()
+    def told(n, needle): return [p for p in pushes() if p[0] == U["home-peer"] and f"{KEY}{n} " in p[1] and needle in p[1]]
+    def tag_of(n):
+        got_ = [t for note, t in TAGS.items() if f"{KEY}{n} " in note]
+        return got_[-1] if got_ else None
+    put(490); HUB.pr(90, 490, tail="\n\nRelease: hold (design: the owner has not chosen the wording)")
+    put(491); HUB.pr(91, 491)
+    put(492); HUB.pr(92, 492, tail="\n\nRelease: hold (unverified: waits for the verifier)")
+    tick(T4); tick(T4 + 29 * MIN)
+    check("7 held and unheld pull requests alike: nothing is told before the 30 minutes (an unverified hold included)", not told(90, "") and not told(91, "") and not told(92, ""), pushes())
+    tick(T4 + 31 * MIN)
+    held_ = told(90, "held on purpose")
+    check("7a a held green pull request: the alarm says it is held on purpose, names the tag and why, and the owner of the hold",
+          len(held_) == 1 and "design" in held_[0][1] and "the owner has not chosen the wording" in held_[0][1] and "home-peer owns the hold" in held_[0][1] and "not queued or waiting" not in held_[0][1], told(90, ""))
+    check("7a …the item's History says it too", any("held on purpose" in h and "design: the owner has not chosen the wording" in h for h in history(490)), history(490))
+    check("7b the held alarm goes out under a tag that is a wake (wake_route.WAKE_TAGS), so a busy pane is routed, not handed input text", tag_of(90) in _wr.WAKE_TAGS, (tag_of(90), _wr.WAKE_TAGS))
+    check("7b …and the green alarm's own tag stays a plain notice", tag_of(91) == "green_pr" and tag_of(91) not in _wr.WAKE_TAGS, (tag_of(91), _wr.WAKE_TAGS))
+    check("7c an unheld green unqueued pull request keeps today's alarm", len(told(91, "has been green and mergeable for 31 min and is not queued or waiting")) == 1 and not told(91, "held on purpose"), told(91, ""))
+    check("7d an unverified hold is quiet before 30 minutes and then alarmed as a hold, with its tag and why", len(told(92, "held on purpose")) == 1 and "unverified" in told(92, "")[0][1] and "waits for the verifier" in told(92, "")[0][1], told(92, ""))
+    tick(T4 + 60 * MIN)
+    check("7 the hold notice is told once an hour, not every pass", len(told(90, "held on purpose")) == 1, told(90, ""))
+    tick(T4 + 92 * MIN)
+    check("7 …and again when the hour has passed", len(told(90, "held on purpose")) == 2, told(90, ""))
+    _cfg.CFG["ladder"] = {"enabled": True}; tick(T4 + 130 * MIN); tick(T4 + 140 * MIN)
+    check("7 a held pull request never goes up the ladder", stall_svc.stall_load().get("a490") is None, stall_svc.stall_load().get("a490"))
+    _cfg.CFG["ladder"] = {}
+    put(493); HUB.pr(93, 493); T5 = T4 + 500 * MIN
+    tick(T5); tick(T5 + 40 * MIN); n_ = len(told(93, ""))
+    HUB.pr(93, 493, tail="\n\nRelease: hold (cost: a new bill)"); tick(T5 + 45 * MIN); tick(T5 + 60 * MIN)
+    check("7 a hold written after the pull request went green waits its own 30 minutes", len(told(93, "")) == n_ and not told(93, "held on purpose"), told(93, ""))
+    tick(T5 + 80 * MIN)
+    check("7 …and then is told as a hold", len(told(93, "held on purpose")) == 1, told(93, ""))
+    HUB.prs.clear()
 finally:
     checks_svc.check_gh = _orig_gh; gt.time = time
 
