@@ -21,6 +21,7 @@ One flat dict, `CATALOG`, of dotted key -> `str.format` template, kept in i18n_c
     wait_ask.* the questions the server puts on a waiting item, and their three buttons (web/wait_words.py)
     consent.*  the consent question a member is asked on an item that waits on their personal source, its answers and the source's name (web/consent_words.py)
     page.*     small words several pages share (Archived, none)
+    shell.*    the English names of the pages a shell can mount as fragments, for the route list (ui/fragment.py PAGES); a page that has a heading key of its own uses that one
     glossary.* the reply line of a save whose text holds a word that stands for several glossary terms (model/glossary_words.py)
     explain.*  the "?" control that holds a page's explainer text (ui/explain.py): its button's name
     sessions.* the sessions list: its group headings, the session flags and their hovers

@@ -18,10 +18,46 @@ script that drives the panel or the header's height: the shell owns these.
 """
 from __future__ import annotations
 import html, json, re
+from typing import NamedTuple
 from stackshot.web import i18n as _i18n
 
 HEADER = "x-sala-shell"      # the request header (any case); the value "1" asks for the fragment
 VARY = "X-Sala-Shell"
+ROUTES_PATH = "/fragment-routes.json"      # the route list a shell reads (`listing`), served by web/routes/ui_api.py `fragment_routes`
+
+
+class Page(NamedTuple):
+    """One page that answers as a fragment: `key` names it (the checks prove it by key), `route` is its address under the board's mount (`{id}` an item's id, `{page}` a project page's slug, `{dir}` each
+    configured page directory), `title_key` the catalog key of its English title."""
+    key: str
+    route: str
+    title_key: str
+
+
+# THE registry of fragment pages: the route list (`listing`) is drawn from it and from nothing else, and tests/fragment_check.py and tests/fragment_routes_scenario.py read it, so a page cannot be listed unless the
+# checks prove it (a key with no path there fails them) and a page proved there but not here is not listed. Not here on purpose: the join page, the unknown-board 404 and the canvases (never fragments).
+PAGES = (
+    Page("home", "/", "shell.page.home"),
+    Page("item", "/items/{id}", "shell.page.item"),
+    Page("project", "/{dir}/{page}", "shell.page.project"),
+    Page("brief", "/items/{id}/brief", "shell.page.brief"),
+    Page("runners", "/runners", "runners.heading"),
+    Page("closed", "/closed", "boards.closed.title"),
+    Page("projects", "/projects", "projects.title"),
+    Page("audits", "/audits", "audit.title"),
+    Page("search", "/search", "search.heading"),
+)
+
+
+def listing() -> list[dict[str, str]]:
+    """The route list a shell reads: one `{route, fragment_url, title}` per page of `PAGES` (a project page once for each configured page directory), the routes as addresses under the board's own mount (the
+    server strips a board's prefix before it routes, so the same list serves the board at the root and a board at `/<name>/`) and the title in English. `fragment_url` is the address to ask with `X-Sala-Shell: 1`."""
+    from stackshot.core import config as _cfg
+    out = []
+    for p in PAGES:
+        for route in ([p.route.replace("{dir}", d) for d in _cfg.page_dirs()] if "{dir}" in p.route else [p.route]):
+            out.append({"route": route, "fragment_url": route, "title": _i18n.t(p.title_key, "en")})
+    return out
 
 
 def wanted(headers) -> bool:

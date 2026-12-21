@@ -5,6 +5,7 @@ page as before. The board root and an item page are drawn by the real app (a mad
   - without the header the page is the full page (html, body, the panel, the panel button, the Sessions icon for the owner) and carries the same Vary;
   - a signed-out request with the header gets a bare 401: no body, no redirect;
   - a fragment dropped into a host element of a scratch page renders (the page's own header and main) and its scripts run, raising no script error;
+  - the pages proved here are the pages of the registry the route list is drawn from (ui/fragment.py PAGES; tests/fragment_routes_scenario.py proves the list itself);
   - `window.SSI_init(root)` called two and three times leaves the same listeners on document and window, and one click runs one handler (one registered by a part of the fragment itself).
 
     tests/run-suite fragment_check     -> exit 0 / 1
@@ -78,6 +79,8 @@ ITEM = _gh.item_path("a1")
 PATHS = {"home": "/", "item": ITEM, "project": "/projects/alpha", "brief": ITEM + "/brief", "runners": "/runners",
          "closed": "/closed", "projects": "/projects", "audits": "/audits", "search": "/search?q=job"}
 FULL, FRAG = {}, {}
+from stackshot.web.ui import fragment as _fragmod
+check("every page of the fragment registry (ui/fragment.py PAGES, which the route list is drawn from) is proved here, and nothing else is", set(PATHS) == {p.key for p in _fragmod.PAGES}, (sorted(PATHS), [p.key for p in _fragmod.PAGES]))
 # what moves or rewrites the page the script runs in; the fragment must hold none of it (the shell owns its own page), the page's own address is read through SSI_loc()
 NAV = re.compile(r"location\.(?:reload|assign|replace)\(|location\.href\s*=[^=]|(?<![\w.$])location\.(?:pathname|search|hash|href)\b|history\.(?:pushState|replaceState|back|forward|go)\b|window\.open\(")
 FRAME_MARKS = ("<html", "<head>", "<body", "</body", 'id="layout"', 'id="panel"', 'id="panel-open"', 'id="panel-edge"', 'id="panel-scrim"', 'class="b ico sbtn"', 'id="reload"', 'id="totop"')
