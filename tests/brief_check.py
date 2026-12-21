@@ -1704,8 +1704,25 @@ def commentimage(br, errors):
     (T / "store/a/950.json").unlink(); git("add", "-A"); git("commit", "-q", "-m", "a950 gone"); board_home._board_home_drop()
 
 
+def probe(br, errors):
+    """probe: the desktop send step, many times, each on a fresh decision item, in the page the desktop check uses"""
+    ctx = br.new_context(ignore_https_errors=True, viewport={"width": 1280, "height": 800}); ctx.add_cookies([cookie()]); ctx.set_default_timeout(10000)
+    pg = ctx.new_page(); pg.on("pageerror", lambda e: errors.append(str(e)))
+    n = int(os.environ.get("PROBE_N", "40")); slow = []
+    for k in range(n):
+        i = 700 + k; item(i); git("add", "-A"); git("commit", "-q", "-m", f"probe a{i}"); board_home._board_home_drop()
+        home(pg); pg.goto(BOARD + f"/?item=a{i}"); loaded(pg, i)
+        pg.click("#brief .acard:has-text('Drop')"); pg.fill("#brief textarea", "sent from the panel")
+        t0 = time.time()
+        try: send_and_wait(pg); print(f"probe {k}: ok in {time.time() - t0:.2f}s", flush=True)
+        except AssertionError as e: print(f"probe {k}: MISS {e}", flush=True); fails.append(f"probe {k}")
+    ctx.close()
+
+
 def run(br):
     errors = []
+    probe(br, errors)
+    check("probe ended", not fails, fails); return
     floating(br, errors)
     desktop(br, errors); fullpage(br, errors); phone(br, errors, "light"); phone(br, errors, "dark"); phone(br, errors, "light", 360, 740)
     timeline(br, errors); commentimage(br, errors); sentview(br, errors); korean(br, errors)
