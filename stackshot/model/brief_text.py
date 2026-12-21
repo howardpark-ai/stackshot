@@ -157,11 +157,15 @@ _SEARCH_NAME = re.compile(_EN_HEAD + r"(?:items?|search(?:es|ed)?)" + _EN_TAIL
                           + r"|\uac80\uc0c9|\ud56d\ubaa9|\uc544\uc774\ud15c", re.I)      # search, item (two words for it)
 _NONE_FOUND = re.compile(
     _EN_HEAD + r"none found" + _EN_TAIL
-    + r"|\uac80\uc0c9\s*\uacb0\uacfc(?:\ub294|\uac00)?[\s:]*\uc5c6"      # no search result
-    + r"|\ucc3e\uc740\s*(?:\uac83|\uac8c|\ubc14|\uacb0\uc815|\ud56d\ubaa9)(?:\uc740|\ub294|\uc774|\ub3c4)?\s*\uc5c6"      # nothing (no decision, no item) that was found
-    + r"|(?<![\uac00-\ud7a3])\ubabb\s*\ucc3e(?!\uc544\s*[\ubcf4\ubd04\ubd24\ubcfc\ubcf8])"      # could not find (not: has not yet been able to look)
-    + r"|\ucc3e\uc9c0\s*\ubabb"      # did not find
-    + r"|\ubc1c\uacac(?:\ub41c|\ud55c)?\s*(?:\uac83|\ubc14|\uacb0\uc815|\ud56d\ubaa9)?(?:\uc740|\ub294|\uc774|\ub3c4)?\s*(?:\uc5c6|\uc548\s*\ub428|\ub418\uc9c0\s*\uc54a|\ud558\uc9c0\s*\ubabb)",      # none discovered
+    + r"|\uac80\uc0c9\s*\uacb0\uacfc(?:\ub294|\uac00|\ub3c4)?[\s:]*(?:\uc5c6|0\s*\uac74)"      # no search result, or 0 of them
+    + r"|^\uacb0\uacfc(?:\ub294|\uac00|\ub3c4)?[\s:]*(?:\uc5c6\uc74c|0\s*\uac74)[\s.]*$"      # "no result" without the search word: only as the whole value
+    + r"|\ucc3e\uc740\s*(?:\uac83|\uac8c|\uac74|\ubc14|\ub0b4\uc6a9|\uacb0\uc815|\ud56d\ubaa9)(?:\uc740|\ub294|\uc774|\ub3c4)?"
+    + r"\s*(?:(?:\ud558\ub098|\ud55c\s*\uac74|\uc544\ubb34\uac83)\ub3c4\s*)?\uc5c6"      # nothing (not one decision or item) that was found
+    + r"|(?<![\uac00-\ud7a3])\ubabb\s*\ucc3e(?!\uc544\s*[\ubcf4\ubd04\ubd05\ubd10\ubd24\ubcfc\ubcf8])"      # could not find (not: has not yet been able to look)
+    + r"|\ucc3e\uc9c0(?:\ub294|\ub3c4)?\s*\ubabb"      # did not find
+    + r"|\ucc3e\uc744\s*\uc218(?:\uac00|\ub294|\ub3c4)?\s*\uc5c6(?:\uc5c8|\uc74c)"      # could not be found
+    + r"|\ubc1c\uacac(?:\ub41c|\ud55c)?\s*(?:\uac83|\ubc14|\uacb0\uc815|\ud56d\ubaa9)?(?:\uc740|\ub294|\uc774|\ub3c4)?\s*"
+    + r"(?:\uc5c6|\uc548\s*\ub428|\ub418\uc9c0\s*\uc54a|\ud558\uc9c0\s*\ubabb|\ubabb\s*[\ud558\ud568\ud588\ud55c])",      # none discovered
     re.I)
 SEARCHED_MIN_WORDS = 4                         # a value that names a search and what it found takes at least this many words
 SEARCHED_WANT = ("a Searched: line in the brief that names the searches you made of his earlier decisions (the board's items or search) and what they found, e.g. "
