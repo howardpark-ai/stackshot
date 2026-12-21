@@ -843,7 +843,8 @@ def _reroute_pass(sname: str, front: str, project: str, back: str, hold: "_Hold 
 
 def _door_back(to: str, text: str, sender: str) -> str:
     """The back session a message for `to` goes to (`[front] back`, front_turn.door_for) when `to` is the board's front agent and that session is alive, else "". The door lets a message through to the front agent only when who sent it is known from the call: the person himself
-    (a member), the back session itself, or an answer to a question the front agent put to the sender (`asked_by`); and inside a call handled again as with the switches off (`_SWITCHES_OFF`: the back session could not take it). What the text says about itself (a first-line mark, `[answer]`) is no proof of who sent it and opens nothing.
+    (a member) or the back session itself; and inside a call handled again as with the switches off (`_SWITCHES_OFF`: the back session could not take it). No other session reaches it: an answer to the front agent's own question and the result of work it handed over go to the back session too.
+    What the text says about itself (a first-line mark, `[answer]`) is no proof of who sent it and opens nothing.
     The answer is the back session's name (the caller sends the message there, with `_door_pass`'s lead) or "" (the message goes on to `to` as sent). Callers: the send path (the redirect and its lead), and the fyi paths, which ask it so that an fyi the door would redirect is not skipped as a front-agent fyi."""
     if _SWITCHES_OFF.get():
         return ""
@@ -851,11 +852,6 @@ def _door_back(to: str, text: str, sender: str) -> str:
     sender = re.split(r" \(", str(sender or "").strip(), maxsplit=1)[0].strip()
     if not back or (sender and (_members.is_member(sender) or _anc.same_session(sender, back))):
         return ""
-    try:
-        if sender and asked_by(to, sender, _sr._sessions_index(), reply_to=_REPLY_TO.get()):          # a reply to a question the front agent itself put to the sender (within ASKED_LOOKBACK_HOURS)
-            return ""
-    except Exception:  # noqa: BLE001
-        pass
     return back
 
 
@@ -871,7 +867,7 @@ def router_door(front: str, who: str, raw: str) -> tuple[str, bool]:
 def _door_pass(sender: str, front: str, project: str, back: str) -> "_Pass":
     """The pass of a message for the board's front agent `front` to its back session `back` (`[front] back`). The reply starts with the lead; a back session that cannot take it sends the call again as with the switches off, to the front agent."""
     who = _front_person(front)
-    return _Pass(back, front, project, None, f"Sent to {back}, {front}'s back session, instead of {front}: everything for {front} goes to its back session, and only {who}, that session, and an answer to a question {front} asked you reach {front} directly", None)
+    return _Pass(back, front, project, None, f"Sent to {back}, {front}'s back session, instead of {front}: everything for {front} goes to its back session, and only {who} and that session reach {front} directly", None)
 
 
 def _reroute_hold(why: str, project: str, to: str = "") -> "_Hold":
@@ -1121,10 +1117,10 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
     goes = (f"the project's background agent, {back} (message(to={back!r}, …))" if back and not same else f"the project, where the router rules it (to={project!r})")
     if script.strip() and not sender.strip() and script_turn(name, script, idx, fyi):          # a named script's message starts the turn (`[front] turn_senders`, none by default): `script` is set only for a message that came in as a script's (a machine's token), never for a session
         return _Turn(script=True)
+    if door := _door_back(to, text, sender):          # the board's front agent has one door, its back session (`[front] back`, none by default): what is not for the person goes there, after the listed scripts above
+        return _door_pass(sender, name, project, door)
     if sender.strip() and result_turn(name, sender, text, idx, roles, fyi):          # the work the agent handed over comes back: a turn, however late (off unless the agent is listed in [front] result_turn_agents)
         return _Turn()
-    if door := _door_back(to, text, sender):          # the board's front agent has one door, its back session (`[front] back`, none by default): what is not for the person goes there, after the listed scripts and result turns above
-        return _door_pass(sender, name, project, door)
     mark = _members.mark_in(first) or _FOR_OWNER      # any member's mark counts: the one this message carries, the first member's when none
     if mark not in first:
         if (sender.strip() and _members.is_member(sender)) or _held._owner_mark().search(text):

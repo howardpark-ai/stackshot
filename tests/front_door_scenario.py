@@ -5,7 +5,7 @@
 Covers:
   0. The key: empty by default, a value of the wrong kind reads as no door.
   1. Without the key nothing changes: a message and a notice reach the front agent.
-  2. A message to the front agent goes to the back session (the reply says so); the person himself, the back session, and a reply to a question the front agent put to the sender go through to the front agent; a first-line mark or [answer] claims nothing.
+  2. A message to the front agent goes to the back session (the reply says so); the person himself and the back session go through to the front agent, no other session does, not with a reply to a question the front agent put to it; a first-line mark or [answer] claims nothing.
   3. A back session that is gone, or that cannot take the push, leaves the door open: the front agent gets it.
   4. A notice (tell_woken) for the front agent goes to the back session; the person's board answer goes to the front agent only when the item's tell_him names it.
   5. A new observers / then / needs / mover write naming the front agent is refused with the back session's name; a value already stored stays; any other name passes.
@@ -223,7 +223,7 @@ check("2 a message for another agent is not touched", not lead(out) and got("my-
 fresh(); out = msg("my-front", "[answer]\nthe export ships Friday.", "my-docs"); settle()
 check("2 a first line [answer] is a text claim: rerouted to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); asked("my-front", "my-docs"); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
-check("2 a reply to a question the front agent put to the sender a minute ago is delivered to it", not lead(out) and got("my-builder") == [] and waiting("my-builder") == 0 and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+check("2 a reply to a question the front agent put to the sender a minute ago goes to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 the same words with no question asked are redirected to the back session", lead(out) and len(got("my-builder")) == 1, out)
 
@@ -235,7 +235,7 @@ check("2 mark, item and [answer] together open nothing either", lead(out) and le
 fresh(); asked("my-front", "other-lead"); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 a question the front agent put to another session is no answer from this one: rerouted", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); asked("my-front", "my-docs"); out = msg("my-front", f"{mark()}\n[answer]\nthe export ships Friday.", "my-docs"); settle()
-check("2 a reply to the front agent's question still arrives, whatever its first line", not lead(out) and got("my-builder") == [] and waiting("my-builder") == 0 and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+check("2 a reply to the front agent's question goes to the back session too, whatever its first line", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); out = msg("my-front", HIS, "my-docs", fyi=True); settle()
 check("2 an fyi with the mark and an item goes to the back session too", (len(got("my-builder")) == 1 or waiting("my-builder") == 1) and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); out = msg("my-front", HIS, "Oliver"); settle()
@@ -247,7 +247,7 @@ check("2 the notice no longer tells the sender to put a mark on the first line",
 fresh(); asked("my-front", "my-docs", minutes=25 * 60); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 a reply to a question put 25 hours ago is redirected to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
 fresh(); asked("my-front", "my-docs", minutes=23 * 60); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
-check("2 a reply to a question put 23 hours ago is delivered to the front agent", not lead(out) and got("my-builder") == [] and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+check("2 a reply to a question put 23 hours ago goes to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); asked("my-front", "my-docs", question=False); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 a reply to a message the front agent did not mark question=true is redirected to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
 

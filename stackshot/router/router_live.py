@@ -1119,11 +1119,9 @@ def _act(n: dict[str, Any], key: str, root: str, ln: dict[str, Any], cx: "_route
         door_open = False          # the door lets this sender through to the front agent
         if ruling == "passed" and prior.get("status") != "delivered" and target and not ln.get("split"):      # the board's front agent has one door, its back session: before every rule below that would hold a line for it or give it a turn
             door_, door_open = _door(target, _sender_name(n), _body(n))
-            if door_ != target and not (base.get("source") != "fallback" and _front_result_turn(n, ln, target, aroot, cx)):      # a result turn is let through, as the message tool lets it
+            if door_ != target:
                 base.update(target=door_, door_from=target, reason=f"{reason} ({target} takes this through its back session, {door_})")
                 target, reason = door_, base["reason"]
-            else:
-                door_open = door_open or door_ != target
         unmarked_front = False         # a pass to a front agent that goes unmarked: an answer to the agent's own question, while the person is in that conversation
         person_front = False           # a person's message passed to a front agent (the read-first gate: a need of the owner, or a page with no background agent)
         if ruling == "passed" and ln.get("person") and ln.get("rule") != "watch" and prior.get("status") != "delivered" and target and _is_front(target, aroot, cx):
