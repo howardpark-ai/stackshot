@@ -161,6 +161,15 @@ check("4 the field adds no text to the ask: the brief and the row carry no canva
 item(12, status="completed", mover=None, canvas=96, outcome="done", reason="x"); b = ui_render.Board(f"{tmp}/store")
 check("4 a completed item draws no line", 'class="askcanvas"' not in b.item_html("a12", answer=BOX), None)
 set_dir = _cfg.CFG.get("ui", {}).pop("locale_dir", None)
+# a typed link to the item's own canvas is the canvas line already: drawn once; a link to another canvas still shows
+put_canvas(330, "Own canvas"); put_canvas(328, "Other canvas")
+dec(30, canvas=330, links=[{"label": "Own canvas page", "url": "https://stackshot.example.test/board/canvas/330"}, {"label": "Other canvas page", "url": "https://stackshot.example.test/board/canvas/328"}])
+b = ui_render.Board(f"{tmp}/store"); ym = {r["gid"]: (r, m) for r, m in b.home_pairs()[home.YOUR_MOVE]}
+BOX30 = {**BOX, "action": "/items/a30/answer"}
+with i18n.use("en"):
+    for where, h in (("home row", b.home_row(*ym["a30"], home.YOUR_MOVE)), ("item page", b.item_html("a30", answer=BOX30)), ("brief", ui_brief.article(b, "a30", BOX30)[0])):
+        got = {n: len(re.findall(rf'class="(?:reflink|askcanvas-link)" href="[^"]*/canvas/{n}"', h)) for n in (330, 328)}
+        check(f"4 {where}: canvas 330 as the field and as a link is drawn once beside the ask (the canvas block of the item page is another element), a link to canvas 328 still shows", got == {330: 1, 328: 1}, got)
 
 # ================================================================ 5. the migration
 dec(20, ask=ASK_LINK); dec(21, ask=ASK_LINK.replace("/canvas/96", "/canvas/999")); dec(22, ask=f"Decide: {LINK} · Recommend: A · Stakes: s · By: no date"); dec(23, ask=ASK_LINK, canvas=12); dec(24)
