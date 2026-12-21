@@ -589,7 +589,7 @@ fresh(); R.snapshot(); pg = R2.page_html(ui_render.Board(str(T / "store")), R.sn
 check("the script polls every 30 s only while the tab is visible", "setInterval(function(){if(!document.hidden)load()},30000)" in pg, pg[-1200:])
 check("…and loads at once when the tab becomes visible again", "visibilitychange" in pg and "if(!document.hidden)load()" in pg)
 check("…a failed or non-JSON reply (an expired sign-in) marks the table stale and says so", "data-stale" in pg and "sign in again" in pg and "Not refreshed since " in pg and "indexOf('json')<0" in pg)
-check("…a stale table is drawn muted by a [data-stale] rule", "[data-stale]{opacity:" in pg and 'id="rn-note"' in pg)
+check("…a stale table is drawn muted by an #rn-body[data-stale] rule (not the header chip, whose data-stale is a number of seconds)", "#rn-body[data-stale]{opacity:" in pg and 'id="rn-note"' in pg)
 
 
 # 8h. an abandoned "building" mark (a build that never came back) does not stop the next request from rebuilding
