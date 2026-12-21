@@ -182,6 +182,33 @@ canvas(9, chr(0xD55C) * 12, ["<html><body><p>".encode() + (chr(0xD55C) * 20).enc
 fake3 = Fake(); translator(fake3).canvas(9)
 check("translator: a page that is Korean already sends nothing", not fake3.calls, fake3.calls)
 
+# a deliverable keeps its own language: a Korean draft and an English draft on one page
+KDRAFT = chr(0xC624) + chr(0xB298) + " " + chr(0xCD9C) + chr(0xC2DC) + chr(0xD588) + chr(0xC2B5) + chr(0xB2C8) + chr(0xB2E4)
+EDRAFT = "Draft post: we shipped the board today &amp; it is <b>live</b>."
+P3 = ('<html><body><p>Review the two drafts below.</p>'
+      f'<section data-deliverable-lang="en"><h2>English draft</h2><div><p>{EDRAFT}</p></div><p>Thanks for reading</p></section>'
+      f'<section data-deliverable-lang="ko"><p>{KDRAFT}</p></section>'
+      '<p translate="no">Ship note kept as written</p><p TRANSLATE=No>Upper case kept too</p><span translate=no>Unquoted kept</span>'
+      '<div translate="no"><div>Inner box</div><script>var s = "</div>";</script>Tail after inner</div>'
+      '<p translate="yes">Plain words after</p><pre>Fenced block text</pre><p>Run <code>make check</code> now</p>'
+      '<img translate="no" alt="x"><p>Words after a void tag</p></body></html>').encode()
+sha40 = canvas(40, "Drafts to send", [P3])
+fake4 = Fake(); translator(fake4).canvas(40)
+sent4 = "\n".join(fake4.calls)
+kept4 = ("English draft", "Draft post", "Thanks for reading", "Ship note", "Upper case kept", "Unquoted kept", "Inner box", "Tail after inner", KDRAFT, "Fenced block", "make check")
+check("deliverable: no text of a deliverable, translate=no element, pre or code is sent", not any(k in sent4 for k in kept4), sent4)
+check("deliverable: the text around them is sent", all(k in sent4 for k in ("Review the two drafts below.", "Plain words after", "Words after a void tag")), sent4)
+ko_page = tr.canvas_page(40, sha40, P3.decode())
+check("deliverable: the Korean view keeps each deliverable block byte for byte", all(b in ko_page for b in (
+    f'<section data-deliverable-lang="en"><h2>English draft</h2><div><p>{EDRAFT}</p></div><p>Thanks for reading</p></section>',
+    f'<section data-deliverable-lang="ko"><p>{KDRAFT}</p></section>',
+    '<p translate="no">Ship note kept as written</p><p TRANSLATE=No>Upper case kept too</p><span translate=no>Unquoted kept</span>',
+    '<div translate="no"><div>Inner box</div><script>var s = "</div>";</script>Tail after inner</div>',
+    "<pre>Fenced block text</pre>")), ko_page)
+check("deliverable: the other text is translated", KO in ko_page and ko_page.count(KO) == 3, ko_page)
+check("deliverable: a page with no mark gives the same nodes", ct.nodes("<div><p>Plain</p></div>") == ["Plain"] and ct.nodes('<p translate="yes">Yes</p><p data-deliverable-lang="">Empty</p>') == ["Yes", "Empty"], ct.nodes('<p translate="yes">Yes</p><p data-deliverable-lang="">Empty</p>'))
+check("deliverable: an element that never closes keeps the rest of the page", ct.nodes('<p>Before</p><div translate="no"><p>Open to the end') == ["Before"], ct.nodes('<p>Before</p><div translate="no"><p>Open to the end'))
+
 
 class Failing(Fake):
     def __call__(self, system, user, max_tokens):
