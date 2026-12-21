@@ -8,10 +8,17 @@ same on an update; it comes in the one reply with other faults; nothing is writt
 from _create_env import *
 
 D = lambda tail: DESC + "\n- " + tail
+import hashlib
+from stackshot.service import canvas as _canvas_store
+def put_canvas(number, title):      # a canvas record of this board: canvas=<n> is stored only for a canvas the board keeps
+    d = pathlib.Path(_canvas_store.root()) / str(number); d.mkdir(parents=True)
+    page = f"<!doctype html><title>{title}</title><p>{title}</p>".encode(); sha = hashlib.sha256(page).hexdigest(); (d / f"{sha}.html").write_bytes(page)
+    (d / "canvas.json").write_text(json.dumps({"schema": 1, "number": number, "title": title, "item": "a10", "current": {"sha256": sha, "bytes": len(page), "modified": now0 - 600, "session": "home-front"}, "versions": []}))
+put_canvas(296, "The layout")
 out, e = attempt(lambda: mk(description=D("The layout is drawn in canvas 296.")))
 check("create: canvas 296 in the description is refused", e.startswith("Refused: this needs=decision item names canvas 296 in its description in words") and not out, e or out)
-check("create: the refusal gives the board's canvas address and the ask to send", f"[mockup]({CANVAS})" in e and "Decide part" in e, e)
-check("create: the canvas refusal says the link is the board's own address of that canvas", "the board's own address of that canvas" in e, e)
+check("create: the refusal says to pass canvas=296 and hands back no link to put in the ask", "Pass canvas=296" in e and "[mockup](" not in e, e)
+check("create: the canvas refusal says the board draws the canvas on its own line under the question", "on its own line right under the question" in e, e)
 check("create: nothing is written", nfiles() == 0, nfiles())
 out, e = attempt(lambda: mk(description=D("See Mockup #12 for the layout.")))
 check("create: a mockup number is refused too, with the link left to the writer", "names mockup 12 in its description" in e and "[mockup](<the mockup link>)" in e, e or out)
@@ -22,10 +29,10 @@ check("create: a number in an option is refused", "names canvas 296 in its optio
 out, e = attempt(lambda: mk(ask=ask_of("ship the layout of canvas 296")))
 check("create: a number in the ask itself is refused", "names canvas 296 in its ask" in e, e or out)
 
-out, e = attempt(lambda: mk(description=D("The layout is drawn in canvas 296."), ask=ask_of(f"ship the layout [mockup]({CANVAS})")))
-check("the ask holds the link: the mention in the description is fine", created(out), e or out[-300:])
+out, e = attempt(lambda: mk(description=D("The layout is drawn in canvas 296."), canvas=296))
+check("the canvas field is set: the mention in the description is fine", created(out), e or out[-300:])
 out, e = attempt(lambda: mk(description=D(f"Drawn in [canvas 296]({CANVAS}).")))
-check("a link whose words hold the number is judged as a link (refused: not in the ask)", e.startswith("Refused: this needs=decision item links a mockup"), e or out)
+check("a link whose words hold the number is judged as a link (refused: the number goes in canvas=)", e.startswith("Refused: this needs=decision item links canvas 296") and "Pass canvas=296" in e, e or out)
 out, e = attempt(lambda: mk(description=D("The canvas is wide and the mockup is plain.")))
 check("the words with no number are no design: created", created(out), e or out[-300:])
 out, e = attempt(lambda: mk(description=D("Version 2 of the canvas, 3 mockups.")))
@@ -55,6 +62,6 @@ was = raw(1)
 out, e = attempt(lambda: upd(1, description=D("Drawn in canvas 296.")))
 check("update: a bare mention in the description is refused", "names canvas 296 in its description" in e, e or out)
 check("update: nothing is written", raw(1) == was, None)
-out, e = attempt(lambda: upd(1, ask=ask_of(f"ship the layout [mockup]({CANVAS})"), description=D("Drawn in canvas 296.")))
-check("update: the ask holds the link: accepted", not e, e)
+out, e = attempt(lambda: upd(1, canvas=296, description=D("Drawn in canvas 296.")))
+check("update: the canvas field is set with the mention: accepted", not e and rd(1)["metadata"].get("canvas") == 296, e or rd(1)["metadata"])
 finish("create bare canvas scenario")

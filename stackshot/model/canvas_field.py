@@ -34,7 +34,7 @@ def parse(v: Any) -> tuple[int | None, list[str]]:
         return None, [f"canvas is the number of a canvas of this board, not true or false: {FORM}"]
     if isinstance(v, float) and v == int(v):
         v = int(v)
-    if isinstance(v, str) and re.fullmatch(r"\s*#?[0-9]{1,10}\s*", v):
+    if isinstance(v, str) and re.fullmatch(r"[0-9]{1,10}", v.strip().lstrip("#")):      # a bare number, or one with the hash a reader types before it
         v = int(v.strip().lstrip("#"))
     if not isinstance(v, int) or v < 1 or v > 9_999_999_999:
         return None, [f"canvas must be the number of a canvas of this board (a whole number from 1): {FORM}"]
