@@ -32,6 +32,7 @@ One flat dict, `CATALOG`, of dotted key -> `str.format` template, kept in i18n_c
     routing.*  a project's routing page: notices, sessions, anchors and their table heads
     closed.*   the Closed page and the Completed section's pager; js.closed.* are the words its script says
     projects.* the Projects page and its table
+    open.*     the Open items page: its heading (its tabs and empty lines are the home page's own words, state.* and home.empty.*)
     audit.*    the Audits page: its headings, groups (audit.desc.*), paces (audit.pace.*), modes (audit.mode.*), sources (audit.source.*), the findings feed and the run table
     js.colors.*  the three lines of the colour tool that name the app and the words of its preview strip (the tool's own panel words are in shared/colortool.js, which another app pins and which has no table)
 

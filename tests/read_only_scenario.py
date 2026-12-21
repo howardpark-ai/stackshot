@@ -371,6 +371,8 @@ canvas_src = pathlib.Path(STACK, "stackshot/web/routes/canvas.py").read_text(enc
 canvas_at = re.search(r'(?m)^PATH = "([^"]+)"', pathlib.Path(STACK, "stackshot/service/canvas.py").read_text(encoding="utf-8")).group(1)
 for one in (canvas_at + "/{n}", canvas_at + "/{n}/versions/{id}"):
     for path in (one, one + "/raw") + ((one + "/revision",) if "versions" not in one else ()): declared[path] = set(ast.literal_eval(re.search(r'(?m)^_METHODS = (\[[^\]]*\])', canvas_src).group(1)))
+open_src = pathlib.Path(STACK, "stackshot/web/ui/open_items.py").read_text(encoding="utf-8")      # the Open items page and its count feed are built on two constants of their addresses (ui/open_items.py)
+for const in ("ROUTE", "COUNTS_PATH"): declared[re.search(rf'(?m)^{const} = "([^"]+)"', open_src).group(1)] = {"GET"}
 expected = {k:sorted(v | ({"HEAD"} if "GET" in v else set())) for k, v in declared.items()}      # Starlette adds HEAD to a GET route
 cenv = {k: v for k, v in os.environ.items() if k not in ("STACKSHOT_READ_ONLY", "STACKSHOT_URL")}
 cenv.update(HOME=str(N), PYTHONDONTWRITEBYTECODE="1")
