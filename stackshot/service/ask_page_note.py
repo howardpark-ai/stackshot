@@ -33,4 +33,4 @@ def note(gid: str, item: "dict[str, Any] | None" = None) -> str:
         print(f"ask page note: {gid} not read: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
         return ""
     return ("\nnotice: this decision's ask rests on nothing to open: it links no page, the item has no draft and no canvas names it. Link the page it rests on in the ask's Decide part, by the page's own URL "
-            "(an artifact, a document or a mockup page; a canvas by the board's /canvas/<n> address, never by its number), or put the text to decide on in draft, or add a canvas that links this item in its opening part.")
+            "(an artifact, a document or a mockup page), name a canvas of the board with the canvas parameter (canvas=<number>), never as a link or number in the ask, or put the text to decide on in draft, or add a canvas that links this item in its opening part.")
