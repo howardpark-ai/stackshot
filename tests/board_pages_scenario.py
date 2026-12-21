@@ -243,6 +243,18 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     finally:
         os.environ["STACKSHOT_AUTH"] = "off"
 
+    # compression: the home and the JSON polls are gzipped for a client that accepts it, whole for one that does not, and Vary says so
+    import gzip as _gzip
+    rz = c.get("/", headers={"Accept-Encoding": "gzip"}, cookies={_signin._UI_COOKIE: COOKIE}, follow_redirects=False)
+    ri = c.get("/", headers={"Accept-Encoding": "identity"}, cookies={_signin._UI_COOKIE: COOKIE}, follow_redirects=False)
+    check("home with Accept-Encoding gzip: Content-Encoding gzip, Vary has Accept-Encoding, the body is the same page", rz.headers.get("content-encoding") == "gzip" and "accept-encoding" in rz.headers.get("vary", "").lower() and rz.status_code == 200 and "<title" in rz.text, dict(rz.headers))
+    check("home with identity: no Content-Encoding, the plain page, Vary still says Accept-Encoding", ri.status_code == 200 and "content-encoding" not in ri.headers and "accept-encoding" in ri.headers.get("vary", "").lower() and "<title" in ri.text, dict(ri.headers))
+    rf = c.get("/", headers={"Accept-Encoding": "gzip", "X-Sala-Shell": "1"}, cookies={_signin._UI_COOKIE: COOKIE}, follow_redirects=False)
+    vary = rf.headers.get("vary", "").lower()
+    check("the shell's fragment is gzipped too and Vary names both headers", rf.status_code == 200 and "x-sala-shell" in vary and "accept-encoding" in vary, dict(rf.headers))
+    from stackshot.web import compress as _cmp
+    check("compress.accepts: gzip, x-gzip and a q above 0 yes; q=0, identity and nothing no", _cmp.accepts("gzip, br") and _cmp.accepts("x-gzip") and _cmp.accepts("deflate, gzip;q=0.5") and not _cmp.accepts("gzip;q=0") and not _cmp.accepts("identity") and not _cmp.accepts(None))
+
     # the small routes at the root
     r = get("/render-stamp"); check("/render-stamp: the render time of the home", r.status_code == 200 and isinstance(r.json().get("ts"), int) and r.json()["ts"] > 1.7e9, r.text)
     _st = T / "state/anchor-hub/status.json"
@@ -623,8 +635,21 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         _web_board_home._BOARD_HOME["html"] = _web_board_home._BOARD_HOME["html"].replace(f'content="{ts0}"', f'content="{old}"', 1)
         _wapp._board_home_drop(); n1 = _Count.calls
         r = get("/render-stamp")
-        check("render-stamp after a write (a drop): the held stamp at once, never 0", r.status_code == 200 and r.json() == {"ts": old}, r.text)
+        check("render-stamp after a write (a drop): the held stamp at once, never 0", r.status_code == 200 and r.json().get("ts") == old, r.text)
         check("...one background draw ran, and the next poll sees the newer stamp (an open page then fetches the new copy)", settle() and _Count.calls == n1 + 1 and get("/render-stamp").json().get("ts", 0) > old, (_Count.calls, n1))
+        # the stamp's version: the page frame and block fingerprints of the held copy. A draw with the same content has a newer stamp and the same version (an open page then fetches nothing); a changed block changes it
+        held = _web_board_home._BOARD_HOME["html"]
+        vm = re.search(r'<meta name="stackshot-shell" content="([^"]*)">', held), re.search(r'<meta name="stackshot-blocks" content="([^"]*)">', held)
+        r = get("/render-stamp"); v0 = r.json().get("v")
+        check("render-stamp carries v: the held copy's shell and blocks fingerprints joined by |", bool(vm[0] and vm[1]) and v0 == f"{vm[0].group(1)}|{vm[1].group(1)}", (r.text, v0))
+        _wapp._board_home_drop(); n5 = _Count.calls
+        get("/render-stamp"); settle()
+        r = get("/render-stamp")
+        check("a redraw of an unchanged board: a newer or equal stamp and the same v", settle() and _Count.calls == n5 + 1 and r.json().get("v") == v0 and r.json().get("ts", 0) >= old, (r.text, v0))
+        _web_board_home._BOARD_HOME["html"] = _web_board_home._BOARD_HOME["html"].replace(f'name="stackshot-blocks" content="', 'name="stackshot-blocks" content="zz=0 ', 1)
+        check("a changed block fingerprint: another v", get("/render-stamp").json().get("v") != v0)
+        r = get("/render-stamp", headers={"X-Sala-Shell": "1"})
+        check("render-stamp asked by the shell: the same JSON answer", r.status_code == 200 and "ts" in r.json(), r.text)
         # a burst of polls with a slow draw: at most one draw, no waiting
         _wapp._board_home_drop(); n2 = _Count.calls; r2.Board = _Slow; gate.clear()
         t0 = time.time(); rs = [get("/render-stamp") for _ in range(6)]
@@ -681,7 +706,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
             while len(_web_board_home._HOLDS) < n and time.time() < dl: time.sleep(0.01)
             return len(_web_board_home._HOLDS) == n
         stale = threading.Thread(target=hold, args=("stale", f"/render-stamp?after={cur - 1}")); stale.start(); stale.join(10)
-        check("a stale after: answered at once with the stamp held", results["stale"][0].json() == {"ts": cur} and results["stale"][1] < 2, results["stale"][0].text)
+        check("a stale after: answered at once with the stamp held", results["stale"][0].json().get("ts") == cur and results["stale"][1] < 2, results["stale"][0].text)
         th = threading.Thread(target=hold, args=("w", f"/render-stamp?after={cur}")); th.start()
         held_ok = waiters_held(1); time.sleep(0.3)
         check("an after that is the stamp held: the request is held, not answered", held_ok and "w" not in results and th.is_alive())
@@ -696,14 +721,14 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
             th = threading.Thread(target=hold, args=("t", f"/render-stamp?after={cur}")); th.start(); th.join(10)
         finally:
             _rt_board._STAMP_HOLD_S = real_hold
-        check("with no write the hold ends at its limit with the unchanged stamp", results["t"][0].status_code == 200 and results["t"][0].json() == {"ts": cur} and 0.5 < results["t"][1] < 5 and not _web_board_home._HOLDS, (results["t"][0].text, results["t"][1]))
+        check("with no write the hold ends at its limit with the unchanged stamp", results["t"][0].status_code == 200 and results["t"][0].json().get("ts") == cur and 0.5 < results["t"][1] < 5 and not _web_board_home._HOLDS, (results["t"][0].text, results["t"][1]))
         real_max = _web_board_home.HOLD_MAX; _web_board_home.HOLD_MAX = 2; real_hold = _rt_board._STAMP_HOLD_S; _rt_board._STAMP_HOLD_S = 3.0
         try:
             ths = [threading.Thread(target=hold, args=(f"c{i}", f"/render-stamp?after={cur}")) for i in range(2)]
             for x in ths: x.start()
             full = waiters_held(2)
             th = threading.Thread(target=hold, args=("over", f"/render-stamp?after={cur}")); th.start(); th.join(10)
-            check("over the cap of held requests: the plain stamp answer at once, no hold", full and results["over"][0].json() == {"ts": cur} and results["over"][1] < 2 and len(_web_board_home._HOLDS) == 2, (results["over"][0].text, results["over"][1]))
+            check("over the cap of held requests: the plain stamp answer at once, no hold", full and results["over"][0].json().get("ts") == cur and results["over"][1] < 2 and len(_web_board_home._HOLDS) == 2, (results["over"][0].text, results["over"][1]))
             _wapp._board_home_drop()
             for x in ths: x.join(10)
             check("...the held ones still answer on a write, and the slots are free again", all(results[f"c{i}"][0].json()["ts"] > cur for i in range(2)) and settle() and not _web_board_home._HOLDS, [results[f"c{i}"][0].text for i in range(2)])
@@ -732,7 +757,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         from stackshot.web import stopping as _stopping
         th = threading.Thread(target=hold, args=("stop", f"/render-stamp?after={cur}")); th.start(); waiters_held(1)
         _stopping.begin(); t_stop = time.time(); th.join(10)
-        check("a held request is released when the server is told to stop", "stop" in results and results["stop"][0].json() == {"ts": cur} and time.time() - t_stop < 2, results.get("stop"))
+        check("a held request is released when the server is told to stop", "stop" in results and results["stop"][0].json().get("ts") == cur and time.time() - t_stop < 2, results.get("stop"))
         _stopping._STOP = False
         if _stopping._EVENT is not None: _stopping._EVENT.clear()
         # a client that goes away mid-hold frees its slot at once, not at the next wake or the limit
@@ -760,7 +785,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
         finally:
             _stopping._EVENT = real_event
         check("a client that disconnects mid-hold: the request ends and its slot is free before any write or the limit", held and freed and not _web_board_home._HOLDS, (held, freed, len(_web_board_home._HOLDS)))
-        r = get("/render-stamp?after=abc"); check("an after that is no number: the plain answer", r.status_code == 200 and r.json() == {"ts": cur}, r.text)
+        r = get("/render-stamp?after=abc"); check("an after that is no number: the plain answer", r.status_code == 200 and r.json().get("ts") == cur, r.text)
     finally:
         gate.set(); settle(); r2.Board = real_board; _wapp._board_home_drop(); _web_board_home._BOARD_HOME.update(html=None, drawn=0, failed=0.0)
 

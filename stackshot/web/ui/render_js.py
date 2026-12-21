@@ -94,7 +94,7 @@ _FOLD_HEAD = ("<script>(function(){if(!window.MutationObserver)return;"
 # The header's height: the sticky header (a phone's is not sticky) is as tall as `--hdr` says, which the rows' and sections' scroll margin and a notice that sticks under it read. One copy for home (which swaps its blocks: the
 # swap event) and for every other page (panel_tail).
 _HDR_JS = ("(function(){var h=document.querySelector('header.top');if(!h)return;function hdr(){document.documentElement.style.setProperty('--hdr',(getComputedStyle(h).position==='sticky'?h.offsetHeight:0)+'px')}"
-           "hdr();window.addEventListener('resize',hdr);document.addEventListener('stackshot:swapped',hdr)})();")
+           "hdr();var hr=0;window.addEventListener('resize',function(){if(hr)return;hr=requestAnimationFrame(function(){hr=0;hdr()})});document.addEventListener('stackshot:swapped',hdr)})();")
 # The age on a page that is not home (home's tick does the same for the whole page): the stamp's text redrawn every 30 s from its data-ts and the old class set past data-stale. A page without the line does nothing.
 _STAMP_JS = ("<script>(function(){var g=document.getElementById('rendered'),s=g&&g.querySelector('[data-ts]');if(!s)return;"
              + _AGE_FN +
@@ -246,7 +246,7 @@ var y=window.scrollY,c=getComputedStyle(t),b=(parseFloat(c.borderTopWidth)||0)+(
 t.style.height='auto';var s=t.scrollHeight+b;t.style.height=Math.min(s,m)+'px';t.style.overflowY=s>m?'auto':'hidden';if(window.scrollY!==y)window.scrollTo(window.scrollX,y)}
 function agAll(){[].forEach.call(document.querySelectorAll('.abox textarea'),ag)}
 document.addEventListener('input',function(e){var t=e.target;if(t&&t.matches&&t.matches('.abox textarea'))ag(t)});
-document.addEventListener('reset',function(){setTimeout(agAll,0)});window.addEventListener('resize',agAll);
+document.addEventListener('reset',function(){setTimeout(agAll,0)});var agR=0;window.addEventListener('resize',function(){if(agR)return;agR=requestAnimationFrame(function(){agR=0;agAll()})});
 agAll();document.addEventListener('stackshot:swapped',agAll);document.addEventListener('stackshot:inserted',agAll);window.addEventListener('pageshow',agAll)})();"""
 # The For you list's "seen": the form is a plain POST to /for-you/seen that works without script; with script the page
 # sends it as a fetch and drops the row (or every row, for "mark all seen") without leaving the board, and the count with it. One listener on
@@ -359,6 +359,8 @@ _BFCACHE_JS = "<script>window.addEventListener('pageshow',function(e){if(e.persi
 # warn banner, retried every 15 s until it answers; a newer render → the page updates itself in place, or the "newer board"
 # banner while a popover is open, a field has focus or text is selected, or an answer form holds a picked card or a typed note. That check comes before the frame check below: a refresh already on its way when
 # he picks, whose page differs in its frame (a deploy), would otherwise reload the page and take the pick and the note with it (tests/decision_pick_check.py).
+# The stamp is the draw time and moves with every redraw, changed or not: /render-stamp also answers `v` (the held copy's stackshot-shell and stackshot-blocks metas joined by `|`), and a page whose own metas
+# read the same takes the new stamp (quiet()) without fetching the page, since nothing in it would be swapped.
 # In place, not a reload (the board "flickers" every few minutes, since every board write
 # republishes it): the script fetches the page itself (same URL, uncached; a redirect or a non-OK answer reads as unreachable,
 # as the stamp does), parses it, and swaps only the top-level blocks (the stat tiles, Need your call (agents), Machines, Anchor hub,
@@ -411,16 +413,20 @@ inflight=fetch(location.pathname+location.search,{cache:'no-store',credentials:'
 .then(function(t){var k;try{k=apply(t)}catch(e){k='fail'}
 if(k==='fail')fallback(ts);else if(k==='old'){tried=ts;newer=true}else if(k==='busy')newer=true;else{newer=false;ss(KF,null)}})
 .then(function(){inflight=null},function(e){inflight=null;throw e});return inflight}
-function seen(ts){if(!R||ts<=R){newer=false;ss(KF,null);return}
+function same(v){return typeof v==='string'&&!!SH&&!!BM&&v===SH.content+'|'+BM.content}
+function quiet(ts){var g=document.getElementById('rendered'),s=g&&g.querySelector('[data-ts]');R=ts;M.content=String(ts);newer=false;ss(KF,null);
+if(s){s.setAttribute('data-ts',String(ts));if(Date.now()/1000-ts<60)s.textContent=SST('age.now');g.className=g.className.replace(/(^|\s)old(?=\s|$)/g,'')}}
+function seen(ts,v){if(!R||ts<=R){newer=false;ss(KF,null);return}
+if(same(v)){quiet(ts);return}
 document.dispatchEvent(new CustomEvent('stackshot:newer',{detail:ts}));
 if(tried===ts){newer=true;return}return update(ts)}
 function poll(){if(out)return;var t=Date.now();if(t-last<2000)return;last=t;clearTimeout(timer);document.dispatchEvent(new Event('stackshot:poll'));
 fetch('@ROOT@/render-stamp',{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'}}).then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.json()})
-.then(function(d){if(!d||typeof d.ts!=='number')throw 0;down=false;lastts=d.ts;return seen(d.ts)}).catch(function(){if(!out)down=true})
+.then(function(d){if(!d||typeof d.ts!=='number')throw 0;down=false;lastts=d.ts;return seen(d.ts,d.v)}).catch(function(){if(!out)down=true})
 .then(function(){draw();if(!out){timer=setTimeout(poll,down?15000:60000);hang()}})}
 function hang(){if(out||held||document.hidden)return;var a=Math.max(R,lastts),t=Date.now(),c=window.AbortController?new AbortController():null;held=c||{abort:function(){}};var me=held;
 fetch('@ROOT@/render-stamp?after='+a,{cache:'no-store',credentials:'same-origin',headers:{'Accept':'application/json'},signal:c?c.signal:undefined}).then(function(r){if(r.status===401){out=true;throw 0}if(!r.ok||r.redirected)throw 0;return r.json()})
-.then(function(d){if(!d||typeof d.ts!=='number')throw 0;if(held===me)held=null;down=false;lastts=d.ts;var m=d.ts>a||Date.now()-t>=5000;return Promise.resolve(seen(d.ts)).catch(function(){}).then(function(){draw();if(m)hang()})}).catch(function(){if(held===me)held=null;draw()})}
+.then(function(d){if(!d||typeof d.ts!=='number')throw 0;if(held===me)held=null;down=false;lastts=d.ts;var m=d.ts>a||Date.now()-t>=5000;return Promise.resolve(seen(d.ts,d.v)).catch(function(){}).then(function(){draw();if(m)hang()})}).catch(function(){if(held===me)held=null;draw()})}
 document.addEventListener('visibilitychange',function(){if(document.hidden&&held){var c=held;held=null;try{c.abort()}catch(e){}}})
 window.addEventListener('focus',poll);window.addEventListener('online',poll);
 window.addEventListener('offline',function(){down=true;draw()});

@@ -416,7 +416,7 @@ H.addEventListener('dblclick',fresh);
 H.addEventListener('keydown',function(e){if(e.ctrlKey||e.metaKey||e.altKey)return;var d=e.key==='ArrowLeft'?1:e.key==='ArrowRight'?-1:0;
 if(e.key==='Enter'){e.preventDefault();e.stopPropagation();fresh();return}
 if(!d)return;e.preventDefault();e.stopPropagation();widen(wide()+d*(e.shiftKey?64:16),true)});
-window.addEventListener('resize',function(){W.apply(W.read());grip()})}
+var rz=0;window.addEventListener('resize',function(){if(rz)return;rz=requestAnimationFrame(function(){rz=0;W.apply(W.read());grip()})})}
 function mark(){all('li.irow.is-open').forEach(function(li){li.classList.remove('is-open')});var li=cur&&rowFor(cur.k);if(li)li.classList.add('is-open')}
 // the sheet is modal: the rest of the page is inert under it. The panel on a wide screen is not, the lists stay in use beside it
 function lay(){var on=!!cur,n=on&&MQ.matches;root.classList.toggle('sheet',n);scrim.hidden=!n;if(n)P.setAttribute('aria-modal','true');else P.removeAttribute('aria-modal');

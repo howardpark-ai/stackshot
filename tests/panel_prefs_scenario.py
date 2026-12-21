@@ -229,7 +229,7 @@ def part_open():
         check("closed: the home's shell and block fingerprints are the open page's (the in-place update keeps working)", all(
             re.search(rf'<meta name="stackshot-{k}" content="([^"]*)">', shut["home"]).group(1) == re.search(rf'<meta name="stackshot-{k}" content="([^"]*)">', base["home"]).group(1) for k in ("shell", "blocks")))
         check("closed: the kept draw of the home is still open (the state is put in per person on the way out)", state(_web_board_home._BOARD_HOME["html"]) == "open")
-        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[MINA]); rr = c.get("/")
+        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[MINA]); rr = c.get("/", headers={"Accept-Encoding": "identity"})
         check("closed: Content-Length matches the body served", int(rr.headers["content-length"]) == len(rr.content), (rr.headers["content-length"], len(rr.content)))
         check("another signed-in person still gets it open, on every page", all(state(get(p, NOOR).text) == "open" for _, p in PAGES))
         check("nobody signed in still gets it open, on every page", all(state(get(p, None).text) == "open" for _, p in PAGES))
@@ -557,7 +557,7 @@ def part_order():
         check("saved: the home's shell and block fingerprints are the default page's (the in-place update keeps working)", all(
             re.search(rf'<meta name="stackshot-{k}" content="([^"]*)">', ordered["home"]).group(1) == re.search(rf'<meta name="stackshot-{k}" content="([^"]*)">', base["home"]).group(1) for k in ("shell", "blocks")))
         check("saved: the kept draw of the root home is still in the default order (the order is put in per person on the way out)", sections(_web_board_home._BOARD_HOME["html"])[0] == DEFAULT)
-        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[MINA]); rr = c.get("/")
+        c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE[MINA]); rr = c.get("/", headers={"Accept-Encoding": "identity"})
         check("saved: Content-Length matches the body served", int(rr.headers["content-length"]) == len(rr.content), (rr.headers["content-length"], len(rr.content)))
         check("another signed-in person gets the default order", sections(get("/", NOOR).text)[0] == DEFAULT)
         check("nobody signed in (auth off) gets the default order", sections(get("/", None).text)[0] == DEFAULT)
