@@ -14,9 +14,15 @@ A fault of the check (a roster that cannot be built) writes one stderr line and 
 Rules (`UNKNOWN_SENDER`, `OTHER_BOARD`), for a write by a sender that is no person of the board:
     unknown-sender   the roster lists no agent of that name (or an old name of one)
     other-board      the roster lists it on another board, and it is no personal board's user agent
-Stdlib plus the config, the roster and the access log."""
+
+The key of a direct connection (stage three): a caller may send the agent key the launcher issued (service/agent_key_store.py) in the request header `HEADER`. In mode observe or enforce, `verify` looks the key up for each
+write, keeps the agent it proves in `VERIFIED` for the rest of that call, and writes one `agent_key_mismatch` access-log line when the key proves nobody (`key-unknown`) or proves another agent than the sender the call
+writes (`sender-differs`). It blocks nothing and changes no item or message field, in any mode; a call with no key writes nothing. The line holds the tool, the board, the verified agent as `actor` and the claimed sender
+in `detail` (each only when it has the shape of a name, else `?`), never the key. A sender written as an old name or alias of the agent is the same agent where the sessions registry can tell. Mode off reads no header and no file.
+Stdlib plus the config, the roster, the key store and the access log."""
 from __future__ import annotations
 
+import contextvars
 import re
 import sys
 import time
@@ -25,12 +31,18 @@ from typing import Any, Callable
 
 from stackshot.core import access_log as _access
 from stackshot.core import config as _cfg
+from stackshot.fleet import sessions_registry as _sr
+from stackshot.service import agent_key_store as _store
 from stackshot.service import tool_access as _tools
 
 OFF, OBSERVE, ENFORCE = "off", "observe", "enforce"
 MODES = (OFF, OBSERVE, ENFORCE)
 UNKNOWN_SENDER, OTHER_BOARD = "unknown-sender", "other-board"
 EVENT = "agent_key_shadow"
+MISMATCH_EVENT = "agent_key_mismatch"
+KEY_UNKNOWN, SENDER_DIFFERS = "key-unknown", "sender-differs"
+HEADER = "x-stackshot-agent-key"      # the one request header that carries the key (HTTP names are case-blind)
+VERIFIED: contextvars.ContextVar[str] = contextvars.ContextVar("agent_key_verified", default="")      # the agent the call's key proves ("" when none was sent or it proves nobody); set by `_AgentKeys` for the length of one tool call
 ROSTER_TTL = 60.0          # seconds a built roster is reused: the check runs on every tool call and building one reads the record, the pages and the other boards' roles
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")      # the shape of a session name (web/requestlog.py): the only sender text a log line keeps
 
@@ -115,3 +127,43 @@ def check(tool: str, args: Any, *, world: Callable[[], World] | None = None) -> 
         from fastmcp.exceptions import ToolError          # at the call: the check of mode off needs none
         raise ToolError(refusal_text(rule, sender, board))
     _access.event(EVENT, "refused", actor=sender.casefold() if _NAME.fullmatch(sender.casefold()) else "?", board=board, reason=rule, tool=tool)
+
+
+def verified() -> str:
+    """The agent the current call's key proves, or "" (no key, an unknown key, mode off, or outside a call)."""
+    return VERIFIED.get()
+
+
+def _name(text: str) -> str:
+    t = text.casefold()
+    return t if _NAME.fullmatch(t) else "?"
+
+
+def _same_agent(sender: str, agent: str) -> bool:
+    """Whether the written sender is the agent the key proves: the registry answers by permanent id (so an old name or an alias is the same agent); where it cannot tell, the names are compared case-folded."""
+    r = _sr.same(sender, agent)
+    return r if r is not None else _name(sender) == _name(agent)
+
+
+def verify(tool: str, args: Any, headers: Any) -> str:
+    """The agent the request's key proves ("" for none), and one `agent_key_mismatch` line when a write's key proves nobody or another agent than its sender. Mode off returns "" without reading the key. Never raises, never blocks."""
+    try:
+        if mode() == OFF:
+            return ""
+        key = headers.get(HEADER) if hasattr(headers, "get") else None
+        if not isinstance(key, str) or not key.strip():
+            return ""
+        agent = _store.agent_for_key(key.strip()) or ""
+        a = args if isinstance(args, dict) else {}
+        if not _tools.is_write(tool, a):
+            return agent
+        sender = re.sub(r"\s+", " ", a["sender"]).strip() if isinstance(a.get("sender"), str) else ""
+        board = a["board"].strip() if isinstance(a.get("board"), str) and a["board"].strip() else ""
+        if not agent:
+            _access.event(MISMATCH_EVENT, "observed", actor="?", board=board, reason=KEY_UNKNOWN, tool=tool, detail={"claimed": _name(sender)} if sender else None)
+        elif sender and not _same_agent(sender, agent):
+            _access.event(MISMATCH_EVENT, "observed", actor=_name(agent), board=board, reason=SENDER_DIFFERS, tool=tool, detail={"claimed": _name(sender)})
+        return agent
+    except Exception as e:  # noqa: BLE001 — a key that cannot be checked costs nothing
+        print(f"agent keys: key not checked for {tool}: {e.__class__.__name__}", file=sys.stderr, flush=True)
+        return ""

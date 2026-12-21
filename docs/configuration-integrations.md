@@ -216,7 +216,7 @@ Only writes are judged (`stackshot/service/tool_access.py` lists each tool as a 
 
 ## Agent keys: the key store
 
-Stage two of the per-agent key plan keeps one key for each agent and nothing else: no request reads a key yet, `[agent_keys] mode` above still judges the sender a call claims, and no setting is added. The launcher issues a key when it starts or restarts an agent's session (the new key replaces the old one) and revokes it when the agent is retired. A key never expires by time. It sits in the session's environment and is never shown to the model.
+Stage two of the per-agent key plan keeps one key for each agent and nothing else: the store itself reads and judges nothing (the header of a call is read by the section below), and no setting is added. The launcher issues a key when it starts or restarts an agent's session (the new key replaces the old one) and revokes it when the agent is retired. A key never expires by time. It sits in the session's environment and is never shown to the model.
 
 The store is `agent-keys.json` in `[paths] state`, one file for each board, mode `0600`, written to a temporary file beside it and renamed over it. A key is `ssk_` and 43 random characters (256 bits), so a leaked one is found by searching for the prefix. The file keeps only the sha256 of each key, with the agent, the board, the creation time and the issuing machine; one agent has one entry, whatever the case of its name. A file that cannot be read is never overwritten: the tool refuses and the other agents keep their keys.
 
@@ -229,6 +229,20 @@ The launcher runs `stackshot/tools/agent_keys.py` on the box that hosts the boar
 | `list` | Name, board, creation time and machine of each agent that holds a key. Never a key or a hash. |
 
 Exit 0 on success, 1 when the store cannot be read or written, 2 for a bad call. There is no route and no MCP tool for it, so a session can neither issue a key nor read one. `agent_for_key(key)` in `stackshot/service/agent_key_store.py` answers the agent a key belongs to (a constant-time compare against every stored hash) and is what the next stage calls.
+
+## Agent keys: the key on a direct connection
+
+Stage three: a caller that connects straight to the board may send its agent key in one request header, `X-Stackshot-Agent-Key` (the name is not case sensitive). With `[agent_keys] mode` at `observe` or `enforce`, the server looks the key up in the store for each tool call that writes, keeps the agent it proves for the rest of that call (`agent_keys.VERIFIED`, a context variable; `agent_keys.verified()` reads it), and compares it with the `sender` the call writes. Nothing is blocked and no item or message field changes, in any mode. With `off` (the default) the header and the key file are not read.
+
+A write whose key proves nobody, or proves another agent than its sender, writes one `agent_key_mismatch` line to the access log: `outcome` `observed`, `tool`, `board` (the call's `board` argument, else empty), `actor` (the verified agent, or `?` when the key proves nobody), `reason` `sender-differs` or `key-unknown`, and `detail.claimed` (the sender the call wrote). A name is kept only when it has the shape of a session name, else `?`. A call with no key writes nothing, and the line never holds a key. A sender written as an old name or alias of the key's agent is the same agent where the sessions registry can tell; where it cannot, the two names are compared without case. A key that cannot be checked writes one stderr line and the call goes on. The store file is read again only when its inode, time or size changes, so a revoke or a new key shows at the next call.
+
+The header is not applied anywhere yet. A Caddy that proxies the board forwards request headers as they are, so it needs no line; to say it outright, put this in the `reverse_proxy` block (documented, not applied):
+
+```
+header_up X-Stackshot-Agent-Key {http.request.header.X-Stackshot-Agent-Key}
+```
+
+The front door does not pass the header to a backend (it forwards only the headers it sets itself), so a call through a front door carries no key to read until a later stage says otherwise.
 
 ## Brain spend cap
 

@@ -12,6 +12,10 @@ it with the rule named. Covers:
   7  fault       a roster that cannot be built lets the call through in every mode
   8  middleware  `_AgentKeys` is the one place: the tool runs after an observed call and not after an enforced refusal; it is added to the server
 
+  9  header      the agent key header of a call (stage three): off reads nothing; observe/enforce verify the key, keep the agent in `VERIFIED` for the call and reset it after, and write one `agent_key_mismatch`
+                 line for a write whose key proves nobody (`key-unknown`) or another agent than its sender (`sender-differs`); no line for a match, a read or a call with no key; nothing is ever refused for a
+                 key, no key text reaches the line, a fault of the check lets the call through
+
     tests/run-suite agent_keys_shadow         -> exit 0 / 1"""
 import asyncio, io, json, os, pathlib, re, sys, types, contextlib
 
@@ -33,6 +37,7 @@ from stackshot.service import agent_keys as ak
 from stackshot.tools import rulebook_scan as _scan
 from stackshot.web import middleware as _mw
 from stackshot.service import tool_access as _acc
+from stackshot.service import agent_key_store as _ks
 
 ran, fails = [], []
 def check(name, cond, got=None):
@@ -188,6 +193,71 @@ app_src = (pathlib.Path(STACK) / "stackshot/web/app.py").read_text(encoding="utf
 check("the server adds the check after the argument-shape refusal", app_src.index("add_middleware(_ArgShape(mcp))") < app_src.index("add_middleware(_AgentKeys())"))
 check("the example config documents the key with mode off", re.search(r'(?m)^# mode = "off"', (pathlib.Path(STACK) / "stackshot.example.toml").read_text(encoding="utf-8")) is not None)
 check("the docs name the key and the three modes", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("`[agent_keys] mode`", "`observe`", "`enforce`", "agent_key_shadow")))
+
+# ---- 9 header
+def mlines(): return [r for r in lines_of(ak.MISMATCH_EVENT)]
+def lines_of(ev):
+    out = []
+    for f in sorted((T / "state/access").glob("*.jsonl")) if (T / "state/access").exists() else []:
+        out += [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+    return [r for r in out if r["event"] == ev]
+KEY = _ks.issue("home-front", board="main", machine="box-a"); KEY_B = _ks.issue("team-back", board="main", machine="box-a")
+H = ak.HEADER
+check("the header name is one lower-case word of hyphens", H == "x-stackshot-agent-key")
+for m in (None, "off", "bogus"):
+    set_mode(m); before = len(mlines())
+    check(f"{m}: verify reads no key and writes no line", ak.verify("update", {"sender": "team-back"}, {H: KEY}) == "" and len(mlines()) == before)
+for m in (ak.OBSERVE, ak.ENFORCE):
+    set_mode(m); n0 = len(mlines())
+    check(f"{m}: a key that proves the sender is verified and writes no line", ak.verify("update", {"sender": "Home-Front"}, {H: KEY}) == "home-front" and len(mlines()) == n0)
+    check(f"{m}: a key and no sender is verified and writes no line", ak.verify("update", {}, {H: KEY}) == "home-front" and len(mlines()) == n0)
+    check(f"{m}: no key, an empty key or a header of another name writes no line and verifies nobody", all(ak.verify("update", {"sender": "x"}, h) == "" for h in ({}, {H: ""}, {H: "  "}, {"x-other": KEY}, None, {H: 5})) and len(mlines()) == n0)
+    check(f"{m}: a read by another sender with a key writes no line", ak.verify("get", {"sender": "team-back"}, {H: KEY}) == "home-front" and len(mlines()) == n0)
+    got = ak.verify("update", {"sender": "team-back", "board": "main", "item_id": "9", "subject": "private text"}, {H: KEY})
+    ls = mlines()[n0:]
+    check(f"{m}: a key of one agent on a write by another logs sender-differs, still verifies the key's agent",
+          got == "home-front" and len(ls) == 1 and (ls[0]["outcome"], ls[0]["actor"], ls[0]["reason"], ls[0]["tool"], ls[0]["board"], ls[0]["detail"]) == ("observed", "home-front", ak.SENDER_DIFFERS, "update", "main", {"claimed": "team-back"}), ls)
+    check(f"{m}: the line holds no key and no argument text", KEY not in json.dumps(ls) and "private text" not in json.dumps(ls))
+    n1 = len(mlines()); bogus = "ssk_" + "q" * 43
+    got = ak.verify("message", {"sender": "someone"}, {H: bogus}); ls = mlines()[n1:]
+    check(f"{m}: a key that proves nobody logs key-unknown with actor ?", got == "" and len(ls) == 1 and (ls[0]["actor"], ls[0]["reason"], ls[0]["detail"]) == ("?", ak.KEY_UNKNOWN, {"claimed": "someone"}) and bogus not in json.dumps(ls), ls)
+    n2 = len(mlines()); ak.verify("update", {"sender": "Bad Name (script)"}, {H: KEY})
+    check(f"{m}: a claimed sender that is no name is kept as ?", mlines()[n2:][0]["detail"] == {"claimed": "?"}, mlines()[n2:])
+    n3 = len(mlines()); ak.verify("update", {"sender": "x"}, {H: "\udc80"})
+    check(f"{m}: a key that cannot be hashed logs key-unknown and raises nothing", len(mlines()) == n3 + 1)
+class _Boom:
+    def get(self, *_): raise RuntimeError("boom")
+set_mode(ak.OBSERVE); err = io.StringIO()
+with contextlib.redirect_stderr(err): got = ak.verify("update", {"sender": "x"}, _Boom())
+check("a fault of the check verifies nobody with one stderr line", got == "" and err.getvalue().startswith("agent keys: key not checked for update"), err.getvalue())
+seen = []
+async def drive2(tool, args, headers):
+    async def nxt(ctx): seen.append(ak.verified()); return "result"
+    ctx = types.SimpleNamespace(message=types.SimpleNamespace(name=tool, arguments=args))
+    _mw.get_http_headers = lambda include=None: headers
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        try: return "ok", await _mw._AgentKeys().on_call_tool(ctx, nxt)
+        except ToolError as e: return "refused", str(e)
+_real_headers = _mw.get_http_headers
+ak._cache = (10 ** 12, WORLD); ak.time.monotonic = lambda: 10 ** 12 + 1      # the fixture world again for the tool's own check
+try:
+    set_mode("observe"); n = len(mlines())
+    check("middleware: the tool sees the verified agent, the variable is reset after, and a mismatch is logged but the call runs",
+          asyncio.run(drive2("update", {"sender": "team-back"}, {H: KEY})) == ("ok", "result") and seen == ["home-front"] and ak.verified() == "" and len(mlines()) == n + 1, (seen, len(mlines()) - n))
+    seen.clear(); st = asyncio.run(drive2("update", {"sender": "home-front"}, {}))
+    check("middleware: no key leaves the verified agent empty", st == ("ok", "result") and seen == [""])
+    set_mode("off"); seen.clear(); n = len(mlines())
+    asyncio.run(drive2("update", {"sender": "team-back"}, {H: KEY}))
+    check("middleware, off: no agent is kept and no line written", seen == [""] and len(mlines()) == n)
+    set_mode("enforce"); seen.clear(); n = len(mlines())
+    st = asyncio.run(drive2("update", {"sender": "other-bot", "item_id": "1"}, {H: KEY}))
+    check("middleware, enforce: a key never refuses a call; the claimed-sender rule alone does, as before", st[0] == "refused" and "another board" in st[1] and seen == [])
+    st = asyncio.run(drive2("update", {"sender": "team-back"}, {H: KEY}))
+    check("middleware, enforce: a key that proves another agent than a sender of the board's own is not refused", st == ("ok", "result") and seen == ["home-front"])
+finally:
+    _mw.get_http_headers = _real_headers; ak.time.monotonic = _orig_mono
+check("the docs name the header, both reasons and the event", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("X-Stackshot-Agent-Key", "agent_key_mismatch", "sender-differs", "key-unknown", "header_up")))
 
 print(("ok" if not fails else "FAILED") + f": agent keys shadow scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)
