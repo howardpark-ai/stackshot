@@ -6,6 +6,44 @@ Each entry is written by a scheduled release job, in a pull request of its own t
 
 There is no "Unreleased" section: a change is listed once the version that carries it is tagged, so the file lags the tag by about a day.
 
+## v0.1.17 - 2026-12-21
+
+### Features
+
+- feat(sessions): serve /chat and /s/<name> at the board address behind chat_at_root (#1420)
+- feat(web): answer the sala app's cold start at the root with its chat page (#1421)
+- feat(health): list a parked item with an open step and no basis left on its wait (#1429)
+- feat(web): the arrival line names the request's host and app token (#1434)
+- feat(health): wake the mover of a stale wait when its basis happens (#1442)
+
+### Fixes
+
+- fix(answers): accept a listed app origin as the board's own page for a request with a valid app cookie (#1423)
+- fix(brief): a decision on a settled question names the closed decision in its Searched line (#1424)
+- fix(client): a clients file that is not an object answers 401, and /client and /keys leave no arrival line (#1426)
+- fix(splitter): the app-only listener answers 404 on /keys (#1428)
+- fix(web): the app's sign-in opens every page its sidebar reaches (#1430)
+- fix(waits): a wait on a decision or an event names it, and the answer wakes the item (#1431)
+- fix(health): flag a parked wait whose named item was answered or closed (#1432)
+- fix(green-tick): a held pull request is alarmed as a hold and wakes its owner (#1433)
+- fix(panel): draw a comment's image in the item panel's timeline (#1435)
+- fix(update): clear_wait alone ends an event wait kept beside an outside need (#1437)
+- fix(green-pr): route every notice tag the green pass sends to a mover as a wake (#1438)
+- fix(update): clear_wait drops the old date fields of an item that waited (#1441)
+- fix(update): a held close drops the wait it stored (#1443)
+- fix(wakes): a wait ended by a wake pass, a close or an anchor notice drops the old ask_by (#1445)
+- fix(waits): a date wait that ends through the watchers drops its ask_by (#1446)
+
+### Other
+
+- docs(changelog): v0.1.16 (#1418)
+- docs(principles): add the principles page and its test (#1419)
+- refactor(registry): split the hot registry readers into a thin shell and a body helper (#1425)
+- test(web): the app origin check ignores the Host header (#1427)
+- A park with build steps unstarted is accepted and turned into a proof step (#1436)
+- docs(board-kinds): define a personal and a shared board in one page, with a test (#1439)
+- docs(tool-text): say once what create and update refuse most (#1444)
+
 ## v0.1.16 - 2026-12-20
 
 ### Features
