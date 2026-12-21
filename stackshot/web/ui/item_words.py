@@ -14,6 +14,7 @@ import functools
 import re
 from typing import Any, Iterator, Mapping
 
+from stackshot.core.keep_span import unkeep
 from stackshot.model import step_commands as _sc, steps as _steps
 from stackshot.service import translate as _translate
 from stackshot.web import i18n as _i18n
@@ -147,7 +148,7 @@ def tr(text: Any) -> Any:
 
 def options(opts: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The options as a page words them: what is shown in Korean, `label` and `line` (what a pick posts and is matched on) as stored."""
-    return [{**o, "shown": tr(o.get("shown", o["label"])), "shown_line": tr(o.get("shown_line", o["line"]))} for o in opts]
+    return [{**o, "shown": unkeep(tr(o.get("shown", o["label"]))), "shown_line": unkeep(tr(o.get("shown_line", o["line"])))} for o in opts]      # a `{keep}` marker is never drawn: the lookup above is on the stored text, the markers go after it
 
 
 def control(item: dict[str, Any]) -> str:
