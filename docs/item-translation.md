@@ -102,3 +102,7 @@ stackshot translate --backfill --cap-usd 10
 ```
 
 Translates open items, then closed ones, then the earlier versions the store's git history holds. `--cap-usd` is required and counts every backfill run so far, apart from the daily cap; without it nothing is sent. A run that stops (the cap, the service, Ctrl-C) goes on where it was when run again, because what is cached is not sent again. `[translate] enabled` must be `true`. From a checkout, run it as `uv run --extra server stackshot translate --backfill --cap-usd 10`.
+
+## An open decision is read whole or not translated
+
+The translator stores one string at a time, so for a while an open decision has its ask in Korean and its options not. While any string the panel shows (subject, ask, step, brief, option labels and lines) has no Korean stored, every Korean read of that item (page, side panel, client read, lists) gives the item in English, whole (`translate.held`). A finished step of a decision and the decided row read as the step plus `picked: <option label>`, the label taken from the item's own options, never put into Korean on its own.

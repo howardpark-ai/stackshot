@@ -147,6 +147,25 @@ class HomeMixin:
         """The method it wraps, `_decision_rows`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
         with _ww.in_language(self.words_language(ref)):
             return self._decision_rows(ref, *a, **k)
+    def pick_step(self, r, x):
+        """A finished step of a decision (`<step> \u2192 <option label>`, which the board writes when he picks; the answer carries the same time) as a Korean page draws it: the step in Korean, then the picked option's Korean label
+        taken from the item's own options (item_words.tr), so that the label is never put into Korean on its own as the tail of a sentence. Any other step, and every step on a page not in Korean, as it is."""
+        if x.get("status") != _steps.DONE or not _words.active(): return x
+        text = str(x.get("text") or "")
+        try: at = float(x.get("at") or 0)
+        except (TypeError, ValueError): return x
+        for a in answers_of(r):
+            ch = str(a.get("choice") or "").strip()
+            tail = f" \u2192 {ch}"
+            try: same = abs(float(a.get("ts") or 0) - at) < 1
+            except (TypeError, ValueError): same = False
+            if a.get("kind") == "decision" and ch and at and same and text.endswith(tail):
+                bare = text[:-len(tail)].rstrip()
+                stem = str(_words.tr(bare))
+                if stem == bare: return x      # the step has no Korean of its own (the whole line may, as one string): drawn as it was
+                stem = stem.rstrip(".")
+                return dict(x, text=f"{stem} \u00b7 " + _t("item.step.picked", label=" ".join(str(_words.tr(ch)).split())))
+        return x
     def _decision_rows(self, r, steps):
         """one row for each decision answer of the item (metadata.answers, kind "decision"; a comment or a note on his step is no decision), drawn among the finished steps of Next:
         `<owner>: picked <label> (<option line>)`, `<owner>: picked <label>` with no stored line, else `<owner>: <his words, one line>`. A Done on his step that checked a step (the step carries the
@@ -161,8 +180,10 @@ class HomeMixin:
             ask = str(a.get("ask") or "")
             waited = bool(ch) and _ww.question(ask) is not None      # a pick on the server's own wait question reads in the reader's language
             if waited: ch, ln = _ww.label(ask, ch), _ww.line(ask, ln)
+            lab = ch
             if ch and a.get("letter"): ch = _ol.pick_words(ch, a["letter"])
-            if ch: body = _t("wait_ask.picked", choice=ch) + (f" ({ln})" if ln else "")
+            if ch and _words.active() and not waited: body = _t("item.step.picked", label=lab) + (f" ({ln})" if ln else "")      # in Korean the option's own Korean label, never one put into Korean on its own
+            elif ch: body = _t("wait_ask.picked", choice=ch) + (f" ({ln})" if ln else "")
             elif tx: body = tx if len(tx) <= 160 else tx[:159].rstrip() + "…"
             else: continue
             who = _members.recorded_by(a)      # the person who answered: the answer's `by`, else the first person

@@ -274,18 +274,47 @@ def item_strings(item: dict[str, Any]) -> list[str]:
     if isinstance(meta.get("brief"), str):
         found += [text for _, text in _bt.parts(meta["brief"])]
     found += _shown_labels(item)
-    found += [o.get("line") for o in rows("options")]
+    found += [o.get("line") for o in _all_options(item)]
     for s in rows("steps"):
         found += [s.get("text"), s["tag"].get("text") if isinstance(s.get("tag"), dict) else None]
     found += [x.get("text") for k in ("work", "answers", "timeline") for x in rows(k)]
     return list(dict.fromkeys(s.strip() for s in found if isinstance(s, str) and s.strip()))
 
 
-def _shown_labels(item: dict[str, Any]) -> list[str]:
-    """The options' labels as a screen shows them ("A: Ship it" without its letter), which is the string it looks up."""
+def _option_sets(item: dict[str, Any]) -> list[list[dict[str, Any]]]:
+    """The item's option lists: the open decision's, then those its answered decisions kept (the answer stores the options it was picked from, and the page draws the pick with their labels)."""
     meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
-    opts = meta.get("options") if isinstance(meta.get("options"), list) else []
-    return _ol.strip_letters([o["label"] if isinstance(o.get("label"), str) else "" for o in opts if isinstance(o, dict)])
+    answers = meta.get("answers") if isinstance(meta.get("answers"), list) else []
+    lists = [meta.get("options")] + [a.get("options") for a in answers if isinstance(a, dict)]
+    return [[o for o in opts if isinstance(o, dict)] for opts in lists if isinstance(opts, list)]
+
+
+def _all_options(item: dict[str, Any]) -> list[dict[str, Any]]:
+    return [o for opts in _option_sets(item) for o in opts]
+
+
+def _shown_labels(item: dict[str, Any]) -> list[str]:
+    """The options' labels as a screen shows them ("A: Ship it" without its letter), which is the string it looks up. The open decision's and those of the answered ones."""
+    return [s for opts in _option_sets(item) for s in _ol.strip_letters([o["label"] if isinstance(o.get("label"), str) else "" for o in opts])]
+
+
+def held(gid: str, item: dict[str, Any], have: dict[str, str] | None = None) -> bool:
+    """Is this item an open decision whose Korean is not all stored yet (subject, ask, step, brief, option labels and lines)? A reader then gets the whole item in English, never some fields in Korean and the rest not: the translator stores
+    a string at a time, so for a while an item's ask is Korean and its options are not. A string the translator would not send (code, a link, a name) needs no Korean. `have` is the item's cache, read when not given."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    if item.get("status") == "completed" or not isinstance(meta.get("options"), list) or not meta["options"]:
+        return False
+    shown = {"subject": item.get("subject"), "metadata": {k: meta.get(k) for k in ("ask", "step", "brief", "options")}}
+    have = cached(gid) if have is None else have
+    labels = short_labels(shown)
+    names = None
+    for source in item_strings(shown):
+        if (not wants(source) and source not in labels) or kept(have, source) is not None:
+            continue
+        names = item_names(item) if names is None else names
+        if prepare(source, names, names_map()).sent:
+            return True
+    return False
 
 
 def short_labels(item: dict[str, Any]) -> set[str]:
