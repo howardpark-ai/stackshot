@@ -14,7 +14,7 @@ from stackshot.core import members as _members
 from stackshot.core import config as _cfg  # stackshot.toml: paths, fleet, scopes, the Machines panel, branding
 from stackshot.web.ui.render_js import _AUDIT_JS
 from stackshot.web.ui.render_text import esc
-from stackshot.web.ui.render_state import parse_ask, RELEASE_LIST
+from stackshot.web.ui.render_state import parse_ask, RELEASE_LIST, id_href, shown_full
 
 
 def _panel_btn(is_open: bool = True, lang: str | None = None) -> str:
@@ -82,6 +82,12 @@ def _back_to_panel(key: str) -> str:
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one
     href = _mb.item_at(key) if _mb.enabled() else under("/") + "?item=" + quote(key, safe="")
     return f'<div class="bback"><a class="b" href="{esc(href)}">{esc(_t("brief.back"))}</a></div>'
+def _pinned_item(gid: str, title: str) -> str:
+    """The one line an item's page and brief page pin under the header (board tabs included): the item's id with its board name, a link to the item's page (id_href, which is ghsync.item_page), then its subject
+    in the viewer's language (`title`, plain text, as the h1 shows it), cut with an ellipsis where it overflows and whole in a click tip (data-tip with an empty title: the click-only tip of ui/explain.py, which
+    ignores a link, so the subject is outside it; never `.tip`, which opens on hover). CSS: render_css `.pinline`."""
+    return (f'<div class="pinline"><a class="pid" href="{esc(id_href(gid))}">{esc(shown_full(gid))}</a>'
+            f'<span class="pst" data-tip="{esc(title)}" title="">{esc(title)}</span></div>')
 def _view(path: str) -> str:
     """The address of a view the side panel, the count cards and a project's name link to (`/audits`, `/runners`, `/projects`, `/<page key>`): `<path>?board=<this board>` in the `/` shell where it is offered (routes/my_boards.py own_view), else under(path)."""
     from stackshot.web.routes import my_boards as _mb      # at the call: the route module reads the sign-in, which reads this one

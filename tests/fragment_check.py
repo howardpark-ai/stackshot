@@ -6,6 +6,7 @@ page as before. The board root and an item page are drawn by the real app (a mad
   - a signed-out request with the header gets a bare 401: no body, no redirect;
   - a fragment dropped into a host element of a scratch page renders (the page's own header and main) and its scripts run, raising no script error;
   - the Open items page (`/open`, four tabs, one per state) is swapped in like the others; opened as a page at 1280, 800 and 390 px its four tabs render inside the screen, the tab asked is marked, and a tap on another tab changes the address and the rows;
+  - the item's page and its brief page pin one line under the header (the id with its board name as a link to the item, the subject cut with an ellipsis, whole in a click tip), in view while the page scrolls, at 1280 and 390 px, light and dark;
   - `window.SSI_init(root)` called two and three times leaves the same listeners on document and window, and one click runs one handler (one registered by a part of the fragment itself).
 
     tests/run-suite fragment_check     -> exit 0 / 1
@@ -177,6 +178,8 @@ class H1(http.server.BaseHTTPRequestHandler):
         icon = _look_assets.asset(p)
         if icon is not None:
             self.send_response(200); self.send_header("Content-Type", icon[0]); self.end_headers(); self.wfile.write(icon[1]); return
+        if p.startswith("/full/") and p[6:] in ("item", "brief"):      # the item's page and its brief page, whole, as the app drew them (the pinned line check below)
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(FULL[p[6:]].text.encode("utf-8")); return
         if p == "/host":
             HITS["host"] += 1
             body, ct = HOST, "text/html; charset=utf-8"
@@ -300,6 +303,48 @@ try:
                         check(f"{label}: with no one to take that, the banner says a newer page is there ({st['conn']})", st["shown"] and "new" in (st["conn"] or "").split(), st)
                 check(f"{label}: no script error ({errs[:2]})", not errs, errs)
                 ctx.close()
+        # The pinned item line: on the item's page and its brief page one line (the id with its board name as a link to the item, then the subject) stays under the header while the page scrolls, at 1280 and 390 px, light and dark.
+        PIN = """() => { const l = document.querySelector('.pinline'), h = document.querySelector('header.top'), a = l && l.querySelector('a.pid'), t = l && l.querySelector('.pst'), vh = window.innerHeight;
+          if (!l) return {line: false};
+          const r = l.getBoundingClientRect(), hr = h.getBoundingClientRect(), hs = getComputedStyle(h).position === 'sticky', cs = getComputedStyle(l);
+          return {line: true, top: r.top, bottom: r.bottom, vh: vh, hbottom: hr.bottom, hsticky: hs, href: a && a.getAttribute('href'), id: a && a.textContent, subject: t && t.textContent, tip: t && t.getAttribute('data-tip'),
+                  h1: (document.querySelector('h1') || {textContent: ''}).textContent, bg: cs.backgroundColor, fg: cs.color, bodybg: getComputedStyle(document.body).backgroundColor, tipclass: t && t.classList.contains('tip'),
+                  nowrap: cs.whiteSpace, over: t && getComputedStyle(t).textOverflow, scrollw: document.documentElement.scrollWidth, clientw: document.documentElement.clientWidth}; }"""
+        for key in ("item", "brief"):
+            for width, phone in ((1280, False), (390, True)):
+                for scheme in ("light", "dark"):
+                    ctx = br.new_context(viewport={"width": width, "height": 600}, color_scheme=scheme, **({"has_touch": True, "is_mobile": True} if phone else {}))
+                    pg = ctx.new_page()
+                    pg.goto(ORIGIN + "/full/" + key, wait_until="load")
+                    label = f"pinned line, {key} at {width} px, {scheme}"
+                    pg.evaluate("() => { const m = document.querySelector('main'); const d = document.createElement('div'); d.style.height = '4000px'; m.appendChild(d) }")      # a page long enough to scroll
+                    a = pg.evaluate(PIN)
+                    check(f"{label}: the page has the pinned line", a.get("line") is True, a)
+                    if not a.get("line"):
+                        ctx.close(); continue
+                    check(f"{label}: the id is the one the page's heading starts with, a link to the item ({a['id']!r}, {a['href']!r})", a["href"] == ITEM and bool(a["id"]) and a["h1"].startswith(a["id"]), a)
+                    check(f"{label}: the subject is the one the page's heading shows ({a['subject']!r})", bool(a["subject"]) and a["subject"] in a["h1"], a)
+                    check(f"{label}: at rest the line is directly under the header ({a['top']}, {a['hbottom']})", abs(a["top"] - a["hbottom"]) <= 2 or (not a["hsticky"] and a["top"] >= a["hbottom"] - 2), a)
+                    for y in (700, 2500):
+                        pg.evaluate("(y) => window.scrollTo(0, y)", y); pg.wait_for_timeout(150)
+                        b = pg.evaluate(PIN)
+                        floor = b["hbottom"] if b["hsticky"] else 0
+                        check(f"{label}: scrolled {y} px the line is in the viewport, under the header ({b['top']}, {b['bottom']}, header bottom {b['hbottom']}, sticky {b['hsticky']})", b["top"] >= floor - 2 and b["top"] <= floor + 2 and b["bottom"] <= b["vh"], b)
+                        at = pg.evaluate("() => { const l = document.querySelector('.pinline').getBoundingClientRect(); const e = document.elementFromPoint(l.left + 20, l.top + l.height / 2); return !!e && !!e.closest('.pinline') }")
+                        check(f"{label}: scrolled {y} px nothing lies over the line", at)
+                    check(f"{label}: the line's colors are set (a background that is not clear, text that differs from it: {a['bg']}, {a['fg']})", a["bg"] not in ("rgba(0, 0, 0, 0)", "transparent") and a["bg"] != a["fg"], a)
+                    check(f"{label}: the line is one line, cut with an ellipsis ({a['nowrap']}, {a['over']})", a["nowrap"] == "nowrap" and a["over"] == "ellipsis", a)
+                    check(f"{label}: the subject carries its whole text as a click tip, not a hover tip ({a['tip']!r}, tip class {a['tipclass']})", a["tip"] == a["subject"] and not a["tipclass"], a)
+                    check(f"{label}: the page does not scroll sideways ({a['scrollw']}, {a['clientw']})", a["scrollw"] <= a["clientw"] + 1, a)
+                    pg.evaluate("() => { window.scrollTo(0, 0); const t = document.querySelector('.pinline .pst'); const full = 'A long subject that goes on and on, ' + 'and on '.repeat(40); t.textContent = full; t.setAttribute('data-tip', full) }")
+                    cut = pg.evaluate("() => { const t = document.querySelector('.pinline .pst'); return {over: t.scrollWidth > t.clientWidth, line: document.querySelector('.pinline').getBoundingClientRect().height, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth} }")
+                    check(f"{label}: a long subject is cut inside the line, the line keeps its height and the page its width ({cut})", cut["over"] and cut["line"] <= 34 and cut["sw"] <= cut["cw"] + 1, cut)
+                    pg.hover(".pinline .pst"); pg.wait_for_timeout(200)
+                    check(f"{label}: hovering the subject opens no tip", pg.evaluate("() => document.querySelectorAll('.xt-pop').length") == 0)
+                    pg.click(".pinline .pst"); pg.wait_for_timeout(200)
+                    tip = pg.evaluate("() => Array.from(document.querySelectorAll('.xt-pop')).map(n => n.textContent.slice(0, 40))")
+                    check(f"{label}: a click on the subject opens its whole title ({tip})", len(tip) == 1 and tip[0].startswith("A long subject"), tip)
+                    ctx.close()
         MODE["v"] = "none"
         ctx = br.new_context(); pg = ctx.new_page(); pg.goto(ORIGIN + "/host", wait_until="load")
         ctx.close()
