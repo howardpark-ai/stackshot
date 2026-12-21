@@ -170,6 +170,24 @@ def install(steps: Steps) -> None:
     _steps = steps
 
 
+def record_mover_write(item: dict[str, Any], before: dict[str, Any] | None, sender: str, author: tuple[str, str] | None) -> None:
+    """Stamp `mover_wrote_at` when this write is the mover's own or a member's: the audit's pr-ended check takes it as the answer (audit/pr_ended.py). `sender` is who the caller said it is, never a
+    writer the server filled in; it counts when it is a member, or the session that moved the item before this write or moves it after (a write that takes the item over). `author` is a member's answer
+    on the board or by mail. A script's label and another session match neither. Unlike `written_by`, a later write by someone else leaves the stamp standing."""
+    try:
+        own = author is not None and author[1] in ("board", "mail")
+        if not own and sender:
+            own = _members.is_member(sender)
+            if not own:
+                from stackshot.service import handoff as _handoff  # noqa: PLC0415
+                from stackshot.tools import board_report as _br  # noqa: PLC0415
+                own = any(_handoff.ho_same(sender, _br.mover_of(x)) for x in (before, item) if x)
+        if own:
+            item["mover_wrote_at"] = time.time()
+    except Exception as e:  # noqa: BLE001  — an extra stamp: a failure never fails the write
+        print(f"mover write: {item.get('id')} not stamped: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+
+
 def record_writer(item: dict[str, Any], writer: str, author: tuple[str, str] | None) -> None:
     """Stamp the item with who is writing this revision (the store keeps every revision as a commit of the item's file, and until now none said who wrote it,
     every commit being the server's). `written_by` is the name: the session's name as the fleet tool shows it, the owner's name for his answer on the board (`author`) or a
@@ -307,7 +325,7 @@ def settled(gid: str, item: dict[str, Any], before: dict[str, Any], writer: str 
 
 
 def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", author: tuple[str, str] | None = None, mirror: bool = True, background: bool = False, activity: str = "", activity_at: float | None = None,
-         ctx: WriteContext = PLAIN, *, written: str = "") -> None:
+         ctx: WriteContext = PLAIN, *, written: str = "", sender: str = "") -> None:
     """Write the item's file. `writer` is the session whose write this is (a name or id; '' = the server's own act: a wake,
     a release, a migration). `note` is the server's own line on one of its passes that is an event on the item
     (a wake, a release from hold, a recycle done) and `author` = (name, id) of a write that is neither a session's nor the server's
@@ -340,6 +358,7 @@ def save(gid: str, item: dict[str, Any], writer: str = "", note: str = "", autho
     _job_stage(item)
     quiet = ctx.settle == SETTLE_QUIET
     record_writer(item, writer, author)     # every revision names who wrote it (the hand-off clock reads it)
+    record_mover_write(item, before, str(sender or "").strip(), author)
     _stamp_activity(item, before, writer, author, activity, activity_at)      # the activity clock: only a real write about the work moves it (an audit's write and a bare confirm do not)
     steps.ask_stamp(item, before, writer)      # who wrote the ask and when (metadata.ask_rec), on a save that changes it
     steps.handoff_on_save(gid, before, item, writer, author)      # step 2: the writer touches the item (a hand-off to it is taken); a new mover is a hand-off record

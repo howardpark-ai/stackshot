@@ -265,6 +265,27 @@ with TestClient(app) as c:
         res = c.post("/client/recycle-due", json=body, headers=h)
         check(f"refused: {name}", res.status_code == 400 and res.json().get("error", "").startswith("Refused") and want in res.json().get("error", ""), res.text)
     check("recycle-due never filed an item", nfiles() == n0, nfiles() - n0)
+    # the audit's pr-ended check: the pull request merged 11 minutes ago; only the mover's or a member's own write answers it
+    from stackshot.audit import pr_ended as _pe
+    flagged = lambda i: bool(_pe.finding(["example-owner/stackshot#11"], lambda _r: time.time() - 660, time.time(), float(rd(i).get("mover_wrote_at") or 0)))
+    d8 = rd(8); d8["metadata"].pop("recycle"); (T / "store/a/8.json").write_text(json.dumps(d8))
+    res = c.post("/client/recycle-due", json={"pr": PR}, headers=h)
+    check("pr-ended: the release's recycle-due write is no answer", ("a8", "set") in [(x["item"], x["action"]) for x in res.json().get("items", [])] and flagged(8), (res.text, rd(8).get("mover_wrote_at")))
+    for who, label in (("home-skipped", "another session's write"), ("", "a write with no sender"), ("job alert (a script on a)", "a script's write")):
+        _update_svc._update("a8", description="- A thing, " + label, sender=who)
+        check(f"pr-ended: {label} is no answer", flagged(8), (rd(8).get("written_by"), rd(8).get("mover_wrote_at")))
+    _update_svc.confirm_item("a8", sender="home-skipped")
+    check("pr-ended: another session's confirm is no answer", flagged(8), rd(8).get("mover_wrote_at"))
+    _update_svc._update("a8", description="- The pull request merged; the release is next", sender="home-here")
+    check("pr-ended: the mover's write answers", not flagged(8), (rd(8).get("written_by"), rd(8).get("mover_wrote_at")))
+    _update_svc._update("a8", description="- The pull request merged; the release is queued", sender="home-skipped")
+    check("pr-ended: a later write by another session leaves the answer standing", not flagged(8), rd(8).get("mover_wrote_at"))
+    d8 = rd(8); d8.pop("mover_wrote_at"); (T / "store/a/8.json").write_text(json.dumps(d8))
+    _update_svc.confirm_item("a8", sender="home-here")
+    check("pr-ended: the mover's confirm answers", not flagged(8), rd(8).get("mover_wrote_at"))
+    d8 = rd(8); d8.pop("mover_wrote_at"); (T / "store/a/8.json").write_text(json.dumps(d8))
+    _update_svc._update("a8", description="- The pull request merged; a member wrote this", sender=_cfg.owner())
+    check("pr-ended: a member's write answers", not flagged(8), rd(8).get("mover_wrote_at"))
     res = c.post("/client/recycle-due", json={"item": "a1"})
     check("no token, no write", res.status_code == 401, res.text)
 for name, call in (("create", lambda: _wt_create.stackshot_create(subject="[home] y", description="- A thing", project="projects/alpha", owner="home-here")),
