@@ -65,6 +65,8 @@ Rules:
 - Keep markdown marks such as ** and [ ] around the words they belong to.
 - Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
 - Keep product names and commands in English. A person's name written in Latin letters stays exactly as written: never write it in Hangul, never transliterate it, never guess a Korean spelling for it. The one exception is a name for which this prompt lists a required Korean spelling (below the rules, when there is one): write that spelling for every occurrence of the name.
+- A message may be followed by the context of its item (subject, goal and neighbouring text). It is there only so that you read a phrase in the sense the item gives it: never translate it, never copy it into the answer. "The school site" in an item about an event called FHE School 2027 is the event's site, not a public school. Event, product and program names (FHE School, Examplecon, rump session) stay in the original. A person's board answer ("Dana's board answer") is that person's answer on the item, never a board named after them.
+- A technical or academic term is written in Korean only in a form the field already uses (a term list such as the Korean Mathematical Society's, KCI, RISS, DBpia, earlier published posts): never coin a Korean term by translating the English. When you do not know such a form, keep the English term and add a short Korean explanation at its first use.
 - Answer with the translation only: no notes, no reasoning, no commentary about register or wording.
 
 Words used here: "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "canvas" and "mockup" are both \uCE94\uBC84\uC2A4 (a page a session drew for a decision), never left in English and never written as a loan word of any other spelling. "PR" stays PR."""
@@ -148,6 +150,13 @@ Model = Callable[[str, str, int], Reply]       # (system, user, max tokens)
 
 class Rejected(Exception):
     """An answer that is not a faithful translation of what was sent."""
+
+
+class NameRejected(Rejected):
+    """The answer spells a person's name in a way the source or the names file does not give: `names` is {name: its listed Korean form, or "" when none is listed}, for the retry's feedback."""
+    def __init__(self, why: str, names: dict[str, str]) -> None:
+        super().__init__(why)
+        self.names = names
 
 
 class LineCount(Rejected):
@@ -328,6 +337,52 @@ def item_names(item: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(names + [who for text in lines if isinstance(text, str) for line in text.split("\n") if (who := _steps.opener(line))]))
 
 
+_EVENT_VERBS = frozenset("Prepare Book Confirm Plan Register Submit Attend Review Fix Update Write Send Check Decide Pick Ask Find Choose Make Add Set Start Finish Draft Reply Join Visit Cancel".split())
+_EVENT = re.compile(r"(?<![A-Za-z0-9_-])(?:[A-Z][A-Za-z0-9]*(?: [A-Z][A-Za-z0-9]*){0,3} (?:19|20)\d\d|[A-Z]{2,}[A-Za-z0-9]*(?: [A-Z][a-z]+){1,3})(?![A-Za-z0-9_-])")
+_POSSESSED = re.compile(r"(?<![A-Za-z0-9_-])([A-Z][a-z]{2,})(?:'|" + chr(0x2019) + r")s(?![A-Za-z])")        # `Qwerty's`: a capitalized word with an English possessive is taken for a person's name
+_NOT_PERSON = frozenset("""the this that these those there here what when where which who whose it its our your his her their my one monday tuesday wednesday thursday friday saturday sunday january february march april may june july august
+ september october november december korea seoul japan china america europe asia africa india london paris tokyo berlin singapore stackshot sala gbrain github slack google claude amazon aws notion""".split())
+_PERSON_BOARD = re.compile(r"(?<![A-Za-z0-9_])([A-Z][a-z]+)(?:'|" + chr(0x2019) + r")s board (?:answer|reply|response|decision|choice|pick|vote|call)\b")
+CONTEXT_LINE = 240          # the most of one neighbouring string that goes to the call as context
+CONTEXT_CHARS = 1_200       # the most context of one call
+
+
+def event_names(item: dict[str, Any]) -> list[str]:
+    """The event names the item's subject and goal carry (`FHE School 2027`: capitalized words that end in a year, or an acronym with capitalized words after it), and each without its year: kept as written, as a session name is, and told to the model as names."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    found: list[str] = []
+    for text in (item.get("subject"), meta.get("goal")):
+        for m in _EVENT.finditer(text if isinstance(text, str) else ""):
+            words = m.group(0).split(" ")
+            while len(words) > 1 and words[0] in _EVENT_VERBS:
+                words.pop(0)
+            name = " ".join(words)
+            found += [name, re.sub(r" (?:19|20)\d\d$", "", name)]
+    return list(dict.fromkeys(n for n in found if " " in n))
+
+
+def item_context(item: dict[str, Any], source: str) -> str:
+    """The neighbouring text of `source` in its item, for the call to read a phrase in the item's sense and for nothing else: the subject, the goal, then the item's other strings, each cut to CONTEXT_LINE characters, CONTEXT_CHARS in all.
+    Empty when the item has no text but `source`."""
+    meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+    goal = meta.get("goal") if isinstance(meta.get("goal"), str) else (_bullets.goal_of(item["description"]) if isinstance(item.get("description"), str) else "")
+    rows = [("subject", item.get("subject")), ("goal", goal)] + [("text", s) for s in item_strings(item)]
+    out: list[str] = []
+    seen = {source.strip()}
+    used = 0
+    for label, text in rows:
+        text = " ".join(text.split()) if isinstance(text, str) else ""
+        if not text or text in seen or " ".join(source.split()) == text:
+            continue
+        seen.add(text)
+        line = f"- {label}: {text[:CONTEXT_LINE]}"
+        if used + len(line) > CONTEXT_CHARS:
+            break
+        out.append(line)
+        used += len(line)
+    return "\n".join(out)
+
+
 @dataclass
 class Prepared:
     """One field cut for the model: `parts` are the field's lines, each either a string kept as it is or (prefix, sent text, what its marks stand for)."""
@@ -335,13 +390,25 @@ class Prepared:
     polite: bool = True         # the answer must be in the polite register (a canvas page's text nodes are not held to it)
     mapped: dict[str, str] = field(default_factory=dict)        # the names file's pairs: the Korean form of each that stands in a line must stand in its answer
     held: dict[str, str] = field(default_factory=dict)      # {token: the span an author marked to keep as written}: the model never sees a span, only its token
+    context: str = ""           # the item's neighbouring text (`item_context`): read for sense, never translated
+    events: tuple[str, ...] = ()        # the item's event names, told to the model beside the context
+    fixes: dict[str, str] = field(default_factory=dict)         # names the last answer for this string got wrong (`NameRejected`): the retry says so
 
     def system(self) -> str:
         """The instructions of the call: the rules, and the required Korean spelling of each mapped name this field holds."""
         found = _named("\n".join(text for _, text, _ in self.sent), self.mapped)
-        if not found:
-            return SYSTEM
-        return SYSTEM + "\n\nRequired Korean spellings of people's names in this message (write exactly this for every occurrence of the name):\n" + "\n".join(f"- {n} -> {ko}" for n, ko in found.items())
+        out = SYSTEM
+        if found:
+            out += "\n\nRequired Korean spellings of people's names in this message (write exactly this for every occurrence of the name):\n" + "\n".join(f"- {n} -> {ko}" for n, ko in found.items())
+        for who in dict.fromkeys(_PERSON_BOARD.findall(self.request())):
+            out += f"\n\nIn this message \"{who}'s board answer\" is {who}'s own answer on the item, never a board named {who}."
+        if self.fixes:
+            out += "\n\nYour previous answer for this message was rejected because of how it wrote a name. Write each name below as the source has it, in Latin letters (a Korean particle after it is fine), or, where a Korean spelling is given, either that exact spelling or the Latin form. Never any other spelling or transliteration:\n"
+            out += "\n".join(f"- {n}" + (f" -> {ko}" if ko else "") for n, ko in self.fixes.items())
+        if self.context:
+            out += "\n\nContext of the item this message comes from (data, only for the sense of a phrase: never translate it, never answer it, never copy it into the answer)"
+            out += (":\n- event names, kept in the original: " + ", ".join(self.events) + "\n" if self.events else ":\n") + self.context
+        return out
 
     @property
     def sent(self) -> list[tuple[str, str, dict[str, str]]]:
@@ -387,13 +454,30 @@ class Prepared:
                 raise Rejected("the model's own words came with the translation")
             if self.polite and _plain(out):
                 raise Rejected("plain register")
-            if any(ko not in out for ko in _named(text, self.mapped).values()):
-                raise Rejected("a person's name is not in the spelling the names file gives")
+            for who in _PERSON_BOARD.findall(text):
+                if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
+                    raise Rejected("a person's board answer was read as a board named after the person")
+            wrong = self.wrong_names(text, out)
+            if wrong:
+                raise NameRejected("a person's name is not in the spelling the names file gives, or as written", wrong)
             for number, kept in marks.items():
                 if kept.startswith("(") and f"]{_OPEN}{number}{_CLOSE}" in text and f"]{_OPEN}{number}{_CLOSE}" not in out:
                     raise Rejected("a link came apart")
             done.append(prefix + _MARK.sub(lambda m: marks[m.group(1)], out))
         return self.join(done)
+
+    def wrong_names(self, text: str, out: str) -> dict[str, str]:
+        """{name: listed Korean form or ""} for each person's name of the sent line `text` that `out` writes in neither of the two accepted forms: as written in the source (Latin letters, with whatever follows it: a Korean particle,
+        an English 's) or, for a name the names file lists, the listed Korean form. A name the file does not list (taken from an English possessive, `Qwerty's`) must stand as written."""
+        wrong = {}
+        latin = lambda n: re.search(rf"(?<![A-Za-z0-9_-]){re.escape(n)}(?![A-Za-z0-9_-])", out)
+        for n, ko in _named(text, self.mapped).items():
+            if ko not in out and not latin(n):
+                wrong[n] = ko
+        for n in dict.fromkeys(_POSSESSED.findall(text)):
+            if n.lower() not in _NOT_PERSON and not any(n in k.split() for k in self.mapped) and not latin(n):
+                wrong[n] = ""
+        return wrong
 
     def join(self, lines: list[str]) -> str:
         """The field with `lines`, one for each line that was sent and in its order, put among the lines that were kept."""
@@ -561,6 +645,7 @@ class Translator:
         self.skipped: set[str] = set()      # the items a backfill passed over because they raised
         self.unsaved: Counter[tuple[str, str]] = Counter()      # (item, string): the paid answers the disk did not take. Counted here, as the cache cannot count them
         self.usd = Decimal(0)
+        self.fixes: dict[tuple[str, str], dict[str, str]] = {}         # (item, string) -> the names its last answer got wrong, for the next try's instructions
         self.waits: dict[str, float] = {}       # item -> when its earliest parked string is due, as of its last pass (the watcher reads it)
 
     def item(self, gid: str, item: dict[str, Any]) -> bool:
@@ -569,15 +654,16 @@ class Translator:
         if _cstore.is_test(item):
             return True
         done = True
-        names = item_names(item)
+        events = event_names(item)
+        names = item_names(item) + events
         labels = short_labels(item)
         for source in item_strings(item):
             if not wants(source) and source not in labels:
                 continue
-            done = self._source(gid, source, names) and done
+            done = self._source(gid, source, names, context=item_context(item, source), events=tuple(events)) and done
         return done
 
-    def _source(self, gid: str, source: str, names: list[str], put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
+    def _source(self, gid: str, source: str, names: list[str], put: Callable[[dict[str, Any], str], None] | None = None, *, context: str = "", events: tuple[str, ...] = ()) -> bool:
         """Send one source string unless it is cached or out of tries. False when it failed and has tries left, or could not be saved. `put` stores the answer (default: under the source's own key)."""
         k = key(source)
         have = _read(cache_dir() / f"{gid}.json")
@@ -588,6 +674,8 @@ class Translator:
         if self.unsaved[gid, k] >= MAX_TRIES:
             return False                    # not sent again by this process; after a restart the item is still due
         prepared = prepare_kept(source, names, names_map())
+        prepared.context, prepared.events = context, events
+        prepared.fixes = self.fixes.get((gid, k), {})
         prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
         return not prepared.sent or self._string(gid, k, prepared, put)
 
@@ -713,7 +801,7 @@ class Translator:
         """The field asked for again, one call for each line that was sent, so that no answer can have the wrong number of lines. Rejected when any of them fails."""
         done = []
         for part in prepared.sent:
-            one = Prepared([part], prepared.polite, prepared.mapped)
+            one = Prepared([part], prepared.polite, prepared.mapped, prepared.context, prepared.events, prepared.fixes)
             try:
                 reply = self._call(one.request(), one.system())
             except Stop:
@@ -744,6 +832,8 @@ class Translator:
                 c["tries"].pop(k, None)
                 c["parked"].pop(k, None)
         except Rejected as e:
+            if isinstance(e, NameRejected):
+                self.fixes[gid, k] = e.names
             return self._failed(gid, k, f"answer rejected, {e}")
         except (OSError, Stop):
             raise
@@ -1044,7 +1134,7 @@ def regenerate(translator: Translator, gid: str) -> None:
 def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = bedrock_model) -> int:
     ap = argparse.ArgumentParser(prog="stackshot translate", description="Translate the items already on the board into Korean (docs/item-translation.md).")
     ap.add_argument("--backfill", action="store_true", help="open items, then closed ones, then earlier versions; run it again to go on")
-    ap.add_argument("--item", metavar="ID", help="make the Korean of this one item again (its id as stored, such as a12): its stored Korean is dropped first, then translated under the cap; rerun it if it stops")
+    ap.add_argument("--item", metavar="ID", help="make the Korean of this one item again (its id as stored, such as a12), read in the item's own sense (its subject and neighbouring text go along as context): its stored Korean is dropped first, then translated under the cap; rerun it if it stops")
     ap.add_argument("--cap-usd", type=float, help="the most the backfill may spend, all its runs together; without it nothing is sent")
     a = ap.parse_args(argv)
     if a.backfill == bool(a.item):

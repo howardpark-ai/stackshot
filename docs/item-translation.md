@@ -44,7 +44,7 @@ names_file = "~/.config/stackshot/translate-names.json"
 {"Alex Example": "<the Korean spelling of the name>"}
 ```
 
-For each field sent, the pairs whose Latin name stands in it are added to the prompt as required spellings. The answer is checked: when it lacks the Korean form of a name that is in the source line, it is thrown away and counts as a failed try, like any answer that fails a check. A name with no entry stays in Latin letters. With no setting, a missing file or one that is no JSON object, translation goes on with the keep-as-written rule alone and says so once on stderr. The file is read again when it changes; no restart is needed.
+For each field sent, the pairs whose Latin name stands in it are added to the prompt as required spellings. The answer is checked, and it passes when the name stands in either accepted form: the Latin form as written in the source (a Korean particle or an English `'s` after it is fine) or, for a listed name, the listed Korean form. Any other spelling (a transliteration of the model's own) is thrown away and counts as a failed try, like any answer that fails a check; so does an unlisted name that an English possessive marks as a person's (`Qwerty's`) and that the answer does not keep as written (a short list of places and products is exempt). The next try of that string is told which names it got wrong and which forms are accepted. A name with no entry stays in Latin letters. With no setting, a missing file or one that is no JSON object, translation goes on with the keep-as-written rule alone and says so once on stderr. The file is read again when it changes; no restart is needed.
 
 A stored translation is not made again when the file changes. To make one item's Korean again, drop it and translate it under the cap:
 
@@ -55,6 +55,16 @@ stackshot translate --item <id> --cap-usd 1
 `--cap-usd` counts every backfill and `--item` run so far, apart from the daily cap, as it does for `--backfill`: give a number above what they have spent. `<id>` is the item's stored id, a letter and a number (`a12`). The item's stored Korean (and its tries and parking) is dropped, then each of its strings is translated once more; the other items and the item's earlier versions are not touched. Until it ends the item shows in English, and if it stops (the cap, the service) the same command is run again. From a checkout, `uv run --extra server stackshot translate --item <id> --cap-usd 1`.
 
 `python3 -m stackshot.tools.translation_names_report [--json] [--max N]` is a read-only report: for every open item of every board the server knows it lists the words that look like a person's name (a capitalized word or two in the English text, with a stoplist; the heuristic is in the file's docstring), the English and Korean sentence beside each, whether the Latin name still stands in the Korean text and whether the names file has it. A name gone from the Korean comes first. It prints counts, ids, subjects and snippets only, at most 200 rows, and always exits 0.
+
+## The item's sense
+
+A phrase is read in the sense its item gives it. Each string of an item goes to the model with the item's context in the instructions (never in the numbered lines): the subject, the goal and the item's other strings, each cut to 240 characters and 1,200 in all, the string itself left out. The model is told that this text is only for the sense of a phrase and is never translated or copied into the answer; it is not stored. So "the school site" in an item about an event called FHE School 2027 is the event's site, not a public school.
+
+- Event names of the subject and goal (capitalized words that end in a year, such as `FHE School 2027`, or an acronym with capitalized words after it, and each without its year) are kept as written like a session name: a placeholder stands for them in the call, so an answer that loses one is thrown away. The prompt also says that event, product and program names (FHE School, Examplecon, rump session) stay in the original.
+- A person's board answer (`Dana's board answer`) is that person's answer on the item, never a board named after them. The call says so when the line holds such a phrase, and an answer that writes a board word right after the name (the name, an optional possessive particle, then a board word) is thrown away.
+- A technical or academic term is written in Korean only in a form the field already uses (a term list such as the Korean Mathematical Society's, KCI, RISS, DBpia, earlier published posts); the model never coins one by translating the English. Where it knows no such form it keeps the English term with a short Korean explanation at its first use. This one is a prompt rule only.
+
+A stored translation is not made again when this changes; `stackshot translate --item <id>` makes one item's again.
 
 ## On the page
 
