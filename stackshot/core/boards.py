@@ -317,6 +317,39 @@ def other_roles_by_board(now: float | None = None, unreadable: list[tuple[str, s
     return out
 
 
+ROSTER_FILE = "roster.json"     # projects/project_registry.py ROSTER: not imported, that module is above this one
+
+
+def other_rosters(now: float | None = None) -> tuple[dict[str, dict], bool]:
+    """({agent name: its entry}, whole) from the `roster.json` each other board's server keeps in its state folder, the boards and their order as in `other_roles`, the earlier one first where two hold a name.
+    Only a board's own agents are taken (an entry whose `board` is the file's), and only those on a project. `whole` is False when some other board's roster could not be read (a broken board folder, a
+    `main_state` folder that is not there, a file that is missing, over `ROLES_MAX_AGE` old or malformed): an agent found in none of them may be that board's. Never raises."""
+    out: dict[str, dict] = {}
+    try:
+        boards, skipped = listing()
+        extra = main_state_board()
+    except OSError:
+        return out, False
+    raw = _cfg.get("board_create", "main_state")
+    whole = not skipped and not (extra is None and isinstance(raw, str) and raw.strip() and not Path(os.path.expanduser(raw.strip())).is_dir())
+    now = time.time() if now is None else now
+    for b in [x for x in boards if not x.main] + ([extra] if extra else []):
+        if b.state is None:
+            continue
+        try:
+            f = b.state / ROSTER_FILE
+            if now - f.stat().st_mtime > ROLES_MAX_AGE:
+                whole = False
+                continue
+            doc = json.loads(f.read_text(encoding="utf-8"))
+            for name, e in doc["agents"].items():
+                if e["board"] == doc["board"] and e["projects"]:
+                    out.setdefault(name, e)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            whole = False
+    return out, whole
+
+
 def other_records_by_board(unreadable: list[tuple[str, str]] | None = None) -> dict[str, dict[str, dict]]:
     """{board name: {permanent id: {"page": page key, "status": word}}} read from the `project-record.json` of each other board of `listing()` and of the `[board_create] main_state` board (its state folder
     names it; its store is read from the config beside the boards folder when that config's [paths] state is the same folder, as the job alert's lookup does; else its records are not read). Only the `page` and

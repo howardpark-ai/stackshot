@@ -248,9 +248,9 @@ def part_anchor_roster():
     """Scenario test: the contact and anchor lookups read the front, lead and builder of a project from the board roster, fixture data, no sala, no network, no server process.
 
   1  roster wins      the page lists and the roster disagree: main, contact, contact choices, builder, lead and background agent are the roster's, with no fallback line
-  2  roster silent    the roster has no answer: the page lists and mandate wording answer, with one `roster fallback: <reader> <key>` line per lookup
+  2  roster silent    the roster has no answer: a front lookup answers nobody; the builder and background lookups answer from the mandate wording, with one `roster fallback: <reader> <key>` line per lookup
   3  two boards       a project both boards hold is answered by its own board's agents; one the roster places on another board is not answered from the roster at hand
-  4  sub-page         a page that reads through a hub asks the roster for its own key, then its hub's; the page copies answer only when both are empty, the line names the page
+  4  sub-page         a page that reads through a hub asks the roster for its own key, then its hub's; when both are empty a front lookup answers nobody and the builder lookup answers by wording, its line naming the page
   5  sub-page's list  a builder named only on a sub-page is not the project's when the project's entry stores one
   6  kept as before   a keeper mark still comes first for the lead; a stored builder that is a front agent somewhere is no builder; a lookup that is handed a registry answers from that registry
   7  off the map      the contact an item falls to when an agent retires is the roster's without that agent
@@ -259,7 +259,7 @@ def part_anchor_roster():
   10 orphan notice    the hand-over of an item left with a gone agent, end to end: the History line says a notice is sent exactly when one is
   11 the line, once   a fallback line is printed at most once an hour for each reader, project and reason
   12 item keeper      the keeper an item's notices fall to is the roster's, the stuck notice's recipient and words agree, and the test of "the writer is the keeper" counts the builder the router reads
-  13 router           the router's front, contact, builder, background agent, lead and reroute target are the roster's; a sub-page and another board's project keep the page answer
+  13 router           the router's front, contact, builder, background agent, lead and reroute target are the roster's; a sub-page keeps the page's builder, and a front the roster does not list is nobody
   14 retired name     the prediction that the router can pass a retired name's message to someone else reads what the router reads
   15 one read         a router tick, its digest and the own-relay check each read the roster once
   16 retired holder   a stored or worded builder that is retired is passed over by the router's builder, the stand-in and the front gate, and a router tick delivers to the live agent
@@ -381,19 +381,22 @@ def part_anchor_roster():
     got, ln = ask(A.background_agent, K)
     check("1: the background agent a message goes to is the roster's builder", got == "lab-alpha-new" and not ln, (got, ln))
     got, ln = ask(A.background_lead, "projects/golf")
-    check("1: the lead of a project with no front agent is the roster's stored lead", got == "lab-golf-runner" and fell(ln, "has_front", "projects/golf"), (got, ln))
+    check("1: the lead of a project with no front agent is the roster's stored lead", got == "lab-golf-runner" and not ln, (got, ln))
 
-    # ---- 2. the roster cannot answer: the old lookup, and a line
+    # ---- 2. the roster has no answer: a front lookup answers nobody; a builder lookup keeps the old answer, with a line
     K = "projects/bravo"
-    for fn, reader, want in ((A.fallback_main, "fallback_main", "lab-bravo-main"), (A.has_front, "has_front", True), (A.builder_of, "builder_of", ["lab-bravo-engineer"]), (A.background_agent, "background_agent", "lab-bravo-engineer")):
+    for fn, reader, want in ((A.builder_of, "builder_of", ["lab-bravo-engineer"]), (A.background_agent, "background_agent", "lab-bravo-engineer")):
         got, ln = ask(fn, K)
         check(f"2: {reader}: the old answer, with one line naming the reader", got == want and ln == [f"roster fallback: {reader} {K}"], (got, ln))
-    got, ln = ask(C.fronts, K)
-    check("2: contact_fronts: the page's front agents in the page's order, with the line", list(got) == ["lab-bravo-desk", "lab-bravo-main"] and ln == [f"roster fallback: contact_fronts {K}"], (got, ln))
+    for fn, reader, want in ((A.fallback_main, "fallback_main", ""), (A.has_front, "has_front", False), (lambda k: list(C.fronts(k)), "contact_fronts", [])):
+        got, ln = ask(fn, K)
+        check(f"2: {reader}: a project the roster lists no front agent of has none, whatever its page lists, and no line", got == want and not ln, (got, ln))
     def boom(): raise RuntimeError("no roster")
     RD.load_roster = boom
     got, ln = ask(A.builder_of, K)
     check("2: a roster that cannot be read costs the caller nothing, and the line ends with the exception class", got == ["lab-bravo-engineer"] and ln == [f"roster fallback: builder_of {K}: RuntimeError"], (got, ln))
+    got, ln = ask(A.fallback_main, K)
+    check("2: …and a front lookup answers nobody, with a line that names the fault", got == "" and ln[:1] == [f"roster unread: fallback_main {K}: RuntimeError"], (got, ln))
     with_roster(build())
 
     # ---- 3. a project both boards hold is answered by its own board
@@ -409,7 +412,7 @@ def part_anchor_roster():
     K = "projects/delta"
     check("3: the fixture's premise: the roster places projects/delta on the other board", build().board_of_project(K) == "lab-other", build().board_of_project(K))
     got, ln = ask(A.fallback_main, K)
-    check("3: a project of another board is not answered from the roster at hand", got == "lab-delta-main" and ln == [f"roster fallback: fallback_main {K}: other-board"], (got, ln))
+    check("3: a project of another board is not answered from the roster at hand, nor from its page", got == "" and not ln, (got, ln))
     got, ln = ask(A.builder_of, K)
     check("3: …nor is its builder", got == ["lab-delta-engineer"] and ln == [f"roster fallback: builder_of {K}: other-board"], (got, ln))
 
@@ -426,13 +429,13 @@ def part_anchor_roster():
     got, ln = ask(A.builder_of, K)
     check("4: the hub has no roster answer either: the hub-wide wording answers, and the line names the page, not `: hub`", got == ["lab-echo-engineer"] and ln == [f"roster fallback: builder_of {K}"], (got, ln))
     got, ln = ask(A.fallback_main, K)
-    check("4: …the same for the front", got == "lab-echo-main" and ln == [f"roster fallback: fallback_main {K}"], (got, ln))
+    check("4: …and no front, with no line", got == "" and not ln, (got, ln))
     with_roster(build(record=dict([entry(5, "projects/echo", {"lab-echo-main": front(), "lab-echo-aaa": {**front(), "surface": "slack"}, "lab-echo-engineer": back("builder")})])))
     got, ln = ask(C.fronts, K)
     check("4: a Slack surface agent of the hub is not a front the sub-page offers", list(got) == ["lab-echo-main"] and not ln, (got, ln))
     with_roster(build(record=dict([entry(5, "projects/echo", {"lab-echo-aaa": {**front(), "surface": "slack"}, "lab-echo-engineer": back("builder")})])))
     got, ln = ask(C.fronts, K)
-    check("4: …and a hub whose only roster front is a surface agent falls back to the pages", list(got) == ["lab-echo-main"] and ln == [f"roster fallback: contact_fronts {K}"], (got, ln))
+    check("4: …and a hub whose only roster front is a surface agent offers no front", list(got) == [] and not ln, (got, ln))
     with_roster(build(record=dict([entry(15, "projects/november", {"lab-november-aaa": front(), "lab-november-zed": back("builder")})])))
     got, ln = ask(A.builder_of, "projects/november/part")
     check("4: a sub-page of a retired project is still skipped: the wording answers, with no line", got == ["lab-november-engineer"] and not ln, (got, ln))
@@ -613,9 +616,9 @@ def part_anchor_roster():
     got = (list(cx.agents("projects/kilo")[1]), cx.builder("projects/kilo"))
     check("13: a stored builder the page does not list is one of the project's background agents, so a pass to it is a pass to an agent of the project", got == (["lab-kilo-new"], "lab-kilo-new"), got)
     check("13: a sub-page with no entry of its own gets its hub's stored builder (the page's own builder only where the roster has none)", cx.builder("projects/echo/tools") == "lab-echo-engineer", cx.builder("projects/echo/tools"))
-    check("13: a project the roster places on another board keeps the page's front", cx.main_agent("projects/delta") == "lab-delta-main", cx.main_agent("projects/delta"))
+    check("13: a project the roster places on another board has no front here", cx.main_agent("projects/delta") == "", cx.main_agent("projects/delta"))
     got = (cx.builder("projects/bravo"), cx.main_agent("projects/bravo"), cx.contact("projects/bravo"))
-    check("13: a project the roster cannot answer keeps the page's builder and front", got == ("lab-bravo-engineer", "lab-bravo-main", "lab-bravo-main"), got)
+    check("13: a project the roster cannot answer keeps the page's builder, and has no front", got == ("lab-bravo-engineer", "", ""), got)
     left = RT.Context()
     left.gone = lambda n: n in ("lab-alpha-new", "lab-golf-runner")
     got = (left.live_background(K), left.lead(G))
@@ -630,6 +633,9 @@ def part_anchor_roster():
     H.can_fetch = fetch
 
     # ---- 14. a retired name
+    page_front = A.fallback_main("projects/bravo", dict(A.registry()))
+    got, ln = ask(RL.agents_serving, "projects/bravo")
+    check("14: the router's reach for a retired name still takes the page's front where the roster lists none, with its line", bool(page_front) and page_front in got and "roster fallback: agents_serving projects/bravo" in ln, (page_front, got, ln))
     from stackshot.fleet import retired_recipient as RR
     got = RR.takes_other("projects/kilo", "lab-kilo-main")
     check("14: the router can pass it on when the roster stores a builder the page does not list", got is True, got)
@@ -668,6 +674,9 @@ def part_anchor_roster():
     check("18: the front a notice falls to is the page's, with no line", got == "lab-november-main" and not ln, (got, ln))
     got, ln = ask(C.fronts, K)
     check("18: the contact choices are the page's, with no line", list(got) == ["lab-november-main"] and not ln, (got, ln))
+    from stackshot.service import item_read as IR
+    got, ln = ask(IR._front_keepers, K, "question")
+    check("18: the front an item is filed under is the page's, with no line", got == ["lab-november-main"] and not ln, (got, ln))
     got, ln = ask(lambda: (RL.builder(K), RT.Context().builder(K)))
     check("18: the router's builder lookups answer by wording, with no line", got == ("lab-november-engineer",) * 2 and not ln, (got, ln))
     got, ln = ask(A.builder_of, "projects/bravo")
@@ -693,7 +702,7 @@ def part_anchor_roster():
         got = RT.Context().builder(B)
         check("16: the page-wording answer skips a retired agent too", got == "", got)
         got = (RL.builder(B), RL.stand_in(B))
-        check("16: …and the stand-in of a project with no live builder is its front agent", got == ("", "lab-bravo-main"), got)
+        check("16: …and the stand-in of a project with no live builder and no front the roster lists is nobody", got == ("", ""), got)
     hooks = dict(RL._HOOKS)
     SENT = []
     try:

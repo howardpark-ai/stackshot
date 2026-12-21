@@ -15,7 +15,7 @@ def part_front_pick():
                       page-list reader and the keeper's successor all answer that agent, with no fallback line
   2  several fronts   no front is named -main: the one the page's `agents` list names first; one is named -main: it goes first, as before; the render order (front_sorted) agrees
   3  a rename         the agent is renamed (the roster's alias): each lookup answers the new name, and the old name resolves to the same agent
-  4  no front named   the record names no front agent: the page lists answer, a -main one first, with the one fallback line, as before
+  4  no front named   the record names no front agent: the lookup answers nobody, whatever the page lists, with no line
   5  duplicate name   the page's list names an agent twice: a name the list does not hold never goes before a listed one, and the listed ones keep the list's order
 
     tests/run-suite front_agents            → exit 0 / 1"""
@@ -117,10 +117,10 @@ def part_front_pick():
     check("3: after the rename every lookup answers the new name, the same answer in every lookup, with no line", all(v == NEW for k, v in after.items() if k != "has_front") and after["has_front"] is True and ln == [], (after, ln))
     check("3: the lookups answer the same under both names but the name", {k: (v == NEW if isinstance(v, str) else v) for k, v in after.items()} == {k: (v == OLD if isinstance(v, str) else v) for k, v in before.items()})
 
-    # ---- 4. the record names no front agent: the page lists answer, a -main one first
+    # ---- 4. the record names no front agent: nobody, whatever the page lists
     with_roster(build(OLD)); take()
     got, ln = A.fallback_main("projects/tern"), take()
-    check("4: with no front in the record the page lists answer, the -main agent first, with one fallback line", got == "lab-tern-main" and ln == ["roster fallback: fallback_main projects/tern"], (got, ln))
+    check("4: with no front in the record the lookup answers nobody, not the page's agents, and writes no line", got == "" and ln == [], (got, ln))
     check("4: …a page that lists no -main agent answers its first", KP.successor({"lab-x-desk": front(), "lab-x-aaa": front()}) == "lab-x-desk")
 
     # ---- 5. the page's list names the same agent twice: only the order of the list ranks, an unlisted name comes after every listed one
@@ -279,16 +279,16 @@ def part_front_roster():
     st, e = q("gamma")
     txt = str(e.get("error"))
     check("7: no front agent in the roster, none on the page, no lead: 409", st == 409, (st, e))
-    check("7: …the text names the roster and the project, and the fix that exists (post project-agent --front)", "no front agent is listed and no lead is known for projects/gamma" in txt and "the board's roster, or the project's page where the roster does not answer" in txt and 'client.py post project-agent <project> <name> --role <role> --front --mandate "<one line>"' in txt, txt)
+    check("7: …the text names the roster and the project, and the fix that exists (post project-agent --front)", "no front agent is listed and no lead is known for projects/gamma (the board's roster;" in txt and "or the project's page" not in txt and 'client.py post project-agent <project> <name> --role <role> --front --mandate "<one line>"' in txt, txt)
     check("7: …the old wording is gone", "under `agents:`" not in txt and "lists itself first" not in txt, txt)
-    check("7: …the fallback line was written for the reader `question`", "roster fallback: question projects/gamma" in take())
+    check("7: …and no fallback line is written for the reader `question`", not any(x.startswith("roster fallback: question ") for x in take()))
     with_roster(roster(REC_DELTA)); take()
     st, e = q("delta")
     said = take()      # this roster stores no builder, so the filing's builder lookups fall back and say so; no lookup of the front does
     check("1: a question on a project whose page lists lab-delta-docs is filed under the roster's lab-delta-main", st == 200 and e.get("owner") == "lab-delta-main" and set(said) <= {"roster fallback: router_builder projects/delta"}, (st, e, said))
     st, e = q("alpha")
     said = take()      # the filing reaches other roster readers too (the contact, the front), each with its own line
-    check("2: a question on a project the roster is silent on is filed under the page's -main agent", st == 200 and e.get("owner") == "lab-alpha-main" and said.count("roster fallback: question projects/alpha") == 1 and all(x.startswith("roster fallback: ") and x.endswith(" projects/alpha") for x in said), (st, e, said))
+    check("2: a question on a project the roster lists no front agent of is not filed under the page's -main agent, and writes no `question` line", st == 200 and e.get("owner") == "lab-alpha-engineer" and not any(x.startswith("roster fallback: question ") for x in said), (st, e, said))
 
     # ---- 8. item-sync's front agents and owner
     with_roster(roster(REC_DELTA)); take()
@@ -628,12 +628,12 @@ def part_live_registry():
   1  roster only      a project whose roster lists a front agent and whose page lists none: has_front, fallback_main, background_lead, the page-agents audit (agentless) and the item keeper
                       (telling.page_keeper) answer "has a front" for the live registry, with no fallback line
   2  not the live one a copy of the registry (as a pending change or a fixture is) gets its pages' answer, the roster not asked
-  3  roster silent    the roster lists no front for the project: the page lists answer, with the one `roster fallback: has_front <key>` line
+  3  roster silent    the roster lists no front for the project: no front, and no line
   4  they agree       roster and page list name the same front: the same answer for both kinds of registry, no line
   5  they differ      roster and page list name different fronts for one project: the live registry gets the roster's, a copy its page's
   6  keeper-mark      the dry run's before/after pair (plain dicts) is read for "has a front, and who" by the roster, as the server does, with no fallback line; a front the pending change lists still counts
   7  audit pass       the page-agents read of several gap pages builds the roster once
-  8  router           Context.has_front of a project the roster lists no front for writes one fallback line
+  8  router           Context.has_front of a project the roster lists no front for says no, with no line
 
     tests/run-suite front_agents            → exit 0 / 1"""
     import logging, os, pathlib, re, sys
@@ -722,10 +722,10 @@ def part_live_registry():
           and got["page_keeper"] != TL.page_keeper("projects/oak", live), got)
     check("2: …and the roster was not asked", take() == [])
 
-    # ---- 3. the roster lists no front for the project: the page lists answer, with the fallback line
+    # ---- 3. the roster lists no front for the project
     take()
     got = A.has_front("projects/fir", live)
-    check("3: no front in the roster nor on the page: no front, one `roster fallback: has_front` line", got is False and take() == ["roster fallback: has_front projects/fir"], got)
+    check("3: no front in the roster nor on the page: no front, and no line", got is False and take() == [], got)
 
     # ---- 4. roster and page list agree
     got = (A.has_front("projects/elm", live), A.has_front("projects/elm", plain), A.fallback_main("projects/elm", live), A.fallback_main("projects/elm", plain))
@@ -755,11 +755,11 @@ def part_live_registry():
     gaps = [f["page"] for f in res["findings"] if f["line"] != PAR.LINE_AGENTS and f["page"] in ("projects/fir", "projects/fir2", "projects/fir3")]
     check("7: the audit's read of three gap pages finds each and builds the roster once", sorted(gaps) == ["projects/fir", "projects/fir2", "projects/fir3"] and len(builds) == 1, (len(builds), res["findings"]))
 
-    # ---- 8. the router's has_front writes one fallback line
+    # ---- 8. the router's has_front
     from stackshot.router import router as RT
     take()
     got = RT.Context().has_front("projects/fir")
-    check("8: the router's has_front of a project with no front writes one fallback line, not two", got is False and take() == ["roster fallback: has_front projects/fir"], got)
+    check("8: the router's has_front of a project with no front says no, with no line", got is False and take() == [], got)
 
     print(f"live_registry: {len(ran) - len(fails)}/{len(ran)} checks passed")
     sys.exit(1 if fails else 0)

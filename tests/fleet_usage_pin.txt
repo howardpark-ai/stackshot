@@ -261,7 +261,7 @@ runs on every box.
                                 runs the create tool's own checks (subject length, ask form, options, one decision per ask, project
                                 page, page debt, GitHub mirror), so it refuses what the tool would, with the tool's text. Prints exactly
                                 the new item's id (<board name>#N) on stdout, exit 0; the reason on stderr, exit 1, when refused (400 a check of the
-                                tool, 404 no such project, 409 no front agent is listed (the board's roster, else the page) and the project has no lead), not reached ([0]) or when the project record cannot be read
+                                tool, 404 no such project, 409 no front agent is listed (the board's roster) and the project has no lead), not reached ([0]) or when the project record cannot be read
                                 right now (503, nothing filed).
                                 --request-id is required, and makes the call safe to
                                 repeat: the server remembers (machine, sender, request id) -> item, and the same triple again prints the
@@ -298,7 +298,7 @@ runs on every box.
                                 records "<label> via a script on <machine>". The row owes no page and tells no session (it is a notification, and it opens and
                                 closes with the pane). The server runs the create tool's own checks (subject length, description and next gates, project page,
                                 GitHub mirror), except the guard on alarming words, which does not judge a pane's own question. Exit 0 · 1 and the reason on
-                                stderr when refused (400 a check, 409 no front agent is listed (the board's roster, else the page) to file under), not reached ([0]) or misused (usage).
+                                stderr when refused (400 a check, 409 no front agent is listed (the board's roster) to file under), not reached ([0]) or misused (usage).
   client.py post job-gap open <timer> <code> --repo <owner/name> [--project <page>] [--detail "<text>"] [--sender <label>] [--board <name>]
   client.py post job-gap clear <timer> <code> [--sender <label>] [--board <name>]
                                 for sala's job-gap watcher: a timer or service of a machine has a gap (<code> = no-description | no-lane | bad-lane | not-git |
@@ -368,8 +368,8 @@ runs on every box.
                                 with the mover's name and a colon. --subject is the action and its object with no tag in front: the server adds none. Each --line is one fact, a "- " bullet of the
                                 description (repeat it; at most [description] max_lines less one, each at most [description] line_max characters as a bullet; too many or too long is refused, never cut); the last bullet is
                                 "- Opened by <label> (a script on a client machine)", so no host name reaches the item or its GitHub issue. --sender is the script's own label (default client.py): one word of at most 60 characters, never the owner's
-                                name. The project's -main agent is the item's creator (a project with no front agent listed, in the board's roster or else its page: its lead, so the item says who keeps it). The server runs the create tool's own checks (subject, description and next gates, project page, GitHub mirror) except the ones that judge a session's write: a description needs no Goal bullet, and the
-                                row owes no page. Exit 0 · 1 and the reason on stderr when refused (400 a check, 404 no such project, 409 no front agent is listed (the board's roster, else the page) and the project has no background agent to keep the item), not reached ([0]), misused (usage) or when the project record cannot be
+                                name. The project's -main agent is the item's creator (a project with no front agent listed, in the board's roster: its lead, so the item says who keeps it). The server runs the create tool's own checks (subject, description and next gates, project page, GitHub mirror) except the ones that judge a session's write: a description needs no Goal bullet, and the
+                                row owes no page. Exit 0 · 1 and the reason on stderr when refused (400 a check, 404 no such project, 409 no front agent is listed (the board's roster) and the project has no background agent to keep the item), not reached ([0]), misused (usage) or when the project record cannot be
                                 read right now (503, nothing filed).
   client.py post item-sync <marker> open --project <key|id|slug> --subject "<action and object>" --mover <the person> --then <agent> --step "<what the person does>" --line "<fact>" [--line "<fact>" ...] [--sender <label>]
   client.py post item-sync <marker> refresh --line "<fact>" [--line "<fact>" ...] [--sender <label>]
