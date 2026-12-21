@@ -27,8 +27,7 @@ from stackshot.anchors import anchors as _anc
 from stackshot.core import config as _cfg
 from stackshot.model import model as _model
 from stackshot.core import members as _members
-from stackshot.fleet import front_door as _fd
-from stackshot.fleet.front_door import door_alive, door_back, door_front as _door_front
+from stackshot.fleet.front_door import door_back, door_for, door_front as _door_front
 from stackshot.model.needs import _tell_him_of, _waits_decision
 from stackshot.service.store import _load
 
@@ -84,11 +83,6 @@ def turn_sender_cap_per_hour() -> int:
     """`[front] turn_sender_cap_per_hour` (6 by default): the most turns one listed script may start in one front agent in an hour; past it the message is handled as without the key. 0 turns the case off. A value that is no whole number from 0 reads as 6."""
     raw = _cfg.get("front", "turn_sender_cap_per_hour", default=RESULT_TURN_CAP_PER_HOUR)
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else RESULT_TURN_CAP_PER_HOUR
-
-
-def door_for(agent: str) -> str:
-    """front_door.door_for (the back session a line for the board's front agent goes to instead), asked with this module's `door_alive`."""
-    return _fd.door_for(agent, door_alive)
 
 
 def install_door() -> None:

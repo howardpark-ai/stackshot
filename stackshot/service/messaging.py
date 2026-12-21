@@ -511,10 +511,11 @@ class _Pass:
     """What _gate_front returns for a message that is not for the owner and goes to the project's background agent `to` instead of the front agent `front` (a refusal before): `_message` sends it there and tells the sender so.
     `refusal` is the refusal that stands when the agent cannot take it and no hold can (a `Refused`, not raised here).
     `lead` makes it a reroute (`[front] to_background_senders`): the sender's reply starts with it, a retired agent is one that cannot take the message (it does not go to the project instead),
+    `door` is the front agent's door (`[front] back`): the back session is sent to whether or not it can take the message now, and the message never goes to the front agent.
     and then `hold` is what becomes of the message; with none (nothing can be held for the front agent) the call is handled again as with the switch off (`_AsSwitchedOff`), so a reroute has no refusal of its own."""
-    def __init__(self, to: str, front: str, project: str, refusal: "Refused | None" = None, lead: str = "", hold: "_Hold | None" = None) -> None:
+    def __init__(self, to: str, front: str, project: str, refusal: "Refused | None" = None, lead: str = "", hold: "_Hold | None" = None, door: bool = False) -> None:
         self.to, self.front, self.project, self.refusal = to, front, project, refusal
-        self.lead, self.hold = lead, hold
+        self.lead, self.hold, self.door = lead, hold, door
 
 
 class _Turn:
@@ -842,12 +843,10 @@ def _reroute_pass(sname: str, front: str, project: str, back: str, hold: "_Hold 
 
 
 def _door_back(to: str, text: str, sender: str) -> str:
-    """The back session a message for `to` goes to (`[front] back`, front_turn.door_for) when `to` is the board's front agent and that session is alive, else "". The door lets a message through to the front agent only when who sent it is known from the call: the person himself
-    (a member) or the back session itself; and inside a call handled again as with the switches off (`_SWITCHES_OFF`: the back session could not take it). No other session reaches it: an answer to the front agent's own question and the result of work it handed over go to the back session too.
+    """The back session a message for `to` goes to (`[front] back`, front_turn.door_for) when `to` is the board's front agent and that session is named, else "". The door lets a message through to the front agent only when who sent it is known from the call: the person himself
+    (a member) or the back session itself. A back session that cannot take it now keeps the message waiting for it. No other session reaches it: an answer to the front agent's own question and the result of work it handed over go to the back session too.
     What the text says about itself (a first-line mark, `[answer]`) is no proof of who sent it and opens nothing.
     The answer is the back session's name (the caller sends the message there, with `_door_pass`'s lead) or "" (the message goes on to `to` as sent). Callers: the send path (the redirect and its lead), and the fyi paths, which ask it so that an fyi the door would redirect is not skipped as a front-agent fyi."""
-    if _SWITCHES_OFF.get():
-        return ""
     back = _front_turn.door_for(to)
     sender = re.split(r" \(", str(sender or "").strip(), maxsplit=1)[0].strip()
     if not back or (sender and (_members.is_member(sender) or _anc.same_session(sender, back))):
@@ -867,7 +866,27 @@ def router_door(front: str, who: str, raw: str) -> tuple[str, bool]:
 def _door_pass(sender: str, front: str, project: str, back: str) -> "_Pass":
     """The pass of a message for the board's front agent `front` to its back session `back` (`[front] back`). The reply starts with the lead; a back session that cannot take it sends the call again as with the switches off, to the front agent."""
     who = _front_person(front)
-    return _Pass(back, front, project, None, f"Sent to {back}, {front}'s back session, instead of {front}: everything for {front} goes to its back session, and only {who} and that session reach {front} directly", None)
+    return _Pass(back, front, project, None, f"Sent to {back}, {front}'s back session, instead of {front}: everything for {front} goes to its back session, and only {who} and that session reach {front} directly", None, door=True)
+
+
+def _hold_at_door(passed: "_Pass", text: str, sender: str, who_: str, why: str) -> str:
+    """The door's send to the back session failed: hold the message for that session's next turn and say so; refused to the sender when nothing can hold it."""
+    held = _held.enabled() and _held.add(_held.key_of(passed.to), "fyi", f"[stackshot message] from {who_}, for {passed.front}: {text}", sender=sender, whole=True)
+    print(f"front door: the send to {passed.to} failed ({_clip_line(why, 120)}); {'held for its next turn' if held else 'not held, the sender is refused'}, not sent to {passed.front}", file=sys.stderr, flush=True)
+    if not held:
+        raise Refused("door-not-held", f"Delivery failed: {passed.to}, {passed.front}'s back session, could not take this ({_clip_line(why, 120)}) and it could not be held; it was not sent to {passed.front}. Send it again.")
+    return f"Held for {passed.to}, {passed.front}'s back session, which could not take it now; it arrives with that session's next turn and was not sent to {passed.front}."
+
+
+def _reroute_at_door(rerouted: "_Pass | _Hold | None", to: str, text: str, sender: str, front: str, project: str) -> "_Pass | _Hold | None":
+    """A reroute's outcome where `front` has a door: a hold for the front agent, or nothing to carry it, becomes the door's pass to the back session, and a pass that fails keeps no hold for the front agent."""
+    back = _door_back(to, text, sender)
+    if not back:
+        return rerouted
+    if not isinstance(rerouted, _Pass):
+        return _door_pass(sender, front, project, back)
+    rerouted.hold = None      # the call is handled again with the switch off (`_AsSwitchedOff`), and the door takes it
+    return rerouted
 
 
 def _reroute_hold(why: str, project: str, to: str = "") -> "_Hold":
@@ -1109,6 +1128,7 @@ def _gate_front(to: str, text: str, idx: dict[str, dict[str, Any]], sender: str 
     if listed := _to_background_sender(sender, idx, roles):          # a sender that sends nothing to front agents: before the mark checks and the answer rule, whatever the message says
         _refuse_unseen_decision(listed, to, text, sender)
         rerouted = _reroute_front(listed, name, project, _live_background(project), _holdable(to, idx))
+        rerouted = _reroute_at_door(rerouted, to, text, sender, name, project)
         if rerouted is None:          # neither the background agent nor a hold can carry it
             raise _AsSwitchedOff()
         return rerouted
@@ -1424,6 +1444,7 @@ def _front_fyi_name(to: str, raw: str, idx: dict[str, dict[str, Any]]) -> str:
 # The retired names `_sent_instead` has met inside the pass-on that is running (`_message_body`): a message passed to the project's background agent that turns out retired went to its project instead, and the pass-on's reply and call-log mark say so.
 _REDIRECTED: "contextvars.ContextVar[list[str] | None]" = contextvars.ContextVar("message_redirected", default=None)
 _NO_REDIRECT: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_no_redirect", default=False)      # inside a reroute's send: a retired agent cannot take the message, which does not go to its project instead
+_AT_DOOR: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_at_door", default=False)      # inside the door's send to the back session: no address check refuses it, the line waits there
 _FORWARDING: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_forwarding", default=False)      # inside `_sent_instead`'s send to the project: its "For <front agent>" line reroutes nothing, so no send comes back on itself
 
 
@@ -1586,6 +1607,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                 if lsender:
                     _refuse_unseen_decision(lsender, to, raw, sender)
                     reported = _reroute_front(lsender, tname, page, _live_background(page), _holdable(tname, idx), tname)      # None: nothing can carry it, so it goes the way it goes without the switch
+                    reported = _reroute_at_door(reported, tname, raw, sender, tname, page)
                 if reported is None and not _FORWARDING.get() and (door_ := _door_back(tname, raw, sender)):      # the board's front agent has one door (`[front] back`)
                     reported = _door_pass(sender, tname, page, door_)
                 if reported is None:
@@ -1594,11 +1616,14 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         moved: list[str] = []          # filled by `_sent_instead` when the agent is retired: the message then went to its project, never to the agent
         moved_token = _REDIRECTED.set(moved)
         stay_token = _NO_REDIRECT.set(bool(reported.lead))
+        door_token = _AT_DOOR.set(reported.door)
         try:
             got = _message(reported.to, raw, sender, auth, origin, fyi, question, False)      # no handover naming: the text was not a hand-over of an item, so the agent is named in no item's needs and no mover is told
         except ToolError as e:
             if str(e).startswith("Delivery failed: timed out"):          # the push may have gone out all the same: holding it too could deliver it twice, so the failure goes back to the sender as it is
                 raise
+            if reported.door:          # the send itself failed: held for the back session's next turn, and never sent to the front agent
+                return _hold_at_door(reported, raw, sender, who_=_msg_label(sender, idx), why=str(e))
             if reported.lead:
                 if reported.hold is None:
                     raise _AsSwitchedOff() from e
@@ -1627,6 +1652,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
                     f"To reach {reported.front}, put {_marks_said()} on the first line and name an open item of his.")
         finally:
             _NO_REDIRECT.reset(stay_token)
+            _AT_DOOR.reset(door_token)
             _REDIRECTED.reset(moved_token)
     if isinstance(reported, _Hold):
         if reported.to:          # a message to a project page, held for the front agent its first line names
@@ -1656,7 +1682,7 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         held = bool(pilot and nid)
         tag = f" · to {key}"
         to = ref = kept
-    if not held and not _CSE_ID.fullmatch(to):
+    if not held and not _CSE_ID.fullmatch(to) and not _AT_DOOR.get():
         named = [r for r in idx.values() if r.get("name") == to]
         rec = idx.get(to) or max(named, key=lambda r: str(r.get("seen", "")), default=None)
         if not rec and not re.fullmatch(r"[0-9a-f-]{36}", to):

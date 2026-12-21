@@ -262,5 +262,54 @@ os.environ["ANCHOR_PUSH_DOOR"] = "open"
 check("4 a caller that applied the door itself is left alone", pushed(FRONT)[0] == FRONT, pushed(FRONT))
 del os.environ["ANCHOR_PUSH_DOOR"]
 
+# ---- 5. a back session that cannot take lines: they wait for it, and the front agent gets none
+from stackshot.fleet import liveness as _liveness
+@contextlib.contextmanager
+def back_dead():
+    """The back session's pane is gone: nothing runs it that could take a line."""
+    real = _liveness.pane_dead
+    _liveness.pane_dead = lambda r, *a, **k: "its pane is gone" if str((r or {}).get("name") or "") == BACK else real(r, *a, **k)
+    try: yield
+    finally: _liveness.pane_dead = real
+door(); fresh(); failing(BACK); out = msg(FRONT, ASK, "my-builder"); settle()
+check("5 a send the back session cannot take is held for it", nothing_to_front() and waiting(BACK) == 1, (out, pushes(), waiting_all()))
+with back_dead():
+    fresh(); back_again = retired(BACK); out = msg(FRONT, ASK, "my-builder"); settle(); back_again()
+    check("5 a message while the back session is dead or retired is not refused and not given to the front agent", nothing_to_front() and at_back() and "Refused" not in out, (out, pushes(), waiting_all()))
+    fresh(); n = sent("projects/solo", HIS, "my-builder"); res = act(n, FRONT, key="projects/solo"); settle()
+    check("5 the router's placement with the back session dead goes to it all the same", nothing_to_front() and at_back(), (res, pushes(), waiting_all()))
+    fresh(); telling.tell_woken("a1", FRONT, "[stackshot] a1 a notice", tag="wake"); settle()
+    check("5 a woken item's notice with the back session dead goes to it, not to the front agent or the fallback order", nothing_to_front() and reached() == [BACK], (pushes(), waiting_all()))
+door(["second-front"]); fresh(); failing(BACK); out = msg(FRONT, ASK, "second-front"); settle()
+check("5 a listed sender's reroute that cannot be sent is held for the back session", nothing_to_front() and waiting(BACK) == 1, (out, pushes(), waiting_all()))
+door()
+
+from stackshot.fleet import inbox as _inbox
+from stackshot.fleet import retired_recipient as _retired
+real_push = push.resolve, push.send, push.unflushable, _liveness.machine_online_ok, _retired.gone_why
+push.inbox_serves = lambda name: False
+_retired.gone_why = lambda name, *a, **k: "retired in the test"
+def script(text):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()): rc = push.deliver(FRONT, text, "stackshot keeper")
+    return rc, out.getvalue()
+took: list[str] = []
+with back_dead():
+    push.resolve = lambda name: ""
+    push.unflushable = lambda name: ""; _liveness.machine_online_ok = lambda m: False
+    rc, out = script("queued notice")
+    check("5 the delivery script queues the line for a back session that is not live, and says why", rc == 1 and out.startswith("queued (front door: held for the back session") and out.strip().endswith(BACK), (rc, out))
+    push.resolve = lambda name: "sock" if name == BACK else ""; push.send = lambda sock, text: took.append(text) or True
+    with contextlib.redirect_stdout(io.StringIO()): push.flush(BACK)
+    check("5 the queued line is delivered once the back session takes lines", len(took) == 1 and "queued notice" in took[0], took)
+    push.resolve = lambda name: ""
+    push.unflushable = lambda name: "it runs on machine z and nothing there takes its lines"
+    rc, out = script("inbox notice")
+    check("5 a line this box's queue could never hand over waits in the server's inbox", rc == 1 and out.startswith("inbox (front door: held for the back session"), (rc, out))
+    check("5 the retired-recipient sweep leaves the back session's lines alone", _retired.handle(BACK, "x", "my-builder", apply=False) is None)
+    got_it = _inbox.take({ID[BACK]: BACK})
+    check("5 the inbox hands the line over once the back session is reported live", any("inbox notice" in d["text"] and d["name"] == BACK for d in got_it), got_it)
+push.resolve, push.send, push.unflushable, _liveness.machine_online_ok, _retired.gone_why = real_push
+
 print(f"{len(ran)-len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

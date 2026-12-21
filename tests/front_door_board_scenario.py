@@ -24,7 +24,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
   16. A `next` line that names nobody, written by the front agent itself, is refused (it would be the front agent's own step); the same line from another session or the back session, and a line naming another session, pass.
 
     tests/run-suite front_door_board   -> exit 0 / 1"""
-import json, logging, os, pathlib, re, sys, time
+import contextlib, json, logging, os, pathlib, re, sys, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -99,8 +99,14 @@ def refusal(fn):
         return fn() and ""
     except Exception as e:  # noqa: BLE001
         return str(e)
-def alive(v):
-    _front_turn.door_alive = lambda b: v
+from stackshot.fleet import liveness as _liveness
+@contextlib.contextmanager
+def back_dead():
+    """The back session's pane is gone: nothing runs it that could take a line."""
+    real = _liveness.pane_dead
+    _liveness.pane_dead = lambda r, *a, **k: "its pane is gone" if str((r or {}).get("name") or "") == BACK else real(r, *a, **k)
+    try: yield
+    finally: _liveness.pane_dead = real
 
 # the settings file's own [front] table
 check("0 the settings file's table is read", _cfg.get("front", "back") == BACK and _cfg.get("front", "agent") == FRONT, _cfg.CFG.get("front"))
@@ -114,7 +120,6 @@ check("1 a configured name the roster does not know stays none", _anc.sole_front
 _cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
 
 # ---- 2. door_refusal and the gates
-alive(True)
 for field in ("observers", "then", "needs", "mover"):
     why = _front_turn.door_refusal(field, [FRONT])
     check(f"2 door_refusal({field}) names the front agent and the back session", FRONT in why and BACK in why and field in why, why)
@@ -140,9 +145,8 @@ check("3 a create with observers naming the back session is stored", r.startswit
 # ---- 4. routing
 check("4 a message for the front agent goes to the back session", _front_turn.door_for(FRONT) == BACK, _front_turn.door_for(FRONT))
 check("4 the back session itself and another agent are left alone", _front_turn.door_for(BACK) == "" and _front_turn.door_for(BUILD) == "")
-alive(False)
-check("4 a back session that cannot take it leaves the door open", _front_turn.door_for(FRONT) == "")
-alive(True)
+with back_dead():
+    check("4 a back session that cannot take it keeps the door shut", _front_turn.door_for(FRONT) == BACK, _front_turn.door_for(FRONT))
 
 # ---- 5. agent unset: as today
 _cfg.CFG["front"] = {"back": BACK}
@@ -176,7 +180,7 @@ def founder_roster():
     ents = {n: _roster.Entry(name=n, board="founder-board", kind="project", front=False) for n in ("founder-a", "founder-b", BACK, BUILD)}
     return _roster.Roster(board="founder-board", entries=ents)
 _roster_read.load_roster = founder_roster
-_cfg.CFG["front"] = {"back": BACK, "agent": FRONT}; alive(True)
+_cfg.CFG["front"] = {"back": BACK, "agent": FRONT}
 check("7 the roster holds no entry for the front name", FRONT not in _anc._roster().entries, list(_anc._roster().entries))
 check("7 sole_front stays empty (its other callers see no change)", _anc.sole_front() == "", _anc.sole_front())
 for field in ("observers", "then", "needs", "mover"):
@@ -203,9 +207,8 @@ check("7 an unmarked message for the front agent goes to the back session", _msg
 check("7 the back session's own message passes", _msg._door_back(FRONT, "the export ships Friday.", BACK) == "")
 check("7 the person's message passes", _msg._door_back(FRONT, "the export ships Friday.", OWNER) == "", OWNER)
 check("7 an [answer] first line is no pass: it goes to the back session", _msg._door_back(FRONT, "[answer]\nthe export ships Friday.", BUILD) == BACK)
-alive(False)
-check("7 a back session that cannot take it leaves the door open", _front_turn.door_for(FRONT) == "" and _msg._door_back(FRONT, "x", BUILD) == "")
-alive(True)
+with back_dead():
+    check("7 a back session that cannot take it keeps the door shut", _front_turn.door_for(FRONT) == BACK and _msg._door_back(FRONT, "x", BUILD) == BACK)
 _cfg.CFG["front"] = {"agent": FRONT}
 check("7 no back session: nothing is refused or routed", _front_turn.door_refusal("observers", [FRONT]) == "" and _front_turn.door_for(FRONT) == "")
 
@@ -233,7 +236,7 @@ check("10 door_for's logged line carries no agent name", all(FRONT not in l for 
 # ---- 11. pinned from the review of the configured-name change: `agent` empty, the record stores the front name, the roster files it under another board
 _roster_read.load_roster = load_fixture_roster
 (T / "store/project-record.json").write_text(json.dumps({"board": {"front": FRONT}}))
-_cfg.CFG["front"] = {"back": BACK}; alive(True)
+_cfg.CFG["front"] = {"back": BACK}
 check("11 agent empty: sole_front does not resolve the other board's front", _anc.sole_front() == "", _anc.sole_front())
 why = _front_turn.door_refusal("observers", [FRONT])
 check("11 agent empty: the stored name is guarded (door_refusal answers a refusal naming the back session)", FRONT in why and BACK in why, why)
@@ -269,7 +272,7 @@ def shape_off():
     p = T / "store/project-record.json"
     if p.exists(): p.unlink()
 for kind in ("listed", "other board", "no entry"):
-    shape_roster(kind); alive(True)
+    shape_roster(kind)
     check(f"12 [{kind}] the door names the front agent", _front_turn._door_front() == FRONT, _front_turn._door_front())
     why, r, new = mk("the front moves it itself", sender=FRONT, mover=FRONT, next=f"{FRONT}: do it")
     check(f"12 [{kind}] a create by the front agent naming itself mover is refused, naming the back session", "Refused" in why and BACK in why and FRONT in why and not new, (why, new))
@@ -286,7 +289,7 @@ for kind in ("listed", "other board", "no entry"):
     shape_off()
 
 # ---- 13. every slot and path, on the dev board's shape
-shape_roster("other board"); alive(True)
+shape_roster("other board")
 why, r, new = mk("kept item")
 check("13 the item the updates work on is stored", bool(new), (why, r))
 GID = new[0]
@@ -334,7 +337,7 @@ shape_off()
 # ---- 15. the answer hand-over: a `then` stored before the door existed (or any stored value) never makes the front agent the mover; on the three board shapes
 from stackshot.service import answer_handover as ah
 for kind in ("listed", "other board", "no entry"):
-    shape_roster(kind); alive(True)
+    shape_roster(kind)
     meta = {"project": "projects/delta", "mover": OWNER, "then": FRONT, "needs": ["decision"]}
     got = ah._decision_hand_over(meta, OWNER, FRONT)
     check(f"15 [{kind}] the owner's answer on an item whose stored then is the front agent does not make it the mover", got != FRONT and meta.get("mover") != FRONT and meta.get("then") != FRONT, (got, meta))
@@ -354,7 +357,7 @@ shape_off()
 
 # ---- 16. a bare sub-line of `next` (`- ...`) written by the front agent itself is its own step: the same door
 for kind in ("listed", "other board", "no entry"):
-    shape_roster(kind); alive(True)
+    shape_roster(kind)
     why, r, new = mk(f"{kind} plain line", sender=FRONT, mover=BUILD, next=f"{BUILD}: look\n- do it")
     check(f"16 [{kind}] a create by the front agent with a bare sub-line (its own step, no actor) is refused, naming the back session", "Refused" in why and BACK in why and not new, (why, new))
     why, r, new = mk(f"{kind} plain line other", sender=BUILD, mover=BUILD, next=f"{BUILD}: look\n- do it")
@@ -364,7 +367,7 @@ for kind in ("listed", "other board", "no entry"):
     why, r, new = mk(f"{kind} plain line to another", sender=FRONT, mover=BUILD, next=f"{BUILD}: do it")
     check(f"16 [{kind}] the front agent's line that names another session is stored", r.startswith("created") and not why, (why, r))
     shape_off()
-shape_roster("other board"); alive(True)
+shape_roster("other board")
 why, r, new = mk("plain line updates"); GID2 = new[0]; why, r, new2 = mk("plain line closer"); CLOSER2 = new2[0]
 was2 = json.dumps(rd(GID2), sort_keys=True)
 try: r = _wt_update.stackshot_update(GID2, sender=FRONT, next=f"{BUILD}: look\n- do this too", check=f"item_closed {CLOSER2}"); why = ""

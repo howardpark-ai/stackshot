@@ -416,6 +416,9 @@ def deliver(name: str, text: str, sender: str = "") -> int:
     sock = resolve(name)
     if sock and send(sock, _inbox.label(sender, text)):
         print(f"delivered → {name}"); return 0
+    from stackshot.fleet import front_door
+    if front_door.is_door_back(name):
+        return hold_for_back(name, text, sender, ref)
     said = retired(name, text, sender)
     if said:
         print(said); return 4 if said.startswith("undelivered") else 1      # no taker had a script's line: a failure the caller records
@@ -423,6 +426,27 @@ def deliver(name: str, text: str, sender: str = "") -> int:
     if why:                         # a line the queue could never hand to anyone is a failure the caller records (exit 4), not a "queued" nobody will ever see delivered
         print(f"not delivered: {name}: {why}; nothing was queued"); return 4
     enqueue(name, text, sender); print(f"queued → {name}"); return 1
+
+
+def hold_for_back(name: str, text: str, sender: str, ref: str) -> int:
+    """A line for the front agent's back session (`[front] back`) that it cannot take now waits for that session: it is not retired_recipient's to hand on, not refused and never the front agent's. exit 1, as any waiting line.
+    It waits in the server's inbox, which hands it to whichever machine's puller next reports the session live (by its permanent id), when the queue here could never reach the session or a puller serves this box; else in this
+    box's queue, which anchor-hub flushes when the session's pane is up."""
+    away = unflushable(name)
+    try:
+        from stackshot.fleet import fleet, liveness
+        puller = liveness.machine_online_ok(fleet.read(PUB, "machine"))
+    except Exception:  # noqa: BLE001
+        puller = False
+    why = f"front door: held for the back session, not live: {away or 'no live pane takes it'}; not sent to the front agent"
+    if away or puller:
+        _inbox.put(ref or name, text, SRC, sender=sender, kind=KIND)
+        outcome = f"inbox ({why}) → {name}"
+    else:
+        enqueue(name, text, sender)
+        outcome = f"queued ({why}) → {name}"
+    print(f"{name}: {why}", file=sys.stderr, flush=True)
+    print(outcome); return 1
 
 
 def flush_held(name: str, src: str) -> bool:
