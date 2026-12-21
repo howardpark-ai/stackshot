@@ -29,7 +29,7 @@ With no `[translate]` section, or `enabled` anything but `true`, no thread start
 
 ## Register
 
-The Korean is written in polite speech (*jondaenmal*: the -hapnida or the -haeyo style, the same one throughout a string), never in plain speech (*banmal*). The prompt says so, and an answer is checked: when a sentence's last Korean word ends in a plain verb form (-da but not -nida, -jwo, -hae, -ya, -ra, -eo, -ji, -kka), the answer is thrown away and counts as a failed try. A noun fragment or a label line has no verb ending and passes; a canvas page's text nodes are not checked. The server does not look again at strings cached before the check. `python3 -m stackshot.tools.translate_retranslate_plain` lists the cached strings that fail it (a dry run), and with `--apply` drops them so that the translator makes them again.
+The Korean is written in polite speech (*jondaenmal*: the -hapnida or the -haeyo style, the same one throughout a string), never in plain speech (*banmal*). The prompt says so, and an answer is checked: when a sentence's last Korean word ends in a plain verb form (-da but not -nida, -jwo, -hae, -ya, -ra, -eo, -ji, -kka), the answer is thrown away and counts as a failed try. A noun fragment or a label line has no verb ending and passes (so does a last word that is the bare word "da" (all), as in an option labelled "both"); a canvas page's text nodes are not checked. The server does not look again at strings cached before the check. `python3 -m stackshot.tools.translate_retranslate_plain` lists the cached strings that fail it (a dry run), and with `--apply` drops them so that the translator makes them again.
 
 ## People's names
 

@@ -134,6 +134,8 @@ def _plain(out: str) -> bool:
             continue
         if w == "\uC544":                                                   # the interjection alone
             continue
+        if w == "\uB2E4":                                                   # the word "all" alone ("\uB458 \uB2E4", both): a verb stem takes a syllable before -da, so a bare "\uB2E4" ends a noun phrase, such as an option's label
+            continue
         return True
     return False
 
