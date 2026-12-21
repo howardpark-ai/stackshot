@@ -58,6 +58,7 @@ from __future__ import annotations
 import base64
 import copy
 import html as _html
+import http.client
 import json
 import os
 import re
@@ -229,6 +230,30 @@ def _token() -> str:
     return tok
 
 
+RETRY_PAUSE_S = 0.5                                    # a GitHub call whose connection was dropped is made once more after this pause
+SOFT_RED_S = 180.0                                     # a part of the page whose reads keep failing keeps its last good data, and turns red only once they have failed this long in a row
+
+
+def _dropped(e: BaseException) -> bool:
+    """A connection that was closed or reset before GitHub answered (not a timeout, not an answer with an error code)."""
+    if isinstance(e, urllib.error.HTTPError):
+        return False
+    if isinstance(e, urllib.error.URLError) and isinstance(e.reason, BaseException):
+        e = e.reason
+    return isinstance(e, (ConnectionError, http.client.RemoteDisconnected, http.client.IncompleteRead))
+
+
+def _open_retry(req: urllib.request.Request, timeout: float) -> Any:
+    """`_open`, made once more after RETRY_PAUSE_S when the first connection was dropped."""
+    try:
+        return _open(req, timeout)
+    except Exception as e:  # noqa: BLE001
+        if not _dropped(e):
+            raise
+    time.sleep(RETRY_PAUSE_S)
+    return _open(req, timeout)
+
+
 def _get(path: str, timeout: float = 8) -> Any:
     """GET <api>/<path> as JSON with the server's GitHub login. The one place that talks to GitHub: tests replace it."""
     tok = _token()
@@ -244,7 +269,7 @@ def _get(path: str, timeout: float = 8) -> Any:
     if held > 0:
         raise RunnersError(f"GitHub reads are held by the hourly cap ({_gh.read_budget()}); they resume in {_gb.held_words(held)}")
     try:
-        with _open(req, timeout) as r:
+        with _open_retry(req, timeout) as r:
             _gb.note(_gb.READ)                                 # a 200 counts against the token
             out = json.loads(r.read().decode("utf-8"))
             hdr = getattr(r, "headers", None)
@@ -1051,21 +1076,29 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
         runners.append(x)
     # The running jobs. A repo's own runner is looked for in that repo's runs; an org runner (any repo's jobs) in the runs of every repo that read, in config order.
     jobs: dict[str, dict[str, Any]] = {}
+    soft: dict[str, str] = {}                           # a jobs read GitHub did not answer: key → its error line, said quietly until SOFT_RED_S
     ended: dict[str, dict[str, Any]] = {}               # busy runners' jobs GitHub already lists as completed (the runner is closing them down)
     for repo in _repos():
         busy = {x["name"] for x in runners if x["state"] == "running" and x["repo"] == repo}
         if busy and repo not in failed:
-            _find_jobs(repo, busy, dl, jobs, errors, ended)
+            _find_jobs(repo, busy, dl, jobs, errors, ended, soft=soft)
     shared = {x["name"] for x in runners if x["state"] == "running" and x["repo"].endswith(ORG_MARK)}
     for repo in _repos():
         if shared - set(jobs) and repo not in failed:
-            _find_jobs(repo, shared, dl, jobs, errors, ended)
+            _find_jobs(repo, shared, dl, jobs, errors, ended, soft=soft)
     before = {(x.get("repo"), x.get("name")): x for x in (prev or {}).get("runners") or [] if isinstance(x, dict)}
     for repo in _repos():                               # a job just picked up can still sit in a queued run (a run GitHub lists as queued while some of its shards run): every busy runner still without a running job is looked for there, one with an old finished job or a lost one too, on every build
         want = {x["name"] for x in runners if x["state"] == "running" and x["name"] not in jobs and (x["repo"] == repo or x["repo"].endswith(ORG_MARK))}
         if want and repo not in failed:
-            _find_jobs(repo, want, dl, jobs, errors, None, "queued", MAX_QUEUED)
+            _find_jobs(repo, want, dl, jobs, errors, None, "queued", MAX_QUEUED, soft=soft)
     now = _now()
+    since = (prev or {}).get("soft") or {}              # key → when its reads began to fail, in a row
+    soft_now: dict[str, float] = {}
+    for key, line in soft.items():
+        soft_now[key] = float(since.get(key) or now)
+        if now - soft_now[key] >= SOFT_RED_S:           # failed for minutes in a row: now it is an error line
+            errors.setdefault(key, line)
+    quiet = any(now - t < SOFT_RED_S for t in soft_now.values())      # some jobs read failed only just now: the last good jobs are kept
     for x in runners:
         if x["state"] != "running":
             continue
@@ -1075,6 +1108,9 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
             x["job"] = _job_info(x["repo"], jobs[nm])
         elif end and now - _epoch(end["job"].get("completed_at")) <= GAP_S:
             x["job"] = {**_job_info(x["repo"], end, "finishing"), "gap": _epoch(end["job"].get("completed_at"))}
+        elif quiet and _kept_job(before.get((x["repo"], nm))):
+            pj = before[(x["repo"], nm)]["job"]
+            x["job"] = {**pj, "read": float(pj.get("read") or (prev or {}).get("ts") or now)}      # the last good job, with when it was read
         else:
             x["job"] = _gap_job(x["repo"], before.get((x["repo"], nm)), (prev or {}).get("ts"), now)
     sw = _read_switches(list(dict.fromkeys([x["box"] for x in runners] + _boxes())), dl)       # every machine on the page: its mode says "disabled" for an idle or a running runner too, and a machine with no runner still gets its button
@@ -1103,7 +1139,13 @@ def _build(prev: dict[str, Any] | None = None) -> dict[str, Any]:
                     recent[repo] = {**old, "late": True}      # the last good table stays, with a quiet line that says how old it is
                 elif not recent[repo].get("soft"):
                     errors["recent:" + repo] = recent[repo]["error"]
-    return {"ts": _now(), "errors": errors, "failed": failed, "runners": runners, "switch": sw, "stale": False, "route": route, "recent": recent}
+    return {"ts": _now(), "errors": errors, "failed": failed, "runners": runners, "switch": sw, "stale": False, "route": route, "recent": recent, "soft": soft_now}
+
+
+def _kept_job(before: dict[str, Any] | None) -> bool:
+    """A runner that was on a job GitHub listed as running at the last build: that job can stand while the jobs cannot be read."""
+    pj = before.get("job") if isinstance(before, dict) and before.get("state") == "running" else None
+    return isinstance(pj, dict) and not pj.get("phase") and bool(pj.get("started"))
 
 
 def _read_switches(boxes: list[str], dl: float) -> dict[str, dict[str, Any]]:
@@ -1126,14 +1168,18 @@ def _read_switches(boxes: list[str], dl: float) -> dict[str, dict[str, Any]]:
 
 
 def _find_jobs(repo: str, busy: set[str], dl: float, jobs: dict[str, dict[str, Any]], errors: dict[str, str], ended: dict[str, dict[str, Any]] | None = None,
-               status: str = "in_progress", limit: int = MAX_RUNS) -> None:
+               status: str = "in_progress", limit: int = MAX_RUNS, soft: dict[str, str] | None = None) -> None:
     busy = busy - set(jobs)
     if not busy:
         return
     try:
         _jobs_of(repo, busy, dl, jobs, ended, status, limit)
     except Exception as e:  # noqa: BLE001  — the jobs are the garnish: the runners stay, a running one says its job was not found
-        errors.setdefault("jobs:" + repo, f"{repo}: the running jobs could not be read ({_say(e)})")      # a line, never a column
+        line = f"{repo}: the running jobs could not be read ({_say(e)})"
+        if soft is not None and isinstance(e, RunnersError) and e.code is None:      # GitHub not reached (a dropped call, a timeout, the hourly hold): the last good jobs stay for now (see _build); an answer with an error code is an error line at once
+            soft.setdefault("jobs:" + repo, line)
+        else:
+            errors.setdefault("jobs:" + repo, line)      # a line, never a column
 
 
 def _unread(why: str, stale: bool = False) -> dict[str, Any]:
