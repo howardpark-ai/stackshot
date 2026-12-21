@@ -11,9 +11,10 @@ Covers:
   4. A create that names no mover is filed and its mover is never the front agent.
   5. A front agent that keeps its own project is not put above itself: a hand-off to it stays unclocked.
   6. The passes that write a mover themselves, past the write door: the hand-over of an item whose mover is gone, the return of a hand-off nobody took to its sender, a reroute by the board health check.
+  7. A setting that names the front agent (`[fleet] operator_session`, `[audit] main`), the delivery script's own door, and the router while the back session is gone: what is for the front agent waits for the back session.
 
     tests/run-suite front_behind_door   -> exit 0 / 1"""
-import json, logging, os, pathlib, re, sys, threading, time
+import contextlib, json, logging, os, pathlib, re, sys, threading, time
 
 SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
 import _scratch, _instance
@@ -101,7 +102,7 @@ def front(agent, back=BACK):
 def rd(g): return json.loads(next((T / "store").glob(f"?/{re.findall(r'[0-9]+', str(g))[-1]}.json")).read_text())
 def who(g, key): return sr._session_label(str(rd(g)["metadata"].get(key) or ""))
 def same(a, b): return anchors.same_session(a, b)
-def listed(project): return anchors.registry()[anchors.pilot_root(project)].get("agents") or {}      # on a page that lists the front agent itself the router's ruling names it, and its delivery is what the door moves (tests/front_door_scenario.py)
+def listed(project): return anchors.registry()[anchors.pilot_root(project)].get("agents") or {}      # on a page that lists the front agent itself the router's ruling names it, and its delivery is what the door moves (tests/front_door_routed_scenario.py)
 
 SEQ = iter(range(1, 1000))
 cfg.CFG["job_gap"] = {**(cfg.CFG.get("job_gap") or {}), "repos": {f"acme/{k[9:]}": k for k in KEYS}}
@@ -206,7 +207,7 @@ for project in ("projects/chief", "projects/chief/notes"):
 s, d = job_failed("projects/chief")
 check("…and an alert of that page is filed and moved by the back session", s == 200 and who(d["item"], "mover") == BACK, (s, d))
 
-# ---- 3. what those paths deliver, the back session alive and gone (the door itself lets a notice through to the front agent when the back session is gone: the pick must not be the front agent in the first place)
+# ---- 3. what those paths deliver, the back session alive and gone: either way the pick is the back session, which a line it cannot take waits for
 def item(i, project, mover="", **meta):
     now = time.time()
     (T / f"store/a/{i}.json").write_text(json.dumps({"id": str(i), "subject": f"[home] item {i}", "description": "- A thing\n- It lives here\n- Done when done", "status": "open", "updated": now - 3600, "state_updated": now - 3600,
@@ -278,6 +279,61 @@ try:
         check(f"the board health check, [front] back {back or 'not set'}: " + ("that agent is no rung an item is rerouted to" if back else "a named operator is a rung, as before"), rungs == ([LODGE] if back else [FAR, LODGE]), rungs)
 finally:
     (T / "fleet/a/sessions.json").write_text(full); sr.reset()
+
+# ---- 7. a setting that names the front agent, the delivery script's own door, and the router while the back session is gone
+from stackshot.waits import held
+@contextlib.contextmanager
+def retired(name):
+    """The fleet's registry says `name` is retired, and it has no pane."""
+    files = [T / "fleet/a/session-registry.json", T / "fleet/a/sessions.json"]; full = [f.read_text() for f in files]
+    reg_, rows_ = map(json.loads, full); reg_["sessions"][ID[name]]["state"] = "retired"; rows_.pop(ID[name], None)
+    for f, d_ in zip(files, (reg_, rows_)): f.write_text(json.dumps(d_))
+    pane(name, alive=False); sr.reset()
+    try: yield
+    finally:
+        for f, x in zip(files, full): f.write_text(x)
+        pane(name); sr.reset()
+@contextlib.contextmanager
+def real_script(agent):
+    """The server's sends go through the delivery script itself (fleet/push.py), run as it is with this board's `[front]` table in its settings; only its last step, the inbox, is the push log."""
+    (T / "door.toml").write_text(re.sub(r"(?ms)^\[front\][^\n]*\n.*?(?=^\[|\Z)", "", toml) + f'\n[front]\nagent = "{agent}"\nback = "{BACK}"\n', encoding="utf-8")
+    (T / "realpush.py").write_text(f"import json, sys\nsys.path.insert(0, {STACK!r})\nfrom stackshot.fleet import push\npush.inbox_serves = lambda name: True\n"
+                                   f"def into(name, text, sender='', ref=''):\n    open({str(push_log)!r}, 'a').write(json.dumps([name, text]) + '\\n'); print('delivered → ' + name); return 0\n"
+                                   "push.deliver_inbox = into\nsys.exit(push.main(sys.argv[1:]))\n", encoding="utf-8")
+    was_, conf = telling.PUSH, os.environ["STACKSHOT_CONFIG"]
+    telling.PUSH = [sys.executable, str(T / "realpush.py")]; os.environ["STACKSHOT_CONFIG"] = str(T / "door.toml")
+    try: yield
+    finally: telling.PUSH = was_; os.environ["STACKSHOT_CONFIG"] = conf
+for n_, u_ in ID.items(): held.mark_client(u_, n_)
+for label, agent in (("another board's front agent", FAR), ("a front agent a page lists", CHIEF)):
+    front(agent); cfg.CFG["fleet"] = {**(cfg.CFG.get("fleet") or {}), "operator_session": agent}
+    fresh()
+    with retired(BUILD): telling.tell_woken("a20" if agent == FAR else "a21", BUILD, "it has had no move for a day", tag="stall"); got = pushes()      # an item each: one wake is not sent to the same taker twice within ten minutes
+    check(f"{label} named by [fleet] operator_session: a wake its mover cannot take goes to the back session, not to that agent", len(to(BACK)) == 1 and not to(agent), got)
+    fresh()
+    with real_script(agent): fleet_events.inbox_flag_send(agent, "[stackshot] 2 lines wait in the inbox"); got = pushes()
+    check(f"{label} named by [fleet] operator_session: a flag about waiting lines goes to the back session", len(to(BACK)) == 1 and not to(agent), got)
+    cfg.CFG["fleet"].pop("operator_session")
+    if agent == CHIEF:
+        cfg.CFG["audit"]["main"] = agent; fresh()
+        told, _marked = audit_run.par_target({"page": "projects/void", "line": "agents", "name": "x"}, audit_run.Env())
+        try: said = messaging._message(told, "a page lists an agent nobody runs", "the-audit (a script on testbox)")
+        except ToolError as e: said = str(e)
+        check(f"{label} named by [audit] main: the audit's line to it goes to the back session", same(told, agent) and len(to(BACK)) + held.count(BACK) == 1 and not to(agent) and not held.count(agent), (told, said, pushes()))
+        cfg.CFG["audit"]["main"] = ""; held.take(BACK)
+    for state, how in (("alive", contextlib.nullcontext()), ("gone", retired(BACK))):
+        with how:
+            cx = router.Context()
+            check(f"{label}, the back session {state}: it is the contact of a project with no agent, so a line for the front agent waits for it", same(cx.contact("projects/void"), BACK), cx.contact("projects/void"))
+            notice = {"id": f"n9{next(SEQ)}", "ts": time.time(), "kind": "message", "who": "the-audit (a script on testbox)", "text": "a decision is owed on the spare key"}
+            fresh(); res = router_live._act(notice, "projects/void", "projects/void", {"id": notice["id"], "ruling": "passed", "target": "", "reason": "nothing fits", "for_owner": True, "source": "code", "rule": "x", "item": ""}, cx, {})
+            check(f"{label}, the back session {state}: a notice that needs the owner and that nothing placed goes to it and is not archived", res.get("ruling") != "archived" and len(to(BACK)) + held.count(BACK) == 1 and not to(agent) and not held.count(agent), (res, pushes()))
+        held.take(BACK)
+front(CHIEF)
+held.add(held.key_of(BACK), "person", "a person's words, held for the back session", sender="Dana", nid="p-1", whole=True)
+with retired(BACK): moved = [router_live.rehome_person(router.Context(), {}) for _ in range(2)]
+check("a person's line held for a back session that is gone waits for it: it is neither lost nor given to the front agent of its page", moved == [0, 0] and held.count(BACK) == 1 and not held.count(CHIEF), (moved, held.count(BACK), held.count(CHIEF)))
+held.take(BACK)
 
 settle()
 print(f"{len(ran) - len(fails)}/{len(ran)} checks passed")

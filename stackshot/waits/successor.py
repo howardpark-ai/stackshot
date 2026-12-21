@@ -72,7 +72,7 @@ _KIND_WORDS = {"main": "-main agent", "front": "front agent", "back": "backgroun
 def _taker(name: str, kind: str, reg: dict[str, dict[str, Any]]) -> tuple[str, str, bool]:
     """Who would take the item for the listed agent `name`: (the session, what it is in the reason's words, whether it is a user-facing agent). The agent itself, or its back session when it is the board's front agent and
     `[front] back` is set (anchors.past_door): no item is handed to that front agent, and its back session is told as any session is."""
-    to = _anc.past_door(name, reg)
+    to = _anc.past_door(name)
     if to == name:
         return name, f"{_KIND_WORDS[kind]} {name}", kind != "back"
     return to, f"back session {to} (it takes what would go to its {_KIND_WORDS[kind]} {name})", False

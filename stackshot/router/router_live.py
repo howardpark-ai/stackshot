@@ -860,7 +860,7 @@ def rehome_person(cx: "_router.Context", last: dict[str, dict[str, Any]] | None 
                 rows = [r for r in _held._read(_held._file(_held.key_of(nm))) if r.get("kind") == "person"]
                 if not rows:
                     continue
-                dest = next((d for d in cx.live_places(page) if d != nm and _held.can_fetch(d)), "")      # a destination whose hook never fetches held lines would strand the line
+                dest = next((d for d in cx.live_places(page) if d != nm and _held.can_fetch(d) and not _anc.same_session(_door(d, "", "")[0], nm)), "")      # a destination whose hook never fetches held lines would strand the line; the front agent whose door is this very session takes none: moved onto itself, the line would be acknowledged away
                 if not dest:
                     last = _last() if last is None else last
                     for r in rows:
