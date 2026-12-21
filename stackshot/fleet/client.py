@@ -222,6 +222,14 @@ runs on every box.
                                 next change writes it), "retired" that the page gets no copy of the record (a shared brain, or [pages] copy_project_lines off). Refused, reason on stderr, exit 1: 404 unknown project · 400 a
                                 missing field, a bad name, an ambiguous slug, a page that is not a hub · 403 not the form · 409 "a rename or retire of
                                 <page> is in progress; try again" · 503 the record cannot be written.
+  client.py post project-agent-move <project> <name> <to_project> [--to-board <board>] [--sender <label>]
+                                an agent's entry moves from <project> of this board to <to_project> of the board <to-board> names (a board's name as the
+                                roster calls it; leave it out for another project of this board): the same name, front flag, mandate line, role and surface, none left
+                                on <project>. The target board is written first, then the entry is taken off <project>; a failed second step takes the first back, or
+                                the error says the name is on both boards and the commands that finish it. Same gate as post project-agent-retire (--sender is the label of
+                                the key whose pass the call carries, or starts with it and a `-`, else 403). Prints the server's JSON, exit 0: {"moved": true, "name", "front",
+                                "mandate", "from", "to", "readback", "lines"}. Refused, reason on stderr, exit 1: 400 a missing field or bad name · 403 not the form ·
+                                404 unknown project, agent or board · 409 the target lists the name, a board field names the agent, a move is running · 502 a step failed.
   client.py post for-you-seen --id <row id | all> --sender <label>
                                 the web server's write on the For you list (the fleet tool's web server): mark a row (or every row) seen. It is refused (403)
                                 unless the call carries a pass of an approved caller key
@@ -576,7 +584,7 @@ The server's address: $STACKSHOT_URL, else <secrets>/client.url (one line), else
 Who the call is from: this machine's token (<secrets>/client.token), unless $STACKSHOT_CLIENT_PASS holds a value: then that value goes as the
 Bearer of every call to this machine's own board instead, and the token file is not read. A call to another board sends that board's pass, $STACKSHOT_CLIENT_PASS_<BOARD>, when it holds a value, else that board's token; $STACKSHOT_CLIENT_PASS never goes there. A caller with a key of its own (docs/client-contract.md, *A caller's
 own key*) trades a signed claim at POST /keys/pass for a pass (ssp_...) and sets the variable for the New session form's calls (post project-agent,
-project-agent-rename, project-agent-retire) only. The client sends the value as it is; the server decides what a pass opens, and refuses what it does not.
+project-agent-rename, project-agent-retire, project-agent-move) only. The client sends the value as it is; the server decides what a pass opens, and refuses what it does not.
 An unset or empty variable changes nothing. The value is never printed, logged or written to a file, and no error text of this client repeats it.
 The machine's fetcher is puller.py, next to this file."""
 import os as _os, sys as _sys
@@ -866,7 +874,7 @@ def _split_item(text: str) -> tuple[str, str, str] | None:
     return name, letter, num
 
 
-PROJECT_FIRST = ("project-agent", "project-agent-mandate", "project-agent-rename", "project-agent-retire")     # the `post` kinds that take the project as their first word
+PROJECT_FIRST = ("project-agent", "project-agent-mandate", "project-agent-rename", "project-agent-retire", "project-agent-move")     # the `post` kinds that take the project as their first word
 
 
 def _project_of(a: list[str]) -> str:
@@ -1559,6 +1567,26 @@ def project_agent_retire(argv: list[str]) -> int:
     body = {"project": a[0].strip(), "name": a[1].strip()}
     if opt.get("sender", "").strip(): body["sender"] = opt["sender"].strip()
     return _post_json("project-agent-retire", body, "agent not retired", 300.0)     # gbrain reads, writes and reads back the page, then adds the timeline line (up to 120 s each)
+
+
+PROJECT_AGENT_MOVE_USAGE = "usage: client.py post project-agent-move <project> <name> <to_project> [--to-board <board>] [--sender <label>]"
+
+
+def project_agent_move(argv: list[str]) -> int:
+    """`post project-agent-move <project> <name> <to_project> [--to-board B] [--sender L]`: the agent's entry moves to a project of another board (or another project of this one), keeping its name,
+    front flag, mandate line and role → the server's JSON on stdout, exit 0; 1 and the reason on stderr when refused, not reached or misused."""
+    a, opt = list(argv), {}
+    for flag, key in (("--sender", "sender"), ("--to-board", "to_board")):
+        if flag in a:
+            i = a.index(flag)
+            if i + 1 >= len(a): print(f"{flag} needs a value\n{PROJECT_AGENT_MOVE_USAGE}", file=sys.stderr); return 1
+            opt[key] = a[i + 1]; del a[i:i + 2]
+    if len(a) != 3 or not all(x.strip() for x in a) or any(x.startswith("--") for x in a):
+        print(PROJECT_AGENT_MOVE_USAGE, file=sys.stderr); return 1
+    body = {"project": a[0].strip(), "name": a[1].strip(), "to_project": a[2].strip()}
+    for k in ("sender", "to_board"):
+        if opt.get(k, "").strip(): body[k] = opt[k].strip()
+    return _post_json("project-agent-move", body, "agent not moved", 600.0)     # a child process on the target board, then this board's write and page mirror
 
 
 FORYOU_SEEN_USAGE = "usage: client.py post for-you-seen --id <row id | all> --sender <label>"
@@ -2402,7 +2430,7 @@ def main(argv: list[str]) -> int:
         except Exception as e: print(f"stackshot: agent not listed ({type(e).__name__}: {str(e)[:160]})"); return 1
     for verb, fn, what in (("project", project_new, "project not made"), ("project-list", project_list, "project not listed"),
                           ("project-agent-mandate", project_agent_mandate, "mandate not changed"),
-                          ("project-agent-rename", project_agent_rename, "agent not renamed"), ("project-agent-retire", project_agent_retire, "agent not retired"), ("for-you-seen", for_you_seen, "not marked seen"),
+                          ("project-agent-rename", project_agent_rename, "agent not renamed"), ("project-agent-retire", project_agent_retire, "agent not retired"), ("project-agent-move", project_agent_move, "agent not moved"), ("for-you-seen", for_you_seen, "not marked seen"),
                           ("inbox-hold", inbox_hold, "hold not made"), ("inbox-release", inbox_release, "hold not lifted")):
         if cmd == "post" and len(argv) > 2 and argv[2] == verb:
             try: return fn(argv[3:])

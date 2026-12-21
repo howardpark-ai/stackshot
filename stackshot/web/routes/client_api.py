@@ -68,7 +68,7 @@ from stackshot.service import released as _relsvc
 from stackshot.service import repoint as _repoint
 from stackshot.service import terminal_prompt as _terminal_prompt_svc
 from stackshot.service import update as _update_svc
-from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_rename, _project_agent_retire, _project_list
+from stackshot.service.projects import _new_project, _project_agent, _project_agent_mandate, _project_agent_move, _project_agent_rename, _project_agent_retire, _project_list
 from stackshot.waits import event_waits as _ew
 from stackshot.waits import held as _held
 from stackshot.web import i18n as _i18n
@@ -112,7 +112,7 @@ def _client_machine(authorization: str, request: Any = None) -> str:
 
 # The calls the New session form makes with a pass (a trade of the caller's own key, service/caller_pass.py) instead of a machine token: listing, renaming and retiring an agent, and the For you list's two writes
 # and the color tool's, which have their own routes. A pass opens nothing else of /client: the machine routes stay the machine token's.
-_PASS_VERBS = ("project-agent", "project-agent-rename", "project-agent-retire", _said_vouch.VERB, _client_answer.VERB)      # the last two are sala's: its vouch for a front agent's relay (service/said_vouch.py) and its owner's answer from a tap on a card (web/client_answer.py), each of which takes a pass of sala's key and nothing else
+_PASS_VERBS = ("project-agent", "project-agent-rename", "project-agent-retire", "project-agent-move", _said_vouch.VERB, _client_answer.VERB)      # the last two are sala's: its vouch for a front agent's relay (service/said_vouch.py) and its owner's answer from a tap on a card (web/client_answer.py), each of which takes a pass of sala's key and nothing else
 _PASS_ONLY_FORM = "a pass opens only the New session form's calls and sala's own: " + ", ".join(_PASS_VERBS)
 
 
@@ -351,6 +351,11 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return _project_agent_retire(machine, body)
         except ValueError as e:         # the id file is damaged (projects.py raises): nothing was changed
             return 503, {"error": f"the project record cannot be read right now, nothing was changed: {e}"}
+    if what == "project-agent-move":      # the form moves an agent's entry to a project of another board (client.py post project-agent-move)
+        try:
+            return _project_agent_move(machine, body)
+        except ValueError as e:         # the id file is damaged (projects.py raises): nothing was changed
+            return 503, {"error": f"the project record cannot be read right now, nothing was changed: {e}"}
     if what == "project":       # the fleet tool's New session form makes a project and its gbrain page (client.py post project)
         return _new_project(machine, body)
     if what == "project-list":  # ... and lists a hidden one again (client.py post project-list)
@@ -485,7 +490,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _client_answer.post(machine, body)
     if what == "canvas-import":      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
         return _canvas_svc.post(machine, body)
-    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project | project-list | question | question-close | terminal-prompt | job-gap | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | bare-board-id | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer"}
+    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project-agent-move | project | project-list | question | question-close | terminal-prompt | job-gap | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | bare-board-id | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer"}
 
 
 _BODY_CUT = "the body ended before it was complete"

@@ -992,6 +992,7 @@ def part_client():
         "project-agent-mandate -> _project_agent_mandate",
         "project-agent-rename -> _project_agent_rename",
         "project-agent-retire -> _project_agent_retire",
+        "project-agent-move -> _project_agent_move",
         "project -> _new_project",
         "project-list -> _project_list",
         "question -> _question_svc._question",

@@ -9,6 +9,7 @@ record is always the one that is right and the page is a copy stackshot writes f
     move_page    the project's page moves to another key (rename_page.py does the page half): the old key goes to `former_keys`
     set_page     points an existing project's entry at a page key (the entry's `page` and its id row only; no page is made or moved, no line written); another page already there needs `replace`, and the old key goes to `former_keys`
     archive      status archived, with who, when and how; reopen puts it back to active
+    agent_move   an agent's entry from a project of one board to a project of another (the target first, then the source's retire; the target board's own tool writes its record)
     agent_add / agent_mandate / agent_background / agent_retire / agent_rename   the project's agents map, with its mandate lines (agent_mandate changes the line of an agent already listed;
                  agent_background turns a listed front agent into a background one, mark and status kept). The keeper is a mark
                  on one agent of the map (keeper.py): agent_add marks a project's first agent, agent_retire moves the mark of the agent that leaves (to the builder, else the -main agent, else nobody, said in
@@ -36,9 +37,12 @@ Every verb takes `dry=True`: the answer is what would be written (the new entry,
 Stdlib plus the repo's modules (config, projects, project_registry, pages, page_debt); no network, no gbrain call except through the page store the caller passes."""
 from __future__ import annotations
 
+import contextlib
 import copy
 import datetime as dt
+import fcntl
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -1198,10 +1202,11 @@ def _door_refuse(field: str, name: str) -> None:
         raise VerbError(400, why)
 
 
-def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", role: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None) -> dict:
+def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: str = "", role: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, mirror_now: bool = True, pages: dict | None = None, moving_from: str = "") -> dict:
     """List an agent on the project's agents map with its mandate line (`front` False = a background agent), at the end of the map. `surface` is where a front agent talks with him: "" or "sala" (the default, never stored) or "slack"
     (an agent that answers his Slack app messages, stored as `surface` on its entry); another value, a slack agent that is a background agent, the project's first agent (its keeper), or one named -main is refused (400). The record first, then the page's `agents:` block (mirror): there
     is no state in which the page owes a line. A name already listed with the same front flag and mandate changes nothing; with another, it is a 409; so is a name another board's project lists (409, naming the board: retire it there first or pick another name). A pending entry of the same name is dropped.
+    `moving_from` (agent_move's own call, and `project.py agent-add --moving-from`): the stackshot.toml of the one board the agent is being moved off; that board's listing of the name is no clash for this call (it is gone once the move ends). Every other board still is.
     `role` is the agent's stored role: a front agent always gets `front` (a `role` given for it must be front); a background agent gets `lead` or `builder` when given one, else none (the roster then reports `role-missing` until `agent_role` sets
     it); a second holder of `lead` or of `builder` is a 409. → {project, key, changed, entry, mirror, name, front, mandate}."""
     name = str(name or "").strip()
@@ -1216,6 +1221,9 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
     if bad:
         raise VerbError(400, bad)
     off = surface != pr.DEFAULT_SURFACE                                         # only a surface other than sala is stored: an entry of a sala agent is what it always was
+
+    src = _boards.store_of_config(moving_from) if moving_from else None
+    skip = (src,) if src else ()
 
     def work(ctx: Ctx) -> dict:
         pid = ctx.pid_of(project)
@@ -1233,7 +1241,7 @@ def agent_add(project: str, name: str, front: bool, mandate: str, *, surface: st
                                  "to change its mandate line use agent_mandate; to change its side or its surface, retire it or rename it, then list it again")
         if not front:
             _door_refuse("background agents", name)
-        clash = _boards.one_board_refusal(name)                                 # an agent belongs to exactly one board: another board's record that lists it refuses here, at write time
+        clash = _boards.one_board_refusal(name, skip)                           # an agent belongs to exactly one board: another board's record that lists it refuses here, at write time
         if clash:
             raise VerbError(409, clash)
         held = _role_taken(ag, name, role)
@@ -1510,6 +1518,184 @@ def agent_retire(project: str, name: str, *, by: str = "", io: Any = None, now: 
     return _finish(out["pid"], ents, changed, dry, io, warn=warn, extra={k: out[k] for k in ("result", "name", "front", "left", "own", "keeper", "lines", "page_marks") if k in out}, by=by, drop=(out["name"],),
                    timeline=(f"{out['name']} retired; the project's own session, so its agents map is now empty" if out.get("own") else f"{out['name']} retired; its line removed from the agents map{moved}") if removed else "",
                    tag=f"retire-{out['name']}")
+
+
+# ----------------------------------------------------------------------------- agent_move: an agent's entry from one board's project to another board's project
+MOVE_STEP_TIMEOUT = 300          # s: one step on the other board (its child process reads, writes and reads back the page)
+MOVE_UNDO_WORDS = "the target's add was taken off again"
+
+
+def _same_config(a: str, b: str) -> bool:
+    """Both name the same stackshot.toml ("" is this process's own)."""
+    own = str(_cfg.PATH)
+    return os.path.realpath(os.path.expanduser(a or own)) == os.path.realpath(os.path.expanduser(b or own))
+
+
+def project_cli(config: str, argv: list[str]) -> tuple[int, str, str]:
+    """Run `tools/project.py --board <config> --json <argv>` as a child process of that board's config → (exit code, stdout, stderr). A process holds ONE board's config, record lock and page store fixed at import, so a
+    write on another board is a child of that board (as service/projects.py asks another board its name check); the child takes that board's record lock around its own write. Raises subprocess.TimeoutExpired / OSError."""
+    from stackshot.core import interp as _interp
+    r = subprocess.run(_interp.resilient([sys.executable, "-m", "stackshot.tools.project", "--board", config, "--json", *argv]), capture_output=True, text=True, timeout=MOVE_STEP_TIMEOUT, cwd=str(_paths.ROOT))
+    return r.returncode, r.stdout, r.stderr
+
+
+def _cli_answer(step: str, rc: int, out: str, err: str) -> dict:
+    """The JSON answer of a child's step, or the VerbError it refused with (its `[status] text` line, else a 502 that says what the child printed)."""
+    if rc == 0:
+        try:
+            got = json.loads(out)
+        except ValueError:
+            got = None
+        if isinstance(got, dict):
+            return got
+        raise VerbError(502, f"{step}: the other board's tool answered with no JSON ({out.strip()[:160]!r})")
+    m = re.search(r"\[(\d{3})\] (.*)", err or "")
+    if m:
+        raise VerbError(int(m.group(1)), m.group(2).strip())
+    raise VerbError(502, f"{step}: the other board's tool failed (exit {rc}): {((err or '').strip().splitlines() or [''])[-1][:200]}")
+
+
+def _record_agents(store: Path | None, pid: str) -> dict | None:
+    """The `agents` map of project `pid` in the record file of `store`, read straight from the file (the read-back of a move); None when the file, the project or the map is not there or cannot be read."""
+    try:
+        sec = json.loads((Path(store) / _boards.RECORD_FILE).read_text(encoding="utf-8")).get(_boards.RECORD_SECTION, {})
+        ag = sec[pid].get("agents")
+        return ag if isinstance(ag, dict) else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+@contextlib.contextmanager
+def _move_lock() -> Any:
+    """One move of an agent off this board at a time (`<state>/agent-move.lock`, never waited for: a second move is refused 409). It is held across both boards' writes; the record locks are held only by each write, one board at a time,
+    so two moves in opposite directions never wait on each other's record."""
+    lk = _cfg.state("agent-move.lock")
+    lk.parent.mkdir(parents=True, exist_ok=True)
+    with open(lk, "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise VerbError(409, "another move of an agent off this board is running: try again when it has finished") from None
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def agent_move(project: str, name: str, to_project: str, *, to_config: str = "", by: str = "", io: Any = None, now: str | None = None, dry: bool = False, pages: dict | None = None,
+               runner: Callable[[str, list[str]], tuple[int, str, str]] | None = None) -> dict:
+    """Move an agent's entry from `project` of this board to `to_project` of the board whose stackshot.toml is `to_config` ("" or this board's own: another project of this board): the same name, front flag, mandate line, role and surface,
+    and no entry left on the source. The name is what the chat link, the history and the move lists key on, so none of them changes; only the board the roster answers for it does.
+    The target is written first (agent_add, as the target board's own tool runs it, with this board's listing of the name no clash: `moving_from`), then the entry is taken off the source (agent_retire: the keeper mark and the sub-page marks
+    follow as a retire moves them; the archive rule is NOT applied: a source left with no agent says so in `lines`). A step on another board runs as that board's `tools/project.py` child (`runner`, default project_cli: a process holds one board's
+    config and record lock), which takes that board's record lock around its write; this board's record lock is taken by its own write; `_move_lock` serializes moves off this board. If the source step fails after the target was written, the target's add is
+    taken off again (no archive rule) and the refusal says so; if that undo fails too the 502 names both boards and the exact command that finishes it. Both records are read back from their files. A dry run runs every refusal of both steps and writes nothing.
+    Refused: an agent not listed on the source (404), a project that does not exist on either side (404), a name the target already lists (409), a name a third board lists (409), an agent a board field names (front, audit_agent, builder, front_agent: 409, take the field off first),
+    the target's own refusals of agent_add (door, role, surface; 400/409).
+    → {project, key, changed, dry, moved, name, front, mandate, role, surface, from: {project, key}, to: {project, key, config}, readback, lines}."""
+    name = str(name or "").strip()
+    to_project = str(to_project or "").strip()
+    if not name or not to_project:
+        raise VerbError(400, "the agent's name and the target project are required")
+    local = _same_config(to_config, "")
+    runner = runner or project_cli
+    own_cfg = str(_cfg.PATH)
+
+    def read(ctx: Ctx) -> dict:
+        pid = ctx.pid_of(project)
+        if not pid:
+            raise VerbError(404, f"no project {project!r}: an id (prj_<8 hex>), a page key or a name")
+        e = ctx.entry(pid)
+        ag = ctx.agents(pid)
+        have = _find(ag, name)
+        if have is None:
+            raise VerbError(404, f"{name} is not listed on {pr.page_key(e) or pid}: nothing to move")
+        try:
+            fields = _bf.parse(ctx.d["extra"].get(_bf.SECTION))
+        except ValueError as ex:
+            raise VerbError(409, f"the record's board section is damaged ({ex}): fix it by hand first") from None
+        named = []
+        for k in (*_bf.FIELDS, _bf.FRONT_AGENT):
+            v = fields.get(k)
+            if str((v.get("name") if isinstance(v, dict) else v) or "").casefold() == have.casefold():
+                named.append(k)
+        if named:
+            raise VerbError(409, f"{have} is named by the board's own {', '.join(named)}: take the field off first (`project.py board-set <field> \"\"`), a board field stays with its board")
+        cur = ag[have]
+        return {"pid": pid, "key": pr.page_key(e) or pid, "name": have, "front": pr.agent_is_front(cur), "mandate": str(cur.get("mandate_line", "")), "role": str(cur.get("role") or ""),
+                "surface": pr.surface_of(cur), "left": len(ag) - 1}
+
+    pages = pages if pages is not None else preread(project, io)
+    src = txn(read, dry=True, pages=pages)[0]
+    front, mandate, surface = src["front"], src["mandate"], src["surface"]
+    role = "" if front else src["role"]
+
+    def target(verb: str, dry_run: bool) -> dict:
+        """agent-add (verb "add") or agent-retire (verb "retire") on the target board → its answer."""
+        if local:
+            if verb == "add":
+                return agent_add(to_project, src["name"], front, mandate, surface="" if surface == pr.DEFAULT_SURFACE else surface, role=role, by=by, io=io, now=now, dry=dry_run)
+            return agent_retire(to_project, src["name"], by=by, io=io, now=now, dry=dry_run)
+        args = ["--by", by or "cli"] + (["--dry-run"] if dry_run else [])
+        if verb == "add":
+            args += ["agent-add", to_project, src["name"], "--front" if front else "--back", f"--mandate={mandate}", "--moving-from", own_cfg]
+            args += ([f"--surface={surface}"] if surface != pr.DEFAULT_SURFACE else []) + ([f"--role={role}"] if role else [])
+        else:
+            args += ["agent-retire", to_project, src["name"], "--no-archive"]
+        try:
+            rc, out, err = runner(to_config, args)
+        except (subprocess.TimeoutExpired, OSError) as ex:
+            raise VerbError(502, f"the target board did not answer ({type(ex).__name__}: {str(ex)[:120]}): {src['name']} may or may not be listed there now; see `project.py --board {to_config} show {to_project}`") from None
+        return _cli_answer(f"agent-{verb} on the target board", rc, out, err)
+
+    plan = target("add", True)                                   # every refusal of the target's add, before anything is written
+    if not plan.get("changed"):
+        raise VerbError(409, f"{src['name']} is already listed on {plan.get('key') or to_project} with this front flag and mandate line: nothing to add there; if an earlier move stopped half way, take it off the source with `project.py agent-retire {src['key']} {src['name']}`")
+    to_where = {"project": plan.get("project", ""), "key": plan.get("key", ""), "config": to_config or own_cfg}
+    retire_plan = agent_retire(project, name, by=by, io=io, now=now, dry=True, pages=pages)       # and of the source's retire
+    lines = [f"{src['name']} ({'front' if front else 'background'}{', ' + role if role else ''}{', ' + surface if surface != pr.DEFAULT_SURFACE else ''}): {src['key']} -> {to_where['key'] or to_project}"] + list(retire_plan.get("lines") or [])
+    if src["left"] == 0:
+        lines.append(f"{src['key']} has no agent left: it stays as it is (the archive rule is not applied by a move); archive it with `project.py archive {src['key']}` if it is done")
+    result = {"project": src["pid"], "key": src["key"], "dry": dry, "moved": False, "changed": False, "name": src["name"], "front": front, "mandate": mandate, "role": role, "surface": surface,
+              "from": {"project": src["pid"], "key": src["key"]}, "to": to_where, "readback": {}, "lines": lines}
+    if dry:
+        return {**result, "changed": True, "lines": ["dry run: nothing was written", *lines]}
+    with _move_lock():
+        added = target("add", False)                              # the first write: the target
+        to_where.update({"project": added.get("project", to_where["project"]), "key": added.get("key", to_where["key"])})
+        gone: dict = {}
+        try:
+            gone = agent_retire(project, name, by=by, io=io, now=now, pages=pages)                     # the second: the source
+            failure: Exception | None = None
+        except Exception as ex:  # noqa: BLE001 — whatever the second write did, the first is undone or the answer says what stands
+            failure = ex
+        listed = any(k.casefold() == src["name"].casefold() for k in (_record_agents(_cfg.path("paths", "store"), src["pid"]) or {}))
+        if failure is not None and not listed:               # the source's record was written before the step failed (its page mirror, say): the move stands, and the answer says what failed
+            gone = {"warning": f"the source step failed after its record was written ({failure.message if isinstance(failure, VerbError) else type(failure).__name__ + ': ' + str(failure)[:160]}); the record is right"}
+            failure = None
+        if failure is None and listed:
+            failure = VerbError(409, f"{src['name']} is still listed on {src['key']} after its retire ({gone.get('result')})")
+        if failure is not None:
+            why = failure.message if isinstance(failure, VerbError) else f"{type(failure).__name__}: {str(failure)[:200]}"
+            try:
+                target("retire", False)
+            except Exception as ux:  # noqa: BLE001
+                uwhy = ux.message if isinstance(ux, VerbError) else f"{type(ux).__name__}: {str(ux)[:200]}"
+                raise VerbError(502, f"{src['name']} is listed on BOTH boards: the target {to_where['key']} was written, the source {src['key']} was not changed ({why}), and taking the target's add off failed ({uwhy}); "
+                                     f"finish by hand: `project.py --board {to_config or own_cfg} agent-retire {to_where['key'] or to_project} {src['name']} --no-archive` (undo) or `project.py agent-retire {src['key']} {src['name']}` (complete the move)") from None
+            raise VerbError(failure.status if isinstance(failure, VerbError) else 500, f"{why}; {MOVE_UNDO_WORDS}: nothing changed on either board") from None
+    tstore = _boards.store_of_config(to_config) if not local else _cfg.path("paths", "store")
+    tag, sag = _record_agents(tstore, to_where["project"]) or {}, _record_agents(_cfg.path("paths", "store"), src["pid"]) or {}
+    t = next((v for k, v in tag.items() if k.casefold() == src["name"].casefold()), None)
+    tkey = next((k for k in tag if k.casefold() == src["name"].casefold()), "")
+    tok = bool(t) and tkey == src["name"] and pr.agent_is_front(t) == front and _norm_m(t.get("mandate_line", "")) == _norm_m(mandate) and (front or str(t.get("role") or "") == src["role"]) and pr.surface_of(t) == surface
+    sok = not any(k.casefold() == src["name"].casefold() for k in sag)
+    readback = {"target": "ok" if tok else f"{src['name']} on {to_where['key']} reads back differently from what was written", "source": "ok" if sok else f"{src['name']} is still listed on {src['key']}"}
+    if not (tok and sok):
+        raise VerbError(502, f"the move was written but the read-back differs (target: {readback['target']}; source: {readback['source']}); look at both records before running anything again")
+    warn = "; ".join(w for w in (added.get("warning", ""), gone.get("warning", "")) if w)
+    return {**result, "changed": True, "moved": True, "readback": readback, "mirror": gone.get("mirror") or {}, **({"warning": warn} if warn else {}),
+            "lines": [*lines, f"read back: target {readback['target']}, source {readback['source']}", f"pages: source {(gone.get('mirror') or {}).get('state', '-')}, target {(added.get('mirror') or {}).get('state', '-')}"]}
 
 
 def _follow_board_fields(ctx: Ctx, old: str, new: str) -> list[str]:
@@ -2519,6 +2705,26 @@ def retire_fields(machine: str, body: dict[str, Any], is_form: Callable[[str, st
     if not NAME_RE.fullmatch(name):
         return None, (400, {"error": _NAME_TEXT})
     return (project, name, sender), None
+
+
+MOVE_NOT_FORM = ("refused: only the web form may move an agent to another board: the call must carry a pass of an approved key, "
+                 "and `sender` must be that key's label or start with it and a `-`")
+
+
+def move_fields(machine: str, body: dict[str, Any], is_form: Callable[[str, str], bool]) -> tuple[tuple[str, str, str, str, str] | None, _Refusal | None]:
+    """The gate and the names of `post project-agent-move` → ((project, name, to_project, to_board, sender), None), or (None, the refusal). The gate is the retire's: a pass of an approved key and a sender its label covers."""
+    project, name, to_project = (str(body.get(k) or "").strip() for k in ("project", "name", "to_project"))
+    to_board = str(body.get("to_board") or "").strip()
+    sender = str(body.get("sender") or "").strip() or machine
+    if not (project and name and to_project):
+        return None, (400, {"error": "project, name and to_project are required: the project that lists the agent, its name and the project that takes it (to_board names the board of that project; leave it out for this board)"})
+    if label_bad(sender):
+        return None, (400, {"error": _SENDER_TEXT})
+    if not is_form(machine, sender):
+        return None, (403, {"error": MOVE_NOT_FORM})
+    if not NAME_RE.fullmatch(name):
+        return None, (400, {"error": _NAME_TEXT})
+    return (project, name, to_project, to_board, sender), None
 
 
 def retire_answer(rec: dict[str, Any], key: str, where: str, res: dict[str, Any], name: str, extra: dict[str, Any]) -> _Refusal:

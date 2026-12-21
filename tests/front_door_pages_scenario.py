@@ -125,7 +125,7 @@ check("0 the page verbs reach the door text through the hook the server installs
 import argparse
 from stackshot.tools import project as _cli
 def cli_ns(**kw):
-    base = dict(cmd="agent-add", by="cli", dry_run=True, project="projects/four", name=FRONT, front=False, mandate="helps", surface="", role="", field="builder", mandate_line="", keeper="")
+    base = dict(cmd="agent-add", by="cli", dry_run=True, project="projects/four", name=FRONT, front=False, mandate="helps", surface="", role="", field="builder", mandate_line="", keeper="", moving_from=None)
     base.update(kw); return argparse.Namespace(**base)
 def bare():
     pv.DOOR_REFUSAL = lambda field, names: ""        # a process that never imported service/projects
