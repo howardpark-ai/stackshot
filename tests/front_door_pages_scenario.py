@@ -55,7 +55,6 @@ from stackshot.projects import pages, project_verbs as pv
 from stackshot.core import board_fields as BF, config as C
 from stackshot.service import front_turn as _front_turn
 pages.cmd_registry(quiet=True)
-_front_turn.door_alive = lambda b: True
 def refused(fn):
     try:
         fn(); return None

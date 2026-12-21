@@ -297,6 +297,8 @@ def _front_queue_row(sid: str, row: "tuple[str, dict[str, Any], str, str, bool]"
     """The same queue-place line for a FRONT agent goes through the front gate as an fyi: it rides the agent's next turn and starts none (held when its hook cannot fetch held lines; the board
     line on the item keeps the news either way). A background agent's is _hold_queue_row's. True when the gate took it, so it is not told as a wake."""
     line = _queue_line(row)
+    if back := _telling.door_target(sid):      # the front agent's place in the queue is its back session's to hear, held as a background agent's is
+        return bool(line) and _telling.hold_notice(back, line, "queue", gid=row[0])
     if not line or not _held.enabled() or not _telling.front_sender(sid):      # [router] hold_notices = false: delivered as before
         return False
     return _telling.front_fyi(sid, line, gid=row[0], held_kind="queue")[0] in ("fyi", "held")

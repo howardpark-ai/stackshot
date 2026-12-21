@@ -376,9 +376,27 @@ def deliver_server(name: str, text: str, sender: str = "") -> int:
     return 2
 
 
+def door(name: str, sender: str) -> str:
+    """The back session a line for `name` goes to instead (front_door.door_for: `name` is the board's front agent), else "". Every line the server delivers passes here, so a notice path need not know the door.
+    The back session's own line passes, and a member's. A caller that applied the door itself, with its exceptions (the message tool, telling.tell_woken, the router), says so with ANCHOR_PUSH_DOOR=open."""
+    if os.environ.get("ANCHOR_PUSH_DOOR") == "open":
+        return ""
+    try:
+        from stackshot.core import members
+        from stackshot.fleet import front_door
+        back = front_door.door_for(name)
+        return "" if back and sender and (sender == back or _sr.same(sender, back) or members.is_member(sender)) else back
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def deliver(name: str, text: str, sender: str = "") -> int:
     if server_mode():
         return deliver_server(name, text, sender)
+    back = door(name, sender)
+    if back:
+        text = f"[stackshot] Addressed to {_sr.delivery(name)}; you are its back session, so it comes to you instead.\n{text}"
+        name = back
     ref = name                      # as the caller wrote it: the inbox resolves it to the permanent id once
     name = _sr.delivery(name)       # a permanent session id is delivered to the session by the name it has now
     if not sender and _cfg.get("anchor_hub", "require_sender"):     # the end state, one config line away
@@ -398,6 +416,9 @@ def deliver(name: str, text: str, sender: str = "") -> int:
     sock = resolve(name)
     if sock and send(sock, _inbox.label(sender, text)):
         print(f"delivered → {name}"); return 0
+    from stackshot.fleet import front_door
+    if front_door.is_door_back(name):
+        return hold_for_back(name, text, sender, ref)
     said = retired(name, text, sender)
     if said:
         print(said); return 4 if said.startswith("undelivered") else 1      # no taker had a script's line: a failure the caller records
@@ -405,6 +426,27 @@ def deliver(name: str, text: str, sender: str = "") -> int:
     if why:                         # a line the queue could never hand to anyone is a failure the caller records (exit 4), not a "queued" nobody will ever see delivered
         print(f"not delivered: {name}: {why}; nothing was queued"); return 4
     enqueue(name, text, sender); print(f"queued → {name}"); return 1
+
+
+def hold_for_back(name: str, text: str, sender: str, ref: str) -> int:
+    """A line for the front agent's back session (`[front] back`) that it cannot take now waits for that session: it is not retired_recipient's to hand on, not refused and never the front agent's. exit 1, as any waiting line.
+    It waits in the server's inbox, which hands it to whichever machine's puller next reports the session live (by its permanent id), when the queue here could never reach the session or a puller serves this box; else in this
+    box's queue, which anchor-hub flushes when the session's pane is up."""
+    away = unflushable(name)
+    try:
+        from stackshot.fleet import fleet, liveness
+        puller = liveness.machine_online_ok(fleet.read(PUB, "machine"))
+    except Exception:  # noqa: BLE001
+        puller = False
+    why = f"front door: held for the back session, not live: {away or 'no live pane takes it'}; not sent to the front agent"
+    if away or puller:
+        _inbox.put(ref or name, text, SRC, sender=sender, kind=KIND)
+        outcome = f"inbox ({why}) → {name}"
+    else:
+        enqueue(name, text, sender)
+        outcome = f"queued ({why}) → {name}"
+    print(f"{name}: {why}", file=sys.stderr, flush=True)
+    print(outcome); return 1
 
 
 def flush_held(name: str, src: str) -> bool:

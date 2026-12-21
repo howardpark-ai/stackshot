@@ -244,6 +244,9 @@ def handle(name: str, text: str, sender: str = "", *, age: float = 0.0, apply: b
     try:
         if str(sender or "").startswith(_ROUTER_SENDER):
             return None
+        from stackshot.fleet import front_door
+        if front_door.is_door_back(name):      # the front agent's back session: its lines wait for it, whatever the fleet says of it now
+            return None
         v = view or _view()
         why = gone_why(name, age, view=v)
         if not why:

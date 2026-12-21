@@ -5,7 +5,7 @@
 Covers:
   0. The key: empty by default, a value of the wrong kind reads as no door.
   1. Without the key nothing changes: a message and a notice reach the front agent.
-  2. A message to the front agent goes to the back session (the reply says so); the person himself, the back session, and a reply to a question the front agent put to the sender go through to the front agent; a first-line mark or [answer] claims nothing.
+  2. A message to the front agent goes to the back session (the reply says so); the person himself and the back session go through to the front agent, no other session does, not with a reply to a question the front agent put to it; a first-line mark or [answer] claims nothing.
   3. A back session that is gone, or that cannot take the push, leaves the door open: the front agent gets it.
   4. A notice (tell_woken) for the front agent goes to the back session; the person's board answer goes to the front agent only when the item's tell_him names it.
   5. A new observers / then / needs / mover write naming the front agent is refused with the back session's name; a value already stored stays; any other name passes.
@@ -184,8 +184,6 @@ def like_off(to, text, sender, table, prep=lambda: None, **kw):
 ASK = "please build the export for the weekly page"
 def door(back="my-builder", agent="my-front"):
     _cfg.CFG["front"] = {} if back is None else {"back": back, "agent": agent}
-def alive(v):
-    _front_turn.door_alive = lambda b: v
 def lead(out): return out.startswith("Sent to my-builder, my-front's back session, instead of my-front")
 HIS = f"{mark()}\na3: decide whether the export ships"
 
@@ -195,7 +193,7 @@ check("0 no [front] table: no door", _front_turn.door_back() == "")
 for bad in (True, 3, ["x"]):
     _cfg.CFG["front"] = {"back": bad}
     check(f"0 back = {bad!r} reads as no door", _front_turn.door_back() == "")
-door(); alive(True)
+door()
 check("0 a set key is the door", _front_turn.door_back() == "my-builder" and _front_turn.door_for("my-front") == "my-builder" and _front_turn.door_for("other-front") == "" and _front_turn.door_for("my-builder") == "")
 
 # ---- 1. no key: unchanged
@@ -205,7 +203,7 @@ _cfg.CFG["front"] = {"agent": "my-front"}; fresh(); out = msg("my-front", ASK, "
 check("1 agent but no back: the same", (len(got("my-front")) == 1 or waiting("my-front") == 1) and got("my-builder") == [] and waiting("my-builder") == 0, out)
 
 # ---- 2. a message to the front agent
-door(); alive(True); fresh(); out = msg("my-front", ASK, "my-docs"); settle()
+door(); fresh(); out = msg("my-front", ASK, "my-docs"); settle()
 check("2 an unmarked message goes to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); out = msg("my-front", ASK, "my-docs", fyi=True); settle()
 check("2 an fyi goes to the back session too (held for its turn)", (len(got("my-builder")) == 1 or waiting("my-builder") == 1) and got("my-front") == [] and waiting("my-front") == 0, out)
@@ -223,7 +221,7 @@ check("2 a message for another agent is not touched", not lead(out) and got("my-
 fresh(); out = msg("my-front", "[answer]\nthe export ships Friday.", "my-docs"); settle()
 check("2 a first line [answer] is a text claim: rerouted to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); asked("my-front", "my-docs"); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
-check("2 a reply to a question the front agent put to the sender a minute ago is delivered to it", not lead(out) and got("my-builder") == [] and waiting("my-builder") == 0 and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+check("2 a reply to a question the front agent put to the sender a minute ago goes to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 the same words with no question asked are redirected to the back session", lead(out) and len(got("my-builder")) == 1, out)
 
@@ -235,7 +233,7 @@ check("2 mark, item and [answer] together open nothing either", lead(out) and le
 fresh(); asked("my-front", "other-lead"); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 a question the front agent put to another session is no answer from this one: rerouted", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); asked("my-front", "my-docs"); out = msg("my-front", f"{mark()}\n[answer]\nthe export ships Friday.", "my-docs"); settle()
-check("2 a reply to the front agent's question still arrives, whatever its first line", not lead(out) and got("my-builder") == [] and waiting("my-builder") == 0 and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+check("2 a reply to the front agent's question goes to the back session too, whatever its first line", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); out = msg("my-front", HIS, "my-docs", fyi=True); settle()
 check("2 an fyi with the mark and an item goes to the back session too", (len(got("my-builder")) == 1 or waiting("my-builder") == 1) and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); out = msg("my-front", HIS, "Oliver"); settle()
@@ -247,29 +245,25 @@ check("2 the notice no longer tells the sender to put a mark on the first line",
 fresh(); asked("my-front", "my-docs", minutes=25 * 60); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 a reply to a question put 25 hours ago is redirected to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
 fresh(); asked("my-front", "my-docs", minutes=23 * 60); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
-check("2 a reply to a question put 23 hours ago is delivered to the front agent", not lead(out) and got("my-builder") == [] and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+check("2 a reply to a question put 23 hours ago goes to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); asked("my-front", "my-docs", question=False); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 a reply to a message the front agent did not mark question=true is redirected to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
 
-# ---- 3. the door fails open
-alive(False); fresh(); out = msg("my-front", ASK, "my-docs"); settle()
-check("3 a back session that is gone: the front agent gets it", not lead(out) and got("my-builder") == [] and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
-alive(True); fresh(); failing("my-builder"); out = msg("my-front", ASK, "my-docs"); settle()
-check("3 a back session that cannot take the push: the front agent gets it", not lead(out) and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+# ---- 3. the door stays shut when the back session cannot take the line
+door(); fresh(); failing("my-builder"); out = msg("my-front", ASK, "my-docs"); settle()
+check("3 a back session that cannot take the push: the line is held for it, not given to the front agent", got("my-front") == [] and waiting("my-front") == 0 and waiting("my-builder") == 1, out)
 
 # ---- 4. notices
 def notice(owner, gid, tag):
     th = telling.tell_woken(gid, owner, f"[stackshot] {gid} a notice", tag=tag); settle()
     return th
-alive(True); door(); fresh(); notice("my-front", "a1", "wake")
+door(); fresh(); notice("my-front", "a1", "wake")
 check("4 a notice for the front agent goes to the back session", len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, pushes())
 fresh(); notice("my-front", "a1", "answer")
 check("4 a board answer on an item not opened at the front agent goes to the back session", len(got("my-builder")) == 1 and got("my-front") == [], pushes())
 fresh(); notice("my-front", "a5", "answer")
 check("4 a board answer on an item that lists the front agent in tell_him stays with it", got("my-builder") == [], pushes())
-fresh(); alive(False); notice("my-front", "a1", "wake")
-check("4 back session gone: the notice stays with the front agent", got("my-builder") == [], pushes())
-door(None); alive(True); fresh(); notice("my-front", "a1", "wake")
+door(None); fresh(); notice("my-front", "a1", "wake")
 check("4 no key: the notice stays with the front agent", got("my-builder") == [], pushes())
 
 # ---- 5. refused writes
@@ -278,7 +272,7 @@ def refused(fn, *a, **k):
     try: fn(*a, **k)
     except ToolError as e: return str(e)
     return ""
-door(); alive(True)
+door()
 for field, call in (("observers", lambda: gates.gate_observers(["my-front"])),
                     ("needs", lambda: gates.gate_needs_session("my-front", "projects/alpha", "my-builder")),
                     ("then", lambda: gates.fix_front_mover("then", "my-front", "my-docs", "projects/alpha", "", {})),
@@ -294,7 +288,7 @@ check("5 no key: no refusal", _front_turn.door_refusal("observers", ["my-front"]
 # ---- 6. no way in the other direction: a marked message that names an open item, sent to the back session, stays with it
 def rer(out): return out.startswith("Rerouted: ")
 def stays(out): return not rer(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0
-door(); alive(True)
+door()
 fresh(); out = msg("my-builder", HIS, "my-docs"); settle()
 check("6 a marked message naming an open item of his, sent to the back session, stays with it", stays(out), (out, pushes()))
 fresh(); out = msg("my-builder", HIS, "outside-session"); settle()

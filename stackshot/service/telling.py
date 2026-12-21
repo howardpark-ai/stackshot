@@ -1972,8 +1972,8 @@ def tell_or_hold(gid: str, owner: str, note: str, hold: str, tag: str = "wake") 
 
 
 def door_target(owner: str, gid: str = "", tag: str = "") -> str:
-    """The back session a notice for `owner` goes to instead (`[front] back`, front_turn.door_for), when `owner` is the board's front agent and that session is alive; else "" (the notice goes to `owner` as before: no `back` key, another recipient, or a back
-    session that is dead or offline). The one exception is the person's board answer (`tag` answer): it goes to the front agent when he asked it to tell him about the item (the item's `tell_him`, front_turn.asked), the case he opened it at the front agent for."""
+    """The back session a notice for `owner` goes to instead (`[front] back`, front_turn.door_for), when `owner` is the board's front agent and one is named; else "" (the notice goes to `owner` as before: no `back` key, or another recipient; a back
+    session that cannot take it now keeps it waiting). The one exception is the person's board answer (`tag` answer): it goes to the front agent when he asked it to tell him about the item (the item's `tell_him`, front_turn.asked), the case he opened it at the front agent for."""
     back = _front_turn.door_for(owner)
     if back and tag == "answer" and _front_turn.asked(owner, gid):
         return ""
@@ -1993,7 +1993,8 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
     if not owner:
         print(f"{tag}: {gid} has no owner to tell", file=sys.stderr, flush=True)
         return None
-    if back := door_target(owner, gid, tag):      # the board's front agent has one door, its back session (`[front] back`): the notice goes there, and the front gate below sees no front agent
+    doored = bool(back := door_target(owner, gid, tag))
+    if doored:      # the board's front agent has one door, its back session (`[front] back`): the notice goes there, and the front gate below sees no front agent
         owner = back
     if front_gate(gid, owner, note, tag, getattr(FRONT_HINT, "kind", "")):
         return None
@@ -2006,13 +2007,13 @@ def tell_woken(gid: str, owner: str, note: str, tag: str = "wake", result: "dict
         pass
     def push(to: str, text: str) -> tuple[str, str]:
         r = subprocess.run([*_interp.resilient(PUSH), "--from", NAME, to, text], capture_output=True, text=True, timeout=110,
-                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind})      # push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
+                           env={**os.environ, "ANCHOR_PUSH_SOURCE": "msg", "ANCHOR_PUSH_KIND": kind, "ANCHOR_PUSH_DOOR": "open"})      # the door was applied above (door_target); push.py stores the kind on the queued line: the "N queued earlier" digest never files an exempt one
         return (r.stdout.strip().splitlines() or [""])[-1], (r.stderr.strip().splitlines() or [""])[-1]
     def run() -> None:
         try:
             to, text = owner, note
-            rt = _wake_route.route(gid, owner, tag, _hold_project(owner, gid))
-            taker, tried = rt.to, rt.tried
+            rt = None if doored else _wake_route.route(gid, owner, tag, _hold_project(owner, gid))      # a line the door moved waits for the back session: it is rerouted to no one else
+            taker, tried = (rt.to, rt.tried) if rt else (owner, [])
             if taker != owner:
                 why = "; ".join(tried) or "no session is awake"
                 label = _session_label(owner) or owner

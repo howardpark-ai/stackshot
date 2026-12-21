@@ -191,7 +191,7 @@ def install_early(host: Any) -> None:
     # the router's live mode reaches the server only through these (router_live.configure): which agents are front ones, the push,
     # the call after a ruling, the front gate for an fyi, what becomes of an answer to a front agent's question, and whether a pass is the result of work a listed front agent handed over (a turn). `PUSH` is read at each call, so a test's fake push is the one used.
     _router_live.configure(is_front=lambda who, project: _telling.front_keeper(who, project)[0],
-                           deliver=lambda target, text, kind="": _agent_names._router_delivered(target, text, _router_live.deliver_via(_telling.PUSH, target, text, kind=kind)),
+                           deliver=lambda target, text, kind="", door_open=False: _agent_names._router_delivered(target, text, _router_live.deliver_via(_telling.PUSH, target, text, kind=kind, door_open=door_open)),
                            after_rule=_router_live_after,
                            front_answer=lambda target, who, text, nid="": _messaging.router_answer(target, who, text, nid),
                            front_result=lambda target, who, text, nid="": _messaging.router_result(target, who, text, nid),
@@ -200,6 +200,7 @@ def install_early(host: Any) -> None:
                            want_background=lambda project, kind: _background_want.want_background(project, kind),
                            front_words=lambda target, who, text: _sibling_words.held_words(who, target, text),
                            front_reroute=lambda who: _messaging.router_to_background(who),
+                           front_door=lambda target, who, text: _messaging.router_door(target, who, text),
                            front_trace=lambda target, back, text, gid="": _telling.front_trace(
                                target, back, text, ",".join(dict.fromkeys([*str(gid).replace(",", " ").split(), *_agent_names._item_refs(text)]))),
                            front_fyi=lambda target, text, gid="", nid="", log=True, kind="fyi", whole=False: _telling.front_fyi(      # the items the ruling names, then the items the text names (the message tool's own list)
