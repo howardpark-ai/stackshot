@@ -723,7 +723,7 @@ def part_leftover_report():
     """Scenario test for tools/board_leftover_report.py: the stage 1 and 2 measures of the board-boundaries plan, read only, on invented boards.
 
 Three boards (this one named `alpha`, `beta` and `gamma` in the boards folder). Covers: each board's agents, the ones off its name prefix, the ones another board lists too, and the changed cells of the
-dry run (a pending agent its project does not list, a session of the board's own roles its record does not list; 0 once the record holds them); the gamma board's open items under projects/app-one and
+dry run (a pending agent its project does not list, a session of the board's own roles its record does not list; 0 once the record holds them; a session of an archived project's page, and a name another board's record lists, are no cell); the gamma board's open items under projects/app-one and
 projects/app-two (and below them, not a completed item or another page), the agents of those projects, and the `side-brain` brain route (its secret file path never printed); exit 0 and nothing written.
 
     tests/run-suite agent_views        -> exit 0 / 1"""
@@ -765,8 +765,9 @@ projects/app-two (and below them, not a completed item or another page), the age
         (root / "store/project-record.json").write_text(json.dumps({"projects": projects, "pending_agents": pending or {}}))
     def proj(page, *agents, status="active"):
         return {"page": page, "name": page, "status": status, "agents": {a: {"role": "front", "mandate_line": "x"} for a in agents}}
-    rec(main, {"p1": proj("projects/alpha-app", "alpha-front", "ops-extra")}, {"p1": {"alpha-pend": {"front": False}, "alpha-front": {"front": True}}})
-    (main / "state/roles-own.json").write_text(json.dumps({"sessions": {"alpha-front": {"role": "front"}, "alpha-orphan": {"role": "front"}, "alpha-gone": {"role": "front", "renamed_to": "alpha-new"}}}))
+    rec(main, {"p1": proj("projects/alpha-app", "alpha-front", "ops-extra"), "p2": proj("projects/beta-old", status="archived")}, {"p1": {"alpha-pend": {"front": False}, "alpha-front": {"front": True}}})
+    (main / "state/roles-own.json").write_text(json.dumps({"sessions": {"alpha-front": {"role": "front"}, "alpha-orphan": {"role": "front"}, "alpha-gone": {"role": "front", "renamed_to": "alpha-new"},
+                                                                        "beta-two": {"role": "back", "project": "projects/beta-old"}, "beta-one": {"role": "back", "project": "projects/beta-app"}}}))   # the page of a retired project, a name beta's record lists
     rec(beta, {"b1": proj("projects/beta-app", "beta-one", "alpha-front")})
     rec(how, {"h1": proj("projects/app-one", "gamma-sb", "delta-x"), "h2": proj("projects/app-two/sub", "gamma-sal"),
               "h3": proj("projects/other", "gamma-other"), "h4": proj("projects/app-one/old", "gamma-old", status="archived")})
@@ -786,14 +787,14 @@ projects/app-two (and below them, not a completed item or another page), the age
     check("1: the three boards are listed", sorted(s1) == ["beta", "gamma", "main"], sorted(s1))
     m = s1.get("main", {})
     check("1: main lists its two agents; one is off the `alpha-` name; one is also on beta", (m.get("agents"), m.get("off_names"), m.get("on_two_boards")) == (2, ["ops-extra"], ["alpha-front"]), m)
-    check("1: main's changed cells are the pending agent the project lacks and the session its record lacks (not the listed, the renamed away)",
+    check("1: main's changed cells are the pending agent the project lacks and the session its record lacks (not the listed, the renamed away, the archived project's session `beta-two`, the other board's `beta-one`)",
           sorted(m.get("changed_cells", [])) == ["pending of p1: alpha-pend", "roles: alpha-orphan"], m)
     b = s1.get("beta", {})
     check("1: beta lists two agents, one named for another board, one on two boards; no cells", (b.get("agents"), b.get("off_names"), b.get("on_two_boards"), b.get("changed_cells")) == (2, ["alpha-front"], ["alpha-front"], []), b)
     h = s1.get("gamma", {})
     check("1: gamma lists four agents, one off its name; none on two boards", (h.get("agents"), h.get("off_names"), h.get("on_two_boards")) == (4, ["delta-x"], []), h)
     check("1: the total of changed cells is 2", res["stage1"]["changed_cells"] == 2, res["stage1"])
-    rec(main, {"p1": proj("projects/alpha-app", "alpha-front", "ops-extra", "alpha-pend", "alpha-orphan")}, {"p1": {"alpha-front": {"front": True}}})
+    rec(main, {"p1": proj("projects/alpha-app", "alpha-front", "ops-extra", "alpha-pend", "alpha-orphan"), "p2": proj("projects/beta-old", status="archived")}, {"p1": {"alpha-front": {"front": True}}})
     again = {r["board"]: r for r in R.read(*ARGS)["stage1"]["boards"]}
     check("1: once the record holds them the changed cells are 0", again["main"]["changed_cells"] == [] and R.read(*ARGS)["stage1"]["changed_cells"] == 0, again["main"])
     check("2: the open items are the three under the two pages (a sub-page and a project id included), not the completed, other or near-miss ones",
