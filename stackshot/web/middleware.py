@@ -12,7 +12,7 @@ import time
 from typing import Any, Iterator
 
 from fastmcp.exceptions import ToolError
-from fastmcp.server.dependencies import get_http_request
+from fastmcp.server.dependencies import get_http_headers, get_http_request
 from fastmcp.server.middleware import Middleware as _MW
 from mcp.shared.exceptions import MCPError
 
@@ -272,12 +272,21 @@ class _RetiredInputs(_MW):
 
 
 class _AgentKeys(_MW):
-    """The one call of the shadow check (service/agent_keys.py `check`): `[agent_keys] mode` off does nothing, observe logs a write the board-boundary rule would refuse for the sender the call claims, enforce refuses it. After _ArgShape, so
+    """The one call of the shadow check (service/agent_keys.py `check`): `[agent_keys] mode` off does nothing, observe logs a write the board-boundary rule would refuse for the sender the call claims, enforce refuses it. It also
+    reads the agent key header (`verify`): the agent it proves is held in `agent_keys.VERIFIED` for the call and a mismatch with the claimed sender is logged; nothing is refused for it. After _ArgShape, so
     the call's arguments are the ones the tool gets; inside _RefusalLog, which logs a refusal."""
     async def on_call_tool(self, context, call_next):  # type: ignore[override]
         msg = context.message
-        _agent_keys.check(str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None))
-        return await call_next(context)
+        name, args = str(getattr(msg, "name", "") or ""), getattr(msg, "arguments", None)
+        agent = ""
+        if _agent_keys.mode() != _agent_keys.OFF:
+            agent = _agent_keys.verify(name, args, get_http_headers(include={_agent_keys.HEADER}))
+        _agent_keys.check(name, args)
+        token = _agent_keys.VERIFIED.set(agent)
+        try:
+            return await call_next(context)
+        finally:
+            _agent_keys.VERIFIED.reset(token)
 
 
 _NEAR_ARG = {"id": "item_id", "title": "subject", "canvas_id": "number", "step": "next"}      # a name writers send for a parameter that has another name; offered only when the tool takes the right one and not the name sent (update takes step, so it is no near miss there)

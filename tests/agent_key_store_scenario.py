@@ -11,7 +11,9 @@ A key is shown once and only its hash is kept. A check that fails never prints a
   7  names       a name that is no agent name is refused
   8  no_leak     the key text is in no file of the state folder, in no stderr line of the tool, in no error text; `list` prints no key and no hash
   9  tool        `issue` prints the key alone on stdout, `revoke` and `list` print none; exit codes 0 / 2 / 1
-  10 not_wired   nothing under stackshot/web, stackshot/router or stackshot/service but the store itself imports it, and no tool is registered for it
+  10 not_wired   nothing under stackshot/web, stackshot/router, stackshot/core, stackshot/model or stackshot/projects imports the store, and in service only agent_keys.py does (the header check); no tool is registered for it
+  11 hostile     a lone-surrogate key and a store entry whose sha256 is not ASCII find nobody and raise nothing; the other agents still verify
+  12 cache       the file is read again only when it changes: a repeat lookup reads it once, and an issue, a revoke or a damaged file shows at the next call
 
     tests/run-suite agent_key_store         -> exit 0 / 1"""
 import hashlib, io, json, os, pathlib, re, stat, subprocess, sys, contextlib
@@ -144,10 +146,44 @@ check("no_leak: no file under the state folder but the store and its lock has be
 users = []
 for sub in ("stackshot/web", "stackshot/router", "stackshot/service", "stackshot/core", "stackshot/model", "stackshot/projects"):
     for p in (pathlib.Path(STACK) / sub).rglob("*.py"):
-        if p.name != "agent_key_store.py" and re.search(r"\bagent_key_store\b", p.read_text(encoding="utf-8")): users.append(str(p.relative_to(STACK)))
-check("not_wired: no server or request-path module imports the store in this stage", users == [], users)
+        if p.name not in ("agent_key_store.py", "agent_keys.py") and re.search(r"\bagent_key_store\b", p.read_text(encoding="utf-8")): users.append(str(p.relative_to(STACK)))
+check("not_wired: only service/agent_keys.py imports the store", users == [], users)
 tools_src = (pathlib.Path(STACK) / "stackshot/web/server.py").read_text(encoding="utf-8")
 check("not_wired: the tool server does not mention the store or the operator tool", "agent_key" not in tools_src.replace("agent_keys", ""), None)
+
+# 11 hostile
+kh = ks.issue("host-a", board="main", machine="box-a")
+for bad_key in ("\udc80", "ssk_\udc80x", "\ud800" * 3):
+    try: got = ks.agent_for_key(bad_key); err = ""
+    except Exception as ex: got, err = "raised", ex.__class__.__name__
+    check("hostile: a key with a lone surrogate finds nobody and raises nothing", got is None, (got, err))
+doc = json.loads(FILE.read_text(encoding="utf-8")); doc["keys"]["evil"] = {"agent": "evil", "board": "main", "created": 1, "machine": "x", "sha256": "caf\u00e9\u4e2d"}
+doc["keys"]["evil2"] = {"agent": "evil2", "board": "main", "created": 1, "machine": "x", "sha256": "\udc80"}
+FILE.write_text(json.dumps(doc), encoding="utf-8")
+try: got = ks.agent_for_key(kh); err = ""
+except Exception as ex: got, err = "raised", ex.__class__.__name__
+check("hostile: a store entry with a non-ASCII sha256 does not stop the other agents from verifying", got == "host-a", (got, err))
+try: got = ks.agent_for_key(ks.PREFIX + "unknown"); err = ""
+except Exception as ex: got, err = "raised", ex.__class__.__name__
+check("hostile: with such an entry an unknown key finds nobody and raises nothing", got is None, (got, err))
+# 12 cache
+doc["keys"].pop("evil"); doc["keys"].pop("evil2"); FILE.write_text(json.dumps(doc), encoding="utf-8")
+reads = []; _real_load = ks._load
+def counted(): reads.append(1); return _real_load()
+ks._load = counted
+try:
+    ks.agent_for_key(kh); ks.agent_for_key(kh); ks.agent_for_key(ks.PREFIX + "none")
+    check("cache: three lookups of an unchanged file read it once", len(reads) == 1, len(reads))
+    kn = ks.issue("host-b", board="main", machine="box-a"); reads.clear()
+    check("cache: an issue shows at the next call, which reads the file again", ks.agent_for_key(kn) == "host-b" and ks.agent_for_key(kh) == "host-a" and len(reads) == 1, len(reads))
+    reads.clear(); ks.revoke("host-b")
+    check("cache: a revoke shows at the next call", ks.agent_for_key(kn) is None and ks.agent_for_key(kh) == "host-a")
+    FILE.write_text("{not json", encoding="utf-8")
+    check("cache: a damaged file answers nobody at once and is not kept as the cache", ks.agent_for_key(kh) is None)
+    FILE.unlink()
+    check("cache: a file removed answers nobody", ks.agent_for_key(kh) is None)
+finally:
+    ks._load = _real_load
 
 print(("ok" if not fails else "FAILED") + f": agent key store scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
 os._exit(1 if fails else 0)

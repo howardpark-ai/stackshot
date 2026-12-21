@@ -1,6 +1,6 @@
 """agent_key_store.py: the per-agent key store of a board. One key per agent name, kept only as a hash, issued and revoked by the launcher through `stackshot/tools/agent_keys.py`.
 
-Nothing on a request path reads this module yet: the shadow check (service/agent_keys.py) judges the sender a call claims, and a later stage will call `agent_for_key` to learn the sender a key proves.
+The only reader on a request path is service/agent_keys.py (`verify`), which calls `agent_for_key` to learn the agent a key proves; it only logs what it finds.
 
 File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary file beside it and renamed over it (never half of one). One entry per agent, keyed by the case-folded name:
 
@@ -77,6 +77,27 @@ def _load() -> dict[str, dict[str, Any]]:
     return keys
 
 
+_seen: tuple[tuple[int, int, int], dict[str, dict[str, Any]]] | None = None      # (inode, mtime_ns, size) of the file last read, and what it held
+
+
+def _load_cached() -> dict[str, dict[str, Any]]:
+    """`_load` for the request path: the file is read again only when its inode, mtime or size changed (a write renames a new file over it, so a revoke or an issue shows at the next call). Raises StoreError as `_load` does; a failure is never cached."""
+    global _seen
+    try:
+        st = path().stat()
+    except FileNotFoundError:
+        return {}
+    except OSError as e:
+        raise StoreError(f"the key store cannot be read ({e.__class__.__name__})") from None
+    sig = (st.st_ino, st.st_mtime_ns, st.st_size)
+    seen = _seen
+    if seen is not None and seen[0] == sig:
+        return seen[1]
+    keys = _load()
+    _seen = (sig, keys)
+    return keys
+
+
 def _write(keys: dict[str, dict[str, Any]]) -> None:
     """The store whole to a temporary file beside it (mode 0600, created new, never through a link), then renamed over it; the temporary file is removed on a failure."""
     p = path()
@@ -148,17 +169,18 @@ def revoke(agent: str) -> bool:
 
 
 def agent_for_key(key: Any) -> str | None:
-    """The agent a key belongs to, or None (no such key, a text that is no key, a store that cannot be read). Compares against every stored hash in constant time, with no early exit."""
+    """The agent a key belongs to, or None (no such key, a text that is no key, a text that cannot be hashed, a store that cannot be read). Compares against every stored hash in constant time, with no early exit.
+    An entry whose hash is not a plain hex text matches nothing and never raises."""
     if not isinstance(key, str) or not key:
         return None
     try:
-        keys = _load()
-    except StoreError:
+        probe = hash_key(key).encode("ascii")
+        keys = _load_cached()
+    except (UnicodeError, StoreError):
         return None
-    probe = hash_key(key)
     found: str | None = None
     for e in keys.values():
-        if hmac.compare_digest(probe, e["sha256"]):
+        if hmac.compare_digest(probe, e["sha256"].encode("utf-8", "surrogatepass")):
             found = e["agent"]
     return found
 
