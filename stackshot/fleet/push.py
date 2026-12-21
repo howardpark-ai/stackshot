@@ -378,13 +378,14 @@ def deliver_server(name: str, text: str, sender: str = "") -> int:
 
 def door(name: str, sender: str) -> str:
     """The back session a line for `name` goes to instead (front_door.door_for: `name` is the board's front agent), else "". Every line the server delivers passes here, so a notice path need not know the door.
-    The back session's own line passes. A caller that applied the door itself, with its exceptions (the message tool, telling.tell_woken, the router), says so with ANCHOR_PUSH_DOOR=open."""
+    The back session's own line passes, and a member's. A caller that applied the door itself, with its exceptions (the message tool, telling.tell_woken, the router), says so with ANCHOR_PUSH_DOOR=open."""
     if os.environ.get("ANCHOR_PUSH_DOOR") == "open":
         return ""
     try:
+        from stackshot.core import members
         from stackshot.fleet import front_door
         back = front_door.door_for(name)
-        return "" if back and sender.casefold() == back.casefold() else back
+        return "" if back and (sender.casefold() == back.casefold() or (sender and members.is_member(sender))) else back
     except Exception:  # noqa: BLE001
         return ""
 

@@ -257,6 +257,7 @@ def pushed(to, sender="stackshot keeper"):
 check("4 a notice for the front agent goes to the back session, saying whom it was for", pushed(FRONT)[0] == BACK and FRONT in pushed(FRONT)[1], pushed(FRONT))
 check("4 the front agent's permanent id is the front agent", pushed(ID[FRONT])[0] == BACK, pushed(ID[FRONT]))
 check("4 the back session's own line and another agent's are left alone", pushed(FRONT, BACK)[0] == FRONT and pushed("my-builder")[0] == "my-builder")
+check("4 a member's own line is left alone", pushed(FRONT, OWNER)[0] == FRONT, pushed(FRONT, OWNER))
 os.environ["ANCHOR_PUSH_DOOR"] = "open"
 check("4 a caller that applied the door itself is left alone", pushed(FRONT)[0] == FRONT, pushed(FRONT))
 del os.environ["ANCHOR_PUSH_DOOR"]
