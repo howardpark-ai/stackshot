@@ -16,7 +16,10 @@ def check(name, cond, got=None):
 
 css = Board._css(None)
 caps = re.findall(r"(?:^|[};\n])main\{max-width:(\d+)px", css)
-check("the content column has one max-width, at least 1200 px", len(caps) == 1 and int(caps[0]) >= 1200, caps)
+check("the content column has one max-width, at least 1600 px (a 1920 px screen is used past the old 1232 px frame)", len(caps) == 1 and int(caps[0]) >= 1600, caps)
+meas = re.findall(r"\.md :is\(p,ul,ol,blockquote\)\{max-width:(\d+)px\}", css)
+check("running prose in an item's text keeps a reading measure of 900 to 1000 px, with no cap on tables and code", len(meas) == 1 and 900 <= int(meas[0]) <= 1000
+      and not re.search(r"\.md[ >](?:table|pre)[^{]*\{[^}]*max-width:\d+px", css), meas)
 check("the item brief page's item box and its changed-notice have no max-width of their own",
       not re.search(r"#brief-page>\.(bitem|bchanged)\{[^}]*max-width", brief_assets.CSS), re.findall(r"#brief-page>\.b(?:item|changed)\{[^}]*\}", brief_assets.CSS))
 check("the canvas frame takes the width of its column", ".bcanvas>iframe{flex:none;width:100%" in brief_assets.CSS and ".imain .bcanvas>iframe{width:100%" in css)
