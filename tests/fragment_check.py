@@ -133,7 +133,7 @@ check("the brief fragment is the item's brief", "agent job" in FRAG["brief"].tex
 check("the item fragment names the item", "agent job" in FRAG["item"].text, FRAG["item"].text[:300])
 print(f"drew {len(FRAG)} fragments: {[len(v.text) for v in FRAG.values()]}", flush=True)
 
-HOST = """<!doctype html><html><head><meta charset="utf-8"><title>host</title></head><body><div id="host"></div><script>
+HOST = """<!doctype html><html><head><meta charset="utf-8"><title>host</title></head><body><a id="v3-board" href="/board/" data-at="/board/">Board</a><span id="shell-stamp" data-ts="yesterday">shell</span><div id="host"></div><script>
 window.__live = {}; window.__n = 0;
 (function(){var P=EventTarget.prototype,a=P.addEventListener,r=P.removeEventListener;
 function k(t,ty,f){return (t===document?'D':t===window?'W':'E')+'|'+ty+'|'+String(f)}
@@ -211,6 +211,10 @@ STATE = """() => { const q = s => Array.from(document.querySelectorAll(s));
           panel: q('#panel, #panel-open, .sbtn').length, live: Object.assign({}, window.__live), n: window.__n, title: (document.querySelector('#host [data-ss-fragment]') || {dataset: {}}).dataset.title}; }"""
 PROBE = """() => { const s = document.createElement('script'); s.type = 'text/plain'; s.setAttribute('data-ss-part', ''); s.textContent = "document.addEventListener('click', function(){ window.__n++ })";
   document.querySelector('#host [data-ss-fragment]').appendChild(s); }"""
+# the shell's own elements carry data-at / data-ts for its own use (an address, not a time): a page script's age sweep leaves them alone, and still keeps the fragment's own stamps current
+SHELL_OWN = """() => ['v3-board', 'shell-stamp'].map(i => document.getElementById(i).outerHTML)"""
+OWN = """() => { const t = Math.floor(Date.now() / 1000) - 7200;
+  document.querySelector('#host [data-ss-fragment]').insertAdjacentHTML('beforeend', '<span id="own-ts" data-ts="' + t + '">x</span><span id="own-at" data-at="' + t + '">x</span>'); }"""
 try:
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -232,8 +236,16 @@ try:
                 check(f"{label}: no panel, panel button or Sessions icon in the host ({st0['panel']})", st0["panel"] == 0, st0)
                 check(f"{label}: the tab title is carried ({st0['title']!r})", bool(st0["title"]), st0)
                 pg.evaluate(PROBE)
+                shell0 = pg.evaluate(SHELL_OWN)
+                if key == "home":
+                    pg.evaluate(OWN)
                 pg.evaluate("() => window.SSI_init(document.getElementById('host'))"); pg.wait_for_timeout(200)
                 one = pg.evaluate(STATE)
+                shell1 = pg.evaluate(SHELL_OWN)
+                check(f"{label}: the fragment's scripts leave the shell's own data-at and data-ts elements as they were", shell1 == shell0, shell1)
+                if key == "home":
+                    own = pg.evaluate("() => ['own-ts', 'own-at'].map(i => document.getElementById(i).textContent)")
+                    check(f"{label}: the fragment's own stamps are kept current ({own})", own == ["2h ago", "2h 0m"], own)
                 pg.evaluate("() => { window.SSI_init(document.getElementById('host')); window.SSI_init(document.getElementById('host')); }"); pg.wait_for_timeout(200)
                 three = pg.evaluate(STATE)
                 grown = {k: (one["live"].get(k, 0), v) for k, v in three["live"].items() if v != one["live"].get(k, 0)}
