@@ -10,6 +10,7 @@ The dry run also works before 0003 (it then has no `boards` table to read).
 For each board name that member_boards or board_addresses holds:
   kind    the registry's own `boards` row when it has one (a second run changes nothing); else the board's own config (`[board] kind` of its folder under [board_create] boards_dir, and the home
           instance's through `config.board_kind`, named as the members file knows it: core/personal_boards.py `kinds_in`); else the board is `unmapped`.
+  brain   a name ending in -brain (team-brain) is a board's brain access, not a board of its own: it takes its board's kind and roles, and is never counted as a personal board.
   role    a personal board's one user is its owner. On a shared board the user listed first in the registry (the lowest `members.ord`) is the owner and the others are members.
 The table prints one line per board: board, kind, where the kind came from, the users with their role. A user's name is printed as the registry holds it, except a name that is an address (it is printed
 as `member#<position>`): no address is printed, and never the database password. The last line is the summary:
@@ -62,21 +63,30 @@ def plan(links: list[tuple[str, int, str]], members: dict[str, int], address_boa
     boards = {b: BoardPlan(b) for b in names}
     for n, o, b in sorted(links, key=lambda x: (x[1], x[2])):
         boards[b].users.append((n, o, "member"))
-    for b, bp in boards.items():
+    for b in sorted(boards, key=lambda x: _store.brain_stem(x) is not None):         # boards first, then their brains
+        bp = boards[b]
+        stem = _store.brain_stem(b)
         if b in registry_kinds:
             bp.kind, bp.source = registry_kinds[b], "registry"
         elif b in config_kinds:
             bp.kind, bp.source = config_kinds[b], "home instance" if b == home else "board config"
+        elif stem is not None:                                      # a brain is no board of its own: it takes its board's kind
+            sk = boards[stem].kind if stem in boards else registry_kinds.get(stem) or config_kinds.get(stem)
+            if sk is not None:
+                bp.kind, bp.source = sk, f"brain of {stem}"
         if bp.kind == "personal":
             bp.users = [(n, o, "owner") for n, o, _r in bp.users]
         elif bp.kind == "shared" and bp.users:
-            bp.users[0] = (bp.users[0][0], bp.users[0][1], "owner")
+            sroles = {n: r for n, _o, r in boards[stem].users} if stem in boards else {}
+            bp.users = [(n, o, sroles.get(n, "member")) for n, o, _r in bp.users]
+            if not any(r == "owner" for _n, _o, r in bp.users):
+                bp.users[0] = (bp.users[0][0], bp.users[0][1], "owner")
     out = Plan(boards, dict(members))
     out.unmapped = [b for b, bp in boards.items() if bp.kind is None]
-    out.bad_personal = [b for b, bp in boards.items() if bp.kind == "personal" and len(bp.users) != 1]
+    out.bad_personal = [b for b, bp in boards.items() if bp.kind == "personal" and len(bp.users) != 1 and _store.brain_stem(b) is None]
     held: dict[str, int] = {n: 0 for n in members}
-    for bp in boards.values():
-        if bp.kind == "personal":
+    for b, bp in boards.items():
+        if bp.kind == "personal" and _store.brain_stem(b) is None:
             for n, _o, _r in bp.users:
                 held[n] = held.get(n, 0) + 1
     out.bad_users = [shown(n, members[n]) for n, c in held.items() if c != 1]

@@ -115,6 +115,15 @@ def config_kinds() -> dict[str, str]:
         return {}
 
 
+BRAIN = "-brain"
+
+
+def brain_stem(name: str) -> str | None:
+    """The board a brain access name belongs to (`team-brain` -> `team`), None for a name that is no brain's. A brain is not a board of its own: it takes its board's kind and roles
+    and is never counted as a personal board (the same `-brain` ending the unique indexes of migration 0003 leave out)."""
+    return name[:-len(BRAIN)] if name.endswith(BRAIN) and len(name) > len(BRAIN) else None
+
+
 def plan_boards(pairs: Pairs, known: dict[str, str], config: Callable[[], dict[str, str]], roles: dict[tuple[str, str], str], had: set[str]) -> tuple[dict[str, str], dict[tuple[str, str], str]]:
     """({board: kind}, {(member, board): role}) for the boards `pairs` list, or `RuleRefused`.
 
@@ -129,20 +138,29 @@ def plan_boards(pairs: Pairs, known: dict[str, str], config: Callable[[], dict[s
     out: dict[tuple[str, str], str] = {}
     cfg_kinds: dict[str, str] | None = None
     personal: dict[str, list[str]] = {}
-    for b, who in users.items():
-        k = known.get(b)
-        if k is None:
-            if cfg_kinds is None:
-                cfg_kinds = config()
-            k = cfg_kinds.get(b, "shared")
+
+    def kind_of(b: str) -> str:
+        nonlocal cfg_kinds
+        if b in known:
+            return known[b]
+        if cfg_kinds is None:
+            cfg_kinds = config()
+        return cfg_kinds.get(b, "shared")
+
+    for b in sorted(users, key=lambda x: brain_stem(x) is not None):        # boards first, then their brains
+        who = users[b]
+        stem = brain_stem(b)
+        k = known.get(b) or (kinds[stem] if stem in kinds else kind_of(stem if stem else b))
         kinds[b] = k
         if k == "personal":
-            if len(who) > 1:
+            if stem is None and len(who) > 1:
                 raise RuleRefused(f"personal board {b!r} would have {len(who)} users: a personal board has one user")
-            out[(who[0], b)] = "owner"
-            personal.setdefault(who[0], []).append(b)
+            for n in who:
+                out[(n, b)] = "owner"
+            if stem is None:
+                personal.setdefault(who[0], []).append(b)
             continue
-        mine = {n: roles.get((n, b), "member") for n in who}
+        mine = {n: (out.get((n, stem)) if stem and (n, stem) in out else roles.get((n, b), "member")) for n in who}
         if "owner" not in mine.values():
             if b in had:
                 raise RuleRefused(f"shared board {b!r} would be left with members and no owner: make one of them its owner first")

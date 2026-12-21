@@ -287,6 +287,58 @@ try:
     check("kind_check reads the boards' configs and says nothing when they agree with the registry", rreader.kind_check() == [], rreader.kind_check())
     board_config("dev", "personal"); rreader.reset()
     check("a config that now says personal for the registry's shared board is warned about", any("'dev'" in n for n in rreader.kind_check()), rreader.kind_check())
+    # ---------------------------------------------------------------- brains: a name ending in -brain is a board's brain access, not a board
+    check("brain_stem names the board of a brain and no board for other names", store.brain_stem("team-brain") == "team" and store.brain_stem("dev") is None and store.brain_stem("-brain") is None)
+    P = lambda *pairs: [(n, {"boards": list(b)}) for n, b in pairs]
+    k1, r1 = store.plan_boards(P(("Ada", ["dev", "dev-brain"]), ("Bea", ["dev", "dev-brain"])), {}, lambda: {"dev": "shared"}, {("Bea", "dev"): "owner"}, {"dev"})
+    check("a shared board's brain takes its board's kind and roles (the owner is the one the board has)", k1["dev-brain"] == "shared" and r1[("Bea", "dev-brain")] == "owner" and r1[("Ada", "dev-brain")] == "member", (k1, r1))
+    k2, r2 = store.plan_boards(P(("Ada", ["home", "home-brain"]), ("Bea", ["dev"])), {}, lambda: {"home": "personal", "dev": "shared"}, {}, set())
+    check("a personal board's brain is personal, its user's, and no second personal board", k2["home-brain"] == "personal" and r2[("Ada", "home-brain")] == "owner" and r2[("Ada", "home")] == "owner", (k2, r2))
+    # the backfill's plan, with the real shape: two members, five names
+    links = [("Ada", 0, "main"), ("Ada", 0, "team"), ("Ada", 0, "team-brain"), ("Bea", 1, "team"), ("Bea", 1, "team-brain"), ("Bea", 1, "guild"), ("Bea", 1, "guild-brain")]
+    pl = bf.plan(links, {"Ada": 0, "Bea": 1}, [], {}, {"main": "shared", "team": "shared", "guild": "shared"}, "main")
+    check("the plan maps a brain to its board's kind, with no unmapped name", pl.unmapped == [] and pl.boards["team-brain"].kind == "shared" and pl.boards["team-brain"].source == "brain of team"
+          and pl.boards["guild-brain"].kind == "shared", {b: (x.kind, x.source) for b, x in pl.boards.items()})
+    check("a brain takes its board's roles", pl.boards["team-brain"].users == pl.boards["team"].users and pl.boards["team"].users == [("Ada", 0, "owner"), ("Bea", 1, "member")], pl.boards["team-brain"].users)
+    check("both lack a personal board: K is 2, and a brain counts for none", sorted(pl.bad_users) == ["Ada", "Bea"], pl.bad_users)
+    pp = bf.plan([("Ada", 0, "home"), ("Ada", 0, "home-brain")], {"Ada": 0}, [], {}, {"home": "personal"}, "main")
+    check("a personal board with its brain is one personal board for its user, one user for the board", pp.clean() and pp.boards["home-brain"].kind == "personal" and pp.boards["home-brain"].users == [("Ada", 0, "owner")], (pp.bad_users, pp.bad_personal, pp.unmapped))
+    check("a brain whose board nobody knows stays unmapped", bf.plan([("Ada", 0, "x-brain")], {"Ada": 0}, [], {}, {}, "main").unmapped == ["x-brain"])
+    # the database, as the live registry is: start again at schema 2
+    with admin() as c:
+        c.execute("DROP DATABASE registry WITH (FORCE)")
+    prov = provision("--through", "2")
+    check("a fresh database at schema 2 for the real shape", prov.returncode == 0 and version() == 2, (prov.stdout, prov.stderr[-300:]))
+    for n in ("team", "guild"):
+        board_config(n, "shared")
+    board_config("ada-home", "personal")
+    with admin("registry") as c:
+        c.execute("INSERT INTO members (name, ord) VALUES ('Ada', 0), ('Bea', 1)")
+        ids = {n: i for i, n in c.execute("SELECT id, name FROM members").fetchall()}
+        for who, boards_ in (("Ada", ["main", "team", "team-brain", "ada-home"]), ("Bea", ["team", "team-brain", "guild", "guild-brain"])):
+            for i, b in enumerate(boards_):
+                c.execute("INSERT INTO member_boards (member_id, board, ord) VALUES (%s, %s, %s)", (ids[who], b, i))
+    prov = provision("--through", "3")
+    check("0003 applies to the real shape", prov.returncode == 0 and version() == 3, (prov.stdout, prov.stderr[-300:]))
+    rc, out, err = run_backfill()
+    check("the dry run names no brain as unmapped; only the user with no personal board remains", rc == 0 and "unmapped 0, personal boards with other than one user 0, users with other than one personal board 1" in out and "brain of team" in out, out)
+    rc, out, err = run_backfill("--apply")
+    check("--apply is refused while member 2 has no personal board", rc == 1 and sql("SELECT count(*) FROM boards")[0][0] == 0, (rc, out, err))
+    board_config("bea-home", "personal")
+    with admin("registry") as c:
+        c.execute("INSERT INTO member_boards (member_id, board, ord) SELECT id, 'bea-home', 9 FROM members WHERE name = 'Bea'")
+    rc, out, err = run_backfill("--apply")
+    check("--apply passes once member 2 has one personal board", rc == 0 and "applied" in out, (rc, out, err))
+    check("the brains hold their board's kind and role", dict(sql("SELECT name, kind FROM boards")) == {"main": "shared", "ada-home": "personal", "team": "shared", "team-brain": "shared", "guild": "shared", "guild-brain": "shared", "bea-home": "personal"}
+          and [r for r in kinds_roles() if r[1] == "team-brain"] == [("Ada", "team-brain", "shared", "owner"), ("Bea", "team-brain", "shared", "member")], kinds_roles())
+    prov = provision()
+    check("0004 applies to the real shape", prov.returncode == 0 and version() == 4, (prov.stdout, prov.stderr[-300:]))
+    with admin("registry") as c:
+        ids = {n: i for i, n in c.execute("SELECT id, name FROM members").fetchall()}
+    e = refused([f"INSERT INTO boards VALUES ('bea-home-brain', 'personal')", f"INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES ({ids['Bea']}, 'bea-home-brain', 10, 'personal', 'owner')"])
+    check("a personal board's brain is no second personal board for its user at the database", e is None, e)
+    e = refused([f"INSERT INTO boards VALUES ('bea-second', 'personal')", f"INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES ({ids['Bea']}, 'bea-second', 10, 'personal', 'owner')"])
+    check("a real second personal board is still refused", e is not None, e)
 finally:
     rreader.reset()
     if started:

@@ -16,9 +16,10 @@ ALTER TABLE member_boards ADD COLUMN role text NOT NULL DEFAULT 'member' CHECK (
 -- a personal board's one user is its owner
 ALTER TABLE member_boards ADD CONSTRAINT member_boards_personal_owner CHECK (kind IS DISTINCT FROM 'personal' OR role = 'owner');
 
--- one personal board per user, one user per personal board
-CREATE UNIQUE INDEX member_boards_one_personal_per_user ON member_boards (member_id) WHERE kind = 'personal';
-CREATE UNIQUE INDEX member_boards_one_user_per_personal_board ON member_boards (board) WHERE kind = 'personal';
+-- one personal board per user, one user per personal board. A name ending in -brain is a board's brain access (team-brain), not a board of its own: it carries its board's kind and
+-- roles but is never counted as another personal board.
+CREATE UNIQUE INDEX member_boards_one_personal_per_user ON member_boards (member_id) WHERE kind = 'personal' AND board NOT LIKE '%-brain';
+CREATE UNIQUE INDEX member_boards_one_user_per_personal_board ON member_boards (board) WHERE kind = 'personal' AND board NOT LIKE '%-brain';
 CREATE INDEX member_boards_board ON member_boards (board);
 
 -- a shared board that has members has an owner. Deferred to the commit, so a writer that deletes the links and inserts them again in one transaction is judged on what it leaves.
