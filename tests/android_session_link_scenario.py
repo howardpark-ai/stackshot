@@ -86,7 +86,7 @@ with TestClient(server.mcp.http_app(), base_url=BOARD) as c:
     r = get(PAGE, ANDROID)
     others = re.sub(r'<a\b[^>]*zeta-main[^>]*>', "", r.text)
     check("Android: the session link is a plain link, no target, no rel", r.status_code == 200 and NEW in r.text and OLD not in r.text and re.search(r'<a [^>]*href="' + re.escape(URL) + r'"(?! target)[^>]*>', r.text) is not None, re.findall(r'<a[^>]*zeta[^>]*>', r.text)[:3])
-    check("Android: the answer is the desktop's with only that change (length header right, no other byte)", drawn(r.text) == drawn(base.text.replace(OLD, NEW)) and int(r.headers.get("content-length", -1)) == len(r.content), (len(r.text), len(base.text)))
+    check("Android: the answer is the desktop's with only that change (length header right, no other byte)", drawn(r.text) == drawn(base.text.replace(OLD, NEW)) and (r.headers.get("content-encoding") == "gzip" or int(r.headers.get("content-length", -1)) == len(r.content)), (len(r.text), len(base.text)))
     check("Android: still never cached", r.headers.get("cache-control") == "no-store", r.headers.get("cache-control"))
 
     # ---- the probe page is gone

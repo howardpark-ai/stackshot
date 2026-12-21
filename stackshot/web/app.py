@@ -16,6 +16,7 @@ from stackshot.core import android_link as _android, config as _cfg, instance as
 from stackshot.core.instance import NAME
 from stackshot.github import ghsync as _gh
 from stackshot.web import i18n as _i18n, uiprefs as _uiprefs
+from stackshot.web.compress import gzipped as _gzipped
 from stackshot.web.auth import oauth as _oauth, signin as _signin
 from stackshot.web.auth.signin import _ui_renewed
 from stackshot.web.auth import render_cookie as _render_cookie
@@ -234,7 +235,7 @@ def _custom_route_ro(path, methods, **kw):
                         resp = await fn(request)
                 finally:
                     _i18n.reset_current(tok)
-                resp = _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp))))), request, grant, cookie)
+                resp = _gzipped(request, _app_root.finish(_ui_renewed(request, _android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp))))), request, grant, cookie))
                 if request.method == "POST" and path.startswith(_UI_WRITES) and not path.startswith(_UI_WRITES_KEEP_HOME) and not path.endswith("/send-report"):      # a write from a page of the board: the home is drawn again on its next read
                     _board_home_drop()
                 return resp
@@ -248,7 +249,7 @@ def _custom_route_ro(path, methods, **kw):
                     resp = await fn(request)
             finally:
                 _i18n.reset_current(tok)
-            return _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp))))))
+            return _gzipped(request, _ui_renewed(request, _ro_with_banner(_android_links(request, _board_menu(request, _panel_ordered(request, _fragment(request, resp)))))))
         deco(guarded)
         return fn
     return wrap

@@ -394,10 +394,26 @@ async def _disconnected(request: Request) -> None:
         pass
 
 
+_SHELL_RE = re.compile(r'<meta name="stackshot-shell" content="([^"]*)">')
+_BLOCKS_RE = re.compile(r'<meta name="stackshot-blocks" content="([^"]*)">')
+
+
+def _board_home_version() -> str | None:
+    """What the page's in-place update compares, of the home the server holds: the page frame's fingerprint and the block fingerprints (the stackshot-shell and stackshot-blocks metas) joined by `|`,
+    None for a copy that has neither. The stamp moves with every draw, this moves only when a draw differs in what an open page would swap in (the age texts and other per-draw text are not in it)."""
+    page = _board_home_slot(_i18n.current(), _viewer())["html"]
+    head = page[:16384] if page is not None else ""
+    sh, bl = _SHELL_RE.search(head), _BLOCKS_RE.search(head)
+    return f"{sh.group(1)}|{bl.group(1)}" if sh and bl else None
+
+
 def _stamp_answer(ts: int | None):
     if ts is None:
         return JSONResponse({"error": "board not rendered yet"}, status_code=503, headers={"Cache-Control": "no-store"})
-    return JSONResponse({"ts": ts}, headers={"Cache-Control": "no-store"})
+    out: dict[str, Any] = {"ts": ts}
+    if (v := _board_home_version()) is not None:
+        out["v"] = v      # an open page whose own copy has this version takes the new stamp without fetching the page
+    return JSONResponse(out, headers={"Cache-Control": "no-store"})
 
 
 def _board_home_dropped() -> bool:

@@ -49,7 +49,7 @@ def pins(page: str, head_js: str, node: bool) -> list[str]:
     pin("arrows step 16 px, Shift 64 px, left widens", "e.key==='ArrowLeft'?1:e.key==='ArrowRight'?-1:0" in ps)
     pin("a double click and Enter go back to the default and forget the kept width", "addEventListener('dblclick',fresh)" in ps and "e.key==='Enter'" in ps
         and "localStorage.removeItem(W.key)" in ps and "W.apply(null)" in ps)
-    pin("a window resize clamps the kept width again", "addEventListener('resize',function(){W.apply(W.read());grip()})" in ps)
+    pin("a window resize clamps the kept width again", "addEventListener('resize',function(){if(rz)return;rz=requestAnimationFrame(function(){rz=0;W.apply(W.read());grip()})})" in ps)
     pin("the handle's numbers follow the panel when it opens", "lay();mark();grip();" in ps)
     # the style
     pin("handle: col-resize, 8 px, shown on hover and focus, colors from the page", "#brief-resize{position:absolute;" in page and "cursor:col-resize" in page and "width:8px" in page
