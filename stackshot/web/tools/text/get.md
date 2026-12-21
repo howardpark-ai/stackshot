@@ -53,7 +53,7 @@ on a stored doing item that is parked, with a wake more than that hour away it i
 (`parked until its wake`), and on a stored doing item that is not parked whose wake is still ahead and carries a
 wait_basis: it is listed as waiting until the wake with the basis text as the reason (an item parked keeps `parked
 until its wake` as the reason, a basis or not; a wake with no wait_basis there is a backstop and the item stays
-active). An item shows only its real dates (until, due) and no expected time: nothing is sent when a date
+active). A wait on a date alone that was accepted with a wait_reason shows `wait reason: <the reason> (for the wait until <day>)`; it is kept while that wait stands and the board health check reads it as what the wait is for. An item shows only its real dates (until, due) and no expected time: nothing is sent when a date
 passes, so whoever reads it closes the item or moves it through update. `next:` holds the open steps (the first open
 step first), followed by a `named in next:` block with one line for each <board name>#N the next names (up to 8, the item
 itself left out) and that item's live state, so nobody relays a stale status: `<board name>#N: closed Tue Feb 3rd 2099 14:10

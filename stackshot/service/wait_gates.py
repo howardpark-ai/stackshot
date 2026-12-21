@@ -434,7 +434,7 @@ def _watch_close(item: dict[str, Any], reason: str, now: float) -> None:
     """Close the item as not planned on the owner's answer to a watcher ask ("drop"): the server's own act, as checks.check_close: outcome dropped, the live fields cleared as a session's close clears them."""
     meta = dict(item.get("metadata") or {})
     _steps.close_meta(meta, "dropped", NAME, now)       # a close marks the open steps, the server's own close included
-    for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "cap_ok", "undelivered",
+    for k in ("next", "next_by", "owner_step", "ask", "needs", "options", "after", "hold", "hold_set", "wake", "recycle", "recycle_at", "idle", "check", "watch_reason", "waiting", "wait_failed", "wait_basis", "wait_reason", "cap_ok", "undelivered",
               *_states.DROP_ON_CLOSE, *_states.CLOSE_EXTRA, *_model.DROP_ON_CLOSE, *_watch.DROP_ON_CLOSE):
         meta.pop(k, None)
     meta["outcome"], meta["reason"] = "dropped", _fit(reason, _close_reason_max())     # the server's own close keeps to the reason limit a session's close is held to

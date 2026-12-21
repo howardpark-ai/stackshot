@@ -251,6 +251,15 @@ def basis_of(m: dict[str, Any]) -> str:
     return " ".join(str(v.get("text") or "").split())
 
 
+def reason_of(m: dict[str, Any]) -> str:
+    """The reason a wait on a date alone was accepted with (metadata.wait_reason = {"text", "wake"}, from the write's wait_reason) → its text, "" when there is none or it was written for another date: read only for the very date it was recorded for, like wait_basis."""
+    v = m.get("wait_reason")
+    wv = wake_value(m)
+    if not isinstance(v, dict) or not wv or v.get("wake") != wv:
+        return ""
+    return " ".join(str(v.get("text") or "").split())
+
+
 def cap_words(m: dict[str, Any], wait: str = "wake") -> bool:
     """Is the cap lifted for this item's wake or due date? Two things lift it, each for one date only: the owner's words recorded for it
     (metadata.cap_ok = {"wake", "by", "quote"?, "source"?, "due", "due_by"}, written when a date past the cap was accepted on his words), and,

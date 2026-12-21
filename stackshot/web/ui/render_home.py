@@ -427,7 +427,7 @@ class HomeMixin:
         if w.kind == "time":
             quote = (_wt.words_of(m) or {}).get("quote") or ""
             proof = _model.clean(m.get("proof")) if is_verifying(r) else ""      # a verifying item waits on its end date with the proof named
-            why = w.basis or (f"“{quote}”" if quote else "") or (_t("home.wait.proof", proof=proof) if proof else "")
+            why = w.basis or w.reason or (f"“{quote}”" if quote else "") or (_t("home.wait.proof", proof=proof) if proof else "")
             text = (_t("home.wait.until", day=e(self.day_words(w.until))) if w.until else esc(_t("home.wait.no_date"))) + (f": {e(why)}" if why else "")
         elif w.kind == "item":
             text = _t("home.wait.queued" if w.queued else "home.wait.after", ids=", ".join(f'<a href="{e(id_href(g))}" target="_blank" rel="noopener">{e(shown(g))}</a>' for g in w.after)) if w.after else esc(_t("home.wait.item_none"))

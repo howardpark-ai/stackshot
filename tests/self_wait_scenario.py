@@ -143,7 +143,7 @@ check("replay: nothing was written (no wake)", not wk_(mt(1)), mt(1))
 # ---- a real blocker, the model says no
 reset(answer(False, "the build is still running"))
 passes("blocker: the reason names a real blocker and the model says no: accepted", lambda: upd(2, wake=D(3), next="home-agent: apply the step once the build is done", wait_reason=REASON), 1)
-check("blocker: the wake is written and wait_reason is not stored", wk_(mt(2)) and "wait_reason" not in json.dumps(rd(2)), mt(2))
+check("blocker: the wake is written and wait_reason is kept as the wait's own record, bound to that date", wk_(mt(2)) and (mt(2).get("wait_reason") or {}).get("text") == REASON, mt(2))
 
 # ---- no reason
 reset()
