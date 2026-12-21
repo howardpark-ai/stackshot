@@ -134,6 +134,7 @@ def sentences(text):
     """→ [(level, text)]: newlines split paragraphs; a paragraph starting with "- " / "• " is a sub-bullet
 (level 1, kept whole) under the previous bullet; other paragraphs split into one sentence per bullet."""
     parts = []
+    text = _keep.unkeep(str(text or ""))      # before the split: a span of two sentences would leave a marker in each bullet
     for para in split_outside(text, r"\n+"):
         if re.match(r"^\s*[-•]\s+", para): parts.append((1, re.sub(r"^\s*[-•]\s+", "", para).strip()))
         else: parts += [(0, x) for x in _sent(para)]
@@ -602,7 +603,7 @@ def _bare_link(addr):
 def linkify(text):
     """[label](url) → labelled link; a bare url → link with a domain-derived label. Never a raw URL. A `backticked` span →
     <code>, its text verbatim and never linked."""
-    text, out, i = str(text), [], 0
+    text, out, i = _keep.unkeep(str(text)), [], 0      # the `{keep}` markers of a span kept as written are never drawn, whichever path reaches the text
     for m in _LINK_OR_CODE.finditer(text):
         out.append(_linkify_run(text[i:m.start()])); i = m.end()
         out.append(f"<code>{esc(m.group(3))}</code>" if m.group(3) is not None

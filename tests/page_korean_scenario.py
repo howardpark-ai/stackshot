@@ -209,6 +209,12 @@ check("deliverable: the other text is translated", KO in ko_page and ko_page.cou
 check("deliverable: a page with no mark gives the same nodes", ct.nodes("<div><p>Plain</p></div>") == ["Plain"] and ct.nodes('<p translate="yes">Yes</p><p data-deliverable-lang="">Empty</p>') == ["Yes", "Empty"], ct.nodes('<p translate="yes">Yes</p><p data-deliverable-lang="">Empty</p>'))
 check("deliverable: an element that never closes keeps the rest of the page", ct.nodes('<p>Before</p><div translate="no"><p>Open to the end') == ["Before"], ct.nodes('<p>Before</p><div translate="no"><p>Open to the end'))
 
+# a literal `{keep}` in a canvas text is the page's own words: the item-text marker does not apply there, so the span is sent like any text
+KEEPNOTE = "{keep}Words in a marked span here{/keep}"
+shaK = canvas(48, "A page that shows a marker", [f"<html><body><p>{KEEPNOTE}</p></body></html>".encode()])
+fakeK = Fake(); translator(fakeK).canvas(48)
+check("canvas text: a literal keep marker is page text, sent and translated like any other", any("Words in a marked span here" in c for c in fakeK.calls), fakeK.calls)
+
 # a page that declares its language (`<html lang>`) is served in it as written, never translated: English or Korean, whatever the reader's language
 PAGE_EN = "<!doctype html><html lang=\"en\"><head><title>Plan</title></head><body><h1>The release plan</h1><p>The team ships the new board on Monday morning.</p></body></html>"
 BARE_EN = PAGE_EN.replace(' lang="en"', "")
