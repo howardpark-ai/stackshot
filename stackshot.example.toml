@@ -496,6 +496,8 @@ route_var = ""                                      # a repository variable that
 recent_runs = 0                                     # how many of each repo's latest runs the Recent jobs table reads (hosted versus local jobs, queue wait); 0 = not read, at most 20 are read. Needs "Actions: read"
 recent_s = 10                                       # the recent jobs of one repo are given this long on their own, apart from build_s; a run whose jobs do not answer in time is left out
 recent_cache_s = 60                                 # the variable and the recent jobs are kept this long apart from the runners
+hosted = true                                       # the GitHub-hosted section of the page: per repo the hosted jobs running and queued, the account's concurrent-job limit and the month's minutes (Actions: read; billing for the minutes, said "not readable" without it). false = not read
+# hosted_plan = ""                                 # the account's plan (free, pro, team, enterprise) for the limit when the token cannot read it from the organization; "" = read from GitHub
 [runners.labels]                                    # the side panel's Runners section: a card per machine, a line per repo, `<label> <active>/<online>`. repo -> the short label the line shows
                                                     # (a repo without an entry shows under its own name). Empty by default; an instance adds its own, e.g.
 # myrepo = "mine"

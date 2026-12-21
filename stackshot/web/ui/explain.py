@@ -20,13 +20,13 @@ import html as _html
 from stackshot.web import i18n as _i18n
 
 
-def explain(key: str, text: str, what: str, lang: str | None = None) -> str:
+def explain(key: str, text: str, what: str, lang: str | None = None, click_only: bool = False) -> str:
     """HTML: the "?" button and its popup. `key` names this explainer on the page (letters, digits and hyphens, one per page, the same on every draw, so an open popup
-    survives a redraw); `text` is the explainer and `what` the name of the thing it explains, both plain text in the request's language (escaped here). Every element
+    survives a redraw); `text` is the explainer and `what` the name of the thing it explains, both plain text in the request's language (escaped here). `click_only` marks one that opens on a click or tap alone (never on hover or focus). Every element
     is phrasing content, so it may sit in a paragraph; put it beside a heading or a <summary>, not inside one, so it does not join the heading's name."""
     k = _html.escape(key, quote=True)
     label = _html.escape(_i18n.t("explain.about", lang, what=what), quote=True)
-    return (f'<span class="xp" data-xp="{k}"><button type="button" class="xp-b" id="xpb-{k}" aria-label="{label}" aria-expanded="false" aria-controls="xp-{k}" aria-describedby="xp-{k}">'
+    return (f'<span class="xp" data-xp="{k}"{" data-xp-click" if click_only else ""}><button type="button" class="xp-b" id="xpb-{k}" aria-label="{label}" aria-expanded="false" aria-controls="xp-{k}" aria-describedby="xp-{k}">'
             f'<span aria-hidden="true">?</span></button><span class="xp-pop" id="xp-{k}" role="tooltip" tabindex="-1" hidden>{_html.escape(text, quote=True)}</span></span>')
 
 
@@ -113,12 +113,12 @@ var q={h:h,p:p,tag:h.tagName,c:h.getAttribute('class')||'',t:words(h)};q.i=alike
 function redrawn(){if(!P)return;if(!P.h.isConnected){var n=alike(P)[P.i];if(!n){shut();return}P.h=n;n.setAttribute('data-xt-open','')}
 if(!words(P.h)){shut();return}P.p.textContent=words(P.h);put()}
 document.addEventListener('click',function(e){var w=wrap(e.target);if(!w||!e.target.closest('.xp-b'))return;e.preventDefault();if(is(w)&&O.h==='pin')hide();else show(w,'pin')});
-document.addEventListener('pointerover',function(e){var w=wrap(e.target);if(w&&e.pointerType==='mouse'&&!w.contains(e.relatedTarget)&&!is(w))show(w,'hover')});
+document.addEventListener('pointerover',function(e){var w=wrap(e.target);if(w&&!(w.hasAttribute&&w.hasAttribute('data-xp-click'))&&e.pointerType==='mouse'&&!w.contains(e.relatedTarget)&&!is(w))show(w,'hover')});
 document.addEventListener('pointerout',function(e){var w=wrap(e.target);if(w&&e.pointerType==='mouse'&&!w.contains(e.relatedTarget)&&is(w)&&O.h==='hover')hide()});
 document.addEventListener('pointerup',function(e){if(O&&wrap(e.target)!==find(O.k))hide();if(P&&!P.p.contains(e.target)&&!P.h.contains(e.target))shut()},true);
 document.addEventListener('click',function(e){if(P&&P.p.contains(e.target))return;var h=held(e.target);if(!h){shut();return}
 if(String(window.getSelection?window.getSelection():''))return;if(P&&P.h===h)shut();else lift(h)});
-document.addEventListener('focusin',function(e){var b=e.target;if(quiet||!b.classList||!b.classList.contains('xp-b'))return;var key=true;try{key=b.matches(':focus-visible')}catch(x){}if(key&&!is(wrap(b)))show(wrap(b),'focus')});
+document.addEventListener('focusin',function(e){var b=e.target;if(quiet||!b.classList||!b.classList.contains('xp-b'))return;var key=true;try{key=b.matches(':focus-visible')}catch(x){}if(key&&!(wrap(b).hasAttribute&&wrap(b).hasAttribute('data-xp-click'))&&!is(wrap(b)))show(wrap(b),'focus')});
 document.addEventListener('focusout',function(e){var t=e.target,w=wrap(t);if(!w)return;setTimeout(function(){if(t.isConnected&&is(w)&&O.h!=='hover'&&!w.contains(document.activeElement))hide()},0)});
 document.addEventListener('keydown',function(e){if(e.key!=='Escape'||e.isComposing||!P)return;e.preventDefault();e.stopImmediatePropagation();shut()},true);
 document.addEventListener('keydown',function(e){if(e.key!=='Escape'||e.isComposing||!O)return;var w=find(O.k);if(!w){O=null;return}
