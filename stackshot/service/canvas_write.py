@@ -72,8 +72,9 @@ def _read(number: int, reading: bool = False) -> dict[str, Any]:
     return rec
 
 
-def _checked(text: Any, title: Any) -> tuple[bytes, str, str]:
-    """The page's bytes, its title and the id of the item its link names; a refusal for the first thing that does not hold."""
+def _checked(text: Any, title: Any, kept: dict[str, Any] | None = None) -> tuple[bytes, str, str | None]:
+    """The page's bytes, its title and the id of the item its link names; a refusal for the first thing that does not hold. `kept`: the record the page revises, for a write that does not
+    hold the page to the rule for a new one (the old-id sweep, bare_id_write): a page with no item link keeps the item its record has."""
     if not isinstance(text, str) or not text.strip():
         raise _refuse("the page is empty: pass page=<the page's HTML text>")
     if "\0" in text:
@@ -89,9 +90,11 @@ def _checked(text: Any, title: Any) -> tuple[bytes, str, str]:
     except _c._Refused as e:
         raise _refuse(str(e)) from None
     base = board()
-    if not base:
+    if not base and kept is None:
         raise _refuse("this board has no address ([instance] board_url), so a page has no item link to check")
-    found = _page.item_link(text, base)
+    found = _page.item_link(text, base) if base else None
+    if found is None and kept is not None:
+        return data, name, kept.get("item")
     if found is None:
         raise _refuse(f'the page has no item link in its first part: open it with <a href="{_gh.item_link(str(_cfg.get("instance", "board_url") or ""), "N")}"><board name>#N</a>, the link to the item it is for (the text <board name>#N alone is not a link)')
     return data, name, link_gid(found)
@@ -214,18 +217,19 @@ def add(text: str, title: str = "", session: str = "") -> tuple[int, str, list[s
     return number, "added", notices
 
 
-def update(number: Any, text: str, title: str = "", session: str = "") -> tuple[int, str, list[str]]:
-    """A revision of canvas `number`: (its number, "replaced" or "unchanged", the notices)."""
+def update(number: Any, text: str, title: str = "", session: str = "", *, keep_item: bool = False) -> tuple[int, str, list[str]]:
+    """A revision of canvas `number`: (its number, "replaced" or "unchanged", the notices). `keep_item`: only the old-id sweep passes it; a page with no item link in its first part is then
+    saved for the item its record has, every other check holds."""
     _writes("a canvas write")
     number = _number(number)
-    data, name, item = _checked(text, title)
+    data, name, item = _checked(text, title, _read(number) if keep_item else None)
     try:
         was = read_page(number)
     except ToolError:
         was = ""      # no readable current page: the revision is refused below, in its own words
-    _old_form(text, item, was)
+    _old_form(text, item or "", was)
     who = _c._text(session, "session", _c.SESSION_MAX)
-    notices = _notices(text, item, number)
+    notices = _notices(text, item or "", number)
     with _c._LOCK:
         rec = _read(number)
         old = rec["current"]
