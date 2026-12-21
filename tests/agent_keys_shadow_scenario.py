@@ -1,0 +1,193 @@
+"""Scenario test for the shadow check of the board-boundary write rule (service/agent_keys.py, web/tools/access.py, web/middleware.py `_AgentKeys`) — fixture roster, no live store, no network, no server socket.
+
+A write is judged against the sender the call claims: off does nothing, observe writes one `agent_key_shadow` access-log line for a write the rule would refuse and lets the call go on, enforce refuses
+it with the rule named. Covers:
+
+  1  classes     every tool the tools folder registers is in the read/write table, and the table names no tool that is not registered; canvas and anchors are judged by their arguments; an unlisted tool is a write
+  2  decide      a read is never judged; a write by an agent of the board, by a person, by a user agent of another board, passes; a write by an unknown sender or by an agent of another board is judged, with the rule
+  3  no_sender   a call with no sender (missing, empty, no string) claims nothing and is never judged, in every mode
+  4  off         nothing is written and nothing is refused, and a mode that is no word of the three reads as off (a config note says so)
+  5  observe     one line for each would-refuse call with tool, board, sender and rule, in the access-log file; none for a call the rule lets through; the call goes on; no argument or text reaches the line
+  6  enforce     the call is refused with a text that names the rule, and the refusal writes no access-log line; a call the rule lets through is not refused
+  7  fault       a roster that cannot be built lets the call through in every mode
+  8  middleware  `_AgentKeys` is the one place: the tool runs after an observed call and not after an enforced refusal; it is added to the server
+
+    tests/run-suite agent_keys_shadow         -> exit 0 / 1"""
+import asyncio, io, json, os, pathlib, re, sys, types, contextlib
+
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch, _instance
+
+tmp = _scratch.mkdtemp(prefix="agentkeysshadow-"); T = pathlib.Path(tmp)
+for k in ("STACKSHOT_FLEET_DIR", "STACKSHOT_URL", "STACKSHOT_AUTH", "BOARD_MCP_AUTH"): os.environ.pop(k, None)
+toml = _instance.apply(_instance.base_toml())
+for key, val in (("repo", tmp), ("store", f"{tmp}/store"), ("markdown", f"{tmp}/board.md"), ("brain", f"{tmp}/brain"), ("state", f"{tmp}/state"), ("secrets", f"{tmp}/secrets"),
+                 ("session_links", f"{tmp}/sala"), ("project_touch", f"{tmp}/touch"), ("timezone", "Asia/Dubai")):
+    toml, n = re.subn(rf'(?m)^{key} = "[^"]*"', f'{key} = "{val}"', toml); assert n == 1, key
+(T / "stackshot.toml").write_text(toml, encoding="utf-8")
+os.environ["STACKSHOT_CONFIG"] = str(T / "stackshot.toml")
+from fastmcp.exceptions import ToolError
+from stackshot.core import config as _cfg, config_notes as _notes, access_log as _access
+from stackshot.service import agent_keys as ak
+from stackshot.tools import rulebook_scan as _scan
+from stackshot.web import middleware as _mw
+from stackshot.web.tools import access as _acc
+
+ran, fails = [], []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond: fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:1200]}" if got is not None else ""))
+
+def set_mode(m):
+    if m is None: _cfg.CFG.pop("agent_keys", None)
+    else: _cfg.CFG["agent_keys"] = {"mode": m}
+
+HOMES = {"home-front": "main", "team-back": "main", "old-name": "main", "other-bot": "second", "user-agent": "mine"}
+WORLD = ak.World(board="main", board_of=HOMES.get, is_person=lambda w: w.strip().casefold() == "oliver", user_agents=frozenset({"user-agent"}))
+def call(tool, **a): return tool, a
+
+def lines():
+    out = []
+    for f in sorted((T / "state/access").glob("*.jsonl")) if (T / "state/access").exists() else []:
+        out += [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+    return [r for r in out if r["event"] == ak.EVENT]
+
+def run_check(tool, args, world=WORLD):
+    """check() with the journal line kept off the suite's output: (the ToolError text or "", the journal text)"""
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        try: ak.check(tool, args, world=lambda: world)
+        except ToolError as e: return str(e), err.getvalue()
+    return "", err.getvalue()
+
+# ---- 1 classes
+registered = set(_scan.server_tools(pathlib.Path(STACK) / "stackshot/web/server.py"))
+check("every registered tool is in the read/write table", registered <= set(_acc.TOOL_CLASS), sorted(registered - set(_acc.TOOL_CLASS)))
+check("the table names no tool that is not registered", set(_acc.TOOL_CLASS) <= registered, sorted(set(_acc.TOOL_CLASS) - registered))
+check("every class is read, write or by-args", set(_acc.TOOL_CLASS.values()) <= {_acc.READ, _acc.WRITE, _acc.BY_ARGS})
+check("a by-args tool has its test", {t for t, c in _acc.TOOL_CLASS.items() if c == _acc.BY_ARGS} == set(_acc._WRITES_BY_ARGS))
+check("the five item and message writes are writes", all(_acc.is_write(t, {}) for t in ("create", "update", "complete", "confirm", "message")))
+check("get, brief and sessions are reads", not any(_acc.is_write(t, {"sender": "x"}) for t in ("get", "brief", "sessions", "get_file", "rules", "autonomy")))
+check("canvas read, history and list are reads; add, update and undo are writes",
+      [_acc.is_write("canvas", {"action": a}) for a in ("read", "history", "list", "add", "update", "undo")] == [False, False, False, True, True, True])
+check("anchors with add or remove is a write, without is a read", _acc.is_write("anchors", {"add": ["x"]}) and _acc.is_write("anchors", {"remove": ["x"]}) and not _acc.is_write("anchors", {"project": "p"}))
+check("a tool the table does not list counts as a write", _acc.is_write("brand-new-tool", {}))
+
+# ---- 2 decide
+def rule(tool, **a): return ak.decide(tool, a, WORLD)[0]
+check("a write by an agent of the board passes", rule("update", sender="home-front") == "" and rule("message", sender="team-back") == "")
+check("a write by an old name of an agent of the board passes", rule("update", sender="old-name") == "")
+check("the sender is matched without case", rule("update", sender="Home-Front") == "")
+check("a read by a sender of another board passes (every agent reads on every board)", rule("get", sender="other-bot") == "" and rule("brief", sender="nobody") == "")
+check("a canvas read by another board's agent passes, its add is judged", rule("canvas", action="read", sender="other-bot") == "" and rule("canvas", action="add", sender="other-bot") == ak.OTHER_BOARD)
+check("a write by an agent of another board is other-board", rule("update", sender="other-bot") == ak.OTHER_BOARD)
+check("a write by an unknown sender is unknown-sender", rule("update", sender="nobody-here") == ak.UNKNOWN_SENDER)
+check("a write by a script label is unknown-sender", rule("message", sender="(a script on a box)") == ak.UNKNOWN_SENDER)
+check("a write by a person of the board passes", rule("update", sender="Oliver") == "")
+check("a user agent of another board writes on this board", rule("update", sender="user-agent") == "")
+check("a call that names another board is judged against that board", ak.decide("update", {"sender": "other-bot", "board": "second"}, WORLD)[0] == "" and ak.decide("update", {"sender": "home-front", "board": "second"}, WORLD) == (ak.OTHER_BOARD, "home-front", "second"))
+check("decide returns the sender and the board it judged", ak.decide("update", {"sender": " other-bot ", "item_id": "5"}, WORLD) == (ak.OTHER_BOARD, "other-bot", "main"))
+
+# ---- 3 no sender
+for m in (ak.OFF, ak.OBSERVE, ak.ENFORCE):
+    set_mode(m)
+    before = len(lines())
+    outs = [run_check("update", a) for a in ({}, {"sender": ""}, {"sender": "   "}, {"sender": None}, {"sender": 5}, {"sender": ["other-bot"]}, {"item_id": "3"})]
+    check(f"{m}: a call with no sender is never judged", all(e == "" for e, _ in outs) and len(lines()) == before, outs)
+    check(f"{m}: decide gives no rule for a call with no sender", all(ak.decide("update", a, WORLD)[0] == "" for a in ({}, {"sender": ""}, {"sender": None}, {"sender": 5})))
+
+# ---- 4 off
+for m in (None, "off", "OFF", "", "observed", "on", 1, True, ["observe"]):
+    set_mode(m)
+    before = len(lines())
+    e, j = run_check("update", {"sender": "nobody-here", "text": "SECRET-TEXT"})
+    check(f"mode {m!r} reads as off: nothing refused, nothing written", ak.mode() == ak.OFF and e == "" and len(lines()) == before and j == "", (ak.mode(), e, j))
+_cfg.CFG["agent_keys"] = "observe"
+check("a table that is no table reads as off", ak.mode() == ak.OFF)
+_cfg.CFG.pop("agent_keys", None)
+check("a bad mode is named by a config note", any("[agent_keys] mode" in n for n in _notes.notes({**_cfg.CFG, "agent_keys": {"mode": "observed"}})), None)
+check("a good mode, and no key, make no config note",
+      not any("[agent_keys]" in n for n in _notes.notes({**_cfg.CFG, "agent_keys": {"mode": "observe"}})) and not any("[agent_keys]" in n for n in _notes.notes({**_cfg.CFG})))
+set_mode("OBSERVE")
+check("a mode is read without case", ak.mode() == ak.OBSERVE)
+
+# ---- 5 observe
+set_mode("observe")
+SECRET = "SECRET-TEXT-9f3a"
+before = len(lines())
+e1, _ = run_check("update", {"sender": "other-bot", "item_id": "12", "text": SECRET, "description": SECRET})
+e2, _ = run_check("message", {"sender": "nobody-here", "to": "team-back", "text": SECRET})
+e3, _ = run_check("update", {"sender": "home-front", "text": SECRET})
+e4, _ = run_check("get", {"sender": "other-bot", "item_id": SECRET})
+e5, _ = run_check("update", {"sender": "Oliver", "text": SECRET})
+got = lines()[before:]
+check("observe refuses nothing", e1 == e2 == e3 == e4 == e5 == "", (e1, e2, e3, e4, e5))
+check("observe writes one line for each would-refuse call and none for the others", len(got) == 2, got)
+check("the line names tool, board, sender and rule", [(r["tool"], r["board"], r["actor"], r["reason"]) for r in got] == [("update", "main", "other-bot", ak.OTHER_BOARD), ("message", "main", "nobody-here", ak.UNKNOWN_SENDER)], got)
+check("the line is a refused outcome of the event", all(r["outcome"] == "refused" and r["changes"] == [] for r in got), got)
+raw = "".join(p.read_text(encoding="utf-8") for p in (T / "state/access").glob("*.jsonl"))
+check("no argument or text reaches the line", SECRET not in raw and "item_id" not in raw and "team-back" not in raw, raw[-400:])
+before = len(lines())
+run_check("update", {"sender": "A very long sender label that is no session name at all " * 3, "text": SECRET})
+check("a sender that has no name shape is kept as a question mark", lines()[before:][0]["actor"] == "?", lines()[before:])
+
+# ---- 6 enforce
+set_mode("enforce")
+before = len(lines())
+e1, _ = run_check("update", {"sender": "other-bot"})
+e2, _ = run_check("update", {"sender": "nobody-here"})
+e3, _ = run_check("update", {"sender": "home-front"})
+e4, _ = run_check("get", {"sender": "other-bot"})
+check("enforce refuses a write by an agent of another board and names the rule", e1.startswith("Refused: other-bot belongs to another board, not main.") and "writes only on its own board" in e1, e1)
+check("enforce refuses a write by an unknown sender and names the rule", e2.startswith("Refused: nobody-here is not a registered agent of the main board."), e2)
+check("enforce lets an agent of the board and a read through", e3 == "" and e4 == "", (e3, e4))
+check("an enforced refusal writes no access-log line of its own", len(lines()) == before)
+e5, _ = run_check("update", {"sender": "x y z; DROP"})
+check("a sender that has no name shape is not echoed in the refusal", "DROP" not in e5 and e5.startswith("Refused: the sender is not"), e5)
+
+# ---- 7 fault
+def broken(): raise OSError("roster unreadable")
+for m in (ak.OBSERVE, ak.ENFORCE):
+    set_mode(m)
+    before = len(lines())
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        try: ak.check("update", {"sender": "nobody-here"}, world=broken); raised = False
+        except Exception: raised = True
+    check(f"{m}: a roster that cannot be built lets the call through with one stderr line", not raised and len(lines()) == before and err.getvalue().startswith("agent keys: check not made for update"), err.getvalue())
+
+# ---- 8 middleware
+ak._cache = (10 ** 12, WORLD)          # the live loader hands the fixture world (a cache that never ages)
+_orig_mono = ak.time.monotonic
+ak.time.monotonic = lambda: 10 ** 12 + 1
+async def drive(tool, args):
+    ran_tool = []
+    async def nxt(ctx): ran_tool.append(1); return "result"
+    ctx = types.SimpleNamespace(message=types.SimpleNamespace(name=tool, arguments=args))
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        try: out = await _mw._AgentKeys().on_call_tool(ctx, nxt)
+        except ToolError as e: return "refused", str(e), ran_tool
+    return "ok", out, ran_tool
+try:
+    set_mode("observe"); before = len(lines())
+    st, out, ran_tool = asyncio.run(drive("update", {"sender": "other-bot", "item_id": "1"}))
+    check("middleware, observe: the tool runs and its reply is returned, one line is written", (st, out, ran_tool) == ("ok", "result", [1]) and len(lines()) == before + 1, (st, out, ran_tool))
+    set_mode("enforce"); before = len(lines())
+    st, out, ran_tool = asyncio.run(drive("update", {"sender": "other-bot", "item_id": "1"}))
+    check("middleware, enforce: the call is refused and the tool does not run", st == "refused" and "another board" in out and ran_tool == [], (st, out, ran_tool))
+    st, out, ran_tool = asyncio.run(drive("update", {"sender": "home-front", "item_id": "1"}))
+    check("middleware, enforce: an agent of the board's own call goes through", (st, ran_tool) == ("ok", [1]))
+    set_mode("off")
+    st, out, ran_tool = asyncio.run(drive("update", {"sender": "nobody-here"}))
+    check("middleware, off: the call goes through", (st, ran_tool) == ("ok", [1]))
+finally:
+    ak.time.monotonic = _orig_mono
+app_src = (pathlib.Path(STACK) / "stackshot/web/app.py").read_text(encoding="utf-8")
+check("the server adds the check after the argument-shape refusal", app_src.index("add_middleware(_ArgShape(mcp))") < app_src.index("add_middleware(_AgentKeys())"))
+check("the example config documents the key with mode off", re.search(r'(?m)^# mode = "off"', (pathlib.Path(STACK) / "stackshot.example.toml").read_text(encoding="utf-8")) is not None)
+check("the docs name the key and the three modes", all(w in (pathlib.Path(STACK) / "docs/configuration-integrations.md").read_text(encoding="utf-8") for w in ("`[agent_keys] mode`", "`observe`", "`enforce`", "agent_key_shadow")))
+
+print(("ok" if not fails else "FAILED") + f": agent keys shadow scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush()
+os._exit(1 if fails else 0)

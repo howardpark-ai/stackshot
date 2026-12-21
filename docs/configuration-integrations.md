@@ -192,7 +192,25 @@ The keys are grouped in three pages by what they set: [Configuration](configurat
 | `agents_box.path_prepend` | `"~/.local/bin"` | Added in front of `PATH` for a command run over ssh. | |
 | `agents_box.prompts_dir` | `"~/.local/state/stackshot/prompts"` | Where the prompt hook on the agents' box writes its stamps. | if used |
 | `agents_box.mirror_dir` | `<paths.state>/agentbox` | Where the copies of the box's files are kept. | |
+| `agent_keys.mode` | `"off"` | The shadow check of the board-boundary write rule for the sender a call claims: `off`, `observe` or `enforce` (see **[Agent keys: `[agent_keys] mode`](#agent-keys-agent_keys-mode)**). Live. | |
 | `server.host`, `.port`, `.path` | `"127.0.0.1"`, `8020`, `"/mcp"` | Where the server listens and where the connector is served. | |
+
+## Agent keys: `[agent_keys] mode`
+
+```toml
+[agent_keys]
+mode = "off"     # "off" (the default), "observe" or "enforce"
+```
+
+The board-boundary rule says every agent reads on every board, writes only on its own board and belongs to exactly one board (only a personal board's user agent acts across boards). A tool call names its sender with a label the caller types. This key switches a check of that rule against the claimed sender. The tool text and the parameters do not change.
+
+| Mode | What a write by a sender the rule would refuse does |
+|---|---|
+| `off` | Nothing. The check does not run. A missing key, or a value that is none of the three words, reads as `off` (a config note says so for a bad value). |
+| `observe` | The call goes through. One `agent_key_shadow` line goes to the access log ([the access log](access-log.md)): `tool`, `board`, `actor` (the claimed sender, kept only when it has the shape of a session name, else `?`) and `reason`, the rule: `unknown-sender` (the roster lists no such agent) or `other-board` (the roster lists the agent on another board and it is no personal board's user agent). Never the call's arguments or text. |
+| `enforce` | The call is refused with a text that names the rule. Nothing sets this yet. |
+
+Only writes are judged (`stackshot/web/tools/access.py` lists each tool as a read or a write; `canvas` and `anchors` by their arguments). A call with no sender claims nothing and is not judged, and a sender that names a member of the board (a person) is let through. A fault of the check lets the call through and writes one stderr line.
 
 ## Brain spend cap
 
