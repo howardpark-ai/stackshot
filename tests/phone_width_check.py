@@ -28,7 +28,7 @@ machines, five receivers, long paths, code and links; no live store, no network)
   - the board's summary panel (Machines, Runners, Anchor hub and Audit, all open on every load and on the Anchor hub's card spacing): pinned on load at 800 px and up (a closed
     drawer below it) and kept nowhere; at 360 and 412 px a drawer from the right (button, close button, tap outside, Escape, a tile's link, a #machines
     or #anchorhub link) with no sideways scroll; at 1440, 1280, 1100, 960 and 800 px a peek on the right edge or the title bar's
-    button, a pin on a click that keeps the main column's width (the room the screen leaves, at most 1200) with nothing
+    button, a pin on a click that keeps the main column's width (the room the screen leaves, at most 1600) with nothing
     overlapping, an unpin on the next click; and the panel pinned or open across the page's in-place update (the page is
     served from memory by a routed fake origin: no server). PHONE_WIDTH_SHOTS=<dir> keeps a screenshot of each state;
   - the panel's cards line up, at 360 and 412 px (drawer) and 1440 px (pinned), light and dark: every card's text (Machines, Runners, Anchor hub, Audit labels and the
@@ -1026,7 +1026,7 @@ with sync_playwright() as p:
         pg.click("#panel-open"); pg.mouse.move(600, 400); pg.wait_for_timeout(500)
         check(f"{tag}: a click on the button unpins it in this page view", closed(pg))
         m0 = pg.evaluate(RECT, "main#top"); w0 = m0[2] - m0[0]
-        check(f"{tag}: the main column is 1200 px", abs(w0 - 1200) < 1, w0)
+        check(f"{tag}: the main column is 1408 px (the screen less the page's 32 px; its cap is 1600)", abs(w0 - 1408) < 1, w0)
         check(f"{tag}: closed, the button is where it was pinned", BT() == bt0, (BT(), bt0))
         hb = pg.evaluate(RECT, "header.top")[3]
         pg.mouse.move(1436, 500); pg.wait_for_timeout(350)       # the strip along the right edge
@@ -1101,8 +1101,8 @@ with sync_playwright() as p:
         ctx = br.new_context(viewport={"width": w, "height": 900}); pg = ctx.new_page(); pg.goto(BOARD); pg.wait_for_timeout(100)
         check(f"{tag}: pinned on load, with no click", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel"), pg.evaluate(CLS))
         m2 = pg.evaluate(RECT, "main#top"); pr = pg.evaluate(RECT, "#panel"); sw, vw, wide = pg.evaluate(WIDE)
-        want = min(1200, w - 32 - 288)
-        check(f"{tag}: pinned, the main column is {want} px (1200 when the screen has room)", abs((m2[2] - m2[0]) - want) < 1, m2)
+        want = min(1600, w - 32 - 288)
+        check(f"{tag}: pinned, the main column is {want} px (1600 when the screen has room)", abs((m2[2] - m2[0]) - want) < 1, m2)
         check(f"{tag}: pinned, nothing overlaps and the page is the screen's width", m2[2] <= pr[0] and pr[2] <= w + 0.5 and sw == vw == w, (m2, pr, sw, vw, wide))
 
         pg.evaluate("document.querySelectorAll('details.fold').forEach(d => d.open = true); document.querySelector('#panel').scrollTop = 99999"); pg.wait_for_timeout(100)
