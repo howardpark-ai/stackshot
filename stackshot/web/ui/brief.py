@@ -108,7 +108,7 @@ def _question(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, 
         words = _lines(board, gid, mine["question"]) if "question" in mine else ""
     beside = _r.ref_links(r) + (_r.mockup_link(r, raw) if mockup else "") if raw else ""      # the reference links always sit beside the question; the mockup chip is for an item that has no canvas to show
     why = mine.get("recommendation") or (pa["recommend"].strip() if pa else "")
-    return (f'<p class="bq nq"><span>{words}{beside}</span></p>' if words else ""), _para("breco nr", _lines(board, gid, why) if why else "", _t("item.ask.recommend"))
+    return (f'<p class="bq nq"><span>{words}{beside}</span>{_r.canvas_line(r)}</p>' if words else ""), _para("breco nr", _lines(board, gid, why) if why else "", _t("item.ask.recommend"))
 
 
 def _result(board: Any, r: dict[str, Any], p: dict[str, Any], canvas: str) -> str:
@@ -165,7 +165,7 @@ def _now_box(board: Any, r: dict[str, Any], p: dict[str, Any], mine: dict[str, s
         label, cls = _t("brief.box.decide"), " you"
         if "ianswer cvcarried" in p["box"]:      # the item's canvas carries the decision (ui/canvas.py carries): its block holds the question, the options, the memo and the send, so nothing of them is drawn again
             links = _r.ref_links(r).strip()
-            body = (f'<p class="breflinks">{links}</p>' if links else "") + canvas + p["draft"]
+            body = (f'<p class="breflinks">{links}</p>' if links else "") + (f'<p class="bq nq">{_r.canvas_line(r)}</p>' if _r.canvas_line(r) else "") + canvas + p["draft"]
         else:
             question, reco = _question(board, r, p, mine, mockup=not has_canvas)
             listed = "" if " data-cards " in p["box"] else p["ol"]      # where no cards are drawn the options are listed, as on the item's page

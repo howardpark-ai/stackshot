@@ -15,6 +15,7 @@ from fastmcp.exceptions import ToolError
 
 from stackshot.core import config as _cfg
 from stackshot.model import ask_read as _ar
+from stackshot.model import canvas_field as _cf
 from stackshot.model import member_gates as _mgates
 from stackshot.model import nextlines as _nl
 from stackshot.model import owner_steps as _hs
@@ -100,12 +101,15 @@ _MD_LINK_RX = re.compile(r"\[[^\]]*\]\([^)]*\)|`[^`\n]*`")      # a markdown lin
 
 def _gate_mockup(meta: dict[str, Any], description: str) -> None:
     """Refuse a needs=decision item whose description, next or options name a mockup link (a claude.ai artifact page a /mockup/<n> page or the board's /canvas/<n> page) while its ask names none."""
-    if "decision" not in _needs_kinds(meta) or _rmod.mockup_hit(meta.get("ask")):
+    if "decision" not in _needs_kinds(meta) or _rmod.mockup_hit(meta.get("ask")) or _cf.of(meta):      # the canvas field is the decision's page: drawn on its own line under the question
         return
     opts = " ".join(f'{o.get("label") or ""} {o.get("line") or ""}' for o in meta.get("options") or [] if isinstance(o, dict))
     for where, text in (("description", description), ("next", str(meta.get("next") or "")), ("options", opts)):
         hit = _rmod.mockup_hit(text)
         if hit:
+            board_canvas = _cf.first_link(hit)
+            if board_canvas:      # the board's own canvas: its field, never a link in the ask
+                raise ToolError(f"Refused: this needs=decision item links canvas {board_canvas[1]} in its {where}. Pass canvas={board_canvas[1]} (the board draws it on its own line right under the question) and keep the link out of the ask.")
             raise ToolError(f"Refused: this needs=decision item links a mockup ({hit}) in its {where} but not in its ask. "
                             f"Put {_MOCKUP_ASK} in the ask's Decide part, so {_mgates.asked_word(meta)} opens the design from the question he answers: "
                             f"ask=\"Decide: <what to decide> {_MOCKUP_ASK} \u00b7 Recommend: \u2026 \u00b7 Stakes: \u2026 \u00b7 By: \u2026\" (\u2264 {_rmod.ASK_MAX} chars; the link's address counts toward that limit, so keep the words short).")
@@ -113,6 +117,8 @@ def _gate_mockup(meta: dict[str, Any], description: str) -> None:
         m = _MOCKUP_WORD_RX.search(_MD_LINK_RX.sub(" ", text))
         if m:
             kind, num = m.group(1).lower(), m.group(2)
+            if kind == "canvas":      # a canvas of the board is named by its field, never by a link or a number in words
+                raise ToolError(f"Refused: this needs=decision item names canvas {num} in its {where} in words. Pass canvas={num} (the board draws \"Canvas {num} · <title>\" on its own line right under the question) and take the words out of the {where}.")
             base = _rmod.board_canvas_base()
             link = f"https://{base}/canvas/{num}" if kind == "canvas" and base else "<the mockup link>"
             form = "the board's own address of that canvas" if link != "<the mockup link>" else "the page's own URL, the address of the mockup or artifact page, not its number"

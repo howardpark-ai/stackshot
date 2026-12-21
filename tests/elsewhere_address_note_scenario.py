@@ -15,18 +15,20 @@ _cfg.CFG.setdefault("canvas", {})["write"] = True
 (T / "state/canvas").mkdir(parents=True)
 OTHER = f"{BOARD}/ops/canvas/12"
 MARK = "is a canvas of the ops board"
+DD = lambda tail: DESC + "\n- " + tail                    # the description, with one more line: a canvas link is no longer written in an ask (the save check refuses it), so the notice is read from here
 STAYS = "a canvas stays on its board"                  # the module's notice text, whatever board it names
 
-out, e = attempt(lambda: mk(ask=ask_of(f"ship the fix [canvas]({OTHER})")))
-check("create: another board's canvas in the ask gives the one notice", created(out) and out.count(MARK) == 1 and "\nnotice: " in out and "ops/canvas/12" in out and "canvas tool" in out and "this board" in out, e or out[-500:])
-out, e = attempt(lambda: mk(ask=ask_of(f"ship the fix [canvas]({BOARD}/dev/canvas/12)")))
+out, e = attempt(lambda: mk(description=DD(f"[canvas]({OTHER})")))
+check("create: another board's canvas in the description gives the one notice", created(out) and out.count(MARK) == 1 and "\nnotice: " in out and "ops/canvas/12" in out and "canvas tool" in out and "this board" in out, e or out[-500:])
+out, e = attempt(lambda: mk(description=DD(f"[canvas]({BOARD}/dev/canvas/12)")))
 check("create: this board's own address gives none", created(out) and MARK not in out and STAYS not in out, e or out[-500:])
-out, e = attempt(lambda: mk(ask=ask_of("ship the fix at /ops/canvas/7")))
+out, e = attempt(lambda: mk(description=DD("at /ops/canvas/7")))
 check("create: the /<board>/canvas/<n> form gives the notice", created(out) and out.count(MARK) == 1, e or out[-500:])
-out, e = attempt(lambda: mk(ask=ask_of("ship the fix at ops/canvas/7")))
+out, e = attempt(lambda: mk(description=DD("at ops/canvas/7")))
 check("create: the <board>/canvas/<n> form gives the notice", created(out) and out.count(MARK) == 1, e or out[-500:])
 for name, text in (("a host and a canvas path", f"{BOARD}/canvas/7"), ("no number", "see ops/canvas/new"), ("a canvas word in prose", "the canvas of the ops board is long"), ("a number first", "7/canvas/12")):
-    out, e = attempt(lambda: mk(ask=ask_of(f"ship the fix, see {text}")))
+    kw = {"links": [{"label": "The page", "url": text}]} if text.startswith("https://") else {"description": DD(f"see {text}")}      # this board's own canvas address is no text of a decision's description either: the typed link holds it
+    out, e = attempt(lambda: mk(**kw))
     check(f"create: {name} gives none", created(out) and MARK not in out, e or out[-500:])
 for field, kw in (("description", {"description": DESC + f"\n- also {OTHER}"}), ("brief", {"brief": f"Background: the plan is on {OTHER} and nowhere else."}),
                   ("draft", {"draft": f"The text to decide on, see {OTHER}."}), ("options", {"options": [{"label": "Approve", "line": "as drawn on ops/canvas/12", "recommended": True}, OPT_YN[1]]}),
@@ -35,24 +37,24 @@ for field, kw in (("description", {"description": DESC + f"\n- also {OTHER}"}), 
     check(f"create: {field} is read", created(out) and out.count(MARK) == 1, e or out[-500:])
 
 item(1, needs=["decision"], ask=ask_of("ship the fix"))
-out, e = attempt(lambda: _wt_update.stackshot_update("a1", sender="home-front", ask=ask_of(f"ship the fix [canvas]({OTHER})")))
-check("update: another board's canvas in the ask gives the one notice", out.count(MARK) == 1, e or out[-500:])
-check("update: the ask is stored as sent", OTHER in rd(1)["metadata"]["ask"], rd(1)["metadata"].get("ask"))
-out, e = attempt(lambda: _wt_update.stackshot_update("a1", sender="home-front", ask=ask_of(f"ship the fix [canvas]({BOARD}/dev/canvas/3)")))
+out, e = attempt(lambda: _wt_update.stackshot_update("a1", sender="home-front", links=[{"label": "The canvas", "url": f"{OTHER}"}]))
+check("update: another board's canvas in a typed link gives the one notice", out.count(MARK) == 1, e or out[-500:])
+check("update: the link is stored as sent", OTHER in json.dumps(rd(1)["metadata"].get("links")), rd(1)["metadata"].get("links"))
+out, e = attempt(lambda: _wt_update.stackshot_update("a1", sender="home-front", links=[{"label": "The canvas", "url": f"{BOARD}/dev/canvas/3"}]))
 check("update: this board's own address gives none", out and MARK not in out and STAYS not in out, e or out[-500:])
 
 real = _cbn._strings
 _cbn._strings = lambda v: (_ for _ in ()).throw(RuntimeError("unreadable"))
 try:
-    out, e = attempt(lambda: mk(ask=ask_of(f"ship the fix [canvas]({OTHER})")))
+    out, e = attempt(lambda: mk(description=DD(f"[canvas]({OTHER})")))
     check("a note that fails: the item is created, with no line", created(out) and MARK not in out, e or out[-500:])
-    out, e = attempt(lambda: _wt_update.stackshot_update("a1", sender="home-front", ask=ask_of(f"ship the other fix [canvas]({OTHER})")))
-    check("a note that fails: the update is saved, with no line", MARK not in out and OTHER in rd(1)["metadata"]["ask"], e or out[-500:])
+    out, e = attempt(lambda: _wt_update.stackshot_update("a1", sender="home-front", links=[{"label": "The canvas", "url": f"{OTHER}"}]))
+    check("a note that fails: the update is saved, with no line", MARK not in out and OTHER in json.dumps(rd(1)["metadata"].get("links")), e or out[-500:])
 finally:
     _cbn._strings = real
 
 _cfg.CFG["instance"]["board_url"] = BOARD          # a board with no name: its own canvases cannot be told from another's
-out, e = attempt(lambda: mk(ask=ask_of(f"ship the fix [canvas]({OTHER})")))
+out, e = attempt(lambda: mk(description=DD(f"[canvas]({OTHER})")))
 check("a board with no name: no line", created(out) and MARK not in out, e or out[-500:])
 _cfg.CFG["instance"]["board_url"] = BOARD + "/dev"
 

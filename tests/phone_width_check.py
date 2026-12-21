@@ -28,7 +28,7 @@ machines, five receivers, long paths, code and links; no live store, no network)
   - the board's summary panel (Machines, Runners, Anchor hub and Audit, all open on every load and on the Anchor hub's card spacing): pinned on load at 800 px and up (a closed
     drawer below it) and kept nowhere; at 360 and 412 px a drawer from the right (button, close button, tap outside, Escape, a tile's link, a #machines
     or #anchorhub link) with no sideways scroll; at 1440, 1280, 1100, 960 and 800 px a peek on the right edge or the title bar's
-    button, a pin on a click that keeps the main column's width (920) with nothing
+    button, a pin on a click that keeps the main column's width (the room the screen leaves, at most 1200) with nothing
     overlapping, an unpin on the next click; and the panel pinned or open across the page's in-place update (the page is
     served from memory by a routed fake origin: no server). PHONE_WIDTH_SHOTS=<dir> keeps a screenshot of each state;
   - the panel's cards line up, at 360 and 412 px (drawer) and 1440 px (pinned), light and dark: every card's text (Machines, Runners, Anchor hub, Audit labels and the
@@ -1017,7 +1017,7 @@ with sync_playwright() as p:
         # pinned on every load
         mp = pg.evaluate(RECT, "main#top"); pp = pg.evaluate(RECT, "#panel"); sw0, vw0, wide0 = pg.evaluate(WIDE)
         check(f"{tag}: pinned on load, the button expanded and offering to hide it", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel") and pg.get_attribute("#panel-open", "aria-expanded") == "true" and pg.get_attribute("#panel-open", "title") == "Hide summary panel", pg.evaluate(CLS))
-        check(f"{tag}: pinned on load, the main column is 920 px, the panel 280 px beside it, the page the screen's width", abs((mp[2] - mp[0]) - 920) < 1 and abs((pp[2] - pp[0]) - 280) < 1 and mp[2] <= pp[0] and sw0 == vw0 == 1440, (mp, pp, sw0, vw0, wide0))
+        check(f"{tag}: pinned on load, the main column is 1120 px (the screen less the panel's 288 px and the page's 32 px), the panel 280 px beside it, the page the screen's width", abs((mp[2] - mp[0]) - 1120) < 1 and abs((pp[2] - pp[0]) - 280) < 1 and mp[2] <= pp[0] and sw0 == vw0 == 1440, (mp, pp, sw0, vw0, wide0))
         BT = lambda: [[round(v, 1) for v in pg.evaluate(RECT, q)] for q in ("#panel-open",)]   # the button's box, to compare across the states
         bt0 = BT(); pt0 = pg.evaluate(RECT, "#panel")
         check(f"{tag}: pinned on load, the panel button sits at the window's top right (16 px from the right, 12 px from the top), the panel right under it: top 56 px, flush with the right edge",
@@ -1026,7 +1026,7 @@ with sync_playwright() as p:
         pg.click("#panel-open"); pg.mouse.move(600, 400); pg.wait_for_timeout(500)
         check(f"{tag}: a click on the button unpins it in this page view", closed(pg))
         m0 = pg.evaluate(RECT, "main#top"); w0 = m0[2] - m0[0]
-        check(f"{tag}: the main column is 920 px", abs(w0 - 920) < 1, w0)
+        check(f"{tag}: the main column is 1200 px", abs(w0 - 1200) < 1, w0)
         check(f"{tag}: closed, the button is where it was pinned", BT() == bt0, (BT(), bt0))
         hb = pg.evaluate(RECT, "header.top")[3]
         pg.mouse.move(1436, 500); pg.wait_for_timeout(350)       # the strip along the right edge
@@ -1044,7 +1044,7 @@ with sync_playwright() as p:
         pg.click("#panel-open"); pg.wait_for_timeout(300)
         m2 = pg.evaluate(RECT, "main#top"); pr = pg.evaluate(RECT, "#panel"); sw, vw, wide = pg.evaluate(WIDE)
         check(f"{tag}: a click pins it beside the page", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel") and pg.get_attribute("#panel-open", "title") == "Hide summary panel" and pg.get_attribute("#panel-open", "aria-label") == "Summary panel" and pg.get_attribute("#panel-open", "aria-expanded") == "true", pg.evaluate(CLS))
-        check(f"{tag}: pinned, the main column keeps its 920 px", abs((m2[2] - m2[0]) - 920) < 1, m2)
+        check(f"{tag}: pinned, the main column goes back to its pinned 1120 px", abs((m2[2] - m2[0]) - 1120) < 1, m2)
         check(f"{tag}: pinned, the panel is 280 px, right of the main column and inside the screen, nothing overlapping", abs((pr[2] - pr[0]) - 280) < 1 and m2[2] <= pr[0] and pr[2] <= 1440.5 and abs(pr[1] - 56) < 1, (m2, pr))
         check(f"{tag}: pinned again, the two buttons are exactly where they were closed and peeking, above the panel", BT() == bt0 and max(b[3] for b in bt0) <= pr[1] and [round(v, 1) for v in pr[:3]] == [round(v, 1) for v in pt0[:3]], (BT(), bt0, pr))
         check(f"{tag}: pinned, the page is the screen's width", sw == vw == 1440, (sw, vw, wide))
@@ -1101,8 +1101,8 @@ with sync_playwright() as p:
         ctx = br.new_context(viewport={"width": w, "height": 900}); pg = ctx.new_page(); pg.goto(BOARD); pg.wait_for_timeout(100)
         check(f"{tag}: pinned on load, with no click", pg.evaluate(CLS) == ["panel-pin"] and pg.evaluate(VIS, "#panel"), pg.evaluate(CLS))
         m2 = pg.evaluate(RECT, "main#top"); pr = pg.evaluate(RECT, "#panel"); sw, vw, wide = pg.evaluate(WIDE)
-        want = min(920, w - 32 - 288)
-        check(f"{tag}: pinned, the main column is {want} px (920 when the screen has room)", abs((m2[2] - m2[0]) - want) < 1, m2)
+        want = min(1200, w - 32 - 288)
+        check(f"{tag}: pinned, the main column is {want} px (1200 when the screen has room)", abs((m2[2] - m2[0]) - want) < 1, m2)
         check(f"{tag}: pinned, nothing overlaps and the page is the screen's width", m2[2] <= pr[0] and pr[2] <= w + 0.5 and sw == vw == w, (m2, pr, sw, vw, wide))
 
         pg.evaluate("document.querySelectorAll('details.fold').forEach(d => d.open = true); document.querySelector('#panel').scrollTop = 99999"); pg.wait_for_timeout(100)

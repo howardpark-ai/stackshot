@@ -161,8 +161,8 @@ body.brief-open #panel-open{visibility:hidden}
 .bbody .nbox .bfoot,.bbody .nbox>form.ianswer:not([data-cards]){padding-left:6px;padding-right:6px}
 html.sheet,html.sheet body{overflow:hidden}}
 main.briefpage{overflow-wrap:anywhere}
-#brief-page>.bitem{margin-top:12px;max-width:760px;border:1px solid var(--line);border-radius:12px}
-#brief-page>.bchanged{max-width:760px;box-sizing:border-box}
+#brief-page>.bitem{margin-top:12px;border:1px solid var(--line);border-radius:12px}
+#brief-page>.bchanged{box-sizing:border-box}
 #brief-page .bhead{border-radius:12px 12px 0 0}
 #brief-page .bbody{flex:none;overflow:visible}
 #brief-page .bfoot,#brief-page .bbody>form.ianswer:not([data-cards]){border-radius:0 0 12px 12px}

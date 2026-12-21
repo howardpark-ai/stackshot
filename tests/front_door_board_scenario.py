@@ -11,7 +11,7 @@ Covers (the settings are read from a file with a `[front]` table, the roster fro
   4. door_for routes a message addressed to it to the back session, and the back session itself is left alone.
   5. A board with `agent` unset: no refusal, no routing.
   6. A fault swallowed by door_refusal or door_for is logged in one line.
-  7. A board whose roster has no entry for the configured front agent: the door still guards the name (observers, then, needs, mover, create, message); the back session, members, [answer] pass.
+  7. A board whose roster has no entry for the configured front agent: the door still guards the name (observers, then, needs, mover, create, message); the back session, members pass; an [answer] first line does not.
   8. No front at all: nothing refused or routed.
   9. sole_front's explicit-name rule: a stored front name another board owns is not resolved with `agent` empty; a copied registry skips the step.
   10. The door's log line names no agent.
@@ -202,7 +202,7 @@ check("7 the back session and a member are left alone", _front_turn.door_for(BAC
 check("7 an unmarked message for the front agent goes to the back session", _msg._door_back(FRONT, "the export ships Friday.", BUILD) == BACK)
 check("7 the back session's own message passes", _msg._door_back(FRONT, "the export ships Friday.", BACK) == "")
 check("7 the person's message passes", _msg._door_back(FRONT, "the export ships Friday.", OWNER) == "", OWNER)
-check("7 an [answer] message passes", _msg._door_back(FRONT, "[answer]\nthe export ships Friday.", BUILD) == "")
+check("7 an [answer] first line is no pass: it goes to the back session", _msg._door_back(FRONT, "[answer]\nthe export ships Friday.", BUILD) == BACK)
 alive(False)
 check("7 a back session that cannot take it leaves the door open", _front_turn.door_for(FRONT) == "" and _msg._door_back(FRONT, "x", BUILD) == "")
 alive(True)

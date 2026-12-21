@@ -45,6 +45,7 @@ from stackshot.model.bullet_text import _clip_line
 from stackshot.model import contact as _contact
 from stackshot.model import live_read as _live_read
 from stackshot.model import brief_text as _brief_text, draft as _draft, timeline as _timeline
+from stackshot.model import canvas_field as _cf
 from stackshot.model import faults as _faults
 from stackshot.model import draft_head as _draft_head
 from stackshot.model import draft_links as _draft_links
@@ -785,6 +786,7 @@ def gate_state_args(carry: dict[str, str], split_note: str = "") -> tuple[str, d
     given = {k: _states.carry_text(k, v) for k, v in carry.items() if k not in _states.RETIRED_FIELDS and _states.carry_text(k, v)}      # expected_by and expected_reason are accepted and not kept (RETIRED_NOTE, in service/update.py)
     for k, v in given.items():
         if k == "step":
+            faults.extend(_cf.link_faults(step=v))      # a canvas is the `canvas` field's, not a link in the step
             if _states.step_problem(v):
                 faults.append(f"Refused: {_states.step_problem(v)}" + (f" (the server did not split it into lines of next: {split_note})" if split_note else ""))
         elif len(v) > _states.LINE_MAX:

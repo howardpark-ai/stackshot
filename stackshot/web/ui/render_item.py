@@ -22,7 +22,7 @@ from stackshot.model import (bullet_text as _bt, member_gates as _mgates, model 
 from stackshot.web.i18n import t as _t
 from stackshot.model import consent_step as _cstep
 from stackshot.web.ui.render_state import (_vtime, after_of, after_open, answers_of, ask_of, confirmed_at, due_of, id_href, is_held, list_word, mockup_link, needs_kind,
-    needs_of, needs_sessions, observers_of, open_ask, open_options, options_of, outcome_of, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
+    needs_of, needs_sessions, observers_of, open_ask, open_options, options_of, outcome_of, canvas_line, outcome_ui, parse_ask, proj_key, proj_top, ref_links, rid, same_ref, shown,
     shown_ref, stale_tip, wait_date_of, waits_recycle, wake_of, yesno_options)
 from stackshot.web.ui import item_words as _words
 from stackshot.web.ui.render_text import badge, esc, esc_dq, md_block
@@ -535,9 +535,9 @@ class ItemMixin:
         # ---- the ask, the options, the answer box: while the owner moves it
         waitq = _ww.question(ask) if ask and not pa else None      # the server's own wait question: the question and what it waits for, each on its line; its options are the cards, never part of the line
         if waitq: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b>' + "".join(f'<p>{L(x)}</p>' for x in waitq if x) + '</div>'
-        elif pa: ask_html = (f'<div class="iask"><b>{_t("item.ask")}</b><dl>' + "".join(f'<dt>{lb}</dt><dd>{L(pa[k_])}{(ref_links(r) + mockup_link(r, ask)) if k_ == "decide" else ""}</dd>' for lb, k_ in
+        elif pa: ask_html = (f'<div class="iask"><b>{_t("item.ask")}</b><dl>' + "".join(f'<dt>{lb}</dt><dd>{L(pa[k_])}{(ref_links(r) + mockup_link(r, ask) + canvas_line(r)) if k_ == "decide" else ""}</dd>' for lb, k_ in
                            ((_t("item.ask.decide"), "decide"), (_t("item.ask.recommend"), "recommend"), (_t("item.ask.stakes"), "stakes"), (_t("item.ask.by"), "by")) if pa[k_]) + '</dl></div>')
-        elif ask: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b><p>{L(ask)}{ref_links(r)}{mockup_link(r, ask)}</p></div>'   # present but misshaped (a hand edit): the raw line
+        elif ask: ask_html = f'<div class="iask"><b>{_t("item.ask")}</b><p>{L(ask)}{ref_links(r)}{mockup_link(r, ask)}{canvas_line(r)}</p></div>'   # present but misshaped (a hand edit): the raw line
         else: ask_html = ""
         opts = _words.options(_ww.options(ask, open_options(r, cv)))      # the options, one line each, the recommended one marked; only while his decision is open
         ol = ""
