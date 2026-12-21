@@ -10,6 +10,9 @@ Covers:
   4. A notice (tell_woken) for the front agent goes to the back session; the person's board answer goes to the front agent only when the item's tell_him names it.
   5. A new observers / then / needs / mover write naming the front agent is refused with the back session's name; a value already stored stays; any other name passes.
 
+  6. The other direction: a marked message that names an open item of the owner's, from a session that is no member and not the back session, sent to the back session, to an old name of the front agent or to the front agent's project page, is
+     delivered to the front agent and the reply says it was rerouted; plain text, an item-less mark, the back session's own message and a board with no key are not touched.
+
     tests/run-suite front_door   -> exit 0 / 1"""
 import contextlib, datetime, json, logging, os, pathlib, re, sys, threading, time
 
@@ -285,6 +288,43 @@ check("5 another name passes: observers", "my-builder" in gates.gate_observers([
 check("5 the person's tell_him may name the front agent", "door" not in refused(gates.gate_tell_him, ["my-front"], []) and "back session" not in refused(gates.gate_tell_him, ["my-front"], []))
 door(None)
 check("5 no key: no refusal", _front_turn.door_refusal("observers", ["my-front"]) == "")
+
+# ---- 6. the other direction: for the front agent, sent to the back session, an old name of the front agent or its project page
+OLD = "my-front-old"
+links = T / "links"; (links / "a").mkdir(parents=True)
+def registry(aliases):
+    rows = {ID[n]: {"id": ID[n], "name": n, "aliases": aliases.get(n, []), "state": "live", "transcripts": []} for n in NAMES}
+    (links / "a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-01-01T00:00:00Z", "sessions": rows}))
+    from stackshot.fleet import sessions_registry as _sr_
+    _sr_._CACHE.update(at=-1e9)          # read the file again, not the copy of the last call
+_cfg.CFG["client"] = {**_cfg.CFG.get("client", {}), "session_links": str(links)}
+registry({"my-front": [OLD]})
+def rer(out): return out.startswith("Rerouted: ") and "my-front" in out
+def at_front(): return len(got("my-front")) == 1 or waiting("my-front") == 1
+door(); alive(True)
+for label, to in (("the back session", "my-builder"), ("an old name of the front agent", OLD), ("the front agent's project page", "projects/alpha")):
+    fresh(); out = msg(to, HIS, "my-docs"); settle()
+    check(f"6 a marked message naming an open item of his, sent to {label}, is delivered to the front agent and says so", rer(out) and f"Rerouted: {to}" in out and at_front() and got("my-builder") == [] and waiting("my-builder") == 0, (out, pushes()))
+fresh(); out = msg("my-builder", HIS, "outside-session"); settle()
+check("6 the same from another session that is no member", rer(out) and at_front() and got("my-builder") == [], (out, pushes()))
+fresh(); out = msg("my-builder", ASK, "my-docs"); settle()
+check("6 plain work text to the back session stays with it", not rer(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, (out, pushes()))
+fresh(); out = msg("my-builder", f"{mark()}\nthe build is done, no action needed.", "my-docs"); settle()
+check("6 a mark with no open item named stays with the back session", not rer(out) and len(got("my-builder")) == 1 and got("my-front") == [], (out, pushes()))
+fresh(); out = msg(OLD, ASK, "my-docs"); settle()
+check("6 plain text to an old name does not take the new route", not rer(out), out)
+fresh(); out = msg("my-builder", HIS, "Oliver"); settle()
+check("6 the person's own message to the back session is untouched", not rer(out) and len(got("my-builder")) == 1 and got("my-front") == [], (out, pushes()))
+fresh(); out = msg("my-front", HIS, "my-builder"); settle()
+check("6 a message from the back session is untouched", not rer(out) and got("my-builder") == [], out)
+fresh(); out = msg("my-front", HIS, "my-docs"); settle()
+check("6 a message to the front agent by its own name goes the door's usual way", not rer(out) and at_front(), out)
+alive(False); fresh(); out = msg("my-builder", HIS, "my-docs"); settle()
+check("6 a back session that is gone: nothing is rerouted", not rer(out) and len(got("my-builder")) == 1, (out, pushes()))
+door(None); alive(True); fresh(); out = msg("my-builder", HIS, "my-docs"); settle()
+check("6 no [front] back key: nothing changes", not rer(out) and len(got("my-builder")) == 1 and got("my-front") == [], (out, pushes()))
+door(); alive(True); registry({}); fresh(); out = msg(OLD, HIS, "my-docs"); settle()
+check("6 a name the registry gives the front agent no more is not rerouted", not rer(out), out)
 
 print(f"{len(ran)-len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)
