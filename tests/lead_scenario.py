@@ -49,8 +49,8 @@ check("the lead names the owner, not a placeholder", all(_own_members.first_name
 check("the text after the lead is each tool's own description (get: the lead, then its own text from \"Read one item by id as shown\", ending with the stall form)", tools.get("get", "").startswith(_wt_text._lead("Read one item by id as shown")) and tools.get("get", "").endswith(_wt_get._STALL_FORM), tools.get("get"))
 
 instr = server.mcp.instructions or ""
-check("the instructions teach the shown id form: board#<n>, the temporary one, and the older letter ids, never a store id",
-      "board#<n>" in instr and f"{_gh.local_prefix()}#<n>" in instr and "<letter><n> for older items" in instr
+check("the instructions teach the shown id form: <board name>#<n>, the old form, the temporary one, and the older letter ids, never a store id",
+      "<board name>#<n>" in instr and "the old single-board id form still reads" in instr and f"{_gh.local_prefix()}#<n>" in instr and "<letter><n> for older items" in instr
       and f"never a store id such as {_gh.letter()}7" in instr and "new items are" not in instr, instr)
 
 print(("ok" if not fails else "FAILED") + f": lead scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else "")); sys.stdout.flush(); os._exit(1 if fails else 0)

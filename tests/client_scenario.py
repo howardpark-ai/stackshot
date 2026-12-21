@@ -1010,6 +1010,7 @@ def part_client():
         "stale-wait-close -> _stale_wait_close.close_post",
         "cap-words -> _owner_words._script_sender, _norm_id, _update_svc._update, _owner_words._record_cap_words, _gh.shown",
         "rebullet -> _owner_words._rebullet_write",
+        "bare-board-id -> _bare_id_write.write",
         "state -> _owner_words._state_write",
         "migrate -> _migrations.migration_gate, _migrations.migrate_write",
         "register -> _clients.register",

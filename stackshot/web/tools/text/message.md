@@ -51,7 +51,7 @@ relaunch hold or a pause, is not reported
 Who gets it: a session name or id, or projects/<slug>, which the router rules.
 
 ## param text
-The message, at most {{MSG_MAX}} characters. To a front agent its first line is {{FOR_OWNER}}, then the item's plain id (<board name>#N; board#N still reads) and what is needed; a
+The message, at most {{MSG_MAX}} characters. To a front agent its first line is {{FOR_OWNER}}, then the item's plain id (<board name>#N; the old single-board id form still reads) and what is needed; a
 plain result goes to projects/<slug> or onto the item.
 
 ## param sender

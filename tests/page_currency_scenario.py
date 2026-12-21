@@ -1006,7 +1006,7 @@ check("board: the question is the agreed text (its own text; no hint line to sto
       's6 "work · item 6" (you are still its mover; next: step one of s6). Does anything from it change them? If yes, update them now (update: description, next, needs, due; '
       "or confirm(<id>) when an item is still true as it stands). If no, say so in one line. (Next time say it in the reply itself and this question "
       "is not asked: a line `Board: no change, <reason>` for all of them, or a `Board:` line followed by one bullet per item, each on "
-      "its own line, `- board#N: no change, <reason>` (in another language the instance has configured, the same lines with its own words); "
+      "its own line, `- <board>#N: no change, <reason>` (in another language the instance has configured, the same lines with its own words); "
       "the reason is at least three words. The reason says what this turn did or did not do (not touched, step ticked), never the item's state.) The role beside an item is the server's reading now: if you handed it on and it still says you are its mover, that write was refused."), err)
 check("board: …and the items it names that store no state get no hint line to store one (the retire pass makes that the usual case)", "Items with no stored state" not in err and "store it with update(state" not in err, err[-500:])
 check("board: the block is logged", blog("block") and blog("block")[-1]["items"] == ["s5", "s6"] and blog("block")[-1]["sid"] == A, blog("block")[-1:])
@@ -1235,9 +1235,9 @@ check("early: the first board write of a turn gets the board question as context
       and "Page" not in q and "page" not in q
       and "`Board: no change, <reason>`" in q and "s7 " not in q and "s8 " not in q, q)
 check("early (quiet retired, Thu Oct 15th 2026): the question no longer advertises a [quiet] reply", "quiet" not in q.lower(), q)
-check("early: the examples name items as shown, `board#N`, never a store id", "`- board#N: no change, <reason>`" in q and "Board s5" not in q, q)
+check("early: the examples name items as shown, `<board>#N`, never a store id", "`- <board>#N: no change, <reason>`" in q and "Board s5" not in q, q)
 check("early (bullets): the question asks for a `Board:` line and one bullet per item for several items",
-      "`Board: no change, <reason>` (3+ words) for all, or a `Board:` line plus one bullet per item on its own line (`- board#N: no change, <reason>` / `- board#M: updated, <what>`)" in q
+      "`Board: no change, <reason>` (3+ words) for all, or a `Board:` line plus one bullet per item on its own line (`- <board>#N: no change, <reason>` / `- <board>#M: updated, <what>`)" in q
       and "If this turn changes one, update it (confirm only if still true)" in q and "Only items you move or are named in the needs of." in q, q)
 check("early: bullets go under a `Board:` line, each on its own line; confirm only when still true; the still-mover note is kept",
       "a `Board:` line plus one bullet per item on its own line" in q and "confirm only if still true" in q
