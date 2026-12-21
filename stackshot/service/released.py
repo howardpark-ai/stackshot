@@ -74,6 +74,9 @@ def released(pr: str, sha: str = "", dry: bool = False, checked: str = "") -> di
     repo = key.rsplit("#", 1)[0] if key else ""
     foreign = bool(key) and repo != own and _live.released_foreign(repo) is not None
     if not key or (not foreign and (not own or repo != own)):
+        # client.py `released` says nothing for this one refusal, so it is made only when the setup was read whole: the origin, every [released.repos] entry, and no sign the merge is this checkout's (a wrong origin)
+        if key and own and not _cfg.released_notes() and not _live.git_commit(str(sha or "").strip()):
+            raise ToolError(f"Refused: this board does not release {repo}: --pr takes a pull request URL of {own} or of a repository in [released.repos] ({_live.released_foreign_why()}) — got {pr!r}")
         raise ToolError(f"Refused: --pr takes a pull request URL of this repository ({own or 'no origin remote'}) or of a repository in [released.repos] ({_live.released_foreign_why()}): https://github.com/<owner>/<repo>/pull/<n> — got {pr!r}")
     n = int(key.rsplit("#", 1)[1])
     shown = _live.pr_shown(key)
