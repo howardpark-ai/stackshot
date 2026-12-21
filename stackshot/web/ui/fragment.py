@@ -112,6 +112,8 @@ SHELL_SAFE: tuple[tuple[str, str], ...] = (
     ("if(history.state&&history.state.brief)history.back();else history.replaceState(null,'',where(''))", ""),
     ("history.scrollRestoration='auto';", ""),
     ("else location.href=page(k)}", "else SSI_nav(page(k))}"),
+    # a link to a canvas of the board, clicked in a canvas frame (web/canvas_bar.py LINK_FN): the shell opens it in the whole window
+    (")))location.href=a.pathname+a.search+a.hash}", ")))SSI_nav(a.pathname+a.search+a.hash)}"),
     # the answer frame came back signed in
     ("{location.reload();return}", "{SSI_nav('',1);return}"),
 )
