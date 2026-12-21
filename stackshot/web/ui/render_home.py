@@ -4,7 +4,7 @@ import json
 import re
 import textwrap
 from stackshot.web.ui.render_state import (RELEASE_LIST, after_open, anchor, answers_of, draft_head_html, due_of, id_href, is_parked, is_verifying, item_href,
-    mockup_link, open_ask, open_options, outcome_of, proj_key, proj_top, ref_links, rid, same_ref, shown, shown_ref, sort_key, stale_tip, waits_recycle, wake_of,
+    mockup_link, canvas_line, open_ask, open_options, outcome_of, proj_key, proj_top, ref_links, rid, same_ref, shown, shown_ref, sort_key, stale_tip, waits_recycle, wake_of,
     yesno_options)
 from stackshot.web.ui.render_js import _APP_HEAD, _BFCACHE_JS, _FOLD_HEAD, _LANDED_JS, _RELOAD_JS, _THEME_HEAD, _THEME_JS, _TOTOP_JS
 from stackshot.web.ui.render_chrome import (_FAB_PAIR, _PANEL_BODY, _abox, _decision_send_chip, _send_btn, _step_done_chip, _view,
@@ -412,7 +412,7 @@ class HomeMixin:
         only when it gets one, so the static page carries no token; until then (and for a viewer who is not signed in) the row links the item page."""
         q = self.ask_question(r, viewer)
         if q is None: return None
-        return self.question_html(q, r["gid"]) + ref_links(r) + mockup_link(r, q), self.cards_form(r, token, viewer)       # the mockup a design decision is about, beside the question
+        return self.question_html(q, r["gid"]) + ref_links(r) + mockup_link(r, q) + canvas_line(r), self.cards_form(r, token, viewer)       # the mockup a design decision is about, beside the question
     def cards_form(self, ref, *a, **k):
         """The method it wraps, `_cards_form`, with the server's own wait questions drawn in the language the item's project is marked with (wait_words.in_language)."""
         with _ww.in_language(self.words_language(ref)):
@@ -623,7 +623,7 @@ class HomeMixin:
         actions = ""
         if theirs:
             q = self.ask_question(r)
-            detail = f'<span class="hnext hq">{self.question_html(q, gid)}{ref_links(r)}{mockup_link(r, q)}</span>' if q is not None else f'<span class="hnext">{nxt}</span>'
+            detail = f'<span class="hnext hq">{self.question_html(q, gid)}{ref_links(r)}{mockup_link(r, q)}{canvas_line(r)}</span>' if q is not None else f'<span class="hnext">{nxt}</span>'
         elif which == _home.WAITING: detail = f'<span class="hwait">{self.home_wait(r, mod)}</span>' + (f'<span class="hnext hafter"><span class="dim">{esc(_t("home.after_wait"))}</span> {nxt}</span>' if step else "")
         elif ask: detail, actions = f'<span class="hnext hq">{ask[0]}</span>{dr}', ask[1]
         elif pick:

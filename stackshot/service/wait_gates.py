@@ -33,6 +33,7 @@ from stackshot.core.instance import NAME
 from stackshot.fleet import liveness as _lv
 from stackshot.fleet import sessions_registry as _sr
 from stackshot.github import ghsync as _gh
+from stackshot.model import canvas_field as _cf
 from stackshot.model import faults as _faults
 from stackshot.model import model as _model
 from stackshot.model import nextlines as _nl
@@ -131,6 +132,10 @@ def _gate_options(options: Any, links: bool = True) -> list[dict[str, Any]] | No
         recs += rec is True
         if not label or not line:
             faults.append(_option_gap(i, o, label, line))
+            continue
+        canvas_bad = _cf.link_faults(**{f"option {i} ({label})": label + " " + line})
+        if canvas_bad:
+            faults.append(canvas_bad[0])
             continue
         long_hit = _dg_long_link_hit(label + " " + line) if links else ""
         if long_hit:
@@ -464,7 +469,7 @@ def _watch_answer(item: dict[str, Any], meta: dict[str, Any], eff: dict[str, str
         front, post = post, _watching._front_to_background(post, meta) or post
         did = "asked a question" if eff.get("question") else "answered in words"      # a question typed in the box is no answer (model/note_read.py)
         _watch.turn_alive(meta, post, f'{who} {did}: "{_clip_line(eff.get("text") or "", 300)}"', now)
-        meta.pop("options", None); meta.pop("ask", None); meta.pop("links", None)      # the reference links go with the ask
+        meta.pop("options", None); meta.pop("ask", None); meta.pop("links", None); meta.pop("canvas", None)      # the reference links and the canvas go with the ask
         if keep:
             meta["watch"] = {**(meta.get("watch") if isinstance(meta.get("watch"), dict) else {}), "was": keep}
         return f"{did} → {_watching.watch_label(post)}" + _watching.passed_note(front if front != post else "")
