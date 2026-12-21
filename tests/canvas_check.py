@@ -363,14 +363,16 @@ def run(br):
         p.goto(BOARD + path); p.wait_for_selector(".bcanvas>iframe", state="attached", timeout=20000)
         if "panel-pin" in (p.get_attribute("body", "class") or ""): p.click("#panel-open"); p.wait_for_timeout(500)
         box = lambda q: p.evaluate("q => { const r = document.querySelector(q).getBoundingClientRect(); return [r.left, r.right, r.width] }", q)
-        got = {"main": box("main#top"), "head": box("header.top"), "frame": box(".bcanvas>iframe"), "scroll": p.evaluate("() => document.documentElement.scrollWidth")}
+        # the sticky header is a full-bleed bar (margin -16px, padding 16px), so its content box, not its border box, is what lines up with the item box
+        inner = lambda q: p.evaluate("q => { const e = document.querySelector(q), r = e.getBoundingClientRect(), s = getComputedStyle(e), l = r.left + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth), rt = r.right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth); return [l, rt, rt - l] }", q)
+        got = {"main": box("main#top"), "head": inner("header.top"), "frame": box(".bcanvas>iframe"), "scroll": p.evaluate("() => document.documentElement.scrollWidth")}
         if path.endswith("/brief"): got["item"] = box("#brief-page>.bitem")
         shot(p, f"05-wide-{path.split('/')[-1]}-{w}"); c.close(); return got
     for w, main_min, main_max, frame_min in ((1152, 1080, 1121, 900), (1440, 1199, 1201, 1100)):
         g = wide("/items/a1/brief", w)
         check(f"wide brief page {w}: the column is the window's width up to 1200 px ({g['main'][2]:.0f})", main_min <= g["main"][2] <= main_max, g)
         check(f"wide brief page {w}: the canvas frame is wider than {frame_min} px ({g['frame'][2]:.0f})", g["frame"][2] > frame_min, g)
-        check(f"wide brief page {w}: the header and the item box share their left and right edges", abs(g["head"][0] - g["item"][0]) < 1.5 and abs(g["head"][1] - g["item"][1]) < 1.5, g)
+        check(f"wide brief page {w}: the header's content and the item box share their left and right edges", abs(g["head"][0] - g["item"][0]) < 1.5 and abs(g["head"][1] - g["item"][1]) < 1.5, g)
         g = wide("/items/a1", w)
         check(f"wide item page {w}: the column is the window's width up to 1200 px ({g['main'][2]:.0f})", main_min <= g["main"][2] <= main_max, g)
         check(f"wide item page {w}: the canvas frame is wider than 760 px, as the item's main column allows ({g['frame'][2]:.0f})", g["frame"][2] > 760, g)
