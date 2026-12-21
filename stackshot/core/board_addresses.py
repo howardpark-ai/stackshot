@@ -192,8 +192,6 @@ class Roster:
             return why, ""
         if why := _names.owner_refusal(candidate, ignore):
             return why, ""
-        if candidate != ignore and (why := _names.brain_refusal(candidate)):      # a board that already has such an id keeps it
-            return why, ""
         c = candidate.lower()
         if holder := _names.alias_holder(c):
             return f"the address {candidate!r} is an alias of the board {holder!r} (`[board] aliases`)", ""
@@ -207,6 +205,8 @@ class Roster:
         for o in self.other_ids:
             if o.lower() == c:
                 return f"the address {candidate!r} is the name of the backend {o!r}", o
+        if candidate != ignore and (why := _names.brain_refusal(candidate)):      # last, so a taken name still names its holder; a board that already has such an id keeps it
+            return why, ""
         return None
 
 
