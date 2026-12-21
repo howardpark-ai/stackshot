@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, NamedTuple
 
 from stackshot.core import config as _cfg
+from stackshot.core.keep_span import KEEP, unkeep  # noqa: F401  (unkeep is the pages' too)
 from stackshot.core import filecache as _fc
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
@@ -403,16 +404,8 @@ class Prepared:
         return out
 
 
-# A span an author wants left as written, in any language view: `{{keep}}text{{/keep}}` (the text may run over several lines). It is cut out before the call and put back, markers and all, after it; the pages draw it without the markers
+# A span an author wants left as written, in any language view: `{keep}text{/keep}` (the text may run over several lines). It is cut out before the call and put back, markers and all, after it; the pages draw it without the markers
 # (`unkeep`, which web/render.py calls). Each span is a token that the protect patterns above already read as one mark (snake_case), so the model never sees the text and has to place the token.
-KEEP = re.compile(r"\{\{keep\}\}(.*?)\{\{/keep\}\}", re.S)
-
-
-def unkeep(text: str) -> str:
-    """`text` with each `{{keep}}...{{/keep}}` span reduced to what is inside it: how a page draws it."""
-    return KEEP.sub(lambda m: m.group(1), text) if "{{keep}}" in text else text
-
-
 def prepare_kept(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
     """`prepare`, with every keep span held back from the model and put back by `join` byte for byte."""
     held: dict[str, str] = {}

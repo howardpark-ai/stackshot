@@ -76,7 +76,7 @@ due or before is a deadline, not a wait. A wait, park or hold whose reason or st
 
 ## description create
 Create a board item: something {{OWNER}} would ask "is X done?" about (a deliverable a session owns, a decision or
-input he must give, a blocker on someone outside, a handoff between sessions), never a working step. The Korean copy of item text leaves anything between `{{keep}}` and `{{/keep}}` as written (the markers are not shown).{{OFF_MAP_NOTE}}. A write that sets `step=` or needs="decision" carries `brief` and `happened` in that same call, and a decision a `Searched:` line in its brief, or it is refused.
+input he must give, a blocker on someone outside, a handoff between sessions), never a working step. The Korean copy of item text leaves anything between `{keep}` and `{/keep}` as written (the markers are not shown).{{OFF_MAP_NOTE}}. A write that sets `step=` or needs="decision" carries `brief` and `happened` in that same call, and a decision a `Searched:` line in its brief, or it is refused.
 Right calls (sender = you, the creator, required; project = an existing gbrain page, projects/<slug> or infra/<slug>):
 own work: create(project="projects/widgets", subject="Make the export finish in under a minute",
 sender="my-x", mover="my-x", description="- Goal: the export finishes in under a minute\n- Problem: the nightly run
