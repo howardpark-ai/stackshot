@@ -8,6 +8,9 @@ The translator never takes part in a save. A thread of the server (`start`) read
 so an edited string has a new key and is translated again, and deleting the folder undoes everything. What a model must not touch (code, links, ids, names) is swapped for placeholders before the call
 (`prepare`), and an answer that lost any of it is thrown away (`Prepared.restore`). Item text goes to the model as data in the user turn, as numbered lines.
 
+A person's name is kept as written in the source, or is the Korean form the names file gives (`[translate] names_file`, a JSON object {"<Latin name>": "<Korean form>"}); the model never guesses a spelling. The pairs whose Latin name is in a field go to the model
+as required spellings, and an answer that lacks the Korean form of one of them is rejected like any answer that fails a check.
+
 The standard library only at import: boto3 is imported when the model is first built, and its absence stops the translator and nothing else."""
 from __future__ import annotations
 
@@ -23,12 +26,13 @@ import sys
 import threading
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Iterator, NamedTuple
 
 from stackshot.core import config as _cfg
+from stackshot.core import filecache as _fc
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
 from stackshot.model import brief_text as _bt, bullet_text as _bullets, steps as _steps
@@ -59,7 +63,7 @@ Rules:
 - Keep every digit. Write numbers with digits, never as words: an ordinal such as 1st or 2nd keeps its digit too.
 - Keep markdown marks such as ** and [ ] around the words they belong to.
 - Write plainly and concisely. Every sentence is in \uC874\uB313\uB9D0 (\uD569\uB2C8\uB2E4\uCCB4 or \uD574\uC694\uCCB4, either one, the same one throughout a string), never in \uBC18\uB9D0 or \uD574\uB77C\uCCB4 or \uD574\uCCB4, so no sentence ends in a plain verb form such as -\uB2E4 (apart from -\uB2C8\uB2E4), -\uD574 or -\uC918. A noun-form fragment or a label line is fine.
-- Keep product names, commands and people's names in English.
+- Keep product names and commands in English. A person's name written in Latin letters stays exactly as written: never write it in Hangul, never transliterate it, never guess a Korean spelling for it. The one exception is a name for which this prompt lists a required Korean spelling (below the rules, when there is one): write that spelling for every occurrence of the name.
 - Answer with the translation only: no notes, no reasoning, no commentary about register or wording.
 
 Words used here: "live" means released and in real use, not real-time. "item" is a work item on the board. "session" and "agent" are an AI worker. "board" is the task board. "ship" and "land" mean release or merge. "hand-off" is passing work to another worker. "canvas" and "mockup" are both \uCE94\uBC84\uC2A4 (a page a session drew for a decision), never left in English and never written as a loan word of any other spelling. "PR" stays PR."""
@@ -172,6 +176,32 @@ def settings() -> Settings | None:
         return None
     word = lambda k: str(t.get(k) or "").strip()
     return Settings(word("aws_profile"), word("region"), word("model") or DEFAULT_MODEL, _spend.cap_of(t.get("daily_cap_usd")))
+
+
+_NAMES_SAID: set[str] = set()      # the names files whose trouble has been said once
+
+
+def names_map() -> dict[str, str]:
+    """{Latin name: Korean form} from the JSON file `[translate] names_file` names; {} when no file is set or it cannot be read (said once on stderr, and translation goes on with the keep-as-written rule alone). Entries that are not a string pair are left out."""
+    name = str(_cfg.get("translate", "names_file", default="") or "").strip()
+    if not name:
+        return {}
+    path = Path(name).expanduser()
+    try:
+        data = _fc.read_json(path)
+        if not isinstance(data, dict):
+            raise ValueError("it is not a JSON object")
+        return {k.strip(): v.strip() for k, v in data.items() if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()}
+    except (OSError, ValueError, RecursionError) as e:
+        if name not in _NAMES_SAID:
+            _NAMES_SAID.add(name)
+            print(f"translate: the names file cannot be used, names are kept as written: {e.__class__.__name__}: {e}", file=sys.stderr, flush=True)
+        return {}
+
+
+def _named(text: str, mapped: dict[str, str]) -> dict[str, str]:
+    """The pairs of `mapped` whose Latin name stands in `text` as a word (an apostrophe after it does not matter)."""
+    return {n: ko for n, ko in mapped.items() if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(n)}(?![A-Za-z0-9_-])", text)}
 
 
 def key(source: str) -> str:
@@ -301,6 +331,14 @@ class Prepared:
     """One field cut for the model: `parts` are the field's lines, each either a string kept as it is or (prefix, sent text, what its marks stand for)."""
     parts: list[Any]
     polite: bool = True         # the answer must be in the polite register (a canvas page's text nodes are not held to it)
+    mapped: dict[str, str] = field(default_factory=dict)        # the names file's pairs: the Korean form of each that stands in a line must stand in its answer
+
+    def system(self) -> str:
+        """The instructions of the call: the rules, and the required Korean spelling of each mapped name this field holds."""
+        found = _named("\n".join(text for _, text, _ in self.sent), self.mapped)
+        if not found:
+            return SYSTEM
+        return SYSTEM + "\n\nRequired Korean spellings of people's names in this message (write exactly this for every occurrence of the name):\n" + "\n".join(f"- {n} -> {ko}" for n, ko in found.items())
 
     @property
     def sent(self) -> list[tuple[str, str, dict[str, str]]]:
@@ -346,6 +384,8 @@ class Prepared:
                 raise Rejected("the model's own words came with the translation")
             if self.polite and _plain(out):
                 raise Rejected("plain register")
+            if any(ko not in out for ko in _named(text, self.mapped).values()):
+                raise Rejected("a person's name is not in the spelling the names file gives")
             for number, kept in marks.items():
                 if kept.startswith("(") and f"]{_OPEN}{number}{_CLOSE}" in text and f"]{_OPEN}{number}{_CLOSE}" not in out:
                     raise Rejected("a link came apart")
@@ -358,8 +398,8 @@ class Prepared:
         return "\n".join(p if isinstance(p, str) else next(rest) for p in self.parts)
 
 
-def prepare(source: str, names: list[str] | tuple[str, ...] = ()) -> Prepared:
-    """Cut a field into the lines the model translates, with a mark in place of everything it must not touch. A fenced block and a line with no words stay as they are."""
+def prepare(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
+    """Cut a field into the lines the model translates, with a mark in place of everything it must not touch. A fenced block and a line with no words stay as they are. `mapped` is the names file's pairs."""
     pattern = _PROTECT
     if names:
         either = "|".join(re.escape(n) for n in sorted(set(names), key=len, reverse=True))
@@ -391,7 +431,7 @@ def prepare(source: str, names: list[str] | tuple[str, ...] = ()) -> Prepared:
             prefix += marks.pop(label.group(1)) + label.group(2)
             text = text[label.end():]
         parts.append((prefix, text, marks) if _LATIN.search(_MARK.sub("", text)) else line)
-    return Prepared(parts)
+    return Prepared(parts, mapped=dict(mapped or {}))
 
 
 # ---------------------------------------------------------------- the model
@@ -522,7 +562,7 @@ class Translator:
             return True
         if self.unsaved[gid, k] >= MAX_TRIES:
             return False                    # not sent again by this process; after a restart the item is still due
-        prepared = prepare(source, names)
+        prepared = prepare(source, names, names_map())
         prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
         return not prepared.sent or self._string(gid, k, prepared, put)
 
@@ -606,7 +646,7 @@ class Translator:
             done = self._source(gid, n, [], one) and done
         return done
 
-    def _call(self, request: str) -> Reply:
+    def _call(self, request: str, system: str = SYSTEM) -> Reply:
         """One call under the cap, counted and logged as spend. Stop when none may be made; any other error is the model's."""
         log = _cfg.state(_spend.LOG_NAME)
         with contextlib.ExitStack() as held:
@@ -618,7 +658,7 @@ class Translator:
             if why:
                 raise Stop(why)
             try:
-                reply = self.model(SYSTEM, request, min(16_000, 512 + 2 * len(request)))
+                reply = self.model(system, request, min(16_000, 512 + 2 * len(request)))
             except Unavailable as e:
                 raise Stop(str(e)) from None
             self.calls += 1
@@ -633,7 +673,7 @@ class Translator:
     def _string(self, gid: str, k: str, prepared: Prepared, put: Callable[[dict[str, Any], str], None] | None = None) -> bool:
         """One call for one field. True when it is settled (stored, or out of tries)."""
         try:
-            reply = self._call(prepared.request())
+            reply = self._call(prepared.request(), prepared.system())
         except Stop:
             raise
         except Exception as e:  # noqa: BLE001
@@ -648,9 +688,9 @@ class Translator:
         """The field asked for again, one call for each line that was sent, so that no answer can have the wrong number of lines. Rejected when any of them fails."""
         done = []
         for part in prepared.sent:
-            one = Prepared([part], prepared.polite)
+            one = Prepared([part], prepared.polite, prepared.mapped)
             try:
-                reply = self._call(one.request())
+                reply = self._call(one.request(), one.system())
             except Stop:
                 raise
             except Exception as e:  # noqa: BLE001
@@ -964,11 +1004,26 @@ def backfill(translator: Translator) -> None:
         one(gid, item)
 
 
+def regenerate(translator: Translator, gid: str) -> None:
+    """Make the Korean of one item again: drop the stored Korean (and tries and parking) of the strings its file holds now, then translate them. An earlier version's strings are left. ValueError when there is no such item."""
+    item = _load(_cstore.STORE / gid[0] / f"{gid[1:]}.json") if re.fullmatch(r"[a-z]\d+", gid) else None
+    if item is None:
+        raise ValueError(f"no item {gid} in the store")
+    with _cache(gid) as c:
+        for source in item_strings(item):
+            for table in ("strings", "tries", "parked"):
+                c[table].pop(key(source), None)
+    translator.item(gid, item)
+
+
 def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] = bedrock_model) -> int:
     ap = argparse.ArgumentParser(prog="stackshot translate", description="Translate the items already on the board into Korean (docs/item-translation.md).")
-    ap.add_argument("--backfill", action="store_true", required=True, help="open items, then closed ones, then earlier versions; run it again to go on")
+    ap.add_argument("--backfill", action="store_true", help="open items, then closed ones, then earlier versions; run it again to go on")
+    ap.add_argument("--item", metavar="ID", help="make the Korean of this one item again (its id as stored, such as a12): its stored Korean is dropped first, then translated under the cap; rerun it if it stops")
     ap.add_argument("--cap-usd", type=float, help="the most the backfill may spend, all its runs together; without it nothing is sent")
     a = ap.parse_args(argv)
+    if a.backfill == bool(a.item):
+        ap.error("give --backfill or --item ID, one of them")
     s = settings()
     if s is None:
         print("translate: translation is off ([translate] enabled = true turns it on); nothing was sent", file=sys.stderr)
@@ -982,9 +1037,12 @@ def main(argv: list[str] | None = None, make_model: Callable[[Settings], Model] 
         return 2
     try:
         translator = Translator(make_model(s), kind=_spend.BATCH, cap=lambda: cap, model_id=s.model)
-        backfill(translator)
+        if a.item:
+            regenerate(translator, a.item.strip())
+        else:
+            backfill(translator)
         stopped = ""
-    except Unavailable as e:
+    except (Unavailable, ValueError) as e:
         print(f"translate: {e}", file=sys.stderr)
         return 1
     except Stop as e:
