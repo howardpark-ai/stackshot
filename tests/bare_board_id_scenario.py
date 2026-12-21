@@ -72,6 +72,30 @@ n = r[0]
 r, e = canv(cw.update, n, page(1, f"<p>{OLD(6)}</p>"))
 check("canvas update: a new one is refused", r is None and FAULT in e, e)
 
+# 3b. an old page with no item link in its first part: the sweep revises it, a session's add and update still refuse it
+def nolink(body): return f"<!doctype html><html><head><meta charset=utf-8><title>t</title></head><body><p>no link here</p>{body}</body></html>"
+r, e = canv(cw.add, nolink(f"<p>{OWN}#5</p>"))
+check("canvas add: a page with no item link is still refused", r is None and "no item link in its first part" in e, e)
+m = canv(cw.add, page(3, f"<p>{OWN}#5</p>"))[0][0]
+old_text = nolink(f"<p>{OLD(5)} and {OLD(9)}</p>")
+data = old_text.encode()
+rec1 = cw._c.read(m)
+item_was = rec1["item"]
+when, vid = cw._now(rec1)
+rec1["versions"] = [*rec1["versions"], {"id": vid, **rec1["current"], "title": rec1["title"], "item": rec1["item"]}]
+rec1["current"] = cw._entry(data, when, "old")
+cw._save(rec1, data)           # an old page, saved before the rule: no item link, the old form
+r, e = canv(cw.update, m, old_text)
+check("canvas update: a page with no item link is refused for a session", r is None and "no item link in its first part" in e, e)
+out, e = attempt(lambda: biw.write({"canvas": m, "sender": "sweeper"}, "testbox"))
+check("write: a canvas with no item link has its old ids written", isinstance(out, dict) and out.get("action") == "set" and not e, (out, e))
+now_text = cw.read_page(m)
+check("write: the ids carry the board name and the record keeps its item", OLD(5) not in now_text and f"{OWN}#5" in now_text and f"{OWN}#9" in now_text and cw._c.read(m)["item"] == item_was, now_text)
+r, e = canv(lambda: cw.update(m, nolink(f"<p>{OLD(7)}</p>"), "", "sweeper", keep_item=True))
+check("the flag skips only the link check: a new old-form id is still refused", r is None and FAULT in e, e)
+r, e = canv(lambda: cw.update(m, nolink("<p>x</p>" * 1_000_000), "", "sweeper", keep_item=True))
+check("the flag skips only the link check: the size limit holds", r is None and "limit" in e, e)
+
 # 4. the sweep's write
 item(2, desc=f"- Follows {OLD(5)}\n- See [{OLD(9)}]({BOARD}/?item={OTHER}/9)", next=f"Oliver: read {OLD(5)}", steps=[{"text": f"read {OLD(5)}", "status": "open", "by": "home-front", "at": now0}])
 item(3, status="completed", desc=f"- Follows {OLD(5)}\n- Done")

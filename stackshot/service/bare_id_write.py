@@ -4,7 +4,8 @@
 Only an id that has one answer is corrected: the board a link's address names (`?item=<board>/N`, the same N), else this board's own name. The server computes the text itself, from what it holds now,
 so a write never rests on a stale copy. The caller's token must be a machine in [model] rebullet_machines (the server box, as for the other bulk passes); an item must be open (a closed one is left
 alone); a board with no name of its own corrects only what a link names. An item is saved as a filing edit (its state clock and confirm stay), as the author the script's sender names; a canvas is a
-revision of its page (canvas_write.update), so the page it replaces stays as a version.
+revision of its page (canvas_write.update), so the page it replaces stays as a version; an old page with no item link in its first part is revised all the same, for the item its record has (the
+rule for a new page's link is not the sweep's to enforce), and every other check of that write holds.
 
 A service module: it reads the store and the config and writes only through `writes.save` and `canvas_write.update`, under the item lock."""
 from __future__ import annotations
@@ -64,5 +65,5 @@ def _canvas(number: Any, by: str) -> dict[str, Any]:
     new, a, b = _bbi.fix(text, _own())
     if not (a or b):
         return {"target": f"canvas {n}", "action": "already", "via_link": 0, "via_own": 0}
-    _cw.update(n, new, str(rec.get("title") or ""), by)
+    _cw.update(n, new, str(rec.get("title") or ""), by, keep_item=True)
     return {"target": f"canvas {n}", "action": "set", "via_link": a, "via_own": b}
