@@ -431,6 +431,11 @@ def skipped(skips: list[str]) -> list[str]:
     return [s.split("): ", 1)[1].split(":")[0] if "): " in s else s for s in skips]
 
 
+def on_two_boards(boards: list[_boards.Board], unreadable: list[tuple[str, str]] | None = None) -> dict[str, list[tuple[str, str]]]:
+    """{agent name: [(board name, project label), ...]} for each agent on the `agents` map of more than one distinct board of `boards` (`boards.agent_boards`; `unreadable` as there). Reads only."""
+    return {a: where for a, where in _boards.agent_boards(boards, unreadable).items() if len({b for b, _ in where}) > 1}
+
+
 def agent_problems(cfg: dict[str, Any], config: Path, name: str, main: dict[str, Any] | None) -> tuple[list[tuple[str, str, str]], list[str]]:
     """((where, what, fix) for each agent on the `agents` map of more than one board, the SKIP lines of each board whose record cannot be read here). The boards: the main board (the store of `main`,
     when it is known), each readable folder of its `[board_create] boards_dir` (the default one when `main` is not known) and this board itself. Reads only. The same agent twice inside one board is not this piece's concern."""
@@ -446,12 +451,11 @@ def agent_problems(cfg: dict[str, Any], config: Path, name: str, main: dict[str,
     boards = [b for b in boards if b.store is not None and not (_real(b.store) in seen or seen.add(_real(b.store)))]
     unreadable: list[tuple[str, str]] = []
     out: list[tuple[str, str, str]] = []
-    for agent, where in sorted(_boards.agent_boards(boards, unreadable).items()):
-        if len({b for b, _ in where}) > 1:
-            on = "; ".join(f"board {b}, project {k}" for b, k in where)
-            out.append((f"agent {agent}", f"is on the agents map of more than one board ({on}), and an agent belongs to exactly one board",
-                        "keep it on one board's record and remove it from the other with the project agent verbs (retire it on the board that should not have it); or give the second board its own session "
-                        "under another name (spin-off runbook: an agent belongs to exactly one board)"))
+    for agent, where in sorted(on_two_boards(boards, unreadable).items()):
+        on = "; ".join(f"board {b}, project {k}" for b, k in where)
+        out.append((f"agent {agent}", f"is on the agents map of more than one board ({on}), and an agent belongs to exactly one board",
+                    "keep it on one board's record and remove it from the other with the project agent verbs (retire it on the board that should not have it); or give the second board its own session "
+                    "under another name (spin-off runbook: an agent belongs to exactly one board)"))
     return out, [f"{SKIP_HERE}: agents on one board only: the record of board {b} cannot be read here ({why})" for b, why in unreadable]
 
 

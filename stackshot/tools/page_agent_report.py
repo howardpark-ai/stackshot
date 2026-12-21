@@ -238,16 +238,17 @@ def two_boards() -> list[dict[str, str]]:
     return out
 
 
-def off_names() -> list[dict[str, str]]:
+def off_names(of: _boards.Board | None = None, name: str | None = None) -> list[dict[str, str]]:
     """The `agent name off its board's convention` findings of this board (the main board of the process): each agent on the `agents` map of one of its projects (an archived project is skipped by `boards.agent_boards`)
-    whose name does not start with `<board name>-` and that is neither in `[board] name_exempt` (`boards.name_exempt`) nor a personal board's user agent, and that no other board's own roles hold. A board with no name of its own is not checked. Never raises: a failed read gives none."""
+    whose name does not start with `<board name>-` and that is neither in `[board] name_exempt` (`boards.name_exempt`) nor a personal board's user agent, and that no other board's own roles hold. A board with no name of its own is not checked. `of` and `name` give another board of the listing and the name its agents carry (tools/board_leftover_report.py asks each board in turn); the default is this board. Never raises: a failed read gives none."""
     try:
         boards = _boards.listing()[0]
-        main = next(b for b in boards if b.main)
-        board = _boards.main_name()
+        main = of or next(b for b in boards if b.main)
+        board = _boards.main_name() if name is None else name
         users = _boards.user_agents(boards)
         exempt = _boards.name_exempt()
-        elsewhere = {n.strip().casefold() for roles in _boards.other_roles_by_board().values() for n in roles}      # a record file can list another board's agents too: an agent another board's own roles hold is that board's, whose own run checks it
+        own_key = _boards.roster_name_of(main) if of is not None and not of.main else None      # another board's run: its own roles are not "elsewhere"
+        elsewhere = {n.strip().casefold() for key, roles in _boards.other_roles_by_board().items() if key != own_key for n in roles}      # a record file can list another board's agents too: an agent another board's own roles hold is that board's, whose own run checks it
         held = _boards.agent_boards([main]) if board else {}
     except Exception as ex:  # noqa: BLE001
         print(f"page_agent_report: agent names not checked ({type(ex).__name__}: {ex})", file=sys.stderr)

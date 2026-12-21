@@ -66,6 +66,11 @@ def _hub_core():
     return core
 
 
+def _leftover():
+    from stackshot.tools import board_leftover_report
+    return board_leftover_report
+
+
 def p_listing(): return {b.name for b in _boards.listing()[0] if not b.main}
 
 
@@ -107,6 +112,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "autospawn-load": p_listing,
     "job-alert": p_listing,
     "board-check": p_readable_in,
+    "board-leftover-report": lambda: {r["board"] for r in _leftover().read()["stage1"]["boards"]} - {"main"},
     "memo-files-clean": lambda: {n for n, _c, _t in memo_files_clean.run(False, plan=True)} - {"main"},
     "strip-page-agents": p_listing,
     "project-verbs": p_listing,
@@ -120,6 +126,7 @@ STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stan
     "autospawn-load": [("stackshot/service/autospawn.py", "_boards.listing()")],
     "job-alert": [("stackshot/service/job_alert.py", "_boards.listing()")],
     "board-check": [("stackshot/tools/board_check.py", "_boards.readable_in(")],
+    "board-leftover-report": [("stackshot/tools/board_leftover_report.py", "_boards.listing()")],
     "unit-freshness": [("stackshot/tools/unit_freshness.py", "_boards.board_units()")],
     "strip-page-agents": [("stackshot/tools/strip_page_agents.py", "_boards.listing()"), ("stackshot/tools/strip_page_agents.py", "_boards.other_roles(")],
     "slack-channel-dryrun": [("stackshot/tools/slack_channel_dryrun.py", "_boards.listing()")],
