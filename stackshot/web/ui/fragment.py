@@ -166,6 +166,9 @@ SHELL_SAFE: tuple[tuple[str, str], ...] = (
     (")))location.href=a.pathname+a.search+a.hash}", ")))SSI_nav(a.pathname+a.search+a.hash)}"),
     # the answer frame came back signed in
     ("{location.reload();return}", "{SSI_nav('',1);return}"),
+    # the age sweeps (render_js _TICK_JS, _LACT_JS) redraw the fragment's own stamps only: a shell's element may carry data-at or data-ts for its own use
+    ("document.querySelectorAll('[data-ts]')", "document.querySelector('[data-ss-fragment]').querySelectorAll('[data-ts]')"),
+    ("document.querySelectorAll('[data-at]')", "document.querySelector('[data-ss-fragment]').querySelectorAll('[data-at]')"),
 )
 INLINE_SAFE: tuple[tuple[str, str], ...] = (      # the one inline handler (the item page's translation switch, item_words.py): it set its cookie, the shell fetches the page again
     (";location.reload()\"", ";SSI_nav('',1)\""),
