@@ -26,6 +26,7 @@ from stackshot.model.field_gates import _description_limits
 from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import create as _create_svc
+from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
@@ -95,7 +96,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     The item is filed through create_item (service/create.py), the create tool's own code, so the subject, description and next gates, the project page and the GitHub mirror all apply and a refusal is the tool's text (400);
     the caller picks no field the tool does not take for a script (no needs, owner, priority, ask or date). The project's front agent (its -main first) is the item's creator and the mover is named in needs, so it is
     told once at the create. The description ends with "- Opened by <sender> (a script on a client machine)": no host name reaches the item or its GitHub issue. Marked metadata.item_open = <marker>; while an item with
-    the marker is open on this project (read from the store; the marker is per project) a repeat call answers it and files nothing, and once it is closed a call files a new one. A project holds at most 10 open items filed by this route: past it a new marker is a 400 until one closes (a repeat never counts). The row owes no page, as every script route's. The item is then with the -main agent (`metadata.item_open_fallback`, no needs, one more description line says so) and the answer's `fallback` is true. 404 no such project, 409 no front agent and no configured one front (anchors.sole_front)
+    the marker is open on this project (read from the store; the marker is per project) a repeat call answers it and files nothing, and once it is closed a call files a new one. A project holds at most 10 open items filed by this route: past it a new marker is a 400 until one closes (a repeat never counts). The row owes no page, as every script route's. The item is then with the -main agent (`metadata.item_open_fallback`, no needs, one more description line says so) and the answer's `fallback` is true; where that agent is the board's front agent and `[front] back` is set, the back session is the mover and the step opens with its name. 404 no such project, 409 no front agent and no configured one front (anchors.sole_front)
     to file under (the 409 text names the roster and the page, `item_read.FRONT_SRC`), 503 the project record cannot be read. -> (status, {item, marker, project, mover, owner, repeat, fallback})."""
     extra_keys = sorted(k for k in body if k not in _ITEMOPEN_KEYS)
     if extra_keys:
@@ -149,8 +150,9 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
         max_lines, _line_max = _description_limits()
         if len(lines) > max_lines - 2:
             return 400, {"error": f"description has {len(lines)} lines and {key} lists no background agent, so the item says it is with {owner} in one more line, which leaves {max_lines - 2} lines here; shorten it"}
-        step = f"{owner}: {step[len(mover) + 2:].strip()}"      # the script named the background agent it knew of: the step keeps its words under the front agent that holds the item
-        mover = owner
+        words = step[len(mover) + 2:].strip()                       # the script named the background agent it knew of: the step keeps its words under whoever moves the item
+        mover = _front_turn.door_back() if _front_turn.door_refusal("mover", [owner]) else owner      # while `[front] back` is set the board's front agent is no item's mover (gates.gate_door_item): its back session moves it; the owner is not gated
+        step = f"{mover}: {words}"
         lines = [*lines, f"{key} lists no background agent, so this is with {owner}, its front agent"]
     elif lead:
         max_lines, _line_max = _description_limits()

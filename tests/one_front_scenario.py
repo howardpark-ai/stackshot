@@ -616,6 +616,15 @@ try:
         check(f"{label}: a question and item-open on a project with no front and no lead stay refused, and the audit flags the name", q[0] == 409 and o[0] == 409 and len(flagged) == 1, (q, o, flagged))
     q, o, flagged = void(9, FAR)
     check("another board's agent as the configured front: a question is filed under it", q[0] == 200 and who(q[1]["item"], "owner") == FAR, q)
+    check("…so is item-open: it is filed under it, and the [front] back session moves it, since the door refuses the front as mover", o[0] == 200 and o[1]["fallback"] and who(o[1]["item"], "owner") == FAR
+          and who(o[1]["item"], "mover") == SOLOB and f"{SOLOB}: mow it" in json.dumps(rd(o[1]["item"])), (o, rd(o[1]["item"]) if o[0] == 200 else ""))
+    cfg.CFG["front"] = {**was_front, "agent": CHIEF, "back": MAIN}
+    o = opened("page-front", "projects/void")
+    check("a front agent a page lists, with [front] back set: the same item-open is filed and the back session moves it", o[0] == 200 and who(o[1]["item"], "owner") == CHIEF and who(o[1]["item"], "mover") == MAIN, o)
+    cfg.CFG["front"] = {k: v for k, v in was_front.items() if k != "back"} | {"agent": CHIEF}
+    o = opened("no-back", "projects/void")
+    check("…without [front] back the front agent moves it, as before", o[0] == 200 and who(o[1]["item"], "owner") == CHIEF and who(o[1]["item"], "mover") == CHIEF, o)
+    cfg.CFG["front"] = {**was_front, "agent": FAR, "back": SOLOB}
     check("…it is the contact, and the audit makes no finding", anchors.contact_main("projects/void") == FAR and not flagged, (anchors.contact_main("projects/void"), flagged))
 finally:
     cfg.CFG["front"] = was_front; cfg.CFG["client"]["session_links"] = was_links; reg_file.unlink(); sr.reset()
