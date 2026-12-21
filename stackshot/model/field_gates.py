@@ -18,6 +18,7 @@ from stackshot.core import board_names as _bn
 from stackshot.core import call_log as _calls
 from stackshot.core import config as _cfg
 from stackshot.core import members as _members
+from stackshot.model import bare_board_id as _bbi
 from stackshot.model import bullet_text as _bt
 from stackshot.model import faults as _faults
 from stackshot.model import list_repair as _lr
@@ -628,6 +629,29 @@ def bare_url_faults(fields: dict[str, str], stored: dict[str, Any] | None = None
             if url not in old:
                 out.append(f"Refused: {field} has a bare URL ({_clip_line(url, 80)}) and the page may not draw it as a link. Write it as `[words](url)`, the words saying what the link opens "
                            "(a URL in a code span or a fenced block is fine)")
+                break
+    return out
+
+
+def bare_board_id_faults(fields: dict[str, Any], stored: dict[str, Any] | None = None, session: bool = False, shown: str = "") -> list[str]:
+    """One refusal text per field that holds the old single-board id form (the word the board's name replaced, then `#` and a number), none when the write is no session's or this board has no name
+    of its own (then that form is the only one it writes). A session's write through the create and update tools writes `<board name>#N`: the old form does not say which board it means.
+    Judges the text written in this call, `fields` by name, and of that only an id the stored text of the field (`stored`, an update's) does not already hold, so an update that sets a field again
+    with an old id in it is not refused for that, and an old item's other fields never block a write that leaves them alone. `shown`: the item being written as it is shown, for the example.
+    Scripts and the server's own writes are not judged."""
+    name = _bn.id_prefix()
+    if not session or name == _bbi.OLD_WORD:
+        return []
+    out: list[str] = []
+    for field, text in fields.items():
+        if not text:
+            continue
+        old = set(_bbi.found(str((stored or {}).get(field) or "")))
+        for bad in _bbi.found(text):
+            if bad not in old:
+                num = bad.partition("#")[2]
+                out.append(f"Refused: {field} writes the item as {bad}, the old single-board id form, which does not say which board it means. Write {name}#{num} for an item of this board"
+                           + (f" (this item is {shown})" if shown else "") + ", or the other board's name and number for an item of another board, and send it again")
                 break
     return out
 

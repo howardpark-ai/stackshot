@@ -561,6 +561,11 @@ def update_unlocked(
     description = _fg.fix_bare_urls(description, str(item_was.get("description") or ""), session=_writes.session_next())       # a bare address in a description becomes a link to itself (the reply says so); next and ask keep the refusal
     for f_ in _fg.bare_url_faults({"description": description, "next": "\n".join(x for x in (next, work_made) if x), "ask": ask}, {"description": item_was.get("description"), "next": meta.get("next"), "ask": ask_was}, session=_writes.session_next()):   # only the fields this call sets; a stored bare URL is no reason to refuse
         fc.add(f_, text=True)
+    for f_ in _fg.bare_board_id_faults({"subject": subject, "description": description, "next": "\n".join(x for x in (next, work_made) if x), "ask": ask, "goal": goal, "brief": brief, "outcome_text": outcome_text, "reason": reason,
+                                       "wait_event": wait_event, "wait_basis": wait_basis, "wait_reason": wait_reason, "step": step, "supplies": supplies, "happened": str(happened or "")},
+                                      {"subject": item_was.get("subject"), "description": item_was.get("description"), "next": meta.get("next"), "ask": ask_was, **{k: meta.get(k) for k in ("goal", "brief", "outcome_text", "reason", "wait_event", "wait_basis")}},
+                                      session=_writes.session_next(), shown=_gh.shown(gid)):      # the old single-board id form does not say which board; only the fields this call sets, and an id the field already held is no reason to refuse
+        fc.add(f_, text=True)
     subject_sent = subject       # all its words, for the title note
     if subject:
         for f_ in _fg.subject_faults(subject, str(item.get("subject") or "")):

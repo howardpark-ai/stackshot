@@ -25,7 +25,7 @@ description edit are not. The ETA is read only in the form `ETA HH:MM` (24-hour,
 optional colon after ETA) on the newest work line. A `health:` line is a step of the board health check (every 30 minutes, over every board): it woke or handed on an item whose session mover had made no progress for an hour or had not answered a wake for half an hour, or raised it as a decision after another hour with no move; it is the server's record and no write by the mover.
 
 ## param item_id
-An item id (<board name>#N, and board#N still reads; a bare number N or #N is read as <board name>#N; <letter><n> for an older item), or a notice id: the six hex
+An item id (<board name>#N, and the old single-board id form still reads; a bare number N or #N is read as <board name>#N; <letter><n> for an older item), or a notice id: the six hex
 characters a message to a project returns ("notice a1b2c3"), which shows the router's ruling of that notice.
 
 ## description get

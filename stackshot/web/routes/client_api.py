@@ -56,6 +56,7 @@ from stackshot.service import machines_list as _machines_svc
 from stackshot.service import messaging as _messaging
 from stackshot.service.client_reads import NO_SUCH_READ as _NO_SUCH_READ
 from stackshot.service import migrations as _migrations
+from stackshot.service import bare_id_write as _bare_id_write
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import page_debt as _pdsvc
 from stackshot.service import project_activity as _project_activity
@@ -393,6 +394,11 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
             return 200, _owner_words._rebullet_write(body, machine)
         except ToolError as e:
             return 400, {"error": str(e)}
+    if what == "bare-board-id":   # tools/bare_board_id_report.py --apply: an open item's or a canvas's old single-board ids written with the board's name
+        try:
+            return 200, _bare_id_write.write(body, machine)
+        except ToolError as e:
+            return 400, {"error": str(e)}
     if what == "state":         # retired: the route answers 400 with the refusal naming what update takes instead (client.py post state sends nothing any more)
         try:
             return 200, _owner_words._state_write(body, machine)
@@ -473,7 +479,7 @@ def _client_post(machine: str, what: str, body: dict[str, Any]) -> tuple[int, di
         return _client_answer.post(machine, body)
     if what == "canvas-import":      # one page of a canvas moved in, off unless [canvas] import is true (service/canvas.py)
         return _canvas_svc.post(machine, body)
-    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project | project-list | question | question-close | terminal-prompt | job-gap | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer"}
+    return 404, {"error": _NO_SUCH_WRITE + ": message | handover | held | inbox-hold | inbox-release | project-agent | project-agent-mandate | project-agent-rename | project-agent-retire | project | project-list | question | question-close | terminal-prompt | job-gap | catch | anchor-add | item-open | item-sync | job-failed | job-ok | cap-words | state | rebullet | bare-board-id | register | seen | poll | ack | drain | recycled | recycle-due | released | sweep-released | sweep-step-proof | page-debt | backfill-contact | repoint | event | setup-result | agent-state | machines | canvas-import | answer"}
 
 
 _BODY_CUT = "the body ended before it was complete"

@@ -26,6 +26,7 @@ from fastmcp.exceptions import ToolError
 from stackshot.core import config as _cfg
 from stackshot.core import readonly as _ro
 from stackshot.github import ghsync as _gh
+from stackshot.model import bare_board_id as _bbi
 from stackshot.model.ids import link_gid
 from stackshot.service import canvas as _c
 from stackshot.service import decision_block as _decision
@@ -94,6 +95,19 @@ def _checked(text: Any, title: Any) -> tuple[bytes, str, str]:
     if found is None:
         raise _refuse(f'the page has no item link in its first part: open it with <a href="{_gh.item_link(str(_cfg.get("instance", "board_url") or ""), "N")}"><board name>#N</a>, the link to the item it is for (the text <board name>#N alone is not a link)')
     return data, name, link_gid(found)
+
+
+def _old_form(text: str, item: str, was: str = "") -> None:
+    """Refuse a page that writes an item in the old single-board id form (model/bare_board_id.py), which does not say which board it means. `was`: the page this one replaces: an id it already
+    held is no reason to refuse a revision that leaves it, as for an item's fields (field_gates.bare_board_id_faults). A board with no name of its own writes that form, so none is refused."""
+    name = _gh.id_prefix()
+    if name == _bbi.OLD_WORD:
+        return
+    held = set(_bbi.found(was))
+    bad = [b for b in _bbi.found(text) if b not in held]
+    if bad:
+        raise _refuse(f"the page writes {', '.join(bad[:3])}, the old single-board id form, which does not say which board it means (a link's words too). Write {name}#{bad[0].partition('#')[2]} for an item of this board"
+                      f" (the page is for {_gh.shown(item)}), or the other board's name and number for an item of another board, and save the page again")
 
 
 def _is_decision(item: str) -> bool:
@@ -185,6 +199,7 @@ def add(text: str, title: str = "", session: str = "") -> tuple[int, str, list[s
     """A new canvas: (its number, "added", the notices)."""
     _writes("a canvas write")
     data, name, item = _checked(text, title)
+    _old_form(text, item)
     who = _c._text(session, "session", _c.SESSION_MAX)
     notices = _notices(text, item)
     try:
@@ -204,6 +219,11 @@ def update(number: Any, text: str, title: str = "", session: str = "") -> tuple[
     _writes("a canvas write")
     number = _number(number)
     data, name, item = _checked(text, title)
+    try:
+        was = read_page(number)
+    except ToolError:
+        was = ""      # no readable current page: the revision is refused below, in its own words
+    _old_form(text, item, was)
     who = _c._text(session, "session", _c.SESSION_MAX)
     notices = _notices(text, item, number)
     with _c._LOCK:

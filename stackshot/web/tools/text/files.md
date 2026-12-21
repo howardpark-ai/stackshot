@@ -19,7 +19,7 @@ or a file that is not there, or a file id that is not on one of the item's answe
 found; a bad `region` is refused with one line naming the form and the image's size; a file is removed 30 days after the item closes. Read only.
 
 ## param item_id
-An item id, as `get` takes it (<board name>#N, and board#N still reads; a bare number N or #N is read as <board name>#N;
+An item id, as `get` takes it (<board name>#N, and the old single-board id form still reads; a bare number N or #N is read as <board name>#N;
 <letter><n> for an older item).
 
 ## param file_id
