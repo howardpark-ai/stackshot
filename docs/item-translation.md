@@ -30,6 +30,31 @@ With no `[translate]` section, or `enabled` anything but `true`, no thread start
 
 The Korean is written in polite speech (*jondaenmal*: the -hapnida or the -haeyo style, the same one throughout a string), never in plain speech (*banmal*). The prompt says so, and an answer is checked: when a sentence's last Korean word ends in a plain verb form (-da but not -nida, -jwo, -hae, -ya, -ra, -eo, -ji, -kka), the answer is thrown away and counts as a failed try. A noun fragment or a label line has no verb ending and passes; a canvas page's text nodes are not checked. The server does not look again at strings cached before the check. `python3 -m stackshot.tools.translate_retranslate_plain` lists the cached strings that fail it (a dry run), and with `--apply` drops them so that the translator makes them again.
 
+## People's names
+
+A person's name written in Latin letters stays as written in the Korean text. The prompt says so: never write it in Hangul, never transliterate it, never guess a spelling. When a name has a real Korean spelling that differs from what a model would write, give it in a names file, a JSON object outside the repository, and name the file in the config:
+
+```toml
+[translate]
+names_file = "~/.config/stackshot/translate-names.json"
+```
+
+```json
+{"Alex Example": "<the Korean spelling of the name>"}
+```
+
+For each field sent, the pairs whose Latin name stands in it are added to the prompt as required spellings. The answer is checked: when it lacks the Korean form of a name that is in the source line, it is thrown away and counts as a failed try, like any answer that fails a check. A name with no entry stays in Latin letters. With no setting, a missing file or one that is no JSON object, translation goes on with the keep-as-written rule alone and says so once on stderr. The file is read again when it changes; no restart is needed.
+
+A stored translation is not made again when the file changes. To make one item's Korean again, drop it and translate it under the cap:
+
+```sh
+stackshot translate --item <id> --cap-usd 1
+```
+
+`--cap-usd` counts every backfill and `--item` run so far, apart from the daily cap, as it does for `--backfill`: give a number above what they have spent. `<id>` is the item's stored id, a letter and a number (`a12`). The item's stored Korean (and its tries and parking) is dropped, then each of its strings is translated once more; the other items and the item's earlier versions are not touched. Until it ends the item shows in English, and if it stops (the cap, the service) the same command is run again. From a checkout, `uv run --extra server stackshot translate --item <id> --cap-usd 1`.
+
+`python3 -m stackshot.tools.translation_names_report [--json] [--max N]` is a read-only report: for every open item of every board the server knows it lists the words that look like a person's name (a capitalized word or two in the English text, with a stoplist; the heuristic is in the file's docstring), the English and Korean sentence beside each, whether the Latin name still stands in the Korean text and whether the names file has it. A name gone from the Korean comes first. It prints counts, ids, subjects and snippets only, at most 200 rows, and always exits 0.
+
 ## On the page
 
 When the page's language is Korean, the item page and the side panel show the translation of each piece they have one for. A piece with none, or whose translation failed, shows as written, with no gap and no notice. One button under an item that has a translation, *Show original*, switches the whole item to the original and back; the choice is kept in a cookie of that browser.

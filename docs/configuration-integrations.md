@@ -209,6 +209,7 @@ Fail closed: no value, a value that is not a number above zero, or a config that
 | `translate.aws_profile`, `.region` | boto3's default chain | The credentials and region of the call. | |
 | `translate.model` | `"global.anthropic.claude-haiku-5-5"` | The Bedrock model id. | |
 | `translate.daily_cap_usd` | none | The most spent in one KST day. Unset, or not a number above zero, means no call. | if used |
+| `translate.names_file` | none | A JSON file `{"<name in Latin letters>": "<its Korean form>"}` outside the repo. A person's name in item text stays as written, or takes the Korean form this file gives; the translator never guesses a spelling. Unset, missing or unreadable means names are kept as written (one line on stderr when it cannot be read). | |
 
 ## Gmail thread anchors: the link
 

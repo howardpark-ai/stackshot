@@ -117,6 +117,7 @@ PROBES = {      # row id -> function returning the names of the other boards the
     "strip-page-agents": p_listing,
     "project-verbs": p_listing,
     "slack-channel-dryrun": p_listing,
+    "translation-names-report": p_listing,
     "board-personal": lambda: {n for n, _k in personal_boards.kinds_in(str(BD))},
     "audit-red-minutes": lambda: set(red_minutes.view(0.0)["boards"]) - {_boards.main_name() or _boards.MAIN},
 }
@@ -130,6 +131,7 @@ STATIC = {      # row id -> [(file, text it must hold)]: the call the probe stan
     "unit-freshness": [("stackshot/tools/unit_freshness.py", "_boards.board_units()")],
     "strip-page-agents": [("stackshot/tools/strip_page_agents.py", "_boards.listing()"), ("stackshot/tools/strip_page_agents.py", "_boards.other_roles(")],
     "slack-channel-dryrun": [("stackshot/tools/slack_channel_dryrun.py", "_boards.listing()")],
+    "translation-names-report": [("stackshot/tools/translation_names_report.py", "_boards.listing()")],
     "board-personal": [("stackshot/core/personal_boards.py", "_boards.readable_in(")],
 }
 
