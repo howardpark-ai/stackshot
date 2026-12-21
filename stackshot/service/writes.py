@@ -171,17 +171,21 @@ def install(steps: Steps) -> None:
 
 
 def record_mover_write(item: dict[str, Any], before: dict[str, Any] | None, sender: str, author: tuple[str, str] | None) -> None:
-    """Stamp `mover_wrote_at` when this write is the mover's own or a member's: the audit's pr-ended check takes it as the answer (audit/pr_ended.py). `sender` is who the caller said it is, never a
-    writer the server filled in; it counts when it is a member, or the session that moved the item before this write or moves it after (a write that takes the item over). `author` is a member's answer
-    on the board or by mail. A script's label and another session match neither. Unlike `written_by`, a later write by someone else leaves the stamp standing."""
+    """Stamp `mover_wrote_at` when this write is by someone an audit finding on the item is addressed to: the audit's pr-ended check takes it as the answer (audit/pr_ended.py). `sender` is who the caller
+    said it is, never a writer the server filled in; it counts when it is a member, or the session that moved the item before this write or moves it after (a write that takes the item over), or, on an
+    item a member moves, the project's -main agent (his findings go there: audit_run.recipient). `author` is a member's answer on the board or by mail. A script's label and another session match none.
+    Unlike `written_by`, a later write by someone else leaves the stamp standing."""
     try:
         own = author is not None and author[1] in ("board", "mail")
         if not own and sender:
             own = _members.is_member(sender)
             if not own:
                 from stackshot.service import handoff as _handoff  # noqa: PLC0415
-                from stackshot.tools import board_report as _br  # noqa: PLC0415
-                own = any(_handoff.ho_same(sender, _br.mover_of(x)) for x in (before, item) if x)
+                movers = [_model.raw_mover(x) for x in (before, item) if x]
+                own = any(_handoff.ho_same(sender, m) for m in movers)
+                if not own and any(_members.is_member(m) for m in movers):
+                    project = str((item.get("metadata") or {}).get("project") or "")
+                    own = _handoff.ho_same(sender, _anc.fallback_main(project) or _cfg.audit_main())
         if own:
             item["mover_wrote_at"] = time.time()
     except Exception as e:  # noqa: BLE001  — an extra stamp: a failure never fails the write

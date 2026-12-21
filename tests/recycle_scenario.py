@@ -286,6 +286,19 @@ with TestClient(app) as c:
     d8 = rd(8); d8.pop("mover_wrote_at"); (T / "store/a/8.json").write_text(json.dumps(d8))
     _update_svc._update("a8", description="- The pull request merged; a member wrote this", sender=_cfg.owner())
     check("pr-ended: a member's write answers", not flagged(8), rd(8).get("mover_wrote_at"))
+    from stackshot.anchors import anchors as _anc
+    real_main, _anc.fallback_main = _anc.fallback_main, lambda *a, **k: "home-away"      # the project's -main agent, a session that moves neither item
+    try:
+        d8 = rd(8); d8.pop("mover_wrote_at"); (T / "store/a/8.json").write_text(json.dumps(d8))
+        _update_svc._update("a8", description="- The -main agent wrote on a session's item", sender="home-away")
+        check("pr-ended: the -main agent's write is no answer when a session is the mover", flagged(8), (rd(8)["metadata"].get("mover"), rd(8).get("mover_wrote_at")))
+        d8 = rd(8); d8["metadata"]["mover"] = _cfg.owner(); (T / "store/a/8.json").write_text(json.dumps(d8))
+        _update_svc._update("a8", description="- Another session wrote on the member's item", sender="home-skipped")
+        check("pr-ended: another session's write on a member's item is no answer", flagged(8), (rd(8)["metadata"].get("mover"), rd(8).get("mover_wrote_at")))
+        _update_svc._update("a8", description="- The -main agent wrote what the merge means", sender="home-away")
+        check("pr-ended: the -main agent's write answers when a member is the mover", not flagged(8), (rd(8)["metadata"].get("mover"), rd(8).get("mover_wrote_at")))
+    finally:
+        _anc.fallback_main = real_main
     res = c.post("/client/recycle-due", json={"item": "a1"})
     check("no token, no write", res.status_code == 401, res.text)
 for name, call in (("create", lambda: _wt_create.stackshot_create(subject="[home] y", description="- A thing", project="projects/alpha", owner="home-here")),
