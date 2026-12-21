@@ -10,7 +10,7 @@ The dry run also works before 0003 (it then has no `boards` table to read).
 For each board name that member_boards or board_addresses holds:
   kind    the registry's own `boards` row when it has one (a second run changes nothing); else the board's own config (`[board] kind` of its folder under [board_create] boards_dir, and the home
           instance's through `config.board_kind`, named as the members file knows it: core/personal_boards.py `kinds_in`); else the board is `unmapped`.
-  brain   a name ending in -brain (team-brain) is a board's brain access, not a board of its own: it takes its board's kind and roles, and is never counted as a personal board.
+  brain   a name ending in -brain (team-brain) is a board's brain access, not a board of its own: it takes its board's kind and roles, and is never counted as a personal board. A personal board's brain access may be held by that board's one user only; otherwise it counts among the personal boards with other than one user.
   role    a personal board's one user is its owner. On a shared board the user listed first in the registry (the lowest `members.ord`) is the owner and the others are members.
 The table prints one line per board: board, kind, where the kind came from, the users with their role. A user's name is printed as the registry holds it, except a name that is an address (it is printed
 as `member#<position>`): no address is printed, and never the database password. The last line is the summary:
@@ -83,7 +83,16 @@ def plan(links: list[tuple[str, int, str]], members: dict[str, int], address_boa
                 bp.users[0] = (bp.users[0][0], bp.users[0][1], "owner")
     out = Plan(boards, dict(members))
     out.unmapped = [b for b, bp in boards.items() if bp.kind is None]
-    out.bad_personal = [b for b, bp in boards.items() if bp.kind == "personal" and len(bp.users) != 1 and _store.brain_stem(b) is None]
+    def bad(b: str, bp: BoardPlan) -> bool:
+        stem = _store.brain_stem(b)
+        if bp.kind != "personal":
+            return False
+        if stem is None:
+            return len(bp.users) != 1
+        own = boards[stem].users if stem in boards else []      # a brain access: nobody but its board's one user
+        return len(bp.users) > 1 or bool(own and {n for n, _o, _r in bp.users} - {n for n, _o, _r in own})
+
+    out.bad_personal = [b for b, bp in boards.items() if bad(b, bp)]
     held: dict[str, int] = {n: 0 for n in members}
     for b, bp in boards.items():
         if bp.kind == "personal" and _store.brain_stem(b) is None:
@@ -103,6 +112,8 @@ def render(p: Plan) -> list[str]:
         out.append("unmapped boards (no registry row and no config of their own): " + ", ".join(p.unmapped))
     if p.bad_personal:
         out.append("personal boards with other than one user: " + ", ".join(p.bad_personal))
+    if held := [b for b in p.bad_personal if _store.brain_stem(b) is not None]:
+        out.append("brain access of a personal board held by someone other than its user: " + ", ".join(held))
     if p.bad_users:
         out.append("users with other than one personal board: " + ", ".join(p.bad_users))
     out.append(f"unmapped {len(p.unmapped)}, personal boards with other than one user {len(p.bad_personal)}, users with other than one personal board {len(p.bad_users)}")

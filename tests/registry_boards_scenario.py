@@ -303,6 +303,18 @@ try:
     check("both lack a personal board: K is 2, and a brain counts for none", sorted(pl.bad_users) == ["Ada", "Bea"], pl.bad_users)
     pp = bf.plan([("Ada", 0, "home"), ("Ada", 0, "home-brain")], {"Ada": 0}, [], {}, {"home": "personal"}, "main")
     check("a personal board with its brain is one personal board for its user, one user for the board", pp.clean() and pp.boards["home-brain"].kind == "personal" and pp.boards["home-brain"].users == [("Ada", 0, "owner")], (pp.bad_users, pp.bad_personal, pp.unmapped))
+    def said(pairs):
+        try:
+            store.plan_boards(pairs, {}, lambda: {"home": "personal", "dev": "shared"}, {}, set())
+        except store.RuleRefused as e:
+            return str(e)
+        return "no error"
+    for label, pairs in (("beside its user", P(("Ada", ["home", "home-brain"]), ("Bea", ["dev", "home-brain"]))), ("instead of its user", P(("Ada", ["home"]), ("Bea", ["dev", "home-brain"])))):
+        check(f"the writer's plan refuses a second user holding a personal board's brain access {label}", "brain access" in said(pairs), said(pairs))
+        held = [(n, {"Ada": 0, "Bea": 1}[n], b) for n, e in pairs for b in e["boards"]]
+        hp = bf.plan(held, {"Ada": 0, "Bea": 1}, [], {}, {"home": "personal", "dev": "shared"}, "main")
+        check(f"the backfill reports and refuses a second user holding a personal board's brain access {label}", not hp.clean() and hp.bad_personal == ["home-brain"]
+              and any("brain access" in line and "home-brain" in line for line in bf.render(hp)), bf.render(hp))
     check("a brain whose board nobody knows stays unmapped", bf.plan([("Ada", 0, "x-brain")], {"Ada": 0}, [], {}, {}, "main").unmapped == ["x-brain"])
     # the database, as the live registry is: start again at schema 2
     with admin() as c:
@@ -337,6 +349,12 @@ try:
         ids = {n: i for i, n in c.execute("SELECT id, name FROM members").fetchall()}
     e = refused([f"INSERT INTO boards VALUES ('bea-home-brain', 'personal')", f"INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES ({ids['Bea']}, 'bea-home-brain', 10, 'personal', 'owner')"])
     check("a personal board's brain is no second personal board for its user at the database", e is None, e)
+    brain_row = "INSERT INTO boards VALUES ('bea-home-brain', 'personal') ON CONFLICT DO NOTHING"
+    held = lambda who: f"INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES ({ids[who]}, 'bea-home-brain', 11, 'personal', 'owner')"
+    e = refused([brain_row, held("Bea"), held("Ada")])
+    check("the database refuses a second user on a personal board's brain access", getattr(getattr(e, "diag", None), "constraint_name", None) == "member_boards_personal_brain_user", e)
+    e = refused([brain_row, held("Ada")])
+    check("the database refuses another user as the only holder of a personal board's brain access", getattr(getattr(e, "diag", None), "constraint_name", None) == "member_boards_personal_brain_user", e)
     e = refused([f"INSERT INTO boards VALUES ('bea-second', 'personal')", f"INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES ({ids['Bea']}, 'bea-second', 10, 'personal', 'owner')"])
     check("a real second personal board is still refused", e is not None, e)
 finally:

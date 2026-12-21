@@ -184,6 +184,15 @@ def part_name():
     for owner in ("howard", "howardpark"):
         e = raised(bc.check_name, owner)
         check(f"name: the owner's {owner!r} is refused as reserved for the first board", isinstance(e, bc.CreateError) and "reserved for the first board" in str(e), e)
+    for name in ("second-brain", "lab-brain"):
+        e = raised(bc.check_name, name)
+        check(f"name: {name!r} is refused as the brain access ending", isinstance(e, bc.CreateError) and "brain access" in str(e), e)
+    ba = bc.board_addresses
+    roster = ba.Roster(("main", "lab", "old-brain"))
+    r = roster.refusal("second-brain", "lab")
+    check("name: a board cannot be renamed to a name ending -brain", r is not None and "brain access" in r[0], r)
+    check("name: a board that already has such an id keeps it", roster.refusal("old-brain", "old-brain") is None, roster.refusal("old-brain", "old-brain"))
+    check("name: the default name of a member who would end -brain is not one that does", ba.default_for("Second Brain", roster) == "second-brain-2", ba.default_for("Second Brain", roster))
     for name in ("lab", "main", "brain", "howard-2"):
         check(f"name: {name!r} passes board_names.valid", bc.board_names.valid(name) is None and bc.check_name(name) == name)
 

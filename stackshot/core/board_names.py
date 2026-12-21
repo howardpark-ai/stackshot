@@ -70,6 +70,16 @@ def aliases(address: str, board: str) -> tuple[str, ...]:
     return tuple(n for n in OWNER_NAMES if n != address)
 
 
+BRAIN = "-brain"      # the ending of a board's brain access name (`team-brain`): a link beside the board `team`, never a board of its own (registry/store.py brain_stem)
+
+
+def brain_refusal(name: str) -> str | None:
+    """The reason a NEW board cannot be created as, or renamed to, `name`: the `-brain` ending is kept for a board's brain access. None for any other name. Not part of valid(), which the brain backends' own names pass."""
+    if isinstance(name, str) and name.lower().endswith(BRAIN):
+        return f"the name {name[:40]!r} is reserved: a name ending in {BRAIN!r} is a board's brain access, which takes that board's kind and roles, so no board can be called that"
+    return None
+
+
 def _page_dirs() -> set[str]:
     """The first part of each configured page directory (`[pages] dirs`): the board's page route serves `/<dir>/<slug>`, so a board cannot have such a name. Read at the call; none when no config is loaded."""
     try:

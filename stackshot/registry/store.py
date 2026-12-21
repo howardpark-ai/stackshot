@@ -30,6 +30,7 @@ import contextlib
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator
 
+from stackshot.core import board_names as _board_names
 from stackshot.registry import connect as _connect
 
 SCHEMA = 2                      # the migration that holds `members.extra`: a database below it cannot be written
@@ -115,7 +116,7 @@ def config_kinds() -> dict[str, str]:
         return {}
 
 
-BRAIN = "-brain"
+BRAIN = _board_names.BRAIN
 
 
 def brain_stem(name: str) -> str | None:
@@ -129,7 +130,7 @@ def plan_boards(pairs: Pairs, known: dict[str, str], config: Callable[[], dict[s
 
     kind: the one `known` (the registry's) holds, else the one `config()` gives, else "shared". role: a personal board's one user is its owner; on a shared board a link keeps the role it had (`roles`),
     a new link is a member, and a board that had no members before (`had` lists the boards that had some) takes its first listed member as owner. A board that had members and would be left with none of
-    them an owner is refused, as is a personal board with two users and a user with two personal boards."""
+    them an owner is refused, as is a personal board with two users, its brain access held by anyone but its user, and a user with two personal boards."""
     users: dict[str, list[str]] = {}
     for name, entry in pairs:
         for b in parts_of(entry)[0]:
@@ -155,6 +156,8 @@ def plan_boards(pairs: Pairs, known: dict[str, str], config: Callable[[], dict[s
         if k == "personal":
             if stem is None and len(who) > 1:
                 raise RuleRefused(f"personal board {b!r} would have {len(who)} users: a personal board has one user")
+            if stem is not None and (len(who) > 1 or set(who) - set(users.get(stem, who))):
+                raise RuleRefused(f"{b!r} is the brain access of the personal board {stem!r}: only that board's one user may hold it")
             for n in who:
                 out[(n, b)] = "owner"
             if stem is None:
@@ -250,6 +253,7 @@ _RULES = {
     "member_boards_shared_has_owner": "a shared board would be left with members and no owner: make one of them its owner first",
     "member_boards_one_personal_per_user": "a user would have two personal boards: a user has one",
     "member_boards_one_user_per_personal_board": "a personal board would have two users: a personal board has one user",
+    "member_boards_personal_brain_user": "only the one user of a personal board may hold its brain access",
     "member_boards_personal_owner": "the user of a personal board has to be its owner",
     "member_boards_board_kind_fk": "a board is not in the boards table with that kind",
     "board_addresses_board_fk": "an address names a board that is not in the boards table",

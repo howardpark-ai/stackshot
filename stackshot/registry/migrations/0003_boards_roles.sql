@@ -47,4 +47,22 @@ $fn$;
 CREATE CONSTRAINT TRIGGER member_boards_shared_has_owner AFTER INSERT OR UPDATE OR DELETE ON member_boards
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION member_boards_owner_trigger();
 
+-- a personal board's brain access belongs to that board's one user and to nobody else. Deferred to the commit, like the owner rule below.
+CREATE FUNCTION member_boards_personal_brain_trigger() RETURNS trigger LANGUAGE plpgsql AS $fn$
+DECLARE
+    stem text := regexp_replace(NEW.board, '(.)-brain$', '\1');
+    access text := stem || '-brain';
+BEGIN
+    IF (SELECT count(DISTINCT member_id) FROM member_boards WHERE board = access AND kind = 'personal') > 1
+       OR EXISTS (SELECT 1 FROM member_boards own JOIN member_boards b ON b.board = access
+                  WHERE own.board = stem AND own.kind = 'personal' AND b.member_id <> own.member_id) THEN
+        RAISE EXCEPTION 'the brain access of a personal board is held by someone other than its user' USING ERRCODE = 'check_violation', CONSTRAINT = 'member_boards_personal_brain_user';
+    END IF;
+    RETURN NULL;
+END
+$fn$;
+
+CREATE CONSTRAINT TRIGGER member_boards_personal_brain_user AFTER INSERT OR UPDATE ON member_boards
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION member_boards_personal_brain_trigger();
+
 UPDATE registry_state SET schema_version = 3 WHERE id = 1;
