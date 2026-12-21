@@ -88,7 +88,7 @@ def shell(rec: dict[str, Any], version: str | None, in_shell: bool = False) -> s
                                 f'<span>{_esc(t("canvas.newer"))}</span><button type="button">{_esc(t("canvas.reload"))}</button></div>')
     return (f'<!doctype html><html lang="{_esc(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
             f'<title>{_esc(title)}</title><link rel="icon" href="{_esc(under("/favicon.svg"))}" type="image/svg+xml"><style>{_CSS}</style></head><body><header>{"".join(bar)}</header>{fresh}'
-            f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" data-items="{_esc(under(_gh.item_page("")))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
+            f'<iframe sandbox="allow-scripts" src="{_esc(address(number, version) + "/raw")}" data-items="{_esc(under(_gh.item_page("")))}" data-canvases="{_esc(under(_canvas.PATH + "/"))}" title="{_esc(name)}"></iframe><script>{_bar.SCRIPT}</script></body></html>')
 
 
 FIT_JS = r"""var FIT={};
@@ -148,7 +148,7 @@ def item_block(gid: str, fit: bool = False) -> tuple[str, bool]:
         n = rec["number"]
         src = f'{address(n)}/raw?v={rec["current"]["sha256"][:12]}' + ("&fit=1" if fit else "") + ("&decide=1" if fit and not older else "")      # only the newest canvas may decide: an older one is read
         title = _t("brief.canvas") + (f" {n}" if older else "")
-        return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{_esc(src)}" data-items="{_esc(under(_gh.item_page("")))}" title="{_esc(title)}" loading="{"lazy" if older else "eager"}"></iframe>'
+        return (f'<section class="bcanvas"><iframe sandbox="allow-scripts" src="{_esc(src)}" data-items="{_esc(under(_gh.item_page("")))}" data-canvases="{_esc(under(_canvas.PATH + "/"))}" title="{_esc(title)}" loading="{"lazy" if older else "eager"}"></iframe>'
                 f'<a class="bcanvas-open" href="{_esc(link(n))}">{_esc(_t("brief.canvas_open"))}</a></section>')
     out = one(recs[0], False)
     if len(recs) > 1:

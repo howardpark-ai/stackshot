@@ -33,6 +33,20 @@ def _keeps(tag: str) -> bool:
     return False
 
 
+_HTML_TAG = re.compile(r"<html(?=[\s/>])[^>]*>", re.I)
+
+
+def declared_lang(text: str) -> str:
+    """The language the page's own document declares, `<html lang="en">` (lower case, as written), or "" when it has no `html` tag or the tag gives no lang. A page that declares its language is served in it as written."""
+    m = _HTML_TAG.search(text)
+    if not m:
+        return ""
+    for a in _ATTR.finditer(m.group(0), len("<html")):
+        if a.group(1).lower() == "lang":
+            return next((g for g in a.groups()[1:] if g is not None), "").strip().lower()
+    return ""
+
+
 class _Tags:
     """The tags of a page, found left to right in one pass. A tag that never closes (a `<` with no `>` outside quotes after it) is text. A tag is read to its `>` in steps, each ending at a `>` or a quote;
     where one step ends decides the rest, so a step that led to a failure is remembered and a later tag that reaches it fails at once. A tag name runs on through every character but white space, `/` and `>`;

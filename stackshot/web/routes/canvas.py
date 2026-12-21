@@ -59,7 +59,7 @@ def _with_defaults(data: bytes, theme: str = "", fit: bool = False, rec: dict[st
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         return data
-    out = _canvas_page.served(text, theme, fit, under(_gh.item_page("")), _ui_canvas.decision_for(rec, text) if rec is not None else None)
+    out = _canvas_page.served(text, theme, fit, under(_gh.item_page("")), _ui_canvas.decision_for(rec, text) if rec is not None else None, under(_canvas.PATH + "/"))
     return data if out == text else out.encode("utf-8")
 
 

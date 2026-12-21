@@ -315,6 +315,8 @@ def canvas_wants(text: str) -> bool:
 
 def canvas_page(number: int, sha256: str, html: str) -> str | None:
     """The Korean copy of a page of canvas `number` whose bytes hash to `sha256`, made from its text nodes; None while the translator has not finished it (the English page is then what is served)."""
+    if _cnodes.declared_lang(html):      # the page says what language it is in (`<html lang>`): it is served as written, in that language
+        return None
     have = cached(canvas_gid(number))
     if canvas_mark(sha256) not in have:
         return None
@@ -323,8 +325,20 @@ def canvas_page(number: int, sha256: str, html: str) -> str | None:
 
 def canvas_title(number: int, title: str) -> str:
     """The Korean of a canvas's title, or the title itself when none is stored."""
-    ko = kept(cached(canvas_gid(number)), title) if title.strip() else None
+    if not title.strip() or declares_lang(number):
+        return title
+    ko = kept(cached(canvas_gid(number)), title)
     return ko or title
+
+
+def declares_lang(number: int) -> bool:
+    """Does the current page of canvas `number` declare its own language (`<html lang>`)? Such a canvas, its title with it, is never translated (`canvas_page`, `Translator.canvas`)."""
+    try:
+        rec = _canvas.read(number)
+        data = None if rec is None or rec["current"] is None else _canvas.page(number, rec["current"])
+        return data is not None and bool(_cnodes.declared_lang(data.decode("utf-8")))
+    except (_canvas.Unreadable, OSError, UnicodeDecodeError):
+        return False
 
 
 def item_names(item: dict[str, Any]) -> list[str]:
@@ -708,7 +722,7 @@ class Translator:
             text = None if data is None else data.decode("utf-8")
         except (_canvas.Unreadable, UnicodeDecodeError):
             return True
-        if rec is None or entry is None or text is None:
+        if rec is None or entry is None or text is None or _cnodes.declared_lang(text):      # a page that declares its language is never translated
             return True
         done = True
         if canvas_wants(rec["title"]):
