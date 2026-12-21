@@ -1056,6 +1056,44 @@ with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.St
 check("regenerate: an id the store lacks is refused, and one of --item or --backfill is required", rc_missing == 1 and rc_none == 2 and len(fixed.calls) == 1, (rc_missing, rc_none))
 configure()
 
+# ---------------------------------------------------------------- 25  sense: a phrase is read in the sense its item gives it (context to the call, never translated back); event names kept; a person's board answer is no board
+reset(); configure(enabled=True, daily_cap_usd=1)
+SCHOOL = "Confirm the school site for FHE School 2027 before the visa letters go out."
+one = put(1, "Plan the FHE School 2027 trip", goal="Get the team to the summer event in Seoul", next=SCHOOL)
+fake = Fake(); t = translator(fake); run(t, "a1", one)
+call = next(((sy, us) for sy, us in fake.calls if "school site" in us), ("", ""))
+check("sense: a string is sent with the item's subject and goal as context in the instructions", "Context of the item" in call[0] and "- subject: Plan the FHE School 2027 trip" in call[0] and "- goal: Get the team to the summer event in Seoul" in call[0], call[0][-600:])
+check("sense: the context is read-only: the user turn has the sentence alone, and the rules tell the model not to translate it", "subject:" not in call[1] and "summer event" not in call[1] and "never translate it" in call[0], call)
+check("sense: the sentence itself is not repeated in its own context", SCHOOL not in call[0], call[0][-600:])
+check("sense: the event name is told to the model as an event name", "event names, kept in the original: FHE School 2027, FHE School" in call[0], call[0][-600:])
+check("sense: the event name is protected in the sentence (a placeholder, restored in the stored Korean)", "FHE School" not in call[1] and "FHE School 2027" in cache_of("a1")["strings"].get(tr.key(SCHOOL), ""), (call[1], cache_of("a1")))
+check("sense: the context is not stored as a translation", all("summer event" not in v for v in cache_of("a1")["strings"].values()) and len(cache_of("a1")["strings"]) == 3, cache_of("a1"))
+check("sense: the rules name events and products as kept, and a term is not coined", "rump session" in tr.SYSTEM and "never coin a Korean term" in tr.SYSTEM and "never a board named after them" in tr.SYSTEM)
+# a long item: the context stays short
+reset(); big = put(1, "Plan the FHE School 2027 trip", goal="g " * 500, next=SCHOOL, reason="Lots of words here " * 200)
+fake = Fake(); t = translator(fake); run(t, "a1", big)
+check("sense: the context is bounded", all(len(sy) < len(tr.SYSTEM) + 1_200 + 600 for sy, _ in fake.calls), [len(sy) for sy, _ in fake.calls])
+# an event name the answer lost is thrown away, as any lost placeholder is
+reset(); one = put(1, "Plan the FHE School 2027 trip", next=SCHOOL)
+fake = Fake(answer=lambda u: "\n".join(f"{n}| {KO} " + re.sub(f"{tr._OPEN}\\d+{tr._CLOSE}", "", x) for n, x in sent_lines(u))); t = translator(fake); run(t, "a1", one)
+check("sense: an answer that drops the event name is rejected, never stored", cache_of("a1")["strings"] == {}, cache_of("a1"))
+# Dana's board answer
+DANA = "Dana's board answer on the booth layout is no option, so it stays as it is."
+reset(); one = put(1, "Pick the booth layout", reason=DANA)
+fake = Fake(); t = translator(fake); run(t, "a1", one)
+call = next(((sy, us) for sy, us in fake.calls if "board answer" in us), ("", ""))
+check("sense: a person's board answer is told to the model as the person's answer, with the item as context", "\"Dana's board answer\" is Dana's own answer on the item, never a board named Dana" in call[0] and "- subject: Pick the booth layout" in call[0], call[0][-500:])
+check("sense: a string with no such phrase carries no such line", all("own answer on the item" not in sy for sy, us in fake.calls if "board answer" not in us), [sy[-120:] for sy, _ in fake.calls])
+BOARD_KO, ANSWER_KO, OF_KO = chr(0xBCF4) + chr(0xB4DC), chr(0xB2F5) + chr(0xBCC0), chr(0xC758)
+pp = tr.prepare(DANA)
+for what, ans, ok in (("a board named after the person", f"Dana{OF_KO} {BOARD_KO} {ANSWER_KO}", False), ("the person's board, spaced", f"Dana {BOARD_KO} {ANSWER_KO}", False), ("the person's answer", f"{BOARD_KO}{OF_KO} Dana{OF_KO} {ANSWER_KO}", True)):
+    try:
+        pp.restore(f"1| {ans}"); got = True
+    except tr.Rejected:
+        got = False
+    check(f"sense: guard: {what}: {'kept' if ok else 'rejected'}", got == ok, (ans, got))
+configure()
+
 # ---------------------------------------------------------------- the request to the service
 req =tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
 check("request: item text goes in the user turn, the instructions in system", req["system"] == [{"text": "sys"}] and req["messages"] == [{"role": "user", "content": [{"text": "1| text"}]}] and req["inferenceConfig"] == {"maxTokens": 500}, req)
