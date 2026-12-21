@@ -43,6 +43,8 @@ def reading(cookies: Mapping[str, str]) -> Iterator[None]:
 def _cached(item: dict[str, Any]) -> dict[str, str]:
     """{source string: its Korean} of the item's fields that are translated."""
     have = _translate.cached(str(item.get("gid") or ""))
+    if _translate.held(str(item.get("gid") or ""), item, have):      # an open decision whose Korean is not all stored: the whole item in English, never a mix
+        return {}
     return {s: ko for s in _translate.item_strings(item) if (ko := _translate.kept(have, s)) is not None} if have else {}
 
 
@@ -112,6 +114,11 @@ def _line(line: str, words: Mapping[str, str]) -> str | None:
     if m and m.group(2) in words:
         return prefix + m.group(1) + words[m.group(2)]
     return None
+
+
+def active() -> bool:
+    """Is the item being drawn read in Korean right now (inside `drawing`, with a translation to use)?"""
+    return bool(_WORDS.get()) and _i18n.current() == _translate.LANG
 
 
 def tr(text: Any) -> Any:

@@ -674,6 +674,7 @@
   "item.no_outcome": "no outcome recorded",
   "item.sr": "{word}: ",
   "item.step.decided": "Decided",
+  "item.step.picked": "picked: {label}",
   "item.step.todo": "To do",
   "item.step.done": "Done",
   "item.step.dropped": "Dropped",
