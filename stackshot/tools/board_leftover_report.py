@@ -9,7 +9,9 @@ Stage 1 (every board `boards.listing()` finds), one line for each board and a to
   on two boards   of those, the ones another board lists too (`board_check.on_two_boards`: the check `stackshot board check` and the audit make)
   changed cells   the dry run of moving the agent lists into the board's own record: an agent entry the move would add. Two sources, both read from the board's own files and nothing written:
                   a pending agent of an active project that has an entry (`pending_agents` of the record file) the entry does not list yet, and a session of the board's own roles (`roles-own.json` of its
-                  state folder, an entry that is not renamed away) that no project of its record lists and that is no personal board's user agent. 0 when each board's own record already holds its agents.
+                  state folder, an entry that is not renamed away) that no project of its record lists and that is no personal board's user agent. Not a cell: a session whose project is an archived entry of
+                  the record (the page of a retired project still names its agents; the move folds nothing into an archived entry), and a session that another board's record lists (it is that board's agent:
+                  adding it here would put it on two boards). 0 when each board's own record already holds its agents.
 
 Stage 2 (only with `--board`), what is left of some projects on one board: `--board` is a board of the listing by its folder name, its `[behind_frontdoor] board_name`, or the main board when that is its name; `--page` (repeatable) is a
 project page key, and `--brain` the name of a `[[brains]]` entry:
@@ -65,10 +67,11 @@ def _listed(entries: dict[str, dict[str, Any]]) -> dict[str, set[str]]:
     return out
 
 
-def changed_cells(b: _boards.Board, users: set[str]) -> list[str]:
-    """The agent entries a move of the agent lists into the record of `b` would add, as `<source>: <name>` (see the module text). Reads only."""
+def changed_cells(b: _boards.Board, users: set[str], elsewhere: frozenset[str] | set[str] = frozenset()) -> list[str]:
+    """The agent entries a move of the agent lists into the record of `b` would add, as `<source>: <name>` (see the module text). `elsewhere`: the names (case-folded) another board's record lists. Reads only."""
     doc = _doc(b)
     ents = _entries(doc)
+    archived = {str(e.get("page", "")).strip().strip("/") for e in ents.values() if str(e.get("status", "")).strip().lower() == "archived"}
     listed = _listed(ents)
     held = set().union(*listed.values()) if listed else set()
     out: list[str] = []
@@ -88,7 +91,9 @@ def changed_cells(b: _boards.Board, users: set[str]) -> list[str]:
             if not isinstance(n, str) or not isinstance(e, dict) or not isinstance(e.get("role"), str) or e.get("renamed_to"):
                 continue
             fold = n.strip().casefold()
-            if fold not in held and fold not in users:
+            if str(e.get("project", "")).strip().strip("/") in archived:
+                continue                                        # the page of a retired project still names it: the move folds nothing into an archived entry (as for a pending agent)
+            if fold not in held and fold not in users and fold not in elsewhere:
                 out.append(f"roles: {n}")
     return out
 
@@ -104,7 +109,7 @@ def stage1(boards: list[_boards.Board], skipped: list[tuple[str, str]]) -> dict[
         held = sorted(n for n, where in mine.items() if any(w == b.name for w, _ in where))
         name = _boards.main_name() if b.main else _boards.board_name_of(b)
         off = sorted(f["name"] for f in _par.off_names(b, name)) if name else None
-        cells = changed_cells(b, users)
+        cells = changed_cells(b, users, {n.strip().casefold() for n, where in mine.items() if any(w != b.name for w, _ in where)})
         rows.append({"board": b.name, "name": name, "agents": len(held), "off_name": None if off is None else len(off), "off_names": off or [],
                      "on_two_boards": sorted(n for n, where in two.items() if any(w == b.name for w, _ in where)), "changed_cells": cells})
     return {"boards": rows, "agents": sum(r["agents"] for r in rows), "changed_cells": sum(len(r["changed_cells"]) for r in rows),
