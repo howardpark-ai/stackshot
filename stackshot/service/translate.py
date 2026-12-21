@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, NamedTuple
 
 from stackshot.core import config as _cfg
+from stackshot.core.keep_span import KEEP, unkeep  # noqa: F401  (unkeep is the pages' too)
 from stackshot.core import filecache as _fc
 from stackshot.core import readonly as _ro
 from stackshot.core import store as _cstore
@@ -255,6 +256,7 @@ def wants(source: str) -> bool:
     """Is there English here to translate? Not when it is longer than a field that is sent, or when, code and links aside, it has fewer than 12 Latin letters or Hangul at least a sixth as many; except Korean text that holds an English word of its own (`_stray_english`), which is sent."""
     if len(source) > MAX_CHARS:
         return False
+    source = KEEP.sub(" ", source)          # what an author marked to keep is no reason to translate
     # a link target and a URL scheme have a length limit, so that text full of openings that never close is still read in linear time
     prose = re.sub(r"```.*?(?:```|\Z)|`[^`\n]*`|\]\([^)\n]{0,2000}\)|[A-Za-z][A-Za-z0-9+.-]{0,40}://\S+", " ", source, flags=re.S)
     latin = len(_LATIN.findall(prose))
@@ -342,6 +344,8 @@ def canvas_wants(text: str) -> bool:
 
 def canvas_page(number: int, sha256: str, html: str) -> str | None:
     """The Korean copy of a page of canvas `number` whose bytes hash to `sha256`, made from its text nodes; None while the translator has not finished it (the English page is then what is served)."""
+    if _cnodes.declared_lang(html):      # the page says what language it is in (`<html lang>`): it is served as written, in that language
+        return None
     have = cached(canvas_gid(number))
     if canvas_mark(sha256) not in have:
         return None
@@ -350,8 +354,20 @@ def canvas_page(number: int, sha256: str, html: str) -> str | None:
 
 def canvas_title(number: int, title: str) -> str:
     """The Korean of a canvas's title, or the title itself when none is stored."""
-    ko = kept(cached(canvas_gid(number)), title) if title.strip() else None
+    if not title.strip() or declares_lang(number):
+        return title
+    ko = kept(cached(canvas_gid(number)), title)
     return ko or title
+
+
+def declares_lang(number: int) -> bool:
+    """Does the current page of canvas `number` declare its own language (`<html lang>`)? Such a canvas, its title with it, is never translated (`canvas_page`, `Translator.canvas`)."""
+    try:
+        rec = _canvas.read(number)
+        data = None if rec is None or rec["current"] is None else _canvas.page(number, rec["current"])
+        return data is not None and bool(_cnodes.declared_lang(data.decode("utf-8")))
+    except (_canvas.Unreadable, OSError, UnicodeDecodeError):
+        return False
 
 
 def item_names(item: dict[str, Any]) -> list[str]:
@@ -416,6 +432,7 @@ class Prepared:
     parts: list[Any]
     polite: bool = True         # the answer must be in the polite register (a canvas page's text nodes are not held to it)
     mapped: dict[str, str] = field(default_factory=dict)        # the names file's pairs: the Korean form of each that stands in a line must stand in its answer
+    held: dict[str, str] = field(default_factory=dict)      # {token: the span an author marked to keep as written}: the model never sees a span, only its token
     context: str = ""           # the item's neighbouring text (`item_context`): read for sense, never translated
     events: tuple[str, ...] = ()        # the item's event names, told to the model beside the context
     fixes: dict[str, str] = field(default_factory=dict)         # names the last answer for this string got wrong (`NameRejected`): the retry says so
@@ -508,7 +525,29 @@ class Prepared:
     def join(self, lines: list[str]) -> str:
         """The field with `lines`, one for each line that was sent and in its order, put among the lines that were kept."""
         rest = iter(lines)
-        return "\n".join(p if isinstance(p, str) else next(rest) for p in self.parts)
+        out = "\n".join(p if isinstance(p, str) else next(rest) for p in self.parts)
+        if self.held:
+            out = re.sub("|".join(re.escape(t) for t in sorted(self.held, key=len, reverse=True)), lambda m: self.held[m.group(0)], out)
+        return out
+
+
+# A span an author wants left as written, in any language view: `{keep}text{/keep}` (the text may run over several lines). It is cut out before the call and put back, markers and all, after it; the pages draw it without the markers
+# (`unkeep`, which web/render.py calls). Each span is a token that the protect patterns above already read as one mark (snake_case), so the model never sees the text and has to place the token.
+def prepare_kept(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
+    """`prepare`, with every keep span held back from the model and put back by `join` byte for byte."""
+    held: dict[str, str] = {}
+    pad = "_"
+    while f"keptspan{pad}" in source:
+        pad += "_"
+
+    def hold(m: re.Match) -> str:
+        token = f"keptspan{pad}{len(held)}"
+        held[token] = m.group(0)
+        return token
+
+    prepared = prepare(KEEP.sub(hold, source), names, mapped)
+    prepared.held = held
+    return prepared
 
 
 def prepare(source: str, names: list[str] | tuple[str, ...] = (), mapped: dict[str, str] | None = None) -> Prepared:
@@ -677,7 +716,7 @@ class Translator:
             return True
         if self.unsaved[gid, k] >= MAX_TRIES:
             return False                    # not sent again by this process; after a restart the item is still due
-        prepared = prepare(source, names, names_map())
+        prepared = (prepare_kept if put is None else prepare)(source, names, names_map())      # a canvas page's text nodes are page text, not item text: a literal `{keep}` there is its own words
         prepared.context, prepared.events = context, events
         prepared.fixes = self.fixes.get((gid, k), {})
         prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
@@ -712,7 +751,7 @@ class Translator:
             text = None if data is None else data.decode("utf-8")
         except (_canvas.Unreadable, UnicodeDecodeError):
             return True
-        if rec is None or entry is None or text is None:
+        if rec is None or entry is None or text is None or _cnodes.declared_lang(text):      # a page that declares its language is never translated
             return True
         done = True
         if canvas_wants(rec["title"]):

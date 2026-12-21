@@ -182,6 +182,53 @@ canvas(9, chr(0xD55C) * 12, ["<html><body><p>".encode() + (chr(0xD55C) * 20).enc
 fake3 = Fake(); translator(fake3).canvas(9)
 check("translator: a page that is Korean already sends nothing", not fake3.calls, fake3.calls)
 
+# a deliverable keeps its own language: a Korean draft and an English draft on one page
+KDRAFT = chr(0xC624) + chr(0xB298) + " " + chr(0xCD9C) + chr(0xC2DC) + chr(0xD588) + chr(0xC2B5) + chr(0xB2C8) + chr(0xB2E4)
+EDRAFT = "Draft post: we shipped the board today &amp; it is <b>live</b>."
+P3 = ('<html><body><p>Review the two drafts below.</p>'
+      f'<section data-deliverable-lang="en"><h2>English draft</h2><div><p>{EDRAFT}</p></div><p>Thanks for reading</p></section>'
+      f'<section data-deliverable-lang="ko"><p>{KDRAFT}</p></section>'
+      '<p translate="no">Ship note kept as written</p><p TRANSLATE=No>Upper case kept too</p><span translate=no>Unquoted kept</span>'
+      '<div translate="no"><div>Inner box</div><script>var s = "</div>";</script>Tail after inner</div>'
+      '<p translate="yes">Plain words after</p><pre>Fenced block text</pre><p>Run <code>make check</code> now</p>'
+      '<img translate="no" alt="x"><p>Words after a void tag</p></body></html>').encode()
+sha40 = canvas(40, "Drafts to send", [P3])
+fake4 = Fake(); translator(fake4).canvas(40)
+sent4 = "\n".join(fake4.calls)
+kept4 = ("English draft", "Draft post", "Thanks for reading", "Ship note", "Upper case kept", "Unquoted kept", "Inner box", "Tail after inner", KDRAFT, "Fenced block", "make check")
+check("deliverable: no text of a deliverable, translate=no element, pre or code is sent", not any(k in sent4 for k in kept4), sent4)
+check("deliverable: the text around them is sent", all(k in sent4 for k in ("Review the two drafts below.", "Plain words after", "Words after a void tag")), sent4)
+ko_page = tr.canvas_page(40, sha40, P3.decode())
+check("deliverable: the Korean view keeps each deliverable block byte for byte", all(b in ko_page for b in (
+    f'<section data-deliverable-lang="en"><h2>English draft</h2><div><p>{EDRAFT}</p></div><p>Thanks for reading</p></section>',
+    f'<section data-deliverable-lang="ko"><p>{KDRAFT}</p></section>',
+    '<p translate="no">Ship note kept as written</p><p TRANSLATE=No>Upper case kept too</p><span translate=no>Unquoted kept</span>',
+    '<div translate="no"><div>Inner box</div><script>var s = "</div>";</script>Tail after inner</div>',
+    "<pre>Fenced block text</pre>")), ko_page)
+check("deliverable: the other text is translated", KO in ko_page and ko_page.count(KO) == 3, ko_page)
+check("deliverable: a page with no mark gives the same nodes", ct.nodes("<div><p>Plain</p></div>") == ["Plain"] and ct.nodes('<p translate="yes">Yes</p><p data-deliverable-lang="">Empty</p>') == ["Yes", "Empty"], ct.nodes('<p translate="yes">Yes</p><p data-deliverable-lang="">Empty</p>'))
+check("deliverable: an element that never closes keeps the rest of the page", ct.nodes('<p>Before</p><div translate="no"><p>Open to the end') == ["Before"], ct.nodes('<p>Before</p><div translate="no"><p>Open to the end'))
+
+# a literal `{keep}` in a canvas text is the page's own words: the item-text marker does not apply there, so the span is sent like any text
+KEEPNOTE = "{keep}Words in a marked span here{/keep}"
+shaK = canvas(48, "A page that shows a marker", [f"<html><body><p>{KEEPNOTE}</p></body></html>".encode()])
+fakeK = Fake(); translator(fakeK).canvas(48)
+check("canvas text: a literal keep marker is page text, sent and translated like any other", any("Words in a marked span here" in c for c in fakeK.calls), fakeK.calls)
+
+# a page that declares its language (`<html lang>`) is served in it as written, never translated: English or Korean, whatever the reader's language
+PAGE_EN = "<!doctype html><html lang=\"en\"><head><title>Plan</title></head><body><h1>The release plan</h1><p>The team ships the new board on Monday morning.</p></body></html>"
+BARE_EN = PAGE_EN.replace(' lang="en"', "")
+shaB = canvas(42, "A plan written in English", [BARE_EN.encode()])
+translator(Fake()).canvas(42)                  # before the page declared its language, it was translated: the copy and its title are in the store
+check("declared language: a page with no lang is translated, as before", tr.canvas_page(42, shaB, BARE_EN) is not None and tr.canvas_title(42, "A plan written in English") != "A plan written in English", "")
+shaD = canvas(42, "A plan written in English", [PAGE_EN.encode()])      # the same canvas, now its current page declares `en`
+check("declared language: the page and its title are served as written, even where an older copy of the words is stored", tr.canvas_page(42, shaD, PAGE_EN) is None and tr.canvas_title(42, "A plan written in English") == "A plan written in English", "")
+shaN = canvas(43, "A plan written in English", [PAGE_EN.encode()])
+fake5 = Fake(); done5 = translator(fake5).canvas(43)
+check("declared language: nothing of the page or its title is sent, and the page is never marked translated", done5 is True and not fake5.calls and not any(k.startswith("page:") for k in cache_of("canvas-43").get("strings", {})) and tr.canvas_page(43, shaN, PAGE_EN) is None and tr.canvas_title(43, "A plan written in English") == "A plan written in English", (fake5.calls, cache_of("canvas-43")))
+check("declared language: the Korean-declared page is as written too", tr.canvas_page(44, canvas(44, "Plan", [PAGE_EN.replace('"en"', '"ko"').encode()]), PAGE_EN.replace('"en"', '"ko"')) is None , "")
+check("declared language: what counts as a declaration", [ct.declared_lang(x) for x in ('<html lang="en">', "<HTML LANG='ko-KR' class=x>", "<html lang=en>", "<html>", '<html lang="">', "<p lang=\"en\">x</p>", "<htmlx lang=en>", "", '<html data-lang="en">')] == ["en", "ko-kr", "en", "", "", "", "", "", ""], [ct.declared_lang(x) for x in ('<html lang="en">', "<html>")])
+
 
 class Failing(Fake):
     def __call__(self, system, user, max_tokens):

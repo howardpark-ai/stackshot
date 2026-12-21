@@ -56,6 +56,9 @@ item(7, "[home] done item", status="completed", su=now - 2 * DAY, outcome="done"
 item(8, "[home] history item", mover="home-other", next="home-other: x", written_by="home-other")
 item(9, "[home] no ask item", mover="home-other", next="home-other: x", needs=["home-other"])
 HOH = {"to": "Oliver", "from": "home-here", "at": now - 600, "delivered_at": None, "taken_at": None, "no_clock": True}      # a real hand-off to the owner carries no clock
+KEPT = "{keep}Send this out. Then wait.{/keep}"      # a span kept as written: two sentences, which the page splits into bullets
+item(95, "[home] keep markers", mover="Oliver", needs=["decision"], ask=f"Decide: whether to ship {KEPT} · Recommend: ship · Stakes: {KEPT} · By: no date",
+     options=[{"label": "Ship", "line": f"Ship it {KEPT}", "recommended": True}, {"label": "Wait", "line": "Wait a week", "recommended": False}], next="Oliver: decide")
 item(60, "[home] your call, handed to Oliver", mover="Oliver", needs=["decision"], ask=ASK, options=OPTS, next="Oliver: decide", handoff=HOH)
 item(61, "[home] your step, handed to Oliver", mover="Oliver", state="your-step", step="`uv run tools/x.py --go` and say done", next="home-other: check it", handoff=HOH)
 item(62, "[home] handed to a session, not taken", mover="home-other", next="home-other: x", handoff={"to": "home-other", "from": "home-here", "at": now - 600, "delivered_at": now - 590, "taken_at": None})
@@ -566,6 +569,13 @@ def title_panel_problems(p):
     if p.count('<aside id="panel"') != 1 or p.count("</div><script>") < 1: bad.append("panel not once / no script")
     return bad
 check("title and panel: the item page has the home title as a link to / and the same side panel", title_panel_problems(page("a1")) == [], title_panel_problems(page("a1")))
+
+# ---- the `{keep}` markers of a span kept as written are never drawn: not in the ask, an option line, nor the facts the brief draws
+from stackshot.web.ui import brief as ui_brief
+kp = page("a95", answer=BOX); kf = ui_brief._facts(bd, "a95", {"stakes": KEPT, "by": KEPT})
+check("keep: the item page draws the ask and an option line without the markers, the kept text whole", "keep}" not in kp and "Send this out. Then wait." in html.unescape(re.sub(r"<[^>]+>", "", kp)), re.findall(r".{30}keep\}.{30}", kp)[:3])
+check("keep: the brief's facts draw the kept text without the markers", "keep}" not in kf and "Send this out. Then wait." in kf, kf)
+check("keep: a text of two sentences in a span, split into bullets, leaves no marker", "keep}" not in ui_render.nested_html(ui_render.sentences(KEPT + " Then more.")) and "keep}" not in ui_render.linkify(KEPT), ui_render.nested_html(ui_render.sentences(KEPT)))
 
 if fails: print(f"FAILED: item page scenario, {len(ran)} checks, {len(fails)} failed"); sys.exit(1)
 print(f"ok: item page scenario, {len(ran)} checks")

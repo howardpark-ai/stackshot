@@ -253,9 +253,10 @@ What a browser enforces from these headers is tests/canvas_check.py (CI).
         frames = re.findall(r"<iframe\b[^>]*>", r.text)
         check("link: /canvas/<n> opens the imported page", r.status_code == 200 and len(frames) == 1 and 'src="/canvas/7/raw"' in frames[0], (r.status_code, frames))
         check("shell: the frame is sandboxed with scripts only", len(frames) == 1 and re.findall(r'sandbox="([^"]*)"', frames[0]) == ["allow-scripts"], frames)
-        check("shell: the frame names the board's item address, so its parent opens an item of the board itself and nothing else", len(frames) == 1 and 'data-items="/items/"' in frames[0], frames)
+        check("shell: the frame names the board's item address, so its parent opens an item of the board itself and nothing else", len(frames) == 1 and 'data-items="/items/"' in frames[0] and 'data-canvases="/canvas/"' in frames[0], frames)
         check("shell: the one script (named by the policy's hash) opens a link from the frame by message, validated here, and never in the frame",
-              "window.addEventListener('message'" in r.text and "canvasLink" in r.text and "window.open" not in r.text and "location.href=p+k" in r.text and len(re.findall(r"<script>", r.text)) == 1, r.text[-1800:])
+              "window.addEventListener('message'" in r.text and "canvasLink" in r.text and "window.open" not in r.text and "location.href=p+k" in r.text and "data-canvases" in r.text and "location.href=a.pathname" in r.text and len(re.findall(r"<script>", r.text)) == 1, r.text[-1800:])
+        check("raw: the page names the board's canvas address too, so a link to another canvas (the language link) is opened by the shell, not in the frame", 'C="/canvas/"' in get("/canvas/7/raw").text, get("/canvas/7/raw").text[-900:])
         check("raw: the page is served with the link script naming the board's item address, and the script opens and sends nothing else", 'var P="/items/"' in get("/canvas/7/raw").text and "window.open" not in get("/canvas/7/raw").text, get("/canvas/7/raw").text[-900:])
         check("shell: the number, the title, the item's link, the way back to the board", all(x in r.text for x in ("Canvas 7", "Release plan", 'href="/items/a1"', 'href="/"')), r.text[-1500:])
         hrefs = re.findall(r'href="(/canvas/7/versions/[^"]+)"', r.text)
@@ -690,8 +691,12 @@ recommendation); the default link color a page without one is served with (reada
     out = P.served(LINKED, items=IT)
     check("links: a page with a link gets the link script, once, in its head, named with the board's item address", out.count("<script data-canvas-links>") == 1 and out.index("data-canvas-links") < out.index("</head>") and 'var P="/items/"' in out, out[:300])
     check("links: the script stops only a link to an item of this board (same origin, the item address, a plain id) and sends it to the parent; nothing else is stopped or opened",
-          "parent.postMessage({canvasLink:u.href},'*')" in out and out.count("preventDefault") == 1 and "u.origin!==O||u.pathname.indexOf(P)!==0" in out and "if(parent===window)return" in out
+          "parent.postMessage({canvasLink:u.href},'*')" in out and out.count("preventDefault") == 1 and "if(u.origin!==O)return" in out and "n.indexOf(P)===0" in out and "if(parent===window)return" in out
           and "window.open" not in out and "_blank" not in out and "location" not in out.replace("location.href", ""))
+    CV = "/canvas/"
+    outc = P.served(LINKED, items=IT, canvases=CV)
+    check("links: a canvas of the board is named too, and a link to one (a number, perhaps a version) is sent to the parent, not loaded in the frame", 'C="/canvas/"' in outc and "n.indexOf(C)===0" in outc and "versions" in outc and outc.count("preventDefault") == 1 and 'C=""' in out, outc[:600])
+    check("links: a canvas address that is no path is not taken", 'C=""' in P.served(LINKED, items=IT, canvases='/a"</script>/') and 'C=""' in P.served(LINKED, items=IT, canvases="javascript:x"))
     check("links: with no item address given the page is served with no link script", "data-canvas-links" not in P.served(LINKED) and "data-canvas-links" not in P.served(LINKED, items="javascript:x") and "data-canvas-links" not in P.served(LINKED, items='/a"</script>/'))
     check("links: a page with a script (it may build links) gets it too, a page with neither does not",
           "data-canvas-links" in P.served("<body><script>document.body.append('x')</script></body>", items=IT) and "data-canvas-links" not in P.served("<body><p>hi</p></body>", items=IT) and "data-canvas-links" not in P.served("<body><a>x</a></body>", items=IT))

@@ -30,6 +30,7 @@ from stackshot.model import states as _states   # an open item's stored state, o
 from stackshot.waits import waiting as _wt   # what an item waits on and whose move it is (waiting.py)
 from stackshot.waits import watchers as _watchers   # a relay or "stop waiting?" question may mark no option recommended (options_of)
 from stackshot.anchors import anchor_scope as _ascope   # which anchors count for an item, from every project's page (anchor_scope.py)
+from stackshot.core import keep_span as _keep   # unkeep: the `{keep}` markers of a span the author keeps as written are not drawn
 from stackshot.web import itempage as _ip  # the item page's words on the item model: since, next lines
 from stackshot.model import steps as _steps   # the checklist behind next: done, dropped and open steps (steps.py)
 from stackshot.waits import dated_wait as _dw   # a stored doing item whose open steps are all dated for a later day reads as waiting (dated_wait.py)
@@ -133,6 +134,7 @@ def sentences(text):
     """→ [(level, text)]: newlines split paragraphs; a paragraph starting with "- " / "• " is a sub-bullet
 (level 1, kept whole) under the previous bullet; other paragraphs split into one sentence per bullet."""
     parts = []
+    text = _keep.unkeep(str(text or ""))      # before the split: a span of two sentences would leave a marker in each bullet
     for para in split_outside(text, r"\n+"):
         if re.match(r"^\s*[-•]\s+", para): parts.append((1, re.sub(r"^\s*[-•]\s+", "", para).strip()))
         else: parts += [(0, x) for x in _sent(para)]
@@ -601,7 +603,7 @@ def _bare_link(addr):
 def linkify(text):
     """[label](url) → labelled link; a bare url → link with a domain-derived label. Never a raw URL. A `backticked` span →
     <code>, its text verbatim and never linked."""
-    text, out, i = str(text), [], 0
+    text, out, i = _keep.unkeep(str(text)), [], 0      # the `{keep}` markers of a span kept as written are never drawn, whichever path reaches the text
     for m in _LINK_OR_CODE.finditer(text):
         out.append(_linkify_run(text[i:m.start()])); i = m.end()
         out.append(f"<code>{esc(m.group(3))}</code>" if m.group(3) is not None
@@ -729,11 +731,13 @@ def _md_prep(text):
     return "\n".join(out)
 def md_block(text):
     """Item text (a description, a comment) → HTML, block level: the safe markdown subset above, after _md_prep."""
+    text = _keep.unkeep(str(text or ""))
     md = _md()
     if md is None: return "<ul>" + nested_html(sentences(text)) + "</ul>"     # no parser: the text as it was shown before, escaped, one bullet per sentence
     return md.render(_md_prep(text))
 def md_inline(text):
     """One line (a Next step) → HTML, inline level: bold, italic, code and links only, no block."""
+    text = _keep.unkeep(str(text or ""))
     md = _md()
     return linkify(text) if md is None else md.renderInline(str(text or ""))
 # what a mention never reaches in escaped HTML (Board.mentions): an existing link, code, a tag (its attributes, an href), a

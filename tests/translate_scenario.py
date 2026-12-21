@@ -1056,6 +1056,22 @@ with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.St
 check("regenerate: an id the store lacks is refused, and one of --item or --backfill is required", rc_missing == 1 and rc_none == 2 and len(fixed.calls) == 1, (rc_missing, rc_none))
 configure()
 
+# ---------------------------------------------------------------- a span the author keeps as written
+DRAFT = "Hi team, the board shipped today &amp; it is <b>live</b>.\n\nThanks, see you Monday at tracker#12."
+SRC = f"Please send this post to the channel after review:\n{{keep}}{DRAFT}{{/keep}}\nThen close the item once it is posted."
+p = tr.prepare_kept(SRC)
+sent = p.request()
+check("keep: the marked span is not sent, the words around it are", "Hi team" not in sent and "Thanks" not in sent and "{keep}" not in sent and "Please send this post" in sent and "Then close the item" in sent, sent)
+out = p.restore(good(sent))
+check("keep: the span comes back byte for byte, markers and all, and the rest is translated", "{keep}" + DRAFT + "{/keep}" in out and out.count(KO) == 2, out)
+shown = tr.unkeep(out)
+check("keep: shown without the markers, in the same text", "{keep}" not in shown and "{/keep}" not in shown and DRAFT in shown and KO in shown, shown)
+from stackshot.web.ui import render_text as _rt   # noqa: E402
+check("keep: a page draws the item text without the markers, in either language", all("keep}" not in _rt.md_block(x) and "keep}" not in _rt.md_inline(x) for x in (SRC, out)), _rt.md_block(out))
+check("keep: a field that is only a kept span is not sent", not tr.wants("{keep}" + "Hello team, here is the post we will send out on Monday morning." + "{/keep}"), "")
+check("keep: a second span and a token typed by a person are held too", tr.prepare_kept("Open it. {keep}One two three{/keep} then {keep}four five six{/keep} keptspan_0 and more words here.").restore(good(tr.prepare_kept("Open it. {keep}One two three{/keep} then {keep}four five six{/keep} keptspan_0 and more words here.").request())).count("keep}") == 4, "")
+check("keep: an unclosed marker is plain text", "{keep}" in tr.prepare_kept("Words {keep} that never close here at all today.").request() and "{keep}" in tr.unkeep("a {keep} b"), "")
+
 # ---------------------------------------------------------------- 25  sense: a phrase is read in the sense its item gives it (context to the call, never translated back); event names kept; a person's board answer is no board
 reset(); configure(enabled=True, daily_cap_usd=1)
 SCHOOL = "Confirm the school site for FHE School 2027 before the visa letters go out."
