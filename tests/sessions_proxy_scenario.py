@@ -332,7 +332,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     _mbl.enabled = lambda: True      # the shell (the header's icon group) is drawn: it needs the front door's members file, which this suite has no use for
     _board_home_drop()
     adm, mem, out = req("GET", "/closed", ADA)[0].text, req("GET", "/closed", BEA)[0].text, req("GET", "/closed")[0]
-    check("the owner's page has the Sessions link, with no marker left", 'href="/sessions/"' in adm and "\x00sess\x00" not in adm, ('href="/sessions/"' in adm, "\x00sess\x00" in adm, adm[:300]))
+    check("the owner's page has no Sessions icon in its header (the sala menu holds the way to the manager), and no marker", 'href="/sessions/"' not in adm and 'sbtn' not in adm and "\x00sess\x00" not in adm, ('href="/sessions/"' in adm, "sbtn" in adm, "\x00sess\x00" in adm))
     check("a member who is no owner has no link and no marker", 'href="/sessions/"' not in mem and "\x00sess\x00" not in mem)
     check("no link and no marker on a page drawn for nobody", 'href="/sessions/"' not in out.text and "\x00sess\x00" not in out.text)
     _cfg.CFG["sessions_proxy"] = {}

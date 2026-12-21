@@ -99,9 +99,6 @@ def _at(path: str) -> str:
 def _audit_js() -> str:
     """The Audit card's script for a page's panel: its `/audit/status` and `/audit/now` at the root in the `/` shell (`_at`), as the module's text (filled with the prefix at import) otherwise."""
     return _AUDIT_JS.replace(PREFIX + "/audit/", _at("/audit/")) if PREFIX else _AUDIT_JS
-def _sessions_ui() -> str:
-    from stackshot.web.routes import my_boards as _mb      # at the call, as `_landing` does
-    return _mb.sessions_ui()
 def _site_title(title: str, src: str, h1: bool = False, board: str = "", named: bool = False) -> str:
     """The site title, a link to the landing page. `board` (the landing page scoped to one board, web/routes/my_boards.py) adds that board's small tag after the link; `named` makes the board's name the
     title itself and draws no tag (a person on several boards: the chips row marks the board too, so the name is shown once)."""

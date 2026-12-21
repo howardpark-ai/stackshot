@@ -53,22 +53,6 @@ def account_title(src: str) -> str:
             f'stackshot: <span class="acct-e">{acct_slot()}</span></a></p>')
 
 
-SESS = "\x00sess\x00"      # around the Sessions link: the page is drawn once for everyone, `with_account` keeps the link for the board's owner and takes it out for anyone else
-SESSIONS = "/sessions/"
-_SESSIONS_ICON = ('<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-                  '<rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01"/></svg>')
-
-
-def sessions_ui() -> str:
-    """The Sessions link (an icon beside the panel button), wrapped in `SESS` so that `with_account` leaves it only on the page of the board's owner; '' when no `[sessions_proxy]` listener is named
-    (web/routes/sessions_proxy.py `link_wanted`). The link opens `/sessions/`, which answers the owner alone."""
-    from stackshot.web.routes import sessions_proxy as _sp
-    if not _sp.link_wanted():
-        return ""
-    t = html.escape(_i18n.t("boards.sessions"), quote=True)
-    return f'{SESS}<a class="b ico sbtn" href="{SESSIONS}" aria-label="{t}" title="{t}">{_SESSIONS_ICON}</a>{SESS}'
-
-
 def account_name(who: str) -> str:
     """The name the signed-in person `who` (a sign-in address) is shown by: '' when the file knows none (the caller's slot then shows its neutral word). Never an address: the member's `display_name`, else the
     member's key when that is a name; a name that holds an `@` is dropped."""
@@ -78,19 +62,8 @@ def account_name(who: str) -> str:
 _SLOT = re.compile(re.escape(ACCT) + "(.*?)" + re.escape(ACCT), re.S)
 
 
-def with_sessions(page: str, who: str) -> str:
-    """`page` with the Sessions link (`sessions_ui`) kept, its markers off, when `who` is the board's owner, and taken out whole for anyone else, nobody signed in included."""
-    if SESS not in page:
-        return page
-    from stackshot.web.routes import sessions_proxy as _sp
-    if who and _sp.is_owner(who):
-        return page.replace(SESS, "")
-    return re.sub(re.escape(SESS) + ".*?" + re.escape(SESS), "", page, flags=re.S)
-
-
 def with_account(page: str, who: str) -> str:
     """`page` with each name slot (the header's title and the tab's) replaced by the name of the signed-in person `who`, escaped, or by the slot's own neutral word when no name is known; nobody signed in leaves the neutral word."""
-    page = with_sessions(page, who)
     if ACCT not in page:
         return page
     name = html.escape(account_name(who), quote=True)

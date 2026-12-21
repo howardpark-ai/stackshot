@@ -8,12 +8,12 @@ it is `app.py` `_fragment`, which also marks every page answer `Vary: X-Sala-She
 Shape (one element, no document wrapper):
   <div data-ss-fragment="1" data-title="TAB TITLE" data-lang="en" style="display:contents">
     <style data-ss-style>...</style>                  the page's own <head> styles
-    <main ...>...</main>                              the page's content, header (title, counts, search) included; without the panel button and the Sessions icon
+    <main ...>...</main>                              the page's content, header (title, counts, search) included; without the panel button
     <meta ...> / other markup the page keeps after <main>   (the item side panel's markup, the home's stackshot-* metas)
     <script type="text/plain" data-ss-part>JS</script> ...  the page's scripts, inert until SSI_init runs them, in page order
     <script data-ss-boot>...</script>                 defines window.SSI_init (the one script that must run as inserted)
   </div>
-Left out: html/head/body, #layout, the summary panel (#panel and its edge, scrim), the panel button, the Sessions icon, the floating reload and to-top buttons, the theme and colour-tool scripts and every
+Left out: html/head/body, #layout, the summary panel (#panel and its edge, scrim), the panel button, the floating reload and to-top buttons, the theme and colour-tool scripts and every
 script that drives the panel or the header's height: the shell owns these.
 """
 from __future__ import annotations
@@ -49,6 +49,19 @@ PAGES = (
     Page("search", "/search", "search.heading"),
     Page("open", "/open", "shell.page.open"),
 )
+
+
+# The boxes: pages a shell frames whole instead of mounting, because they are a page somebody else wrote and keep their own isolation headers (web/canvas_guard.py). `{n}` is a canvas's number. The same
+# `Page` shape as `PAGES`, and a box is never in `PAGES`: a box has no fragment form.
+BOXES = (
+    Page("canvas", "/canvas/{n}", "shell.page.canvas"),
+)
+
+
+def box_listing() -> list[dict[str, str]]:
+    """The boxes a shell reads beside the pages: one `{route, box_url, title}` per entry of `BOXES`, the route an address under the board's own mount and the title in English. `box_url` is the address to
+    put in a same-origin frame, asked with no header: the page answers whole, as a page of the board."""
+    return [{"route": b.route, "box_url": b.route, "title": _i18n.t(b.title_key, "en")} for b in BOXES]
 
 
 def listing() -> list[dict[str, str]]:
@@ -114,7 +127,6 @@ _STYLE = re.compile(r"<style>.*?</style>", re.S)
 _TITLE = re.compile(r"<title>(.*?)</title>", re.S)
 _SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
 _FRAME = re.compile(r'<div id="panel-edge".*?<div id="panel-scrim"></div>', re.S)
-_SESS = re.compile(re.escape("\x00sess\x00") + ".*?" + re.escape("\x00sess\x00"), re.S)
 
 
 def _shell_owned() -> tuple[str, ...]:
@@ -185,7 +197,6 @@ def to_fragment(page: str, lang: str | None = None, url: str | None = None) -> s
     tail = re.sub(r"</body>\s*</html>\s*$", "", tail.rstrip())
     from stackshot.web.ui import render_js as _js, render_chrome as _ch
     body = body.replace(_ch._panel_btn(), "", 1)
-    body, tail = _SESS.sub("", body), _SESS.sub("", tail)
     words = []
     lg = lang if isinstance(lang, str) and lang != _i18n.DEFAULT else None
     if lg:

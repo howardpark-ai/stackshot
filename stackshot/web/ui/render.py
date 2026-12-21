@@ -31,7 +31,7 @@ from stackshot.web.ui.render_state import (RELEASE_LIST, receiver_type, _NET_ERR
     confirmed_at, _FRESH_KEY, freshness, ask_of, open_ask, mockup_url, ref_links, draft_head_html, mockup_link, canvas_line, stale_tip, _vtime, id_href, item_href, shown_full, shown,
     rid, issue_url, rid_full, _page_key, proj_key, proj_top, NO_OUTCOME, outcome_word, _OUTCOME_KEYS, outcome_ui, outcome_of)   # the item and row state helpers (the render_state.py module), under the names this module always had
 from stackshot.web.ui.render_chrome import (_panel_btn, _PANEL_BTN, _PANEL_BTN_CLOSED, _RELOAD_FAB, _TOTOP_LINK, _FAB_PAIR, _top_fold, new_head,
-    completed_head, state_fold, _account_title, _viewer_is_admin, _landing, _view, _at, _audit_js, _sessions_ui, _site_title, _AGE_AT, _rendered_line, _panel_frame,
+    completed_head, state_fold, _account_title, _viewer_is_admin, _landing, _view, _at, _audit_js, _site_title, _AGE_AT, _rendered_line, _panel_frame,
     _audit_word, _AUDIT_PACES, _AUDIT_MODES, _PANEL_LABELS, _PANEL_MOVES, panel_label, _PGRIP_SVG, _pgrip, _PSEC_RX,
     apply_panel_order, _scoped, _PANEL_BODY, _PANEL_BODY_CLOSED, apply_panel_open, _CHROME, apply_lang, _abox, _SEND_ICON, _step_done_chip,
     _decision_send_chip, _send_btn, decide_words, _every_m, _stale_s)   # the panel, header and chrome helpers (the render_chrome.py module), under the names this module always had

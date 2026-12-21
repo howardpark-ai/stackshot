@@ -473,14 +473,14 @@ async def site_runners(request: Request):
 
 
 async def fragment_routes(request: Request):
-    """The pages a shell can mount as fragments (ui/fragment.py `PAGES`), for a person signed in: 200 {"pages": [{route, fragment_url, title}, ...]}, the addresses under this board's own mount (a board at
+    """The pages a shell can mount as fragments (ui/fragment.py `PAGES`), for a person signed in: 200 {"pages": [{route, fragment_url, title}, ...], "boxes": [{route, box_url, title}, ...]} (the boxes are framed whole, the canvas), the addresses under this board's own mount (a board at
     `/<name>/` serves the same list at `/<name>/fragment-routes.json`), `Cache-Control: no-store`, `Vary: X-Sala-Shell`. Signed out: the bare 401 a fragment request gets (no body, no redirect), whatever
     the request carries, so a shell reads it the same way on every route."""
     if _ui_guard(request) is not None:
         bare = Response(status_code=401, headers={"Cache-Control": "no-store"})
         _fragment.vary(bare)
         return bare
-    return JSONResponse({"pages": _fragment.listing()}, headers={"Cache-Control": "no-store", "Vary": _fragment.VARY})
+    return JSONResponse({"pages": _fragment.listing(), "boxes": _fragment.box_listing()}, headers={"Cache-Control": "no-store", "Vary": _fragment.VARY})
 
 
 async def site_runners_json(request: Request):
