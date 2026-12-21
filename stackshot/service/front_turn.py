@@ -132,36 +132,6 @@ def door_for(agent: str) -> str:
         return ""
 
 
-def front_for(to: str) -> tuple[str, str]:
-    """The other direction of the door: (the front agent as it is called now, what `to` was) when `to` is an address a message for the front agent must not stay at: "back" (the back session `[front] back`, alive), "old name" (a name the front agent
-    used to go by, from the sessions registry's names of it, not its current one) or "project" (the page key of the project the front agent is listed on). ("", "") for the front agent's own name or id, for any other address, with no `back`, with a back session that
-    cannot take a line, when the back session and the front agent are one, and on any failure (today's routing stands). Reading only: the caller tests the sender, the mark and the item."""
-    try:
-        back = door_back()
-        t = str(to or "").strip()
-        front = _door_front()
-        if not back or not t or not front or not door_alive(back):
-            return "", ""
-        from stackshot.fleet import sessions_registry as _sr
-        cur = _sr.display_name(front) or front
-        if _anc.same_session(back, cur) or _anc.same_session(back, front):
-            return "", ""
-        if _anc.same_session(t, back):
-            return cur, "back"
-        if t.casefold() != cur.casefold() and t.casefold() in {n.casefold() for n in _sr.names_of(front)}:
-            return cur, "old name"
-        if _anc.same_session(t, cur) or _anc.same_session(t, front):
-            return "", ""
-        roles = _anc.session_roles()
-        project = str((roles.get(_sr._role_name(roles, front)) or {}).get("project") or "")
-        if project and t.rstrip("/").removesuffix(".md") == project:
-            return cur, "project"
-        return "", ""
-    except Exception as exc:  # noqa: BLE001
-        log.warning("front door: front_for found no front agent after %s; the message goes where it was addressed", type(exc).__name__)
-        return "", ""
-
-
 def install_door() -> None:
     """Hand the page and board verbs (projects/project_verbs.py, which may not import service/) the door's refusal text. Every process that can reach them calls this once where it starts: the server through service/projects.py,
     the command line through tools/project.py and tools/roles_migrate.py. Without it those verbs refuse the front agent nothing (tests/front_door_pages_scenario.py lists the entry points)."""

@@ -5,13 +5,12 @@
 Covers:
   0. The key: empty by default, a value of the wrong kind reads as no door.
   1. Without the key nothing changes: a message and a notice reach the front agent.
-  2. A message to the front agent goes to the back session (the reply says so); the person himself, the back session, and a marked message that names an open item of his go through to the front agent.
+  2. A message to the front agent goes to the back session (the reply says so); the person himself, the back session, and a reply to a question the front agent put to the sender go through to the front agent; a first-line mark or [answer] claims nothing.
   3. A back session that is gone, or that cannot take the push, leaves the door open: the front agent gets it.
   4. A notice (tell_woken) for the front agent goes to the back session; the person's board answer goes to the front agent only when the item's tell_him names it.
   5. A new observers / then / needs / mover write naming the front agent is refused with the back session's name; a value already stored stays; any other name passes.
 
-  6. The other direction: a marked message that names an open item of the owner's, from a session that is no member and not the back session, sent to the back session, to an old name of the front agent or to the front agent's project page, is
-     delivered to the front agent and the reply says it was rerouted; plain text, an item-less mark, the back session's own message and a board with no key are not touched.
+  6. No way in the other direction: a marked message that names an open item of the owner's, sent to the back session, stays with it.
 
     tests/run-suite front_door   -> exit 0 / 1"""
 import contextlib, datetime, json, logging, os, pathlib, re, sys, threading, time
@@ -211,7 +210,7 @@ check("2 an unmarked message goes to the back session", lead(out) and len(got("m
 fresh(); out = msg("my-front", ASK, "my-docs", fyi=True); settle()
 check("2 an fyi goes to the back session too (held for its turn)", (len(got("my-builder")) == 1 or waiting("my-builder") == 1) and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); out = msg("my-front", HIS, "my-docs"); settle()
-check("2 the mark with an open item of his passes to the front agent", not lead(out) and got("my-builder") == [] and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+check("2 the mark with an open item of his is a text claim, not proof of the sender: rerouted to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); out = msg("my-front", f"{mark()}\nthe build is done, no action needed.", "my-docs"); settle()
 check("2 the mark with no item named goes to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
 fresh(); out = msg("my-front", ASK, "my-builder"); settle()
@@ -222,26 +221,29 @@ fresh(); out = msg("other-front", ASK, "my-docs"); settle()
 check("2 a message for another agent is not touched", not lead(out) and got("my-builder") == [], out)
 
 fresh(); out = msg("my-front", "[answer]\nthe export ships Friday.", "my-docs"); settle()
-check("2 a reply whose first line is [answer] is delivered to the front agent, not redirected", not lead(out) and got("my-builder") == [] and waiting("my-builder") == 0 and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+check("2 a first line [answer] is a text claim: rerouted to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
 fresh(); asked("my-front", "my-docs"); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 a reply to a question the front agent put to the sender a minute ago is delivered to it", not lead(out) and got("my-builder") == [] and waiting("my-builder") == 0 and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
 fresh(); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 the same words with no question asked are redirected to the back session", lead(out) and len(got("my-builder")) == 1, out)
 
-fresh(); out = msg("my-front", "[answer]xyz\nthe export ships Friday.", "my-docs"); settle()
-check("2 a first line that runs on after [answer] with no space is redirected like an unmarked message", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
-fresh(); out = msg("my-front", "[Answer] the export ships Friday.", "my-docs"); settle()
-check("2 [Answer] and a space on the first line is delivered to the front agent", not lead(out) and got("my-builder") == [] and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
-fresh(); out = msg("my-front", "[answer]\tthe export ships Friday.", "my-docs"); settle()
-check("2 [answer] and a tab on the first line is delivered to the front agent", not lead(out) and got("my-builder") == [] and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
-fresh(); out = msg("my-front", "[answer]: the export ships Friday.", "my-docs"); settle()
-check("2 [answer]: (a colon after the bracket) is no marker: redirected to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
-fresh(); out = msg("my-front", "[answers] the export ships Friday.", "my-docs"); settle()
-check("2 [answers] (a longer word in the brackets) is no marker: redirected to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
-fresh(); out = msg("my-front", "\n\n  [answer] the export ships Friday.", "my-docs"); settle()
-check("2 blank lines and indent before [answer] still make it the first line: delivered to the front agent", not lead(out) and got("my-builder") == [] and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
-fresh(); out = msg("my-front", "the export ships Friday.\n[answer] yes", "my-docs"); settle()
-check("2 [answer] on a later line is no marker: redirected to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
+for variant in ("[Answer] the export ships Friday.", "[answer]\tthe export ships Friday.", "\n\n  [answer] the export ships Friday."):
+    fresh(); out = msg("my-front", variant, "my-docs"); settle()
+    check(f"2 {variant.strip()[:20]!r} on the first line opens nothing: rerouted to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
+fresh(); out = msg("my-front", f"{mark()}\n[answer]\na3: decide whether the export ships", "my-docs"); settle()
+check("2 mark, item and [answer] together open nothing either", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
+fresh(); asked("my-front", "other-lead"); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
+check("2 a question the front agent put to another session is no answer from this one: rerouted", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, out)
+fresh(); asked("my-front", "my-docs"); out = msg("my-front", f"{mark()}\n[answer]\nthe export ships Friday.", "my-docs"); settle()
+check("2 a reply to the front agent's question still arrives, whatever its first line", not lead(out) and got("my-builder") == [] and waiting("my-builder") == 0 and (len(got("my-front")) == 1 or waiting("my-front") == 1), out)
+fresh(); out = msg("my-front", HIS, "my-docs", fyi=True); settle()
+check("2 an fyi with the mark and an item goes to the back session too", (len(got("my-builder")) == 1 or waiting("my-builder") == 1) and got("my-front") == [] and waiting("my-front") == 0, out)
+fresh(); out = msg("my-front", HIS, "Oliver"); settle()
+check("2 the person with the mark and an item still reaches the front agent", not lead(out) and got("my-builder") == [], out)
+fresh(); out = msg("my-front", HIS, "my-builder"); settle()
+check("2 the back session with the mark and an item still reaches the front agent", not lead(out) and got("my-builder") == [], out)
+fresh(); out = msg("my-front", ASK, "my-docs"); settle()
+check("2 the notice no longer tells the sender to put a mark on the first line", lead(out) and "put " not in out.split("\n")[0] and "first line" not in out.split("\n")[0], out)
 fresh(); asked("my-front", "my-docs", minutes=25 * 60); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
 check("2 a reply to a question put 25 hours ago is redirected to the back session", lead(out) and len(got("my-builder")) == 1 and got("my-front") == [], out)
 fresh(); asked("my-front", "my-docs", minutes=23 * 60); out = msg("my-front", "the export ships Friday.", "my-docs"); settle()
@@ -289,42 +291,19 @@ check("5 the person's tell_him may name the front agent", "door" not in refused(
 door(None)
 check("5 no key: no refusal", _front_turn.door_refusal("observers", ["my-front"]) == "")
 
-# ---- 6. the other direction: for the front agent, sent to the back session, an old name of the front agent or its project page
-OLD = "my-front-old"
-links = T / "links"; (links / "a").mkdir(parents=True)
-def registry(aliases):
-    rows = {ID[n]: {"id": ID[n], "name": n, "aliases": aliases.get(n, []), "state": "live", "transcripts": []} for n in NAMES}
-    (links / "a/session-registry.json").write_text(json.dumps({"schema": 1, "machine": "a", "written": "2026-01-01T00:00:00Z", "sessions": rows}))
-    from stackshot.fleet import sessions_registry as _sr_
-    _sr_._CACHE.update(at=-1e9)          # read the file again, not the copy of the last call
-_cfg.CFG["client"] = {**_cfg.CFG.get("client", {}), "session_links": str(links)}
-registry({"my-front": [OLD]})
-def rer(out): return out.startswith("Rerouted: ") and "my-front" in out
-def at_front(): return len(got("my-front")) == 1 or waiting("my-front") == 1
+# ---- 6. no way in the other direction: a marked message that names an open item, sent to the back session, stays with it
+def rer(out): return out.startswith("Rerouted: ")
+def stays(out): return not rer(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0
 door(); alive(True)
-for label, to in (("the back session", "my-builder"), ("an old name of the front agent", OLD), ("the front agent's project page", "projects/alpha")):
-    fresh(); out = msg(to, HIS, "my-docs"); settle()
-    check(f"6 a marked message naming an open item of his, sent to {label}, is delivered to the front agent and says so", rer(out) and f"Rerouted: {to}" in out and at_front() and got("my-builder") == [] and waiting("my-builder") == 0, (out, pushes()))
+fresh(); out = msg("my-builder", HIS, "my-docs"); settle()
+check("6 a marked message naming an open item of his, sent to the back session, stays with it", stays(out), (out, pushes()))
 fresh(); out = msg("my-builder", HIS, "outside-session"); settle()
-check("6 the same from another session that is no member", rer(out) and at_front() and got("my-builder") == [], (out, pushes()))
+check("6 the same from another session that is no member", stays(out), (out, pushes()))
 fresh(); out = msg("my-builder", ASK, "my-docs"); settle()
-check("6 plain work text to the back session stays with it", not rer(out) and len(got("my-builder")) == 1 and got("my-front") == [] and waiting("my-front") == 0, (out, pushes()))
-fresh(); out = msg("my-builder", f"{mark()}\nthe build is done, no action needed.", "my-docs"); settle()
-check("6 a mark with no open item named stays with the back session", not rer(out) and len(got("my-builder")) == 1 and got("my-front") == [], (out, pushes()))
-fresh(); out = msg(OLD, ASK, "my-docs"); settle()
-check("6 plain text to an old name does not take the new route", not rer(out), out)
+check("6 plain work text to the back session stays with it", stays(out), out)
 fresh(); out = msg("my-builder", HIS, "Oliver"); settle()
-check("6 the person's own message to the back session is untouched", not rer(out) and len(got("my-builder")) == 1 and got("my-front") == [], (out, pushes()))
-fresh(); out = msg("my-front", HIS, "my-builder"); settle()
-check("6 a message from the back session is untouched", not rer(out) and got("my-builder") == [], out)
-fresh(); out = msg("my-front", HIS, "my-docs"); settle()
-check("6 a message to the front agent by its own name goes the door's usual way", not rer(out) and at_front(), out)
-alive(False); fresh(); out = msg("my-builder", HIS, "my-docs"); settle()
-check("6 a back session that is gone: nothing is rerouted", not rer(out) and len(got("my-builder")) == 1, (out, pushes()))
-door(None); alive(True); fresh(); out = msg("my-builder", HIS, "my-docs"); settle()
-check("6 no [front] back key: nothing changes", not rer(out) and len(got("my-builder")) == 1 and got("my-front") == [], (out, pushes()))
-door(); alive(True); registry({}); fresh(); out = msg(OLD, HIS, "my-docs"); settle()
-check("6 a name the registry gives the front agent no more is not rerouted", not rer(out), out)
+check("6 the person's own message to the back session stays with it", stays(out), out)
+
 
 print(f"{len(ran)-len(fails)}/{len(ran)} checks passed")
 sys.exit(1 if fails else 0)

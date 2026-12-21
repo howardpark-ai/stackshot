@@ -840,24 +840,15 @@ def _reroute_pass(sname: str, front: str, project: str, back: str, hold: "_Hold 
     return _Pass(back, front, project, None, f"Rerouted: {sname} sends nothing to front agents, so it went to {back}, the background agent of {project}, instead of {front}", hold)
 
 
-_DOOR_ANSWER = "[answer]"
-
-
 def _door_back(to: str, text: str, sender: str) -> str:
-    """The back session a message for `to` goes to (`[front] back`, front_turn.door_for) when `to` is the board's front agent and that session is alive, else "". The door lets a message through to the front agent when it comes from the person himself or from
-    the back session, when its first line carries the person's mark and the text names an open item of his (`_his_items_named`), when its first line is `[answer]` or it answers a question the front agent put to the sender (`asked_by`), and inside a call handled again as with the switches off (`_SWITCHES_OFF`: the back session could not take it).
+    """The back session a message for `to` goes to (`[front] back`, front_turn.door_for) when `to` is the board's front agent and that session is alive, else "". The door lets a message through to the front agent only when who sent it is known from the call: the person himself
+    (a member), the back session itself, or an answer to a question the front agent put to the sender (`asked_by`); and inside a call handled again as with the switches off (`_SWITCHES_OFF`: the back session could not take it). What the text says about itself (a first-line mark, `[answer]`) is no proof of who sent it and opens nothing.
     The answer is the back session's name (the caller sends the message there, with `_door_pass`'s lead) or "" (the message goes on to `to` as sent). Callers: the send path (the redirect and its lead), and the fyi paths, which ask it so that an fyi the door would redirect is not skipped as a front-agent fyi."""
     if _SWITCHES_OFF.get():
         return ""
     back = _front_turn.door_for(to)
     sender = re.split(r" \(", str(sender or "").strip(), maxsplit=1)[0].strip()
     if not back or (sender and (_members.is_member(sender) or _anc.same_session(sender, back))):
-        return ""
-    first = next((ln for ln in text.splitlines() if ln.strip()), "")
-    if (_members.mark_in(first) or _FOR_OWNER in first) and _his_items_named(text):
-        return ""
-    lead_ = first.strip().casefold()
-    if lead_.startswith(_DOOR_ANSWER) and (len(lead_) == len(_DOOR_ANSWER) or lead_[len(_DOOR_ANSWER)] in " \t"):          # a reply that opens `[answer]`, alone or before a space or a tab, is an answer to the front agent: `[answer]xyz` is not
         return ""
     try:
         if sender and asked_by(to, sender, _sr._sessions_index(), reply_to=_REPLY_TO.get()):          # a reply to a question the front agent itself put to the sender (within ASKED_LOOKBACK_HOURS)
@@ -870,38 +861,7 @@ def _door_back(to: str, text: str, sender: str) -> str:
 def _door_pass(sender: str, front: str, project: str, back: str) -> "_Pass":
     """The pass of a message for the board's front agent `front` to its back session `back` (`[front] back`). The reply starts with the lead; a back session that cannot take it sends the call again as with the switches off, to the front agent."""
     who = _front_person(front)
-    return _Pass(back, front, project, None, f"Sent to {back}, {front}'s back session, instead of {front}: {front} takes only what {who} has to hear. To reach {front} yourself, put {_marks_said()} on the first line and name an open item of {who}'s", None)
-
-
-_FRONT_REROUTED: "contextvars.ContextVar[bool]" = contextvars.ContextVar("message_front_rerouted", default=False)      # inside the send `_door_to_front` makes to the front agent: that send is never rerouted again
-
-
-def _door_to_front(to: str, text: str, sender: str) -> tuple[str, str]:
-    """The door's other direction: a message that would pass the door to the front agent (the first line carries a member's mark and the text names an open item of his, as in `_door_back`) but is addressed to the back session (`[front] back`),
-    to a name the front agent used to go by or to the page key of its project (`front_turn.front_for`) is for the front agent: (the front agent's name now, what `to` was) or ("", "").
-    Left alone: a member's message, the back session's own, the front agent's own, a listed sender's (`[front] to_background_senders`: it goes to the background agent by design), a pass-on (`_NO_REDIRECT`, `_FORWARDING`), the send this function makes (`_FRONT_REROUTED`) and
-    a call handled again as with the switches off. Fails open: any failure leaves the routing as it was."""
-    try:
-        if _SWITCHES_OFF.get() or _FORWARDING.get() or _NO_REDIRECT.get() or _FRONT_REROUTED.get():
-            return "", ""
-        sender = re.split(r" \(", str(sender or "").strip(), maxsplit=1)[0].strip()
-        if not sender or "(a script on" in sender or _members.is_member(sender) or _to_background_sender(sender):
-            return "", ""
-        first = next((ln for ln in text.splitlines() if ln.strip()), "")
-        if not ((_members.mark_in(first) or _FOR_OWNER in first) and _his_items_named(text)):
-            return "", ""
-        front, what = _front_turn.front_for(to)
-        if not front or _anc.same_session(sender, _front_turn.door_back()) or _anc.same_session(sender, front):
-            return "", ""
-        return front, what
-    except Exception:  # noqa: BLE001
-        return "", ""
-
-
-def _door_to_front_lead(to: str, front: str, what: str) -> str:
-    """The start of the reply to a message `_door_to_front` sent to the front agent: what it was addressed to, and where it went."""
-    said = {"back": f"{to}, the back session", "old name": f"{to}, a name {front} no longer goes by", "project": f"{to}, the project page"}.get(what, to)
-    return f"Rerouted: {said} is not where a message for {_front_person(front)} goes; it went to {front} instead"
+    return _Pass(back, front, project, None, f"Sent to {back}, {front}'s back session, instead of {front}: everything for {front} goes to its back session, and only {who}, that session, and an answer to a question {front} asked you reach {front} directly", None)
 
 
 def _reroute_hold(why: str, project: str, to: str = "") -> "_Hold":
@@ -1596,13 +1556,6 @@ def _message_body(to: str, text: str, sender: str, auth: str = "", origin: str =
         to = ref = fixed_to
     if no_self and (sender == to or _sr.same(sender, to) is True):          # the tool's own entry only: `same` reads an old name or a permanent id as the session it names; a script, a pass-on and the server's own sends keep their path
         raise Refused("message-to-self", f"Refused: this message would go to the sender itself ({to!r} is {sender!r}): check `sender` (your own session name) and `to` (the session you mean to reach)")
-    if not origin and ((door_ := _door_to_front(to, raw, sender))[0]):          # a marked message naming an open item of his, sent to the back session, an old name of the front agent or its project page: it is for the front agent
-        token = _FRONT_REROUTED.set(True)
-        try:
-            sent = _message(door_[0], raw, sender, auth, origin, fyi, question, name_items)
-        finally:
-            _FRONT_REROUTED.reset(token)
-        return f"{_door_to_front_lead(to, *door_)}: {sent}"
     fyi = bool(fyi) and not _members.is_member(sender)
     script_turn_ = False           # the front gate found the message a listed script's (`[front] turn_senders`): pushed as a line of kind exempt, logged with `"script_turn": true`, and the reply says it started a turn
     result_turn_ = False            # the front gate found the message the result of work the front agent handed over: pushed as a line of kind exempt, logged with the mark
