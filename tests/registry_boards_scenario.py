@@ -1,0 +1,294 @@
+"""Scenario test for the registry's boards and roles (stage 8: stackshot/registry/migrations/0003 and 0004, registry/store.py, registry/reader.py, tools/registry_boards_backfill.py, registry/exchange.py).
+Only a THROWAWAY Postgres cluster: initdb in a scratch folder, a unix socket in that folder and no TCP, stopped and removed when the suite ends. No other cluster is ever connected to.
+
+Covers: the two-step migration (0003 adds `boards` and the nullable kind and role; 0004 refuses to run on a link with no kind and on a board `boards` does not hold, and says to run the backfill); the backfill's dry run (a board with
+no config is `unmapped`, a personal board with two users and a user with no personal board are counted, no address and no password in the table, nothing written) and its --apply (refused unless the summary is all zeros, refused below schema 3,
+then one transaction that fills `boards` and every link's kind and role: the first listed user of a shared board is its owner); then the constraints of 0004 (a second user on a personal board, a second personal board for a user,
+a personal member that is no owner, a shared board with members and no owner at the commit, a board name `boards` does not hold in a link and in an address, are each refused; delete-all-then-insert in one transaction passes);
+the Writer (a round trip keeps kinds and roles, a new member is a member, a new board's first listed member is its owner, the owner's removal from a shared board with other members and a second user on a personal board raise `RuleRefused`
+with plain text, a board row is never deleted, a write on a database not backfilled yet and one below schema 3 work); the import and its comparison with the files stay clean and keep the roles; the reader gives kind and role and the same members
+as before; the kind check warns on a difference and says nothing otherwise.
+
+    tests/run-suite registry_boards       -> exit 0 / 1
+Skipped, with the reason printed, where there are no Postgres server binaries (initdb, pg_ctl) or the suite runs as root (Postgres refuses to run as root)."""
+import contextlib, glob, io, json, os, pathlib, shutil, socket, subprocess, sys
+SCR = os.path.dirname(os.path.abspath(__file__)); STACK = os.path.dirname(SCR)
+sys.path.insert(0, SCR); sys.path.insert(0, STACK)
+import _scratch
+
+fails, ran = [], []
+def check(name, cond, got=None):
+    ran.append(name)
+    if not cond:
+        fails.append(name); print(f"FAIL {name}" + (f": {str(got)[:700]}" if got is not None else ""), flush=True)
+def finish():
+    print(("ok" if not fails else "FAILED") + f": registry boards scenario, {len(ran)} checks" + (f", {len(fails)} failed" if fails else ""), flush=True)
+    sys.exit(1 if fails else 0)
+
+def pg_bin():
+    for d in sorted(glob.glob("/usr/lib/postgresql/*/bin"), reverse=True) + [os.path.dirname(shutil.which("initdb") or "")]:
+        if d and os.access(os.path.join(d, "initdb"), os.X_OK) and os.access(os.path.join(d, "pg_ctl"), os.X_OK): return d
+    return None
+
+PG = pg_bin()
+if PG is None:
+    print("skipped: the registry boards scenario (no Postgres server binaries: initdb and pg_ctl)", flush=True); sys.exit(0)
+if os.geteuid() == 0:
+    print("skipped: the registry boards scenario (running as root, which Postgres refuses)", flush=True); sys.exit(0)
+
+import psycopg
+
+T = pathlib.Path(_scratch.mkdtemp(prefix="regboards-", short=True))
+DATA, SOCK, STATE = T / "data", T / "sock", T / "state"; SOCK.mkdir()
+REG, BOARDS = T / "reg", T / "boards"; REG.mkdir(); BOARDS.mkdir()
+MEMBERS, ADDRESSES = REG / "members.json", REG / "board-addresses.json"
+CONFIG = T / "stackshot.toml"
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0)); PORT = s.getsockname()[1]
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("PG")}
+PASSWORD = "-".join(["regboards", "throwaway", "credential", "0123456789"])
+PWFILE = T / "registry.password"
+fd = os.open(PWFILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, (PASSWORD + "\n").encode()); os.close(fd)
+CONFIG.write_text(f'[paths]\nstate = "{STATE}"\n\n[board_create]\nboards_dir = "{BOARDS}"\n\n[registry_database]\nhost = "{SOCK}"\nport = {PORT}\npassword_file = "{PWFILE}"\ncache_seconds = 0\n', encoding="utf-8")
+os.environ["STACKSHOT_CONFIG"] = str(CONFIG)
+os.environ["HOME"] = str(T / "home"); (T / "home").mkdir()
+
+from stackshot.core import config as cfgmod
+from stackshot.registry import connect as rconn, db as rdb, exchange, reader as rreader, store
+from stackshot.tools import registry_boards_backfill as bf
+
+def board_config(name, kind):
+    (BOARDS / name).mkdir(exist_ok=True)
+    (BOARDS / name / "stackshot.toml").write_text(f'[board]\nkind = "{kind}"\n', encoding="utf-8")
+
+def admin(dbname="postgres"): return psycopg.connect(f"host={SOCK} port={PORT} dbname={dbname} user=postgres", autocommit=True)
+def sql(q, *args):
+    with admin("registry") as c:
+        return c.execute(q, args).fetchall()
+def version(): return sql("SELECT schema_version FROM registry_state")[0][0]
+def kinds_roles():
+    return sql("SELECT m.name, mb.board, mb.kind, mb.role FROM member_boards mb JOIN members m ON m.id = mb.member_id ORDER BY m.ord, mb.ord")
+def refused(q):
+    """The error the statements raise when they are run in one transaction and its deferred checks are made (SET CONSTRAINTS ALL IMMEDIATE), None when they pass. Nothing is kept: the transaction is rolled back."""
+    c = psycopg.connect(f"host={SOCK} port={PORT} dbname=registry user=postgres")
+    try:
+        for stmt in q if isinstance(q, list) else [q]:
+            c.execute(stmt)
+        c.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    except psycopg.Error as e:
+        return e
+    finally:
+        c.rollback(); c.close()
+    return None
+
+def run_backfill(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = bf.main(list(argv))
+    return rc, out.getvalue(), err.getvalue()
+
+def provision(*extra):
+    return subprocess.run([sys.executable, os.path.join(STACK, "tools", "registry_provision.py"), "--admin-dsn", f"host={SOCK} port={PORT} dbname=postgres user=postgres",
+                           "--password-file", str(PWFILE), "--migrate", *extra], capture_output=True, text=True, env=ENV, timeout=300, stdin=subprocess.DEVNULL)
+
+def pg_ctl(*args):
+    return subprocess.run([f"{PG}/pg_ctl", "-D", str(DATA), "-w", "-t", "60", *args], capture_output=True, text=True, env=ENV, timeout=120)
+OPTS = f"-c listen_addresses= -c unix_socket_directories={SOCK} -c port={PORT} -c fsync=off -c log_statement=none"
+
+started = False
+try:
+    init = subprocess.run([f"{PG}/initdb", "-D", str(DATA), "-U", "postgres", "--auth-local=trust", "-E", "UTF8", "--no-instructions"], capture_output=True, text=True, env=ENV, timeout=300)
+    check("initdb makes the throwaway cluster", init.returncode == 0, init.stderr[-400:])
+    if init.returncode != 0: finish()
+    (DATA / "pg_hba.conf").write_text("local all postgres trust\nlocal all all scram-sha-256\n")
+    st = pg_ctl("-l", str(T / "pg.log"), "-o", OPTS, "start"); started = st.returncode == 0
+    check("the throwaway cluster starts", started, st.stderr[-300:])
+    if not started: finish()
+
+    # ---------------------------------------------------------------- the database as the live one is: schema 2, links with no kind
+    prov = provision("--through", "2")
+    check("--migrate --through 2 applies the first two migrations and stops", prov.returncode == 0 and "1, 2" in prov.stdout and "3" not in prov.stdout.split("migrations applied:")[-1] and version() == 2, (prov.stdout, prov.stderr[-300:]))
+    with admin("registry") as c:
+        c.execute("INSERT INTO members (name, ord) VALUES ('Ada', 0), ('Bea', 1), ('ada@example.invalid', 2)")
+        ids = {n: i for i, n in c.execute("SELECT id, name FROM members").fetchall()}
+        for who, board, ord_ in (("Ada", "main", 0), ("Ada", "dev", 1), ("Ada", "solo", 2), ("Bea", "dev", 0), ("Bea", "bea-home", 1), ("ada@example.invalid", "main", 0)):
+            c.execute("INSERT INTO member_boards (member_id, board, ord) VALUES (%s, %s, %s)", (ids[who], board, ord_))
+        c.execute("INSERT INTO member_emails (member_id, email, ord) VALUES (%s, 'ada@example.invalid', 0)", (ids["Ada"],))
+        c.execute("INSERT INTO board_addresses (board, address) VALUES ('dev', 'dev-room'), ('ghost', 'ghost-room')")
+        c.execute("UPDATE registry_state SET loaded = true")
+    board_config("dev", "shared"); board_config("bea-home", "personal")
+    pairs_now = {"Ada": {"boards": ["main", "dev", "solo"]}, "Bea": {"boards": ["dev", "bea-home"]}, "ada@example.invalid": {"boards": ["main"]}}
+
+    with admin("registry") as c:        # the writer below schema 3 works as it did
+        with c.transaction(force_rollback=True):
+            store.Writer(c, 2).put_members(list(pairs_now.items()))
+            check("a writer on a database below schema 3 writes the members as it did", len(c.execute("SELECT 1 FROM member_boards").fetchall()) == 6)
+
+    # ---------------------------------------------------------------- the backfill's dry run, before 0003 and with boards that have no config
+    rc, out, err = run_backfill()
+    check("the dry run works below schema 3, exits 0 and says it wrote nothing", rc == 0 and "dry run: nothing was written" in out, (rc, out, err))
+    check("a board with no config is unmapped (solo, ghost) and the summary says so", "unmapped 2," in out and "solo" in out and "ghost" in out.split("unmapped boards")[-1], out)
+    check("a user with no personal board is counted (Ada, and the address-named member by position)", "users with other than one personal board 2" in out and "member#2" in out, out)
+    check("no address and no password is in the table", "ada@example.invalid" not in out and "dev-room" not in out and PASSWORD not in out + err, out)
+    check("the shared board's first listed user is its owner, the personal board's user is its owner", "Ada (owner), Bea (member)" in out and "Bea (owner)" in out, out)
+    rc, out, err = run_backfill("--apply")
+    check("--apply below schema 3 is refused and writes nothing", rc == 1 and "schema 3" in err and version() == 2, (rc, err))
+
+    prov = provision("--through", "3")
+    check("--migrate --through 3 applies 0003 only", prov.returncode == 0 and version() == 3, (prov.stdout, prov.stderr[-300:]))
+    check("0003 leaves every existing link with no kind and the role member, and an empty boards table", sql("SELECT count(*) FROM member_boards WHERE kind IS NOT NULL")[0][0] == 0 and sql("SELECT count(*) FROM boards")[0][0] == 0)
+
+    rc, out, err = run_backfill("--apply")
+    check("--apply with unmapped boards is refused, naming them, and writes nothing", rc == 1 and "refused" in err and "unmapped boards" in out and sql("SELECT count(*) FROM boards")[0][0] == 0
+          and sql("SELECT count(*) FROM member_boards WHERE kind IS NOT NULL")[0][0] == 0, (rc, out, err))
+    prov = provision()
+    check("0004 does not run on links with no kind and leaves the database at schema 3", prov.returncode != 0 and version() == 3 and PASSWORD not in prov.stdout + prov.stderr, (prov.returncode, prov.stderr[-400:]))
+    try:
+        with admin("registry") as c:
+            rdb.apply_migrations(c)
+        said = ""
+    except psycopg.Error as e:
+        said = str(e)
+    check("and its refusal says to run the backfill", "registry_boards_backfill" in said and version() == 3, said)
+
+    with admin("registry") as c:        # a write between 0003 and the backfill (links with no kind) works and names every board
+        with c.transaction(force_rollback=True):
+            store.Writer(c, 3, kinds=lambda: {"bea-home": "personal"}).put_members(list(pairs_now.items()))
+            got = c.execute("SELECT m.name, mb.board, mb.kind, mb.role FROM member_boards mb JOIN members m ON m.id = mb.member_id ORDER BY m.ord, mb.ord").fetchall()
+            check("a writer between 0003 and the backfill gives each link a kind and the first listed member of a board its ownership",
+                  ("Ada", "main", "shared", "owner") in got and ("Bea", "dev", "shared", "member") in got and ("Bea", "bea-home", "personal", "owner") in got, got)
+
+    # ---------------------------------------------------------------- the backfill, clean
+    board_config("solo", "personal"); board_config("ghost", "shared")
+    rc, out, err = run_backfill()
+    check("with a config for each board the summary is all zeros", rc == 0 and "unmapped 0, personal boards with other than one user 0, users with other than one personal board 1" in out, out)
+    # users: Ada has solo, Bea has bea-home, the address-named member has none: K = 1 still refuses
+    rc, out, err = run_backfill("--apply")
+    check("--apply with a user that has no personal board is refused", rc == 1 and sql("SELECT count(*) FROM boards")[0][0] == 0, (rc, out, err))
+    with admin("registry") as c:
+        c.execute("DELETE FROM members WHERE name = 'ada@example.invalid'")        # the one user with no personal board goes
+    rc, out, err = run_backfill()
+    check("the dry run is now all zeros", rc == 0 and "unmapped 0, personal boards with other than one user 0, users with other than one personal board 0" in out, out)
+    before = sql("SELECT * FROM member_boards ORDER BY 1, 2")
+    rc, out, err = run_backfill("--apply")
+    check("--apply writes the boards and every link's kind and role", rc == 0 and "applied" in out and PASSWORD not in out + err, (rc, out, err))
+    check("the boards table holds each name with its kind", dict(sql("SELECT name, kind FROM boards")) == {"main": "shared", "dev": "shared", "solo": "personal", "bea-home": "personal", "ghost": "shared"}, sql("SELECT * FROM boards"))
+    check("the first listed user of a shared board is its owner, a personal board's user is its owner, the rest are members",
+          kinds_roles() == [("Ada", "main", "shared", "owner"), ("Ada", "dev", "shared", "owner"), ("Ada", "solo", "personal", "owner"), ("Bea", "dev", "shared", "member"), ("Bea", "bea-home", "personal", "owner")], kinds_roles())
+    rc, out, err = run_backfill("--apply")
+    check("a second --apply changes nothing", rc == 0 and sql("SELECT count(*) FROM boards")[0][0] == 5 and kinds_roles()[0] == ("Ada", "main", "shared", "owner"), (rc, out, err))
+
+    # ---------------------------------------------------------------- 0004
+    prov = provision()
+    check("0004 applies after the backfill and the schema is 4", prov.returncode == 0 and version() == 4, (prov.stdout, prov.stderr[-300:]))
+    check("a second --migrate changes nothing", "already current" in provision().stdout)
+
+    # ---------------------------------------------------------------- the constraints
+    def link(member, board, kind, role="member", ord_=9):
+        return f"INSERT INTO member_boards (member_id, board, ord, kind, role) VALUES ((SELECT id FROM members WHERE name = '{member}'), '{board}', {ord_}, '{kind}', '{role}')"
+    def constraint(e): return (getattr(getattr(e, "diag", None), "constraint_name", None) or "") if e is not None else ""
+    e = refused(["INSERT INTO members (name, ord) VALUES ('Zed', 5)", link("Zed", "solo", "personal", "owner")])
+    check("a second user on a personal board is refused", isinstance(e, psycopg.errors.UniqueViolation) and "one_user_per_personal_board" in constraint(e), e)
+    e = refused(["INSERT INTO boards (name, kind) VALUES ('other-home', 'personal')", link("Ada", "other-home", "personal", "owner")])
+    check("a second personal board for a user is refused", isinstance(e, psycopg.errors.UniqueViolation) and "one_personal_per_user" in constraint(e), e)
+    e = refused(["INSERT INTO boards (name, kind) VALUES ('another-home', 'personal')", "DELETE FROM member_boards WHERE board = 'bea-home'", link("Bea", "another-home", "personal", "member")])
+    check("a member of a personal board who is no owner is refused", isinstance(e, psycopg.errors.CheckViolation) and "personal_owner" in constraint(e), e)
+    e = refused("UPDATE member_boards SET role = 'member' WHERE board = 'dev' AND role = 'owner'")
+    check("a shared board with members and no owner is refused at the commit", isinstance(e, psycopg.errors.CheckViolation) and "shared_has_owner" in constraint(e), e)
+    e = refused("DELETE FROM member_boards WHERE board = 'dev' AND role = 'owner'")
+    check("so is the owner's link deleted while a member stays", isinstance(e, psycopg.errors.CheckViolation) and "shared_has_owner" in constraint(e), e)
+    e = refused(["DELETE FROM member_boards WHERE board = 'dev'", link("Ada", "dev", "shared", "owner", 1), link("Bea", "dev", "shared", "member", 0)])
+    check("delete all, then insert in one transaction, passes when the owner is back", e is None, e)
+    e = refused("DELETE FROM member_boards WHERE board = 'dev'")
+    check("a shared board with no members at all needs no owner", e is None, e)
+    e = refused(link("Ada", "no-such-board", "shared", "owner"))
+    check("a link to a board `boards` does not hold is refused", isinstance(e, psycopg.errors.ForeignKeyViolation), e)
+    e = refused(["INSERT INTO members (name, ord) VALUES ('Zed', 5)", link("Zed", "main", "personal", "owner")])
+    check("a link whose kind differs from the board's kind is refused", isinstance(e, psycopg.errors.ForeignKeyViolation), e)
+    e = refused("INSERT INTO board_addresses (board, address) VALUES ('no-such-board', 'x-room')")
+    check("an address for a board `boards` does not hold is refused", isinstance(e, psycopg.errors.ForeignKeyViolation), e)
+    check("a board name must be trimmed and not empty, and the kind is one of two words", isinstance(refused("INSERT INTO boards (name, kind) VALUES (' padded', 'shared')"), psycopg.errors.CheckViolation)
+          and isinstance(refused("INSERT INTO boards (name, kind) VALUES ('x', 'both')"), psycopg.errors.CheckViolation))
+    check("the board index exists", sql("SELECT count(*) FROM pg_indexes WHERE indexname = 'member_boards_board'")[0][0] == 1)
+    check("nothing the refusals tried stuck", kinds_roles() == [("Ada", "main", "shared", "owner"), ("Ada", "dev", "shared", "owner"), ("Ada", "solo", "personal", "owner"), ("Bea", "dev", "shared", "member"), ("Bea", "bea-home", "personal", "owner")]
+          and sql("SELECT count(*) FROM boards")[0][0] == 5, kinds_roles())
+
+    # ---------------------------------------------------------------- the Writer
+    s = rconn.settings(); assert s is not None
+    def put(pairs, kinds=None):
+        with store.writing(s) as w:
+            if kinds is not None: w.kinds = lambda: kinds
+            w.put_members(pairs)
+    def read():
+        with admin("registry") as c: return store.read(c)
+    reg = read()
+    check("the registry holds the kinds and roles the rows hold", reg.kinds["solo"] == "personal" and reg.roles[("Ada", "dev")] == "owner" and reg.roles[("Bea", "dev")] == "member", (reg.kinds, reg.roles))
+    check("a member's entry is the shape it was (no kind, no role in it)", dict(reg.members)["Bea"] == {"boards": ["dev", "bea-home"]}, reg.members)
+    put(list(reg.members))
+    check("a round trip of the members the registry holds changes nothing", read().members == reg.members and read().roles == reg.roles and kinds_roles()[0] == ("Ada", "main", "shared", "owner"))
+    put(reg.members + [("Cy", {"boards": ["dev", "cy-home"]})], kinds={"cy-home": "personal"})
+    r2 = read()
+    check("a new member of a shared board is a member, and a new board takes its kind from the config's answer and its only user as owner", r2.roles[("Cy", "dev")] == "member" and r2.roles[("Ada", "dev")] == "owner"
+          and r2.kinds["cy-home"] == "personal" and r2.roles[("Cy", "cy-home")] == "owner", (r2.kinds, r2.roles))
+    put(r2.members + [("Di", {"boards": ["club"]}), ("Ed", {"boards": ["club"]})])
+    r3 = read()
+    check("a new shared board with no config is shared and its first listed member is its owner", r3.kinds["club"] == "shared" and r3.roles[("Di", "club")] == "owner" and r3.roles[("Ed", "club")] == "member", (r3.kinds, r3.roles))
+    snapshot = sql("SELECT * FROM member_boards ORDER BY 1, 2")
+
+    def refuses(pairs, word):
+        try:
+            put(pairs)
+        except store.RuleRefused as e:
+            return word in str(e) and PASSWORD not in str(e) and "psycopg" not in str(e) and "Traceback" not in str(e), str(e)
+        except Exception as e:      # noqa: BLE001
+            return False, f"{type(e).__name__}: {e}"
+        return False, "no error"
+    no_ada = [(n, {**e, "boards": [b for b in e["boards"] if not (n == "Ada" and b == "dev")]}) for n, e in r3.members]
+    ok, said = refuses(no_ada, "no owner")
+    check("taking the owner off a shared board that still has members raises RuleRefused in plain words", ok, said)
+    two = [(n, {**e, "boards": e["boards"] + (["solo"] if n == "Bea" else [])}) for n, e in r3.members]
+    ok, said = refuses(two, "personal board")
+    check("a second user on a personal board raises RuleRefused", ok, said)
+    ok, said = refuses([(n, {**e, "boards": e["boards"] + (["cy-home"] if n == "Ada" else [])}) for n, e in r3.members if n != "Cy"] + [("Cy", {"boards": ["dev"]})], "personal board")
+    check("a user with a second personal board raises RuleRefused", ok, said)
+    check("none of the refusals wrote anything", sql("SELECT * FROM member_boards ORDER BY 1, 2") == snapshot)
+    put([(n, e) for n, e in r3.members if n not in ("Di", "Ed")])
+    check("when the last users of a board go the board row stays (nothing is deleted from boards)", sql("SELECT count(*) FROM boards")[0][0] == 7 and sql("SELECT count(*) FROM member_boards WHERE board = 'club'")[0][0] == 0)
+    try:
+        with store.writing(s) as w:
+            w.conn.execute("DELETE FROM member_boards WHERE board = 'dev' AND role = 'owner'")
+        said = "no error"
+    except store.RuleRefused as e:
+        said = str(e)
+    check("a rule the writer did not foresee (the owner's link deleted by hand) is told in plain words at the commit, and nothing is kept", "no owner" in said and PASSWORD not in said and sql("SELECT count(*) FROM member_boards WHERE board = 'dev' AND role = 'owner'")[0][0] == 1, said)
+
+    # ---------------------------------------------------------------- the import and its comparison, the reader, the check
+    MEMBERS.write_text(json.dumps({"Ada": {"boards": ["main", "dev", "solo"], "emails": ["ada@example.invalid"]}, "Bea": {"boards": ["dev", "bea-home"]}}), encoding="utf-8"); MEMBERS.chmod(0o600)
+    ADDRESSES.write_text(json.dumps({"dev": "dev-room", "main": "main-room"}), encoding="utf-8")
+    lines: list[str] = []
+    cfg = {"registry_database": {"host": str(SOCK), "port": PORT, "password_file": str(PWFILE), "cache_seconds": 0}}
+    rc = exchange.import_(str(MEMBERS), lines.append, write=True, replace=True, cfg=cfg)
+    check("the import --replace loads the files into the boards tables", rc == 0, lines[-3:])
+    lines.clear()
+    rc = exchange.import_(str(MEMBERS), lines.append, cfg=cfg)
+    check("the comparison with the files is clean after the load", rc == 0 and "the files and the database are the same" in "\n".join(lines), lines)
+    r4 = read()
+    check("the load kept the owner of the shared board and the kinds", r4.roles[("Ada", "dev")] == "owner" and r4.roles[("Bea", "dev")] == "member" and r4.kinds["main"] == "shared" and r4.roles[("Ada", "main")] == "owner", (r4.kinds, r4.roles))
+    check("the addresses the import wrote have their board rows", sql("SELECT count(*) FROM boards WHERE name IN ('dev', 'main')")[0][0] == 2 and r4.addresses == {"dev": "dev-room", "main": "main-room"}, r4.addresses)
+    exchange.export(str(MEMBERS), rconn.settings(cfg))
+    check("the export gives the members file back as it was (no kind, no role in it)", json.loads(MEMBERS.read_text())["Bea"] == {"boards": ["dev", "bea-home"]}, MEMBERS.read_text()[:200])
+    rreader.reset()
+    got = rreader.read()
+    check("the reader gives the members as before and now the kinds and roles", got is not None and got.state == "database" and dict(got.members)["Bea"] == {"boards": ["dev", "bea-home"]}
+          and got.kinds["bea-home"] == "personal" and got.roles[("Ada", "main")] == "owner", got)
+    notes = rreader.kind_notes([("dev", "shared"), ("bea-home", "shared"), ("unknown", "personal")], got.kinds)
+    check("the kind check names a board whose config differs from the registry, and only that one", len(notes) == 1 and "bea-home" in notes[0] and "personal" in notes[0] and "shared" in notes[0], notes)
+    check("with no registry kinds the check says nothing", rreader.kind_notes([("dev", "personal")], None) == [] and rreader.kind_notes([("dev", "personal")], {}) == [])
+    check("kind_check reads the boards' configs and says nothing when they agree with the registry", rreader.kind_check() == [], rreader.kind_check())
+    board_config("dev", "personal"); rreader.reset()
+    check("a config that now says personal for the registry's shared board is warned about", any("'dev'" in n for n in rreader.kind_check()), rreader.kind_check())
+finally:
+    rreader.reset()
+    if started:
+        subprocess.run([f"{PG}/pg_ctl", "-D", str(DATA), "-m", "immediate", "-w", "-t", "60", "stop"], capture_output=True, env=ENV, timeout=120)
+finish()

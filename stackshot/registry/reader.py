@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 
 from stackshot.core import registry_snapshot as _snapshot
 from stackshot.registry import connect as _connect
-from stackshot.registry.store import entry_of
+from stackshot.registry.store import BOARDS_SCHEMA, boards_of, entry_of
 
 log = logging.getLogger("stackshot.registry")
 
@@ -32,6 +32,8 @@ class Read:
     members: Pairs = field(default_factory=list)  # (member, entry) in the file's order, an entry shaped as `store.entry_of` shapes it (boards, then aliases and emails when not empty, then the member's other keys from `members.extra`)
     addresses: dict[str, str] = field(default_factory=dict)
     extras: dict[str, dict] | None = None        # member -> the other fields of its entry (an `invited` object), whole; None when the database is below the migration that holds them
+    kinds: dict[str, str] | None = None          # board -> "personal" | "shared" from `boards`; None when the database is below schema 3 (the migration that holds them)
+    roles: dict[tuple[str, str], str] | None = None   # (member, board) -> "owner" | "member"; None as `kinds`
     quiet: bool = False                          # "down" in a way that is expected on this box (`_quiet`): a tool that does not serve says it below the warning level
 
 
@@ -63,7 +65,30 @@ def _load(conn) -> Read:
                 lists[mid][key].append(val)
         addresses = {b: a for b, a in conn.execute("SELECT board, address FROM board_addresses").fetchall()}
         extras = {n: dict(x or {}) for _i, n, x in members} if has_extra else None
-        return Read("database", [(n, entry_of(lists[i]["boards"], lists[i]["aliases"], lists[i]["emails"], dict(x or {}))) for i, n, x in members], addresses, extras)
+        has_boards = row[1] is not None and int(row[1]) >= BOARDS_SCHEMA
+        kinds, roles = boards_of(conn) if has_boards else (None, None)
+        return Read("database", [(n, entry_of(lists[i]["boards"], lists[i]["aliases"], lists[i]["emails"], dict(x or {}))) for i, n, x in members], addresses, extras, kinds, roles)
+
+
+def kind_notes(config_kinds: list[tuple[str, str]], registry_kinds: dict[str, str] | None) -> list[str]:
+    """One line per board whose kind the registry holds and whose own config says another: a warning, never a failure (the registry's kind is the one the model keeps, the config's the fallback).
+    `config_kinds` is `personal_boards.kinds_in`'s (board, kind) pairs; a board the registry does not hold is no difference."""
+    return [f"board {b!r}: the registry says it is {registry_kinds[b]}, its config says {k}: bring the config's [board] kind in line, or change the registry's"
+            for b, k in config_kinds if registry_kinds and b in registry_kinds and registry_kinds[b] != k]
+
+
+def kind_check() -> list[str]:
+    """`kind_notes` for this instance's boards against the registry database it reads. Empty with no registry table, a database that does not answer or one below schema 3. Never raises."""
+    try:
+        if not _connect.configured():
+            return []
+        got = read()
+        if got is None or got.state != "database" or not got.kinds:
+            return []
+        from stackshot.core import boards as _boards, config as _cfg, personal_boards as _pb
+        return kind_notes(_pb.kinds_in(str(_boards.boards_dir()), _cfg.CFG), got.kinds)
+    except Exception:       # noqa: BLE001  (a warning that cannot be worked out is no warning)
+        return []
 
 
 def _bounded(s: _connect.Settings) -> Read:

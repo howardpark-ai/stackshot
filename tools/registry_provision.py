@@ -68,9 +68,11 @@ def dry_run() -> str:
     return "\n".join(lines)
 
 
-def migrate_plan() -> str:
+def migrate_plan(through: int | None = None) -> str:
     lines = [f"-- --migrate: connected as {NAME} to the {NAME} database, in one transaction, only the migrations not in schema_migrations"]
     for version, name, text in _db.migrations():
+        if through is not None and version > through:
+            break
         lines.append(f"-- migration {version} ({name}), then INSERT INTO schema_migrations (version, name) VALUES ({version}, '{name}')")
         lines.append(text.rstrip())
     return "\n".join(lines)
@@ -91,7 +93,7 @@ def provision(admin_dsn: str, password: str) -> list[str]:
     return said
 
 
-def migrate(admin_dsn: str, password: str) -> list[int]:
+def migrate(admin_dsn: str, password: str, through: int | None = None) -> list[int]:
     import psycopg
     from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
@@ -99,7 +101,7 @@ def migrate(admin_dsn: str, password: str) -> list[int]:
     base.pop("password", None)
     dsn = make_conninfo(**{**base, "dbname": NAME, "user": NAME, "password": password})
     with psycopg.connect(dsn, autocommit=True) as conn:
-        return _db.apply_migrations(conn)
+        return _db.apply_migrations(conn, through=through)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -107,14 +109,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--admin-dsn", help="a superuser connection string, with no password in it")
     ap.add_argument("--password-file", help="a 0600 file whose first line is the registry role's password")
     ap.add_argument("--migrate", action="store_true", help="then apply the registry's migrations as the registry role")
+    ap.add_argument("--through", type=int, metavar="N", help="with --migrate: apply only up to migration N (0003 then the boards backfill then 0004: stackshot/registry/migrations/0004_boards_constraints.sql)")
     ap.add_argument("--dry-run", action="store_true", help="print the SQL that would run, connect to nothing")
     a = ap.parse_args(argv)
     try:
         if a.dry_run:
             print(dry_run())
             if a.migrate:
-                print(migrate_plan())
+                print(migrate_plan(a.through))
             return 0
+        if a.through is not None and not a.migrate:
+            ap.error("--through goes with --migrate")
         if not a.admin_dsn or not a.password_file:
             ap.error("--admin-dsn and --password-file are required (unless --dry-run)")
         check_dsn(a.admin_dsn)
@@ -122,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         for line in provision(a.admin_dsn, password):
             print(line)
         if a.migrate:
-            applied = migrate(a.admin_dsn, password)
+            applied = migrate(a.admin_dsn, password, a.through)
             print(f"migrations applied: {', '.join(str(v) for v in applied)}" if applied else "migrations: already current")
     except ProvisionError as e:
         print(f"registry_provision: {e}", file=sys.stderr)

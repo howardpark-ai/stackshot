@@ -281,6 +281,8 @@ def _start_background() -> list[str]:
     _stallsvc.stall_pause_check()                    # a pause of the stall pass read at the start begins its clock now (or keeps the one in <state>/stall_pause.json) and logs its end time
     for _n in _cfg.notes():                 # a setting missing from the one-file config that changes behaviour silently (the page rules off): a pause of the stall pass, with its end
         print(f"config: {_n}", file=sys.stderr, flush=True)
+    from stackshot.registry import reader as _regreader
+    threading.Thread(target=lambda: [print(f"config: {_n}", file=sys.stderr, flush=True) for _n in _regreader.kind_check()], name="registry-kind-check", daemon=True).start()     # the registry's kind of a board against its config's: a warning only, off the start's path
     _wait_fixes._wait_alias_check()                     # one warning when [model] wait_alias_until is missing: the code's default end of the alias window stands
     _lap("config notes")
     try:
