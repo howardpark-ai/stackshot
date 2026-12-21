@@ -23,6 +23,7 @@
   21  a string out of tries is parked, retried by the watcher after 1 hour, 6 hours and 24 hours, then given up with one line on stderr
   23  the model's own words (`Wait, ... as an instruction`, `Let me translate`) never come with a translation: rejected unless the source has them, a try each, parked after three; a cached entry that has them counts as missing
   22  the register: a sentence that ends in a plain verb form (-da, -jwo, -hae and the like) is rejected and a polite one, a noun fragment or a label is taken; a plain answer then a polite one is stored after one failed try; a canvas page's text nodes are not held to it
+  24  people's names: kept as written or given by the names file; a required spelling reaches the model and is checked in its answer; one item made again with --item
 
     tests/run-suite translate  -> exit 0 / 1"""
 import contextlib, io, json, os, pathlib, re, resource, subprocess, sys, threading, time
@@ -955,6 +956,105 @@ run(t, "a1", one)
 check("heal: a clean entry is not asked for again", len(fake.calls) == 1, len(fake.calls))
 (d / "a1.json").write_text(json.dumps({"strings": {tr.key(LSRC): LKO}, "tries": {}}, ensure_ascii=False), encoding="utf-8")
 check("heal: a clean entry is given as it is", cw.Words("ko")("a1", LSRC) == LKO)
+
+# ---------------------------------------------------------------- 24  people's names: kept as written, or the Korean form the names file gives, never a guess
+ALEX_KO = chr(0xC54C) + chr(0xB809) + chr(0xC2A4)            # the mapped Korean form of "Alex Example" (any Hangul will do for the test)
+GUESS_KO = chr(0xC568) + chr(0xB9AD) + chr(0xC2A4)           # what a model's own guess looks like: not the mapped form
+NSRC = "Alex Example said that Sam Sample will review the draft today."
+NAMES = T / "names.json"
+REQUIRED = re.compile(r"- Alex Example -> (\S+)")
+
+
+class Namer:
+    """A model that reads the instructions it is sent: it writes the spelling the system text requires for Alex Example; with none required it keeps the name as written, or (`guess`) writes a spelling of its own. `deaf` ignores the instructions and always guesses."""
+    def __init__(self, guess=False, deaf=False):
+        self.guess, self.deaf, self.calls = guess, deaf, []
+
+    def __call__(self, system, user, max_tokens):
+        self.calls.append((system, user))
+        want = None if self.deaf else REQUIRED.search(system)
+        form = want.group(1) if want else (GUESS_KO if self.guess or self.deaf else "Alex Example")
+        return tr.Reply("\n".join(f"{n}| {KO} " + text.replace("Alex Example", form) for n, text in sent_lines(user)), 100, 100, "end_turn")
+
+
+reset(); NAMES.write_text(json.dumps({"Alex Example": ALEX_KO, "Nobody Here": GUESS_KO}), encoding="utf-8")
+configure(names_file=str(NAMES))
+check("names: the names file is read as {Latin: Korean}", tr.names_map() == {"Alex Example": ALEX_KO, "Nobody Here": GUESS_KO}, tr.names_map())
+one = put(1, NSRC)
+fake = Namer(guess=True); t = translator(fake); run(t, "a1", one)
+stored = cache_of("a1")["strings"].get(tr.key(NSRC), "")
+check("names: a mapped person is sent as a required spelling, and only the pairs the text holds", len(fake.calls) == 1 and f"- Alex Example -> {ALEX_KO}" in fake.calls[0][0] and "Nobody Here" not in fake.calls[0][0], fake.calls[:1])
+check("names: the mapped Korean form is what is stored, and an unmapped name stays in Latin letters", ALEX_KO in stored and "Alex Example" not in stored and "Sam Sample" in stored, stored)
+check("names: the rules say a Latin name is kept as written and never guessed", "stays exactly as written" in tr.SYSTEM and "never guess" in tr.SYSTEM and "Alex Example" not in tr.SYSTEM)
+reset()
+one = put(1, NSRC)
+fake = Namer(deaf=True); t = translator(fake)
+for _ in range(2):
+    run(t, "a1", one)
+c = cache_of("a1")
+check("names: an answer without the mapped form is rejected as a failed try, never stored", c["strings"] == {} and c["tries"] == {tr.key(NSRC): 2} and len(fake.calls) == 2, c)
+fake = Namer(); t = translator(fake); run(t, "a1", one)
+check("names: a later answer with the mapped form is stored", ALEX_KO in cache_of("a1")["strings"].get(tr.key(NSRC), ""), cache_of("a1"))
+reset()
+one = put(1, "Sam Sample will review the draft today, and then ship it to everybody.")
+fake = Namer(guess=True); t = translator(fake); run(t, "a1", one)
+check("names: an unmapped name needs no spelling: no required list, the name stays in Latin letters, the answer is kept",
+      len(fake.calls) == 1 and "Required Korean spellings" not in fake.calls[0][0] and "Sam Sample" in next(iter(cache_of("a1")["strings"].values()), ""), cache_of("a1"))
+# a multi-line field whose answer has the wrong line numbers is asked again one line a call: the required spelling holds for the line that has the name
+reset()
+two = put(1, "Alex Example opened the first request today.\nSam Sample closed the second request today.")
+calls = []
+
+
+def odd(system, user, mx):
+    calls.append(system)
+    rows = sent_lines(user)
+    if len(rows) > 1:
+        return tr.Reply("9| nothing", 1, 1, "end_turn")
+    want = REQUIRED.search(system)
+    return tr.Reply("\n".join(f"{n}| {KO} " + text.replace("Alex Example", want.group(1) if want else GUESS_KO) for n, text in rows), 1, 1, "end_turn")
+
+
+t = translator(odd); run(t, "a1", two)
+got = next(iter(cache_of("a1")["strings"].values()), "")
+check("names: a field asked again one line a call keeps the required spelling for the line that has the name", ALEX_KO in got and "Sam Sample" in got and sum("Required Korean spellings" in s for s in calls) == 2 and len(calls) == 3, (got, calls))
+# no setting, a missing file, a broken file: translation goes on with the keep-as-written rule, one line on stderr at most
+for what, setup in (("no setting", lambda: configure()), ("a missing file", lambda: configure(names_file=str(T / "absent.json"))),
+                    ("a file that is no JSON", lambda: (NAMES.write_text("{nope", encoding="utf-8"), configure(names_file=str(NAMES)))),
+                    ("a file that is no object", lambda: (NAMES.write_text("[1]", encoding="utf-8"), configure(names_file=str(NAMES))))):
+    reset(); setup(); tr._NAMES_SAID.clear()
+    one = put(1, NSRC)
+    fake = Namer(); t = translator(fake)
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        run(t, "a1", one); run(t, "a2", put(2, NSRC + " Again."))
+    stored = cache_of("a1")["strings"].get(tr.key(NSRC), "")
+    check(f"names: {what}: translation goes on and the name stays as written", t.stored == 2 and "Alex Example" in stored and "Required Korean spellings" not in fake.calls[0][0], (t.stored, stored))
+    check(f"names: {what}: the trouble is said once at most", err.getvalue().count("names file cannot be used") == (0 if what == "no setting" else 1), err.getvalue())
+# one item made again: its stored Korean is dropped and asked for once more, the others stand
+reset()
+NAMES.write_text(json.dumps({"Alex Example": ALEX_KO}), encoding="utf-8")
+configure(enabled=True, daily_cap_usd=1, names_file=str(NAMES))
+put(1, "Alex Example opened the first request today."); put(2, "Alex Example closed the second request today.")
+for n in (1, 2):
+    translator(Namer(deaf=True)).item(f"a{n}", item_of(T / "store/a" / f"{n}.json"))      # stored by hand with the wrong spelling: the cache the live server has
+for n, text in ((1, "Alex Example opened the first request today."), (2, "Alex Example closed the second request today.")):
+    with tr._cache(f"a{n}") as c:
+        c["strings"][tr.key(text)] = f"{KO} {GUESS_KO} {text}"
+before2 = (T / "state/translations/ko/a2.json").read_bytes()
+fixed = Namer()
+with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+    rc = tr.main(["--item", "a1", "--cap-usd", "5"], make_model=lambda s: fixed)
+check("regenerate: --item makes one item's Korean again, with the mapped form, and calls once", rc == 0 and len(fixed.calls) == 1 and ALEX_KO in next(iter(cache_of("a1")["strings"].values())), (rc, len(fixed.calls), cache_of("a1")))
+check("regenerate: the other item's cache is untouched", (T / "state/translations/ko/a2.json").read_bytes() == before2)
+with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+    rc_missing = tr.main(["--item", "a99", "--cap-usd", "5"], make_model=lambda s: fixed)
+    try:
+        tr.main(["--cap-usd", "5"], make_model=lambda s: fixed); rc_none = 0
+    except SystemExit as e:
+        rc_none = e.code
+check("regenerate: an id the store lacks is refused, and one of --item or --backfill is required", rc_missing == 1 and rc_none == 2 and len(fixed.calls) == 1, (rc_missing, rc_none))
+configure()
 
 # ---------------------------------------------------------------- the request to the service
 req =tr.converse_request("global.anthropic.claude-haiku-5-5", "sys", "1| text", 500)
