@@ -145,7 +145,7 @@ try:
         check("link (named board): the refusal is raised", False, "answered")
     except ToolError as e:
         check("link (named board): the refusal teaches the canonical address, `<site root>/?item=<board>/N`, and not the `/items/N` page", f'href="{CANON}N"' in str(e) and "/items/N" not in str(e), str(e))
-    BARE9 = "board" + "#" + "9"      # built here so no id stands in this file
+    BARE9 = "north" + "#" + "9"      # the named form this board writes; built here so no id stands in this file
     for what, href in (("a page that opens with the canonical address is saved, for its item", f"{CANON}9"), ("the old `<board>/items/N` form still passes", f"{BOARD}/north/items/9")):
         try:
             out = call(action="add", page=f'<a href="{href}">{BARE9}</a><p>{what[:3]}</p>')
