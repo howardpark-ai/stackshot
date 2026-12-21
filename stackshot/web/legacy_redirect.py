@@ -14,7 +14,7 @@ from typing import Any
 from stackshot.model.ids import _ITEM_KEY
 
 # The first segment of a root GET address that is a board page: it answers under the prefix too, so it moves there. (`/for-you` and `/mockup` have no GET route: a new one is added here with it.)
-REDIRECTED = frozenset({"items", "closed", "projects", "search", "runners", "audits", "landed", "routing", "canvas", "index.html"})
+REDIRECTED = frozenset({"items", "closed", "projects", "search", "runners", "audits", "open", "landed", "routing", "canvas", "index.html"})
 
 # The first segment of a root GET address that is not a board page, and why it stays where it is.
 EXEMPT = {
@@ -28,7 +28,7 @@ EXEMPT = {
     "app-signin": "the sala app's pass-through address (docs/front-door/296-the-sala-app-sign-in-and-update.md)", "app-update": "the sala app's pass-through address (docs/front-door/296-the-sala-app-sign-in-and-update.md)",
     "api": "the sala app's root calls, 404 but for two POSTs (docs/front-door/297-the-sala-app-root-calls-and-uploads.md)",
     "chat": "a push url's address, redirected into /sessions/ (docs/front-door/298-the-sala-app-session-at-the-root.md)", "s": "a push url's address, redirected into /sessions/ (docs/front-door/298-the-sala-app-session-at-the-root.md)",
-    "audit": "the audit's status route", "runners.json": "a data file", "fragment-routes.json": "a data file (the shell's list of fragment pages)", "prefs": "a script's route",
+    "audit": "the audit's status route", "runners.json": "a data file", "fragment-routes.json": "a data file (the shell's list of fragment pages)", "open-counts.json": "a data file (the count feed of the Open items page)", "prefs": "a script's route",
     "files": "static file", "static": "static file", "fonts": "static file", "favicon.svg": "static file", "manifest.webmanifest": "static file", "apple-touch-icon.png": "static file",
 }
 
@@ -53,7 +53,7 @@ def names_boards(query: str) -> bool:
     return any(parse_qs(query).get("board") or [])
 
 
-SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects"})      # the views that the `/` shell draws, each at its own root address (web/routes/my_boards.py `own_view`); `/projects` with `?board=<name>`, the account's views plain
+SHELL_VIEWS = frozenset({"/closed", "/audits", "/runners", "/projects", "/open"})      # the views that the `/` shell draws, each at its own root address (web/routes/my_boards.py `own_view`); `/projects` with `?board=<name>`, the account's views plain
 ACCOUNT_VIEWS = frozenset({"/closed", "/audits", "/runners"})      # the account's own views: each stands at its plain root address with no board picked (`/closed` also with `?board=` for a subset); an old link to one with a board, or under `/<board>`, lands on the plain page
 
 

@@ -6,6 +6,7 @@ page as before. The board root and an item page are drawn by the real app (a mad
   - a signed-out request with the header gets a bare 401: no body, no redirect;
   - a fragment dropped into a host element of a scratch page renders (the page's own header and main) and its scripts run, raising no script error;
   - the pages proved here are the pages of the registry the route list is drawn from (ui/fragment.py PAGES; tests/fragment_routes_scenario.py proves the list itself);
+  - the Open items page (`/open`, four tabs, one per state) is swapped in like the others; opened as a page at 1280, 800 and 390 px its four tabs render inside the screen, the tab asked is marked, and a tap on another tab changes the address and the rows;
   - `window.SSI_init(root)` called two and three times leaves the same listeners on document and window, and one click runs one handler (one registered by a part of the fragment itself).
 
     tests/run-suite fragment_check     -> exit 0 / 1
@@ -42,6 +43,8 @@ now = time.time(); H = 3600
 (T / "fleet/a/machine.json").write_text(json.dumps({"letter": "a", "fleet": "box-a", "claude": "1.0.0"}))
 (T / "store/a/1.json").write_text(json.dumps({"id": "1", "subject": "[work] the agent job", "description": "- A fixture item.", "status": "open", "updated": now - 3 * H, "state_updated": now - 3 * H,
     "confirmed": now - 3 * H, "metadata": {"project": "projects/alpha", "mover": "alpha-build", "next": "alpha-build: build it"}}))
+(T / "store/a/2.json").write_text(json.dumps({"id": "2", "subject": "[work] the question for ada", "description": "- A fixture item.", "status": "open", "updated": now - 3 * H, "state_updated": now - 3 * H,
+    "confirmed": now - 3 * H, "metadata": {"project": "projects/alpha", "needs": ["decision"], "ask": "Decide: ship it? · Recommend: yes · Stakes: low · By: Fri", "next": "ada: decide"}}))
 (T / "store/projects.json").write_text(json.dumps({"pages": {"projects/alpha": {"title": "Alpha", "status": "active"}}}))
 (T / "store/next-id").write_text("40"); (T / "store/anchors.json").write_text("{}")
 git = lambda *a: subprocess.run(["git", "-C", f"{tmp}/store", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *a], check=True, capture_output=True)
@@ -77,7 +80,9 @@ _runners.enabled = lambda: False
 HDR = {"X-Sala-Shell": "1"}
 ITEM = _gh.item_path("a1")
 PATHS = {"home": "/", "item": ITEM, "project": "/projects/alpha", "brief": ITEM + "/brief", "runners": "/runners",
-         "closed": "/closed", "projects": "/projects", "audits": "/audits", "search": "/search?q=job"}
+         "closed": "/closed", "projects": "/projects", "audits": "/audits", "search": "/search?q=job", "open": "/open"}
+OPEN_URLS = ["/open", "/open?state=mine", "/open?state=active", "/open?state=release", "/open?state=waiting"]
+OPEN_FULL = {}      # the Open items page as a full page, per address (the stand-in board below serves them, so a tap on a tab is a real navigation)
 FULL, FRAG = {}, {}
 from stackshot.web.ui import fragment as _fragmod
 check("every page of the fragment registry (ui/fragment.py PAGES, which the route list is drawn from) is proved here, and nothing else is", set(PATHS) == {p.key for p in _fragmod.PAGES}, (sorted(PATHS), [p.key for p in _fragmod.PAGES]))
@@ -117,6 +122,10 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
         out = c.get(path, follow_redirects=False)
         check(f"{key}: signed out without the header, the sign-in as before ({out.status_code})", out.status_code in (302, 401), out.status_code)
         check(f"{key}: that sign-in answer carries the Vary too", "x-sala-shell" in out.headers.get("vary", "").lower(), out.headers)
+    c.cookies.clear(); c.cookies.set(_signin._UI_COOKIE, COOKIE)
+    for u in OPEN_URLS:
+        OPEN_FULL[u] = c.get(u, follow_redirects=False)
+        check(f"{u}: the full page answers 200 ({OPEN_FULL[u].status_code})", OPEN_FULL[u].status_code == 200)
 check("the project page names the project", "alpha" in FRAG["project"].text.lower(), FRAG["project"].text[:300])
 check("the brief fragment is the item's brief", "agent job" in FRAG["brief"].text, FRAG["brief"].text[:300])
 check("the item fragment names the item", "agent job" in FRAG["item"].text, FRAG["item"].text[:300])
@@ -166,6 +175,8 @@ class H1(http.server.BaseHTTPRequestHandler):
         if p == "/" and MODE["v"] != "none":
             HITS["page"].append(self.headers.get("X-Sala-Shell"))
             self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(newer_home().encode("utf-8")); return
+        if self.path in OPEN_FULL:
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers(); self.wfile.write(OPEN_FULL[self.path].text.encode("utf-8")); return
         icon = _look_assets.asset(p)
         if icon is not None:
             self.send_response(200); self.send_header("Content-Type", icon[0]); self.end_headers(); self.wfile.write(icon[1]); return
@@ -237,6 +248,31 @@ try:
                 check(f"{label}: a boot of version 2 replaces an older one, tears it down once, and runs once more as a no-op ({old})", old["v"] == 2 and old["replaced"] and old["again"] and old["teardown"] == 1 and old["empty"] and old["nav"] == "function", old)
                 check(f"{label}: no script error ({errs[:2]})", not errs, errs)
                 ctx.close()
+        # The Open items page, opened as a page: four tabs, the one asked marked, a tap on another changes the address and the rows.
+        TABS = """() => { const q = Array.from(document.querySelectorAll('nav.otabs a.otab')), w = document.documentElement.clientWidth;
+          return {n: q.length, inside: q.every(a => { const r = a.getBoundingClientRect(); return r.width > 20 && r.height > 20 && r.left >= -1 && r.right <= w + 1 }), noscroll: document.documentElement.scrollWidth <= w + 1,
+                  current: q.filter(a => a.getAttribute('aria-current') === 'page').map(a => a.dataset.state), counts: q.map(a => a.querySelector('b').textContent), hrefs: q.map(a => a.getAttribute('href')),
+                  rows: Array.from(document.querySelectorAll('#open-list li')).map(l => l.textContent.trim().slice(0, 60)), list: (document.getElementById('open-list') || {dataset: {}}).dataset.state}; }"""
+        for width, phone in ((1280, False), (800, False), (390, True)):
+            ctx = br.new_context(viewport={"width": width, "height": 800}, **({"has_touch": True, "is_mobile": True} if phone else {}))
+            pg = ctx.new_page(); errs = []
+            pg.on("pageerror", lambda e, errs=errs: errs.append(str(e)[:200]))
+            pg.goto(ORIGIN + "/open", wait_until="load")
+            label = f"open items at {width} px"
+            a = pg.evaluate(TABS)
+            check(f"{label}: four tabs render inside the screen, with no sideways scroll ({a['n']}, {a['inside']}, {a['noscroll']})", a["n"] == 4 and a["inside"] and a["noscroll"], a)
+            check(f"{label}: the default tab (Your move, it holds the question) is the one marked ({a['current']})", a["current"] == ["mine"] and a["list"] == "mine", a)
+            check(f"{label}: the tabs are links to their own addresses ({a['hrefs']})", a["hrefs"] == [f"/open?state={k}" for k in ("mine", "active", "release", "waiting")], a)
+            check(f"{label}: the counts on the tabs ({a['counts']})", a["counts"] == ["1", "1", "0", "0"], a)
+            check(f"{label}: the one question is drawn as a row", len(a["rows"]) == 1 and "question for ada" in a["rows"][0], a)
+            pg.locator('nav.otabs a.otab[data-state="active"]').tap() if phone else pg.locator('nav.otabs a.otab[data-state="active"]').click()
+            pg.wait_for_url("**/open?state=active", timeout=5000)
+            b = pg.evaluate(TABS)
+            check(f"{label}: a tap on In progress changes the address ({pg.url})", pg.url.endswith("/open?state=active"), pg.url)
+            check(f"{label}: the marked tab moved with it ({b['current']})", b["current"] == ["active"] and b["list"] == "active", b)
+            check(f"{label}: the rows changed with the tab ({b['rows']})", len(b["rows"]) == 1 and "agent job" in b["rows"][0], b)
+            check(f"{label}: no script error ({errs[:2]})", not errs, errs)
+            ctx.close()
         # The home's live update inside a host. Where it used to reload the page (a render whose frame differs) it must leave the host's page alone and ask the shell instead; where it swaps blocks it swaps them
         # in the fragment, fetching the address the fragment was drawn for, as a fragment. (The stand-in board answers the stamp and the page.)
         for width, phone in ((1280, False), (390, True)):

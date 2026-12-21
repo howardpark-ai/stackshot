@@ -8,7 +8,7 @@ from stackshot.web.ui.render_js import (_ANSWER_JS, _APP_HEAD, _AUDIT_GROUPS, _B
 from stackshot.web.ui.render_chrome import (_AUDIT_MODES, _AUDIT_PACES, _FAB_PAIR, _PANEL_BODY, _account_title, _audit_js, _audit_word, _sessions_ui, _panel_btn,
     _panel_frame, _rendered_line, _site_title, _top_fold, _view, _viewer_is_admin, panel_label)
 from stackshot.web import all_boards_view as _abv, i18n as _i18n, plan_steps as _plan, runners as _runners
-from stackshot.web.ui import attach as _attach, groups as _grp, search as _search, kit as _ui, explain as _xp, under
+from stackshot.web.ui import attach as _attach, groups as _grp, open_items as _open, search as _search, kit as _ui, explain as _xp, under
 from stackshot.core import config as _cfg, datewords as _datewords
 from stackshot.core import front_pick as _fp
 from stackshot.web.ui.render_state import _fact_time, machine_alerts, n_apart, proj_key, receiver_state, receiver_type
@@ -128,6 +128,35 @@ class PanelMixin:
                 + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}</style></head>{_PANEL_BODY}<div id="layout"><main id="top">{self.page_header(chips=chips)}'
                 f'{_xp.head("<h1>" + _t("projects.title") + "</h1>", _xp.explain("projects", _t("projects.note"), _t("projects.title")))}<section id="by-project">{self.projects_table()}</section></main>'
                 + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _BFCACHE_JS + '</body></html>')
+
+    def open_counts(self) -> dict:
+        """The Open items page's counts, and the feed's: {mine, active, release, waiting, total}, from home_lists, the lists the home page and its count cards draw (ui/open_items.py)."""
+        return _open.counts(self.home_lists())
+
+    def open_html(self, asked: str = "", chips: str = "") -> str:
+        """The Open items page (GET /open, behind the board's sign-in, drawn on request): the home page's four lists as four tabs, each a link with its count (`?state=mine|active|release|waiting`, the board's address kept in the shell).
+        `asked` is the address's `state`; none, or a word that is none of the four, draws the default tab (open_items.default: Your move when it holds anything, else In progress). The lists are home_lists and the rows are the
+        home's own (home_row, grouped by scope as home draws them), so a tab's count is the count card of its list. The page makes no write."""
+        e = esc
+        lists = self.home_lists()
+        c = _open.counts(lists)
+        cur = _open.pick(c, asked)
+        base = _view(_open.ROUTE)
+        sep = "&" if "?" in base else "?"
+        mark = ' aria-current="page"'
+        tabs = "".join(f'<a class="otab{" call" if s.key == "mine" and c[s.key] else ""}{"" if c[s.key] else " zero"}" href="{e(base + sep + "state=" + s.key)}" data-state="{s.key}"'
+                       f'{mark if s is cur else ""}><span>{e(_ui.title(s.kind))}</span><b>{c[s.key]}</b></a>' for s in _open.STATES)
+        pairs = lists[cur.which]
+        body = (self.scope_sections(f"open.{cur.key}", pairs, lambda p: self.home_row(p[0], p[1], cur.which, named=True), row=lambda p: p[0]) if pairs
+                else f'<p class="empty">{e(_t(cur.empty))}</p>')
+        font_css = str(_cfg.get("instance", "font_css") or "")
+        return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+                f'<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex,nofollow"><title>{_t("open.title")} · {e(self.title)}</title>'
+                f'<link rel="icon" href="{icon_href("favicon.svg")}" type="image/svg+xml">' + (f'<link rel="stylesheet" href="{e(font_css)}">' if font_css else "")
+                + _THEME_HEAD + _FOLD_HEAD + _APP_HEAD + f'<style>{self._css()}{_open.CSS}</style><noscript><style>form.hanswer{{display:none}}</style></noscript></head>{_PANEL_BODY}<div id="layout"><main id="top">{self.page_header(chips=chips)}'
+                f'<h1>{_t("open.title")}</h1><nav class="otabs" id="open-tabs" aria-label="{e(_t("open.title"))}">{tabs}</nav><section id="open-list" data-state="{cur.key}">{body}</section>'
+                + (f'<script>(function(){{{_LACT_JS}}})();</script>' if 'data-at="' in body else '') + '</main>' + self.panel_tail() + _FAB_PAIR + _THEME_JS + _RELOAD_JS + _TOTOP_JS + _COPY_JS + _CARDS_JS + _attach.bundle()
+                + f'<script>{_HOME_JS}</script>' + _ANSWER_JS + _SENDKEY_JS + _BFCACHE_JS + '</body></html>')
 
     def audits_html(self, runner=None) -> str:
         """The Audits page (GET /audits, behind the board's sign-in, drawn on request): the three paces the audits run at, the audit groups (each a fold of its audits with their pace and mode, the number

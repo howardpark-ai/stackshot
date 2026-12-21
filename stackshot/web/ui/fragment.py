@@ -47,6 +47,7 @@ PAGES = (
     Page("projects", "/projects", "projects.title"),
     Page("audits", "/audits", "audit.title"),
     Page("search", "/search", "search.heading"),
+    Page("open", "/open", "shell.page.open"),
 )
 
 

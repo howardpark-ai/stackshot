@@ -22,7 +22,7 @@ from stackshot.web.app_origin import from_own_page as _from_own_page
 from stackshot.web.auth import admin as _admin, signin as _signin
 from stackshot.web.auth.signin import _ui_guard, _ui_key, _ui_open
 from stackshot.web.publish import _publish
-from stackshot.web.ui import fragment as _fragment, under
+from stackshot.web.ui import fragment as _fragment, open_items as _open_items, under
 from stackshot.web.routes.board_pages import _details_key, _ui_mods
 from stackshot.web.routes.client_api import _client_machine
 
@@ -357,6 +357,38 @@ async def projects_page(request: Request):
     return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).projects_html(chips=chips)), headers={"Cache-Control": "no-store"})
 
 
+async def open_page(request: Request):
+    """The Open items page at /open: the home page's four lists as four tabs, `?state=mine|active|release|waiting` (ui/open_items.py; none, or any other word, draws the default tab). Behind the board's sign-in, drawn on request;
+    `/<board>/open` is `/open?board=<board>` in the `/` shell, as the Projects page is."""
+    g = _ui_guard(request)
+    if g is not None:
+        return g
+    from stackshot.web.routes import my_boards as _mb
+    if (shell := _mb.view_redirect(request, _open_items.ROUTE)) is not None:      # `/<board>/open` is `/open?board=<board>` in the `/` shell
+        return shell
+    from starlette.concurrency import run_in_threadpool
+
+    from stackshot.web.ui import render as r2
+
+    chips = _mb.admin_chips(request)      # the `/` shell's header (account title and chips), '' where there is no shell
+    asked = str(request.query_params.get("state") or "")
+    return HTMLResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).open_html(asked, chips=chips)), headers={"Cache-Control": "no-store"})
+
+
+async def open_counts(request: Request):
+    """The count feed a shell reads (ui/open_items.py `counts`), for a person signed in: 200 {"mine", "active", "release", "waiting", "total"}, the lengths of the home page's four lists and their sum, `Cache-Control: no-store`.
+    Signed out: the bare 401 a fragment request gets (no body, no redirect, `Cache-Control: no-store`, `Vary: X-Sala-Shell`), whatever the request carries, so a shell reads it the same way on every route."""
+    if _ui_guard(request) is not None:
+        bare = Response(status_code=401, headers={"Cache-Control": "no-store"})
+        _fragment.vary(bare)
+        return bare
+    from starlette.concurrency import run_in_threadpool
+
+    from stackshot.web.ui import render as r2
+
+    return JSONResponse(await run_in_threadpool(lambda: r2.Board(str(_store.STORE)).open_counts()), headers={"Cache-Control": "no-store", "Vary": _fragment.VARY})
+
+
 async def _landed_change(request: Request, change):
     """The Landed page's buttons: Clear, Clear all and Undo post here through `change` (landed.clear or landed.unclear), which takes the comma-separated landed.key values of the `keys` field. The gates are the For you
     seen route's: signed in to the board (or the board open), from its own origin; the body is capped at 64 KB. A change that changed something republishes the board (debounced; the home Landed count follows with it).
@@ -587,6 +619,8 @@ def register(mcp, *, contact_label, runner_status, phase_sweep_status) -> None:
     mcp.custom_route("/landed", methods=["GET"])(landed_moved)
     mcp.custom_route("/closed", methods=["GET"])(landed_page)
     mcp.custom_route("/projects", methods=["GET"])(projects_page)
+    mcp.custom_route(_open_items.ROUTE, methods=["GET"])(open_page)
+    mcp.custom_route(_open_items.COUNTS_PATH, methods=["GET"])(open_counts)
     mcp.custom_route("/landed/clear", methods=["POST"])(landed_clear)
     mcp.custom_route("/landed/unclear", methods=["POST"])(landed_unclear)
     mcp.custom_route("/landed/seen", methods=["POST"])(landed_seen)

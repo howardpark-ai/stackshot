@@ -143,6 +143,8 @@
   "js.closed.aria": "{label} {id}",
   "js.closed.failed": "Could not save. Try again.",
   "js.closed.not_restored": "Not restored",
+  "open.title": "Open items",
+  "shell.page.open": "Open items",
   "projects.title": "Projects",
   "projects.note": "Each project and the agents that are running. Its items are on its own page.",
   "projects.th_project": "Project",

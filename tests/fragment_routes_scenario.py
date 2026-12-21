@@ -121,12 +121,12 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     check(f"{label} each entry is exactly {{route, fragment_url, title}}, all text", bool(pages) and all(sorted(p) == ["fragment_url", "route", "title"] and all(isinstance(v, str) and v for v in p.values()) for p in pages), pages[:2])
     check(f"{label} the routes are addresses under the mount, with no prefix in them", all(p["route"].startswith("/") and not p["route"].startswith("/bd") and p["fragment_url"] == p["route"] for p in pages), pages)
     check(f"{label} the list is what the registry draws ({len(pages)})", pages == _frag.listing(), pages)
-    want = {"/", "/items/{id}", "/projects/{page}", "/items/{id}/brief", "/runners", "/closed", "/projects", "/audits", "/search"}
-    check(f"{label} it lists the nine pages the fragment check proves", {p["route"] for p in pages} == want, sorted(p["route"] for p in pages))
+    want = {"/", "/items/{id}", "/projects/{page}", "/items/{id}/brief", "/runners", "/closed", "/projects", "/audits", "/search", "/open"}
+    check(f"{label} it lists the ten pages the fragment check proves", {p["route"] for p in pages} == want, sorted(p["route"] for p in pages))
     titles = {p["route"]: p["title"] for p in pages}
     check(f"{label} the titles are English ({titles})", titles.get("/closed") == "Closed" and titles.get("/projects") == "Projects" and titles.get("/audits") == "Audits"
           and titles.get("/runners") == "CI runners" and titles.get("/search") == "Search" and titles.get("/") == "Board" and titles.get("/items/{id}") == "Item"
-          and titles.get("/items/{id}/brief") == "Item summary" and titles.get("/projects/{page}") == "Project", titles)
+          and titles.get("/items/{id}/brief") == "Item summary" and titles.get("/open") == "Open items" and titles.get("/projects/{page}") == "Project", titles)
     check(f"{label} none is a canvas, the join page or a machine route", not [p for p in pages if p["route"].split("/")[1] in ("canvas", "join", "client", "mcp", "ui", "mockup")], pages)
     r2 = req(LIST, ADA, HDR)
     check(f"{label} the same list with the header", r2.status_code == 200 and r2.json() == body and vary_has(r2), r2.text[:200])

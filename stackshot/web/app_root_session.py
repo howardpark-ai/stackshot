@@ -42,7 +42,7 @@ class Grant:
     seconds: int
 
 
-_PAGES = frozenset({"/closed", "/projects", "/search", "/runners", "/audits"})      # the sidebar's other pages, each at its one address
+_PAGES = frozenset({"/closed", "/projects", "/search", "/runners", "/audits", "/open"})      # the sidebar's other pages, each at its one address
 _CANVAS = re.compile(r"/canvas/[1-9][0-9]{0,9}(?:/versions/[0-9]{8}T[0-9]{6}\.[0-9]{6}Z)?")
 
 
