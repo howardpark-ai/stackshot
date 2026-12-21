@@ -322,6 +322,7 @@ w5.run(H(3), "tests", BASE, "failure"); w5.run(H(3), "lint", BASE + mins(30), "s
 w5.run(H(4), "tests", BASE, "success"); w5.run(H(4), "tests", BASE + mins(30), "failure")                     # a pass then a fail: none
 w5.run(H(5), "tests", BASE, "failure"); w5.run(H(5), "tests", BASE + mins(30), "failure"); w5.run(H(5), "tests", BASE + mins(60), "success")    # a flake, once
 w5.run(H(6), "tests", BASE, "failure", event="merge_group"); w5.run(H(6), "tests", BASE + mins(30), "success", event="merge_group")           # the queue's runs are not asked for
+w5.run(H(7), "clean-text", BASE, "failure"); w5.run(H(7), "clean-text", BASE + mins(30), "success")                  # a PR body edited: not a flaky run
 w5.save()
 r, j = jrun(w5)
 F = j["flakes"]

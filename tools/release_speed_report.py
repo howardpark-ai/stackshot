@@ -351,11 +351,12 @@ def first_starts(runs: list[dict]) -> dict[str, dt.datetime]:
 
 
 def run_flakes(runs: list[dict]) -> int:
-    """(head, workflow) pairs where a run failed and a later run of the same workflow on the same head succeeded"""
+    """(head, workflow) pairs where a run failed and a later run of the same workflow on the same head succeeded. The clean-text workflow is not counted: it runs on a PR body edit,
+    so a fail then a pass on one head is a body that was fixed, not a flaky run"""
     seq: dict[tuple, list[tuple[dt.datetime, str]]] = {}
     for r in runs:
         c = when(r.get("created_at"))
-        if c and isinstance(r.get("head_sha"), str) and isinstance(r.get("name"), str) and r.get("status") == "completed":
+        if c and isinstance(r.get("head_sha"), str) and isinstance(r.get("name"), str) and r["name"] != "clean-text" and r.get("status") == "completed":
             seq.setdefault((r["head_sha"], r["name"]), []).append((c, str(r.get("conclusion"))))
     n = 0
     for lst in seq.values():

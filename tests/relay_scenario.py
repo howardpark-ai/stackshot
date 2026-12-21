@@ -10,7 +10,7 @@ Covers:
   * Origin: a write with none is 403 unless the route is a carve-out; null and cross-site are 403 on both; nothing is sent for a refusal;
   * the cap: a length above it is 413 before the listener is contacted; a body of unknown length and a body longer than its declared length are cut at the limit and the answer is 413;
   * the certificate is checked against the configured name (a listener with another name is a 502 and receives nothing); the key file is read again when it changes;
-  * a 90 MiB upload and a 90 MiB download through a board process of their own: same bytes, the process's memory grows by under 64 MiB, the relay's own CPU is under the cost of the direct
+  * a 90 MiB upload and a 90 MiB download through a board process of their own: same bytes, the process's memory grows by under 64 MiB, the relay's own CPU is under twice the cost of the direct
     path and a relayed upload takes no longer than that CPU explains (5 direct and relayed uploads in pairs, medians: both hold on a loaded box, and a relay that waits or writes small pieces fails them),
     `GET /healthz` of that process stays under 250 ms (99th percentile) during the upload;
   * the log capture holds no cookie value and no key.
@@ -536,7 +536,8 @@ try:
                 (direct if d else relayed).append(timed_upload(d))
         return direct, relayed
 
-    MAX_RELAY_CPU, MAX_STALL = 1.0, 1.35
+    # MAX_RELAY_CPU: the median of 5 pairs still moved between 0.5 and 1.55 on shared CI runners (same commit, three flakes), so 1.0 failed a sound relay; 2.0 still fails a relay that does the work of the direct path twice (a copy, small writes)
+    MAX_RELAY_CPU, MAX_STALL = 2.0, 1.35
     direct, relayed = measure()
     total = lambda m: m["client"] + m["listener"] + m["board"]
     # per pair (the two runs sit next to each other, so they met the same load): what the relay added in CPU, and how much longer the relayed run took than that CPU explains
