@@ -126,7 +126,7 @@ with TestClient(app, base_url=BOARD, raise_server_exceptions=False) as c:
     titles = {p["route"]: p["title"] for p in pages}
     check(f"{label} the titles are English ({titles})", titles.get("/closed") == "Closed" and titles.get("/projects") == "Projects" and titles.get("/audits") == "Audits"
           and titles.get("/runners") == "CI runners" and titles.get("/search") == "Search" and titles.get("/") == "Board" and titles.get("/items/{id}") == "Item"
-          and titles.get("/items/{id}/brief") == "Item brief" and titles.get("/projects/{page}") == "Project", titles)
+          and titles.get("/items/{id}/brief") == "Item summary" and titles.get("/projects/{page}") == "Project", titles)
     check(f"{label} none is a canvas, the join page or a machine route", not [p for p in pages if p["route"].split("/")[1] in ("canvas", "join", "client", "mcp", "ui", "mockup")], pages)
     r2 = req(LIST, ADA, HDR)
     check(f"{label} the same list with the header", r2.status_code == 200 and r2.json() == body and vary_has(r2), r2.text[:200])

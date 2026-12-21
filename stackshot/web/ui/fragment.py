@@ -19,6 +19,7 @@ script that drives the panel or the header's height: the shell owns these.
 from __future__ import annotations
 import html, json, re
 from typing import NamedTuple
+from stackshot.github import ghsync as _gh      # the one place an item page address is spelled
 from stackshot.web import i18n as _i18n
 
 HEADER = "x-sala-shell"      # the request header (any case); the value "1" asks for the fragment
@@ -38,9 +39,9 @@ class Page(NamedTuple):
 # checks prove it (a key with no path there fails them) and a page proved there but not here is not listed. Not here on purpose: the join page, the unknown-board 404 and the canvases (never fragments).
 PAGES = (
     Page("home", "/", "shell.page.home"),
-    Page("item", "/items/{id}", "shell.page.item"),
+    Page("item", _gh.item_page("{id}"), "shell.page.item"),
     Page("project", "/{dir}/{page}", "shell.page.project"),
-    Page("brief", "/items/{id}/brief", "shell.page.brief"),
+    Page("brief", _gh.item_page("{id}", "/brief"), "shell.page.brief"),
     Page("runners", "/runners", "runners.heading"),
     Page("closed", "/closed", "boards.closed.title"),
     Page("projects", "/projects", "projects.title"),

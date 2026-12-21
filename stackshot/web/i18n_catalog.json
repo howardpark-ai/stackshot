@@ -381,7 +381,7 @@
   "shell.page.home": "Board",
   "shell.page.item": "Item",
   "shell.page.project": "Project",
-  "shell.page.brief": "Item brief",
+  "shell.page.brief": "Item summary",
   "home.counts": "Counts",
   "home.queued_short": "Queued",
   "home.queued_tip": "Items whose pull request is in the release queue: its release has started and not ended",
