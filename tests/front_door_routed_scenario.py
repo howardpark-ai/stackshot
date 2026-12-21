@@ -2,6 +2,7 @@
 
 A board with `[front] agent` and `[front] back` sends what is for the front agent to its back session. The message tool did (front_door scenarios); these paths delivered to the front agent all the same:
   1. The router's pass to the front agent: placed there, or the fallback after the background agent could not be reached; the person there or away. The sender is told; the back session's own message passes.
+     No other session reaches the front agent: its own question's answer and the result of work it handed over go to the back session too, by the message tool and the router.
   2. A batch line split by item mover, and a failed reroute filed for the front agent.
   3. A queue-place line of a woken item.
   4. The delivery script (fleet/push.py), which every other notice goes through (keeper relays, fleet flags, the audit, returns of undelivered lines).
@@ -211,6 +212,23 @@ check("1 the fallback to the front agent after a background agent could not be r
 door()
 fresh(); stamp(FRONT, 1); n = sent("projects/solo", HIS, BACK); res = act(n, FRONT, key="projects/solo"); settle()
 check("1 the back session's own message reaches the front agent", turns(FRONT) == 1 and turns(BACK) == 0, (res, pushes(), waiting_all()))
+
+# ---- 1b. no session reaches the front agent but the back session: the answer to its own question, and the result of work it handed over
+ANSWER = "the export ships Friday."
+def to_back_only(): return got(FRONT) == [] and waiting(FRONT) == 0 and turns(BACK) == 1
+door(); fresh(); asked(FRONT, "my-builder"); stamp(FRONT, 1); out = msg(FRONT, ANSWER, "my-builder"); settle()
+check("1b a reply to the front agent's own question goes to the back session, and the reply says so", to_back_only() and out.startswith(f"Sent to {BACK}, {FRONT}'s back session"), (out, pushes(), waiting_all()))
+fresh(); asked(FRONT, "my-builder"); stamp(FRONT, 1); n = sent("projects/solo", ANSWER, "my-builder"); asked(FRONT, "my-builder"); res = act(n, FRONT, key="projects/solo"); settle()
+check("1b the router's answer to the front agent's own question goes to the back session", to_back_only() and waiting("my-builder") == 1, (res, pushes(), waiting_all()))
+_cfg.CFG["front"] = {"back": BACK, "agent": FRONT, "result_turn_agents": [FRONT]}
+fresh(); asked(FRONT, "my-builder", question=False); out = msg(FRONT, ANSWER, "my-builder"); settle()
+check("1b the result of work the front agent handed over goes to the back session", to_back_only(), (out, pushes(), waiting_all()))
+fresh(); n = sent("projects/solo", ANSWER, "my-builder"); asked(FRONT, "my-builder", question=False); res = act(n, FRONT, key="projects/solo"); settle()
+check("1b the router's result pass goes to the back session", to_back_only(), (res, pushes(), waiting_all()))
+_cfg.CFG["front"] = {"agent": FRONT}
+fresh(); asked(FRONT, "my-builder"); stamp(FRONT, 1); out = msg(FRONT, ANSWER, "my-builder"); settle()
+check("1b with no back session the reply reaches the front agent, as before", turns(FRONT) == 1 and turns(BACK) == 0, (out, pushes(), waiting_all()))
+door()
 
 # ---- 2. the split batch, the failed reroute
 fresh(); stamp(FRONT, 1); n = sent("projects/solo", "[audit] a13: check it", "my-builder")
