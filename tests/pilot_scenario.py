@@ -2744,8 +2744,8 @@ check("mentions: nothing inside backticks, an existing link or its href is touch
       "<code>a82 and work-osprey</code>" in md_ and '<a href="https://example.invalid/a83" target="_blank" rel="noopener">see a83 ↗</a>' in md_
       and '<a href="https://example.invalid/work-osprey" target="_blank" rel="noopener">example.invalid ↗</a>' in md_, md_)
 check("mentions: the text is still escaped (an injected tag stays text, the id beside it linked)", f"&lt;b&gt;{_ia('a84')}&lt;/b&gt;" in md_ and "<b>a84" not in md_, md_)
-check("mentions: next and the ask link too; the item's own id stays plain on its page",
-      f"ask {_sa} about {_ia('a85')}" in mp_ and "then close a88" in mp_ and f"is {_ia('a86')} still needed?" in mp_ and "/items/a88" not in mp_, mp_[mp_.find("<h2>Next"):mp_.find("<h2>Description")])
+check("mentions: next and the ask link too; the item's own id stays plain on its page, the pinned line's link to the item itself aside",
+      f"ask {_sa} about {_ia('a85')}" in mp_ and "then close a88" in mp_ and f"is {_ia('a86')} still needed?" in mp_ and "/items/a88" not in re.sub(r'<div class="pinline">.*?</div>', "", mp_, flags=re.S), mp_[mp_.find("<h2>Next"):mp_.find("<h2>Description")])
 check("mentions: the subject in the page title links another item, never its own id", f'<span class="hid">a88</span> mentions {_ia("a81")} and a88</h1>' in mp_ and "<title>a88 · mentions a81 and a88</title>" in mp_, mp_[:900])
 check("mentions: on raw HTML, code and existing links are left whole and an entity is no id",
       mb.mentions('<code>a81 work-osprey</code> <a href="/x">a81</a> it&#x27;s a81') == f'<code>a81 work-osprey</code> <a href="/x">a81</a> it&#x27;s {_ia("a81")}')

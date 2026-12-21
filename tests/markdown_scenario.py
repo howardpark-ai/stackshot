@@ -121,7 +121,7 @@ check("not inside a code span", "<code>board#5 and a1</code>" in d13, d13)
 check("not inside a fenced block", "<pre><code>board#5 a1\n</code></pre>" in d13, d13)
 check("not inside a link's label or its href", '<a href="https://example.invalid/board#5" target="_blank" rel="noopener">board#5 ↗</a>' in d13, d13)
 check("a bare url becomes a labelled link, the id inside its address untouched", '<a href="https://example.invalid/board#5" target="_blank" rel="noopener">example.invalid ↗</a> gets a short label' in d13, d13)
-check("the item's own id stays plain on its page", "/items/g5" not in bd.item_html("g5"), None)
+check("the item's own id stays plain on its page", "/items/g5" not in re.sub(r'<div class="pinline">.*?</div>', "", bd.item_html("g5"), flags=re.S), None)
 check("a bare url ends before its trailing full stop", ui_render.md_block("see https://example.invalid/x.") == '<p>see <a href="https://example.invalid/x" target="_blank" rel="noopener">example.invalid ↗</a>.</p>\n', ui_render.md_block("see https://example.invalid/x."))
 
 # ---- 4. an old description, written as sentences and "- " lines

@@ -22,6 +22,10 @@ _ABOX_MAX_VH = 40
 _BTN_CSS = """
 .b{font:inherit;font-size:13px;line-height:1.2;min-height:32px;padding:5px 12px;border:1px solid var(--ibd,var(--mut));border-radius:8px;background:transparent;color:var(--fg);font-weight:400;display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;cursor:pointer;text-align:left;text-decoration:none;transition:background-color .12s,border-color .12s,color .12s}
 .bback{margin:0 0 8px}.bback .b{max-width:100%;white-space:nowrap;text-decoration:none}
+.pinline{position:sticky;top:var(--hdr,0px);z-index:8;box-sizing:border-box;display:flex;align-items:baseline;gap:8px;min-width:0;height:32px;margin:-32px -16px 0;padding:6px 16px;background:var(--bg);color:var(--fg);border-bottom:1px solid var(--line);font-size:13px;line-height:20px;white-space:nowrap}
+.pinline a.pid{flex:none;color:var(--acc);font-weight:600;text-decoration:none}.pinline a.pid:hover{text-decoration:underline}
+.pinline .pst{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--fg);cursor:pointer}
+@media(max-width:600px){.pinline{margin:-32px 0 0;padding:6px 0}}
 .b:hover{text-decoration:none}.b:focus-visible{outline:2px solid var(--acc);outline-offset:2px}.b:disabled{opacity:.45;cursor:default}
 @media(hover:hover){.b:hover:not(:disabled){color:var(--fg);border-color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}.b.warn:hover:not(:disabled){border-color:var(--warn)}}
 .b:active:not(:disabled){background:color-mix(in srgb,var(--fg) 12%,transparent)}
