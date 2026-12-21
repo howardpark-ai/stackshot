@@ -385,7 +385,7 @@ def door(name: str, sender: str) -> str:
         from stackshot.core import members
         from stackshot.fleet import front_door
         back = front_door.door_for(name)
-        return "" if back and (sender.casefold() == back.casefold() or (sender and members.is_member(sender))) else back
+        return "" if back and sender and (sender == back or _sr.same(sender, back) or members.is_member(sender)) else back
     except Exception:  # noqa: BLE001
         return ""
 

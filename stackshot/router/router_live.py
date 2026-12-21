@@ -366,7 +366,7 @@ def _tell_sender(n: dict[str, Any], front: str, back: str) -> None:
     """The session whose message the door moved is told so with its next turn (no turn of its own). Never raises."""
     try:
         sender = _sender_name(n)
-        if sender and sender.casefold() != back.casefold() and _is_session_message(n, _body(n)) and _held.can_fetch(sender):
+        if sender and not _anc.same_session(sender, back) and _is_session_message(n, _body(n)) and _held.can_fetch(sender):
             _held.add(_held.key_of(sender), "fyi", f"[stackshot] Your message ({n['id']}) was placed for {front}; it went to {back}, {front}'s back session, instead.", sender=BY, nid=f"door-{n['id']}")
     except Exception:  # noqa: BLE001
         return
@@ -1015,7 +1015,7 @@ def _act_split(n: dict[str, Any], root: str, aroot: str, ln: dict[str, Any], cx:
         text = _router.audit_text(body, ids, with_rest=agent == main)
         why = f"the audit's batch is split by item mover: these are the lines for {', '.join(ids) or 'the other lines'}"
         why += f" (mover {agent}; delivery to it failed {MAX_TRIES} times)" if first != agent else (f" (mover {agent})" if agent != main else "")
-        out = _deliver(dest, compose(n, root, dest, why, mark, text), door_open=through)
+        out = _deliver(dest, compose(n, root, dest, why, mark, text), **({"door_open": True} if through else {}))
         if _ok(out):
             sent[agent] = f"{dest}: {out}"
             marks.append(mark)
@@ -1203,7 +1203,7 @@ def _act(n: dict[str, Any], key: str, root: str, ln: dict[str, Any], cx: "_route
             if prior.get("status") == "delivered":            # delivered earlier; only the ruling is missing
                 out = str(prior.get("outcome") or "delivered")
             else:
-                out = _deliver(target, compose(n, root, target, reason, mark), "exempt" if result_front else "", door_open)
+                out = _deliver(target, compose(n, root, target, reason, mark), "exempt" if result_front else "", **({"door_open": True} if door_open else {}))
                 if not _ok(out):
                     return {**base, "status": "error", "outcome": out, "error": f"delivery to {target} failed: {out}"}
                 _trace_reroute(n, ln, base, target)
