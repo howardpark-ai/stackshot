@@ -24,6 +24,7 @@ from stackshot.projects import projects as _prj
 from stackshot.projects.project_registry import _registry
 from stackshot.service import admission as _admission
 from stackshot.service import create as _create_svc
+from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
 from stackshot.service import owner_words as _owner_words
 from stackshot.service import store as _svcstore
@@ -97,7 +98,7 @@ def _jobgap_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, Any
     open: one open item per (timer, code), filed through create_item (service/create.py: the create tool's own code: subject length, description and next gates, project page, GitHub mirror; a refusal is the tool's
     text, 400). The repo is mapped to its project page by [job_gap.repos] (else none): the config repo -> projects/config, salamander -> projects/example-two, stackshot -> projects/example;
     a repo it does not list is a 400 naming the ones it does. The mover is the project's builder (_builder_agent: the background agent whose mandate builds), the creator the project's front
-    agent (its -main first); a project with no builder is moved by that -main agent, and the item says so (`fallback` in the answer). The subject is "<the task>", as "Add X-Model-Lane= to <timer>" or "Put <timer> in git" (no tag in front) cut to [subject]
+    agent (its -main first); a project with no builder is moved by that -main agent (by its lead or the back session where that is the board's front agent behind `[front] back`: front_turn.mover_for), and the item says so (`fallback` in the answer). The subject is "<the task>", as "Add X-Model-Lane= to <timer>" or "Put <timer> in git" (no tag in front) cut to [subject]
     max_length, p2, the description says what the gap is and how to fix it, next "<mover>: <the fix>", marked metadata.job_gap = "<timer>: <code>". The builder is told once, at the create
     (the needs notice: the item names it in needs), no front agent is woken; the row owes the page nothing (a script's notification). A repeat open of an open (timer, code) changes nothing and
     answers the existing item. clear: closes the open item (outcome done, reason within [close] reason_max, bullets); with none open it does nothing and answers 200 (`cleared` empty).
@@ -174,14 +175,14 @@ def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, c
         return 409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC}, so there is nobody to keep the item; " + _item_read.FRONT_FIX}
     owner = front[0]
     builder = _admission.pick_for(key)      # the least-loaded builder of the project (service/admission.py)
-    mover = builder or owner
+    mover, as_ = (builder, "") if builder else _front_turn.mover_for(key, owner)
     task, what = _JOBGAP_WORDS.get(code, (f"Fix the {code} gap of {{unit}}", f"has the gap {code}"))
     fix = _JOBGAP_FIX.get(code, _JOBGAP_FIX_OTHER).format(unit=timer, repo=repo)
     lines = [f"{timer} {what} (found by sala's job-gap watcher on {machine})", f"Fix: {fix}", f"{repo} is {key}'s repo; the unit lives there with X-Model-Lane= so every job has a lane"]
     if detail:
         lines.insert(1, _owner_words._no_ping(" ".join(detail.split())))      # the watcher's text may carry an @name (a path, a mail address): broken so the mirror pings no one
     if not builder:
-        lines.append(f"{key} lists no builder, so this is with {owner}, its front agent")
+        lines.append(f"{key} lists no builder, so this is with {mover}, {as_ or 'its front agent'}")
     lines.append(f"Opened by {sender} (a script on {machine}); it closes when the watcher finds the gap fixed")
     desc = _terminal._terminal_bullets(*lines)
     timer_ = _svcstore._shown_ids(timer)
@@ -192,7 +193,7 @@ def _jobgap_open(found: list[str], rec: dict[str, Any], repo: str, timer: str, c
     extra: dict[str, Any] = {"job_gap": mark}
     if not builder:
         extra["job_gap_fallback"] = True
-    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[builder] if builder else "", priority="p2", mover=mover, by=by, extra=extra)
+    gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=nxt, needs=[mover] if builder or as_ else "", priority="p2", mover=mover, by=by, extra=extra)
     meta = _svcstore._load(gid).get("metadata") or {}
     return 200, {"item": _gh.shown(gid), "timer": timer, "code": code, "project": str(meta.get("project") or key), "mover": _sr._session_label(mover), "owner": _sr._session_label(owner),
                  "repeat": False, "fallback": not builder}

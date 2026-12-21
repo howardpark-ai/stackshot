@@ -43,6 +43,7 @@ from stackshot.projects.project_registry import _registry
 from stackshot.service import consent_ask as _ask
 from stackshot.service import consent_cross as _cross
 from stackshot.service import create as _create_svc
+from stackshot.service import front_turn as _front_turn
 from stackshot.service import item_read as _item_read
 from stackshot.service import store as _svcstore
 from stackshot.service import watching as _watching
@@ -163,7 +164,7 @@ def twin(machine: str, body: dict[str, Any], add_anchor: AddAnchor, words: Words
         if not front:
             return 409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC}, so nobody keeps the twin; " + _item_read.FRONT_FIX}
         owner = front[0]
-        mover = _sr._session_label(owner)
+        mover = _sr._session_label(_front_turn.mover_for(key, owner)[0])      # the front agent keeps the twin; while `[front] back` is set its lead or the back session moves it
         subject = words("consent.twin.subject", source=vals["source"], condition=vals["condition"])
         line = words("consent.twin.line", pointer=pointer)
         have = {_watching.anchor_key(str(e.get("url") or "")) for e in _anc.load().get(key, [])}

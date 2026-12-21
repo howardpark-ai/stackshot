@@ -45,6 +45,7 @@ from stackshot.model import steps as _steps
 from stackshot.core import members as _members
 from stackshot.model.needs import _NEEDS_KINDS, _canon_needs, _needs_of, _needs_store
 from stackshot.projects import projects as _prj
+from stackshot.service import front_turn as _front_turn
 from stackshot.service import handoff_cold as _hcold
 from stackshot.service import telling as _telling
 from stackshot.service import writes as _writes
@@ -221,7 +222,7 @@ def handoff_peer(item: dict[str, Any], who: str) -> bool:
         r = _ho.record_of(item)
         if not r or r.get("taken_at") or not (ho_same(r.get("to"), who) or ho_same(r.get("to_id"), who)) or not front_handed_by_peer(r, who, proj):
             return False      # a taken hand-off is no one's to watch (the stall pass treats the item as any quiet one)
-        main = _anc.fallback_main(proj)      # the project's front/-main agent (the ladder's last rung asks anchors.chore_main instead, pane_recovery._recovery_target: in a project with a background agent and no front that is its lead, which this does not count as someone above)
+        main = _anc.own_main(proj)      # the project's front/-main agent itself, not its back session: a front agent that is its own project's -main has no one above it (the ladder's last rung asks anchors.chore_main instead, pane_recovery._recovery_target: in a project with a background agent and no front that is its lead, which this does not count as someone above)
         return bool(main) and not (ho_same(main, who) or _hooks().session_id(main) == (_hooks().session_id(who) or who))
     except Exception:  # noqa: BLE001  — an extra: a failed read keeps the exemption
         return False
@@ -299,7 +300,7 @@ def handoff_env(now: float) -> "_ho.Env":
     return _ho.Env(now=now, derive=ho_derive, same=ho_same, minutes=handoff_minutes(), idle_grace=handoff_num("handoff_idle_seconds", _ho.IDLE_GRACE),
                    gone_days=handoff_num("handoff_gone_days", _ho.GONE_DAYS), cold_call=cold_call_on(), pane=lambda w: handoff_pane(w, idx),
                    inbox_grace=handoff_num("handoff_inbox_grace_minutes", 10.0), status=lambda w: handoff_status(w, idx), started=lambda w: handoff_started(w, idx), background=handoff_admitted,
-                   exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_hooks().switchover_on(), is_front=lambda w, _p: _telling.front_sender(w), anchored=anchored, remind=remind,
+                   exempt=handoff_exempt, peer=handoff_peer, label=_session_label, cover_all=_hooks().switchover_on(), is_front=lambda w, _p: _telling.front_sender(w) or bool(_front_turn.door_refusal("mover", [w])), anchored=anchored, remind=remind,
                    ladder=_hooks().ladder_on(), laddered=lambda g, w, at: _hooks().laddered(g, w, now, at))
 
 

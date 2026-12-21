@@ -959,12 +959,13 @@ def pilot_root(project: str, roots: list[str] | None = None) -> str:
 
 def marked_for(root: str, reg: dict[str, dict[str, Any]]) -> str:
     """The agent the project at pilot root `root` marks as its keeper, "" with no mark: the mark of the page whose agents serve the root (the root itself, or, for a root that lists no agent of its
-    own, the hub page its `hub:` line names when that lists agents: router_live.agent_root's rule). notice_name, stand_in and page_keeper all read the mark here."""
+    own, the hub page its `hub:` line names when that lists agents: router_live.agent_root's rule). notice_name, stand_in and page_keeper all read the mark here. A mark on the board's front agent
+    reads as its back session while `[front] back` is set (past_door): the mark says who hears of the page, and that front agent is told nothing."""
     page = reg.get(root) or {}
     if page.get("agents"):
-        return _kp.marked(root, reg)
+        return past_door(_kp.marked(root, reg), reg)
     hub = hub_of(root, reg)
-    return _kp.marked(hub, reg) if hub and hub != root and (reg.get(hub) or {}).get("agents") else ""
+    return past_door(_kp.marked(hub, reg), reg) if hub and hub != root and (reg.get(hub) or {}).get("agents") else ""
 
 
 def notice_name(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
@@ -1238,9 +1239,31 @@ def has_front(project: str, reg: dict[str, dict[str, Any]] | None = None) -> boo
     return bool(_front_main(project, reg, "has_front"))
 
 
+def past_door(agent: str, reg: dict[str, dict[str, Any]] | None = None) -> str:
+    """Who stands in for `agent` where a session is picked to be told or to move something: `[front] back` when that is set and `agent` is the board's front agent (sole_front, else the name front_value gives as it stands), else `agent`.
+    Every pick that can end at the front agent (fallback_main, marked_for, the router's contact) passes here, so none hands out a session that takes no notice and moves nothing. It asks nothing about the back session being
+    alive: an item waits for it as for any session. `agent` unchanged on any failure and with no `back`."""
+    raw = _cfg.get("front", "back", default="")
+    back = raw.strip() if isinstance(raw, str) else ""
+    if not back or not agent:
+        return agent
+    try:
+        front = sole_front(reg) or front_value()
+        return back if front and same_session(agent, front) and not same_session(agent, back) else agent
+    except Exception as exc:  # noqa: BLE001
+        print(f"front door: {type(exc).__name__} while asking who stands in for a session; it stays as it was picked", file=_sys.stderr, flush=True)
+        return agent
+
+
 def fallback_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
-    """The -main agent a project's notices fall to when its page names no session: the project's own (_front_main: the roster's, else its page's or hub's), else the scope's general one
-    (general_main), else the configured one front (sole_front). "" when none can be named. `roots`: as in general_main."""
+    """The session a project's notices fall to when its page names none: its -main agent (own_main), or that agent's back session when it is the board's front agent and `[front] back` is set (past_door). "" when none can be named.
+    `roots`: as in general_main."""
+    return past_door(own_main(project, reg, roots), reg)
+
+
+def own_main(project: str, reg: dict[str, dict[str, Any]] | None = None, roots: list[str] | None = None) -> str:
+    """The -main agent that stands for a project: the project's own (_front_main: the roster's, else its page's or hub's), else the scope's general one (general_main), else the configured one front (sole_front). "" when none can be named.
+    It says who the agent is, the board's front agent included; who is told or moves something is fallback_main."""
     main = _front_main(project, reg, "fallback_main", roots)
     if main:
         return main

@@ -5,6 +5,7 @@ items whose consent is state A for member-a). The PERSONAL board is this process
 `GET /client/consents` over HTTP, hands the row to the personal board's `POST /client/consent-twin`, and checks:
 
   * a first call makes one twin on the personal board: the anchor is on the project's anchors, the item waits on it, carries the mark `consent_twin = "<board>#<item>"`, and holds no text of the shared item;
+  * while `[front] back` is set the twin of a project of the board's front agent is made too: the front agent keeps it, the back session moves it;
   * a repeat call answers the same twin and writes nothing; a second shared item makes a second twin (the anchor is already on the project);
   * each refusal (a field outside the nine, a state other than A, another member, another sender, an anchor that is not the member's own, no such project, `enforce_from` unset, a shared board, no token)
     leaves the personal store exactly as it was;
@@ -129,6 +130,25 @@ try:
         j = json.loads(f.read_text()); j["status"] = "completed"; f.write_text(json.dumps(j))
         s4, d4 = post(BODY)
         check("closed: a call after the twin closed makes a new one", s4 == 200 and d4.get("made") is True and d4.get("twin") not in (d.get("twin"), d3.get("twin")), (s4, d4))
+
+        # ---- the project's front agent is the board's one front agent and stands behind its back session (`[front] back`): the twin is made all the same, kept by the front agent and moved by the back session
+        def close_twins():
+            for p in (T / "store").glob("*/*.json"):
+                j = json.loads(p.read_text())
+                if j["metadata"].get("consent_twin") == d["pointer"]: j["status"] = "completed"; p.write_text(json.dumps(j))
+        def mover_of(answer):
+            m_ = next(j["metadata"] for g, j in items().items() if g == re.sub(r"[^0-9]", "", answer.get("twin", "")))
+            return sr._session_label(m_["mover"]), sr._session_label(m_["owner"])
+        from stackshot.fleet import sessions_registry as sr
+        front_was = _cfg.CFG.get("front")
+        try:
+            for back, mover in (("alpha-build", "alpha-build"), ("", "alpha-main")):
+                close_twins(); _cfg.CFG["front"] = {"agent": "alpha-main", **({"back": back} if back else {})}
+                s5, d5 = post(BODY)
+                check(f"[front] back {back or 'not set'}: the twin is made, kept by the front agent and moved by {mover}", s5 == 200 and d5.get("made") is True and mover_of(d5) == (mover, "alpha-main"), (s5, d5))
+        finally:
+            if front_was is None: _cfg.CFG.pop("front", None)
+            else: _cfg.CFG["front"] = front_was
 
         # ---- the shared board never changed
         check("shared board: untouched by every call", tree(SH / "store") == shared_before)

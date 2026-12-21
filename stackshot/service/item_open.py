@@ -3,7 +3,7 @@
 A timer's script that finds work for a project's background agent asks for one board item of that work. The route is narrow on purpose: the mover must be a background agent the project's page lists, the subject takes
 no tag from the server, the description is bullets within the create tool's limits, and the item is marked with the caller's marker (`metadata.item_open`): while an item with that marker is open on
 the same project a repeat call answers it and files nothing. A front-only project (no builder) whose page lists no background agent has none to take the item: it is filed with the project's -main agent as its mover
-and says so (`metadata.item_open_fallback`), as job_gap.py does. `_ITEMOPEN_LOCK` makes the look for an open item and the write one step. The helpers it files its rows with are service/terminal_prompt.py's.
+(or who moves an item in place of the board's front agent: front_turn.mover_for) and says so (`metadata.item_open_fallback`), as job_gap.py does. `_ITEMOPEN_LOCK` makes the look for an open item and the write one step. The helpers it files its rows with are service/terminal_prompt.py's.
 
 A service module: it reads the project record, the anchors' registry and the store and writes through `create_item`. The route that calls it (`_client_post`) is the surface's.
 
@@ -96,7 +96,7 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     The item is filed through create_item (service/create.py), the create tool's own code, so the subject, description and next gates, the project page and the GitHub mirror all apply and a refusal is the tool's text (400);
     the caller picks no field the tool does not take for a script (no needs, owner, priority, ask or date). The project's front agent (its -main first) is the item's creator and the mover is named in needs, so it is
     told once at the create. The description ends with "- Opened by <sender> (a script on a client machine)": no host name reaches the item or its GitHub issue. Marked metadata.item_open = <marker>; while an item with
-    the marker is open on this project (read from the store; the marker is per project) a repeat call answers it and files nothing, and once it is closed a call files a new one. A project holds at most 10 open items filed by this route: past it a new marker is a 400 until one closes (a repeat never counts). The row owes no page, as every script route's. The item is then with the -main agent (`metadata.item_open_fallback`, no needs, one more description line says so) and the answer's `fallback` is true; where that agent is the board's front agent and `[front] back` is set, the back session is the mover and the step opens with its name. 404 no such project, 409 no front agent and no configured one front (anchors.sole_front)
+    the marker is open on this project (read from the store; the marker is per project) a repeat call answers it and files nothing, and once it is closed a call files a new one. A project holds at most 10 open items filed by this route: past it a new marker is a 400 until one closes (a repeat never counts). The row owes no page, as every script route's. The item is then with the -main agent (`metadata.item_open_fallback`, no needs, one more description line says so) and the answer's `fallback` is true; where that agent is the board's front agent and `[front] back` is set, a lead on the project's hub, else the back session, is the mover (front_turn.mover_for): the step opens with its name, and it is named in needs and told. 404 no such project, 409 no front agent and no configured one front (anchors.sole_front)
     to file under (the 409 text names the roster and the page, `item_read.FRONT_SRC`), 503 the project record cannot be read. -> (status, {item, marker, project, mover, owner, repeat, fallback})."""
     extra_keys = sorted(k for k in body if k not in _ITEMOPEN_KEYS)
     if extra_keys:
@@ -146,14 +146,15 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
     if not front and not lead:
         return 409, {"error": f"no front agent is listed for {key} in {_item_read.FRONT_SRC}, and its page lists no background agent (or its hub's) to keep the item, so there is nobody to keep it; " + _item_read.FRONT_FIX}
     owner = front[0] if front else lead
+    as_ = ""
     if fallback:
         max_lines, _line_max = _description_limits()
         if len(lines) > max_lines - 2:
-            return 400, {"error": f"description has {len(lines)} lines and {key} lists no background agent, so the item says it is with {owner} in one more line, which leaves {max_lines - 2} lines here; shorten it"}
+            return 400, {"error": f"description has {len(lines)} lines and {key} lists no background agent, so the item says who it is with in one more line, which leaves {max_lines - 2} lines here; shorten it"}
         words = step[len(mover) + 2:].strip()                       # the script named the background agent it knew of: the step keeps its words under whoever moves the item
-        mover = _front_turn.door_back() if _front_turn.door_refusal("mover", [owner]) else owner      # while `[front] back` is set the board's front agent is no item's mover (gates.gate_door_item): its back session moves it; the owner is not gated
+        mover, as_ = _front_turn.mover_for(key, owner)      # while `[front] back` is set the board's front agent is no item's mover (gates.gate_door_item): a lead on its hub, else the back session, moves it; the owner is not gated
         step = f"{mover}: {words}"
-        lines = [*lines, f"{key} lists no background agent, so this is with {owner}, its front agent"]
+        lines = [*lines, f"{key} lists no background agent, so this is with {mover}, {as_ or 'its front agent'}"]
     elif lead:
         max_lines, _line_max = _description_limits()
         if len(lines) > max_lines - 2:
@@ -192,8 +193,8 @@ def _itemopen_post(machine: str, body: dict[str, Any]) -> tuple[int, dict[str, A
                                       "(a repeat of an open marker is always answered; a marker that changes on every run is the usual cause)"}
             _writes.TERMINAL_ROW.on = True  # a script's notification: it owes no page (the mover is told at the create, by the needs notice)
             try:
-                gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=step, needs="" if fallback else [mover], mover=mover, by=by,
-                                                      extra={"item_open": marker, **({"item_open_fallback": True} if fallback else {})})      # as job_gap: a front mover is not named in needs
+                gid, _reply = _create_svc.create_item(subject=subject, description=desc, project=key, owner=owner, next=step, needs="" if fallback and not as_ else [mover], mover=mover, by=by,
+                                                      extra={"item_open": marker, **({"item_open_fallback": True} if fallback else {})})      # as job_gap: a front mover is not named in needs (no item notice wakes one); the session that stands in for it is, so it is told
             finally:
                 _writes.TERMINAL_ROW.on = False
     except ToolError as e:
