@@ -1408,6 +1408,14 @@ try:
             jd = get_settled(c, "/runners.json", headers={"Cookie": f"{_signin._UI_COOKIE}={COOKIE}"}).json()
             check("/runners.json: the same buttons in its html", len(forms(row(jd["html"], "box-a"))) == 1 and jd["counts"]["runners"] == 10, jd.get("counts"))
             check("the token follows the viewer and the machine only", tok("box-b") == tok("box-b") and tok("box-b") != tok("box-a") and tok("box-b") != tok("box-b", "x@example.org"))
+            # a render cookie (the board's read-only headless reader) gets the page with no token maker, so no button and no form token; a normal signed-in request still gets one
+            from starlette.requests import Request as _Rq
+            from stackshot.web.auth import render_cookie as _rcm
+            def _rq(**extra): return _Rq({"type": "http", "method": "GET", "path": "/runners", "query_string": b"", "headers": [(b"cookie", f"{_signin._UI_COOKIE}={COOKIE}".encode())], **extra})
+            mk = _rt_ui._runners_token_maker(_rq())
+            check("a signed-in request that is not a render cookie gets a token maker (the viewer's token)", mk is not None and mk("box-b") == tok("box-b"))
+            check("a request the render cookie guard let through (MARK in its scope) gets no token maker", _rt_ui._runners_token_maker(_rq(**{_rcm.MARK: "feedfeedfeedfeed"})) is None)
+            check("the render cookie's check allows GET and HEAD of /runners and /open, not their feeds or writes", all(_rcm.is_page_view(m, p) == "" for m in ("GET", "HEAD") for p in ("/runners", "/open")) and all(_rcm.is_page_view(m, p) != "" for m in ("GET", "POST") for p in ("/runners.json", "/runners/switch", "/runners/x", "/open-counts.json", "/fragment-routes.json")) and _rcm.is_page_view("POST", "/runners") != "" and _rcm.is_page_view("POST", "/open") != "")
             # read-only copy: refused first, and no buttons drawn
             from stackshot.core import readonly
             try:

@@ -444,6 +444,9 @@ def _runners_token_maker(request: Request):
     """The page's token maker for the viewer (None draws no button: no switch script configured, or this copy is read-only)."""
     if _ro.is_read_only() or not _runners.switch_enabled():
         return None
+    from stackshot.web.auth import render_cookie as _rc
+    if request is not None and request.scope.get(_rc.MARK):
+        return None                        # a read-only render cookie reads the page: no button, and no form token handed to it
     email = _signin._ui_email(request)
     if not email:
         return None                        # the route needs a real signed-in address, so an open board draws no button that would only be refused

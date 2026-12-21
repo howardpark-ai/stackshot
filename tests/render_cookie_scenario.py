@@ -104,7 +104,7 @@ HDR = {"Cookie": f"stackshot_ui={value}"}
 app = server.mcp.http_app()
 with TestClient(app) as c:
     # ============================================================= 2. what it serves
-    for path in ("/", "/index.html", "/favicon.svg", "/items/a1", "/canvas/1", "/boards"):
+    for path in ("/", "/index.html", "/favicon.svg", "/items/a1", "/canvas/1", "/boards", "/open", "/runners"):
         r = c.get(path, headers={**HDR, **NAV}, follow_redirects=False)
         check(f"GET {path} is not refused by the cookie's check (status {r.status_code})", r.status_code != 403 and r.status_code < 500 and "render cookie" not in r.text, (r.status_code, r.text[:200]))
     r = c.get("/", headers={**HDR, **NAV}, follow_redirects=False)
@@ -120,7 +120,7 @@ with TestClient(app) as c:
     for method, path in (("POST", "/"), ("POST", "/prefs/lang"), ("DELETE", "/canvas/1")):
         r = c.request(method, path, headers=HDR, content=b"{}")
         check(f"{method} {path} is refused 403", r.status_code == 403, r.status_code)
-    for path in ("/client/brief", "/mcp", "/token", "/authorize", "/register", "/ui/logout", "/ui/login", "/ui/callback", "/answer-tokens", "/items/a1/files/x/y", "/runners.json", "/board.md", "/audit/status", "/healthz"):
+    for path in ("/client/brief", "/mcp", "/token", "/authorize", "/register", "/ui/logout", "/ui/login", "/ui/callback", "/answer-tokens", "/items/a1/files/x/y", "/runners.json", "/runners/x", "/open-counts.json", "/fragment-routes.json", "/board.md", "/audit/status", "/healthz"):
         r = c.get(path, headers={**HDR, **NAV}, follow_redirects=False)
         check(f"GET {path} (not a page view) is refused 403", r.status_code == 403 and "set-cookie" not in r.headers, (r.status_code, r.text[:100]))
     # ============================================================= 4. no renewal, no upgrade
