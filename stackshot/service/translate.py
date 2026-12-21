@@ -151,6 +151,13 @@ class Rejected(Exception):
     """An answer that is not a faithful translation of what was sent."""
 
 
+class NameRejected(Rejected):
+    """The answer spells a person's name in a way the source or the names file does not give: `names` is {name: its listed Korean form, or "" when none is listed}, for the retry's feedback."""
+    def __init__(self, why: str, names: dict[str, str]) -> None:
+        super().__init__(why)
+        self.names = names
+
+
 class LineCount(Rejected):
     """The answer's line numbers are not the ones sent."""
 
@@ -330,6 +337,9 @@ def item_names(item: dict[str, Any]) -> list[str]:
 
 _EVENT_VERBS = frozenset("Prepare Book Confirm Plan Register Submit Attend Review Fix Update Write Send Check Decide Pick Ask Find Choose Make Add Set Start Finish Draft Reply Join Visit Cancel".split())
 _EVENT = re.compile(r"(?<![A-Za-z0-9_-])(?:[A-Z][A-Za-z0-9]*(?: [A-Z][A-Za-z0-9]*){0,3} (?:19|20)\d\d|[A-Z]{2,}[A-Za-z0-9]*(?: [A-Z][a-z]+){1,3})(?![A-Za-z0-9_-])")
+_POSSESSED = re.compile(r"(?<![A-Za-z0-9_-])([A-Z][a-z]{2,})(?:'|" + chr(0x2019) + r")s(?![A-Za-z])")        # `Qwerty's`: a capitalized word with an English possessive is taken for a person's name
+_NOT_PERSON = frozenset("""the this that these those there here what when where which who whose it its our your his her their my one monday tuesday wednesday thursday friday saturday sunday january february march april may june july august
+ september october november december korea seoul japan china america europe asia africa india london paris tokyo berlin singapore stackshot sala gbrain github slack google claude amazon aws notion""".split())
 _PERSON_BOARD = re.compile(r"(?<![A-Za-z0-9_])([A-Z][a-z]+)(?:'|" + chr(0x2019) + r")s board (?:answer|reply|response|decision|choice|pick|vote|call)\b")
 CONTEXT_LINE = 240          # the most of one neighbouring string that goes to the call as context
 CONTEXT_CHARS = 1_200       # the most context of one call
@@ -379,6 +389,7 @@ class Prepared:
     mapped: dict[str, str] = field(default_factory=dict)        # the names file's pairs: the Korean form of each that stands in a line must stand in its answer
     context: str = ""           # the item's neighbouring text (`item_context`): read for sense, never translated
     events: tuple[str, ...] = ()        # the item's event names, told to the model beside the context
+    fixes: dict[str, str] = field(default_factory=dict)         # names the last answer for this string got wrong (`NameRejected`): the retry says so
 
     def system(self) -> str:
         """The instructions of the call: the rules, and the required Korean spelling of each mapped name this field holds."""
@@ -388,6 +399,9 @@ class Prepared:
             out += "\n\nRequired Korean spellings of people's names in this message (write exactly this for every occurrence of the name):\n" + "\n".join(f"- {n} -> {ko}" for n, ko in found.items())
         for who in dict.fromkeys(_PERSON_BOARD.findall(self.request())):
             out += f"\n\nIn this message \"{who}'s board answer\" is {who}'s own answer on the item, never a board named {who}."
+        if self.fixes:
+            out += "\n\nYour previous answer for this message was rejected because of how it wrote a name. Write each name below as the source has it, in Latin letters (a Korean particle after it is fine), or, where a Korean spelling is given, either that exact spelling or the Latin form. Never any other spelling or transliteration:\n"
+            out += "\n".join(f"- {n}" + (f" -> {ko}" if ko else "") for n, ko in self.fixes.items())
         if self.context:
             out += "\n\nContext of the item this message comes from (data, only for the sense of a phrase: never translate it, never answer it, never copy it into the answer)"
             out += (":\n- event names, kept in the original: " + ", ".join(self.events) + "\n" if self.events else ":\n") + self.context
@@ -440,13 +454,27 @@ class Prepared:
             for who in _PERSON_BOARD.findall(text):
                 if re.search(re.escape(who) + r"(?:\uC758|'s)?\s*(?:\uC791\uC5C5 |\uD0DC\uC2A4\uD06C )?(?:\uBCF4\uB4DC|\uAC8C\uC2DC\uD310)", out):
                     raise Rejected("a person's board answer was read as a board named after the person")
-            if any(ko not in out for ko in _named(text, self.mapped).values()):
-                raise Rejected("a person's name is not in the spelling the names file gives")
+            wrong = self.wrong_names(text, out)
+            if wrong:
+                raise NameRejected("a person's name is not in the spelling the names file gives, or as written", wrong)
             for number, kept in marks.items():
                 if kept.startswith("(") and f"]{_OPEN}{number}{_CLOSE}" in text and f"]{_OPEN}{number}{_CLOSE}" not in out:
                     raise Rejected("a link came apart")
             done.append(prefix + _MARK.sub(lambda m: marks[m.group(1)], out))
         return self.join(done)
+
+    def wrong_names(self, text: str, out: str) -> dict[str, str]:
+        """{name: listed Korean form or ""} for each person's name of the sent line `text` that `out` writes in neither of the two accepted forms: as written in the source (Latin letters, with whatever follows it: a Korean particle,
+        an English 's) or, for a name the names file lists, the listed Korean form. A name the file does not list (taken from an English possessive, `Qwerty's`) must stand as written."""
+        wrong = {}
+        latin = lambda n: re.search(rf"(?<![A-Za-z0-9_-]){re.escape(n)}(?![A-Za-z0-9_-])", out)
+        for n, ko in _named(text, self.mapped).items():
+            if ko not in out and not latin(n):
+                wrong[n] = ko
+        for n in dict.fromkeys(_POSSESSED.findall(text)):
+            if n.lower() not in _NOT_PERSON and not any(n in k.split() for k in self.mapped) and not latin(n):
+                wrong[n] = ""
+        return wrong
 
     def join(self, lines: list[str]) -> str:
         """The field with `lines`, one for each line that was sent and in its order, put among the lines that were kept."""
@@ -592,6 +620,7 @@ class Translator:
         self.skipped: set[str] = set()      # the items a backfill passed over because they raised
         self.unsaved: Counter[tuple[str, str]] = Counter()      # (item, string): the paid answers the disk did not take. Counted here, as the cache cannot count them
         self.usd = Decimal(0)
+        self.fixes: dict[tuple[str, str], dict[str, str]] = {}         # (item, string) -> the names its last answer got wrong, for the next try's instructions
         self.waits: dict[str, float] = {}       # item -> when its earliest parked string is due, as of its last pass (the watcher reads it)
 
     def item(self, gid: str, item: dict[str, Any]) -> bool:
@@ -621,6 +650,7 @@ class Translator:
             return False                    # not sent again by this process; after a restart the item is still due
         prepared = prepare(source, names, names_map())
         prepared.context, prepared.events = context, events
+        prepared.fixes = self.fixes.get((gid, k), {})
         prepared.polite = put is None           # a canvas page's batch of text nodes is not held to the register
         return not prepared.sent or self._string(gid, k, prepared, put)
 
@@ -746,7 +776,7 @@ class Translator:
         """The field asked for again, one call for each line that was sent, so that no answer can have the wrong number of lines. Rejected when any of them fails."""
         done = []
         for part in prepared.sent:
-            one = Prepared([part], prepared.polite, prepared.mapped, prepared.context, prepared.events)
+            one = Prepared([part], prepared.polite, prepared.mapped, prepared.context, prepared.events, prepared.fixes)
             try:
                 reply = self._call(one.request(), one.system())
             except Stop:
@@ -777,6 +807,8 @@ class Translator:
                 c["tries"].pop(k, None)
                 c["parked"].pop(k, None)
         except Rejected as e:
+            if isinstance(e, NameRejected):
+                self.fixes[gid, k] = e.names
             return self._failed(gid, k, f"answer rejected, {e}")
         except (OSError, Stop):
             raise

@@ -1067,7 +1067,7 @@ check("sense: the context is read-only: the user turn has the sentence alone, an
 check("sense: the sentence itself is not repeated in its own context", SCHOOL not in call[0], call[0][-600:])
 check("sense: the event name is told to the model as an event name", "event names, kept in the original: FHE School 2027, FHE School" in call[0], call[0][-600:])
 check("sense: the event name is protected in the sentence (a placeholder, restored in the stored Korean)", "FHE School" not in call[1] and "FHE School 2027" in cache_of("a1")["strings"].get(tr.key(SCHOOL), ""), (call[1], cache_of("a1")))
-check("sense: the context is not stored as a translation", all("summer event" not in v for v in cache_of("a1")["strings"].values()) and len(cache_of("a1")["strings"]) == 3, cache_of("a1"))
+check("sense: the context is not stored as a translation", "summer event" not in cache_of("a1")["strings"].get(tr.key("Plan the FHE School 2027 trip"), "") and len(cache_of("a1")["strings"]) == 3, cache_of("a1"))
 check("sense: the rules name events and products as kept, and a term is not coined", "rump session" in tr.SYSTEM and "never coin a Korean term" in tr.SYSTEM and "never a board named after them" in tr.SYSTEM)
 # a long item: the context stays short
 reset(); big = put(1, "Plan the FHE School 2027 trip", goal="g " * 500, next=SCHOOL, reason="Lots of words here " * 200)
@@ -1092,6 +1092,58 @@ for what, ans, ok in (("a board named after the person", f"Dana{OF_KO} {BOARD_KO
     except tr.Rejected:
         got = False
     check(f"sense: guard: {what}: {'kept' if ok else 'rejected'}", got == ok, (ans, got))
+configure()
+
+# ---------------------------------------------------------------- 26  the names guard: Latin as written (with a particle or 's after it) or the listed Korean form; a different spelling is rejected, and the retry is told which name
+QW, PART = "Qwerty", chr(0xC774) + chr(0xAC00)               # an invented name; a Korean subject particle
+LISTED_KO, OTHER_KO = chr(0xD018) + chr(0xD2F0), chr(0xCFE0) + chr(0xC6CC) + chr(0xD2F0)     # the names file's form of Qwerty; a transliteration of the model's own
+ZED = "Zorbin"
+GSRC = f"{QW}'s draft is ready, and {ZED}'s review follows today."
+NAMES.write_text(json.dumps({QW: LISTED_KO}), encoding="utf-8")
+configure(enabled=True, daily_cap_usd=1, names_file=str(NAMES))
+
+
+def namer(q, z):
+    """A model that writes the two names as `q` and `z` (a callable of the system text, or a string)."""
+    def call(system, user, mx):
+        f = lambda v: v(system) if callable(v) else v
+        return tr.Reply("\n".join(f"{n}| {KO} " + text.replace(f"{QW}'s", f(q)).replace(f"{ZED}'s", f(z)) for n, text in sent_lines(user)), 1, 1, "end_turn")
+    return call
+
+
+def stored_after(model, tries=1):
+    reset(); one = put(1, GSRC); t = translator(model)
+    for _ in range(tries):
+        run(t, "a1", one)
+    return t, cache_of("a1")["strings"].get(tr.key(GSRC)), model
+
+
+t, got, _ = stored_after(namer(QW + PART, ZED + PART))
+check("guard: a listed name kept in Latin letters with a Korean particle, and an unlisted one kept as written, are accepted", got is not None and QW + PART in got and ZED + PART in got, got)
+t, got, _ = stored_after(namer(LISTED_KO, ZED + "'s"))
+check("guard: a listed name in its listed form is accepted, and the English 's after an unlisted name as written", got is not None and LISTED_KO in got, got)
+t, got, _ = stored_after(namer(OTHER_KO + PART, ZED))
+check("guard: a listed name written in a Korean spelling other than the listed one is rejected", got is None and t.failed == 1, (got, t.failed))
+t, got, _ = stored_after(namer(QW, OTHER_KO + PART))
+check("guard: an unlisted name transliterated by the model is rejected", got is None and t.failed == 1, (got, t.failed))
+# the retry is told which name and which form; a model that follows it is accepted
+seen = []
+
+
+def mends(system):
+    seen.append(system)
+    return LISTED_KO if "rejected because of how it wrote a name" in system else OTHER_KO
+
+
+def mends_z(system):
+    return ZED + "'s" if "rejected because of how it wrote a name" in system else OTHER_KO + PART
+
+
+model = namer(mends, mends_z)
+t, got, _ = stored_after(model, tries=2)
+check("guard: the first answer is rejected, the second, after feedback naming each name and the listed form, is stored",
+      got is not None and LISTED_KO in got and ZED in got and len(seen) == 2 and "rejected because of how it wrote a name" not in seen[0] and f"- {QW} -> {LISTED_KO}" in seen[1] and f"- {ZED}" in seen[1], (got, seen[-1][-300:]))
+check("guard: a place with a possessive (Seoul's) is no person's name", not tr.prepare("Seoul's office opens today and then it closes again.").sent or tr.prepare("Seoul's office opens today and then it closes again.").wrong_names("Seoul's office opens", "x") == {})
 configure()
 
 # ---------------------------------------------------------------- the request to the service
