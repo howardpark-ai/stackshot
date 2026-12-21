@@ -1,6 +1,6 @@
 """agent_key_store.py: the per-agent key store of a board. One key per agent name, kept only as a hash, issued and revoked by the launcher through `stackshot/tools/agent_keys.py`.
 
-The only reader on a request path is service/agent_keys.py (`verify`), which calls `agent_for_key` to learn the agent a key proves; it only logs what it finds.
+The only reader on a request path is service/agent_keys.py: `verify` (the header of a direct call, which only logs what it finds) and `sign_in` (a bearer key, which signs the agent in), through `entry_for_key` and `holds`.
 
 File `<paths.state>/agent-keys.json`, mode 0600, written whole to a temporary file beside it and renamed over it (never half of one). One entry per agent, keyed by the case-folded name:
 
@@ -168,9 +168,9 @@ def revoke(agent: str) -> bool:
     return True
 
 
-def agent_for_key(key: Any) -> str | None:
-    """The agent a key belongs to, or None (no such key, a text that is no key, a text that cannot be hashed, a store that cannot be read). Compares against every stored hash in constant time, with no early exit.
-    An entry whose hash is not a plain hex text matches nothing and never raises."""
+def entry_for_key(key: Any) -> dict[str, Any] | None:
+    """The store's entry (agent, board, created, machine, sha256) of the agent a key belongs to, or None (no such key, a text that is no key, a text that cannot be hashed, a store that cannot be read). The key is looked up by its hash and
+    compared against every stored hash in constant time, with no early exit. An entry whose hash is not a plain hex text matches nothing and never raises. The store is read again only when its file changed, so a revoke shows at the next call."""
     if not isinstance(key, str) or not key:
         return None
     try:
@@ -178,11 +178,39 @@ def agent_for_key(key: Any) -> str | None:
         keys = _load_cached()
     except (UnicodeError, StoreError):
         return None
-    found: str | None = None
+    found: dict[str, Any] | None = None
     for e in keys.values():
         if hmac.compare_digest(probe, e["sha256"].encode("utf-8", "surrogatepass")):
-            found = e["agent"]
+            found = e
     return found
+
+
+def agent_for_key(key: Any) -> str | None:
+    """The agent a key belongs to, or None (see `entry_for_key`)."""
+    e = entry_for_key(key)
+    return e["agent"] if e else None
+
+
+def stamp(entry: Any) -> str:
+    """The stamp of the key an entry holds: its issue time in milliseconds, as digits ("" for an entry that has none). Issuing again for the agent writes a new entry with a new time, so the stamp tells a key from the one that replaced it
+    without holding any part of either key; it is what a signed-in agent is bound to."""
+    try:
+        c = entry.get("created") if isinstance(entry, dict) else None
+        return str(int(round(float(c) * 1000))) if isinstance(c, (int, float)) and not isinstance(c, bool) and c > 0 else ""
+    except (ValueError, OverflowError):
+        return ""
+
+
+def holds(agent: Any, board: str, sid: str) -> bool:
+    """Whether the store holds, now, the key of the agent `agent` for the board `board` that carries the stamp `sid` (names compared without case); False for a store that cannot be read. A key that was revoked or replaced
+    is no longer there (a replacement has another stamp): this is how a signed-in agent is checked again at each call, with no key in hand."""
+    if not isinstance(agent, str) or not agent or not sid:
+        return False
+    try:
+        e = _load_cached().get(agent.strip().casefold())
+    except StoreError:
+        return False
+    return bool(e) and isinstance(e.get("board"), str) and e["board"].casefold() == str(board).casefold() and stamp(e) == sid
 
 
 def listing() -> list[dict[str, Any]]:

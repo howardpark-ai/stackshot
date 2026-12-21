@@ -27,7 +27,7 @@ from stackshot.core.frontdoor_config import Settings
 from stackshot.frontdoor import skills_area
 from stackshot.frontdoor.backend import log
 from stackshot.frontdoor.instructions import Instructions
-from stackshot.frontdoor.provider import Door, DoorProvider, did_not_answer, not_offered
+from stackshot.frontdoor.provider import Door, DoorProvider, actor_of, did_not_answer, not_offered
 
 NAME = "stackshot-front-door"
 
@@ -105,7 +105,7 @@ class DoorMiddleware(Middleware):
             h = await d.backends.health(board, force=True)
             if not h["ok"]:
                 raise ToolError(did_not_answer("board", board, True, ""))
-        _access.refusal("call", reason="not_offered", actor=user if user and "@" not in user else "", tool=name)      # a member's key only; the typed tool name is cut and checked in access_log.event
+        _access.refusal("call", reason="not_offered", actor=actor_of(user), tool=name)      # a member's key only; the typed tool name is cut and checked in access_log.event
         raise ToolError(not_offered(name))
 
 

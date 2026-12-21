@@ -3,7 +3,7 @@
 The sign-in service (`stackshot/frontdoor/signin.py`) is a separate program: the target of the reverse proxy's `forward_auth`. It asks a board who a connector's bearer token is
 for (the board's `GET /frontdoor/verify`), maps the address the board names to a member of the front door's members file and answers the proxy with the identity the front door
 trusts. Its settings live in the instance's config file, in the table `[frontdoor_signin]`. Nothing else reads them, and an instance that does not run the service has no such
-table and is told nothing.
+table and is told nothing. `board_name` names the first board, so an agent key's answer can be checked against it.
 
     settings, problems = parse(cfg)
 
@@ -16,6 +16,7 @@ The values are text and numbers only: this module opens no file and no network c
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -44,6 +45,7 @@ class Settings:
     cache_seconds: float = DEFAULT_CACHE_SECONDS    # 0: no cache
     accept_portal_token: bool = False               # true: the board's own machine token is passed on as its person's sign-in (off: refused)
     more_boards: tuple[tuple[str, str], ...] = ()   # (board name, that board's GET /frontdoor/verify): asked in this order for a token that board_verify_url's board refused
+    board_name: str = ""                            # the name of board_verify_url's board: an agent key it answers for is accepted only when the key is for this board ("": no agent key is accepted from it)
 
 
 def _text(v: Any) -> str:
@@ -138,11 +140,15 @@ def parse(cfg: dict[str, Any] | None = None) -> tuple[Settings, list[str]]:
             out.append(f"[{TABLE}] board_verify_urls.{str(name)[:60]} names {host!r}, which is not the loopback address: the caller's bearer token goes there with every check"
                        f"{'' if u.strip().startswith('https') else ' in clear text'}; point it at the board on this machine")
         more.append((str(name), u.strip()))
+    bname = t.get("board_name", "")
+    if bname != "" and (not isinstance(bname, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{1,31}", bname.strip())):      # a board name's shape (core/board_names.py), compared lower case
+        out.append(f"[{TABLE}] board_name = {str(bname)[:60]!r} is not a board's name, so no agent key is accepted from board_verify_url's board")
+        bname = ""
     portal = t.get("accept_portal_token", False)
     if not isinstance(portal, bool):
         out.append(f"[{TABLE}] accept_portal_token = {str(portal)[:60]!r} is not true or false, so the board's machine token is not accepted")
         portal = False
-    return Settings(True, port, verify_url, secret_file, members_file, identity_files, timeout, cache, portal, tuple(more)), out
+    return Settings(True, port, verify_url, secret_file, members_file, identity_files, timeout, cache, portal, tuple(more), bname.strip().casefold() if isinstance(bname, str) else ""), out
 
 
 def blocking(settings: Settings) -> list[str]:

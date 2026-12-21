@@ -9,6 +9,8 @@ The route exists only on a board whose `[behind_frontdoor]` table names a `verif
 is HTTP 403 and the route says nothing about its token: it does not ask the sign-in about it. The token is still read on such a request: FastMCP's bearer middleware wraps the whole app and calls the board's
 `verify_token` on every request that carries a bearer, before any route runs. The bearer is read as that middleware reads it for `/mcp` (`_bearer`). With the header:
   * the token is the board's: 200 `{"email": <lower case>, "via": "portal" | "google"}`; the answer holds no token and no claim beyond these two;
+  * the token is an agent key of the board's own key store (`ssk_...`, `[agent_keys] mode` enforce; service/agent_keys.py `sign_in`): 200 `{"agent": <name>, "board": <this board's name>, "sid": <the key's stamp>, "via": "agent-key"}`, no address. With
+    `[agent_keys] mode` anything but `enforce`, or a key the store does not hold (a revoked one included), it is the 401 below, and each refusal is one `agent_key_refused` line. The answer is never to be cached: the store is read again at each request, so a revoked key is refused at the next one;
   * it is not (unknown, expired, revoked, signed by another key, no `Authorization: Bearer` at all): 401 `{"error": "invalid_token"}`, which the service turns into the 401 a connector needs. The 401
     carries the `WWW-Authenticate` value the board's own `/mcp` answers the same `Authorization` header (or none) with, the `resource_metadata` address a connector discovers the sign-in by included
     (`_challenge`: taken from the library's guard on that route, nothing of it written here); no other answer carries one;
@@ -37,6 +39,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, Response
 
 from stackshot.core import behind_door as _door
 from stackshot.core import behind_door_settings as _door_settings
+from stackshot.core import frontdoor_identity as _ident
 from stackshot.web.auth import oauth as _oauth
 
 PATH = "/frontdoor/verify"
@@ -107,6 +110,8 @@ def make(mcp: Any):
             print(f"board token check failed: {e.__class__.__name__}", file=sys.stderr, flush=True)
             return _json(503, {"error": "unavailable"})
         claims = getattr(at, "claims", None) or {}
+        if at is not None and claims.get("via") == _ident.KEY_VIA:      # an agent key of this board's store (`agent_keys.sign_in` made the answer and wrote the log line): no address, no registration to check
+            return _json(200, {"agent": str(claims.get("agent") or ""), "board": str(claims.get("board") or ""), "sid": str(claims.get("sid") or ""), "via": _ident.KEY_VIA})
         email = str(claims.get("email") or "").strip().lower()
         if at is None or not email:
             return await _refused(request)
